@@ -83,7 +83,7 @@ def future_order(tasks, completed, state):
     held = [task_row(task) | {'prerequisite': blockers[task['id']]}
             for task in roots if task['id'] in blockers]
     for queue, prerequisite in [('Pending Queue', 'Process Pending'),
-                                ('Backlog', 'Select the finding for intake and research')]:
+                                ('Backlog', 'Choose an exact Backlog entry to transfer to Pending')]:
         held.extend(task_row(t) | {'prerequisite': prerequisite}
                     for t in sorted(tasks, key=lambda task: -task['priority']) if t['queue'] == queue)
     return runnable, held, recommended_root

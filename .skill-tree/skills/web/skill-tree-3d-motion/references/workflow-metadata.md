@@ -287,3 +287,7 @@ A `clarify-round` payload with an empty decision frontier records the clarity ru
 ## Validation evidence preflight
 
 Use the read-only `validation-preflight` command with an exact prioritized `task_id` and `check_id`. Use `--run-id` for an exact retained execution checkout and include `expected_source_hash` to require the queue revision already inspected. The result carries the current queue hash and task content and semantic fingerprints. A missing task-level boundary classification identifies the affected check and supported classifications without preparing an attempt.
+
+### Backlog transfer interface
+
+`backlog-transfer-preview` is read-only and selects exact `backlog_ids`. `backlog-transfer` accepts the same ordered IDs, `intake_batch_id` and `expected_source_hash`. Both commands operate on the canonical queue without adopting an implementation run. An intake receipt for a transfer includes ordered `backlog_origins` with source `metadata`, `title` and `source_sha256`; each origin corresponds to the Pending item at the same position. Ordinary intake receipts retain the existing receipt shape.
