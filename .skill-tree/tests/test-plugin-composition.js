@@ -133,7 +133,20 @@ test('missing native tools remain explicit unavailable prerequisites for noncata
  const f=await fixture(t,{rows:[row('native','editor',{operation:intake,anchor:'before'})],ids:['editor'],capabilities:['external-native-skill-tool']}),{files}=build(f,intake),packageRoot=mount(f,files),result=api().prepareBoundary(packageRoot,request(f));assert.equal(manifest(files).packages.editor.metadata.authoring_host,'claude');assert.equal(result.status,'prerequisite');assert.equal(result.invocation,'not-executed');assert.match(JSON.stringify(result.prerequisites),/external-native-skill-tool/);assert.deepEqual(result.bindings.map(v=>v.id),['native']);noForbiddenWorkflow(f.root);
 });
 test('composition installation list and dry-run never execute an upstream helper or mutate plugin configuration',async t=>{
- const f=await fixture(t,{rows:[row('selected')],ids:['editor']}),before=read(f.root,registry.REGISTRY);build(f);installation.refresh(f.root,core);for(const args of [['--list'],['--dry-run','--all','--target',f.root,'--flavor','general']]){const command=spawnSync('node',[path.join(core,'bin/install.js'),...args],{encoding:'utf8',timeout:30000});assert.equal(command.status,0,command.stdout+command.stderr);}assert.equal(fs.existsSync(f.originals.editor.marker),false);assert.deepEqual(read(f.root,registry.REGISTRY),before);noForbiddenWorkflow(f.root);
+ const f=await fixture(t,{rows:[row('selected')],ids:['editor']});
+ const before=read(f.root,registry.REGISTRY);
+ build(f);
+ installation.refresh(f.root,core);
+ for(const args of [['--list'],['--dry-run','--all','--target',f.root,'--flavor','general']]){
+  // Planning every provider composes all packages under concurrent repository tests.
+  const timeout=args[0]==='--dry-run'?90000:30000;
+  const command=spawnSync('node',[path.join(core,'bin/install.js'),...args],{encoding:'utf8',timeout});
+  assert.ifError(command.error);
+  assert.equal(command.status,0,command.stdout+command.stderr);
+ }
+ assert.equal(fs.existsSync(f.originals.editor.marker),false);
+ assert.deepEqual(read(f.root,registry.REGISTRY),before);
+ noForbiddenWorkflow(f.root);
 });
 for(const flavor of ['general','web','unity'])test(flavor+' copied installed operation prepares without source installation or sibling packages',async t=>{
  const base=temporary(t),source=sourceCopy(path.join(base,'source')),f=await fixture(t,{base,source,flavor,rows:[row('one','editor',{operation:intake,anchor:'before'})],ids:['editor']});installation.install(f.root,source,flavor,[{name:intake,provider:'codex',rel:'.agents/skills/'+intake}]);const original=path.join(f.root,'.agents/skills',intake),standalone=path.join(base,'only-package');fs.cpSync(original,standalone,{recursive:true});fs.rmSync(source,{recursive:true});fs.rmSync(f.root,{recursive:true});const runtime=path.join(base,'task-free-runtime');fs.mkdirSync(runtime);const input=path.join(base,'boundary-input.json');write(base,'boundary-input.json',{project_root:runtime,event:event(intake,'before'),context:{kind:'request',id:'standalone-request'},capabilities:[]});

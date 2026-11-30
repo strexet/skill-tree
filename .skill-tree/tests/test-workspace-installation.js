@@ -400,12 +400,15 @@ test('installed Full Cycle hands off focused commands and admits the linked suit
  const snapshot={...preflight,state:'OPEN',pr:{id:'fixture-pr',number:1,url:'https://example.invalid/fixture/pull/1'},
                  threads:[],reviews:[],comments:[],checks:[]};
  command(prHelper,'init',publication,{...authority,snapshot,final_validation:{path:link.path}});
+ const coverage={[link.check_id]:['source.py']};
  command(prHelper,'review',publication,{snapshot,review:{
   head:snapshot.head,base_oid:snapshot.base_oid,target_branch:'develop',files:snapshot.changed_files,
   context_inspected:true,discussions_inspected:true,checks_inspected:true,findings:[],
+  final_validation_coverage:coverage,
  }});
  const ready=command(prHelper,'final-validation',publication,{snapshot,final_validation:{action:'prepare',attempt_id:'final'}});
  assert.deepEqual(ready.final_validation.checks,suite.checks);
+ assert.deepEqual(ready.final_validation.coverage,coverage);
  assert.equal(ready.final_validation.attempts.final.status,'prepared');
 });
 

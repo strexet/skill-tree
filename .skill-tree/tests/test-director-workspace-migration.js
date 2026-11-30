@@ -69,10 +69,10 @@ test('the Director installer relocates a registered legacy workspace and its dir
   write(bundle, maintenance, configured);
   const workflow = 'common/scripts/workflow-state.py';
   const currentGuard = read(bundle, workflow);
-  const pathSelection = "homes = [store.source_root / '.skill-tree/.director', store.source_root / '.skill-tree-director']";
-  assert.ok(currentGuard.toString().includes(pathSelection));
+  const pathSelection = /^    homes = \[.*'\.skill-tree\/\.director'.*\]$/m;
+  assert.match(currentGuard.toString(), pathSelection);
   const priorGuard = currentGuard.toString().replace('SHARED_WORKSPACE_ROUTING = 2', 'SHARED_WORKSPACE_ROUTING = 1')
-    .replace(pathSelection, "homes = [store.root / '.skill-tree-director']");
+    .replace(pathSelection, "    homes = [store.root / '.skill-tree-director']");
   assert.notEqual(currentGuard.toString(), priorGuard);
   write(bundle, workflow, priorGuard);
   const initRules = 'src/init-rules/skill-tree-skills.md';
