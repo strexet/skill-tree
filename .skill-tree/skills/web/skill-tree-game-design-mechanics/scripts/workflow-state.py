@@ -4408,7 +4408,14 @@ def prune(store,apply=False):
                     protected.update(check['artifact']['path']
                                      for check in json.loads(record.read_bytes()).get('checks', {}).values())
         for run in runs:
-            if run:protected.update(run.get('history_refs',[]));protected.add(run['id'])
+            if not run:
+                continue
+            protected.update(run.get('history_refs', []))
+            protected.add(run['id'])
+            delivery = run.get('delivery', {})
+            if (delivery.get('status') == 'merged' and 'reviewed_merge' in delivery
+                    and delivery.get('worktree_cleanup', {}).get('status') != 'removed'):
+                protected.add(_delivery_receipt_path(run, '-reviewed-merge'))
     if store.future.exists():
         # Explicit history refs in live tasks pin referenced evidence records.
         protected.update(re.findall(r'.skill-tree/history/(?:audits|runs)/[a-zA-Z0-9-]+\.json',store.text()))
