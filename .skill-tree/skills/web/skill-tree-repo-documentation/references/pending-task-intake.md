@@ -45,3 +45,19 @@ Use `pending_depends_on` for an understood prerequisite that still has a Pending
 The existing single-item payload retains the single-item response. Add Pending assigns one caller-held `intake_batch_id` in canonical `IB-<uuid>` form per owner invocation, including an invocation for a single item without a topic. Include the inspected queue source hash. An item can specify a `topic`. A multi-item request supplies `items`, the batch identity and the source guard in one envelope. Adjacent independent requests use separate identities. Existing unkeyed programmatic single-item requests retain the legacy shape.
 
 The canonical writer validates prospective items in request order. The queue, index and compact receipt commit together. The receipt records UTC creation, exact ordered Pending identities and the request SHA-256. The same batch identity and semantic payload returns the original result, including after promotion. A changed request conflicts. Replay can reconcile stale derived navigation without rewriting the controller.
+
+## Transfer from Backlog
+
+Use the installed Add Pending operation for an owner request to move one or more selected Backlog findings. Resolve exact B-IDs in the receiving project. Call `workflow-state.py backlog-transfer-preview <project> --input <selection.json>` with `{"backlog_ids":["B-<uuid>"]}`. The preview returns the canonical queue, selected task bodies and queue source hash.
+
+Use `workflow-state.py backlog-transfer <project> --input <request.json>` with the same ordered `backlog_ids`, a caller-held `intake_batch_id` and the preview's `expected_source_hash`. The queue writer creates the Pending items, removes the selected Backlog entries and writes the queue index and batch receipt in one transaction. Retry the same batch and selection to recover the original P-IDs, including after processing. Retain the source entry if the requested transfer fails before the transaction is recorded.
+
+Pending retains the original body, priority, topic, relationship and typed task dependencies. The batch receipt records the original Backlog identities, header metadata and source fingerprints in the same order as the Pending items. Use the receipt and `parent_pending_ids` to trace a prioritized task back to the original B-ID. Process Pending must account for the full source context, including unresolved questions and acceptance evidence.
+
+## Reconcile a delivered Backlog finding
+
+Use reconciliation when an owner asks to close an exact Backlog entry for work already delivered. Inspect the selected B-IDs and queue hash with the Backlog preview. Call `workflow-state.py backlog-reconcile <project> --input <request.json>` with the selected `backlog_ids` and `expected_source_hash`. A matching successful task outcome can close an exact legacy record when the recorded commits and acceptance evidence remain verifiable. An existing verified closure returns the original outcome on retry.
+
+For a finding without a terminal outcome, supply `release_evidence` keyed by the selected B-ID. Each proof contains `fix_commit`, `release_commit`, `release_ref` and `acceptance_manifest` with a tracked path and SHA-256. Use the project's actual delivery tag or remote-tracking ref at the release commit. The fix must be an ancestor of that commit and include the exact `Skill-Tree-Backlog: B-<uuid>` commit trailer. Use a tracked JSON manifest with `schema: 1`, `format: skill-tree-backlog-acceptance`, the exact `backlog_id` and `fix_commit`, and an `acceptance` list. Record the actual passing verdict for every original criterion in the manifest with one or more separate tracked check evidence paths and SHA-256 digests from the release commit.
+
+Unverified records stay open with a reason. A verified closure retains the original B-ID and evidence in task history and removes the selected Backlog entry in the same queue transaction.

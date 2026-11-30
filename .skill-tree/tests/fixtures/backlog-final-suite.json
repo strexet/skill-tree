@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "id": "backlog-transfer",
+      "argv": ["python3", "-B", ".skill-tree/tests/test-backlog-workflow.py"]
+    },
+    {
+      "id": "backlog-reconciliation",
+      "argv": ["python3", "-B", ".skill-tree/tests/test-backlog-reconciliation.py"]
+    },
+    {
+      "id": "installed-backlog-workflow",
+      "argv": ["node", "--test", ".skill-tree/tests/test-backlog-installation.js"]
+    },
+    {
+      "id": "whats-next-status",
+      "argv": ["python3", "-B", ".skill-tree/tests/test-whats-next.py"]
+    },
+    {
+      "id": "strict-source-validation",
+      "argv": ["npm", "run", "validate"]
+    },
+    {
+      "id": "generated-package-validation",
+      "argv": ["npm", "run", "sync:check"]
+    }
+  ]
+}
