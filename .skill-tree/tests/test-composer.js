@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const source = path.resolve(__dirname, '..');
 const c = require('../lib/composer.js');
-const expectedOperations = ['skill-tree-3d','skill-tree-3d-blender','skill-tree-3d-motion','skill-tree-3d-references','skill-tree-3d-texture','skill-tree-3d-unity','skill-tree-add-pending-task','skill-tree-clarify-tasks','skill-tree-create-documents-snapshot','skill-tree-force-process','skill-tree-full-cycle','skill-tree-game-design','skill-tree-game-design-balance','skill-tree-game-design-mechanics','skill-tree-implement-all','skill-tree-implement-next-future-task','skill-tree-narative','skill-tree-plugins','skill-tree-pr-review-cycle','skill-tree-process-future-pending','skill-tree-repo-documentation','skill-tree-repo-documentation-audit','skill-tree-work-through-next'];
+const expectedOperations = ['skill-tree-3d','skill-tree-3d-blender','skill-tree-3d-motion','skill-tree-3d-references','skill-tree-3d-texture','skill-tree-3d-unity','skill-tree-add-pending-task','skill-tree-clarify-tasks','skill-tree-create-documents-snapshot','skill-tree-force-process','skill-tree-full-cycle','skill-tree-game-design','skill-tree-game-design-balance','skill-tree-game-design-mechanics','skill-tree-implement-all','skill-tree-implement-next-future-task','skill-tree-narative','skill-tree-plugins','skill-tree-pr-review-cycle','skill-tree-process-future-pending','skill-tree-repo-documentation','skill-tree-repo-documentation-audit','skill-tree-whats-next','skill-tree-work-through-next'];
 function fixture(t) { const root=fs.mkdtempSync(path.join(os.tmpdir(),'skill-tree-compose-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));return root; }
 function write(root,rel,data) { const p=path.join(root,rel);fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,typeof data==='string'?data:JSON.stringify(data)); }
 test('source recipe identities survive composition and retain freshness and collision checks',t=>{
@@ -330,4 +330,33 @@ test('Unity feature folder examples resolve the README and catalog paths', t => 
   assert.equal(behavior.extends.type, 'EnemyBehaviour');
   assert.ok(targetExists(behavior.extends.path));
   assert.ok(!targetExists(behavior.extends.path.replace('EnemyBehaviour.cs', 'OldEnemyBehaviour.cs')));
+});
+
+test('What’s Next ships a copied, read-only status entry in every flavor', t => {
+ const { createHash } = require('node:crypto');
+ const { spawnSync } = require('node:child_process');
+ const queue = '# Future Work\n\n## Pending Task Format\n\n## Pending Queue\n\n## Prioritized Next Changes\n\n## Backlog\n';
+ const state = {
+  format: 'skill-tree-future', schema: 2, active_run: null, tasks: [], task_progress: {},
+  source_hash: createHash('sha256').update(queue).digest('hex'),
+ };
+ for (const flavor of ['general', 'web', 'unity', 'director']) {
+  const root = fixture(t);
+  const app = fixture(t);
+  if (flavor === 'unity') {
+   write(root, 'ProjectSettings/ProjectVersion.txt', 'm_EditorVersion: 6000.0.83f1');
+  }
+  write(root, '.skill-tree/documents/future.md', queue);
+  write(root, '.skill-tree/documents/future.json', state);
+  const files = c.compose(source, c.resolveProfile(source, root, flavor)).packages['skill-tree-whats-next'];
+  assert.match(files['SKILL.md'], /Что дальше\?/);
+  assert.match(files['SKILL.md'], /existing operation under that operation's authorization/);
+  for (const [relative, contents] of Object.entries(files)) write(app, relative, contents);
+  const result = spawnSync('python3', ['-B', path.join(app, 'scripts/whats-next.py'), root],
+    { cwd: root, encoding: 'utf8', timeout: 10000 });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(JSON.parse(result.stdout).view, 'future');
+  assert.equal(fs.readFileSync(path.join(root, '.skill-tree/documents/future.md'), 'utf8'), queue);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, '.skill-tree/documents/future.json'), 'utf8')), state);
+ }
 });

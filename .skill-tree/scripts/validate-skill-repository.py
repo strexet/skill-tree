@@ -20,6 +20,7 @@ REVIEWED_ARCHIVES={
 
 def validate(strict=False):
     core=Path(__file__).resolve().parents[1];repo=core.parent;errors=[]
+    local_roots=(core/'installation',core/'local/run-stories')
     mapping=json.loads((core/'config/resource-map.json').read_text())
     for rel in ['AGENTS.md','README.md','LICENSE','package.json','install.sh','install.ps1']:
         if not (repo/rel).is_file():errors.append('Missing root entrypoint: '+rel)
@@ -27,8 +28,8 @@ def validate(strict=False):
     registry=json.loads((core/'config/flavors.json').read_text())
     if json.loads((repo/'package.json').read_text()).get('version')!=registry.get('release_version'):errors.append('Package version and flavor registry release_version disagree')
     for path in core.rglob('*'):
-        # Installed execution snapshots and transaction backups have separate receipt verification.
-        if path.is_relative_to(core/'installation'):continue
+        # Installed snapshots have separate receipt verification. Run stories are machine-local.
+        if any(path.is_relative_to(root) for root in local_roots):continue
         if any(part in {'__pycache__','artifacts','.git'} for part in path.parts):continue
         if path.name in {'.writer-lock','.transaction.json'}:continue
         relative=path.relative_to(core).as_posix()
@@ -78,7 +79,7 @@ def validate(strict=False):
     if strict:
         rulepath=core/'common/scripts/validate-document-rules.py';spec=importlib.util.spec_from_file_location('document_rules',rulepath);rules=importlib.util.module_from_spec(spec);spec.loader.exec_module(rules)
         for path in [*core.rglob('*.md'),repo/'README.md',repo/'AGENTS.md',repo/'CLAUDE.md',repo/'GEMINI.md']:
-            if path.is_relative_to(core/'installation'):continue
+            if any(path.is_relative_to(root) for root in local_roots):continue
             if 'fixtures' not in path.parts and 'artifacts' not in path.parts:
                 archived=REVIEWED_ARCHIVES.get(path.relative_to(core).as_posix()) if path.is_relative_to(core) else None
                 reviewed=archived is not None and hashlib.sha256(path.read_bytes()).hexdigest()==archived

@@ -600,5 +600,20 @@
         "text": "Read the [plugin binding and invocation boundaries](references/plugin-invocation.md) and local ordered manifest before routing. Empty core-only configuration continues without optional plugin tools or external-plugin holds. Configured matching occurrences use scripts/workflow-state.py hook-start and hook-next at the actual before, during, after or registered named boundary. Follow the guarded prepare/invoke/record/accept sequence with an actual isolated host actor; scripts/plugin-hooks.js supplies owned preparation and private delivery data rather than native execution. Incorporate contributions through the ordinary authorized core workflow before the next occurrence. Returned results and completed chains never replace final current core acceptance or checks. Reconcile original pending attempts before retry or cancellation; source/configuration/context/policy drift retains prerequisites. Plugin input and effective parameters never replace core scope, authority, required checks or publication consent."
       }
     ]
+  },
+  "skill-tree-whats-next": {
+    "title": "Skill-Tree: What's Next",
+    "description": "Answer ordinary questions about current work, next actions, and the Future queue. Use for What's next?, What's in Future?, Where are we headed?, Что дальше?, Что у нас в future?, and equivalent status questions. Read current status without launching work.",
+    "sections": [
+      {
+        "id": "operation",
+        "text": "Use for natural-language status and direction questions without an explicit skill invocation. Match requests by meaning in the current conversation language. Examples include `Что дальше?`, `Что там у нас ещё?`, `Что у нас в future?`, `What's next?` and `What are we working on?`. Use the latest exact current workflow context from the conversation.\n\nRead the [status and queue contract](references/whats-next.md). Use the directory of the opened SKILL.md to locate the installed helper. From the project checkout run `python3 -B <opened-skill-directory>/scripts/whats-next.py <project>` using the exact installed path shown by the host. For a registered shared workspace, select the exact project through the existing Director read-only menu before reading a child queue. Reply in the user's language.\n\nFor a routine status question, answer directly from the helper output as soon as the selected frontier is available. Treat the returned stop reason and next action as authoritative. Summarize remaining work from the returned task IDs and current task title. A broader investigation requires an explicit request. With no applicable unfinished workflow, show the Future rows in the returned order with exact IDs and brief descriptions. If the helper reports more rows, explicitly offer the full list. Label the returned exact scope recommendation separately. Keep read-only status separate from a later explicit continuation or task selection."
+      },
+      {
+        "id": "decision-scope",
+        "locked": true,
+        "text": "A status question is observation only. Read the existing decision or controller frontier without creating a frame, dispatching an actor, starting a controller, reprioritizing a task or advancing a checkpoint. A later explicit selection uses the existing operation under that operation's authorization and current prerequisites. Preserve the established short-reply continuation rule after an exact offered handoff."
+      }
+    ]
   }
 }
