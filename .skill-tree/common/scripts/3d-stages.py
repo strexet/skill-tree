@@ -573,6 +573,15 @@ def patch(root, path, state, action, request):
             if previous.get("review"):
                 packet["review"] = previous["review"]
         attempt = {"id": "attempt-" + uuid4().hex, "packet": packet, "status": "building"}
+        if stage == "blockout" and slot["history"]:
+            prior = slot["history"][-1]
+            operation = prior.get("provider-operation")
+            frozen = ("provider", "target", "inputs", "supplied", "predecessors", "allowed", "protected", "shots", "requirements", "validation-rules")
+            if (prior["status"] == "repair" and operation and operation["state"] == "delivered"
+                    and all(prior["packet"].get(key) == packet.get(key) for key in frozen)):
+                packet["provider-repair-basis"] = {"attempt": prior["id"], "request_sha256": operation["request_sha256"],
+                                                   "glb": operation["artifacts"]["glb"]}
+                attempt["provider-operation"] = deepcopy(operation)
         slot["current"] = attempt
     else:
         require(current is not None and request.get("attempt") == current["id"], "Use the exact current attempt")

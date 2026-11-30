@@ -112,8 +112,30 @@ def run(blender):
                      **{shot: fixture.artifact(shot.encode()) for shot in fixture.plan["blockout"]["shots"]}}
         candidate = fixture.submit(attempt, {"protected": {}}, artifacts=artifacts)
         assert candidate["status"] == "review"
-        fixture.review(candidate)
-        fixture.approve(candidate)
+        fixture.review(candidate, failing="fixture-form-mismatch")
+        fixture.repair(candidate)
+        repair = fixture.begin("blockout")
+        assert repair["provider-operation"]["task_id"] == "offline-meshy-job"
+        assert repair["packet"]["provider-repair-basis"]["glb"] == source
+        repair_handoff = fixture.call("provider-handoff", stage="blockout", attempt=repair["id"])
+        assert repair_handoff == handoff
+        fixed_blend = "workshop-local/prop-revision.blend"
+        fixed_report = "workshop-local/geometry-repair.json"
+        blender_call(blender, root / output, "--python-exit-code", "3", "--python-expr",
+                     "import bpy; mesh=next(obj for obj in bpy.context.scene.objects if obj.type=='MESH'); "
+                     "mesh.data.vertices[1].co.x += 0.25; "
+                     f"bpy.ops.wm.save_as_mainfile(filepath={str(root / fixed_blend)!r})")
+        blender_call(blender, "--factory-startup", "--python-exit-code", "3", "--python", IMPORTER,
+                     "--", root, "handoff.json", fixed_blend, fixed_report, report)
+        fixed_data = json.loads((root / fixed_report).read_text())
+        assert fixed_data["baseline"] == data["blend"] and fixed_data["blend"] != data["blend"]
+        fixed_candidate = fixture.submit(repair, {"protected": {}}, "r2", {
+            **artifacts, "blend": fixed_data["blend"], "provider-import": write_pin(root, root / fixed_report),
+        })
+        fixture.review(fixed_candidate)
+        fixture.approve(fixed_candidate)
+        repair_status = fixture.call("inspect")["stages"]["blockout"]
+        assert repair_status == "accepted"
 
         texture_copy = "workshop-local/texture-candidate.blend"
         texture_report = "workshop-local/texture-import.json"
@@ -147,6 +169,9 @@ def run(blender):
                                               if line.startswith("Verified editable mesh")),
             "normal_stage": {"stage": "blockout", "after_submit": candidate["status"],
                              "after_fixture_review_and_approval": "accepted"},
+            "native_geometry_repair": {"operation": "offline-meshy-job", "glb": source,
+                                       "candidate": fixed_data["blend"],
+                                       "status": repair_status},
             "native_texture_receipt": {"baseline": edit["baseline"], "candidate": edit["blend"],
                                        "verdict": "opened separate copy and pinned both files"},
             "negative_control": {"changed_glb_pin": "rejected", "exit_code": refusal.returncode,

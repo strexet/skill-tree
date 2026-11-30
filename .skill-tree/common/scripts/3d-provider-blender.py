@@ -60,7 +60,7 @@ def validate_glb(workshop, root, source_pin):
     return source
 
 
-def import_candidate(root, handoff_path, destination_rel, receipt_rel):
+def import_candidate(root, handoff_path, destination_rel, receipt_rel, previous_receipt_rel=None):
     workshop = sibling_workshop()
     require = workshop.require
     handoff = workshop.read_record(workshop.rooted(root, handoff_path), "provider handoff")
@@ -71,25 +71,36 @@ def import_candidate(root, handoff_path, destination_rel, receipt_rel):
     receipt = output_path(workshop, root, receipt_rel, ".json")
     require(receipt.parent.is_dir(), "Prepare the draft output directory")
     original_candidate = None
-    if operation == "generate":
+    lineage = ("operation", "request_sha256", "task_id", "asset_id", "glb")
+    if previous_receipt_rel:
+        require(operation == "generate", "An earlier import receipt applies to a geometry copy")
+        previous = workshop.rooted(root, previous_receipt_rel)
+        previous_report = workshop.read_record(previous, "previous provider import")
+        require(previous_report.get("origin") == "blender" and
+                all(previous_report.get(key) == handoff[key] for key in lineage),
+                "Previous Blender receipt belongs to another provider result")
+        baseline = previous_report["blend"]
+    elif operation == "retexture":
+        baseline = handoff["baseline"]
+    fresh_import = operation == "generate" and previous_receipt_rel is None
+    if fresh_import:
         destination = output_path(workshop, root, destination_rel, ".blend")
         require(destination.parent.is_dir(), "Prepare the draft output directory")
         bpy.ops.wm.read_factory_settings(use_empty=True)
         require("FINISHED" in bpy.ops.import_scene.gltf(filepath=str(source)), "Blender could not import the GLB")
     else:
-        baseline = handoff["baseline"]
         baseline_path = workshop.rooted(root, baseline["path"])
         destination = workshop.rooted(root, destination_rel)
         require(baseline_path.is_file() and pin(workshop, root, baseline_path) == baseline,
                 "The accepted detail Blender baseline changed")
         require(destination.suffix.lower() == ".blend" and destination.is_file()
                 and destination.is_relative_to(root / workshop.LOCAL)
-                and not destination.samefile(baseline_path), "Use a separate editable Blender texture candidate")
+                and not destination.samefile(baseline_path), "Use a separate editable Blender candidate")
         original_candidate = pin(workshop, root, destination)
         require("FINISHED" in bpy.ops.wm.open_mainfile(filepath=str(destination), load_ui=False, use_scripts=False),
-                "Blender could not open the texture candidate")
+                "Blender could not open the edited candidate")
     scene = bpy.context.scene
-    if operation == "generate":
+    if fresh_import:
         scene.unit_settings.system = "METRIC"
         scene.unit_settings.scale_length = 1.0
     meshes = [obj for obj in scene.objects if obj.type == "MESH" and obj.data.polygons]
@@ -105,17 +116,17 @@ def import_candidate(root, handoff_path, destination_rel, receipt_rel):
     images = sorted({node.image.name for material in bpy.data.materials
                      if material.name in material_names and material.node_tree
                      for node in material.node_tree.nodes if node.type == "TEX_IMAGE" and node.image})
-    if operation == "generate":
+    if fresh_import:
         bpy.ops.file.pack_all()
         require("FINISHED" in bpy.ops.wm.save_as_mainfile(filepath=str(destination)),
                 "Blender could not save the candidate")
     else:
         require(pin(workshop, root, destination) == original_candidate
                 and pin(workshop, root, baseline_path) == baseline,
-                "The Blender texture candidate or accepted baseline changed")
+                "The edited Blender candidate or original baseline changed")
     require(pin(workshop, root, source) == source_pin, "The provider source changed during inspection")
-    data = {key: handoff[key] for key in ("operation", "request_sha256", "task_id", "asset_id", "glb")}
-    if operation == "retexture":
+    data = {key: handoff[key] for key in lineage}
+    if not fresh_import:
         data["baseline"] = baseline
     data.update(schema=1, origin="blender", blend=pin(workshop, root, destination),
                 blender_version=bpy.app.version_string, units="m", up_axis="+Z",
@@ -129,5 +140,5 @@ def import_candidate(root, handoff_path, destination_rel, receipt_rel):
 
 if __name__ == "__main__":
     marker = sys.argv.index("--")
-    root, handoff, destination, output = sys.argv[marker + 1:]
-    import_candidate(Path(root).resolve(strict=True), handoff, destination, output)
+    root, handoff, destination, output, *original = sys.argv[marker + 1:]
+    import_candidate(Path(root).resolve(strict=True), handoff, destination, output, *original)

@@ -208,7 +208,7 @@ def claim(root, state, attempt, request, workshop, read_pin, load_pins, *, curre
     elif action == "status":
         require(operation["state"] in UNSETTLED, "Provider status does not require a remote read")
     elif action == "retrieve":
-        require(operation["state"] == "succeeded", "Provider result has no successful task to retrieve")
+        require(operation["state"] in {"succeeded", "delivered"}, "Provider result has no successful task to retrieve")
     else:
         require(False, "Unknown provider action")
     reserved = {"id": "dispatch-" + uuid4().hex, "action": action}
@@ -273,6 +273,8 @@ def record(root, state, attempt, request, workshop, read_pin, load_pins):
                     "Provider delivery requires the original GLB and optional preview")
             require(result.get("asset_id", operation["asset_id"]) == operation["asset_id"],
                     "Provider download refers to another asset ID")
+            if operation["state"] == "delivered":
+                require(pins == operation["artifacts"], "Restored provider output must match the recorded artifact pins")
             verify_glb(root, pins["glb"], workshop, load_pins)
             if "preview" in pins:
                 load_pins(root, {"provider-preview": pins["preview"]})
@@ -280,8 +282,8 @@ def record(root, state, attempt, request, workshop, read_pin, load_pins):
     else:
         require("artifacts" not in result and outcome in {"unknown", "pending", "succeeded", "failed"},
                 "Provider status requires a task outcome")
-        if outcome in {"pending", "succeeded"}:
-            require(task_id is not None, "Provider task outcome requires a task ID")
+        if outcome in {"pending", "succeeded"} or (claim["action"] == "status" and outcome == "failed"):
+            require(task_id is not None, "Provider task outcome requires the original task ID")
         if outcome == "succeeded":
             asset = result.get("asset_id") if provider == "tripo-studio-mcp" else task_id
             require(asset is not None, "Successful provider task requires a delivered asset ID")

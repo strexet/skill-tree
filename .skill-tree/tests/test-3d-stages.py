@@ -156,11 +156,19 @@ class ArtStages(unittest.TestCase):
         self.assertEqual(result["state"], "unknown")
         read = self.claim_provider(attempt, "status")
         self.assertEqual(read["dispatch"]["argv"][:3], ["meshy", "image-to-3d", "list"])
+        with self.assertRaisesRegex(ValueError, "original task ID"):
+            self.record_provider(attempt, read, outcome="failed")
         with self.assertRaisesRegex(ValueError, "original dispatch evidence"):
             self.record_provider(attempt, read, outcome="pending", task_id="unattributed-list-entry")
         self.record_provider(attempt, read, outcome="unknown")
         with self.assertRaisesRegex(ValueError, "already been"):
             self.claim_provider(attempt, "submit", approval=self.provider_approval(changed))
+        terminal_check = self.claim_provider(attempt, "status")
+        recovered = self.artifact({"origin": "fixture", "receipt_reference": "original-host-response",
+                                   "request_sha256": changed["request_sha256"], "task_id": "original-job"})
+        terminal = self.record_provider(attempt, terminal_check, outcome="failed",
+                                        task_id="original-job", recovery=recovered)
+        self.assertEqual((terminal["state"], terminal["task_id"]), ("failed", "original-job"))
 
     def test_tripo_recovery_uses_original_creating_tool_and_key(self):
         attempt = self.provider_attempt("tripo-studio-mcp")
@@ -173,6 +181,8 @@ class ArtStages(unittest.TestCase):
         self.assertEqual(lookup["dispatch"]["tool"], "tripo_get_model_task_by_idempotency_key")
         self.assertEqual(lookup["dispatch"]["arguments"], {"creation_tool": "tripo_image_to_model",
                                                           "idempotency_key": key})
+        with self.assertRaisesRegex(ValueError, "original task ID"):
+            self.record_provider(attempt, lookup, outcome="failed")
         recovered = self.record_provider(attempt, lookup, outcome="pending", task_id="fixture-task")
         self.assertEqual(recovered["task_id"], "fixture-task")
         read = self.claim_provider(attempt, "status")
@@ -239,6 +249,23 @@ class ArtStages(unittest.TestCase):
                                               self.plan[attempt["packet"]["stage"]]["shots"]}}
         artifacts["provider-import"] = self.artifact({**handoff, "origin": "fixture", "blend": artifacts["blend"]})
         return artifacts
+
+    def test_provider_delivery_restores_only_the_recorded_glb(self):
+        attempt = self.provider_attempt()
+        original = self.fixture_provider_result(attempt, self.prepare_provider(attempt))
+        glb = original["provider-glb"]
+        source = self.root / glb["path"]
+        raw = source.read_bytes()
+        source.unlink()
+        with self.assertRaisesRegex(ValueError, "Artifact bytes changed"):
+            self.call("provider-handoff", stage="blockout", attempt=attempt["id"])
+        retry = self.claim_provider(attempt, "retrieve")
+        with self.assertRaisesRegex(ValueError, "recorded artifact pins"):
+            self.record_provider(attempt, retry, outcome="delivered",
+                                 artifacts={"glb": self.artifact(raw[:-1] + b"x", "glb")})
+        source.write_bytes(raw)
+        restored = self.record_provider(attempt, retry, outcome="delivered", artifacts={"glb": glb})
+        self.assertEqual(restored["artifacts"]["glb"], glb)
 
     def test_provider_edit_keeps_detail_baseline_and_routes_geometry_drift(self):
         attempt = self.provider_attempt(goal="texture")
