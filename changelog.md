@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.0 (2026-11-30)
+
+### Added
+
+- Transfer selected Backlog entries to Pending in one queue update. The transfer preserves task context, priority, dependencies and provenance and returns the original result on retry.
+- Reconcile delivered Backlog entries using a verified terminal outcome or committed release acceptance evidence tied to the exact finding.
+
+### Fixed
+
+- Reject transfer replay when the original Backlog entry is active again. Keep Backlog history out of Pending dependency decisions and read accepted evidence from the recorded Git commit.
+
 ## 0.11.0 (2026-11-30)
 
 ### Added
