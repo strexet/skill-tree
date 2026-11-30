@@ -106,3 +106,16 @@ test('the installed Full Cycle prepares the original existing PR handoff',t=>{
  assert.deepEqual(seen.authorization,original.authorization);
  assert.equal(git('show-ref'),refs);
 });
+
+test('the installed Full Cycle preserves the attached qualification on resume',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'skill-tree-installed-qualification-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ run('git',['init','-b','develop',root]);
+ run(process.execPath,[cli,'--target',root,'--only','codex','--flavor','general','--skills','skill-tree-full-cycle']);
+ const helper=path.join(root,'.agents/skills/skill-tree-full-cycle/scripts/pr-review-state.py');
+ const output=run('python3',['-B',path.join(core,'tests/test-pr-review-cycle.py'),
+  'FullCycleQualificationTests.test_pr25_blocks_without_suite_then_merges_after_current_pass',
+  'FullCycleQualificationTests.test_standalone_gate_and_exact_legacy_adoption'],
+  {cwd:root,timeout:120000,env:{...process.env,SKILL_TREE_FIXTURE_REVIEW_HELPER:helper,GIT_CONFIG_GLOBAL:os.devNull}});
+ assert.equal(output,'');
+});

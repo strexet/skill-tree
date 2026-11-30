@@ -405,6 +405,13 @@ def provision(store, run, payload):
     run['workspace'] = spec
     run['cleanup_origin_sha256'] = locator_path_sha256(path)
     run['delivery'] = {'implementation': 'in-progress', 'publication': 'not-requested', 'status': 'implementation-in-progress', 'authorization': payload.get('delivery_authorization', {})}
+    if payload.get('full_cycle_delivery') is True or run.get('full_cycle_wave'):
+        grant = run['delivery']['authorization']
+        instruction=grant.get('owner_instruction',grant.get('instruction'))
+        run['delivery']['final_qualification'] = {
+            'run_id': run['id'], 'target_branch': grant['target_branch'],
+            'owner_instruction_sha256': hashlib.sha256(instruction.encode()).hexdigest(),
+        }
     run['workspace_state'] = 'reserved'
     return path
 

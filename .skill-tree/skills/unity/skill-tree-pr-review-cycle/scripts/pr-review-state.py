@@ -439,6 +439,9 @@ def reviewed(record,snapshot,payload,*,store=None):
             state.pop('code_review', None)
             state['phase'] = 'code-review'
         elif snapshot.get('pr'):
+            if record.get('final_qualification'):
+                coverage=payload.get('final_validation_coverage')
+                state['coverage']=full_cycle_coverage(state,snapshot['changed_files'],coverage)
             candidate = final_validation_candidate(record, snapshot)
             if state.get('code_review') != candidate:
                 state['code_review'] = candidate
@@ -552,6 +555,50 @@ def matching_publication_run(registry, canonical, caller, record, relative, *, a
     if len(matches) > 1:
         raise ReviewError('Publication run identity is ambiguous')
     return matches[0] if matches else None
+
+
+def bind_full_cycle_qualification(record, run, snapshot, payload, params=None):
+    selected=payload.get('full_cycle_run_id')
+    if 'full_cycle_run_id' in payload and (not isinstance(selected,str)
+            or not re.fullmatch('WR-[a-f0-9-]{36}',selected)):
+        raise ReviewError('Select the exact registered Full Cycle run for the publication')
+    policy=(run or {}).get('delivery',{}).get('final_qualification')
+    retained=record.get('final_qualification')
+    if not (selected or policy is not None or retained is not None):
+        return
+    if not run or (selected is not None and selected!=run['id']):
+        raise ReviewError('Select the exact registered Full Cycle run for the publication')
+    workspace=run.get('workspace',{})
+    if (workspace.get('repo_id')!=snapshot['repo_id']
+            or workspace.get('branch')!=snapshot['source_branch']
+            or workspace.get('remote')!=snapshot['remote']
+            or workspace.get('remote_id')!=snapshot.get('remote_id')):
+        raise ReviewError('Full Cycle qualification requires the exact run source and repository')
+    if policy is None:
+        grant=run['delivery'].get('authorization',{})
+        instruction=payload.get('instruction','')
+        original=grant.get('owner_instruction')
+        if (selected!=run['id'] or params is None or payload.get('instruction_origin')!='owner'
+                or not isinstance(instruction,str) or not instruction.strip()
+                or not grant.get('pr') or grant.get('target_branch')!=snapshot['target_branch']
+                or (original!=instruction if original is not None
+                    else grant.get('instruction_digest')!=params['authorization']['instruction_digest'])):
+            raise ReviewError('Bind the legacy Full Cycle from the exact source checkout with the original owner grant')
+        policy={'run_id':run['id'],'target_branch':snapshot['target_branch'],
+                'owner_instruction_sha256':hashlib.sha256(instruction.encode()).hexdigest()}
+    if (not isinstance(policy,dict) or policy.get('run_id')!=run['id']
+            or policy.get('target_branch')!=snapshot['target_branch']
+            or not re.fullmatch('[a-f0-9]{64}',str(policy.get('owner_instruction_sha256','')))
+            or (retained is not None and retained!=policy)):
+        raise ReviewError('Full Cycle qualification differs from the recorded run or target')
+    if retained is None:
+        record['final_qualification']=deepcopy(policy)
+        if record['status']=='pr-ready':
+            record['status']='pr-review-in-progress'
+        state=record.get('final_validation')
+        if state:
+            state.pop('code_review',None)
+            state['phase']='code-review'
 
 
 def publication_recovery_preview(root, publication_id, payload):
@@ -1100,7 +1147,10 @@ def final_validation_candidate(record, snapshot):
         raise ReviewError('Final validation requires the exact current provider PR')
     return digest({'scope': identity(snapshot), 'pr': pr,
                    'files': sorted(snapshot['changed_files']),
-                   'definition': record['final_validation']['definition_sha256']})
+                   'definition': record['final_validation']['definition_sha256'],
+                   **({'coverage':record['final_validation'].get('coverage'),
+                       'exclusions':record['final_validation'].get('exclusions',[])}
+                      if record.get('final_qualification') else {})})
 
 
 @contextmanager
@@ -1179,15 +1229,105 @@ def final_validation_inputs(store, snapshot, path):
         return root, checkout, final_validation_definition(root, snapshot['head'], path)
 
 
-def declare_final_validation(store, record, snapshot, request, *, existing):
-    if not isinstance(request, dict) or set(request) != {'path'}:
+def target_final_validation_policy(root, base):
+    required=[]
+    optional={}
+    for path in ('.skill-tree/config/repository.json','.skill-tree/validation-recipes.json'):
+        entry=ws.local_git(root,'ls-tree','-z',base,'--',path).stdout
+        if not entry:
+            continue
+        match=re.fullmatch(rb'100(?:644|755) blob ([a-f0-9]{40}|[a-f0-9]{64})\t[^\0]+\0',entry)
+        if not match:
+            raise ReviewError('Final validation target policy requires committed regular recipe files')
+        oid=match[1].decode()
+        if int(ws.local_git_text(root,'cat-file','-s',oid))>65536:
+            raise ReviewError('Final validation target policy exceeds the read limit')
+        config=json.loads(ws.local_git(root,'cat-file','blob',oid).stdout)
+        if not isinstance(config,dict):
+            raise ReviewError('Invalid committed final validation target recipes')
+        if path=='.skill-tree/config/repository.json' and config.get('role')!='source':
+            continue
+        if type(config.get('schema')) is not int or config['schema']!=1 or not isinstance(config.get('recipes',{}),dict):
+            raise ReviewError('Invalid committed final validation target recipes')
+        for recipe in config.get('recipes',{}).values():
+            if not isinstance(recipe,dict):
+                raise ReviewError('Invalid committed final validation target recipe')
+            link=recipe.get('delivery_validation')
+            if link is not None:
+                if (not isinstance(link,dict) or not isinstance(link.get('path'),str)
+                        or not isinstance(link.get('check_id'),str) or not isinstance(recipe.get('argv'),list)):
+                    raise ReviewError('Invalid committed target delivery-validation link')
+                required.append((link['path'],link['check_id'],recipe['argv']))
+        if path=='.skill-tree/validation-recipes.json':
+            optional=config.get('full_cycle_optional_checks',{})
+    if (not isinstance(optional,dict) or any(not isinstance(ids,list)
+            or any(not isinstance(check,str) or not re.fullmatch('[a-z][a-z0-9-]{0,63}',check) for check in ids)
+            for ids in optional.values())):
+        raise ReviewError('Full Cycle optional checks require suite paths and explicit check IDs')
+    return required, optional
+
+
+def effective_final_checks(state):
+    excluded={row['check_id'] for row in state.get('exclusions',[])}
+    return [check for check in state['checks'] if check['id'] not in excluded]
+
+
+def verify_full_cycle_suite(root, base, state):
+    required,optional=target_final_validation_policy(root,base)
+    checks={check['id']:check['argv'] for check in effective_final_checks(state)}
+    for _,check,argv in required:
+        if checks.get(check)!=argv:
+            raise ReviewError('Full Cycle suite must retain the committed target recipe check: '+check)
+    if not checks or any(row['check_id'] not in optional.get(state['path'],[])
+                        for row in state.get('exclusions',[])):
+        raise ReviewError('Current target policy does not permit the Full Cycle check exclusion')
+
+
+def full_cycle_coverage(state, files, coverage):
+    checks={check['id'] for check in state['checks']}
+    touched=set(files)
+    if (not isinstance(coverage,dict) or set(coverage)!=checks
+            or any(not isinstance(paths,list) or not paths or any(not isinstance(path,str) for path in paths)
+                   or len(set(paths))!=len(paths) for paths in coverage.values())
+            or {path for paths in coverage.values() for path in paths}-touched):
+        raise ReviewError('Map every final check to relevant changed paths and cover the full reviewed diff')
+    effective={check['id'] for check in effective_final_checks(state)}
+    if {path for check in effective for path in coverage[check]}!=touched:
+        raise ReviewError('The remaining final checks must cover the full reviewed diff')
+    return {check:sorted(paths) for check,paths in coverage.items()}
+
+
+def declare_final_validation(store, record, snapshot, request, *, existing, payload=None):
+    full_cycle=record.get('final_qualification')
+    allowed={'path','exclude_checks'} if full_cycle else {'path'}
+    if not isinstance(request, dict) or 'path' not in request or set(request)-allowed:
         raise ReviewError('Final validation declaration requires one exact definition path')
     if snapshot.get('state') in {'CLOSED', 'MERGED'}:
         raise ReviewError('Declare final validation before publication closes')
-    _, _, definition = final_validation_inputs(store, snapshot, request['path'])
+    root, _, definition = final_validation_inputs(store, snapshot, request['path'])
     state = record.get('final_validation')
-    if existing:
-        if state is None or any(state.get(key) != value for key, value in definition.items()):
+    if full_cycle:
+        excluded=request.get('exclude_checks',[])
+        known={check['id'] for check in definition['checks']}
+        if (not isinstance(excluded,list) or any(not isinstance(check,str) or check not in known for check in excluded)
+                or len(set(excluded))!=len(excluded)):
+            raise ReviewError('Select unique named checks from the Full Cycle suite for exclusion')
+        if excluded:
+            grant=payload or {}
+            original=grant.get('instruction','')
+            owner_lines=instructions(instruction_lines(original)).splitlines()
+            instruction_hash=hashlib.sha256(original.encode()).hexdigest()
+            if (grant.get('instruction_origin')!='owner' or instruction_hash!=full_cycle['owner_instruction_sha256']
+                    or any(not any(line.strip().casefold() in (
+                        'skip final check '+check, 'пропусти финальную проверку '+check)
+                        for line in owner_lines) for check in excluded)):
+                raise ReviewError('Each final check exclusion requires a direct named instruction in the original Full Cycle grant')
+            definition['exclusions']=[{'check_id':check,'owner_instruction_sha256':instruction_hash}
+                                      for check in sorted(excluded)]
+        verify_full_cycle_suite(root,snapshot['base_oid'],definition)
+    if state is not None or (existing and not full_cycle):
+        if (state is None or any(state.get(key) != value for key, value in definition.items())
+                or state.get('exclusions',[])!=definition.get('exclusions',[])):
             raise ReviewError('The publication already binds a different final validation declaration')
         return
     record['final_validation'] = {
@@ -1206,11 +1346,14 @@ def verified_final_validation(store, record, snapshot):
     root, checkout, definition = final_validation_inputs(store, snapshot, state['path'])
     if any(state.get(key) != value for key, value in definition.items()):
         raise ReviewError('Final validation definition differs from the original publication declaration')
+    if record.get('final_qualification'):
+        verify_full_cycle_suite(root,snapshot['base_oid'],state)
+        full_cycle_coverage(state,snapshot['changed_files'],state.get('coverage'))
     return root, candidate, checkout
 
 
 def final_validation_results(root, state, attempt_id, attempt, results):
-    checks = state['checks']
+    checks = effective_final_checks(state)
     if (not isinstance(results, list) or any(not isinstance(row, dict) for row in results)
             or [row.get('id') for row in results] != [check['id'] for check in checks]):
         raise ReviewError('Final validation requires one result per declared check in declaration order')
@@ -1298,6 +1441,11 @@ def ready(record,snapshot,*,store=None):
         if api_locks:record['api_lock_review']=api_locks
         else:record.pop('api_lock_review',None)
     if not record.get('pr') or not record['pr'].get('id') or not record['pr'].get('url'):raise ReviewError('PR readiness requires the existing provider PR identity and URL')
+    if record.get('final_qualification'):
+        if record['final_qualification']['target_branch']!=snapshot['target_branch']:
+            raise ReviewError('Full Cycle final qualification belongs to the original target')
+        if 'final_validation' not in record:
+            raise ReviewError('Full Cycle requires a committed final validation suite before readiness')
     if 'final_validation' in record:
         if record.get('inspection', {}).get('key') != review_key(snapshot):
             raise ReviewError('Inspect current provider discussions and checks before readiness')
@@ -2198,7 +2346,10 @@ def dispatch(args):
                     overrides=payload.get('run_overrides',(original or {}).get('review_requirements',{}).get('configuration',{}).get('run_overrides',{}))
                     prepared_review=review_requirement_plan(store,snapshot,record=original,package_root=payload.get('package_root'),run_overrides=overrides,publication_id=key)
                 store._review_requirement_preflight=prepared_review
-                if args.command in {'ready','merge-gate'}:
+                request=payload.get('request')
+                fresh_merge = (args.command=='operation' and isinstance(request,dict) and request.get('operation')=='merge'
+                               and payload.get('key') not in (original or {}).get('operations',{}))
+                if args.command in {'ready','merge-gate'} or fresh_merge:
                     prior=canonical/('.skill-tree/history/publications/pub-'+key+'.json')
                     inspected_carrier=_retire_review_hook_references(store,json.loads(prior.read_text()),snapshot) if prior.exists() else None
                     if inspected_carrier:
@@ -2222,10 +2373,15 @@ def dispatch(args):
                         retarget=bool(record and record['identity']['target_branch']!=snapshot['target_branch'])
                         result=reconcile(record,snapshot,retarget=params if args.publication_id else None) if record else new_record(snapshot,params)
                         result['publication_id']=key
+                        state=store.load() if store.state.exists() else None
+                        registry=(state or {}).get('run_registry') or {}
+                        run=matching_publication_run(registry,canonical,root,result,relative,attach=True)
+                        if snapshot.get('state') not in {'CLOSED','MERGED'}:
+                            bind_full_cycle_qualification(result,run,snapshot,payload,params)
                         if 'final_validation' in payload:
                             if not params['authorization'].get('pr'):
                                 raise ReviewError('Declaring final validation requires the direct publication invocation')
-                            declare_final_validation(store, result, snapshot, payload['final_validation'], existing=record is not None)
+                            declare_final_validation(store, result, snapshot, payload['final_validation'], existing=record is not None,payload=payload)
                         if not record and snapshot.get('state') in {'MERGED', 'CLOSED'}:
                             result = reconcile(result, snapshot)
                         if prepared_review and 'review_requirements' not in result:result['review_requirements']=_frozen_review_requirements(store,prepared_review)
@@ -2235,6 +2391,16 @@ def dispatch(args):
                             result['authorization']=params['authorization']
                     else:
                         if not record:raise ReviewError('Initialize or select the existing publication record')
+                        if args.command in {'ready','merge-gate','final-validation'} or fresh_merge:
+                            if snapshot.get('state') not in {'CLOSED','MERGED'} and record.get('status')!='merged':
+                                state=store.load() if store.state.exists() else None
+                                registry=(state or {}).get('run_registry') or {}
+                                run=matching_publication_run(registry,canonical,root,record,relative)
+                                run_policy=(run or {}).get('delivery',{}).get('final_qualification')
+                                if not snapshot and (run_policy or record.get('final_qualification')):
+                                    raise ReviewError('Fresh Full Cycle merge preparation requires a current provider snapshot')
+                                if snapshot:
+                                    bind_full_cycle_qualification(record,run,snapshot,{})
                         if args.command=='observe':result=reconcile(record,snapshot)
                         elif args.command=='review':result=reviewed(record,snapshot,payload['review'],store=store)
                         elif args.command=='inspection':result=inspected(record,snapshot,payload['inspection'])
@@ -2263,6 +2429,16 @@ def dispatch(args):
                                     or (record['status'] == 'merged' or not record.get('pr'))
                                     and record['identity']['head'] != snapshot.get('head')):
                                 raise ReviewError('Operation snapshot differs from the selected publication')
+                            if fresh_merge and record.get('final_qualification'):
+                                request=payload['request']
+                                if (payload.get('result') is not None or snapshot.get('state')!='OPEN'
+                                        or request.get('head')!=snapshot.get('head')
+                                        or request.get('target_branch')!=snapshot.get('target_branch')
+                                        or request.get('number')!=(requested or {}).get('number')
+                                        or request.get('repository')!=snapshot.get('base_repository')
+                                        or request.get('method') not in {'merge','squash','rebase'}):
+                                    raise ReviewError('Prepare the fresh Full Cycle merge on the exact open PR before recording a result')
+                                record=merge_gate(record,snapshot,store=store)
                             result=operation(record,payload['key'],payload['request'],payload.get('result'))
                 observed_integration = (args.command in {'init', 'observe', 'review', 'inspection', 'ready', 'merge-gate'}
                                         and snapshot.get('state') == 'MERGED' and result['status'] == 'merged')
@@ -2294,12 +2470,17 @@ def dispatch(args):
                     registry=(state or {}).get('run_registry') or {}
                     run = matching_publication_run(registry, canonical, root, result, relative,
                                                    attach=args.command == 'init' and not explicit_source)
+                    if result['status'] not in {'blocked','merged'} and 'final_qualification' in result:
+                        bind_full_cycle_qualification(result,run,snapshot or result['identity'],
+                            payload if args.command=='init' else {},params if args.command=='init' else None)
                     carrier_write={relative:json.dumps(result,sort_keys=True,indent=2)+'\n'}
                     if not run:
                         store.commit(carrier_write)
                     else:
                         run.setdefault('delivery',{})['publication']=relative
                         delivery = run['delivery']
+                        if 'final_qualification' in result:
+                            delivery['final_qualification']=result['final_qualification']
                         delivery['status'] = result['status']
                         delivery['authorization'] = result['authorization']
                         if 'local_target_sync' in result:

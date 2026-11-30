@@ -1485,6 +1485,209 @@ if args[0] == 'api':
         self.assertEqual(self.git(self.root, 'rev-parse', 'release/main'), self.source)
 
 
+class FullCycleQualificationTests(unittest.TestCase):
+    def setUp(self):
+        spec=importlib.util.spec_from_file_location('full_cycle_fixture',CORE/'tests/test-local-delivery.py')
+        fixture=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fixture)
+        self.local=fixture.LocalDeliveryTests()
+        self.addCleanup(self.local.doCleanups)
+        self.local.setUp()
+        self.wf=fixture.wf
+        self.instruction='Deliver the selected task through Full Cycle, then merge into develop'
+        self.check={'id':'suite','argv':['python3','-c',
+            "from pathlib import Path; assert Path('source.py').read_text() == 'value = 3\\n'"]}
+        self.suite={'checks':[self.check]}
+        self.publication=None
+
+    def prepare(self, *, started_as_full_cycle=True):
+        local=self.local
+        task=local.task('Deliver through exact final validation')
+        options={'expected_source_hash':self.wf.file_hash(local.store.future),
+            'delivery_authorization':{'pr':True,'merge':True,'target_branch':'develop','owner_instruction':self.instruction}}
+        if started_as_full_cycle:
+            options['full_cycle_delivery']=True
+        self.run=self.wf.start(self.wf.Store(local.root,neutral=True),'next',task,workspace=options)
+        local.source=local.location(self.run)
+        local.selected=self.wf.Store(local.source,self.run['id'])
+        (local.source/'source.py').write_text('value = 2\n')
+        local.accept_source(task)
+        (local.source/'final-suite.json').write_text(json.dumps(self.suite))
+        local.git(local.source,'add','source.py','report.json','final-suite.json')
+        local.git(local.source,'commit','-m','Fixture delivers source and final suite')
+        self.wf.advance(local.selected)
+        self.wf.finish(local.selected)
+        (local.root/'.git/info/exclude').write_text('.skill-tree/local/\n')
+        self.snapshot={
+            'repo_id':self.run['workspace']['repo_id'],'remote':'origin',
+            'remote_id':self.run['workspace']['remote_id'],
+            'source_branch':self.run['workspace']['branch'],'target_branch':'develop',
+            'base_oid':self.run['workspace']['base_commit'],'same_repository':True,
+            'candidate_objects_required':True,'state':'OPEN','mergeable':'MERGEABLE',
+            'pr':{'id':'PR_full_cycle_fixture','number':25,'url':'https://example.invalid/pr/25'},
+            'checks':[],'checks_known':True,'required_checks_missing':[],
+            'approvals_known':True,'approvals_required':False,
+            'reviews':[],'comments':[],'threads':[],
+        }
+        self.refresh_head()
+
+    def refresh_head(self):
+        local=self.local
+        self.snapshot['head']=local.git(local.source,'rev-parse','HEAD')
+        self.snapshot['changed_files']=local.git(local.source,'diff','--name-only',
+            self.snapshot['base_oid']+'...'+self.snapshot['head']).splitlines()
+
+    def invoke(self, command, *, error=None, caller=None, **fields):
+        local=self.local
+        request=local.base/'final-qualification-request.json'
+        request.write_text(json.dumps({'snapshot':self.snapshot,'instruction':self.instruction,
+            'instruction_origin':'owner','target_branch':'develop','merge':True,**fields}))
+        helper=os.environ.get('SKILL_TREE_FIXTURE_REVIEW_HELPER',str(CORE/'common/scripts/pr-review-state.py'))
+        args=['python3','-B',helper,command,str(caller or local.source),'--input',str(request)]
+        if self.publication:
+            args+=['--publication-id',self.publication]
+        result=subprocess.run(args,text=True,capture_output=True,timeout=35)
+        self.assertEqual(result.returncode,2 if error else 0,result.stdout+result.stderr)
+        body=json.loads(result.stdout)
+        if error:
+            self.assertIn(error,body['error'])
+        elif command=='init':
+            self.publication=body['publication_id']
+        return body
+
+    def review(self, *, cover=False):
+        snap=self.snapshot
+        payload={key:snap[key] for key in ('head','base_oid','target_branch')}
+        payload.update(files=snap['changed_files'],context_inspected=True,discussions_inspected=True,
+                       checks_inspected=True,findings=[])
+        if cover:
+            payload['final_validation_coverage']={check['id']:snap['changed_files'] for check in self.suite['checks']}
+        return self.invoke('review',review=payload)
+
+    def attempt(self, id_, verb, **fields):
+        return self.invoke('final-validation',final_validation={'action':verb,'attempt_id':id_,**fields})
+
+    def execute(self, id_):
+        prepared=self.attempt(id_,'prepare')['final_validation']
+        attempt=prepared['attempts'][id_]
+        excluded={row['check_id'] for row in prepared.get('exclusions',[])}
+        results=[]
+        for check in prepared['checks']:
+            if check['id'] in excluded:
+                continue
+            outcome=subprocess.run(check['argv'],cwd=self.local.source,capture_output=True,text=True,timeout=10)
+            relative=f"{prepared['evidence_root']}/{id_}/{check['id']}.json"
+            artifact=self.local.source/relative
+            artifact.parent.mkdir(parents=True,exist_ok=True)
+            artifact.write_text(json.dumps({'candidate':attempt['candidate'],'attempt_id':id_,
+                'check_id':check['id'],'argv':check['argv'],'exit_code':outcome.returncode,
+                'output':outcome.stdout+outcome.stderr}))
+            results.append({'id':check['id'],'exit_code':outcome.returncode,
+                            'evidence':{'path':relative,'sha256':hashlib.sha256(artifact.read_bytes()).hexdigest()}})
+        return self.attempt(id_,'record',results=results)
+
+    def operation(self):
+        return {'key':'merge-fixture','request':{'operation':'merge','head':self.snapshot['head'],
+            'target_branch':'develop','number':25,'method':'merge'}}
+
+    def test_pr25_blocks_without_suite_then_merges_after_current_pass(self):
+        self.prepare()
+        self.invoke('init')
+        self.review()
+        self.invoke('merge-gate',error='Full Cycle requires a committed final validation suite')
+        self.invoke('ready',caller=self.local.root,source_checkout=str(self.local.source),
+                    error='Full Cycle requires a committed final validation suite')
+        self.invoke('operation',error='Full Cycle requires a committed final validation suite',**self.operation())
+        self.invoke('operation',snapshot={},error='requires a current provider snapshot',**self.operation())
+        carrier=self.local.root/'.skill-tree/history/publications'/f'pub-{self.publication}.json'
+        original=carrier.read_bytes()
+        legacy=json.loads(original)
+        legacy.pop('final_qualification')
+        carrier.write_text(json.dumps(legacy))
+        try:
+            self.invoke('operation',snapshot={},error='requires a current provider snapshot',**self.operation())
+        finally:
+            carrier.write_bytes(original)
+        self.invoke('init',final_validation={'path':'final-suite.json'})
+        self.review(cover=True)
+        self.invoke('merge-gate',error='no verified passing final validation')
+        self.assertEqual(self.execute('first')['final_validation']['attempts']['first']['status'],'failed')
+        self.invoke('merge-gate',error='no verified passing final validation')
+        local=self.local
+        (local.source/'source.py').write_text('value = 3\n')
+        local.git(local.source,'commit','-am','Fix the checked behavior')
+        self.refresh_head()
+        self.invoke('merge-gate',error='Inspect current provider')
+        self.review(cover=True)
+        self.invoke('merge-gate',error='no verified passing final validation')
+        self.assertEqual(self.execute('current')['final_validation']['attempts']['current']['status'],'passed')
+        gate=self.invoke('merge-gate')
+        self.assertEqual(gate['final_validation']['phase'],'qualified')
+        wrong=self.operation()
+        wrong['request']['method']='unsupported'
+        self.invoke('operation',error='exact open PR',**wrong)
+        wrong=self.operation()
+        wrong['request']['repository']='fixture/wrong'
+        self.invoke('operation',error='exact open PR',**wrong)
+        self.invoke('operation',**self.operation())
+        target=local.base/'integrated-target'
+        local.git(local.root,'worktree','add',target,'develop')
+        local.git(target,'merge','--ff-only',self.snapshot['head'])
+        merge=local.git(target,'rev-parse','HEAD')
+        local.git(target,'push','origin','develop')
+        receipt=self.invoke('operation',snapshot={},result={'merged':True,'sha':merge},**self.operation())
+        self.assertEqual(receipt['operations']['merge-fixture']['state'],'confirmed')
+        self.snapshot.update(state='MERGED',merge_commit=merge)
+        merged=self.invoke('observe')
+        self.assertEqual(merged['status'],'merged')
+        self.assertEqual(merged['local_target_sync']['status'],'synchronized')
+        self.assertEqual(local.git(local.remote,'rev-parse','refs/heads/develop'),self.snapshot['head'])
+
+    def test_standalone_gate_and_exact_legacy_adoption(self):
+        self.prepare(started_as_full_cycle=False)
+        self.invoke('init')
+        self.review()
+        self.assertEqual(self.invoke('merge-gate')['status'],'pr-ready')
+        self.invoke('init',full_cycle_run_id='WR-00000000-0000-4000-8000-000000000000',
+                    error='exact registered Full Cycle run')
+        self.invoke('init',full_cycle_run_id=self.run['id'])
+        self.invoke('merge-gate',error='Full Cycle requires a committed final validation suite')
+
+
+    def test_named_exclusion_requires_owner_and_target_policy_and_keeps_recipe_check(self):
+        local=self.local
+        self.instruction+='\nskip final check optional\nskip final check suite'
+        self.suite['checks'].append({'id':'optional','argv':['python3','-c','raise SystemExit(2)']})
+        independent={'id':'other-required','argv':['python3','-c','print("fixture passed")']}
+        self.suite['checks'].append(independent)
+        policy={'schema':1,'recipes':{
+            'fixture-final':{'lane':'unit','argv':self.check['argv'],
+                             'delivery_validation':{'path':'final-suite.json','check_id':'suite'}},
+            'fixture-independent':{'lane':'unit','argv':independent['argv'],
+                                   'delivery_validation':{'path':'other-suite.json','check_id':'other-required'}}},
+            'full_cycle_optional_checks':{'final-suite.json':['optional','suite']}}
+        declaration=local.root/'.skill-tree/validation-recipes.json'
+        declaration.write_text(json.dumps(policy))
+        local.git(local.root,'add',str(declaration.relative_to(local.root)))
+        local.git(local.root,'commit','-m','Fixture target declares final policy')
+        base=local.git(local.root,'rev-parse','HEAD')
+        local.git(local.root,'branch','-f','develop',base)
+        local.git(local.root,'push','origin','develop')
+        self.prepare()
+        self.invoke('init')
+        request={'path':'final-suite.json','exclude_checks':['optional']}
+        self.invoke('init',instruction=self.instruction.splitlines()[0],final_validation=request,
+                    error='direct named instruction')
+        self.invoke('init',final_validation={**request,'exclude_checks':['suite']},
+                    error='must retain the committed target recipe check')
+        saved=self.invoke('init',final_validation=request)
+        self.assertEqual([row['check_id'] for row in saved['final_validation']['exclusions']],['optional'])
+        self.assertEqual(saved['authorization']['merge'],True)
+        self.review(cover=True)
+        self.assertEqual(self.execute('red')['final_validation']['attempts']['red']['status'],'failed')
+        self.invoke('merge-gate',error='no verified passing final validation')
+
+
 class ProviderCleanupTests(unittest.TestCase):
     def test_cleanup_follows_exact_provider_merge_to_the_live_target(self):
         self.check_provider_cleanup(carry_after_local_review=False)
