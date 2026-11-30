@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.11.0 (2026-11-30)
+
+### Added
+
+- What's Next shows the current workflow and orders Future tasks by priority and required dependencies.
+- The README explains installation, project profiles, specializations and owner decisions during Full Cycle.
+
+### Fixed
+
+- Full Cycle requires passing final validation for the exact reviewed pull request and current target before merge preparation. Resumed publications retain the registered run requirement and preserve existing provider gates.
+- What's Next keeps an owned resource inventory for installed helper verification and exposes zero callable plugin boundaries.
+- History retention protects reviewed merge receipts needed for deferred delivery cleanup.
+- Strict source validation skips machine-local run stories while preserving checks for authored content.
+
 ## 0.10.1 (2026-11-27)
 
 ### Fixed

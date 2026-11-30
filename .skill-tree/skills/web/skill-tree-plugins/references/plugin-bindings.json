@@ -3188,7 +3188,7 @@
   "configuration_digest": "944239f5c1b971c3b14dd1118b8908977d1bcaabd15946e44cbcfb1214db754d",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "c2a4433171af55960528c0bbb2e3ecef13f14dc6e598cefc8d2166a4759ef12d",
+  "identity": "2192ef96a6523f31fee1f59ef65519e6ea57bd4a5e69d73b24787941b21477c1",
   "operation": "skill-tree-plugins",
   "operations": {
     "skill-tree-3d": {
@@ -3298,7 +3298,7 @@
     "references/decision-governance.md": "9c8e67477e2fb76a78b5e87df8d59f458688d45f889886f986e9513c45c30c92",
     "references/installation-profile.md": "5a8ab3d1a37d094b679543ec3c32090a5102ef7fd5399ab1925cbfd4eb7bd235",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    "references/project-profile.md": "d0a05d40c902cbeeae820fe1906134e2f5adbe5ede31147063fa60a57b718afc",
+    "references/project-profile.md": "43bfce4334525679fa25be92e2ddd88160c2971858ccdb4e5285c4414fc48403",
     "references/validation-policy.md": "8ab3ed2b2f73595d4ebbff29af451cefb5f0b804ea1499be9dc385effff5f5f3",
     "references/web-development.md": "67bb456b2322e102e84e198ba89468159f59d05d7bed2c996d4eb97db38b1d90",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",

@@ -40,7 +40,7 @@ Flavor: web. Static compatibility only; execution remains unqualified.
       "lane": "static"
     }
   },
-  "source_version": "0.10.1",
+  "source_version": "0.11.0",
   "worktree_environment": {
     "exclusive_resources": [],
     "isolated_directories": [],
