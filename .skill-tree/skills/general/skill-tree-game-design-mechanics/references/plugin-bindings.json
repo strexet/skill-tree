@@ -934,6 +934,36 @@
       },
       {
         "anchor": "before",
+        "operation": "skill-tree-whats-next",
+        "phrase": "before skill-tree-whats-next"
+      },
+      {
+        "anchor": "before",
+        "operation": "skill-tree-whats-next",
+        "phrase": "before skill-tree: what's next"
+      },
+      {
+        "anchor": "during",
+        "operation": "skill-tree-whats-next",
+        "phrase": "during skill-tree-whats-next"
+      },
+      {
+        "anchor": "during",
+        "operation": "skill-tree-whats-next",
+        "phrase": "during skill-tree: what's next"
+      },
+      {
+        "anchor": "after",
+        "operation": "skill-tree-whats-next",
+        "phrase": "after skill-tree-whats-next"
+      },
+      {
+        "anchor": "after",
+        "operation": "skill-tree-whats-next",
+        "phrase": "after skill-tree: what's next"
+      },
+      {
+        "anchor": "before",
         "operation": "skill-tree-work-through-next",
         "phrase": "before skill-tree-work-through-next"
       },
@@ -1038,7 +1068,7 @@
         "phrase": "after-validation skill-tree-repo-documentation-audit"
       }
     ],
-    "digest": "63f44efc380d05942783b6229588c775c8545a9013a6a19450c73406f4bb2894",
+    "digest": "6e9aac3b603cee652b6a2e64c26f25dcb7b76a1606c0a04fb4e159ab9c81a689",
     "entries": [
       {
         "anchor": "before",
@@ -2809,6 +2839,63 @@
       },
       {
         "anchor": "before",
+        "boundary_id": "skill-tree-whats-next:before",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-whats-next",
+        "status": "resolved",
+        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+      },
+      {
+        "anchor": "during",
+        "boundary_id": "skill-tree-whats-next:during",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-whats-next",
+        "status": "resolved",
+        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+      },
+      {
+        "anchor": "after",
+        "boundary_id": "skill-tree-whats-next:after",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-whats-next",
+        "status": "resolved",
+        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+      },
+      {
+        "anchor": "before",
         "boundary_id": "skill-tree-work-through-next:before",
         "context_kinds": [
           "request",
@@ -3182,13 +3269,14 @@
       "skill-tree-process-future-pending",
       "skill-tree-repo-documentation",
       "skill-tree-repo-documentation-audit",
+      "skill-tree-whats-next",
       "skill-tree-work-through-next"
     ]
   },
-  "configuration_digest": "87750cec61522974d35e71eed46f1b2c790b521a438d2f90c3d7ca1f76ac796d",
+  "configuration_digest": "fe7f348838ef293569d77d7319ef35f45f4e2d16deec6b49dd96c1fd3ce54b6e",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "2829b1b0ad6d50770afa264a4da015f36de8a364393a7a019e1e4ff45473839c",
+  "identity": "67973e2440c83a7f5ce3b75fc24c2d093d5e4aa674182e6b8def67594794f06a",
   "operation": "skill-tree-game-design-mechanics",
   "operations": {
     "skill-tree-3d": {
@@ -3283,6 +3371,9 @@
     },
     "skill-tree-repo-documentation-audit": {
       "title": "Skill-Tree: Audit Documents"
+    },
+    "skill-tree-whats-next": {
+      "title": "Skill-Tree: What's Next"
     },
     "skill-tree-work-through-next": {
       "title": "Skill-Tree: Work Through Next"

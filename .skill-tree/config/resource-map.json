@@ -1549,5 +1549,27 @@
       "api-contract-locks.js": "lib/api-contract-locks.js",
       "development-policies.js": "lib/development-policies.js"
     }
+  },
+  "skill-tree-whats-next": {
+    "references": {
+      "decision-governance.md": "common/references/decision-governance.md",
+      "document-rules.md": "common/references/document-rules.md",
+      "future-workflow.md": "common/references/future-workflow.md",
+      "installation-profile.md": "common/references/installation-profile.md",
+      "validation-policy.md": "common/references/validation-policy.md",
+      "whats-next.md": "common/references/whats-next.md",
+      "pending-task-intake.md": "common/references/pending-task-intake.md",
+      "workflow-metadata.md": "common/references/workflow-metadata.md",
+      "run-workspaces.md": "common/references/run-workspaces.md",
+      "plugin-invocation.md": "common/references/plugin-invocation.md"
+    },
+    "scripts": {
+      "decision-governance.py": "common/scripts/decision-governance.py",
+      "decision-orchestration.py": "common/scripts/decision-orchestration.py",
+      "run-workspaces.py": "common/scripts/run-workspaces.py",
+      "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "workflow-state.py": "common/scripts/workflow-state.py",
+      "whats-next.py": "common/scripts/whats-next.py"
+    }
   }
 }
