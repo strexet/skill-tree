@@ -714,7 +714,7 @@ def prepared_pending_items(tasks, items, *, batched):
     return accepted
 
 
-def intake_item(text,state,payload,batch_id,task_id):
+def intake_item(text,state,payload,batch_id,task_id,*,attach_to_run=True):
     tasks=parse(text)
     if not isinstance(payload,dict) or not isinstance(payload.get('title'),str) or not payload['title'].strip():
         raise WorkflowError('Intake item requires a title')
@@ -765,7 +765,7 @@ def intake_item(text,state,payload,batch_id,task_id):
         body+='\n\nPriority rationale:\n- Defect intake receives the highest open Pending, Prioritized or Backlog priority plus one; an empty queue uses the default-100 baseline.'
     assert_prose(payload['title']+'\n'+body)
     text=insert(text,'Pending Queue',render(payload['title'],meta,body))
-    run=state['active_run']
+    run=state['active_run'] if attach_to_run else None
     if run:
         run['pending_ids'].append(meta['id'])
         if not run.get('stop_reason'):run['phase']='capture-findings'
@@ -863,6 +863,134 @@ def intake(store,payload):
         if dispatch:extras.update(dispatch.extras(store,result,intake_text=text))
         store.save(text,state,extras)
         return result
+
+
+WORKFLOW_ERRORS = '.skill-tree/history/workflow-errors/'
+
+
+def workflow_error_request(payload):
+    fields = {'occurrence_id', 'component', 'signature', 'title', 'phase', 'revision', 'environment',
+              'error', 'inputs', 'steps', 'reproduction', 'expected_behavior', 'observed_behavior',
+              'impact', 'recovery_status', 'evidence'}
+    optional = {'task_id', 'run_id'}
+    if (not isinstance(payload, dict) or not fields <= payload.keys()
+            or payload.keys() - fields - optional - {'expected_source_hash'}):
+        raise WorkflowError('Workflow error capture requires the documented occurrence evidence')
+    if not re.fullmatch(r'[a-f0-9]{64}', str(payload.get('expected_source_hash', ''))):
+        raise WorkflowError('Workflow error capture requires the inspected queue source hash')
+    if not valid_id(payload['occurrence_id'], 'ER'):
+        raise WorkflowError('Workflow error capture requires a caller-held ER occurrence ID')
+    if ('task_id' in payload and not any(valid_id(payload['task_id'], prefix) for prefix in ('T', 'P', 'B'))
+            or 'run_id' in payload and not valid_id(payload['run_id'], 'WR')):
+        raise WorkflowError('Workflow error origin requires an exact task or run ID')
+    for key in fields - {'steps', 'evidence'}:
+        if not isinstance(payload[key], str) or not payload[key].strip():
+            raise WorkflowError('Workflow error evidence requires a nonempty ' + key)
+    for key in ('component', 'signature', 'title'):
+        if len(payload[key].splitlines()) != 1 or len(payload[key]) > 512:
+            raise WorkflowError('Workflow error identity requires a bounded single-line ' + key)
+    if payload['reproduction'] not in {'confirmed', 'unconfirmed'}:
+        raise WorkflowError('Workflow error reproduction must be confirmed or unconfirmed')
+    for key in ('steps', 'evidence'):
+        values = payload[key]
+        if (not isinstance(values, list) or (key == 'steps' and not values)
+                or any(not isinstance(value, str) or not value.strip() for value in values)):
+            raise WorkflowError('Workflow error evidence requires an ordered list of ' + key)
+    report = {key: payload[key] for key in payload if key != 'expected_source_hash'}
+    if len(dump(report).encode()) > 128 * 1024:
+        raise WorkflowError('Workflow error evidence exceeds the 128 KiB report limit')
+    return report
+
+
+def read_workflow_error_record(store, relative):
+    path = store.owned(relative)
+    if any(part.is_symlink() for part in (path, *path.parents) if part.is_relative_to(store.base)):
+        raise WorkflowError('Workflow error evidence cannot use a symlink')
+    try:
+        content = path.read_bytes()
+    except FileNotFoundError:
+        store.expect_unchanged(relative, None)
+        return None, None
+    sha = digest(content)
+    store.expect_unchanged(relative, sha)
+    data = json.loads(content)
+    if not isinstance(data, dict) or data.get('schema') != 1:
+        raise WorkflowError('Invalid workflow error record')
+    return data, sha
+
+
+def capture_error(store, payload, *, expected_queue_id=None):
+    if not store.neutral or store.run_id is not None:
+        raise WorkflowError('Workflow error capture requires standalone canonical routing')
+    report = workflow_error_request(payload)
+    occurrence_id = report['occurrence_id']
+    fingerprint = digest(dump([report['component'], report['signature']]).encode())
+    request_sha = digest(dump(report).encode())
+    group_path = WORKFLOW_ERRORS + fingerprint + '.json'
+    evidence_path = WORKFLOW_ERRORS + 'occurrences/' + occurrence_id.lower() + '.json'
+
+    with store.lock():
+        if expected_queue_id is not None:
+            registry = store.load().get('run_registry') or {}
+            if registry.get('queue_id') != expected_queue_id:
+                raise WorkflowError('The receiving workflow error queue differs from the verified registration')
+        recorded, evidence_sha = read_workflow_error_record(store, evidence_path)
+        if recorded and recorded.get('request_sha256') != request_sha:
+            raise WorkflowError('Workflow error occurrence ID already belongs to a different report')
+        group, _ = read_workflow_error_record(store, group_path)
+        if group is None:
+            group = {'schema': 1, 'fingerprint': fingerprint, 'occurrences': []}
+        occurrences = group.get('occurrences')
+        if (group.get('fingerprint') != fingerprint or not isinstance(occurrences, list)
+                or any(not isinstance(row, dict) or not valid_id(row.get('id'), 'ER')
+                       or not valid_id(row.get('pending_id'), 'P')
+                       or not re.fullmatch(r'[a-f0-9]{64}', str(row.get('sha256', ''))) for row in occurrences)
+                or len({row['id'] for row in occurrences}) != len(occurrences)):
+            raise WorkflowError('Invalid workflow error occurrence index')
+        existing = next((row for row in occurrences if row['id'] == occurrence_id), None)
+        if recorded:
+            if (existing is None or existing['sha256'] != evidence_sha or recorded.get('report') != report
+                    or recorded.get('fingerprint') != fingerprint
+                    or recorded.get('pending_id') != existing['pending_id']
+                    or type(recorded.get('created')) is not bool):
+                raise WorkflowError('Workflow error occurrence evidence and index disagree')
+            navigation = dump(manifest(store))
+            if file_hash(store.base / 'skill-tree.json') != digest(navigation.encode()):
+                store.commit({NAVIGATION: navigation})
+            return {'pending_id': existing['pending_id'], 'occurrence_id': occurrence_id,
+                    'fingerprint': fingerprint, 'created': recorded['created'], 'evidence_path': evidence_path}
+        if existing is not None:
+            raise WorkflowError('Indexed workflow error occurrence evidence is missing')
+
+        store.guard(payload['expected_source_hash'])
+        text = store.text()
+        state = store.load(text)
+        previous = occurrences[-1]['pending_id'] if occurrences else None
+        tasks = parse(text)
+        live = any(task['id'] == previous or previous in task.get('parent_pending_ids', []) for task in tasks)
+        pending_id = previous if live else identity('P')
+        if not live:
+            title = report['title'] + ' (' + fingerprint[:12] + ')'
+            if any(normalized(task['title']) == normalized(title) for task in tasks):
+                title += ' (' + occurrence_id[-8:] + ')'
+            item = {
+                'title': title,
+                'description': ('Workflow error evidence for the first occurrence.\n\n'
+                                '```json\n' + json.dumps(report, ensure_ascii=True, indent=2, sort_keys=True) + '\n```'),
+                'expected_behavior': 'The originating action reaches the expected result recorded in the reproduction scenario.',
+                'classification': {'kind': 'defect', 'reason': 'The execution route reported an observed error.'},
+                'source': '[All occurrence records](../history/workflow-errors/' + fingerprint + '.json).',
+            }
+            if previous:
+                item['context'] = 'Earlier Pending record: `' + previous + '`.'
+            text, _ = intake_item(text, state, item, None, pending_id, attach_to_run=False)
+        recorded = {'schema': 1, 'fingerprint': fingerprint, 'pending_id': pending_id,
+                    'created': not live, 'recorded_at': now(), 'request_sha256': request_sha, 'report': report}
+        evidence = dump(recorded)
+        occurrences.append({'id': occurrence_id, 'pending_id': pending_id, 'sha256': digest(evidence.encode())})
+        store.save(text, state, {group_path: dump(group), evidence_path: evidence})
+        return {'pending_id': pending_id, 'occurrence_id': occurrence_id, 'fingerprint': fingerprint,
+                'created': recorded['created'], 'evidence_path': evidence_path}
 
 
 BACKLOG_COMMANDS={'backlog-transfer-preview','backlog-transfer','backlog-reconcile'}
@@ -8937,9 +9065,10 @@ def clarification_mutate(store,command,payload):
 SHARED_WORKSPACE_ROUTING = 2
 
 
-def guard_shared_project(store):
+def guard_shared_project(store, *, include_canonical=False):
     """Require an explicit direct route within a registered shared workspace."""
-    homes = [store.source_root / '.skill-tree/.director', store.source_root / '.skill-tree-director']
+    roots = tuple(dict.fromkeys((store.source_root, store.root))) if include_canonical else (store.source_root,)
+    homes = [root / name for root in roots for name in ('.skill-tree/.director', '.skill-tree-director')]
     retained = []
     for home in homes:
         if home.is_symlink() or home.parent.is_symlink():
@@ -9494,7 +9623,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','validation-impact','validation-preflight','runs','export-run','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','validation-impact','validation-preflight','runs','export-run','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--standalone',action='store_true',help='Use the canonical queue and selected checkout without attaching to a registered controller.')
     parser.add_argument('--preview',type=Path,help='Retained Force Process Preview JSON')
     parser.add_argument('--receipt',type=Path,help='Original Process Pending receipt JSON')
@@ -9517,23 +9646,25 @@ def main(argv=None):
             payload=json.loads(args.input.read_text()) if args.input else {}
             print(dump(completion_prose_preview(payload)),end='')
             return 0
-        if args.standalone and (cmd not in {'intake','process','start','begin','implemented','prepare-check',
+        if args.standalone and (cmd not in {'intake','capture-error','process','start','begin','implemented','prepare-check',
                 'record-check','reconcile-check','resume-task','complete'} or args.run_id):
             raise WorkflowError('Standalone routing requires a scoped standalone command without a run ID')
+        if cmd == 'capture-error' and (not args.standalone or args.id or args.names is not None or args.apply):
+            raise WorkflowError('Workflow error capture requires standalone routing and exact occurrence input')
         store=Store(args.root,args.run_id,allow_unselected=args.standalone or cmd in {'index','runs','manifest','start','workspace-setup','recover-locator'},route_queue=cmd!='recover-locator',neutral=args.standalone);payload=json.loads(args.input.read_text()) if args.input else {}
         if args.expected_source_hash:payload['expected_source_hash']=args.expected_source_hash
         if cmd in {'intake','process','start'} and 'director_dispatch' in payload:
             if args.run_id or args.names is not None or args.apply or (args.id and cmd!='start'):
                 raise WorkflowError('Directed dispatch cannot infer a child or select another run')
             store=Store(args.root,allow_unselected=True,neutral=True)
-        routed_commands={'intake','process','start','begin'}|BACKLOG_COMMANDS
+        routed_commands={'intake','capture-error','process','start','begin'}|BACKLOG_COMMANDS
         if args.direct_project and cmd not in routed_commands:
             raise WorkflowError('Direct project routing requires an applicable project queue operation')
         directed_request=cmd in {'intake','process','start'} and 'director_dispatch' in payload
         if args.direct_project and directed_request:
             raise WorkflowError('Direct project routing conflicts with a Director dispatch envelope')
         if cmd in routed_commands and not args.direct_project and not directed_request:
-            guard_shared_project(store)
+            guard_shared_project(store, include_canonical=cmd == 'capture-error')
         if cmd in {'director-dispatch-read','director-dispatch'}:
             if args.run_id or args.id or args.names is not None or args.apply:
                 raise WorkflowError('Director dispatch requires exact canonical child input')
@@ -9598,6 +9729,7 @@ def main(argv=None):
             helper.wf=SimpleNamespace(**globals())
             result=helper.migrate(store,cmd,payload)
         elif cmd=='intake':result=intake(store,payload)
+        elif cmd=='capture-error':result=capture_error(store,payload)
         elif cmd in BACKLOG_COMMANDS:
             if args.run_id or args.id or args.names is not None or args.apply:
                 raise WorkflowError('Backlog changes use a standalone exact queue operation')

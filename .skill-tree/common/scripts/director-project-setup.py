@@ -242,6 +242,25 @@ def run(raw_root, command, request):
             return routing.preview(D, root, workspace, settings, pkg, products, request)
         return {'director':str(root), 'workspace':str(workspace), 'providers':hosts, 'projects':products,
                 'choices':['intake','status','audit','setup'] if products else ['existing','new','later']}
+    if command == 'project-capture-error':
+        D._object(request, {'project_id', 'queue_id', 'report'})
+        project_id = request['project_id']
+        D._require(D._token(project_id), 'Select the exact project from project-menu')
+        if project_id == 'coordinator':
+            queue_id, _, _ = D._inspect_owner(root)
+            checkout = root
+        else:
+            project = next((item for item in projects(root) if item['id'] == project_id), None)
+            D._require(project is not None and project['state'] == 'available',
+                       'Select an available registered project from project-menu')
+            D._require('intake' in project['allowed_effects'],
+                       'The registered project does not allow Pending intake')
+            queue_id = project['queue_id']
+            checkout = Path(project['checkout'])
+        D._require(request['queue_id'] == queue_id, 'Workflow error queue ownership changed')
+        store = D.WF.Store(checkout, allow_unselected=True, neutral=True)
+        receipt = D.WF.capture_error(store, request['report'], expected_queue_id=queue_id)
+        return {**receipt, 'project_id': project_id, 'queue_id': queue_id}
     if command == 'project-init':
         if request is not None:
             D._object(request, set(), {'operation_id'})

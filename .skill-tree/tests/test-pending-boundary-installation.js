@@ -35,6 +35,11 @@ for (const flavor of ['general', 'web', 'unity']) test(`${flavor} standalone int
   const isolated = path.join(base, 'standalone');
   fs.cpSync(path.join(root, '.agents/skills/skill-tree-add-pending-task'), isolated, {recursive:true});
   const helper = path.join(isolated, 'scripts/workflow-state.py');
+  const skill = fs.readFileSync(path.join(isolated, 'SKILL.md'), 'utf8');
+  const contract = fs.readFileSync(path.join(isolated, 'references/pending-task-intake.md'), 'utf8');
+  assert.match(skill, /Report every observed workflow bug or error/);
+  assert.match(contract, /capture-error <project> --standalone/);
+  assert.match(contract, /project-capture-error <director-root>/);
   run('python3', [helper, 'workspace-setup', root]);
   const stateFile = path.join(root, '.skill-tree/documents/future.json');
   const before = JSON.parse(fs.readFileSync(stateFile));
