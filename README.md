@@ -1,43 +1,95 @@
 # Skill Tree
 
-Skill Tree provides portable operations for repository documentation, intake, research, implementation, resumable orchestration, game design, narrative development, 3D asset production and plugin management. The default installation creates a Director workspace. Each registered project can use a general, web or Unity profile. Common contracts and concrete project capabilities compose into standalone packages with stable `skill-tree-*` names.
+Skill Tree packages repository workflows as skills for coding agents. Give an agent one task or a related list, describe the expected result and set the boundaries. Full Cycle carries the selected work through research, implementation, validation and review to one shared pull request. The owner receives the checked result and delivery evidence, or the precise decision or prerequisite needed to continue.
 
-[Installation](.skill-tree/documents/install.md) · [Validation](.skill-tree/common/references/validation-policy.md) · [Workflow](.skill-tree/common/references/future-workflow.md) · [Metadata](.skill-tree/common/references/workflow-metadata.md) · [Source manifest](.skill-tree/skill-tree.json) · [Conformance audit](.skill-tree/documents/workflow-redesign-conformance.md)
+## Capabilities
 
-Open a terminal in the workspace for Director. Run the launcher from the downloaded Skill Tree checkout. For example, select Codex with:
+| Area | What Skill Tree provides |
+| --- | --- |
+| Task planning | Capture requests in Pending, research and prioritize work, and clarify requirements through scoped questions. |
+| Implementation | Deliver one prioritized task or an exact group with tracked dependencies, isolated worktrees and resumable checkpoints. |
+| Review and delivery | Validate scoped changes, review the current PR candidate, fix findings and merge through the applicable approval and provider gates. |
+| Repository documentation | Initialize a documentation and task index, audit claims against implementation and create explicit documentation snapshots. |
+| Game design | Develop a GDD, look up reusable mechanics with source evidence, and design balance checks and playtests. |
+| Narrative and 3D | Develop stories and canon through author review, or deliver 3D assets through reference, Blender, texture, motion and Unity stages. |
+| Plugins | Browse known sources, inspect installed plugins and configure ordered contributions at supported operation boundaries. |
+
+[Feature index](.skill-tree/documents/features.md) · [Game design and GDD](.skill-tree/common/references/game-design-gdd.md) · [Source-backed mechanics lookup](.skill-tree/common/references/game-design-mechanics.md) · [Game balance](.skill-tree/common/references/game-design-balance-study.md) · [Narrative](.skill-tree/documents/narrative-workflow.md) · [3D asset workflow](.skill-tree/documents/skill-tree-3d-guide.md) · [Plugins](.skill-tree/documents/plugin-management-contract.md)
+
+## Specializations
+
+All project profiles share the core task and delivery workflow. The selected profile adds instructions and validation appropriate to the project's confirmed capabilities.
+
+| Project profile | When to use the profile |
+| --- | --- |
+| General | Use for repositories that need the shared workflow and project-owned validation recipes. |
+| Web | Use for web applications that need component, API and browser evidence for the changed routes or interactions. Supported resolved capabilities add matching resources. |
+| Unity | Use for Unity projects that need deterministic logic checks, the appropriate Unity Test Framework lane and explicit Editor, scene, save and runtime boundaries. |
+
+Director is the default workspace coordinator. Director helps connect existing projects or create new ones, routes requests to the appropriate canonical queue and coordinates assignments across registered projects. Each child project keeps the profile suited to the project. [Director workflow](.skill-tree/documents/director-workflow.md)
+
+## Installation and first use
+
+Check the Node.js, Python and Git requirements before installation. Choose an agent client with `--only <provider-id>`. Use the installer list command to discover supported provider IDs. [Toolchain requirements](.skill-tree/documents/dependencies.md) · [Client compatibility](.skill-tree/documents/agent-compatibility.md)
+
+### Director workspace
+
+Open a terminal in the workspace and run the launcher from the downloaded Skill Tree checkout.
 
 ```sh
 /path/to/skill-tree/install.sh --only codex
 ```
 
-On Windows, run `C:\path\to\skill-tree\install.ps1 --only codex` in PowerShell. Use `--target <workspace>` to choose another workspace and `--dry-run` for a preview. The installer creates `.skill-tree/.director/` and prints the installed host action. Invoke `skill-tree-director` from the workspace to connect an existing project, create one in a named subfolder or another directory, or continue later.
+On Windows, run the PowerShell launcher.
 
-For a direct individual profile:
-
-```sh
-node .skill-tree/bin/install.js --target <project-root> --only codex --flavor web --copy
+```powershell
+& "C:\path\to\skill-tree\install.ps1" --only codex
 ```
 
-Project-scoped copy installation includes owned receipts and a self-contained local profile manager. Static discovery never starts an Editor, server, browser or test suite. Missing test infrastructure remains a deduplicated setup finding. Installation and documentation initialization are separate operations; unknown or modified packages conflict even with `--force`.
+Use `--target <workspace>` to select another workspace or `--dry-run` to preview the operation. Open the workspace in the selected client and invoke `skill-tree-director` to connect or create a project. The workspace installation resides under `.skill-tree/.director/`.
 
-Invoke `skill-tree-plugins` to browse known sources, inspect installed packages and configure ordered bindings. Complete core installation starts with zero external plugins. The [management contract](.skill-tree/documents/plugin-management-contract.md) describes source intake, parameter values and exact confirmation.
+### Direct project installation
 
-Target documentation and task progress reside in `.skill-tree/documents/`. Schema 2 retains standalone single-run checkpoints; explicit workspace setup creates a schema-3 registry for isolated controllers sharing one canonical queue. Structured outcomes and bounded audit/run evidence reside in `.skill-tree/history/`. Focused Red/Green feedback remains immediate; compatible additional boundary checks can share a scoped group. Completion requires current passed check receipts.
+Run the Node installer from the downloaded source checkout. Select `general`, `web` or `unity` for the target project.
 
-Standalone Process Pending reports the prioritized list and waits when the developer has not selected a follow-on operation. The [owner handoff contract](.skill-tree/common/references/decision-governance.md#visible-owner-handoff) governs how operations present stops, questions and recommendations in the ordinary reply. Explicit Work Through Next and Implement All controllers continue through eligible required work inside the recorded scope. A checkpoint, profile or installed flavor supplies no independent execution, continuation, commit or publication permission.
+```sh
+node .skill-tree/bin/install.js --list
+node .skill-tree/bin/install.js --target "/path/to/project" --only codex --flavor web --copy
+```
 
-Invoke `skill-tree-full-cycle` to deliver one task or an explicit group from Pending through research and scoped implementation to one reviewed PR merged into `develop`. Required stops preserve the original batch, run and publication scope for resumption. [Full-cycle contract](.skill-tree/common/references/full-cycle.md)
+Open the target project in the selected client. Invoke `skill-tree-repo-documentation` to initialize documentation and a queue when the project needs setup. Installation discovers capabilities and copies the selected packages. Project dependencies, Editor sessions and tests require separate operations. [Installation guide](.skill-tree/documents/install.md)
 
-`skill-tree-clarify-tasks` supports explicit task and group interviews through source research and guarded revisions. Manual sessions use owner answers and confirmation. Auto sessions use recorded agent decisions under a bounded owner grant. Session records preserve the selected scope across interruption. Current semantic confirmation completes clarification. Implementation requires a separate instruction. The [clarification contract](.skill-tree/documents/task-clarification-contract.md) defines task holds and confirmation freshness.
+## Default delivery workflow
 
-`skill-tree-narative` guides narrative game projects through creative questions, draft development, continuity and gameplay review, and explicit author acceptance. The [narrative workflow](.skill-tree/documents/narrative-workflow.md) describes the project store and the playable example.
+Use Full Cycle to deliver one understood task or one explicit group through a reviewed PR. The direct order selects the scope and authorizes the implementation, scoped commits, source-branch push, shared PR and merge into `develop` subject to the current repository and provider gates.
 
-The game design operations cover [design and the GDD](.skill-tree/common/references/game-design-gdd.md), [mechanics](.skill-tree/common/references/game-design-mechanics.md) and [balance](.skill-tree/common/references/game-design-balance-study.md). The [3D guide](.skill-tree/documents/skill-tree-3d-guide.md) covers reference preparation, Blender, texturing, motion and Unity integration.
+An example request for a related group follows.
 
-Director coordinates registered folders and repositories from the selected client. The compatibility guide records which client operations have been exercised. [Client compatibility](.skill-tree/documents/agent-compatibility.md) The [Director workflow](.skill-tree/documents/director-workflow.md) describes assignment routing, owner decisions, diagnostics and controlled installation.
+```text
+Run Full Cycle for the following tasks in the current web repository.
 
-Source fixtures qualify deterministic helper/composer/installer behavior. Unity, browser, hosted/provider, device and actual agent-behavior qualification remain separate evidence boundaries. [Manual target update](.skill-tree/documents/manual-target-update.md) preserves the existing repository's identities and history without an automatic converter.
+- Preserve the selected search filter across a page reload.
+- Add a clear empty state for a filter with no results.
+- Cover both paths with the existing browser test setup.
 
-The [PR review cycle](.skill-tree/common/references/pr-review-cycle.md) supports a current source branch, a default develop target and merge disabled unless explicitly authorized. [Run workspaces](.skill-tree/common/references/run-workspaces.md) bind concurrent controller runs to isolated branches/worktrees and one canonical task queue. Explicit setup/adoption preserves supported checkpoints; semantic run-event envelopes carry scoped queue and completion changes without overwriting concurrent updates.
+Keep the existing URL format. Deliver the group in one reviewed PR to develop.
+```
 
-Relocated byte-matching installations support explicit local-manager `--rebind`; queue locator recovery remains separate and preserves retained checkpoints. Source recipes retain stable installed identities. Manager dry-run flags reject unsupported operations, merge examples grant no authorization, and snapshots exclude generated packages and maintenance copies. The [quality audit](.skill-tree/documents/skill-quality-audit.md) records repair evidence and eight bounded independent Codex observations.
+| Stage | What Skill Tree does | What the owner supplies |
+| --- | --- | --- |
+| Select scope | Resolves the project, queue and exact delivery scope. | Name the project, list the tasks, state the desired result and restrictions, and request Full Cycle directly. |
+| Capture and research | Records the original requests, checks current source, identifies dependencies and defines observable acceptance and validation. | Answer material product or scope questions and approve any expansion that needs additional authority. |
+| Plan and clarify | Records the plan and required decisions. Auto delegates in-scope decisions under the current grant. Manual asks the responsible owner at the decision point. | Supply missing intent or Manual acceptance when prompted. |
+| Implement and verify | Uses an isolated worktree for the admitted scope, runs required checks, fixes failures and records current acceptance evidence. | Provide access, a required manual check, or another prerequisite only when the handoff calls for owner action. |
+| Review and merge | Reviews one PR against the current candidate, resolves findings and repeats affected checks. Merges after the required checks, approvals and provider gates pass. | Complete owner-controlled or external approvals when required. Changes to target or delivery scope need a new instruction. |
+| Receive the outcome | Reports completed scope, validation results and limits, the shared PR and confirmed merge when applicable. A stop retains the exact scope and checkpoint. | Resolve the named blocker and select the offered continuation when the flow is stopped. |
+
+The agent carries the task list forward through research, checks and review. The owner can focus on goals and decisions instead of requesting each stage separately. For queue-only capture use Add Pending. For research and a prioritized list use Process Pending. For implementation of existing Ready work use Work Through Next or select an exact Implement All group. [Full Cycle contract](.skill-tree/common/references/full-cycle.md) · [Task workflow](.skill-tree/common/references/future-workflow.md) · [Owner handoffs](.skill-tree/common/references/decision-governance.md#visible-owner-handoff)
+
+## Evidence and project state
+
+The canonical queue and controller state live under `.skill-tree/documents/`. Completed outcomes and bounded audit and run records live under `.skill-tree/history/`. Registered worktrees isolate implementation while keeping one canonical queue.
+
+The accepted check receipts describe the source and environment actually tested. Browser, Unity, device, hosted and actual agent behavior require evidence from the applicable environment. A stopped or interrupted run retains the reason and the next safe action for the selected scope.
+
+[Validation policy](.skill-tree/common/references/validation-policy.md) · [Run workspaces](.skill-tree/common/references/run-workspaces.md) · [PR review cycle](.skill-tree/common/references/pr-review-cycle.md) · [Metadata](.skill-tree/common/references/workflow-metadata.md) · [Repository map](.skill-tree/documents/repository-map.md)
