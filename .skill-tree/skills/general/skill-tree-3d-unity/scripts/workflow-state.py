@@ -3245,7 +3245,8 @@ def freeze_reviewed_controller(store, payload):
             if not commit or workspaces.local_git(store.source_root,'merge-base','--is-ancestor',
                     commit,reviewed['identity']['head'],accepted=(0,1)).returncode:
                 raise WorkflowError('The reviewed run must include the accepted commit for '+tid)
-        delivery_pending=run['mode']=='all' or run['reviewed_local_delivery']['merge_at_finish']
+        delivery_pending = (run['mode'] == 'all' or run['reviewed_local_delivery']['merge_at_finish']
+                            or delivery.get('required_merge_method') == 'merge')
         delivery.update(implementation='completed',status='review-ready',
             order_completed=not delivery_pending,
             reviewed_source={**reviewed,'review_id':payload['review_id'],'review_hash':frame['orchestration_hash']})

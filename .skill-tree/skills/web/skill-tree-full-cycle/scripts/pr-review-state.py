@@ -546,11 +546,29 @@ def select_publication(store, snapshot, command, payload):
     return key
 
 
+def requires_director_merge_commit(run):
+    delivery = run.get('delivery', {})
+    return (delivery.get('required_merge_method') == 'merge'
+            or bool(run.get('reviewed_local_delivery') and run.get('workspace', {}).get('dispatch_owner_token')))
+
+
+def bound_delivery_target(run):
+    local_review = run.get('reviewed_local_delivery') or {}
+    if ws.local_merge_order(run) or local_review.get('merge_at_finish') or requires_director_merge_commit(run):
+        grant = run.get('delivery', {}).get('authorization', {})
+        return grant.get('target_branch', run.get('workspace', {}).get('base_branch'))
+    return None
+
+
 def matching_publication_run(registry, canonical, caller, record, relative, *, attach=False):
+    saved = record['identity']
     runs = list(registry.get('runs', {}).values())
     matches = [run for run in runs if run.get('delivery', {}).get('publication') == relative]
+    for run in matches:
+        target = bound_delivery_target(run)
+        if target is not None and target != saved['target_branch']:
+            raise ReviewError('An attached delivery requires its original target branch')
     if not matches and attach:
-        saved = record['identity']
         locator = ws.runtime(canonical) or {}
         for run in runs:
             workspace = run.get('workspace', {})
@@ -561,13 +579,12 @@ def matching_publication_run(registry, canonical, caller, record, relative, *, a
             reviewed_source = delivery.get('reviewed_source', {})
             local_review = run.get('reviewed_local_delivery')
             legacy_merge = ws.local_merge_order(run)
-            bound_target = (legacy_merge or (local_review or {}).get('merge_at_finish')
-                            or delivery.get('required_merge_method') == 'merge')
+            bound_target = bound_delivery_target(run)
             reviewed_handoff = (
                 (local_review or legacy_merge)
                 and delivery.get('status') in {'review-ready','reviewed-local-pending','local-delivery-pending'}
                 and reviewed_source.get('identity', {}).get('head', reviewed_source.get('source_head')) == saved['head']
-                and (not bound_target or grant.get('target_branch', workspace.get('base_branch')) == saved['target_branch'])
+                and (bound_target is None or bound_target == saved['target_branch'])
                 and record.get('authorization', {}).get('pr')
             )
             if (delivery.get('publication') != 'not-requested' or delivery.get('implementation') != 'completed'
@@ -2438,7 +2455,7 @@ def dispatch(args):
                         run=matching_publication_run(registry,canonical,root,result,relative,attach=True)
                         if snapshot.get('state') not in {'CLOSED','MERGED'}:
                             bind_full_cycle_qualification(result,run,snapshot,payload,params)
-                            if (run or {}).get('delivery',{}).get('required_merge_method')=='merge':
+                            if run and requires_director_merge_commit(run):
                                 result['required_merge_method']='merge'
                         if 'final_validation' in payload:
                             if not params['authorization'].get('pr'):
@@ -2463,6 +2480,8 @@ def dispatch(args):
                                     raise ReviewError('Fresh merge preparation requires a current provider snapshot')
                                 if snapshot:
                                     bind_full_cycle_qualification(record,run,snapshot,{})
+                                if run and requires_director_merge_commit(run):
+                                    record['required_merge_method']='merge'
                         if args.command=='observe':result=reconcile(record,snapshot)
                         elif args.command=='review':result=reviewed(record,snapshot,payload['review'],store=store)
                         elif args.command=='inspection':result=inspected(record,snapshot,payload['inspection'])
