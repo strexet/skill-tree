@@ -19,10 +19,20 @@ function fail(code,message){const error=Error(message);error.code=code;throw err
 function readJson(root,relative){return JSON.parse(fs.readFileSync(registry.safe(root,relative),'utf8').replace(/^\uFEFF/,''));}
 function specs(operations){
  if(!object(operations))fail('composition-operation','An owned operation catalog is required');
- return Object.fromEntries(Object.keys(operations).sort().map(name=>{const op=operations[name];if(!object(op))fail('composition-operation','An owned operation requires a definition');return [name,{title:typeof op.title==='string'?op.title:name,...(own(op,'plugin_anchors')?{plugin_anchors:clone(op.plugin_anchors)}:{})}];}));
+ return Object.fromEntries(Object.keys(operations).sort().map(name=>{
+  const op=operations[name];
+  if(!object(op))fail('composition-operation','An owned operation requires a definition');
+  return [name,{
+   title:typeof op.title==='string'?op.title:name,
+   ...(op.plugin_hooks===false?{plugin_hooks:false}:{}),
+   ...(own(op,'plugin_anchors')?{plugin_anchors:clone(op.plugin_anchors)}:{})
+  }];
+ }));
 }
 function createCatalog(operations,version=VERSION){
- const declared=specs(operations),boundaries={},named=[],aliases=[];
+ const declared=Object.fromEntries(Object.entries(specs(operations))
+  .filter(([,operation])=>operation.plugin_hooks!==false));
+ const boundaries={},named=[],aliases=[];
  for(const operation of Object.keys(declared)){
   for(const phase of phases)boundaries[operation+':'+phase]={operation,version,context_kinds:kinds,handler:(request,manifestDigest)=>guardBoundary(request.package_root,request,operation,phase,manifestDigest)};
   const locations={...(namedDefaults[operation]||{})},extra=declared[operation].plugin_anchors||{};
@@ -52,6 +62,11 @@ function composeOperation(source,profile,operation,ownedFiles){
  const version=hash(fs.readFileSync(registry.safe(source,'lib/plugin-composition.js')));
  const current=resolveInputs(profile.project_root,operations,version);
  if(!profile.plugins||registry.json(current)!==registry.json(profile.plugins))fail('composition-stale','Plugin inputs changed; explicitly refresh the frozen profile before composition');
+ if(current.operations[operation].plugin_hooks===false){
+  // The Python package loader still verifies owned resources at the existing inventory path.
+  const inventory={format:'skill-tree-owned-resources',schema:1,owned_resources:ownedResources};
+  return {files:{[MANIFEST]:registry.json(inventory)},manifest:null};
+ }
  const definitions=current.definitions.filter(row=>row.operation===operation),ids=packageClosure(current.packages,definitions.map(row=>row.plugin_id)),packages={},files={};
  for(const id of ids){
   const record=current.packages[id],base='plugins/'+id,inventory={};

@@ -602,6 +602,7 @@
     ]
   },
   "skill-tree-whats-next": {
+    "plugin_hooks": false,
     "title": "Skill-Tree: What's Next",
     "description": "Answer ordinary questions about current work, next actions, and the Future queue. Use for What's next?, What's in Future?, Where are we headed?, Что дальше?, Что у нас в future?, and equivalent status questions. Read current status without launching work.",
     "sections": [
