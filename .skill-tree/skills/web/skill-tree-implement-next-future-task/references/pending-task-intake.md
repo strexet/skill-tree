@@ -53,3 +53,11 @@ Use the installed Add Pending operation for an owner request to move one or more
 Use `workflow-state.py backlog-transfer <project> --input <request.json>` with the same ordered `backlog_ids`, a caller-held `intake_batch_id` and the preview's `expected_source_hash`. The queue writer creates the Pending items, removes the selected Backlog entries and writes the queue index and batch receipt in one transaction. Retry the same batch and selection to recover the original P-IDs, including after processing. Retain the source entry if the requested transfer fails before the transaction is recorded.
 
 Pending retains the original body, priority, topic, relationship and typed task dependencies. The batch receipt records the original Backlog identities, header metadata and source fingerprints in the same order as the Pending items. Use the receipt and `parent_pending_ids` to trace a prioritized task back to the original B-ID. Process Pending must account for the full source context, including unresolved questions and acceptance evidence.
+
+## Reconcile a delivered Backlog finding
+
+Use reconciliation when an owner asks to close an exact Backlog entry for work already delivered. Inspect the selected B-IDs and queue hash with the Backlog preview. Call `workflow-state.py backlog-reconcile <project> --input <request.json>` with the selected `backlog_ids` and `expected_source_hash`. A matching successful task outcome can close an exact legacy record. An existing verified closure returns the original outcome on retry.
+
+For a finding without a terminal outcome, supply `release_evidence` keyed by the selected B-ID. Each proof contains `fix_commit`, `release_commit`, `release_ref` and `acceptance`. Use the project's actual delivery tag or remote-tracking ref at the release commit. The fix must be an ancestor of that commit and include the exact `Skill-Tree-Backlog: B-<uuid>` commit trailer. For each original acceptance criterion, supply a passing record with one or more tracked evidence paths and SHA-256 digests from the release commit.
+
+Unverified records stay open with a reason. A verified closure retains the original B-ID and evidence in task history and removes the selected Backlog entry in the same queue transaction.

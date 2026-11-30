@@ -77,3 +77,5 @@ Implementation begins through `begin`; awaiting-validation progress resumes chec
 ## Process transferred Backlog work
 
 Read the complete Pending body and the original Backlog metadata in the [transfer batch receipt](pending-task-intake.md#transfer-from-backlog). Incorporate the original goal, evidence, constraints and acceptance requirements in the researched task. Typed T-ID dependencies carry forward to produced or reused prioritized tasks. A missing required dependency stops promotion before queue changes. Retain a Pending blocker with the exact missing prerequisite when research cannot resolve the dependency.
+
+When the owner selects a legacy Backlog finding for closure, compare the exact B-ID against existing outcome history or verify the [delivered release evidence](pending-task-intake.md#reconcile-a-delivered-backlog-finding). The reconciliation action records the result without creating a Pending or prioritized task.

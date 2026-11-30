@@ -1,6 +1,6 @@
 ---
 name: skill-tree-add-pending-task
-description: "[unity] Capture an informal request as brief understood Pending work with an ID and numeric priority. Use for Add pending; clarify material missing intent before insertion. Transfer explicitly selected Backlog findings to Pending with the original task context."
+description: "[unity] Capture an informal request as brief understood Pending work with an ID and numeric priority. Use for Add pending; clarify material missing intent before insertion. Transfer selected Backlog findings to Pending or reconcile delivered Backlog entries."
 license: MIT
 ---
 
@@ -20,7 +20,7 @@ Read applicable repository rules, the manifest and relevant current documentatio
 
 Generated prose follows [document rules](references/document-rules.md). No unrelated changes, implicit permission or source/sibling dependency.
 
-For an explicit Backlog-to-Pending transfer, use the installed helper and the [Backlog transfer contract](references/pending-task-intake.md#transfer-from-backlog). Preview the selected B-IDs, retain the inspected queue hash and an intake batch identity, and report the original B-ID and resulting P-ID for each selected finding.
+For an explicit Backlog-to-Pending transfer, use the installed helper and the [Backlog transfer contract](references/pending-task-intake.md#transfer-from-backlog). Preview the selected B-IDs, retain the inspected queue hash and an intake batch identity, and report the original B-ID and resulting P-ID for each selected finding. For an explicit closure request, use the [Backlog reconciliation contract](references/pending-task-intake.md#reconcile-a-delivered-backlog-finding) and retain the matching terminal evidence.
 
 The decision frame uses the original request/project context before a Pending ID exists. Capture remains intake only; a plan or delegated answer never promotes or implements the embedded future work. Missing original owner intent remains an owner question.
 

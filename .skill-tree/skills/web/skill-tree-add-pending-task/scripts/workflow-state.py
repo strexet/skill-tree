@@ -865,7 +865,7 @@ def intake(store,payload):
         return result
 
 
-BACKLOG_TRANSFER_COMMANDS={'backlog-transfer-preview','backlog-transfer'}
+BACKLOG_COMMANDS={'backlog-transfer-preview','backlog-transfer','backlog-reconcile'}
 
 def backlog_ids(payload):
     ids=payload.get('backlog_ids')
@@ -932,6 +932,148 @@ def backlog_transfer(store,command,payload):
         validate_intake_receipt(receipt,batch_id)
         store.save(text,state,{receipt_path:dump(receipt)})
         return receipt
+
+
+def backlog_commit_id(value):
+    return isinstance(value,str) and re.fullmatch(r'(?:[a-f0-9]{40}|[a-f0-9]{64})',value)
+
+def backlog_acceptance(rows,criteria=None):
+    if (not isinstance(rows,list) or not rows or any(not isinstance(row,dict)
+            or not isinstance(row.get('criterion'),str) or not row['criterion'].strip()
+            or row.get('result')!='pass' or row.get('required',True) is not True
+            or not isinstance(row.get('evidence'),list) or not row['evidence']
+            or any(not isinstance(proof,dict) or not isinstance(proof.get('path'),str)
+                   or not isinstance(proof.get('sha256'),str) or not re.fullmatch(r'[a-f0-9]{64}',proof['sha256'])
+                   or proof.get('available',True) is not True for proof in row['evidence'])
+            for row in rows)):
+        return False
+    observed=[row['criterion'] for row in rows]
+    return len(observed)==len(set(observed)) and (criteria is None or set(observed)==set(criteria))
+
+def existing_backlog_closure(row,task=None):
+    if (row.get('disposition') not in {'completed','merged'} or not valid_id(row.get('id'),'O')
+            or not isinstance(row.get('commits'),list) or not row['commits']
+            or not all(backlog_commit_id(commit) for commit in row['commits'])):
+        return False
+    if task is not None:
+        context=row.get('task_context')
+        if not isinstance(context,dict) or context.get('content_fingerprint')!=digest(task['body'].encode()):
+            return False
+    return backlog_acceptance(row.get('acceptance'),acceptance_criteria(task) if task else None)
+
+def backlog_release_closure(store,task,proof):
+    fields={'fix_commit','release_commit','release_ref','acceptance'}
+    if not isinstance(proof,dict) or set(proof)!=fields:
+        raise WorkflowError('Release evidence requires exact fix and release commits, a delivery ref and acceptance')
+    fix,release,ref=(proof[key] for key in ('fix_commit','release_commit','release_ref'))
+    if (not backlog_commit_id(fix) or not backlog_commit_id(release)
+            or not isinstance(ref,str) or not re.fullmatch(r'refs/(?:tags/.+|remotes/[^/]+/.+)',ref)):
+        raise WorkflowError('Use immutable Git commits and an exact release tag or remote-tracking delivery ref')
+    criteria=acceptance_criteria(task)
+    rows=proof['acceptance']
+    if not criteria or not backlog_acceptance(rows,criteria):
+        raise WorkflowError('Release evidence must cover every recorded acceptance criterion with passing checks')
+    root=store.root
+    try:
+        workspaces.local_git(root,'check-ref-format',ref)
+        if workspaces.local_git_text(root,'rev-parse','--verify',ref+'^{commit}')!=release:
+            raise WorkflowError('The selected delivery ref no longer matches the release commit')
+        if workspaces.local_git(root,'merge-base','--is-ancestor',fix,release,accepted=(0,1)).returncode:
+            raise WorkflowError('The selected delivery ref does not contain the fix')
+        trailers=workspaces.local_git_text(root,'show','-s','--format=%(trailers:key=Skill-Tree-Backlog,valueonly)',fix)
+        if task['id'] not in trailers.splitlines():
+            raise WorkflowError('The fix lacks a Skill-Tree-Backlog trailer for the exact finding')
+        evidence={}
+        accepted=[]
+        for row in rows:
+            verified=[]
+            for item in row['evidence']:
+                relative=item['path']
+                binding_path(root,relative)
+                if relative not in evidence:
+                    listing=workspaces.local_git(root,'ls-tree','-z',release,'--',relative).stdout
+                    if not listing.startswith((b'100644 blob ',b'100755 blob ')):
+                        raise WorkflowError('Release evidence requires a tracked regular file: '+relative)
+                    data=workspaces.local_git(root,'cat-file','blob',release+':'+relative).stdout
+                    evidence[relative]={'path':relative,'sha256':digest(data),'available':True}
+                reference=evidence[relative]
+                if reference['sha256']!=item['sha256']:
+                    raise WorkflowError('Release evidence has a different digest: '+relative)
+                verified.append(reference)
+            accepted.append({'criterion':row['criterion'],'required':True,'result':'pass','evidence':verified})
+    except workspaces.RunError as error:
+        raise WorkflowError('Cannot verify the original Git delivery evidence') from error
+    return {'id':identity('O'),'task_id':task['id'],'title':task['title'],'disposition':'merged',
+            'outcome':'Verified delivery for the exact legacy Backlog finding.',
+            'recorded_at':now(),'run_id':None,'commits':list(dict.fromkeys([fix,release])),
+            'root_task_id':task['root_task_id'],'related_task_id':task['related_task_id'],
+            'parent_pending_ids':task['parent_pending_ids'],'depends_on':task['depends_on'],
+            **grouping_fields(task),'limitations':[],'followup_ids':[],
+            'task_context':{'content_fingerprint':digest(task['body'].encode())},
+            'release_evidence':{'ref':ref,'fix_commit':fix,'release_commit':release},
+            'acceptance':accepted,'evidence':list(evidence.values()),
+            'source_fingerprints':{path:reference['sha256'] for path,reference in evidence.items()}}
+
+def backlog_reconcile(store,payload):
+    if set(payload)-{'backlog_ids','expected_source_hash','release_evidence'}:
+        raise WorkflowError('Backlog reconciliation requires exact IDs, a source guard and optional release evidence')
+    ids=backlog_ids(payload)
+    expected=payload.get('expected_source_hash')
+    if not isinstance(expected,str) or not re.fullmatch(r'[a-f0-9]{64}',expected):
+        raise WorkflowError('Backlog reconciliation requires the inspected queue source hash')
+    proofs=payload.get('release_evidence',{})
+    if not isinstance(proofs,dict) or set(proofs)-set(ids):
+        raise WorkflowError('Release evidence must identify exact selected Backlog entries')
+    with store.lock():
+        text=store.text()
+        tasks={task['id']:task for task in parse(text) if task['queue']=='Backlog'}
+        retained={}
+        for row in store.outcomes():
+            tid=row.get('task_id')
+            if tid not in ids:
+                continue
+            if tid in retained:
+                raise WorkflowError('Multiple terminal results for Backlog finding '+tid)
+            retained[tid]=row
+        absent=[tid for tid in ids if tid not in tasks and tid not in retained]
+        if absent:
+            raise WorkflowError('No active Backlog entry or original outcome for '+', '.join(absent))
+        if any(tid in tasks for tid in ids):
+            store.guard(expected)
+        retired=set();new_outcomes=[];results=[]
+        for tid in ids:
+            task=tasks.get(tid)
+            row=retained.get(tid)
+            if row:
+                if not existing_backlog_closure(row,task):
+                    results.append({'id':tid,'status':'unverified','reason':'The original outcome does not verify the selected finding'})
+                    continue
+                if task:
+                    retired.add(tid)
+                results.append({'id':tid,'status':'closed' if task else 'already-closed','outcome':row})
+                continue
+            if tid not in proofs:
+                results.append({'id':tid,'status':'unverified','reason':'Exact delivered completion evidence is required'})
+                continue
+            try:
+                record=backlog_release_closure(store,task,proofs[tid])
+            except WorkflowError as error:
+                results.append({'id':tid,'status':'unverified','reason':str(error)})
+                continue
+            retired.add(tid)
+            new_outcomes.append(record)
+            results.append({'id':tid,'status':'closed','outcome':record})
+        if retired:
+            writes={}
+            if new_outcomes:
+                previous=store.owned(OUTCOME_LEDGER)
+                ledger=previous.read_bytes().decode('utf-8') if previous.is_file() else ''
+                if ledger and not ledger.endswith('\n'):
+                    ledger+='\n'
+                writes[OUTCOME_LEDGER]=ledger+''.join(json.dumps(row,ensure_ascii=False,sort_keys=True)+'\n'
+                                                   for row in new_outcomes)
+            store.save(remove(text,retired),store.load(text),writes)
+        return {'canonical_queue':str(store.future),'results':results}
 
 def capture_foundation(store):
     profile=store.source_root/'.skill-tree/installation/profile.json'
@@ -9422,7 +9564,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_TRANSFER_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','validation-impact','validation-preflight','runs','export-run','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','validation-impact','validation-preflight','runs','export-run','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--standalone',action='store_true',help='Use the canonical queue and selected checkout without attaching to a registered controller.')
     parser.add_argument('--preview',type=Path,help='Retained Force Process Preview JSON')
     parser.add_argument('--receipt',type=Path,help='Original Process Pending receipt JSON')
@@ -9454,7 +9596,7 @@ def main(argv=None):
             if args.run_id or args.names is not None or args.apply or (args.id and cmd!='start'):
                 raise WorkflowError('Directed dispatch cannot infer a child or select another run')
             store=Store(args.root,allow_unselected=True,neutral=True)
-        routed_commands={'intake','process','start','begin'}|BACKLOG_TRANSFER_COMMANDS
+        routed_commands={'intake','process','start','begin'}|BACKLOG_COMMANDS
         if args.direct_project and cmd not in routed_commands:
             raise WorkflowError('Direct project routing requires an applicable project queue operation')
         directed_request=cmd in {'intake','process','start'} and 'director_dispatch' in payload
@@ -9526,11 +9668,11 @@ def main(argv=None):
             helper.wf=SimpleNamespace(**globals())
             result=helper.migrate(store,cmd,payload)
         elif cmd=='intake':result=intake(store,payload)
-        elif cmd in BACKLOG_TRANSFER_COMMANDS:
+        elif cmd in BACKLOG_COMMANDS:
             if args.run_id or args.id or args.names is not None or args.apply:
-                raise WorkflowError('Backlog transfer is a standalone exact queue operation')
+                raise WorkflowError('Backlog changes use a standalone exact queue operation')
             store=Store(args.root,allow_unselected=True,neutral=True)
-            result=backlog_transfer(store,cmd,payload)
+            result=backlog_reconcile(store,payload) if cmd=='backlog-reconcile' else backlog_transfer(store,cmd,payload)
         elif cmd=='capture-foundation':result=capture_foundation(store)
         elif cmd=='begin':result=begin_task(store,payload)
         elif cmd=='implemented':result=mark_implemented(store,payload)

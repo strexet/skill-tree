@@ -291,3 +291,5 @@ Use the read-only `validation-preflight` command with an exact prioritized `task
 ### Backlog transfer interface
 
 `backlog-transfer-preview` is read-only and selects exact `backlog_ids`. `backlog-transfer` accepts the same ordered IDs, `intake_batch_id` and `expected_source_hash`. Both commands operate on the canonical queue without adopting an implementation run. An intake receipt for a transfer includes ordered `backlog_origins` with source `metadata`, `title` and `source_sha256`; each origin corresponds to the Pending item at the same position. Ordinary intake receipts retain the existing receipt shape.
+
+`backlog-reconcile` accepts exact `backlog_ids`, `expected_source_hash` and optional `release_evidence` keyed by a selected B-ID. A verified completion writes or retains a terminal outcome for the original B-ID and removes the active Backlog record. Absent or mismatched evidence returns the finding's reason. See the [reconciliation contract](pending-task-intake.md#reconcile-a-delivered-backlog-finding) for Git and acceptance evidence requirements.
