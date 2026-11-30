@@ -58,6 +58,10 @@ class ReviewCycleTests(unittest.TestCase):
         }
         self.assertTrue(pr.requires_director_merge_commit(retained))
         self.assertEqual(pr.bound_delivery_target(retained), 'develop')
+        ready = {**retained, 'delivery': {'publication': 'not-requested', 'status': 'review-ready',
+                  'implementation': 'completed', 'order_completed': True}}
+        self.assertTrue(pr.ws.delivery_finished(ready))
+        self.assertTrue(pr.ws.requires_worktree_locator(ready))
         registry = {'runs': {'fixture-run': retained}}
         record = {'identity': {'target_branch': 'release/example'}}
         with self.assertRaisesRegex(pr.ReviewError, 'original target branch'):
@@ -573,6 +577,11 @@ class SuccessivePublicationTests(unittest.TestCase):
                 unauthorized = {**record, 'authorization': {'pr': False}}
                 self.assertIsNone(pr.matching_publication_run(registry, self.root, source, unauthorized,
                                                               carrier, attach=True))
+            run['delivery'].update(publication=carrier, authorization={'pr': True, 'merge': True, 'target_branch': 'main'},
+                                   implementation_receipt_sha256='a'*64)
+            with self.assertRaisesRegex(pr.ReviewError, 'original target branch'):
+                pr.matching_publication_run(registry, self.root, source, wrong, carrier, attach=True)
+            self.assertIs(pr.matching_publication_run(registry, self.root, source, record, carrier), run)
 
     def test_reject_block_and_new_operations_on_a_completed_publication(self):
         key = self.merge_first()
