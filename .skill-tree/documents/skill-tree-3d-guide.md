@@ -20,6 +20,10 @@ Install the focused operations when a request starts at a specific step. Availab
 
 For a dimensioned object, use front, side and top views in a common metric frame. Include rear and opposite side views when symmetry or a design feature requires additional views. After stylization, pair each Blender design reference with a matte gray clay view in the same pose and framing. Compare the model with the paired reference views before applying textures. [Reference and review views](../common/references/3d-workflow.md#reference-and-review-views)
 
+## Choose a model provider
+
+Leave the provider unset to build the model with the Blender agent. To run an external provider through ArtWorkshop, select `meshy-cli` or `tripo-studio-mcp` in the asset plan. After the clay reference is accepted, review the exact account, settings, reference and credit estimate before approving upload and submission. Use the recorded provider task to resume a paused or uncertain job. The host saves the original GLB, imports an editable Blender draft and continues through the regular review stages. [Provider dispatch and recovery](../common/references/3d-stages.md#model-provider-dispatch)
+
 ## Review in Unity
 
 Use the saved scene on the intended target. Inspect the model, lighting and scene surfaces from multiple angles. Include close and grazing views of joints, door frames and layered surfaces. The [Unity roles](../common/references/3d-unity-roles.md) describe lighting, integration and evidence collection.

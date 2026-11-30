@@ -20,6 +20,10 @@ rules_spec = importlib.util.spec_from_file_location("art_workshop_validation_rul
                                                    source.with_name("3d-validation-rules.py"))
 validation_rules = importlib.util.module_from_spec(rules_spec)
 rules_spec.loader.exec_module(validation_rules)
+providers_spec = importlib.util.spec_from_file_location("art_workshop_model_providers",
+                                                       source.with_name("3d-model-providers.py"))
+providers = importlib.util.module_from_spec(providers_spec)
+providers_spec.loader.exec_module(providers)
 require = workshop.require
 digest = workshop.digest
 def require_id(value):
@@ -50,7 +54,7 @@ VIEW_NAMES = ("front", "side", "top")
 SYMMETRY_STAGES = {"references", "clay", "blockout", "detail"}
 NEUTRAL_POSES = {"humanoid-t", "humanoid-arms-down", "quadruped-square", "species-neutral", "object-neutral"}
 COMMANDS = ("init", "inspect", "next", "begin", "submit", "review", "approve",
-            "repair", "reconcile", "revise", "rules")
+            "repair", "reconcile", "revise", "rules", "provider-handoff", *sorted(providers.ACTIONS))
 
 
 def dependencies(plan, stage):
@@ -306,6 +310,18 @@ def frontier(root, state):
             continue
         if all(stage_status(root, state, dep) == "accepted" for dep in dependencies(state["plan"], stage)):
             step = {"stage": stage, "status": status}
+            provider = state.get("provider", providers.LOCAL_PROVIDER)
+            if stage == "blockout" and provider in providers.EXTERNAL_PROVIDERS:
+                step["provider"] = provider
+            current = state["stages"].get(stage, {}).get("current", {})
+            if operation := current.get("provider-operation"):
+                step["provider_state"] = operation["state"]
+                if current.get("return-to"):
+                    step["return-to"] = current["return-to"]
+                if operation.get("claim"):
+                    step["outstanding_provider_call"] = operation["claim"]["id"]
+                if operation.get("task_id"):
+                    step["provider_task"] = operation["task_id"]
             if status in {"pending", "building", "review", "owner-review"}:
                 reason = motion_handoff_hold(state, stage)
                 if reason is None and status == "pending" and stage in {"blockout", "detail"}:
@@ -382,6 +398,7 @@ def submit(root, state, stage, attempt, request):
         require(not failed_media.intersection(pin["sha256"] for pin in artifacts.values()),
                 "Previously rejected playback must be recaptured after repair")
     require(ARTIFACTS[stage] in artifacts, "The stage output artifact is missing")
+    providers.verify_candidate(root, state, stage, attempt, artifacts, workshop, read_pin, load_pins)
     require(state["fixture"] or stage not in APPROVAL or "review-input" in artifacts,
             "Live owner gate requires the ArtWorkshop review input")
     packet = attempt["packet"]
@@ -427,6 +444,8 @@ def submit(root, state, stage, attempt, request):
     require(candidate["revision"] not in previous, "Use a new candidate revision after a rejected attempt")
     if failed:
         findings(attempt, ["technical-" + name for name in failed])
+        if stage == "texture" and attempt.get("provider-operation") and "surface-only" in failed:
+            attempt["return-to"] = "detail"
         attempt["motion_findings"] = sorted(name for name in attempt["failures"]
                                              if name.startswith(("technical-unity-contact-", "technical-unity-hold-")))
     elif stage in VISUAL:
@@ -494,6 +513,22 @@ def patch(root, path, state, action, request):
     slot = state["stages"].setdefault(stage, {"history": []})
     status = stage_status(root, state, stage)
     current = slot.get("current")
+    if action in providers.ACTIONS:
+        require(current is not None and request.get("attempt") == current["id"]
+                and request.get("actor") == current["packet"]["producer"],
+                "Use the original provider attempt and producer")
+        if action == "provider-prepare":
+            require(status == "building", "Provider preparation requires current approved predecessors")
+            outcome = providers.prepare(root, state, current, request, workshop, load_pins)
+        else:
+            require("provider-operation" in current, "Prepare the provider operation before dispatch")
+            if action == "provider-claim":
+                outcome = providers.claim(root, state, current, request, workshop, read_pin, load_pins,
+                                          current=status == "building")
+            else:
+                outcome = providers.record(root, state, current, request, workshop, read_pin, load_pins)
+        workshop.atomic_record(path, state)
+        return outcome
     if action == "begin":
         if status == "building":
             require(request["actor"] == current["packet"]["producer"], "Original producer must reconcile the attempt")
@@ -524,6 +559,8 @@ def patch(root, path, state, action, request):
         packet = {"asset": state["asset"], "target": state["target"], "stage": stage, "producer": actor,
                   **deepcopy(scope), "predecessors": {dep: item["seal"] for dep, item in preds.items()},
                   "supplied": supplied}
+        if stage in {"blockout", "texture"} and "provider" in state:
+            packet["provider"] = state["provider"]
         policy = stage_rules(root, state, stage)
         reason = geometry_plan_hold(stage, scope, policy)
         require(reason is None, reason)
@@ -594,6 +631,7 @@ def patch(root, path, state, action, request):
             allowed = {"repair": {"repair"}, "reconcile": {"building", "stale"},
                        "revise": {"owner-review", "accepted"}}
             require(status in allowed[action], "The selected attempt does not admit this action")
+            providers.assert_can_reset(attempt, require)
             resolution = request["resolution"]
             require(isinstance(resolution, dict) and require_id(resolution.get("method"))
                     and isinstance(resolution.get("reason"), str) and resolution["reason"].strip(),
@@ -625,6 +663,8 @@ def patch(root, path, state, action, request):
             require(False, "Unsupported stage command")
     workshop.atomic_record(path, state)
     outcome = {"status": stage_status(root, state, stage), "attempt": attempt}
+    if action == "submit" and attempt.get("return-to"):
+        outcome["return-to"] = attempt["return-to"]
     if stage == "unity" and action == "repair" and attempt.get("motion_findings"):
         outcome["return-to"] = attempt["resolution"]["return-to"]
         outcome["steps"] = frontier(root, state)
@@ -634,8 +674,16 @@ def patch(root, path, state, action, request):
 def execute(root, run, action, request):
     require(require_id(run), "Run requires an exact stable ID")
     path = workshop.rooted(root, f"{workshop.LOCAL}/stages/{run}.json")
-    if action in {"inspect", "next", "rules"}:
+    if action in {"inspect", "next", "rules", "provider-handoff"}:
         state = workshop.read_record(path, "stage workflow")
+        if action == "provider-handoff":
+            stage = request.get("stage")
+            require(stage in {"blockout", "texture"} and stage in state["plan"],
+                    "Select the exact provider stage")
+            require(stage_status(root, state, stage) == "building", "The provider handoff requires a current attempt")
+            attempt = state["stages"][stage]["current"]
+            require(request.get("attempt") == attempt["id"], "Use the exact provider attempt")
+            return providers.handoff(root, attempt, workshop, load_pins)
         if action == "rules":
             stage = request.get("stage")
             require(set(request) <= {"stage"} and (stage is None or stage in state["plan"]),
@@ -661,9 +709,12 @@ def execute(root, run, action, request):
                         and require_id(target["id"]) and require_id(target["checkout_id"])
                         and workshop.matches(workshop.REVISION, target["revision"]),
                         "Live target requires the exact ID, revision and checkout")
+            provider = providers.selection(request.get("provider", providers.LOCAL_PROVIDER), require)
             plan = plan_for(root, request, new_run=not path.exists())
+            require(provider == providers.LOCAL_PROVIDER or "blockout" in plan,
+                    "A model provider requires a blockout stage")
             state = {"schema": 1, "run": run, "asset": request["asset"], "target": target,
-                     "fixture": request.get("fixture", False), "plan": plan, "stages": {}}
+                     "fixture": request.get("fixture", False), "plan": plan, "stages": {}, "provider": provider}
             previous = workshop.read_record(path, "stage workflow") if path.exists() else None
             if previous is None or "rule-context" in previous:
                 context = validation_rules.context(request, "motion" in plan, workshop)
@@ -674,7 +725,8 @@ def execute(root, run, action, request):
                     reason = geometry_plan_hold(stage, plan[stage], policy)
                     require(reason is None, reason)
             if previous is not None:
-                require({**previous, "stages": {}} == state, "Run already belongs to another plan")
+                prior_plan = {"provider": providers.LOCAL_PROVIDER, **previous, "stages": {}}
+                require(prior_plan == state, "Run already belongs to another plan")
                 return {"status": "existing", "steps": frontier(root, previous)}
             path.parent.mkdir(exist_ok=True)
             workshop.atomic_record(path, state)
