@@ -356,6 +356,19 @@ test('installed Setup registers existing, default and custom projects with selec
       assert.match(capture.pending_id, /^P-[a-f0-9-]+$/);
       assert.equal(capture.queue_id, result.queue_id);
       assert.deepEqual(invoke('project-capture-error', scopedError), capture);
+      const scopedRegistry = JSON.parse(current);
+      scopedRegistry.areas.site.scope = 'nested-with-canonical-file';
+      fs.writeFileSync(registryPath, JSON.stringify(scopedRegistry));
+      try {
+        assert.equal(invoke('project-menu').projects.length, 0);
+        const scopedReport = {...errorReport, expected_source_hash: sourceHash(),
+          occurrence_id: 'ER-' + randomUUID()};
+        const scopedCapture = invoke('project-capture-error', {...scopedError, report: scopedReport});
+        assert.equal(scopedCapture.pending_id, capture.pending_id);
+        assert.equal(scopedCapture.queue_id, result.queue_id);
+      } finally {
+        fs.writeFileSync(registryPath, current);
+      }
       assert.match(fs.readFileSync(path.join(root, future), 'utf8'), /Fixture check failed/);
       assert.equal(fs.readFileSync(path.join(home, future), 'utf8'), directorBefore);
       const linkedCapture = path.join(base, 'linked-error-capture');

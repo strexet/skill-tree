@@ -245,18 +245,20 @@ def run(raw_root, command, request):
     if command == 'project-capture-error':
         D._object(request, {'project_id', 'queue_id', 'report'})
         project_id = request['project_id']
-        D._require(D._token(project_id), 'Select the exact project from project-menu')
-        if project_id == 'coordinator':
+        D._require(D._token(project_id), 'Select the exact registered Director area')
+        registry, bindings, _ = D.DirectorRegistry(root)._load()
+        area = (registry or {}).get('areas', {}).get(project_id)
+        if area is not None and (project_id != 'coordinator' or area['queue_id'] == request['queue_id']):
+            D._require('intake' in area['allowed_effects'],
+                       'The registered project does not allow Pending intake')
+            queue_id = area['queue_id']
+            D._require(request['queue_id'] == queue_id, 'Workflow error queue ownership changed')
+            checkout = D._objective_helper()._child_root(registry, bindings, project_id)
+        elif project_id == 'coordinator':
             queue_id, _, _ = D._inspect_owner(root)
             checkout = root
         else:
-            project = next((item for item in projects(root) if item['id'] == project_id), None)
-            D._require(project is not None and project['state'] == 'available',
-                       'Select an available registered project from project-menu')
-            D._require('intake' in project['allowed_effects'],
-                       'The registered project does not allow Pending intake')
-            queue_id = project['queue_id']
-            checkout = Path(project['checkout'])
+            raise D.DirectorError('Select an available registered Director area')
         D._require(request['queue_id'] == queue_id, 'Workflow error queue ownership changed')
         store = D.WF.Store(checkout, allow_unselected=True, neutral=True)
         receipt = D.WF.capture_error(store, request['report'], expected_queue_id=queue_id)

@@ -50,6 +50,24 @@ class ReviewCycleTests(unittest.TestCase):
             with self.assertRaisesRegex(pr.ReviewError,'recorded remote'):
                 pr.merge_repository(Path('.'),record,self.snapshot)
 
+    def test_retained_director_handoff_preserves_ancestry_and_bound_target(self):
+        retained = {
+            'delivery': {'publication': 'fixture-publication'},
+            'reviewed_local_delivery': {'merge_at_finish': False},
+            'workspace': {'base_branch': 'develop', 'dispatch_owner_token': 'director-owner'},
+        }
+        self.assertTrue(pr.requires_director_merge_commit(retained))
+        self.assertEqual(pr.bound_delivery_target(retained), 'develop')
+        registry = {'runs': {'fixture-run': retained}}
+        record = {'identity': {'target_branch': 'release/example'}}
+        with self.assertRaisesRegex(pr.ReviewError, 'original target branch'):
+            pr.matching_publication_run(registry, Path('.'), Path('.'), record, 'fixture-publication')
+        ordinary = deepcopy(retained)
+        ordinary['workspace'].pop('dispatch_owner_token')
+        self.assertFalse(pr.requires_director_merge_commit(ordinary))
+        self.assertIs(pr.matching_publication_run({'runs': {'fixture-run': ordinary}},
+            Path('.'), Path('.'), record, 'fixture-publication'), ordinary)
+
     def test_full_cycle_forwards_the_original_owner_instruction_to_the_pr_gate(self):
         result=pr.parameters('feature/example',{
             'instruction':'проведи задачу по полному циклу skill-tree',

@@ -1498,7 +1498,10 @@ raise SystemExit(entry['main'](sys.argv[3:]))
                 'source_fingerprints': wf['fingerprints'](store, [relative]),
                 'acceptance': [{'criterion': check['assertion'], 'result': 'pass', 'evidence': [proof]}]})
             wf['advance'](store)
-            wf['finish'](store, {'review_id': review})
+            finished = wf['finish'](store, {'review_id': review})
+            self.assertEqual(finished['delivery']['status'], 'review-ready')
+            self.assertFalse(finished['delivery']['order_completed'])
+            self.assertFalse(wf['workspaces'].delivery_finished(finished))
             status = self.director('run-status', key)
             self.director('run-complete-assignment', {**key, 'expected_run_sha256': status['run_sha256'],
                 'assignment_id': launch['assignment_id'], 'outcome_id': outcome['id']})
@@ -1540,6 +1543,12 @@ raise SystemExit(entry['main'](sys.argv[3:]))
         }, [], None)
         self.assertEqual(init['required_merge_method'], 'merge')
         selection = ['--publication-id', init['publication_id']]
+        retarget = {**observation, 'target_branch': 'release/example'}
+        self.invoke(helper, workspace, 'init', {
+            'snapshot': retarget, 'instruction': 'Review and merge the disposable fixture PR into release/example.',
+            'instruction_origin': 'owner', 'target_branch': 'release/example', 'merge': True,
+        }, selection, 'An attached delivery requires its original target branch')
+        self.assertEqual(self.git(root, 'rev-parse', 'HEAD').strip(), base)
         self.invoke(helper, workspace, 'review', {'snapshot': observation, 'review': {
             'head': head, 'base_oid': base, 'target_branch': 'develop', 'files': observation['changed_files'],
             'context_inspected': True, 'discussions_inspected': True, 'checks_inspected': True,
