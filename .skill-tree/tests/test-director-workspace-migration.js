@@ -98,6 +98,15 @@ test('the Director installer relocates a registered legacy workspace and its dir
   const oldProfile = json(product, profile);
   const linked = path.join(old, 'sources/projects/site');
   const repository = path.join(old, 'sources/skill-tree');
+  // Recreate the full checkout of an installed legacy maintenance source.
+  const marker = '.git/skill-tree-director-maintenance.json';
+  const state = json(repository, marker);
+  assert.equal(state.checkout_layout, 'source-only-v1');
+  assert.deepEqual(state.excluded_deployments, []);
+  git(repository, 'sparse-checkout', 'disable');
+  delete state.checkout_layout;
+  delete state.excluded_deployments;
+  write(repository, marker, JSON.stringify(state));
   install(repository, '--project', '--flavor', 'general');
   write(linked, 'README.md', 'Staged maintenance edit\n');
   git(linked, 'add', 'README.md');
