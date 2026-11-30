@@ -126,6 +126,17 @@ class BacklogWorkflowTests(unittest.TestCase):
             self.preview(first)
         self.assertEqual(before,(self.store.text(),self.store.state.read_bytes()))
 
+    def test_retained_receipt_rejects_a_restored_active_backlog_source(self):
+        tid = self.insert('Backlog','Detect a restored source row')
+        before = self.store.future.read_bytes(),self.store.state.read_bytes()
+        request = self.request(tid)
+        self.move(request)
+        self.store.future.write_bytes(before[0])
+        self.store.state.write_bytes(before[1])
+        with self.assertRaisesRegex(workflow.WorkflowError,'conflicts with active Backlog'):
+            self.move(request)
+        self.assertEqual(before,(self.store.future.read_bytes(),self.store.state.read_bytes()))
+
     def test_transaction_recovery_replays_original_transfer(self):
         finding = self.insert('Backlog','Recover the original transfer')
         request = self.request(finding)

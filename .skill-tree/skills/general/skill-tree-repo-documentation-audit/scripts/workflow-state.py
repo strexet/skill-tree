@@ -895,8 +895,12 @@ def backlog_transfer(store,command,payload):
     with store.lock():
         original=read_intake_receipt(store,batch_id)
         if original:
-            if original['request_sha256']!=request_hash or 'backlog_origins' not in original:
+            origins=original.get('backlog_origins',[])
+            if (original['request_sha256']!=request_hash
+                    or [origin['metadata']['id'] for origin in origins]!=ids):
                 raise WorkflowError('Intake batch identity already belongs to a different request')
+            if set(ids).intersection(task['id'] for task in parse(store.text()) if task['queue']=='Backlog'):
+                raise WorkflowError('Original transfer receipt conflicts with active Backlog entries; reconcile the queue before retrying')
             navigation=dump(manifest(store))
             if file_hash(store.owned(NAVIGATION))!=digest(navigation.encode()):
                 store.commit({NAVIGATION:navigation})
@@ -950,57 +954,91 @@ def backlog_acceptance(rows,criteria=None):
     observed=[row['criterion'] for row in rows]
     return len(observed)==len(set(observed)) and (criteria is None or set(observed)==set(criteria))
 
-def existing_backlog_closure(row,task=None):
+def backlog_git_evidence(store,commit,pointer):
+    if (not isinstance(pointer,dict) or not isinstance(pointer.get('path'),str)
+            or not isinstance(pointer.get('sha256'),str) or not re.fullmatch(r'[a-f0-9]{64}',pointer['sha256'])):
+        raise WorkflowError('Backlog evidence requires a repository-relative path and SHA-256')
+    relative=pointer['path']
+    observed=workspaces.committed_file_hash(store.root,commit,relative)
+    if observed is None:
+        raise WorkflowError('Release evidence requires a tracked regular file: '+relative)
+    if observed!=pointer['sha256']:
+        raise WorkflowError('Release evidence has a different digest: '+relative)
+    return {'path':relative,'sha256':observed,'available':True}
+
+def existing_backlog_closure(store,row,task=None):
+    commits=row.get('commits')
     if (row.get('disposition') not in {'completed','merged'} or not valid_id(row.get('id'),'O')
-            or not isinstance(row.get('commits'),list) or not row['commits']
-            or not all(backlog_commit_id(commit) for commit in row['commits'])):
+            or not isinstance(commits,list) or not commits
+            or not all(backlog_commit_id(commit) for commit in commits)):
         return False
     if task is not None:
         context=row.get('task_context')
         if not isinstance(context,dict) or context.get('content_fingerprint')!=digest(task['body'].encode()):
             return False
-    return backlog_acceptance(row.get('acceptance'),acceptance_criteria(task) if task else None)
+    rows=row.get('acceptance')
+    if not backlog_acceptance(rows,acceptance_criteria(task) if task else None):
+        return False
+    try:
+        for commit in commits:
+            if workspaces.local_git_text(store.root,'rev-parse','--verify',commit+'^{commit}')!=commit:
+                return False
+            if workspaces.local_git(store.root,'merge-base','--is-ancestor',commit,commits[-1],accepted=(0,1)).returncode:
+                return False
+        for criterion in rows:
+            for proof in criterion['evidence']:
+                backlog_git_evidence(store,commits[-1],proof)
+    except (workspaces.RunError,WorkflowError):
+        return False
+    return True
 
 def backlog_release_closure(store,task,proof):
-    fields={'fix_commit','release_commit','release_ref','acceptance'}
+    fields={'fix_commit','release_commit','release_ref','acceptance_manifest'}
     if not isinstance(proof,dict) or set(proof)!=fields:
-        raise WorkflowError('Release evidence requires exact fix and release commits, a delivery ref and acceptance')
+        raise WorkflowError('Release evidence requires exact fix and release commits, a delivery ref and a tracked acceptance manifest')
     fix,release,ref=(proof[key] for key in ('fix_commit','release_commit','release_ref'))
     if (not backlog_commit_id(fix) or not backlog_commit_id(release)
             or not isinstance(ref,str) or not re.fullmatch(r'refs/(?:tags/.+|remotes/[^/]+/.+)',ref)):
         raise WorkflowError('Use immutable Git commits and an exact release tag or remote-tracking delivery ref')
-    criteria=acceptance_criteria(task)
-    rows=proof['acceptance']
-    if not criteria or not backlog_acceptance(rows,criteria):
-        raise WorkflowError('Release evidence must cover every recorded acceptance criterion with passing checks')
     root=store.root
     try:
         workspaces.local_git(root,'check-ref-format',ref)
         if workspaces.local_git_text(root,'rev-parse','--verify',ref+'^{commit}')!=release:
             raise WorkflowError('The selected delivery ref no longer matches the release commit')
+        if workspaces.local_git_text(root,'rev-parse','--verify',fix+'^{commit}')!=fix:
+            raise WorkflowError('Fix evidence must identify a commit object')
         if workspaces.local_git(root,'merge-base','--is-ancestor',fix,release,accepted=(0,1)).returncode:
             raise WorkflowError('The selected delivery ref does not contain the fix')
         trailers=workspaces.local_git_text(root,'show','-s','--format=%(trailers:key=Skill-Tree-Backlog,valueonly)',fix)
         if task['id'] not in trailers.splitlines():
             raise WorkflowError('The fix lacks a Skill-Tree-Backlog trailer for the exact finding')
-        evidence={}
+        manifest_pointer=backlog_git_evidence(store,release,proof['acceptance_manifest'])
+        manifest_bytes=workspaces.local_git(root,'cat-file','blob',release+':'+manifest_pointer['path']).stdout
+        try:
+            manifest_value=json.loads(manifest_bytes)
+        except (UnicodeError,ValueError) as error:
+            raise WorkflowError('Release acceptance manifest must be valid JSON') from error
+        if (not isinstance(manifest_value,dict) or manifest_value.get('format')!='skill-tree-backlog-acceptance'
+                or manifest_value.get('schema')!=1 or manifest_value.get('backlog_id')!=task['id']
+                or manifest_value.get('fix_commit')!=fix):
+            raise WorkflowError('Release acceptance manifest must bind the exact Backlog ID and fix commit')
+        criteria=acceptance_criteria(task)
+        rows=manifest_value.get('acceptance')
+        if not criteria or not backlog_acceptance(rows,criteria):
+            raise WorkflowError('Release acceptance manifest must cover every recorded criterion with passing checks')
+        evidence={manifest_pointer['path']:manifest_pointer}
         accepted=[]
         for row in rows:
             verified=[]
             for item in row['evidence']:
-                relative=item['path']
-                binding_path(root,relative)
-                if relative not in evidence:
-                    listing=workspaces.local_git(root,'ls-tree','-z',release,'--',relative).stdout
-                    if not listing.startswith((b'100644 blob ',b'100755 blob ')):
-                        raise WorkflowError('Release evidence requires a tracked regular file: '+relative)
-                    data=workspaces.local_git(root,'cat-file','blob',release+':'+relative).stdout
-                    evidence[relative]={'path':relative,'sha256':digest(data),'available':True}
-                reference=evidence[relative]
-                if reference['sha256']!=item['sha256']:
-                    raise WorkflowError('Release evidence has a different digest: '+relative)
+                if item['path']==manifest_pointer['path']:
+                    raise WorkflowError('Release acceptance requires independent check evidence')
+                reference=backlog_git_evidence(store,release,item)
+                evidence[reference['path']]=reference
                 verified.append(reference)
             accepted.append({'criterion':row['criterion'],'required':True,'result':'pass','evidence':verified})
+        if workspaces.local_git_text(root,'rev-parse','--verify',ref+'^{commit}')!=release:
+            raise WorkflowError('The selected delivery ref changed during evidence verification')
     except workspaces.RunError as error:
         raise WorkflowError('Cannot verify the original Git delivery evidence') from error
     return {'id':identity('O'),'task_id':task['id'],'title':task['title'],'disposition':'merged',
@@ -1010,7 +1048,8 @@ def backlog_release_closure(store,task,proof):
             'parent_pending_ids':task['parent_pending_ids'],'depends_on':task['depends_on'],
             **grouping_fields(task),'limitations':[],'followup_ids':[],
             'task_context':{'content_fingerprint':digest(task['body'].encode())},
-            'release_evidence':{'ref':ref,'fix_commit':fix,'release_commit':release},
+            'release_evidence':{'ref':ref,'fix_commit':fix,'release_commit':release,
+                                'acceptance_manifest':manifest_pointer},
             'acceptance':accepted,'evidence':list(evidence.values()),
             'source_fingerprints':{path:reference['sha256'] for path,reference in evidence.items()}}
 
@@ -1045,7 +1084,7 @@ def backlog_reconcile(store,payload):
             task=tasks.get(tid)
             row=retained.get(tid)
             if row:
-                if not existing_backlog_closure(row,task):
+                if not existing_backlog_closure(store,row,task):
                     results.append({'id':tid,'status':'unverified','reason':'The original outcome does not verify the selected finding'})
                     continue
                 if task:
@@ -1151,6 +1190,8 @@ def pending_promotion_proof(tasks, outcomes):
             for pending_id in task['parent_pending_ids']:
                 targets.setdefault(pending_id,[]).append(task['id'])
     for outcome in outcomes:
+        if not valid_id(outcome['task_id'],'T'):
+            continue
         scope=targets if outcome.get('disposition')=='completed' else declined
         for pending_id in outcome.get('parent_pending_ids',[]):
             scope.setdefault(pending_id,[]).append(outcome['task_id'])
@@ -4569,6 +4610,10 @@ def history(store,task_id=None,component=None):
         proof_store=store
         committed = None
         archived_evidence = False
+        if valid_id(outcome['task_id'],'B') and outcome.get('disposition') in {'completed','merged'}:
+            commits=outcome.get('commits')
+            if isinstance(commits,list) and commits and backlog_commit_id(commits[-1]):
+                committed=commits[-1]
         if outcome.get('run_id'):
             proof_store=deepcopy(store);locator=workspaces.runtime(store.root)
             location=locator['worktrees'].get(outcome['run_id']) if locator else None
