@@ -1,0 +1,26 @@
+{
+  "checks": [
+    {
+      "id": "full-cycle-exact-merge",
+      "argv": [
+        "python3", "-B", ".skill-tree/tests/test-pr-review-cycle.py",
+        "FullCycleQualificationTests",
+        "LocalTargetSyncTests.test_declared_final_suite_follows_focused_fix_rounds_and_survives_provider_changes",
+        "LocalTargetSyncTests.test_failed_suite_and_changed_candidate_require_current_review_and_new_attempt",
+        "LocalTargetSyncTests.test_final_suite_refuses_changed_declaration_checkout_and_provider_identity"
+      ]
+    },
+    {
+      "id": "installed-publication",
+      "argv": ["node", "--test", ".skill-tree/tests/test-pr-workspace-installation.js"]
+    },
+    {
+      "id": "source-validation",
+      "argv": ["npm", "run", "validate"]
+    },
+    {
+      "id": "generated-packages",
+      "argv": ["npm", "run", "sync:check"]
+    }
+  ]
+}

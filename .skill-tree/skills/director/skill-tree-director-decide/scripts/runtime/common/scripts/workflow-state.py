@@ -1373,6 +1373,15 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
         raise WorkflowError('Resolve group filters before start and pass the exact snapshot IDs and source hash')
     operation=options.get('implementation_operation')
     wave=options.get('full_cycle_wave')
+    if 'full_cycle_delivery' in options:
+        grant=options.get('delivery_authorization',{})
+        if (options['full_cycle_delivery'] is not True or dispatch or operation
+                or not store.neutral or store.run_id or options.get('local_base')
+                or not options.get('expected_source_hash') or not isinstance(grant,dict)
+                or grant.get('pr') is not True or type(grant.get('merge')) is not bool
+                or grant.get('target_branch')!='develop' or options.get('base_branch','develop')!='develop'
+                or not isinstance(grant.get('owner_instruction'),str) or not grant['owner_instruction'].strip()):
+            raise WorkflowError('Full Cycle delivery requires the standalone remote route and the original owner grant')
     if 'full_cycle_wave' in options:
         authorization=options.get('delivery_authorization',{})
         if (wave!={'slots':2} or mode!='all' or selector or operation or not store.neutral or store.run_id
