@@ -1634,6 +1634,9 @@ def _start_selection(store,mode,selector,workspace,text=None):
     if mode=='all' and selector:raise WorkflowError('Implement All uses the initial prioritized snapshot')
     return tasks,chosen,snapshot
 
+PR_INTEGRATION_REQUIRED = 'Target integration requires the pull request review and fix cycle'
+
+
 def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directed=False,managed_queue_guard=None):
     dispatch,options=child_dispatch('start',workspace or {},start_context={'mode':mode,'selector':selector,'limits':limits})
     if dispatch:
@@ -1644,6 +1647,9 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
     if {'topic', 'intake_batch_ids', 'group'} & options.keys():
         raise WorkflowError('Resolve group filters before start and pass the exact snapshot IDs and source hash')
     operation=options.get('implementation_operation')
+    grant=options.get('delivery_authorization',{})
+    if isinstance(grant,dict) and grant.get('merge') is True and grant.get('pr') is not True:
+        raise WorkflowError(PR_INTEGRATION_REQUIRED)
     wave=options.get('full_cycle_wave')
     if 'full_cycle_delivery' in options:
         grant=options.get('delivery_authorization',{})
@@ -1685,10 +1691,7 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
                 raise WorkflowError('Supervised child delivery requires the exact checked-out local base branch')
             if authorization.get('target_branch',launch_branch)!=launch_branch:
                 raise WorkflowError('Reviewed local delivery targets the exact checked-out launch branch')
-            instruction=authorization.get('owner_instruction')
-            if mode=='next' and authorization.get('merge') is True and (not isinstance(instruction,str) or not instruction.strip()):
-                raise WorkflowError('Work Through Next merge requires the explicit launch order')
-            review_policy={'launch':launch,'merge_at_finish':authorization.get('merge',mode=='all')}
+            review_policy={'launch':launch,'merge_at_finish':False}
     expected_hash = options.get('expected_source_hash')
     if 'expected_source_hash' in options:
         if not isinstance(expected_hash, str) or not re.fullmatch('[a-f0-9]{64}', expected_hash):
@@ -1736,6 +1739,8 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
             conflicts={tid:registry['claims'][tid] for tid in run['admitted_task_ids'] if tid not in done and tid in registry['claims']}
             if conflicts:raise WorkflowError('Required task claims conflict: '+dump(conflicts))
             path=workspaces.provision(store,run,options)
+            if managed_queue_guard is not None:
+                run['delivery']['required_merge_method']='merge'
             workspaces.reserve_initial_profile(store,run,path,done)
             if dispatch:
                 run['dispatch_workspace_sha256']=digest(str(path).encode())
@@ -2729,14 +2734,7 @@ def local_delivery_action(store, action, payload):
             integration['preparation'] = prepared
         else:
             if action == 'merge' and head == prepared['target_head']:
-                workspaces.local_preflight_collisions(store.root, prepared['incoming'], dirt)
-                _delivery_writer_barrier(store, owner)
-                with store.lock(local_delivery=owner):
-                    _delivery_install_barrier(store.root)
-                    if file_hash(store.state) != before:
-                        raise WorkflowError('Canonical workflow changed before local integration')
-                    workspaces.run_local_merge(store.root, store.source_root, prepared)
-                _, head, _ = _delivery_preflight(store, state, run, prepared)
+                raise WorkflowError(PR_INTEGRATION_REQUIRED)
             merge = workspaces.local_merge_receipt(store.root, prepared, head)
             if action in ('merge', 'reconcile'):
                 integration['merge'] = merge
@@ -3119,11 +3117,11 @@ def freeze_reviewed_controller(store, payload):
             if not commit or workspaces.local_git(store.source_root,'merge-base','--is-ancestor',
                     commit,reviewed['identity']['head'],accepted=(0,1)).returncode:
                 raise WorkflowError('The reviewed run must include the accepted commit for '+tid)
-        merge_expected=run['reviewed_local_delivery']['merge_at_finish']
-        delivery.update(implementation='completed',status='reviewed-local-pending' if merge_expected else 'review-ready',
-            order_completed=not merge_expected,
+        delivery_pending=run['mode']=='all' or run['reviewed_local_delivery']['merge_at_finish']
+        delivery.update(implementation='completed',status='review-ready',
+            order_completed=not delivery_pending,
             reviewed_source={**reviewed,'review_id':payload['review_id'],'review_hash':frame['orchestration_hash']})
-        run.update(phase='completed',finished_at=now(),next_action='Merge the reviewed run locally' if merge_expected else None)
+        run.update(phase='completed',finished_at=now(),next_action=PR_INTEGRATION_REQUIRED)
         original=dump(run)
         delivery['reviewed_run_receipt_sha256']=digest(original.encode())
         store.save(text,state,{_delivery_receipt_path(run):original})
@@ -3142,12 +3140,6 @@ def merge_reviewed_controller(store, payload=None):
     if instruction is not None and (not isinstance(instruction,str) or not instruction.strip()):
         raise WorkflowError('The local merge owner instruction must be nonempty text')
     ref=policy['launch']['ref']
-    delivery=run['delivery']
-    if (not delivery.get('reviewed_merge') and delivery.get('reviewed_source')
-            and delivery.get('publication')=='not-requested'):
-        attempt=delivery.get('reviewed_merge_attempt')
-        if not attempt or workspaces.reviewed_launch_target(store,run)[1]==attempt['target_head']:
-            prepare_hook_admission(store,chain_ids=run.get('hook_chains',[]))
     with workspaces.publication_lock(store.root,'local',ref.removeprefix('refs/heads/')), store.lock():
         text=store.text();state=store.load(text);run=state['active_run']
         delivery=run['delivery']
@@ -3158,8 +3150,6 @@ def merge_reviewed_controller(store, payload=None):
             raise WorkflowError('Resume the recorded current-target integration attempt')
         if delivery.get('publication')!='not-requested':
             raise WorkflowError('The selected run has a separate recorded remote delivery')
-        if not policy['merge_at_finish'] and not (instruction or delivery.get('reviewed_merge_owner_instruction')):
-            raise WorkflowError('Work Through Next requires an explicit owner request to merge the reviewed branch')
         reviewed=delivery.get('reviewed_source')
         if not reviewed or delivery['implementation']!='completed':
             raise WorkflowError('Finish the current full-run review before local merge')
@@ -3177,28 +3167,7 @@ def merge_reviewed_controller(store, payload=None):
                 or attempt.get('target_ref')!=ref or attempt.get('target_head')!=policy['launch']['head']):
             raise WorkflowError('The original prepared merge differs from the frozen review')
         if not attempt or head==attempt['target_head']:
-            _implementation_finish_checks(store,state,run,text)
-            require_reviewed_controller_inputs(store,run)
-            if workspaces.local_source_identity(store,run)!=source:
-                raise WorkflowError('The reviewed source head or tree changed')
-            hook_admission(store,chain_ids=run.get('hook_chains',[]))
-            frame=verified_implementation_review(store,reviewed['review_id'],reviewed['identity'],reviewed['review_scope'])
-            if frame['orchestration_hash']!=reviewed['review_hash']:
-                raise WorkflowError('The original full-run review acceptance changed')
-        if not attempt:
-            workspaces.local_merge_base(store,run,source,head)
-            incoming=sorted(workspaces.local_incoming(target,head,source['source_head']))
-            dirt=workspaces.local_worktree_dirt(target,allow_staged=True)
-            workspaces.local_preflight_collisions(target,incoming,dirt)
-            attempt={**source,'target_ref':ref,'target_head':head,'incoming':incoming,'allow_unrelated_staged':True}
-            delivery.update(status='reviewed-local-pending',order_completed=False,reviewed_merge_attempt=attempt)
-            if instruction:
-                delivery['reviewed_merge_owner_instruction']=instruction
-            run['next_action']='Complete the exact prepared local merge'
-            store.save(text,state)
-        if head==attempt['target_head']:
-            workspaces.run_local_merge(target,store.source_root,attempt)
-            _,head=workspaces.reviewed_launch_target(store,run)
+            raise WorkflowError(PR_INTEGRATION_REQUIRED)
         merged=workspaces.local_merge_receipt(target,attempt,head)
         workspaces.reconcile_reviewed_merge_index(target,attempt,merged)
         delivery.update(status='merged',order_completed=True,reviewed_merge=merged)
@@ -3421,11 +3390,6 @@ def current_target_delivery(store,command,payload):
     if action=='checks':
         with workspaces.publication_lock(store.root,'local',lock_target):
             return current_target_run_checks(store,policy,payload.get('attempt_id'),actor)
-    if action=='merge':
-        prior=run['delivery'].get('current_target_attempts',{}).get(payload.get('attempt_id'),{})
-        if (prior.get('integrator_id')==actor and prior.get('status')!='merged'
-                and workspaces.reviewed_launch_target(store,run)[1]==prior.get('target_head')):
-            prepare_hook_admission(store,chain_ids=run.get('hook_chains',[]))
     with workspaces.publication_lock(store.root,'local',lock_target),store.lock():
         text,state,run,delivery,reviewed,target,head=current_target_state(store,policy)
         attempts=delivery.setdefault('current_target_attempts',{})
@@ -3521,10 +3485,8 @@ def current_target_delivery(store,command,payload):
 
         if not candidate or actual['head']!=candidate['commit'] or workspaces.current_target_dirt(area):
             raise WorkflowError('The exact sealed current-target candidate must remain clean')
-        proof_store=_hook_source_store(store,area)
         receipt={'target_head':attempt['target_head'],'source_head':attempt['source']['source_head'],'source_tree':candidate['tree']}
         verified_candidate=workspaces.local_merge_receipt(area,receipt,candidate['commit'])
-        preview=current_target_preview(attempt,run)
         review_id=payload.get('review_id')
         if not valid_id(review_id,'DO') or review_id==reviewed['review_id']:
             raise WorkflowError('An independent current-target review of the exact candidate is required')
@@ -3545,30 +3507,7 @@ def current_target_delivery(store,command,payload):
                     raise WorkflowError('The current-target candidate is stale because the target advanced without it')
                 raise WorkflowError('The interrupted candidate could not be reconciled with the current target ancestry')
         if not applied:
-            hook_admission(store,chain_ids=run.get('hook_chains',[]))
-            checks=current_target_checked_evidence(store,attempt,current_target_check_inputs(proof_store,attempt))
-            frame=verified_implementation_review(proof_store,review_id,preview['identity'],preview['review_scope'])
-            review_results={row['id']:(row['status'],row['reference']) for row in frame['checks']['results']}
-            if (set(frame['plan']['required_checks'])!=set(checks)
-                    or review_results!={cid:('passed',check['review_reference']) for cid,check in checks.items()}):
-                raise WorkflowError('The current-target review must cover every exact executed check receipt')
-            review={'id':review_id,'hash':frame['orchestration_hash'],'checks_sha256':digest(dump(checks).encode())}
-            if attempt['status']=='applying' and attempt['review']!=review:
-                raise WorkflowError('Recover the exact prepared current-target review before retry')
-            attempt.update(status='applying',review=review)
-            store.save(text,state)
-            incoming=sorted(workspaces.local_incoming(target,attempt['target_head'],candidate['commit']))
-            prepared={'source_ref':attempt['candidate_ref'],'source_head':candidate['commit'],'source_tree':candidate['tree'],
-                      'target_ref':target_ref,'target_head':head,'incoming':incoming,'allow_unrelated_staged':True,
-                      'verify_refs':[(attempt['source']['source_ref'],attempt['source']['source_head'])]}
-            try:
-                workspaces.run_local_merge(target,area,prepared,fast_forward=True)
-            except workspaces.LocalRefRejected:
-                try:current_head=workspaces.reviewed_launch_target(store,run)[1]
-                except workspaces.RunError:current_head=None
-                attempt['status']='stale' if current_head!=attempt['target_head'] else 'checked'
-                store.save(text,state)
-                raise
+            raise WorkflowError(PR_INTEGRATION_REQUIRED)
         _,head=workspaces.reviewed_launch_target(store,run)
         if head==candidate['commit']:
             incoming=sorted(workspaces.local_incoming(target,attempt['target_head'],candidate['commit']))
@@ -4194,68 +4133,17 @@ def partial_delivery(store, command, payload):
                 original.update(status='merged', merge=merged)
                 partial_delivery_save(neutral,state,relative,original)
                 return original
+            raise WorkflowError(PR_INTEGRATION_REQUIRED)
 
-        view,candidate = partial_delivery_observation(neutral,closed,payload,target,target_identity)
+        view,_ = partial_delivery_observation(neutral,closed,payload,target,target_identity)
         if digest(dump(view).encode()) != payload['expected_preview_sha256']:
-            if original and original['status'] == 'prepared':
-                original.update(status='blocked',reason='The candidate changed before the prepared merge reached Git.')
-                partial_delivery_save(neutral,state,relative,original)
-                return original
             raise WorkflowError('Partial delivery preview changed; inspect the current target and candidate')
         result = {'schema':1,'run_id':closed['run_id'],'id':closed['run_id'],'request_sha256':request,
                   'owner_instruction':payload['owner_instruction'],'preview':view,'status':view['status']}
         if view['status'] in {'already-integrated','blocked'}:
             partial_delivery_save(neutral,state,relative,result)
             return result
-        if not valid_id(payload.get('review_id'),'DO'):
-            result.update(status='blocked',reason='The accepted partial candidate requires a current clean review ID')
-            partial_delivery_save(neutral,state,relative,result)
-            return result
-        neutral.source_root = candidate
-        _delivery_install_barrier(target)
-        _delivery_install_barrier(candidate)
-        try:
-            frame = verified_implementation_review(neutral,payload['review_id'],view['identity'],view['review_scope'])
-            if set(frame['plan']['required_checks']) != set(view['required_checks']):
-                raise WorkflowError('The partial review must cover every exact required check in the delivery preview')
-            checked_path = relative.removesuffix('.json')+'-checks.json'
-            checked = partial_delivery_record(neutral,checked_path,closed,ref)
-            if not checked or checked['preview'] != view or checked['status'] != 'checked':
-                raise WorkflowError('Run the qualified partial-delivery checks on the exact reviewed candidate')
-            check_attempt = partial_delivery_check_attempt(neutral,closed,view)
-            inputs = current_target_check_inputs(neutral,check_attempt)
-            evidence = current_target_checked_evidence(neutral,checked,inputs)
-            references = {row['id']:(row['status'],row['reference']) for row in frame['checks']['results']}
-            if references != {cid:('passed',check['review_reference']) for cid,check in evidence.items()}:
-                raise WorkflowError('The partial review must cite the actual current execution receipts')
-        except WorkflowError as error:
-            if original and original['status'] == 'prepared':
-                raise
-            result.update(status='blocked',reason=str(error))
-            partial_delivery_save(neutral,state,relative,result)
-            return result
-        preparation = view['preparation']
-        if original and original['status'] == 'prepared' and original.get('review_hash') != frame['orchestration_hash']:
-            raise WorkflowError('The exact prepared partial review changed')
-        result.update(status='prepared',review_id=payload['review_id'],review_hash=frame['orchestration_hash'])
-        partial_delivery_save(neutral,state,relative,result)
-        try:
-            workspaces.run_local_merge(target,candidate,preparation)
-        except workspaces.RunError as error:
-            # An uncertain update retains the original preparation. For a
-            # proven unchanged target, make the failure available for replan.
-            _, observed_target = partial_delivery_target(neutral,payload)
-            if observed_target != target_identity:
-                raise
-            result.update(status='blocked',reason=str(error))
-            partial_delivery_save(neutral,state,relative,result)
-            return result
-        _, updated_target = partial_delivery_target(neutral,payload)
-        merged = workspaces.local_merge_receipt(target,preparation,updated_target['head'])
-        workspaces.reconcile_reviewed_merge_index(target,preparation,merged)
-        result.update(status='merged',merge=merged)
-        partial_delivery_save(neutral,state,relative,result)
-        return result
+        raise WorkflowError(PR_INTEGRATION_REQUIRED)
 
 
 def finish(store,payload=None):
@@ -4263,10 +4151,7 @@ def finish(store,payload=None):
     if inspected and inspected.get('reviewed_local_delivery') and not inspected.get('maintenance'):
         if not valid_id(store.run_id,'WR'):
             raise WorkflowError('Reviewed controller completion requires the exact --run-id')
-        reviewed=freeze_reviewed_controller(store,payload or {})
-        if reviewed['reviewed_local_delivery']['merge_at_finish']:
-            return merge_reviewed_controller(store)
-        return reviewed
+        return freeze_reviewed_controller(store,payload or {})
     if inspected and workspaces.local_merge_order(inspected) and not inspected.get('maintenance'):
         workspaces.local_git_environment()
         if inspected['delivery']['implementation'] == 'completed':
@@ -4360,7 +4245,7 @@ def _finish_implementation(store, reviewed=None, owner=None):
             registered = deepcopy(summary)
             if reviewed is not None:
                 registered['delivery']['implementation_receipt_sha256'] = digest(original.encode())
-                registered['next_action'] = 'Prepare the exact authorized local delivery'
+                registered['next_action'] = PR_INTEGRATION_REQUIRED
             state['run_registry']['runs'][run['id']]=registered
         state['active_run']=None;store.save(text,state,{_delivery_receipt_path(run): original})
     if reviewed is None:prune(store,True)

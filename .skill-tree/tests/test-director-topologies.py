@@ -1506,10 +1506,68 @@ raise SystemExit(entry['main'](sys.argv[3:]))
             before_merge = self.director('run-advance-all', {**key, 'expected_run_sha256': waiting['run_sha256']}, family='run')
             self.assertEqual((before_merge['phase'], before_merge['launches']), ('running', []))
             self.assertIn(task_id, before_merge['implement_all']['remaining_ids'])
-            merged = wf['merge_reviewed_controller'](store, {'owner_instruction': 'Integrate the checked disposable fixture branch.'})
-        self.assertEqual(merged['delivery']['status'], 'merged')
+        merged = self.deliver_managed_fixture_pull_request(root, workspace)
+        self.assertEqual(merged['status'], 'merged')
+        self.assertEqual(merged['local_target_sync']['status'], 'synchronized')
         self.assertEqual((root / relative).read_text(), content)
         return self.director('run-status', key)
+
+    def deliver_managed_fixture_pull_request(self, root, workspace):
+        branch = self.git(workspace, 'branch', '--show-current').strip()
+        head = self.git(workspace, 'rev-parse', 'HEAD').strip()
+        base = self.git(root, 'rev-parse', 'HEAD').strip()
+        remote = Path(self.git(root, 'remote', 'get-url', 'origin').strip())
+        repository = 'fixture/managed-delivery'
+        provider = self.base / ('provider-' + head[:12])
+        number = 1 + len(list(self.base.glob('provider-*')))
+        self.git(workspace, 'push', 'origin', branch)
+        helper = SOURCE / 'common/scripts/pr-review-state.py'
+        modules = runpy.run_path(str(helper))
+        observation = {
+            'repo_id': modules['ws'].repo_id(root), 'remote': 'origin', 'remote_id': sha(str(remote).encode()),
+            'source_branch': branch, 'target_branch': 'develop', 'head': head, 'base_oid': base,
+            'candidate_objects_required': True, 'state': 'OPEN', 'mergeable': 'MERGEABLE',
+            'pr': {'id': f'PR_fixture_{number}', 'number': number,
+                   'url': f'https://example.invalid/{repository}/pull/{number}'},
+            'changed_files': self.git(workspace, 'diff', '--name-only', f'{base}...{head}').splitlines(),
+            'checks': [], 'checks_known': True, 'required_checks_missing': [],
+            'approvals_known': True, 'approvals_required': False, 'approved': False,
+            'threads': [], 'reviews': [], 'comments': [],
+        }
+        init = self.invoke(helper, workspace, 'init', {
+            'snapshot': observation, 'instruction': 'Review and merge the disposable fixture PR into develop.',
+            'instruction_origin': 'owner', 'target_branch': 'develop', 'merge': True,
+        }, [], None)
+        self.assertEqual(init['required_merge_method'], 'merge')
+        selection = ['--publication-id', init['publication_id']]
+        self.invoke(helper, workspace, 'review', {'snapshot': observation, 'review': {
+            'head': head, 'base_oid': base, 'target_branch': 'develop', 'files': observation['changed_files'],
+            'context_inspected': True, 'discussions_inspected': True, 'checks_inspected': True,
+            'findings': [], 'evidence': ['Reviewed the exact disposable fixture commits.'],
+        }}, selection, None)
+        operation = {'operation': 'merge', 'number': number, 'head': head,
+                     'target_branch': 'develop', 'repository': repository, 'method': 'merge'}
+        request = {'snapshot': observation, 'key': 'merge-current-pr', 'request': operation}
+        for method in ('squash', 'rebase'):
+            self.invoke(helper, workspace, 'operation', {**request, 'request': {**operation, 'method': method}},
+                        selection, 'Director managed delivery requires a merge commit')
+            self.assertEqual(self.git(root, 'rev-parse', 'HEAD').strip(), base)
+        prepared = self.invoke(helper, workspace, 'operation', request, selection, None)
+        self.assertEqual(prepared['operations']['merge-current-pr']['state'], 'prepared')
+
+        self.git(self.base, 'clone', '--branch', 'develop', remote, provider)
+        self.git(provider, '-c', 'user.name=Director Fixture', '-c', 'user.email=fixture@example.invalid',
+                 'merge', '--no-ff', '--no-edit', 'origin/' + branch)
+        integrated = self.git(provider, 'rev-parse', 'HEAD').strip()
+        self.assertEqual(self.git(provider, 'show', '-s', '--format=%P', integrated).split(), [base, head])
+        self.git(provider, 'push', 'origin', 'develop')
+        self.assertEqual(self.git(root, 'rev-parse', 'HEAD').strip(), base)
+        self.invoke(helper, workspace, 'operation', {
+            **request, 'result': {'merged': True, 'sha': integrated},
+        }, selection, None)
+        return self.invoke(helper, workspace, 'observe', {'snapshot': {
+            **observation, 'state': 'MERGED', 'merge_commit': integrated, 'same_repository': True,
+        }}, selection, None)
 
     def test_managed_implement_all_resumes_after_verified_incorporation(self):
         self.declaration['areas'][0]['allowed_effects'].append('launch')
@@ -1518,6 +1576,10 @@ raise SystemExit(entry['main'](sys.argv[3:]))
         write(self.parent, 'story/consumer.txt', 'Original consumer input.\n')
         self.git(self.parent, 'add', '--', 'story/consumer.txt')
         self.git(self.parent, 'commit', '-m', 'Add the managed consumer fixture')
+        remote = self.base / 'parent-unused.git'
+        remote.mkdir()
+        self.git(remote, 'init', '--bare')
+        self.git(self.parent, 'push', 'origin', 'develop')
         self.register()
         first = self.child_task(self.parent, ['story/source.txt'], 'Check managed producer')
         second = self.child_task(self.parent, ['story/consumer.txt'], 'Check managed consumer', [first['task_id']])

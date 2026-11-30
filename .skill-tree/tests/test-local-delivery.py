@@ -21,6 +21,27 @@ GENERATION = '.skill-tree/src/delivery-fixture-generation.txt'
 OWNED_FILE = '.agents/skills/skill-tree-implement-all/SKILL.md'
 
 
+def prepare_historical_reviewed_merge(store):
+    with store.lock():
+        text = store.text()
+        state = store.load(text)
+        run = state['active_run']
+        target, head = ws.reviewed_launch_target(store, run)
+        source = run['delivery']['reviewed_source']['source']
+        preparation = {**source, 'target_ref': run['reviewed_local_delivery']['launch']['ref'],
+                       'target_head': head, 'incoming': sorted(ws.local_incoming(target, head, source['source_head'])),
+                       'allow_unrelated_staged': True}
+        run['delivery']['reviewed_merge_attempt'] = preparation
+        store.save(text, state)
+    return target, preparation
+
+
+def apply_historical_reviewed_merge(store):
+    target, preparation = prepare_historical_reviewed_merge(store)
+    ws.run_local_merge(target, store.source_root, preparation)
+    return wf.merge_reviewed_controller(store)
+
+
 class LocalDeliveryTests(unittest.TestCase):
     # Reuse real controller intake, check, completion and Git setup without
     # inheriting unrelated unittest methods.
@@ -96,16 +117,17 @@ class LocalDeliveryTests(unittest.TestCase):
             base_branch='main',
             local_base=True,
             local_base_authorization='Synthetic fixture authorizes the exact local main base.',
-            delivery_authorization={
-                'pr': False,
-                'merge': True,
-                'mode': 'local-merge',
-                'target_branch': 'main',
-                'owner_instruction': 'Synthetic fixture authorizes a local merge into main.'
-            },
         )
         self.source = self.location(self.run)
         self.selected = wf.Store(self.source, self.run['id'])
+        with self.selected.lock():
+            text = self.selected.text()
+            state = self.selected.load(text)
+            state['active_run']['delivery']['authorization'] = {
+                'pr': False, 'merge': True, 'mode': 'local-merge', 'target_branch': 'main',
+                'owner_instruction': 'Synthetic legacy fixture originally authorized local merge into main.',
+            }
+            self.selected.save(text, state)
         if owned_dirty:
             shutil.rmtree((self.source / OWNED_FILE).parent)
         if ws.initial_profile_pending(self.run):
@@ -207,14 +229,17 @@ class LocalDeliveryTests(unittest.TestCase):
             result=wf.finish(self.selected,{'review_id':review_id})
         expected=(self.selected,review_id,preview['identity'],
             {'kind':'controller','run_id':self.run['id'],'task_ids':self.run['admitted_task_ids']})
-        self.assertEqual(check.call_args_list,[unittest.mock.call(*expected)]*
-            (2 if self.run['reviewed_local_delivery']['merge_at_finish'] else 1))
+        check.assert_called_once_with(*expected)
         return result
+
+    def finish_historically_merged_fixture(self):
+        self.finish_reviewed_fixture()
+        return apply_historical_reviewed_merge(self.selected)
 
     def test_cleanup_removes_only_owned_clean_worktree_and_preserves_evidence(self):
         self.start_reviewed_controller('all')
         outcome = self.accept_scoped_source(self.tid, commit_evidence=True)
-        result = self.finish_reviewed_fixture()
+        result = self.finish_historically_merged_fixture()
         self.assertEqual(result['delivery']['status'], 'merged')
         self.assertEqual(result['delivery']['worktree_cleanup']['status'], 'removed')
         self.assertFalse(self.source.exists())
@@ -230,7 +255,7 @@ class LocalDeliveryTests(unittest.TestCase):
         outcome = self.accept_scoped_source(self.tid,commit_evidence=True)
         original_owner = self.run['workspace']['cleanup_owner']
         self.git(self.root,'worktree','lock',self.source)
-        closed = self.finish_reviewed_fixture()
+        closed = self.finish_historically_merged_fixture()
         self.assertEqual(closed['delivery']['worktree_cleanup']['status'],'deferred')
         self.git(self.root,'worktree','unlock',self.source)
         moved = self.base/'verified-worktree-move'
@@ -289,7 +314,7 @@ class LocalDeliveryTests(unittest.TestCase):
         self.start_reviewed_controller('all')
         outcome = self.accept_scoped_source(self.tid,commit_evidence=True)
         self.git(self.root,'worktree','lock',self.source)
-        closed = self.finish_reviewed_fixture()
+        closed = self.finish_historically_merged_fixture()
         self.assertEqual(closed['delivery']['worktree_cleanup']['status'],'deferred')
         self.git(self.root,'worktree','unlock',self.source)
         run_id = self.run['id']
@@ -320,7 +345,7 @@ class LocalDeliveryTests(unittest.TestCase):
         self.start_reviewed_controller('all')
         self.accept_scoped_source(self.tid,commit_evidence=True)
         self.git(self.root,'worktree','lock',self.source)
-        self.finish_reviewed_fixture()
+        self.finish_historically_merged_fixture()
         self.git(self.root,'worktree','unlock',self.source)
         moved = self.base/'unproved-rebound-worktree'
         self.git(self.root,'worktree','move',self.source,moved)
@@ -378,7 +403,7 @@ class LocalDeliveryTests(unittest.TestCase):
             rules.write('\nlocal-recovery.dat\n')
         protected = self.source / 'local-recovery.dat'
         protected.write_text('private fixture')
-        result = self.finish_reviewed_fixture()
+        result = self.finish_historically_merged_fixture()
         self.assertEqual(result['delivery']['status'], 'merged')
         self.assertEqual(result['delivery']['worktree_cleanup']['status'], 'deferred')
         self.assertEqual(protected.read_text(), 'private fixture')
@@ -415,7 +440,7 @@ class LocalDeliveryTests(unittest.TestCase):
             return stage(root, path, attempt)
 
         with patch.object(ws, 'stage_controller_worktree', side_effect=add_ignored_file):
-            result = self.finish_reviewed_fixture()
+            result = self.finish_historically_merged_fixture()
         self.assertEqual(result['delivery']['worktree_cleanup']['status'], 'deferred')
         self.assertEqual((self.source/'raced.dat').read_text(), 'Local evidence created after preflight')
 
@@ -429,7 +454,7 @@ class LocalDeliveryTests(unittest.TestCase):
             return stage(root, path, attempt)
 
         with patch.object(ws, 'stage_controller_worktree', side_effect=move_target):
-            result = self.finish_reviewed_fixture()
+            result = self.finish_historically_merged_fixture()
         self.assertEqual(result['delivery']['status'], 'merged')
         self.assertEqual(result['delivery']['worktree_cleanup']['status'], 'deferred')
         self.assertIn('current target', result['delivery']['worktree_cleanup']['reason'])
@@ -439,7 +464,7 @@ class LocalDeliveryTests(unittest.TestCase):
         self.start_reviewed_controller('all')
         self.accept_scoped_source(self.tid, commit_evidence=True)
         self.git(self.root, 'worktree', 'lock', self.source)
-        result = self.finish_reviewed_fixture()
+        result = self.finish_historically_merged_fixture()
         self.assertIn('locked', result['delivery']['worktree_cleanup']['reason'])
         self.assertTrue(self.source.is_dir())
         self.git(self.root, 'worktree', 'unlock', self.source)
@@ -458,7 +483,7 @@ class LocalDeliveryTests(unittest.TestCase):
         path.write_bytes(modified)
         os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
         self.assertEqual(self.git(self.source, 'status', '--porcelain'), '')
-        result = self.finish_reviewed_fixture()
+        result = self.finish_historically_merged_fixture()
         self.assertEqual(result['delivery']['worktree_cleanup']['status'], 'deferred')
         self.assertEqual(path.read_bytes(), modified)
 
@@ -468,14 +493,14 @@ class LocalDeliveryTests(unittest.TestCase):
         self.git(self.root, 'config', 'extensions.worktreeConfig', 'true')
         self.git(self.source, 'config', '--worktree', 'user.name', 'Local fixture name')
         self.git(self.source, 'update-ref', 'refs/worktree/recovery', 'HEAD')
-        result = self.finish_reviewed_fixture()
+        result = self.finish_historically_merged_fixture()
         self.assertIn('local Git configuration', result['delivery']['worktree_cleanup']['reason'])
         self.git(self.source, 'config', '--worktree', '--unset', 'user.name')
         retry = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
         self.assertIn('private Git references', retry['reason'])
         self.assertTrue(self.source.is_dir())
 
-    def test_policy_work_through_next_reviews_then_merges_on_exact_later_request(self):
+    def test_policy_work_through_next_preserves_target_edits_and_offers_pull_request(self):
         self.start_reviewed_controller('next')
         self.assertEqual(self.run['workspace']['base_commit'],self.start_head)
         self.assertEqual(self.run['workspace']['base_branch'],'release/example')
@@ -491,23 +516,21 @@ class LocalDeliveryTests(unittest.TestCase):
         self.git(self.launch,'add','target-dirt.txt')
         own.write_text('unstaged target work\n')
         before=self.git(self.launch,'diff','--cached','--','target-dirt.txt')
-        with patch.object(wf,'verified_implementation_review',return_value={'orchestration_hash':'a'*64}):
-            merged=wf.merge_reviewed_controller(self.selected,{'owner_instruction':'Merge the reviewed run locally.'})
-        self.assertEqual(merged['delivery']['status'],'merged')
-        self.assertEqual(self.git(self.launch,'show','-s','--format=%P','HEAD').split(),
-            [self.start_head,task['commits'][0]])
+        with self.assertRaisesRegex(wf.WorkflowError, 'pull request review and fix cycle'):
+            wf.merge_reviewed_controller(self.selected,{'owner_instruction':'Merge the reviewed fixture.'})
+        self.assertEqual(self.git(self.launch,'rev-parse','HEAD'),self.start_head)
         self.assertEqual(self.git(self.launch,'diff','--cached','--','target-dirt.txt'),before)
         self.assertEqual(own.read_text(),'unstaged target work\n')
         self.assertEqual(self.git(self.remote,'show-ref'),self.remote_before)
 
-    def test_policy_implement_all_merges_only_the_reviewed_scope_by_default(self):
+    def test_policy_implement_all_leaves_reviewed_commits_on_source(self):
         self.start_reviewed_controller('all',deps=True)
         first=self.accept_scoped_source(self.dependency)
         accepted=self.accept_scoped_source(self.tid)
         result=self.finish_reviewed_fixture()
-        self.assertEqual(result['delivery']['status'],'merged')
-        self.assertEqual(self.git(self.launch,'show','-s','--format=%P','HEAD').split(),
-            [self.start_head,accepted['commits'][0]])
+        self.assertEqual(result['delivery']['status'],'review-ready')
+        self.assertEqual(self.git(self.launch,'rev-parse','HEAD'),self.start_head)
+        self.assertEqual(self.git(self.source,'rev-parse','HEAD'),accepted['commits'][0])
         self.assertEqual(self.git(self.source,'rev-parse','HEAD^'),first['commits'][0])
         self.assertEqual(self.git(self.remote,'show-ref'),self.remote_before)
 
@@ -523,10 +546,10 @@ class LocalDeliveryTests(unittest.TestCase):
             if Path(target)==index:
                 raise OSError('Fixture lost target index acknowledgement')
             return original(source,target)
-        with patch.object(wf,'verified_implementation_review',return_value={'orchestration_hash':'a'*64}):
-            with patch.object(ws.os,'replace',side_effect=fail_index_move):
-                with self.assertRaisesRegex(OSError,'lost target index'):
-                    wf.merge_reviewed_controller(self.selected,{'owner_instruction':'Merge the reviewed run locally.'})
+        target, preparation = prepare_historical_reviewed_merge(self.selected)
+        with patch.object(ws.os,'replace',side_effect=fail_index_move):
+            with self.assertRaisesRegex(OSError,'lost target index'):
+                ws.run_local_merge(target,self.source,preparation)
         merged_head=self.git(self.launch,'rev-parse','HEAD')
         self.assertNotEqual(merged_head,self.start_head)
         self.assertIn('source.py',self.git(self.launch,'status','--porcelain'))
@@ -542,20 +565,14 @@ class LocalDeliveryTests(unittest.TestCase):
         self.assertEqual(self.git(self.launch,'diff','--name-only','--','source.py'),'')
         self.assertFalse((self.launch/'local-tip.txt').exists())
 
-    def test_policy_late_merge_rejects_changed_review_and_moved_target(self):
+    def test_policy_late_merge_requires_pull_request_after_target_advances(self):
         self.start_reviewed_controller('next')
         self.accept_scoped_source(self.tid)
         self.finish_reviewed_fixture()
-        order={'owner_instruction':'Merge the reviewed run locally.'}
-        with patch.object(wf,'verified_implementation_review',return_value={'orchestration_hash':'c'*64}):
-            with self.assertRaisesRegex(wf.WorkflowError,'review acceptance changed'):
-                wf.merge_reviewed_controller(self.selected,order)
-        self.assertEqual(self.git(self.launch,'rev-parse','HEAD'),self.start_head)
         self.git(self.launch,'commit','--allow-empty','-m','Target advanced')
         advanced=self.git(self.launch,'rev-parse','HEAD')
-        with patch.object(wf,'verified_implementation_review',return_value={'orchestration_hash':'a'*64}):
-            with self.assertRaisesRegex(ws.RunError,'target moved'):
-                wf.merge_reviewed_controller(self.selected,order)
+        with self.assertRaisesRegex(wf.WorkflowError,'pull request review and fix cycle'):
+            wf.merge_reviewed_controller(self.selected,{'owner_instruction':'Merge the reviewed fixture.'})
         self.assertEqual(self.git(self.launch,'rev-parse','HEAD'),advanced)
         self.assertEqual(self.selected.load()['active_run']['delivery']['status'],'review-ready')
 
@@ -601,13 +618,23 @@ class LocalDeliveryTests(unittest.TestCase):
             result=self.finish_reviewed_fixture()
             states.append((self.tid,self.run,self.source,self.selected,result['delivery']['reviewed_source']))
         first,second=states
-        with patch.object(wf,'verified_implementation_review',return_value={'orchestration_hash':'a'*64}):
-            first_merge=wf.merge_reviewed_controller(first[3],{'owner_instruction':'Merge the first verified fixture result.'})
+        first_merge=apply_historical_reviewed_merge(first[3])
         self.tid,self.run,self.source,self.selected,reviewed=second
         return output,first_merge['delivery']['reviewed_merge']['commit'],reviewed
 
     def current_target(self,action,**payload):
         return wf.current_target_delivery(self.selected,'current-target-'+action,{'integrator_id':'fixture-integrator',**payload})
+
+    def prepare_historical_current_target(self, attempt_id, review_id):
+        with self.selected.lock():
+            text = self.selected.text()
+            state = self.selected.load(text)
+            attempt = state['active_run']['delivery']['current_target_attempts'][attempt_id]
+            self.assertEqual(attempt['status'], 'checked')
+            attempt.update(status='applying', review={
+                'id': review_id, 'hash': 'f' * 64, 'checks_sha256': wf.digest(wf.dump(attempt['checks']).encode())})
+            self.selected.save(text,state)
+        return attempt
 
     def test_current_target_rebuilds_generated_conflict_runs_both_checks_and_reconciles_lost_ack(self):
         output,advanced,original=self.prepare_two_current_target_sources(relative_runner=True)
@@ -632,7 +659,7 @@ class LocalDeliveryTests(unittest.TestCase):
         self.assertEqual((area/output).read_text(),'value = 2\npeer = 3\n')
         self.assertEqual(len(sealed['required_check_ids']),2)
         review_id=wf.identity('DO')
-        with self.assertRaisesRegex(wf.WorkflowError,'Fresh executed current-target evidence'):
+        with self.assertRaisesRegex(wf.WorkflowError,'pull request review and fix cycle'):
             self.current_target('merge',attempt_id=aid,review_id=review_id)
         self.assertEqual(self.git(self.launch,'rev-parse','HEAD'),advanced)
         for mode in ('no-discovery','fail'):
@@ -640,7 +667,7 @@ class LocalDeliveryTests(unittest.TestCase):
                 failed=self.current_target('checks',attempt_id=aid)
                 self.assertEqual(failed['status'],'sealed')
                 self.assertTrue(all(not row['qualified'] for row in failed['checks'].values()))
-                with self.assertRaisesRegex(wf.WorkflowError,'Fresh executed current-target evidence'):
+                with self.assertRaisesRegex(wf.WorkflowError,'pull request review and fix cycle'):
                     self.current_target('merge',attempt_id=aid,review_id=review_id)
                 self.assertEqual(self.git(self.launch,'rev-parse','HEAD'),advanced)
         original_subprocess=subprocess.run
@@ -653,31 +680,15 @@ class LocalDeliveryTests(unittest.TestCase):
             checked=self.current_target('checks',attempt_id=aid)
         self.assertEqual(checked['status'],'checked')
         self.assertTrue(all(row['inputs']['executable']==str(area/'run-combined') for row in checked['checks'].values()))
-        evidence=self.store.owned(next(iter(checked['checks'].values()))['artifact']['path']);saved=evidence.read_bytes()
-        evidence.write_text('arbitrary result reference')
-        with self.assertRaisesRegex(wf.WorkflowError,'evidence is missing, failed or changed'):
-            self.current_target('merge',attempt_id=aid,review_id=review_id)
-        self.assertEqual(self.git(self.launch,'rev-parse','HEAD'),advanced)
-        evidence.write_bytes(saved)
-        original_merge=ws.run_local_merge
-        def lost_ack(*args,**kwargs):
-            original_merge(*args,**kwargs)
-            raise OSError('Fixture lost merge acknowledgement')
-        review={'orchestration_hash':'f'*64,'plan':{'required_checks':sealed['required_check_ids']},
-                'checks':{'results':[{'id':cid,'status':'passed','reference':check['review_reference']}
-                                    for cid,check in checked['checks'].items()]}}
-        wrong=wf.deepcopy(review);wrong['checks']['results'][0]['reference']='Unrelated passing output.'
-        with patch.object(wf,'verified_implementation_review',return_value=wrong):
-            with self.assertRaisesRegex(wf.WorkflowError,'every exact executed check receipt'):
-                self.current_target('merge',attempt_id=aid,review_id=review_id)
-        self.assertEqual(self.git(self.launch,'rev-parse','HEAD'),advanced)
-        with patch.object(wf,'verified_implementation_review',return_value=review) as verify:
-            with patch.object(ws,'run_local_merge',side_effect=lost_ack):
-                with self.assertRaisesRegex(OSError,'lost merge acknowledgement'):
-                    self.current_target('merge',attempt_id=aid,review_id=review_id)
-            args=verify.call_args.args
-            self.assertEqual(args[0].source_root,area)
-            self.assertEqual(args[1:],(review_id,sealed['identity'],sealed['review_scope']))
+        prepared=self.prepare_historical_current_target(aid,review_id)
+        candidate=prepared['candidate']
+        ref=prepared['target_ref']
+        ws.run_local_merge(self.launch,area,{
+            'source_ref':prepared['candidate_ref'],'source_head':candidate['commit'],'source_tree':candidate['tree'],
+            'target_ref':ref,'target_head':advanced,
+            'incoming':sorted(ws.local_incoming(self.launch,advanced,candidate['commit'])),
+            'allow_unrelated_staged':True,
+        },fast_forward=True)
         self.git(self.launch,'commit','--allow-empty','-m','Advance the target after the applied review')
         later=self.git(self.launch,'rev-parse','HEAD')
         (self.launch/'peer.py').write_text('Local modification after the later commit.\n')
@@ -692,28 +703,20 @@ class LocalDeliveryTests(unittest.TestCase):
         self.assertEqual(original_receipt.read_bytes(),frozen)
         self.assertEqual(self.git(self.remote,'show-ref'),self.remote_before)
 
-    def test_current_target_rejects_apply_time_ref_movement_then_allows_new_candidate(self):
+    def test_checked_current_target_candidate_requires_pull_request_after_target_moves(self):
         _,advanced,_=self.prepare_two_current_target_sources()
-        owner='Integrate the exact fixture against the current local branch.'
+        owner='Prepare the exact fixture against the current local branch.'
         attempt=self.current_target('prepare',owner_instruction=owner,expected_target_head=advanced)
-        aid=attempt['id'];sealed=self.current_target('seal',attempt_id=aid)
-        checked=self.current_target('checks',attempt_id=aid)
-        original_transaction=ws.local_ref_transaction
-        moved=self.git(self.launch,'commit-tree',advanced+'^{tree}','-p',advanced,'-m','Concurrent ref advancement')
-        def move_before_cas(*args):
-            self.git(self.source,'update-ref',attempt['target_ref'],moved,advanced)
-            return original_transaction(*args)
-        review={'orchestration_hash':'f'*64,'plan':{'required_checks':sealed['required_check_ids']},
-                'checks':{'results':[{'id':cid,'status':'passed','reference':check['review_reference']}
-                                    for cid,check in checked['checks'].items()]}}
-        with patch.object(wf,'verified_implementation_review',return_value=review):
-            with patch.object(ws,'local_ref_transaction',side_effect=move_before_cas):
-                with self.assertRaisesRegex(ws.LocalRefRejected,'exact local source or target ref'):
-                    self.current_target('merge',attempt_id=aid,review_id=wf.identity('DO'))
-        self.assertEqual(self.git(self.launch,'rev-parse','HEAD'),moved)
+        aid=attempt['id']
+        self.current_target('seal',attempt_id=aid)
+        self.assertEqual(self.current_target('checks',attempt_id=aid)['status'],'checked')
+        with self.assertRaisesRegex(wf.WorkflowError,'pull request review and fix cycle'):
+            self.current_target('merge',attempt_id=aid,review_id=wf.identity('DO'))
+        self.git(self.launch,'commit','--allow-empty','-m','Advance independently')
+        moved=self.git(self.launch,'rev-parse','HEAD')
+        with self.assertRaisesRegex(wf.WorkflowError,'target is stale|target moved'):
+            self.current_target('merge',attempt_id=aid,review_id=wf.identity('DO'))
         self.assertEqual((self.launch/'peer.py').read_text(),'peer = 1\n')
-        stale=self.selected.load()['active_run']['delivery']['current_target_attempts'][aid]
-        self.assertEqual(stale['status'],'stale')
         replacement=self.current_target('prepare',owner_instruction=owner,expected_target_head=moved)
         self.assertNotEqual(replacement['id'],aid)
         self.assertEqual(self.git(self.launch,'rev-parse','HEAD'),moved)
@@ -722,16 +725,11 @@ class LocalDeliveryTests(unittest.TestCase):
         _,advanced,_=self.prepare_two_current_target_sources()
         owner='Integrate the exact fixture against the current local branch.'
         attempt=self.current_target('prepare',owner_instruction=owner,expected_target_head=advanced)
-        aid=attempt['id'];sealed=self.current_target('seal',attempt_id=aid)
-        checked=self.current_target('checks',attempt_id=aid)
-        review={'orchestration_hash':'f'*64,'plan':{'required_checks':sealed['required_check_ids']},
-                'checks':{'results':[{'id':cid,'status':'passed','reference':check['review_reference']}
-                                    for cid,check in checked['checks'].items()]}}
+        aid=attempt['id']
+        self.current_target('seal',attempt_id=aid)
+        self.current_target('checks',attempt_id=aid)
         review_id=wf.identity('DO')
-        with patch.object(wf,'verified_implementation_review',return_value=review):
-            with patch.object(ws,'run_local_merge',side_effect=OSError('Interrupted before applying')):
-                with self.assertRaisesRegex(OSError,'Interrupted before applying'):
-                    self.current_target('merge',attempt_id=aid,review_id=review_id)
+        self.prepare_historical_current_target(aid,review_id)
         self.assertEqual(self.git(self.launch,'rev-parse','HEAD'),advanced)
         self.git(self.launch,'commit','--allow-empty','-m','Advance without the candidate')
         later=self.git(self.launch,'rev-parse','HEAD')
@@ -783,11 +781,11 @@ class LocalDeliveryTests(unittest.TestCase):
         self.assertNotEqual(retry['id'],attempt['id']);self.assertNotEqual(retry['worktree'],attempt['worktree'])
         self.assertEqual(self.git(self.launch,'rev-parse','HEAD'),second)
 
-    def test_policy_optional_merge_at_launch_and_explicit_remote_delivery(self):
-        self.start_reviewed_controller('next',merges=True)
-        self.accept_scoped_source(self.tid)
-        result=self.finish_reviewed_fixture()
-        self.assertEqual(result['delivery']['status'],'merged')
+    def test_policy_rejects_explicit_local_merge_at_launch_before_reservation(self):
+        with self.assertRaisesRegex(wf.WorkflowError,'pull request review and fix cycle'):
+            self.start_reviewed_controller('next',merges=True)
+        self.assertEqual(wf.Store(self.root,neutral=True).load()['run_registry']['runs'],{})
+        self.assertEqual(self.git(self.launch,'rev-parse','HEAD'),self.start_head)
         self.assertEqual(self.git(self.remote,'show-ref'),self.remote_before)
 
     def test_policy_explicit_remote_order_retains_separate_publication(self):
@@ -832,8 +830,7 @@ class LocalDeliveryTests(unittest.TestCase):
         self.git(self.source,'add','.gitignore')
         self.git(self.source,'commit','-m','Scoped final review correction')
         self.finish_reviewed_fixture()
-        with patch.object(wf,'verified_implementation_review',return_value={'orchestration_hash':'a'*64}):
-            merged=wf.merge_reviewed_controller(self.selected,{'owner_instruction':'Merge the reviewed run locally.'})
+        merged=apply_historical_reviewed_merge(self.selected)
         self.assertEqual(merged['delivery']['status'],'merged')
         self.assertEqual(self.git(self.launch,'status','--porcelain'),'')
         self.assertEqual(self.git(self.launch,'show','HEAD:later-ignored.txt'),'Tracked accepted data.')
@@ -847,9 +844,8 @@ class LocalDeliveryTests(unittest.TestCase):
         self.assertEqual(wf.controller_review_identity(self.selected)['identity']['base_oid'],self.start_head)
         result=self.finish_reviewed_fixture()
         self.assertEqual(result['delivery']['status'],'review-ready')
-        with patch.object(wf,'verified_implementation_review',return_value={'orchestration_hash':'a'*64}):
-            with self.assertRaisesRegex(ws.RunError,'target moved'):
-                wf.merge_reviewed_controller(self.selected,{'owner_instruction':'Merge the reviewed run locally.'})
+        with self.assertRaisesRegex(wf.WorkflowError,'pull request review and fix cycle'):
+            wf.merge_reviewed_controller(self.selected,{'owner_instruction':'Merge the reviewed fixture.'})
         self.assertEqual(self.git(self.launch,'rev-parse','HEAD'),advanced)
 
     def test_policy_merge_reconciles_reviewed_executable_mode_with_filemode_disabled(self):
@@ -859,8 +855,7 @@ class LocalDeliveryTests(unittest.TestCase):
         self.git(self.source,'update-index','--chmod=+x','source.py')
         self.git(self.source,'commit','-m','Reviewed executable mode')
         self.finish_reviewed_fixture()
-        with patch.object(wf,'verified_implementation_review',return_value={'orchestration_hash':'a'*64}):
-            result=wf.merge_reviewed_controller(self.selected,{'owner_instruction':'Merge the reviewed run locally.'})
+        result=apply_historical_reviewed_merge(self.selected)
         self.assertEqual(result['delivery']['status'],'merged')
         self.assertEqual(self.git(self.launch,'status','--porcelain'),'')
         self.assertTrue(self.git(self.launch,'ls-tree','HEAD','source.py').startswith('100755 '))
@@ -886,6 +881,10 @@ class LocalDeliveryTests(unittest.TestCase):
 
     def action(self, command, **payload):
         return wf.local_delivery_action(self.selected, command, payload)
+
+    def apply_historical_local_merge(self):
+        prepared = self.registry_run()['delivery']['local_integration']['preparation']
+        ws.run_local_merge(self.root, self.source, prepared)
 
     def assert_pending(self):
         delivery = self.registry_run()['delivery']
@@ -982,7 +981,7 @@ class LocalDeliveryTests(unittest.TestCase):
             stream.write('/.ignored*\n')
         (self.root / relative).write_text('ignored target bytes\n')
         with self.assertRaises((wf.WorkflowError, ws.RunError)):
-            self.action('merge')
+            self.apply_historical_local_merge()
         self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), original_head)
         self.assertEqual((self.root / relative).read_text(), 'ignored target bytes\n')
         self.assert_pending()
@@ -998,7 +997,7 @@ class LocalDeliveryTests(unittest.TestCase):
 
         with patch.object(ws, 'local_git_policy', side_effect=switch_before_git_locks):
             with self.assertRaisesRegex(ws.RunError, 'prepared target branch or head changed'):
-                self.action('merge')
+                self.apply_historical_local_merge()
         self.assertEqual(self.git(self.root, 'branch', '--show-current'), 'other')
         self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), prepared['target_head'])
         self.assertEqual((self.root / 'source.py').read_text(), 'value = 1\n')
@@ -1018,7 +1017,7 @@ class LocalDeliveryTests(unittest.TestCase):
 
         with patch.object(ws, 'local_ref_transaction', side_effect=move_before_ref_lock):
             with self.assertRaisesRegex(ws.RunError, 'exact local source or target ref'):
-                self.action('merge')
+                self.apply_historical_local_merge()
         self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), moved)
         self.assertEqual((self.root / 'source.py').read_text(), 'value = 1\n')
         self.assertFalse((self.root / '.git/index.lock').exists())
@@ -1037,7 +1036,7 @@ class LocalDeliveryTests(unittest.TestCase):
 
         with patch.object(ws, 'local_ref_transaction', side_effect=alias_before_ref_lock):
             with self.assertRaisesRegex(ws.RunError, 'direct prepared Git branch refs'):
-                self.action('merge')
+                self.apply_historical_local_merge()
         self.assertEqual(self.git(self.root, 'symbolic-ref', prepared['target_ref']), alias)
         self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), prepared['target_head'])
         self.assertEqual((self.root / 'source.py').read_text(), 'value = 1\n')
@@ -1049,7 +1048,8 @@ class LocalDeliveryTests(unittest.TestCase):
         owned = (self.root / OWNED_FILE).read_bytes()
         self.git(self.root, 'config', 'merge.autostash', 'true')
         self.action('prepare')
-        first = self.action('merge')['local_integration']['merge']
+        self.apply_historical_local_merge()
+        first = self.action('reconcile')['local_integration']['merge']
         self.assertEqual(self.action('merge')['local_integration']['merge'], first)
         self.assertEqual(self.git(self.root, 'config', 'merge.autostash'), 'true')
         self.assertEqual(self.git(self.root, 'for-each-ref', 'refs/stash'), '')
@@ -1196,7 +1196,7 @@ class LocalDeliveryTests(unittest.TestCase):
         hook.chmod(0o700)
         self.git(self.root, 'config', 'core.hooksPath', str(directory))
         with self.assertRaisesRegex((wf.WorkflowError, ws.RunError), 'executable Git hook'):
-            self.action('merge')
+            self.apply_historical_local_merge()
         self.assertFalse((self.root / 'hook-was-executed').exists())
         self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), before)
         self.assert_pending()
@@ -1212,7 +1212,7 @@ class LocalDeliveryTests(unittest.TestCase):
         self.action('prepare')
         self.assertFalse((self.root / 'post-index-executed').exists())
         with self.assertRaisesRegex((wf.WorkflowError, ws.RunError), 'post-index-change'):
-            self.action('merge')
+            self.apply_historical_local_merge()
         self.assertFalse((self.root / 'post-index-executed').exists())
 
     def test_branch_merge_options_cannot_create_a_wrong_tree(self):
@@ -1221,7 +1221,7 @@ class LocalDeliveryTests(unittest.TestCase):
         before = self.git(self.root, 'rev-parse', 'HEAD')
         self.git(self.root, 'config', 'branch.main.mergeOptions', '--strategy=ours')
         with self.assertRaisesRegex((wf.WorkflowError, ws.RunError), 'branch-specific'):
-            self.action('merge')
+            self.apply_historical_local_merge()
         self.assertEqual(self.git(self.root, 'config', 'branch.main.mergeOptions'), '--strategy=ours')
         self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), before)
 
@@ -1231,7 +1231,7 @@ class LocalDeliveryTests(unittest.TestCase):
         before = self.git(self.root, 'rev-parse', 'HEAD')
         self.git(self.root, 'config', 'commit.gpgSign', 'true')
         with self.assertRaisesRegex((wf.WorkflowError, ws.RunError), 'signing policy'):
-            self.action('merge')
+            self.apply_historical_local_merge()
         self.assertEqual(self.git(self.root, 'config', 'commit.gpgSign'), 'true')
         self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), before)
         self.assert_pending()
@@ -1551,34 +1551,30 @@ class LocalDeliveryTests(unittest.TestCase):
             wf.partial_delivery(fresh(),'partial-delivery',no_authority)
         request = {**no_authority,'owner_instruction':'Review and merge only accepted work.',
                    'review_id':wf.identity('DO')}
-        real_merge = ws.run_local_merge
-        def lose_response(*args, **kwargs):
-            real_merge(*args, **kwargs)
-            raise OSError('Injected loss after partial merge ref update')
         checked = wf.partial_delivery(fresh(),'partial-delivery-checks',{
             **no_authority,'owner_instruction':'Execute the accepted candidate checks.'})
         self.assertEqual(checked['status'],'checked')
-        frame = {'orchestration_hash':'a'*64,
-                 'plan':{'required_checks':preview['required_checks']},
-                 'checks':{'results':[{'id':cid,'status':'passed','reference':check['review_reference']}
-                                     for cid,check in checked['checks'].items()]}}
-        forged = {**frame,'checks':{'results':[{'id':cid,'status':'passed','reference':'Unverified check text'}
-                                              for cid in preview['required_checks']]}}
-        with patch.object(wf,'verified_implementation_review',return_value=forged):
-            self.assertEqual(wf.partial_delivery(fresh(),'partial-delivery',request)['status'],'blocked')
+        with self.assertRaisesRegex(wf.WorkflowError,'pull request review and fix cycle'):
+            wf.partial_delivery(fresh(),'partial-delivery',request)
         self.assertEqual(self.git(self.launch,'rev-parse','HEAD'),target_head)
-        with patch.object(wf,'verified_implementation_review',return_value=frame), \
-                patch.object(ws,'run_local_merge',side_effect=OSError('Injected loss before Git')):
-            with self.assertRaisesRegex(OSError,'Injected loss before Git'):
-                wf.partial_delivery(fresh(),'partial-delivery',request)
+        neutral = wf.Store(self.root,neutral=True)
+        ref = preview['target']['ref']
+        relative = wf._delivery_receipt_path(closed,'-partial-delivery-'+wf.digest(ref.encode())[:16])
+        with neutral.lock():
+            state = neutral.load()
+            wf.partial_delivery_save(neutral,state,relative,{
+                'schema':1,'run_id':closed['run_id'],'id':closed['run_id'],
+                'request_sha256':wf.digest(wf.dump(request).encode()),
+                'owner_instruction':request['owner_instruction'],'preview':{
+                    key:value for key,value in preview.items() if key!='preview_sha256'},
+                'status':'prepared','review_id':request['review_id'],'review_hash':'a'*64,
+            })
         with self.assertRaisesRegex(wf.WorkflowError,'before running replacement checks'):
             wf.partial_delivery(fresh(),'partial-delivery-checks',{
                 **no_authority,'owner_instruction':'Retry check with a different request.'})
-        with patch.object(wf,'verified_implementation_review',return_value=frame) as review, \
-                patch.object(ws,'run_local_merge',side_effect=lose_response):
-            with self.assertRaisesRegex(OSError,'Injected loss'):
-                wf.partial_delivery(fresh(),'partial-delivery',request)
-        self.assertEqual(review.call_args.args[2:],(preview['identity'],preview['review_scope']))
+        with self.assertRaisesRegex(wf.WorkflowError,'pull request review and fix cycle'):
+            wf.partial_delivery(fresh(),'partial-delivery',request)
+        ws.run_local_merge(self.launch,worktree,preview['preparation'])
         self.assertEqual(wf.partial_delivery(fresh(),'partial-delivery-preview',config)['status'],'prepared')
         receipt, = (self.root/'.skill-tree/history/runs').glob('run-*-partial-delivery-????????????????.json')
         original = receipt.read_bytes()

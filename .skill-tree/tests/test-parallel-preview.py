@@ -335,9 +335,8 @@ class ParallelReadyPreviewTests(unittest.TestCase):
         with patch.object(workflow, 'verified_implementation_review', return_value={'orchestration_hash': 'b'*64}):
             workflow.freeze_reviewed_controller(run_store, {'review_id': workflow.identity('DO')})
         self.assertNotIn(writing, preview.preview(neutral, 1, [writing])['selected_ids'])
-        with patch.object(workflow, 'verified_implementation_review', return_value={'orchestration_hash': 'b'*64}):
-            merged = workflow.merge_reviewed_controller(run_store, {
-                'owner_instruction': 'Integrate the checked disposable source fixture.'})
+        historical_merge = runpy.run_path(str(Path(__file__).with_name('test-local-delivery.py')))
+        merged = historical_merge['apply_historical_reviewed_merge'](run_store)
         self.assertEqual(merged['delivery']['status'], 'merged')
         retired = preview.preview(neutral, 1, [writing])
         self.assertEqual(retired['selected_ids'], [writing])

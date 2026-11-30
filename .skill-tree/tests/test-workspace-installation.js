@@ -245,9 +245,9 @@ test('installed implementation operations select scoped commits and local contro
  }
  assert.match(skillText(0),/implementation_operation: "implement-next"/);
  assert.match(skillText(1),/implementation_operation: "work-through-next"/);
- assert.match(skillText(1),/merge-reviewed/);
+ assert.match(skillText(1),/offer the pull request review and fix cycle/);
  assert.match(skillText(2),/implementation_operation: "implement-all"/);
- assert.match(skillText(2),/merge locally into the recorded launch branch/);
+ assert.match(skillText(2),/Offer the pull request review and fix cycle/);
 
  const review=command(1,'start',{implementation_operation:'work-through-next'},['--standalone','--id',next]);
  const merge=command(2,'start',{implementation_operation:'implement-all',snapshot_ids:[all]},['--standalone','--mode','all']);
@@ -255,7 +255,7 @@ test('installed implementation operations select scoped commits and local contro
  assert.equal(merge.workspace.base_commit,launch);
  assert.equal(review.reviewed_local_delivery.launch.ref,'refs/heads/launch');
  assert.equal(review.reviewed_local_delivery.merge_at_finish,false);
- assert.equal(merge.reviewed_local_delivery.merge_at_finish,true);
+ assert.equal(merge.reviewed_local_delivery.merge_at_finish,false);
  assert.notEqual(merge.workspace.branch,review.workspace.branch);
  command(0,'begin',{task_id:leaf,implementation_operation:'implement-next'},['--standalone']);
  write(root,'source.py','value = 2\n');

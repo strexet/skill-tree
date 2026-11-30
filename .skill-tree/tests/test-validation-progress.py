@@ -2,6 +2,7 @@ import importlib.util
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import runpy
 import select
 import subprocess
 import sys
@@ -1222,7 +1223,8 @@ sys.stdin.readline()
             return wf.orchestration_action(neutral,'orchestration-timeline',{'run_ids':[run_id]})['runs'][0]['delivery_interval']
         self.assertEqual(delivery_timing()['started_at'],frozen['finished_at'])
         self.assertIsNone(delivery_timing()['seconds'])
-        merged=wf.merge_reviewed_controller(self.store,{'owner_instruction':'Merge the isolated fixture locally.'})
+        historical_merge = runpy.run_path(str(Path(__file__).with_name('test-local-delivery.py')))
+        merged = historical_merge['apply_historical_reviewed_merge'](self.store)
         self.assertEqual(self.git('rev-parse','HEAD'),merged['delivery']['reviewed_merge']['commit'])
         observed=delivery_timing()
         self.assertEqual(observed['status'],'merged')
