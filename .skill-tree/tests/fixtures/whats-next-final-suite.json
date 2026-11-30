@@ -1,0 +1,25 @@
+{
+  "checks": [
+    {
+      "id": "plugin-composition-and-installation",
+      "argv": [
+        "node", "--test",
+        ".skill-tree/tests/test-composer.js",
+        ".skill-tree/tests/test-plugin-composition.js",
+        ".skill-tree/tests/test-plugin-invocation-installation.js"
+      ]
+    },
+    {
+      "id": "whats-next-status",
+      "argv": ["python3", "-B", ".skill-tree/tests/test-whats-next.py"]
+    },
+    {
+      "id": "strict-source-validation",
+      "argv": ["npm", "run", "validate"]
+    },
+    {
+      "id": "generated-package-validation",
+      "argv": ["npm", "run", "sync:check"]
+    }
+  ]
+}

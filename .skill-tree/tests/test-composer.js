@@ -351,6 +351,12 @@ test('What’s Next ships a copied, read-only status entry in every flavor', t =
   const files = c.compose(source, c.resolveProfile(source, root, flavor)).packages['skill-tree-whats-next'];
   assert.match(files['SKILL.md'], /Что дальше\?/);
   assert.match(files['SKILL.md'], /existing operation under that operation's authorization/);
+  const inventory = JSON.parse(String(files['references/plugin-bindings.json']));
+  assert.deepEqual(Object.keys(inventory).sort(), ['format', 'owned_resources', 'schema']);
+  assert.equal(inventory.format, 'skill-tree-owned-resources');
+  for (const relative of ['scripts/plugin-hooks.js', 'scripts/plugin-invocation.py']) {
+   assert.equal(Object.hasOwn(files, relative), false, relative);
+  }
   for (const [relative, contents] of Object.entries(files)) write(app, relative, contents);
   const result = spawnSync('python3', ['-B', path.join(app, 'scripts/whats-next.py'), root],
     { cwd: root, encoding: 'utf8', timeout: 10000 });

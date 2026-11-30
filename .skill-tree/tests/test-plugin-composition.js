@@ -6,7 +6,7 @@ const composer=require('../lib/composer.js'),installation=require('../lib/instal
 const lifecycle=require('../lib/plugin-lifecycle.js'),registry=require('../lib/plugin-registry.js'),bindings=require('../lib/plugin-bindings.js');
 const core=path.resolve(__dirname,'..'),operations=require('../templates/operations.json');
 const processing='skill-tree-process-future-pending',implementation='skill-tree-implement-next-future-task',intake='skill-tree-add-pending-task';
-const manifestPath='references/plugin-bindings.json';
+const statusOperation='skill-tree-whats-next',manifestPath='references/plugin-bindings.json';
 const api=()=>require('../lib/plugin-composition.js'); // Lazy loading preserves full Red discovery before the module exists.
 function write(root,relative,value){const file=path.join(root,relative);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,Buffer.isBuffer(value)||typeof value==='string'?value:JSON.stringify(value));}
 const read=(root,relative)=>fs.readFileSync(path.join(root,relative));
@@ -23,7 +23,14 @@ async function fixture(t,{flavor='general',rows=[],ids=['editor','interview'],ca
  return {base,root,flavor,source,originals};
 }
 function build(f,operation=processing,profile=composer.resolveProfile(f.source,f.root,f.flavor)){const composition=composer.compose(f.source,profile,[operation]);return {profile,composition,files:composition.packages[operation]};}
-function manifest(files){assert.ok(files[manifestPath],'Each composed operation declares its own ordered plugin manifest.');return JSON.parse(String(files[manifestPath]));}
+function manifest(files){assert.ok(files[manifestPath],'Each callable operation declares its own ordered plugin manifest.');return JSON.parse(String(files[manifestPath]));}
+function assertStatusInventory(files){
+ const inventory=JSON.parse(String(files[manifestPath]));
+ assert.deepEqual(Object.keys(inventory).sort(),['format','owned_resources','schema']);
+ assert.equal(inventory.format,'skill-tree-owned-resources');
+ assert.equal(inventory.schema,1);
+ assert.equal(inventory.owned_resources['scripts/whats-next.py'],composer.hash(files['scripts/whats-next.py']));
+}
 function mount(f,files,name='only-package'){const target=path.join(f.base,name);fs.mkdirSync(target);for(const [relative,value]of Object.entries(files))write(target,relative,value);return target;}
 function request(f,operation=intake,anchor='before',extra={}){return {project_root:f.root,event:event(operation,anchor),context:{kind:'request',id:'controlled-task-free-request'},capabilities:[],...extra};}
 function noForbiddenWorkflow(root){for(const relative of ['.skill-tree/documents/future.md','.skill-tree/documents/future.json','.skill-tree/clarifications','.skill-tree/decisions'])assert.equal(fs.existsSync(path.join(root,relative)),false,'Preparation created forbidden workflow state: '+relative);}
@@ -68,7 +75,14 @@ print(json.dumps(out))`,phase);
 test('composition exposes real callable composition and boundary APIs',()=>{for(const name of ['createCatalog','resolveInputs','composeOperation','prepareBoundary'])assert.equal(typeof api()[name],'function');});
 for(const flavor of ['general','web','unity'])test(flavor+' core-only composition covers registered operations with W1 and no optional plugin hold',async t=>{
  const f=await fixture(t,{flavor,ids:[]});const profile=composer.resolveProfile(core,f.root,flavor),result=composer.compose(core,profile);assert.deepEqual(Object.keys(result.packages).sort(),require('../config/flavors.json').core_operations.slice().sort());
- for(const [operation,files]of Object.entries(result.packages)){const m=manifest(files);assert.equal(m.operation,operation);assert.deepEqual(m.bindings,[]);assert.deepEqual(m.packages,{});assert.match(files['SKILL.md'],/Core Decision Governance|core decision governance/);assert.match(files['SKILL.md'],/Auto/);assert.ok(files['scripts/plugin-hooks.js']);}
+ for(const [operation,files]of Object.entries(result.packages)){
+  if(operation===statusOperation){
+   assert.ok(files['scripts/whats-next.py']);
+   assertStatusInventory(files);
+   assert.equal(files['scripts/plugin-hooks.js'],undefined);
+   continue;
+  }
+  const m=manifest(files);assert.equal(m.operation,operation);assert.deepEqual(m.bindings,[]);assert.deepEqual(m.packages,{});assert.match(files['SKILL.md'],/Core Decision Governance|core decision governance/);assert.match(files['SKILL.md'],/Auto/);assert.ok(files['scripts/plugin-hooks.js']);}
  const packageRoot=mount(f,result.packages[intake]);const before=metadataBytes(f.root),prepared=api().prepareBoundary(packageRoot,request(f));assert.equal(prepared.status,'noop');assert.equal(prepared.invocation,'not-executed');assert.deepEqual(prepared.prerequisites,[]);assert.deepEqual(metadataBytes(f.root),before);noForbiddenWorkflow(f.root);
 });
 for(const flavor of ['general','web','unity'])test(flavor+' composes A-to-B-to-A occurrences in exact order with independent parameters',async t=>{
@@ -83,7 +97,18 @@ test('upstream BOM and binary bytes survive composition and original-byte hashin
  const f=await fixture(t,{rows:[row('selected')],ids:['editor']}),{files,composition}=build(f),m=manifest(files);assert.deepEqual(files['plugins/editor/upstream/SKILL.md'],f.originals.editor.skill);assert.deepEqual(files['plugins/editor/upstream/assets/data.bin'],f.originals.editor.binary);assert.equal(Buffer.isBuffer(files['plugins/editor/upstream/assets/data.bin']),true);assert.equal(composition.output_digests[processing]['plugins/editor/upstream/assets/data.bin'],composer.hash(f.originals.editor.binary));assert.equal(m.packages.editor.entry,'plugins/editor/upstream/SKILL.md');assert.equal(m.packages.editor.files['plugins/editor/upstream/assets/data.bin'],composer.hash(f.originals.editor.binary));assert.equal(files['plugins/editor/upstream/unrelated-private.txt'],undefined);
 });
 test('owned catalog registers all operation phases and approved named aliases with callable guards',()=>{
- const catalog=api().createCatalog(operations);for(const operation of Object.keys(operations))for(const anchor of ['before','during','after']){const resolved=bindings.resolveLocation({operation,anchor},catalog);assert.equal(resolved.status,'resolved');assert.equal(typeof catalog.boundaries[resolved.boundary_id].handler,'function');}
+ const catalog=api().createCatalog(operations);
+ assert.equal(catalog.operations.includes(statusOperation),false);
+ assert.equal(catalog.aliases.some(alias=>alias.operation===statusOperation),false);
+ const callable=Object.keys(operations).filter(name=>name!==statusOperation);
+ for(const anchor of ['before','during','after']){
+  assert.equal(bindings.resolveLocation({operation:statusOperation,anchor},catalog).status,'unresolved');
+  for(const operation of callable){
+   const resolved=bindings.resolveLocation({operation,anchor},catalog);
+   assert.equal(resolved.status,'resolved');
+   assert.equal(typeof catalog.boundaries[resolved.boundary_id].handler,'function');
+  }
+ }
  for(const [operation,anchor,phase]of [[processing,'before-research','before'],[processing,'before-task-formulation','during'],[processing,'after-task-creation','after'],[implementation,'after-draft-plan','during'],['skill-tree-pr-review-cycle','before-pr-ready','after']])assert.equal(bindings.resolveLocation({operation,anchor},catalog).boundary_id,operation+':'+phase);
 });
 test('a later registered operation composes through the same extension without a fixed manager count',async t=>{
@@ -93,6 +118,16 @@ test('a later registered operation composes through the same extension without a
 });
 test('an unknown configured label remains unresolved and never supplies a successful executable boundary',async t=>{
  const f=await fixture(t,{rows:[row('unknown','editor',{operation:intake,anchor:'some-unregistered-step'})],ids:['editor']}),{files}=build(f,intake),m=manifest(files);assert.equal(m.bindings[0].location.status,'unresolved');const packageRoot=mount(f,files),result=api().prepareBoundary(packageRoot,request(f,intake,'some-unregistered-step'));assert.equal(result.status,'prerequisite');assert.equal(result.invocation,'not-executed');assert.ok(result.unresolved.length||result.prerequisites.length);
+});
+test('a legacy status binding stays unresolved without entering the read-only package',async t=>{
+ const f=await fixture(t,{rows:[row('old-status','editor',{operation:statusOperation,anchor:'before'})],ids:['editor']});
+ const before=read(f.root,registry.REGISTRY);
+ const {profile,files}=build(f,statusOperation);
+ assert.equal(profile.plugins.unresolved.find(binding=>binding.id==='old-status')?.operation,statusOperation);
+ assertStatusInventory(files);
+ assert.ok(files['scripts/whats-next.py']);
+ assert.equal(Object.keys(files).some(relative=>relative.startsWith('plugins/')),false);
+ assert.deepEqual(read(f.root,registry.REGISTRY),before);
 });
 test('missing native tools remain explicit unavailable prerequisites for noncatalog cross-host sources',async t=>{
  const f=await fixture(t,{rows:[row('native','editor',{operation:intake,anchor:'before'})],ids:['editor'],capabilities:['external-native-skill-tool']}),{files}=build(f,intake),packageRoot=mount(f,files),result=api().prepareBoundary(packageRoot,request(f));assert.equal(manifest(files).packages.editor.metadata.authoring_host,'claude');assert.equal(result.status,'prerequisite');assert.equal(result.invocation,'not-executed');assert.match(JSON.stringify(result.prerequisites),/external-native-skill-tool/);assert.deepEqual(result.bindings.map(v=>v.id),['native']);noForbiddenWorkflow(f.root);

@@ -1,9 +1,10 @@
 'use strict';
 // Copied fixtures establish resource/bridge behavior, never actual native plugin invocation.
 const test=require('node:test'),assert=require('node:assert/strict');
-const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{createHash}=require('node:crypto'),{spawnSync}=require('node:child_process');
 const composer=require('../lib/composer.js'),installation=require('../lib/installation.js');
 const core=path.resolve(__dirname,'..'),operations=require('../config/flavors.json').core_operations.slice().sort();
+const statusOperation='skill-tree-whats-next';
 function write(root,relative,value){const file=path.join(root,relative);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,Buffer.isBuffer(value)||typeof value==='string'?value:JSON.stringify(value));}
 function files(root){const out={};function visit(relative){for(const e of fs.readdirSync(path.join(root,relative),{withFileTypes:true})){const next=path.posix.join(relative,e.name);assert.equal(e.isSymbolicLink(),false);if(e.isDirectory())visit(next);else out[next]=fs.readFileSync(path.join(root,next));}}visit('');return out;}
 function python(args,cwd,expected=0){const run=spawnSync('python3',['-I','-B',...args],{cwd,encoding:'utf8',timeout:30000});assert.equal(run.status,expected,run.stdout+run.stderr);return run.stdout;}
@@ -17,7 +18,34 @@ for(const flavor of ['general','web','unity'])test(flavor+' copied invocation br
  installation.install(project,source,flavor,operations.map(name=>({name,provider:'codex',rel:'.agents/skills/'+name})));
  const snapshots=Object.fromEntries(operations.map(name=>[name,files(path.join(project,'.agents/skills',name))]));
  fs.rmSync(source,{recursive:true});fs.rmSync(project,{recursive:true});
- for(const name of operations){
+ const statusCopy=path.join(base,'only-status'),statusRuntime=path.join(base,'status-runtime');
+ fs.mkdirSync(statusCopy);fs.mkdirSync(statusRuntime);
+ const statusFiles=snapshots[statusOperation];
+ for(const [relative,bytes]of Object.entries(statusFiles))write(statusCopy,relative,bytes);
+ const inventory=JSON.parse(String(statusFiles['references/plugin-bindings.json']));
+ assert.equal(inventory.format,'skill-tree-owned-resources');
+ assert.deepEqual(Object.keys(inventory).sort(),['format','owned_resources','schema']);
+ for(const relative of ['scripts/plugin-invocation.py','scripts/plugin-hooks.js']){
+  assert.equal(Object.hasOwn(statusFiles,relative),false,relative);
+ }
+ const queue='# Future Work\n\n## Pending Task Format\n\n## Pending Queue\n\n## Prioritized Next Changes\n\n## Backlog\n';
+ write(statusRuntime,'.skill-tree/documents/future.md',queue);
+ write(statusRuntime,'.skill-tree/documents/future.json',{
+  format:'skill-tree-future',schema:2,active_run:null,tasks:[],task_progress:{},
+  source_hash:createHash('sha256').update(queue).digest('hex'),
+ });
+ const beforeStatus=files(statusRuntime);
+ const status=JSON.parse(python([path.join(statusCopy,'scripts/whats-next.py'),statusRuntime],statusRuntime));
+ assert.equal(status.view,'future');
+ assert.deepEqual(files(statusRuntime),beforeStatus);
+ assert.deepEqual(fs.readdirSync(path.join(statusRuntime,'.skill-tree')),['documents']);
+ fs.appendFileSync(path.join(statusCopy,'scripts/run-workspaces.py'),'\n# Modified helper fixture\n');
+ const rejected=spawnSync('python3',['-I','-B',path.join(statusCopy,'scripts/whats-next.py'),statusRuntime],
+  {cwd:statusRuntime,encoding:'utf8',timeout:30000});
+ assert.equal(rejected.status,1,rejected.stdout+rejected.stderr);
+ assert.match(rejected.stderr,/Owned package resource bytes differ: scripts\/run-workspaces.py/);
+ assert.deepEqual(files(statusRuntime),beforeStatus);
+ for(const name of operations.filter(operation=>operation!==statusOperation)){
   const standalone=path.join(base,'only-operation'),runtime=path.join(base,'task-free-runtime');fs.mkdirSync(standalone);fs.mkdirSync(runtime);
   for(const [relative,bytes]of Object.entries(snapshots[name]))write(standalone,relative,bytes);
   const scripts=path.join(standalone,'scripts');

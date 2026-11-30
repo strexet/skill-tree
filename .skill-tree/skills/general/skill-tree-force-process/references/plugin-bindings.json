@@ -934,36 +934,6 @@
       },
       {
         "anchor": "before",
-        "operation": "skill-tree-whats-next",
-        "phrase": "before skill-tree-whats-next"
-      },
-      {
-        "anchor": "before",
-        "operation": "skill-tree-whats-next",
-        "phrase": "before skill-tree: what's next"
-      },
-      {
-        "anchor": "during",
-        "operation": "skill-tree-whats-next",
-        "phrase": "during skill-tree-whats-next"
-      },
-      {
-        "anchor": "during",
-        "operation": "skill-tree-whats-next",
-        "phrase": "during skill-tree: what's next"
-      },
-      {
-        "anchor": "after",
-        "operation": "skill-tree-whats-next",
-        "phrase": "after skill-tree-whats-next"
-      },
-      {
-        "anchor": "after",
-        "operation": "skill-tree-whats-next",
-        "phrase": "after skill-tree: what's next"
-      },
-      {
-        "anchor": "before",
         "operation": "skill-tree-work-through-next",
         "phrase": "before skill-tree-work-through-next"
       },
@@ -1068,7 +1038,7 @@
         "phrase": "after-validation skill-tree-repo-documentation-audit"
       }
     ],
-    "digest": "6e9aac3b603cee652b6a2e64c26f25dcb7b76a1606c0a04fb4e159ab9c81a689",
+    "digest": "a3c8d38e80995a80ae753105214f02674de371421329bf50a135d1fb22b9bd41",
     "entries": [
       {
         "anchor": "before",
@@ -1087,7 +1057,7 @@
         ],
         "operation": "skill-tree-3d",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -1106,7 +1076,7 @@
         ],
         "operation": "skill-tree-3d",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -1125,7 +1095,7 @@
         ],
         "operation": "skill-tree-3d",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -1144,7 +1114,7 @@
         ],
         "operation": "skill-tree-3d-blender",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -1163,7 +1133,7 @@
         ],
         "operation": "skill-tree-3d-blender",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -1182,7 +1152,7 @@
         ],
         "operation": "skill-tree-3d-blender",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -1201,7 +1171,7 @@
         ],
         "operation": "skill-tree-3d-motion",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -1220,7 +1190,7 @@
         ],
         "operation": "skill-tree-3d-motion",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -1239,7 +1209,7 @@
         ],
         "operation": "skill-tree-3d-motion",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -1258,7 +1228,7 @@
         ],
         "operation": "skill-tree-3d-references",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -1277,7 +1247,7 @@
         ],
         "operation": "skill-tree-3d-references",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -1296,7 +1266,7 @@
         ],
         "operation": "skill-tree-3d-references",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -1315,7 +1285,7 @@
         ],
         "operation": "skill-tree-3d-texture",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -1334,7 +1304,7 @@
         ],
         "operation": "skill-tree-3d-texture",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -1353,7 +1323,7 @@
         ],
         "operation": "skill-tree-3d-texture",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -1372,7 +1342,7 @@
         ],
         "operation": "skill-tree-3d-unity",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -1391,7 +1361,7 @@
         ],
         "operation": "skill-tree-3d-unity",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -1410,7 +1380,7 @@
         ],
         "operation": "skill-tree-3d-unity",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -1429,7 +1399,7 @@
         ],
         "operation": "skill-tree-add-pending-task",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -1448,7 +1418,7 @@
         ],
         "operation": "skill-tree-add-pending-task",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -1467,7 +1437,7 @@
         ],
         "operation": "skill-tree-add-pending-task",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -1486,7 +1456,7 @@
         ],
         "operation": "skill-tree-clarify-tasks",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -1505,7 +1475,7 @@
         ],
         "operation": "skill-tree-clarify-tasks",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -1524,7 +1494,7 @@
         ],
         "operation": "skill-tree-clarify-tasks",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -1543,7 +1513,7 @@
         ],
         "operation": "skill-tree-create-documents-snapshot",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -1562,7 +1532,7 @@
         ],
         "operation": "skill-tree-create-documents-snapshot",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -1581,7 +1551,7 @@
         ],
         "operation": "skill-tree-create-documents-snapshot",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -1600,7 +1570,7 @@
         ],
         "operation": "skill-tree-director-audit",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -1619,7 +1589,7 @@
         ],
         "operation": "skill-tree-director-audit",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -1638,7 +1608,7 @@
         ],
         "operation": "skill-tree-director-audit",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -1657,7 +1627,7 @@
         ],
         "operation": "skill-tree-director-decide",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -1676,7 +1646,7 @@
         ],
         "operation": "skill-tree-director-decide",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -1695,7 +1665,7 @@
         ],
         "operation": "skill-tree-director-decide",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -1714,7 +1684,7 @@
         ],
         "operation": "skill-tree-director-install",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -1733,7 +1703,7 @@
         ],
         "operation": "skill-tree-director-install",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -1752,7 +1722,7 @@
         ],
         "operation": "skill-tree-director-install",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -1771,7 +1741,7 @@
         ],
         "operation": "skill-tree-director-intake",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -1790,7 +1760,7 @@
         ],
         "operation": "skill-tree-director-intake",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -1809,7 +1779,7 @@
         ],
         "operation": "skill-tree-director-intake",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -1828,7 +1798,7 @@
         ],
         "operation": "skill-tree-director-plan",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -1847,7 +1817,7 @@
         ],
         "operation": "skill-tree-director-plan",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -1866,7 +1836,7 @@
         ],
         "operation": "skill-tree-director-plan",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -1885,7 +1855,7 @@
         ],
         "operation": "skill-tree-director-review",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -1904,7 +1874,7 @@
         ],
         "operation": "skill-tree-director-review",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -1923,7 +1893,7 @@
         ],
         "operation": "skill-tree-director-review",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -1942,7 +1912,7 @@
         ],
         "operation": "skill-tree-director-run",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -1961,7 +1931,7 @@
         ],
         "operation": "skill-tree-director-run",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -1980,7 +1950,7 @@
         ],
         "operation": "skill-tree-director-run",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -1999,7 +1969,7 @@
         ],
         "operation": "skill-tree-director-setup",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -2018,7 +1988,7 @@
         ],
         "operation": "skill-tree-director-setup",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -2037,7 +2007,7 @@
         ],
         "operation": "skill-tree-director-setup",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -2056,7 +2026,7 @@
         ],
         "operation": "skill-tree-director-status",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -2075,7 +2045,7 @@
         ],
         "operation": "skill-tree-director-status",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -2094,7 +2064,7 @@
         ],
         "operation": "skill-tree-director-status",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -2113,7 +2083,7 @@
         ],
         "operation": "skill-tree-force-process",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -2132,7 +2102,7 @@
         ],
         "operation": "skill-tree-force-process",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -2151,7 +2121,7 @@
         ],
         "operation": "skill-tree-force-process",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -2170,7 +2140,7 @@
         ],
         "operation": "skill-tree-full-cycle",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -2189,7 +2159,7 @@
         ],
         "operation": "skill-tree-full-cycle",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -2208,7 +2178,7 @@
         ],
         "operation": "skill-tree-full-cycle",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -2227,7 +2197,7 @@
         ],
         "operation": "skill-tree-game-design",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -2246,7 +2216,7 @@
         ],
         "operation": "skill-tree-game-design",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -2265,7 +2235,7 @@
         ],
         "operation": "skill-tree-game-design",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -2284,7 +2254,7 @@
         ],
         "operation": "skill-tree-game-design-balance",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -2303,7 +2273,7 @@
         ],
         "operation": "skill-tree-game-design-balance",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -2322,7 +2292,7 @@
         ],
         "operation": "skill-tree-game-design-balance",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -2341,7 +2311,7 @@
         ],
         "operation": "skill-tree-game-design-mechanics",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -2360,7 +2330,7 @@
         ],
         "operation": "skill-tree-game-design-mechanics",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -2379,7 +2349,7 @@
         ],
         "operation": "skill-tree-game-design-mechanics",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -2398,7 +2368,7 @@
         ],
         "operation": "skill-tree-implement-all",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -2417,7 +2387,7 @@
         ],
         "operation": "skill-tree-implement-all",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -2436,7 +2406,7 @@
         ],
         "operation": "skill-tree-implement-all",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -2455,7 +2425,7 @@
         ],
         "operation": "skill-tree-implement-next-future-task",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -2474,7 +2444,7 @@
         ],
         "operation": "skill-tree-implement-next-future-task",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -2493,7 +2463,7 @@
         ],
         "operation": "skill-tree-implement-next-future-task",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -2512,7 +2482,7 @@
         ],
         "operation": "skill-tree-narative",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -2531,7 +2501,7 @@
         ],
         "operation": "skill-tree-narative",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -2550,7 +2520,7 @@
         ],
         "operation": "skill-tree-narative",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -2569,7 +2539,7 @@
         ],
         "operation": "skill-tree-plugins",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -2588,7 +2558,7 @@
         ],
         "operation": "skill-tree-plugins",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -2607,7 +2577,7 @@
         ],
         "operation": "skill-tree-plugins",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -2626,7 +2596,7 @@
         ],
         "operation": "skill-tree-pr-review-cycle",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -2645,7 +2615,7 @@
         ],
         "operation": "skill-tree-pr-review-cycle",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -2664,7 +2634,7 @@
         ],
         "operation": "skill-tree-pr-review-cycle",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -2683,7 +2653,7 @@
         ],
         "operation": "skill-tree-process-future-pending",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -2702,7 +2672,7 @@
         ],
         "operation": "skill-tree-process-future-pending",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -2721,7 +2691,7 @@
         ],
         "operation": "skill-tree-process-future-pending",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -2740,7 +2710,7 @@
         ],
         "operation": "skill-tree-repo-documentation",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -2759,7 +2729,7 @@
         ],
         "operation": "skill-tree-repo-documentation",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -2778,7 +2748,7 @@
         ],
         "operation": "skill-tree-repo-documentation",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -2797,7 +2767,7 @@
         ],
         "operation": "skill-tree-repo-documentation-audit",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -2816,7 +2786,7 @@
         ],
         "operation": "skill-tree-repo-documentation-audit",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -2835,64 +2805,7 @@
         ],
         "operation": "skill-tree-repo-documentation-audit",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
-      },
-      {
-        "anchor": "before",
-        "boundary_id": "skill-tree-whats-next:before",
-        "context_kinds": [
-          "request",
-          "project",
-          "document",
-          "snapshot",
-          "management",
-          "controller",
-          "pending",
-          "task",
-          "task-group",
-          "review"
-        ],
-        "operation": "skill-tree-whats-next",
-        "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
-      },
-      {
-        "anchor": "during",
-        "boundary_id": "skill-tree-whats-next:during",
-        "context_kinds": [
-          "request",
-          "project",
-          "document",
-          "snapshot",
-          "management",
-          "controller",
-          "pending",
-          "task",
-          "task-group",
-          "review"
-        ],
-        "operation": "skill-tree-whats-next",
-        "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
-      },
-      {
-        "anchor": "after",
-        "boundary_id": "skill-tree-whats-next:after",
-        "context_kinds": [
-          "request",
-          "project",
-          "document",
-          "snapshot",
-          "management",
-          "controller",
-          "pending",
-          "task",
-          "task-group",
-          "review"
-        ],
-        "operation": "skill-tree-whats-next",
-        "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before",
@@ -2911,7 +2824,7 @@
         ],
         "operation": "skill-tree-work-through-next",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "during",
@@ -2930,7 +2843,7 @@
         ],
         "operation": "skill-tree-work-through-next",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after",
@@ -2949,7 +2862,7 @@
         ],
         "operation": "skill-tree-work-through-next",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before-research",
@@ -2968,7 +2881,7 @@
         ],
         "operation": "skill-tree-implement-next-future-task",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after-draft-plan",
@@ -2987,7 +2900,7 @@
         ],
         "operation": "skill-tree-implement-next-future-task",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before-task-completion",
@@ -3006,7 +2919,7 @@
         ],
         "operation": "skill-tree-implement-next-future-task",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before-review",
@@ -3025,7 +2938,7 @@
         ],
         "operation": "skill-tree-pr-review-cycle",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after-core-inspection",
@@ -3044,7 +2957,7 @@
         ],
         "operation": "skill-tree-pr-review-cycle",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before-pr-ready",
@@ -3063,7 +2976,7 @@
         ],
         "operation": "skill-tree-pr-review-cycle",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before-research",
@@ -3082,7 +2995,7 @@
         ],
         "operation": "skill-tree-process-future-pending",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before-task-formulation",
@@ -3101,7 +3014,7 @@
         ],
         "operation": "skill-tree-process-future-pending",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after-task-creation",
@@ -3120,7 +3033,7 @@
         ],
         "operation": "skill-tree-process-future-pending",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before-research",
@@ -3139,7 +3052,7 @@
         ],
         "operation": "skill-tree-repo-documentation",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before-formulation",
@@ -3158,7 +3071,7 @@
         ],
         "operation": "skill-tree-repo-documentation",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after-validation",
@@ -3177,7 +3090,7 @@
         ],
         "operation": "skill-tree-repo-documentation",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before-research",
@@ -3196,7 +3109,7 @@
         ],
         "operation": "skill-tree-repo-documentation-audit",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "before-formulation",
@@ -3215,7 +3128,7 @@
         ],
         "operation": "skill-tree-repo-documentation-audit",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       },
       {
         "anchor": "after-validation",
@@ -3234,7 +3147,7 @@
         ],
         "operation": "skill-tree-repo-documentation-audit",
         "status": "resolved",
-        "version": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b"
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
       }
     ],
     "operations": [
@@ -3269,14 +3182,13 @@
       "skill-tree-process-future-pending",
       "skill-tree-repo-documentation",
       "skill-tree-repo-documentation-audit",
-      "skill-tree-whats-next",
       "skill-tree-work-through-next"
     ]
   },
-  "configuration_digest": "fe7f348838ef293569d77d7319ef35f45f4e2d16deec6b49dd96c1fd3ce54b6e",
+  "configuration_digest": "944239f5c1b971c3b14dd1118b8908977d1bcaabd15946e44cbcfb1214db754d",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "696ec069b5a0dc6cd205fdb93aa97f93655ef8b2ff600fd3c4c911c76263ac66",
+  "identity": "c65b2add9c3acfa0ff65bc1273a620fe88b417907e71c81f2554acbae0ec1239",
   "operation": "skill-tree-force-process",
   "operations": {
     "skill-tree-3d": {
@@ -3373,6 +3285,7 @@
       "title": "Skill-Tree: Audit Documents"
     },
     "skill-tree-whats-next": {
+      "plugin_hooks": false,
       "title": "Skill-Tree: What's Next"
     },
     "skill-tree-work-through-next": {
@@ -3400,7 +3313,7 @@
     "scripts/director-dispatch.py": "41438736aeed0da210bd7f65971193f25c84a68c2536be66f52b7f7cf3a040cf",
     "scripts/package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
     "scripts/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
-    "scripts/plugin-composition.js": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b",
+    "scripts/plugin-composition.js": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46",
     "scripts/plugin-hooks.js": "dee31bf6df4e69991883baa5a36c2de3d57348d2e6493effc481d20858fee550",
     "scripts/plugin-invocation.py": "aca65cd589ec6bb989be0a9d2227daec115349d45b4a06f98731b11d416d7c29",
     "scripts/plugin-parameters.js": "8567e45a1fa6dd764579ac5b2abf23f88154a985907c001c3670d8b11f826915",

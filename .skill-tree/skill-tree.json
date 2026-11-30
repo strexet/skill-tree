@@ -6550,7 +6550,7 @@
     ".skill-tree/lib/plugin-acquisition.js": "2958d2d00fbbcd7b0876a790c87374eb91bb072bde34878554b13258b5411aab",
     ".skill-tree/lib/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
     ".skill-tree/lib/plugin-catalog.js": "b1af4b99b6b9b1fa1afe6a78a6d1dc5101307ebff6b2533cb7ce4ac267bb761d",
-    ".skill-tree/lib/plugin-composition.js": "9abfccf26e21c35355a97159178fb9bbbe40183cde2becc170621e4c428ab03b",
+    ".skill-tree/lib/plugin-composition.js": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46",
     ".skill-tree/lib/plugin-lifecycle.js": "7ed5f10a5d0d7d9197ece21a0913b7164113d0b5e7bc35c37065695bf17f8333",
     ".skill-tree/lib/plugin-management.js": "711141d6544d601cd12605ec52693fbada109b6562ab7888ce5ca1490909bace",
     ".skill-tree/lib/plugin-parameters.js": "8567e45a1fa6dd764579ac5b2abf23f88154a985907c001c3670d8b11f826915",
@@ -6564,7 +6564,7 @@
     ".skill-tree/scripts/validate-skill-repository.py": "95a32d18564530de6fd40b9b77ed938cba88a2edb769d6d078a1b9771cce7b1a",
     ".skill-tree/src/init-rules/skill-tree-skills.md": "602dee0d8859904922a76a338e3452a1dc86e597dba0d00b006bf31ff9e795c6",
     ".skill-tree/templates/invariants.json": "ee0c2c5445e7408cc15fd4aed231ff7d0c38a07d063061f75bfeea3da8971903",
-    ".skill-tree/templates/operations.json": "cc4d8a08f05f21181f9cba0d73a460850a43577e48ba21194c43102a01d3e8df"
+    ".skill-tree/templates/operations.json": "e77e7ec033b2fe64fe3a8a9bde85eb2d213cf00f254a309f0c205a0e04196616"
   },
   "state": ".skill-tree/documents/future.json",
   "validation_commands": [
