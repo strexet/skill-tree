@@ -127,7 +127,8 @@ class LocalDeliveryTests(unittest.TestCase):
         # its exact whitespace after completing the selected task.
         exclude = self.root / '.git/info/exclude'
         with exclude.open('a') as stream:
-            stream.write('\n/.skill-tree/documents/future.json\n/.skill-tree/skill-tree.json\n/.skill-tree/history/\n/.skill-tree/installation/\n/.agents/\n')
+            stream.write('\n/.skill-tree/documents/future.json\n/.skill-tree/skill-tree.json\n/.skill-tree/history/\n/.skill-tree/installation/\n/.agents/\n'
+                         '/.skill-tree/artifacts/setup-operations/\n')
         self.retained = retained
         self.implementation = wf.finish(self.selected) if finish else None
         return self.implementation
