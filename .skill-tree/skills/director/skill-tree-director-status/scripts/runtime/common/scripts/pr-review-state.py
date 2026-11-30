@@ -554,9 +554,11 @@ def requires_director_merge_commit(run):
 
 def bound_delivery_target(run):
     local_review = run.get('reviewed_local_delivery') or {}
-    if ws.local_merge_order(run) or local_review.get('merge_at_finish') or requires_director_merge_commit(run):
-        grant = run.get('delivery', {}).get('authorization', {})
-        return grant.get('target_branch', run.get('workspace', {}).get('base_branch'))
+    delivery = run.get('delivery', {})
+    legacy_receipt = (delivery.get('implementation_receipt_sha256')
+                      and delivery.get('reviewed_source', {}).get('source_head'))
+    if ws.local_merge_order(run) or legacy_receipt or local_review.get('merge_at_finish') or requires_director_merge_commit(run):
+        return run.get('workspace', {}).get('base_branch') or delivery.get('authorization', {}).get('target_branch')
     return None
 
 
