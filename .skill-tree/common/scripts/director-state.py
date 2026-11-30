@@ -316,7 +316,7 @@ def _inspect_setup_owner(root, profile_root, allow_uninitialized=False):
         _require(not os.path.lexists(previous), 'The previous Director coordinator checkout is still available')
         _require(profile_root == previous, 'The former Director paths in the locator and profile differ')
         queue_id = registry['queue_id']
-        required = sorted(rid for rid, run in registry['runs'].items() if not WS.delivery_finished(run))
+        required = sorted(rid for rid, run in registry['runs'].items() if WS.requires_worktree_locator(run))
         request = {'queue_id': queue_id}
         if not required:
             request['worktrees'] = {}
