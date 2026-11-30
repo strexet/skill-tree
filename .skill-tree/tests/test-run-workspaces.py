@@ -55,7 +55,7 @@ class RunWorkspaceTests(unittest.TestCase):
             script = manager.read_text()
             start = script.index('function initialWorktreeProfile(')
             end = script.index('function packageMetadataAtDelivery(',start)
-            manager.write_text((script[:start]+script[end:]).replace('install,initialWorktreeProfile,verify','install,verify'))
+            manager.write_text((script[:start]+script[end:]).replace(',initialWorktreeProfile,',',',1))
             command.extend(('--source',str(fallback)))
         result = subprocess.run(command, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
