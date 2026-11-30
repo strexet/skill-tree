@@ -1,4 +1,5 @@
 """Exercise ArtWorkshop scheduling and known negative review controls."""
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import importlib.util
 import json
@@ -30,8 +31,8 @@ class ArtStages(unittest.TestCase):
         (self.root / name).write_bytes(content)
         return {"path": name, "sha256": sha256(content).hexdigest()}
 
-    def call(self, action, **values):
-        return stages.execute(self.root, "test-workflow", action, values)
+    def call(self, command, **values):
+        return stages.execute(self.root, "test-workflow", command, values)
 
     def init(self, goal="export", motion=False, fixture=True, diagnostic=False, mirrored=False, temporal=False,
              unity_motion=False, bones=None, exceptions=(), **extra):
@@ -85,6 +86,221 @@ class ArtStages(unittest.TestCase):
 
     def rule(self, stage, name):
         return self.call("rules", stage=stage)["rules"][stage]["rules"][name]
+
+    def provider_attempt(self, provider="meshy-cli", goal="blockout"):
+        self.init(goal, provider=provider)
+        approved = self.submit(self.begin("references"), self.references())
+        self.review(approved)
+        self.approve(approved)
+        clay = self.begin("clay")
+        approved = self.submit(clay, self.clay(clay))
+        self.review(approved)
+        self.approve(approved)
+        return self.begin("blockout")
+
+    def provider_call(self, command, attempt, **options):
+        return self.call(command, stage=attempt["packet"]["stage"], attempt=attempt["id"],
+                         actor="author", **options)
+
+    def prepare_provider(self, attempt, account="studio", credits=30):
+        options = {"input": "front", "settings": {"model": "meshy-7.1", "texture": True}}
+        if attempt["packet"]["provider"] == "tripo-studio-mcp":
+            options["settings"]["model"] = "v3.1-20260211"
+        return self.provider_call(
+            "provider-prepare", attempt, operation="generate", account=account,
+            estimate={"credits": credits, "basis": "documented"}, **options)["operation"]
+
+    def provider_approval(self, operation, origin="fixture"):
+        return self.artifact({"origin": origin, "decision": "approve",
+                              "request_sha256": operation["request_sha256"],
+                              "presentation": "presented-approved-estimate", "response": "approve-turn"})
+
+    def claim_provider(self, attempt, action, account="studio", approval=None, available=True):
+        options = {"approval": approval} if approval is not None else {}
+        return self.provider_call("provider-claim", attempt, action=action,
+                                  account=account, available=available, **options)
+
+    def record_provider(self, attempt, claim, **result):
+        return self.provider_call("provider-record", attempt, claim=claim["id"], result=result)["operation"]
+
+    def test_provider_selection_defaults_and_legacy_replay(self):
+        self.init("blockout")
+        state_path = self.root / "workshop-local/stages/test-workflow.json"
+        state = json.loads(state_path.read_text())
+        self.assertEqual(state.pop("provider"), "blender")
+        state_path.write_text(json.dumps(state))
+        self.init("blockout")
+        self.assertEqual(self.call("inspect")["state"].get("provider", "blender"), "blender")
+        with self.assertRaisesRegex(ValueError, "Unknown model provider"):
+            self.init("blockout", provider="unregistered")
+
+    def test_provider_approval_binds_estimate_account_and_attempt(self):
+        attempt = self.provider_attempt()
+        first = self.prepare_provider(attempt)
+        approval = self.provider_approval(first)
+        with self.assertRaisesRegex(ValueError, "unavailable"):
+            self.claim_provider(attempt, "submit", approval=approval, available=False)
+        with self.assertRaisesRegex(ValueError, "account"):
+            self.claim_provider(attempt, "submit", account="another", approval=approval)
+        changed = self.prepare_provider(attempt, credits=35)
+        self.assertNotEqual(first["request_sha256"], changed["request_sha256"])
+        with self.assertRaisesRegex(ValueError, "approval"):
+            self.claim_provider(attempt, "submit", approval=approval)
+        claim = self.claim_provider(attempt, "submit", approval=self.provider_approval(changed))
+        self.assertEqual(claim["dispatch"]["provider"], "meshy-cli")
+        self.assertEqual(claim["dispatch"]["argv"][:4], ["meshy", "image-to-3d", "create", "--async"])
+        self.assertEqual(claim["dispatch"]["input"], attempt["packet"]["supplied"]["clay"]["front"])
+        with self.assertRaisesRegex(ValueError, "outstanding"):
+            self.claim_provider(attempt, "submit", approval=self.provider_approval(changed))
+        result = self.record_provider(attempt, claim, outcome="unknown")
+        self.assertEqual(result["state"], "unknown")
+        read = self.claim_provider(attempt, "status")
+        self.assertEqual(read["dispatch"]["argv"][:3], ["meshy", "image-to-3d", "list"])
+        with self.assertRaisesRegex(ValueError, "original task ID"):
+            self.record_provider(attempt, read, outcome="failed")
+        with self.assertRaisesRegex(ValueError, "original dispatch evidence"):
+            self.record_provider(attempt, read, outcome="pending", task_id="unattributed-list-entry")
+        self.record_provider(attempt, read, outcome="unknown")
+        with self.assertRaisesRegex(ValueError, "already been"):
+            self.claim_provider(attempt, "submit", approval=self.provider_approval(changed))
+        terminal_check = self.claim_provider(attempt, "status")
+        recovered = self.artifact({"origin": "fixture", "receipt_reference": "original-host-response",
+                                   "request_sha256": changed["request_sha256"], "task_id": "original-job"})
+        terminal = self.record_provider(attempt, terminal_check, outcome="failed",
+                                        task_id="original-job", recovery=recovered)
+        self.assertEqual((terminal["state"], terminal["task_id"]), ("failed", "original-job"))
+
+    def test_tripo_recovery_uses_original_creating_tool_and_key(self):
+        attempt = self.provider_attempt("tripo-studio-mcp")
+        operation = self.prepare_provider(attempt)
+        submit = self.claim_provider(attempt, "submit", approval=self.provider_approval(operation))
+        self.assertEqual(submit["dispatch"]["tool"], "tripo_image_to_model")
+        key = submit["dispatch"]["arguments"]["idempotency_key"]
+        self.record_provider(attempt, submit, outcome="unknown")
+        lookup = self.claim_provider(attempt, "status")
+        self.assertEqual(lookup["dispatch"]["tool"], "tripo_get_model_task_by_idempotency_key")
+        self.assertEqual(lookup["dispatch"]["arguments"], {"creation_tool": "tripo_image_to_model",
+                                                          "idempotency_key": key})
+        with self.assertRaisesRegex(ValueError, "original task ID"):
+            self.record_provider(attempt, lookup, outcome="failed")
+        recovered = self.record_provider(attempt, lookup, outcome="pending", task_id="fixture-task")
+        self.assertEqual(recovered["task_id"], "fixture-task")
+        read = self.claim_provider(attempt, "status")
+        self.assertEqual(read["dispatch"]["arguments"], {"task_id": "fixture-task"})
+        with self.assertRaisesRegex(ValueError, "task ID"):
+            self.record_provider(attempt, read, outcome="pending", task_id="other-task")
+        self.record_provider(attempt, read, outcome="succeeded", task_id="fixture-task", asset_id="fixture-asset")
+        retrieval = self.claim_provider(attempt, "retrieve")
+        self.assertEqual(retrieval["dispatch"]["tool"], "tripo_get_model_asset")
+        self.assertEqual(retrieval["dispatch"]["arguments"], {"model_id": "fixture-asset"})
+
+    def test_concurrent_provider_claim_issues_only_one_dispatch(self):
+        attempt = self.provider_attempt()
+        approval = self.provider_approval(self.prepare_provider(attempt))
+
+        def try_claim():
+            try:
+                return self.claim_provider(attempt, "submit", approval=approval)
+            except ValueError as error:
+                return str(error)
+
+        with ThreadPoolExecutor(max_workers=2) as contenders:
+            results = [job.result() for job in [contenders.submit(try_claim) for _ in range(2)]]
+        self.assertEqual(sum(isinstance(result, dict) for result in results), 1)
+        refused = next(result for result in results if isinstance(result, str))
+        self.assertRegex(refused, "outstanding|writer cannot acquire")
+
+    def test_provider_unknown_cannot_be_reset_after_reference_drift(self):
+        attempt = self.provider_attempt()
+        operation = self.prepare_provider(attempt)
+        approval = self.provider_approval(operation)
+        with self.assertRaisesRegex(ValueError, "Provider approval"):
+            self.claim_provider(attempt, "submit", approval=self.provider_approval(operation, "skill-tree-host"))
+        claim = self.claim_provider(attempt, "submit", approval=approval)
+        original_input = self.root / attempt["packet"]["supplied"]["clay"]["front"]["path"]
+        original_input.write_bytes(b"changed after dispatch")
+        with self.assertRaisesRegex(ValueError, "Reconcile the original provider operation"):
+            self.provider_call("reconcile", attempt, resolution={
+                "method": "restart", "reason": "Fixture tries to reset a paid stage",
+                "evidence": self.artifact(b"Fixture producer evidence"),
+            })
+        self.record_provider(attempt, claim, outcome="pending", task_id="original-meshy-task")
+        read = self.claim_provider(attempt, "status")
+        self.assertIn("original-meshy-task", read["dispatch"]["argv"])
+        self.record_provider(attempt, read, outcome="succeeded")
+        with self.assertRaisesRegex(ValueError, "current attempt"):
+            self.call("provider-handoff", stage="blockout", attempt=attempt["id"])
+
+    def fixture_provider_result(self, attempt, operation):
+        claim = self.claim_provider(attempt, "submit", approval=self.provider_approval(operation))
+        task_id = "texture-task" if attempt["packet"]["stage"] == "texture" else "geometry-task"
+        self.record_provider(attempt, claim, outcome="succeeded", task_id=task_id)
+        retrieve = self.claim_provider(attempt, "retrieve")
+        header = b"glTF\x02\x00\x00\x00\x10\x00\x00\x00"
+        glb = self.artifact(header + b"test", "glb")
+        with self.assertRaisesRegex(ValueError, "binary glTF"):
+            self.record_provider(attempt, retrieve, outcome="delivered",
+                                 artifacts={"glb": self.artifact(b"wrong content", "glb")})
+        self.record_provider(attempt, retrieve, outcome="delivered", artifacts={"glb": glb})
+        handoff = self.call("provider-handoff", stage=attempt["packet"]["stage"], attempt=attempt["id"])
+        self.assertEqual(handoff["glb"], glb)
+        artifacts = {"blend": self.artifact(b"fixture Blender candidate"),
+                     "provider-glb": glb, **{shot: self.artifact(shot.encode()) for shot in
+                                              self.plan[attempt["packet"]["stage"]]["shots"]}}
+        artifacts["provider-import"] = self.artifact({**handoff, "origin": "fixture", "blend": artifacts["blend"]})
+        return artifacts
+
+    def test_provider_delivery_restores_only_the_recorded_glb(self):
+        attempt = self.provider_attempt()
+        original = self.fixture_provider_result(attempt, self.prepare_provider(attempt))
+        glb = original["provider-glb"]
+        source = self.root / glb["path"]
+        raw = source.read_bytes()
+        source.unlink()
+        with self.assertRaisesRegex(ValueError, "Artifact bytes changed"):
+            self.call("provider-handoff", stage="blockout", attempt=attempt["id"])
+        retry = self.claim_provider(attempt, "retrieve")
+        with self.assertRaisesRegex(ValueError, "recorded artifact pins"):
+            self.record_provider(attempt, retry, outcome="delivered",
+                                 artifacts={"glb": self.artifact(raw[:-1] + b"x", "glb")})
+        source.write_bytes(raw)
+        restored = self.record_provider(attempt, retry, outcome="delivered", artifacts={"glb": glb})
+        self.assertEqual(restored["artifacts"]["glb"], glb)
+
+    def test_provider_edit_keeps_detail_baseline_and_routes_geometry_drift(self):
+        attempt = self.provider_attempt(goal="texture")
+        with self.assertRaisesRegex(ValueError, "requires a delivered result"):
+            self.submit(attempt, {"protected": {}})
+        quote = self.prepare_provider(attempt)
+        original = self.fixture_provider_result(attempt, quote)
+        with self.assertRaisesRegex(ValueError, "Blender handoff"):
+            self.submit(attempt, {"protected": {}}, artifacts={**original, "blend": self.artifact(b"alien")})
+        blockout = self.submit(attempt, {"protected": {}}, artifacts=original)
+        self.review(blockout)
+        self.approve(blockout)
+        detail = self.submit(self.begin("detail"), {"protected": {"width": {"baseline": 84.251, "candidate": 84.251}}})
+        self.review(detail)
+        texture = self.begin("texture")
+        edit = self.provider_call("provider-prepare", texture, operation="retexture", account="studio",
+                                  settings={"prompt": "dark grey ceramic"},
+                                  estimate={"credits": 10, "basis": "documented"})["operation"]
+        self.assertEqual(edit["request"]["source"]["task_id"], "geometry-task")
+        with self.assertRaisesRegex(ValueError, "Provider approval"):
+            self.claim_provider(texture, "submit", approval=self.provider_approval(quote))
+        updated = self.fixture_provider_result(texture, edit)
+        self.assertNotEqual(updated["provider-glb"], original["provider-glb"])
+        fingerprints = dict.fromkeys(stages.stage_checks.LOCK_SECTIONS, "a" * 64)
+        baseline = self.artifact({"source": detail["candidate"]["artifacts"]["blend"], "status": "passed",
+                                  "blender_build": "fixture", "fingerprints": fingerprints})
+        changed = dict(fingerprints)
+        changed[next(iter(changed))] = "b" * 64
+        candidate = self.artifact({"source": updated["blend"], "status": "passed",
+                                   "blender_build": "fixture", "fingerprints": changed})
+        self.assertEqual(self.submit(texture, {"baseline-lock": baseline, "candidate-lock": candidate},
+                                     artifacts=updated)["status"], "repair")
+        snapshot = self.call("inspect")
+        self.assertEqual(snapshot["stages"]["detail"], "accepted")
+        self.assertIn("detail", [step.get("return-to") for step in snapshot["steps"] if step["stage"] == "texture"])
 
     def test_effective_rules_show_order_and_advisory_outcome(self):
         name = "consistent-views"

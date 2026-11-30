@@ -103,6 +103,41 @@ test('the scoped 3D operation installs and verifies without its source in every 
       assert.equal(rules.rules['consistent-views'].enabled, false);
       assert.equal(rules.rules['consistent-views'].origins.enabled, 'asset-family:humanoid');
     }
+    const installedStages = path.join(installed, 'scripts', '3d-stages.py');
+    assert.ok(fs.statSync(path.join(installed, 'scripts', '3d-provider-blender.py')).isFile(), flavor);
+    const providerFixture = `
+import json
+from pathlib import Path
+import runpy
+import sys
+
+controller = runpy.run_path(sys.argv[1])
+root = Path(sys.argv[2])
+stages = {name: {"inputs": {}, "allowed": ["shape"], "protected": [], "shots": ["front"]}
+          for name in ("references", "clay", "blockout")}
+stages["references"]["requirements"] = {"shot-states": {"front": "neutral"}}
+request = {"schema": 1, "asset": "model", "target": "fixture-target", "goal": "blockout",
+           "provider": "tripo-studio-mcp", "fixture": True, "stages": stages}
+assert controller["execute"](root, "provider-smoke", "init", request)["status"] == "created"
+snapshot = controller["execute"](root, "provider-smoke", "inspect", {})["state"]
+assert snapshot["provider"] == "tripo-studio-mcp"
+providers = controller["providers"]
+for name in ("meshy-cli", "tripo-studio-mcp"):
+    prepared = {"id": "provider-fixture", "request_sha256": "a"*64, "task_id": "bound-task",
+                "request": {"provider": name, "account": "fixture", "operation": "generate",
+                            "settings": {"texture_quality": "standard"}}}
+    call = providers.dispatch(prepared, "status", True)
+    assert call["account"] == "fixture" and call["provider"] == name
+    if name == "meshy-cli":
+        assert call["argv"][:4] == ["meshy", "image-to-3d", "get", "bound-task"]
+    else:
+        assert call["tool"] == "tripo_get_model_task" and call["arguments"] == {"task_id": "bound-task"}
+`;
+    const providerSmoke = spawnSync('python3', ['-B', '-c', providerFixture, installedStages, target], {
+      cwd: scratch, encoding: 'utf8', timeout: 10_000,
+    });
+    assert.ifError(providerSmoke.error);
+    assert.equal(providerSmoke.status, 0, providerSmoke.stderr);
     runNode(scratch, path.join(target, '.skill-tree/installation/manager.js'), ['--verify'],
       `Verify standalone ${flavor} installation`);
   }

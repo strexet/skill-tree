@@ -1,0 +1,86 @@
+{
+  "limitations": [
+    "Provider traffic used an offline substitute.",
+    "Reference, stage visual review and owner decisions used fixtures.",
+    "Unity runtime and live provider qualification are separate."
+  ],
+  "native_blender": {
+    "asset_id": "offline-meshy-job",
+    "blend": {
+      "path": "workshop-local/prop.blend",
+      "sha256": "b25e1faf92da31200b91d120d1e18d5f80c5deb2ceef842411e92afa1d34c577"
+    },
+    "blender_version": "5.3.0",
+    "dimensions_m": [
+      2.0,
+      4.0,
+      3.0
+    ],
+    "faces": 1,
+    "glb": {
+      "path": "provider-original.glb",
+      "sha256": "0014abb44bf9196a243fbdbd88c0180ff695d4d57362f4d8013b4699f81cf7d2"
+    },
+    "images": [
+      "Image_0"
+    ],
+    "materials": [
+      "Fixture ochre"
+    ],
+    "mesh_objects": 1,
+    "operation": "generate",
+    "origin": "blender",
+    "request_sha256": "ee91c2bbc1f19cc3f34dd78241f904c11f434d2795f59195e00b21300775929d",
+    "schema": 1,
+    "task_id": "offline-meshy-job",
+    "units": "m",
+    "up_axis": "+Z",
+    "vertices": 3
+  },
+  "native_geometry_repair": {
+    "candidate": {
+      "path": "workshop-local/prop-revision.blend",
+      "sha256": "686d87601a9d0ee1b417e63eacf09cdaaec454f2510acb7375fe91227e997111"
+    },
+    "glb": {
+      "path": "provider-original.glb",
+      "sha256": "0014abb44bf9196a243fbdbd88c0180ff695d4d57362f4d8013b4699f81cf7d2"
+    },
+    "operation": "offline-meshy-job",
+    "status": "accepted"
+  },
+  "native_import_completed": true,
+  "native_reopen_observation": "Verified editable mesh, metric units and packed texture after reopening",
+  "native_texture_receipt": {
+    "baseline": {
+      "path": "workshop-local/prop.blend",
+      "sha256": "b25e1faf92da31200b91d120d1e18d5f80c5deb2ceef842411e92afa1d34c577"
+    },
+    "candidate": {
+      "path": "workshop-local/texture-candidate.blend",
+      "sha256": "b25e1faf92da31200b91d120d1e18d5f80c5deb2ceef842411e92afa1d34c577"
+    },
+    "verdict": "opened separate copy and pinned both files"
+  },
+  "negative_control": {
+    "changed_glb_pin": "rejected",
+    "exit_code": 3,
+    "external_image_uri": "rejected",
+    "external_uri_exit_code": 3
+  },
+  "normal_stage": {
+    "after_fixture_review_and_approval": "accepted",
+    "after_submit": "review",
+    "stage": "blockout"
+  },
+  "origin": "offline-provider-fixture",
+  "result": "pass",
+  "schema": 1,
+  "source_fingerprints": {
+    ".skill-tree/common/scripts/3d-model-providers.py": "abcefbf96fb74849888a3688a5f3d3d8bff396e25fc22849f365267e10b634cf",
+    ".skill-tree/common/scripts/3d-provider-blender.py": "ae91c24ef30695b5c24d65b6861318edb50b3e6690876289628f26e99e6fd538",
+    ".skill-tree/common/scripts/3d-stages.py": "97ae8b30f44bc1d807d21d15c299a47afe21c8dbd22778771676855a91a3c344",
+    ".skill-tree/tests/fixtures/3d-provider-infrastructure/blender-handoff.py": "cf7b6ee79558544f175bf4dc17c9a92de3cde441b3e8ebd96b84017c1211de22",
+    ".skill-tree/tests/test-3d-stages.py": "65daf6df46edd6547884320b7953a95bc9ab8e927b7fac094c66b06f1caee1d0"
+  }
+}
