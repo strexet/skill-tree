@@ -51,14 +51,8 @@ Finish preserves implementation acceptance independently of delivery. Offer loca
 
 ## Reviewed controller delivery
 
-Each accepted task has one scoped commit. The final controller frame reviews the complete committed diff against the recorded launch tip. Fix commits preserve accepted task history. Implement All performs the reviewed local merge. Work Through Next keeps the reviewed branch available and merges on explicit owner request.
+Each accepted task has one scoped commit. The final controller frame reviews the complete committed diff against the recorded launch tip. Fix commits preserve accepted task history. Implement All and Work Through Next preserve the reviewed source and offer the pull request review and fix cycle. A direct owner grant authorizes the provider merge after current full-diff review, applicable final validation and hosted requirements. Local target synchronization follows observed provider integration.
 
 ## Previously recorded local integration
 
-A recorded local-merge order completes implementation first and leaves delivery pending. The immutable implementation receipt freezes the reviewed committed source and current acceptance. The selected run owns one canonical target branch, a prepared pair of Git parents and the expected source tree. A local-result order without merge authority retains the ordinary implementation handoff.
-
-Prepare and reconcile the selected local delivery through the bundled workflow helper. The local mutation requires the prepared repository and exact refs, disjoint preserved local files, an idle Git and workflow state, and the approved merge policy. A repeated request reconciles a previously created merge before considering a new Git operation. An interruption preserves the original preparation.
-
-The helper protects the canonical Git HEAD and index while Git prepares the exact named source and target refs. The named target update compares the old tip before advancing to the reviewed two-parent commit. A moved ref or another checked-out branch stops before the canonical checkout is updated. The protected mutation requires a Git files-backed ref store and an ordinary index. A remaining Git lock or uncertain checkout after interruption requires explicit recovery before retry.
-
-Completion requires the actual two-parent merge with the expected tree, an owned installation from the merged target source, scoped re-admission of affected retained runs and executed target validation. Keep the target merge result distinct from source implementation acceptance and provider-confirmed PR delivery.
+Use the original run, prepared source and target, expected ordered parents and expected tree to reconcile an exact historical merge already present on the target. Keep the immutable implementation receipt, target admission, validation and retained run scope distinct from a provider publication. A prepared attempt with an unchanged target preserves the review evidence for the pull request route. The local controller does not advance the target from a historical preparation.

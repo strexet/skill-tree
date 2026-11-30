@@ -14,7 +14,20 @@ Establish the subject, target component, requested change and observable outcome
 
 Keep intake brief. Deep implementation research, detailed alternatives and complete acceptance planning belong to Process Pending. Preserve constraints and exact technical examples; translate request prose into English. Check existing Pending/Prioritized/Backlog entries for duplicates. Explicit update/reuse requests permit scoped changes; ambiguous duplicates require clarification.
 
-Return the Pending identity, title, priority, relationship and deferred details. Intake neither promotes tasks nor grants execution/commit permission. Transient lock waits, transport probes, alternate controls and targeted repairs stay in the active checkpoint. Pending intake requires durable work remaining independently actionable after the current operation.
+Return the Pending identity, title, priority, relationship and deferred details. Intake neither promotes tasks nor grants execution/commit permission. Ordinary Add Pending requires durable work remaining independently actionable after the current operation. Use the automatic workflow error capture contract for observed errors, including transient or recovered errors.
+
+
+## Automatic workflow error capture
+
+Across every operation and execution phase, report each observed bug or error to the owner in chat with the concrete symptom and impact. Capture the error automatically, including an error resolved during the current run. Report the returned Pending ID and keep the original task under the current stop and authority rules. Expected behavior of deliberate negative controls records ordinary check evidence.
+
+After identifying the canonical receiving project and inspecting the current queue SHA-256, run `workflow-state.py capture-error <project> --standalone --input <report.json>` with the bundled workflow helper. Local capture uses the explicit direct project route when the owner has selected direct Core operation. Local project capture preserves the current run, phase and admitted scope.
+
+For a shared Director workspace, select the registered project and exact queue ID from `project-menu`. Use the verified Director Setup entry with `director-entry.py project-capture-error <director-root> --input <request.json>`. Supply `project_id`, `queue_id` and the unchanged occurrence object as `report`. The registered project must allow `intake`. Use `project_id: coordinator` with the verified coordinator queue ID for Director coordinator errors. Keep the same occurrence ID and report for retry. Refresh only `report.expected_source_hash` when the receiving queue changes.
+
+The JSON report requires `occurrence_id` (caller-held `ER-<uuid>`), `expected_source_hash`, `component`, `signature`, `title`, `phase`, `revision`, `environment`, `error`, `inputs`, `steps`, `reproduction`, `expected_behavior`, `observed_behavior`, `impact`, `recovery_status` and `evidence`. Include exact `task_id` and `run_id` when available. Use a concise English title and a stable component and signature. Keep volatile details in the exact error and evidence fields. Use an ordered, nonempty list of attempted reproduction steps, a list of evidence references and a reproduction status of `confirmed` or `unconfirmed`. Preserve exact observations, identify missing evidence and omit secrets. Keep the report within 128 KiB and refer to retained evidence for longer output.
+
+The first occurrence creates a Pending defect with the complete report. A different occurrence ID with the same component and signature adds immutable evidence to the matching defect, including an active task promoted from the original Pending record. A new occurrence after closure creates a new Pending defect linked to the earlier record. Record later recovery as a new occurrence with the same component and signature. The result returns `pending_id` and `evidence_path`. Report a failed capture in chat, retain the request locally and retry with the same occurrence identity and current source guard. Replaying the same report returns the original result. Conflicting reuse of an occurrence ID stops before changing the queue.
 
 ## Semantic classification and priority
 
