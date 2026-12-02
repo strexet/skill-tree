@@ -1769,8 +1769,9 @@ def run_local_merge(root, source_root, preparation, *, fast_forward=False):
             if signature not in {'G','U'}:
                 raise RunError('The reviewed merge source does not have a current valid Git signature')
         allow_staged = preparation.get('allow_unrelated_staged', False)
-        dirt = {path for path in local_worktree_dirt(root, allow_staged=allow_staged)
-                if not local_unchanged_file(root, path)}
+        dirt = local_worktree_dirt(root, allow_staged=allow_staged)
+        unchanged = {path for path in dirt if local_unchanged_file(root, path)}
+        dirt.difference_update(unchanged)
         if allow_staged:
             dirt.update(local_git_paths(root, 'diff', '--cached', '--name-only', '--no-renames', '-z', '--'))
         local_preflight_collisions(root, preparation['incoming'], dirt)
@@ -1779,6 +1780,17 @@ def run_local_merge(root, source_root, preparation, *, fast_forward=False):
             hooks.mkdir()
             index = Path(workspace) / 'index'
             shutil.copy2(index_path, index)
+            # Refresh only byte- and mode-verified incoming files on the copied index.
+            # The protected checkout still checks the refreshed entries before updating.
+            refresh = sorted(unchanged.intersection(preparation['incoming']))
+            if refresh:
+                result = local_git(root, '-c', f'core.hooksPath={hooks}', '-c', 'core.ignoreStat=false',
+                                   'add', '--refresh', '--', *refresh, index=index, accepted=(0, 1))
+                for relative in refresh:
+                    if not local_unchanged_file(root, relative):
+                        raise RunError('Incoming path has a tracked worktree collision after index refresh: ' + repr(relative))
+                if result.returncode:
+                    raise RunError('Could not refresh stat metadata for the verified incoming files')
             merge = source_head if fast_forward else local_git_text(
                 root, 'commit-tree', preparation['source_tree'], signing, '-p', target_head,
                 '-p', source_head, '-m', f'Merge {source_ref} into {target_ref}')
