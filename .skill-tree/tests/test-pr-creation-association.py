@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise scoped provider PR creation receipts without provider mutation."""
 from copy import deepcopy
+from hashlib import sha256
 import importlib.util
 from pathlib import Path
 import unittest
@@ -10,12 +11,14 @@ CORE = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('pr_recovery_creation', CORE/'common/scripts/pr-review-state.py')
 pr = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pr)
+MERGE_REPOSITORY = pr.merge_repository
 
 
 class CreationAssociationTests(unittest.TestCase):
     def setUp(self):
+        self.remote = 'https://github.com/fixture/repo.git'
         self.snapshot = {
-            'repo_id':'fixture','remote':'origin','remote_id':'fixture-remote',
+            'repo_id':'fixture','remote':'origin','remote_id':sha256(self.remote.encode()).hexdigest(),
             'base_repository':'fixture/repo','head_repository':'fixture/repo','head_remote':'origin',
             'source_branch':'topic','target_branch':'develop','head':'a'*40,'base_oid':'b'*40,'pr':None,
         }
@@ -102,6 +105,19 @@ class CreationAssociationTests(unittest.TestCase):
         self.assertIsNone(self.record['pr'])
         self.act(result=self.receipt)
         self.assertEqual(pr.reconcile(self.record,merged)['status'],'merged')
+
+    def test_partial_confirmation_rejects_noncanonical_provider_url_before_recording(self):
+        self.act()
+        self.provider.side_effect = MERGE_REPOSITORY
+        before = deepcopy(self.record)
+        with patch.object(pr.ws, 'local_git_text', return_value=self.remote):
+            for url in ('https://api.github.com/repos/fixture/repo/pulls/12',
+                        'https://github.com/fixture/foreign/pull/12'):
+                with self.subTest(url=url), self.assertRaisesRegex(pr.ReviewError,'canonical provider PR URL'):
+                    self.act(result={**self.receipt,'url':url})
+                self.assertEqual(self.record,before)
+            self.act(result=self.receipt)
+        self.assertEqual(pr.creation_observation_handoff(self.record)['pr'],self.receipt)
 
     def test_rejects_move_to_different_source_before_association(self):
         self.act()

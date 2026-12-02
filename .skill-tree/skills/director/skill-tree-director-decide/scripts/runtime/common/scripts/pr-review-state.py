@@ -2019,14 +2019,11 @@ def guard_creation_observation(record, snapshot):
         raise ReviewError('PR creation requires an observed open PR or the confirmed PR terminal state')
 
 
-def verify_creation_provider(root, record, snapshot):
-    guard_creation_observation(record, snapshot)
-    pull = snapshot.get('pr')
-    if pull is not None:
-        try:
-            merge_repository(root, {**record, 'pr': pull}, snapshot)
-        except ReviewError as error:
-            raise ReviewError('PR creation requires the canonical provider PR URL and verified repository') from error
+def verify_creation_repository(root, record, pull):
+    try:
+        merge_repository(root, {**record, 'pr': pull}, {'pr': pull})
+    except ReviewError as error:
+        raise ReviewError('PR creation requires the canonical provider PR URL and verified repository') from error
 
 
 def publication_operation(root, record, snapshot, key, request, result=None):
@@ -2063,14 +2060,16 @@ def publication_operation(root, record, snapshot, key, request, result=None):
         return updated
     if not snapshot:
         raise ReviewError('PR creation requires the original publication snapshot')
+    guard_creation_observation(updated, snapshot)
     if snapshot.get('pr') is not None:
-        verify_creation_provider(root, updated, snapshot)
+        verify_creation_repository(root, updated, snapshot['pr'])
         if result is not None:
             if snapshot.get('state') != 'OPEN':
                 raise ReviewError('First PR creation confirmation requires the open provider snapshot; use observe for terminal state')
             return reconcile(updated, snapshot)
         raise ReviewError('Observe the existing provider PR instead of preparing a create operation')
-    guard_creation_observation(updated, snapshot)
+    if result is not None:
+        verify_creation_repository(root, updated, result)
     return updated
 
 
@@ -2658,7 +2657,8 @@ def dispatch(args):
                     record=_retire_review_hook_references(store,record,snapshot)
                     if (args.command != 'operation' and record and snapshot.get('pr')
                             and creation_observation_handoff(record)):
-                        verify_creation_provider(canonical, record, snapshot)
+                        guard_creation_observation(record, snapshot)
+                        verify_creation_repository(canonical, record, snapshot['pr'])
                     if args.command=='init':
                         params=parameters(snapshot['source_branch'],payload)
                         if params['source_branch']!=snapshot['source_branch'] or params['target_branch']!=snapshot['target_branch']:raise ReviewError('Publication parameter/snapshot identity conflict')
