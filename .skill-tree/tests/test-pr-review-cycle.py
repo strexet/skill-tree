@@ -50,6 +50,59 @@ class ReviewCycleTests(unittest.TestCase):
             with self.assertRaisesRegex(pr.ReviewError,'recorded remote'):
                 pr.merge_repository(Path('.'),record,self.snapshot)
 
+    def test_merge_and_handoff_accept_only_the_configured_ssh_alias_destination(self):
+        remote = 'git@github.fixture:Fixture/Project.git'
+        self.snapshot['remote_id'] = hashlib.sha256(remote.encode()).hexdigest()
+        self.snapshot['pr']['url'] = 'https://github.com/Fixture/Project/pull/1'
+        record = pr.new_record(self.snapshot, self.params)
+        default_transport = SimpleNamespace(returncode=1)
+        known_host = SimpleNamespace(returncode=0, stdout='host github.fixture\nhostname github.com\n')
+        wrong_host = SimpleNamespace(returncode=0, stdout='hostname other.invalid\n')
+        with patch.object(pr.ws, 'local_git_text', return_value=remote), \
+             patch.object(pr.ws, 'local_git_environment', return_value={}), \
+             patch.object(pr.ws, 'local_git', return_value=default_transport), \
+             patch.object(pr.subprocess, 'run', return_value=known_host) as ssh:
+            self.assertEqual(pr.merge_repository(Path('.'), record, self.snapshot), 'fixture/project')
+            self.assertEqual(pr.handoff_provider_scope(Path('.'), record['identity'])[:3],
+                             ('github.com', 'fixture/project', 'fixture/project'))
+            self.assertEqual(ssh.call_args.args[0], ['ssh', '-G', '-l', 'git', '--', 'github.fixture'])
+            foreign = deepcopy(self.snapshot)
+            foreign['pr']['url'] = 'https://github.com/Fixture/Other/pull/1'
+            with self.assertRaisesRegex(pr.ReviewError, 'repository and hostname'):
+                pr.merge_repository(Path('.'), pr.new_record(foreign, self.params), foreign)
+            ssh.return_value = SimpleNamespace(returncode=0, stdout='hostname ssh.github.com\nport 443\n')
+            self.assertEqual(pr.merge_repository(Path('.'), record, self.snapshot), 'fixture/project')
+            self.assertEqual(pr.handoff_provider_scope(Path('.'), record['identity'])[0], 'github.com')
+            ssh.return_value = SimpleNamespace(returncode=0, stdout='hostname ssh.github.com\nport 22\n')
+            with self.assertRaisesRegex(pr.ReviewError, 'repository and hostname'):
+                pr.merge_repository(Path('.'), record, self.snapshot)
+            ssh.return_value = wrong_host
+            with self.assertRaisesRegex(pr.ReviewError, 'repository and hostname'):
+                pr.merge_repository(Path('.'), record, self.snapshot)
+            direct = 'git@github.com:Fixture/Project.git'
+            direct_snapshot = deepcopy(self.snapshot)
+            direct_snapshot['remote_id'] = hashlib.sha256(direct.encode()).hexdigest()
+            with patch.object(pr.ws, 'local_git_text', return_value=direct):
+                with self.assertRaisesRegex(pr.ReviewError, 'repository and hostname'):
+                    pr.merge_repository(Path('.'), pr.new_record(direct_snapshot, self.params), direct_snapshot)
+        with patch.object(pr.ws, 'local_git_text', return_value=remote), \
+             patch.object(pr.ws, 'local_git_environment', return_value={'GIT_SSH_COMMAND': 'custom-ssh'}), \
+             patch.object(pr.subprocess, 'run') as ssh:
+            with self.assertRaisesRegex(pr.ReviewError, 'repository and hostname'):
+                pr.merge_repository(Path('.'), record, self.snapshot)
+            ssh.assert_not_called()
+
+    def test_publication_preflight_compares_effective_ssh_and_https_hosts(self):
+        base_url = 'git@github.fixture:Fixture/Project.git'
+        head_url = 'https://github.com/Fork/Project.git'
+        request = {'base_repository': 'fixture/project', 'head_repository': 'fork/project', 'head_remote': 'fork'}
+        with patch.object(pr.ws, 'git', side_effect=['fork\norigin', head_url]), \
+             patch.object(pr.ws, 'local_git_environment', return_value={}), \
+             patch.object(pr.ws, 'local_git', return_value=SimpleNamespace(returncode=1)), \
+             patch.object(pr.subprocess, 'run',
+                          return_value=SimpleNamespace(returncode=0, stdout='hostname github.com\n')):
+            self.assertEqual(pr.publication_repositories(Path('.'), request, base_url, 'origin'), request)
+
     def test_retained_director_handoff_preserves_ancestry_and_bound_target(self):
         retained = {
             'delivery': {'publication': 'fixture-publication'},

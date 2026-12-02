@@ -154,11 +154,39 @@ def parameters(current_branch, payload):
     result['authorization']={'pr':payload.get('instruction_origin','owner')=='owner','merge':bool(positive),'origin':payload.get('instruction_origin','owner'),'instruction_digest':digest(text),'target_branch':result['target_branch']}
     return result
 
-def github_remote(url):
+def github_remote(url, *, root=None):
     match = re.fullmatch(r'(?:https://|ssh://git@|git@)([\w.-]+)[/:]([\w.-]+/[\w.-]+?)(?:\.git)?', url)
     if not match:
         raise ReviewError('Select a credential-free GitHub remote with an exact owner/repository')
-    return match[1].lower(), match[2].lower()
+    host = match[1].lower()
+    if root is not None and url.startswith(('ssh://git@', 'git@')):
+        host = github_ssh_host(root, host)
+    return host, match[2].lower()
+
+
+def github_ssh_host(root, host):
+    environment = ws.local_git_environment()
+    if any(environment.get(key) for key in ('GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_SSH_VARIANT')):
+        return host
+    transport = ws.local_git(root, 'config', '--name-only', '--get-regexp',
+                             r'^(core\.sshcommand|ssh\.variant)$', accepted=(0, 1))
+    if transport.returncode == 0:
+        return host
+    # Inspect the effective OpenSSH destination without connecting or changing the recorded remote.
+    try:
+        config = subprocess.run(['ssh', '-G', '-l', 'git', '--', host], cwd=root, env=environment,
+                                capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return host
+    if config.returncode:
+        return host
+    names = re.findall(r'^hostname ([a-z0-9][a-z0-9.-]*)$', config.stdout, re.IGNORECASE | re.MULTILINE)
+    if len(names) != 1:
+        return host
+    destination = names[0].lower()
+    if destination == 'ssh.github.com' and re.findall(r'^port ([0-9]+)$', config.stdout, re.MULTILINE) == ['443']:
+        return 'github.com'
+    return destination
 
 
 def merge_repository(root, record, snapshot):
@@ -175,7 +203,7 @@ def merge_repository(root, record, snapshot):
         raise ReviewError('Prepare the fresh merge on the exact open PR and recorded remote')
     provider = (match[1].lower(),match[2].lower())
     try:
-        configured = github_remote(remote)
+        configured = github_remote(remote, root=root)
     except ReviewError:
         # A repository can fetch the same reviewed objects through a local mirror.
         if not Path(remote).is_absolute() and not remote.startswith('file:///'):
@@ -196,8 +224,9 @@ def publication_repositories(root, payload, base_url, remote):
     destinations = ws.git(root, 'remote', 'get-url', '--push', '--all', head_remote).splitlines()
     if len(destinations) != 1:
         raise ReviewError('Select one push destination for the publication head')
-    base_host, base = github_remote(base_url)
-    head_host, head = github_remote(destinations[0])
+    base_host, base = github_remote(base_url, root=root)
+    head_host, head = ((base_host, base) if destinations[0] == base_url
+                       else github_remote(destinations[0], root=root))
     expected_head, expected_base = payload.get('head_repository', head), payload.get('base_repository', base)
     if (head_host != base_host or not isinstance(expected_head, str) or expected_head.lower() != head
             or not isinstance(expected_base, str) or expected_base.lower() != base):
@@ -781,7 +810,7 @@ def handoff_provider_scope(checkout, checked):
     url = ws.local_git_text(checkout, 'remote', 'get-url', '--', checked['remote'])
     if hashlib.sha256(url.encode()).hexdigest() != checked['remote_id']:
         raise ProviderHandoffChanged('The verified publication remote changed')
-    host, base = github_remote(url)
+    host, base = github_remote(url, root=checkout)
     retained = repository_scope(checked)
     if retained and (retained.get('base_repository') != base or not retained.get('head_repository')):
         raise ProviderHandoffChanged('The retained GitHub repository scope is incomplete or changed')
