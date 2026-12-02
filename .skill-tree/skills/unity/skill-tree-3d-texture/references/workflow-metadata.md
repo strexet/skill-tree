@@ -146,11 +146,9 @@ Apply with `{"playwright_refresh":{"action":"apply","expected_preview_sha256":"<
 
 ## Local delivery records
 
-A recorded `pr=false`, `merge=true`, `mode=local-merge` order creates a pending local delivery after implementation acceptance. The immutable finish record binds the reviewed source commit and tree, repository and execution worktree. The mutable delivery record retains prepared source and target refs, canonical preservation fingerprints, actual merge evidence, target profile admission and validation. A repeated finish supplies the same original completion.
+Older `pr=false`, `merge=true`, `mode=local-merge` runs retain the original implementation receipt, source and target identities, and any prepared or observed merge evidence. New target integration goes through the pull request review and fix cycle. New controller launch requires `pr: true` when `merge: true` is supplied.
 
-Select the existing run explicitly with `--run-id`. Use `local-delivery-status`, `local-delivery-prepare`, `local-delivery-merge` and `local-delivery-reconcile` for Git delivery. After activation from the merged target source, use `local-delivery-admit-target`, any required `local-delivery-admit-retained`, `local-delivery-validate` and `local-delivery-complete`. Preparation pins the existing ancestor target and the reviewed source. Reconciliation reads the actual target ref, both ordered parent objects and the expected tree directly from Git.
-
-The same repository-local target lock protects the prepared Git operation and receipt gates. Workflow writer and installer barriers protect canonical state. Owned validation executes fixed checks on the exact target and records actual results and evidence digests. Missing, stale or unproven evidence retains pending delivery. Completion records the local integration class and original merge identity.
+Use `local-delivery-status` or `local-delivery-reconcile` with the exact run ID to inspect an original attempt. Reconciliation reads the actual target ref, exact ordered parents and expected tree. After activation from an already integrated historical target, the original target admission, retained admission, validation and completion commands remain available. An unchanged target makes the reviewed source a candidate for the PR handoff.
 
 ## Task clarification contract
 

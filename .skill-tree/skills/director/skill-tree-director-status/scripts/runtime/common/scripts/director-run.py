@@ -325,6 +325,8 @@ class DirectorRun:
                        and result.get('completion_refs', {}).get(accepted['task_id']) == outcome['id'],
                        'The exact accepted child outcome has changed')
             scope = D.WF.cleanup_delivery_scope(child, result)
+            if result['delivery'].get('required_merge_method') == 'merge':
+                D._require(scope.get('publication'), 'Managed incorporation requires confirmed pull request integration')
             commit = scope['merge_commit']
             parents = D.WS.local_git_text(root, 'show', '-s', '--format=%P', commit).split()
             D._require(scope['target_ref'] == original['ref'] and len(parents) == 2

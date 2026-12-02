@@ -527,7 +527,7 @@ for (const flavor of ["general", "web", "unity", "director"]) {
   });
 }
 
-test("installer rejects an unavailable nested game-design reference without writing", t => {
+test("installer rejects an unavailable nested game-design reference without changing installed state", t => {
   const directory = tmpdir();
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const source = path.join(directory, "source");
@@ -535,7 +535,7 @@ test("installer rejects an unavailable nested game-design reference without writ
   fs.mkdirSync(source);
   fs.mkdirSync(target);
   fs.writeFileSync(path.join(target, "unchanged.txt"), "Preserve target bytes.\n");
-  for (const name of ["common", "domains", "templates", "config", "lib", "src"]) {
+  for (const name of ["common", "domains", "templates", "config", "lib", "src", "tests/fixtures/director"]) {
     fs.cpSync(path.join(root, name), path.join(source, name), {recursive: true});
   }
   const map = path.join(source, "config/resource-map.json");
@@ -543,13 +543,29 @@ test("installer rejects an unavailable nested game-design reference without writ
   delete resourceMap["skill-tree-game-design"].references["narrative-human-playtest.md"];
   fs.writeFileSync(map, JSON.stringify(resourceMap));
   const before = filesAt(directory, "target");
-  const result = run(["--source", source, "--only", "codex", "--project", "--target", target,
-    "--copy", "--skills", "skill-tree-game-design"]);
-  assert.notEqual(result.status, 0, result.stdout);
-  const [refusal] = JSON.parse(result.stdout);
-  assert.equal(refusal.provider, "codex");
-  assert.equal(refusal.ok, false);
-  assert.match(refusal.error, /Missing composed link: .*game-design-playtest\.md.*narrative-human-playtest\.md/);
-  assert.deepEqual(filesAt(directory, "target"), before);
-  assert.equal(fs.existsSync(path.join(target, ".skill-tree/installation/profile.json")), false);
+  for (const flags of [["--dry-run"], []]) {
+    const result = run(["--source", source, "--only", "codex", "--project", "--target", target,
+      "--copy", ...flags, "--skills", "skill-tree-game-design"]);
+    assert.notEqual(result.status, 0, result.stdout);
+    const [refusal] = JSON.parse(result.stdout);
+    assert.equal(refusal.provider, "codex");
+    assert.equal(refusal.ok, false);
+    assert.match(refusal.error, /Missing composed link: .*game-design-playtest\.md.*narrative-human-playtest\.md/);
+    const actual = filesAt(directory, "target");
+    if (flags.includes("--dry-run")) {
+      assert.equal(refusal.operation_id, undefined);
+    } else {
+      assert.match(refusal.operation_id, /^OP-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+      const relative = ".skill-tree/artifacts/setup-operations/" + refusal.operation_id + ".json";
+      assert.equal(Object.hasOwn(before, relative), false);
+      const receipt = JSON.parse(fs.readFileSync(path.join(target, relative), "utf8"));
+      assert.equal(receipt.operation_id, refusal.operation_id);
+      assert.equal(receipt.kind, "install");
+      assert.equal(receipt.status, "failed");
+      assert.deepEqual(receipt.observed, receipt.before);
+      delete actual[relative];
+    }
+    assert.deepEqual(actual, before);
+    assert.equal(fs.existsSync(path.join(target, ".skill-tree/installation/profile.json")), false);
+  }
 });

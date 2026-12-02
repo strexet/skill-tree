@@ -242,6 +242,27 @@ def run(raw_root, command, request):
             return routing.preview(D, root, workspace, settings, pkg, products, request)
         return {'director':str(root), 'workspace':str(workspace), 'providers':hosts, 'projects':products,
                 'choices':['intake','status','audit','setup'] if products else ['existing','new','later']}
+    if command == 'project-capture-error':
+        D._object(request, {'project_id', 'queue_id', 'report'})
+        project_id = request['project_id']
+        D._require(D._token(project_id), 'Select the exact registered Director area')
+        registry, bindings, _ = D.DirectorRegistry(root)._load()
+        area = (registry or {}).get('areas', {}).get(project_id)
+        if area is not None and (project_id != 'coordinator' or area['queue_id'] == request['queue_id']):
+            D._require('intake' in area['allowed_effects'],
+                       'The registered project does not allow Pending intake')
+            queue_id = area['queue_id']
+            D._require(request['queue_id'] == queue_id, 'Workflow error queue ownership changed')
+            checkout = D._objective_helper()._child_root(registry, bindings, project_id)
+        elif project_id == 'coordinator':
+            queue_id, _, _ = D._inspect_owner(root)
+            checkout = root
+        else:
+            raise D.DirectorError('Select an available registered Director area')
+        D._require(request['queue_id'] == queue_id, 'Workflow error queue ownership changed')
+        store = D.WF.Store(checkout, allow_unselected=True, neutral=True)
+        receipt = D.WF.capture_error(store, request['report'], expected_queue_id=queue_id)
+        return {**receipt, 'project_id': project_id, 'queue_id': queue_id}
     if command == 'project-init':
         if request is not None:
             D._object(request, set(), {'operation_id'})

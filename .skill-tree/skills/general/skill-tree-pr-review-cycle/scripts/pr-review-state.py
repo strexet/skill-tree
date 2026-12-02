@@ -154,11 +154,65 @@ def parameters(current_branch, payload):
     result['authorization']={'pr':payload.get('instruction_origin','owner')=='owner','merge':bool(positive),'origin':payload.get('instruction_origin','owner'),'instruction_digest':digest(text),'target_branch':result['target_branch']}
     return result
 
-def github_remote(url):
+def github_remote(url, *, root=None):
     match = re.fullmatch(r'(?:https://|ssh://git@|git@)([\w.-]+)[/:]([\w.-]+/[\w.-]+?)(?:\.git)?', url)
     if not match:
         raise ReviewError('Select a credential-free GitHub remote with an exact owner/repository')
-    return match[1].lower(), match[2].lower()
+    host = match[1].lower()
+    if root is not None and url.startswith(('ssh://git@', 'git@')):
+        host = github_ssh_host(root, host)
+    return host, match[2].lower()
+
+
+def github_ssh_host(root, host):
+    environment = ws.local_git_environment()
+    if any(environment.get(key) for key in ('GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_SSH_VARIANT')):
+        return host
+    transport = ws.local_git(root, 'config', '--name-only', '--get-regexp',
+                             r'^(core\.sshcommand|ssh\.variant)$', accepted=(0, 1))
+    if transport.returncode == 0:
+        return host
+    # Inspect the effective OpenSSH destination without connecting or changing the recorded remote.
+    try:
+        config = subprocess.run(['ssh', '-G', '-l', 'git', '--', host], cwd=root, env=environment,
+                                capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return host
+    if config.returncode:
+        return host
+    names = re.findall(r'^hostname ([a-z0-9][a-z0-9.-]*)$', config.stdout, re.IGNORECASE | re.MULTILINE)
+    if len(names) != 1:
+        return host
+    destination = names[0].lower()
+    if destination == 'ssh.github.com' and re.findall(r'^port ([0-9]+)$', config.stdout, re.MULTILINE) == ['443']:
+        return 'github.com'
+    return destination
+
+
+def merge_repository(root, record, snapshot):
+    scope = record['identity']
+    pull = snapshot.get('pr')
+    if pull != record.get('pr') or not isinstance(pull,dict):
+        raise ReviewError('Prepare the fresh merge on the exact open PR before recording a result')
+    url=pull.get('url')
+    match = re.fullmatch(r'https://([\w.-]+)/([\w.-]+/[\w.-]+)/pull/([1-9][0-9]*)',url,re.ASCII) if isinstance(url,str) else None
+    if not match or int(match[3]) != pull.get('number'):
+        raise ReviewError('Prepare the fresh merge on the exact open PR and canonical provider URL')
+    remote = ws.local_git_text(root,'remote','get-url','--',scope['remote'])
+    if hashlib.sha256(remote.encode()).hexdigest()!=scope.get('remote_id'):
+        raise ReviewError('Prepare the fresh merge on the exact open PR and recorded remote')
+    provider = (match[1].lower(),match[2].lower())
+    try:
+        configured = github_remote(remote, root=root)
+    except ReviewError:
+        # A repository can fetch the same reviewed objects through a local mirror.
+        if not Path(remote).is_absolute() and not remote.startswith('file:///'):
+            raise ReviewError('Prepare the fresh merge on the exact open PR and verified repository remote')
+        configured = provider
+    retained=scope.get('base_repository',provider[1])
+    if configured!=provider or not isinstance(retained,str) or retained.lower()!=provider[1]:
+        raise ReviewError('Prepare the fresh merge on the exact open PR repository and hostname')
+    return provider[1]
 
 
 def publication_repositories(root, payload, base_url, remote):
@@ -170,8 +224,9 @@ def publication_repositories(root, payload, base_url, remote):
     destinations = ws.git(root, 'remote', 'get-url', '--push', '--all', head_remote).splitlines()
     if len(destinations) != 1:
         raise ReviewError('Select one push destination for the publication head')
-    base_host, base = github_remote(base_url)
-    head_host, head = github_remote(destinations[0])
+    base_host, base = github_remote(base_url, root=root)
+    head_host, head = ((base_host, base) if destinations[0] == base_url
+                       else github_remote(destinations[0], root=root))
     expected_head, expected_base = payload.get('head_repository', head), payload.get('base_repository', base)
     if (head_host != base_host or not isinstance(expected_head, str) or expected_head.lower() != head
             or not isinstance(expected_base, str) or expected_base.lower() != base):
@@ -439,7 +494,7 @@ def reviewed(record,snapshot,payload,*,store=None):
             state.pop('code_review', None)
             state['phase'] = 'code-review'
         elif snapshot.get('pr'):
-            if record.get('final_qualification'):
+            if record.get('final_qualification') or required_target_checks(store, snapshot):
                 coverage=payload.get('final_validation_coverage')
                 state['coverage']=full_cycle_coverage(state,snapshot['changed_files'],coverage)
             candidate = final_validation_candidate(record, snapshot)
@@ -520,11 +575,31 @@ def select_publication(store, snapshot, command, payload):
     return key
 
 
+def requires_director_merge_commit(run):
+    delivery = run.get('delivery', {})
+    return (delivery.get('required_merge_method') == 'merge'
+            or bool(run.get('reviewed_local_delivery') and run.get('workspace', {}).get('dispatch_owner_token')))
+
+
+def bound_delivery_target(run):
+    local_review = run.get('reviewed_local_delivery') or {}
+    delivery = run.get('delivery', {})
+    legacy_receipt = (delivery.get('implementation_receipt_sha256')
+                      and delivery.get('reviewed_source', {}).get('source_head'))
+    if ws.local_merge_order(run) or legacy_receipt or local_review.get('merge_at_finish') or requires_director_merge_commit(run):
+        return run.get('workspace', {}).get('base_branch') or delivery.get('authorization', {}).get('target_branch')
+    return None
+
+
 def matching_publication_run(registry, canonical, caller, record, relative, *, attach=False):
+    saved = record['identity']
     runs = list(registry.get('runs', {}).values())
     matches = [run for run in runs if run.get('delivery', {}).get('publication') == relative]
+    for run in matches:
+        target = bound_delivery_target(run)
+        if target is not None and target != saved['target_branch']:
+            raise ReviewError('An attached delivery requires its original target branch')
     if not matches and attach:
-        saved = record['identity']
         locator = ws.runtime(canonical) or {}
         for run in runs:
             workspace = run.get('workspace', {})
@@ -532,10 +607,17 @@ def matching_publication_run(registry, canonical, caller, record, relative, *, a
             grant = delivery.get('authorization', {})
             remote_grant = (grant.get('pr')
                             and grant.get('target_branch', workspace.get('base_branch')) == saved['target_branch'])
-            reviewed_handoff = (run.get('reviewed_local_delivery')
-                                and delivery.get('status') == 'review-ready'
-                                and delivery.get('reviewed_source', {}).get('identity', {}).get('head') == saved['head']
-                                and record.get('authorization', {}).get('pr'))
+            reviewed_source = delivery.get('reviewed_source', {})
+            local_review = run.get('reviewed_local_delivery')
+            legacy_merge = ws.local_merge_order(run)
+            bound_target = bound_delivery_target(run)
+            reviewed_handoff = (
+                (local_review or legacy_merge)
+                and delivery.get('status') in {'review-ready','reviewed-local-pending','local-delivery-pending'}
+                and reviewed_source.get('identity', {}).get('head', reviewed_source.get('source_head')) == saved['head']
+                and (bound_target is None or bound_target == saved['target_branch'])
+                and record.get('authorization', {}).get('pr')
+            )
             if (delivery.get('publication') != 'not-requested' or delivery.get('implementation') != 'completed'
                     or workspace.get('branch') != saved['source_branch'] or workspace.get('repo_id') != saved['repo_id']
                     or workspace.get('remote') not in (None, saved['remote'])
@@ -728,7 +810,7 @@ def handoff_provider_scope(checkout, checked):
     url = ws.local_git_text(checkout, 'remote', 'get-url', '--', checked['remote'])
     if hashlib.sha256(url.encode()).hexdigest() != checked['remote_id']:
         raise ProviderHandoffChanged('The verified publication remote changed')
-    host, base = github_remote(url)
+    host, base = github_remote(url, root=checkout)
     retained = repository_scope(checked)
     if retained and (retained.get('base_repository') != base or not retained.get('head_repository')):
         raise ProviderHandoffChanged('The retained GitHub repository scope is incomplete or changed')
@@ -1150,7 +1232,7 @@ def final_validation_candidate(record, snapshot):
                    'definition': record['final_validation']['definition_sha256'],
                    **({'coverage':record['final_validation'].get('coverage'),
                        'exclusions':record['final_validation'].get('exclusions',[])}
-                      if record.get('final_qualification') else {})})
+                      if record.get('final_qualification') or 'coverage' in record['final_validation'] else {})})
 
 
 @contextmanager
@@ -1232,7 +1314,8 @@ def final_validation_inputs(store, snapshot, path):
 def target_final_validation_policy(root, base):
     required=[]
     optional={}
-    for path in ('.skill-tree/config/repository.json','.skill-tree/validation-recipes.json'):
+    delivery_only='.skill-tree/config/delivery-validation.json'
+    for path in ('.skill-tree/config/repository.json','.skill-tree/validation-recipes.json',delivery_only):
         entry=ws.local_git(root,'ls-tree','-z',base,'--',path).stdout
         if not entry:
             continue
@@ -1245,6 +1328,8 @@ def target_final_validation_policy(root, base):
         config=json.loads(ws.local_git(root,'cat-file','blob',oid).stdout)
         if not isinstance(config,dict):
             raise ReviewError('Invalid committed final validation target recipes')
+        if path==delivery_only and (set(config)!={'schema','recipes'} or not config.get('recipes')):
+            raise ReviewError('Committed target-only validation requires explicit final check recipes')
         if path=='.skill-tree/config/repository.json' and config.get('role')!='source':
             continue
         if type(config.get('schema')) is not int or config['schema']!=1 or not isinstance(config.get('recipes',{}),dict):
@@ -1253,6 +1338,8 @@ def target_final_validation_policy(root, base):
             if not isinstance(recipe,dict):
                 raise ReviewError('Invalid committed final validation target recipe')
             link=recipe.get('delivery_validation')
+            if path==delivery_only and link is None:
+                raise ReviewError('Target-only validation recipes require a committed final validation link')
             if link is not None:
                 if (not isinstance(link,dict) or not isinstance(link.get('path'),str)
                         or not isinstance(link.get('check_id'),str) or not isinstance(recipe.get('argv'),list)):
@@ -1265,6 +1352,23 @@ def target_final_validation_policy(root, base):
             for ids in optional.values())):
         raise ReviewError('Full Cycle optional checks require suite paths and explicit check IDs')
     return required, optional
+
+
+def required_target_checks(store, snapshot):
+    if store is None:
+        if snapshot.get('candidate_objects_required'):
+            raise ReviewError('Inspect the current target final validation policy from the verified repository')
+        return []
+    base = snapshot.get('base_oid')
+    if not isinstance(base, str) or not re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', base):
+        if snapshot.get('candidate_objects_required'):
+            raise ReviewError('Target final validation requires the exact reviewed Git base')
+        return []
+    with offline_candidate_git():
+        if (not snapshot.get('candidate_objects_required')
+                and ws.local_git(store.root,'cat-file','-e',base+'^{commit}',accepted=(0,1,128)).returncode):
+            return []
+        return target_final_validation_policy(store.root,base)[0]
 
 
 def effective_final_checks(state):
@@ -1306,6 +1410,7 @@ def declare_final_validation(store, record, snapshot, request, *, existing, payl
         raise ReviewError('Declare final validation before publication closes')
     root, _, definition = final_validation_inputs(store, snapshot, request['path'])
     state = record.get('final_validation')
+    target_required=required_target_checks(store,snapshot)
     if full_cycle:
         excluded=request.get('exclude_checks',[])
         known={check['id'] for check in definition['checks']}
@@ -1324,8 +1429,9 @@ def declare_final_validation(store, record, snapshot, request, *, existing, payl
                 raise ReviewError('Each final check exclusion requires a direct named instruction in the original Full Cycle grant')
             definition['exclusions']=[{'check_id':check,'owner_instruction_sha256':instruction_hash}
                                       for check in sorted(excluded)]
+    if full_cycle or target_required:
         verify_full_cycle_suite(root,snapshot['base_oid'],definition)
-    if state is not None or (existing and not full_cycle):
+    if state is not None or (existing and not full_cycle and not target_required):
         if (state is None or any(state.get(key) != value for key, value in definition.items())
                 or state.get('exclusions',[])!=definition.get('exclusions',[])):
             raise ReviewError('The publication already binds a different final validation declaration')
@@ -1346,7 +1452,7 @@ def verified_final_validation(store, record, snapshot):
     root, checkout, definition = final_validation_inputs(store, snapshot, state['path'])
     if any(state.get(key) != value for key, value in definition.items()):
         raise ReviewError('Final validation definition differs from the original publication declaration')
-    if record.get('final_qualification'):
+    if record.get('final_qualification') or required_target_checks(store,snapshot):
         verify_full_cycle_suite(root,snapshot['base_oid'],state)
         full_cycle_coverage(state,snapshot['changed_files'],state.get('coverage'))
     return root, candidate, checkout
@@ -1446,6 +1552,8 @@ def ready(record,snapshot,*,store=None):
             raise ReviewError('Full Cycle final qualification belongs to the original target')
         if 'final_validation' not in record:
             raise ReviewError('Full Cycle requires a committed final validation suite before readiness')
+    if 'final_validation' not in record and required_target_checks(store,snapshot):
+        raise ReviewError('The current target requires a committed final validation suite before readiness')
     if 'final_validation' in record:
         if record.get('inspection', {}).get('key') != review_key(snapshot):
             raise ReviewError('Inspect current provider discussions and checks before readiness')
@@ -2378,6 +2486,8 @@ def dispatch(args):
                         run=matching_publication_run(registry,canonical,root,result,relative,attach=True)
                         if snapshot.get('state') not in {'CLOSED','MERGED'}:
                             bind_full_cycle_qualification(result,run,snapshot,payload,params)
+                            if run and requires_director_merge_commit(run):
+                                result['required_merge_method']='merge'
                         if 'final_validation' in payload:
                             if not params['authorization'].get('pr'):
                                 raise ReviewError('Declaring final validation requires the direct publication invocation')
@@ -2391,16 +2501,18 @@ def dispatch(args):
                             result['authorization']=params['authorization']
                     else:
                         if not record:raise ReviewError('Initialize or select the existing publication record')
+                        run=None
                         if args.command in {'ready','merge-gate','final-validation'} or fresh_merge:
                             if snapshot.get('state') not in {'CLOSED','MERGED'} and record.get('status')!='merged':
                                 state=store.load() if store.state.exists() else None
                                 registry=(state or {}).get('run_registry') or {}
                                 run=matching_publication_run(registry,canonical,root,record,relative)
-                                run_policy=(run or {}).get('delivery',{}).get('final_qualification')
-                                if not snapshot and (run_policy or record.get('final_qualification')):
-                                    raise ReviewError('Fresh Full Cycle merge preparation requires a current provider snapshot')
+                                if fresh_merge and not snapshot:
+                                    raise ReviewError('Fresh merge preparation requires a current provider snapshot')
                                 if snapshot:
                                     bind_full_cycle_qualification(record,run,snapshot,{})
+                                if run and requires_director_merge_commit(run):
+                                    record['required_merge_method']='merge'
                         if args.command=='observe':result=reconcile(record,snapshot)
                         elif args.command=='review':result=reviewed(record,snapshot,payload['review'],store=store)
                         elif args.command=='inspection':result=inspected(record,snapshot,payload['inspection'])
@@ -2429,15 +2541,21 @@ def dispatch(args):
                                     or (record['status'] == 'merged' or not record.get('pr'))
                                     and record['identity']['head'] != snapshot.get('head')):
                                 raise ReviewError('Operation snapshot differs from the selected publication')
-                            if fresh_merge and record.get('final_qualification'):
+                            if fresh_merge:
                                 request=payload['request']
                                 if (payload.get('result') is not None or snapshot.get('state')!='OPEN'
                                         or request.get('head')!=snapshot.get('head')
                                         or request.get('target_branch')!=snapshot.get('target_branch')
                                         or request.get('number')!=(requested or {}).get('number')
-                                        or request.get('repository')!=snapshot.get('base_repository')
                                         or request.get('method') not in {'merge','squash','rebase'}):
-                                    raise ReviewError('Prepare the fresh Full Cycle merge on the exact open PR before recording a result')
+                                    raise ReviewError('Prepare the fresh merge on the exact open PR before recording a result')
+                                repository=request.get('repository')
+                                if (not isinstance(repository,str)
+                                        or repository.lower()!=merge_repository(canonical,record,snapshot)):
+                                    raise ReviewError('Prepare the fresh merge on the exact open PR repository and hostname')
+                                required_method=(run or {}).get('delivery',{}).get('required_merge_method') or record.get('required_merge_method')
+                                if required_method and request['method']!=required_method:
+                                    raise ReviewError('Director managed delivery requires a merge commit with the reviewed source as second parent')
                                 record=merge_gate(record,snapshot,store=store)
                             result=operation(record,payload['key'],payload['request'],payload.get('result'))
                 observed_integration = (args.command in {'init', 'observe', 'review', 'inspection', 'ready', 'merge-gate'}

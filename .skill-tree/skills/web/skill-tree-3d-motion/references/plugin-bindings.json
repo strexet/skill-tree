@@ -3188,7 +3188,7 @@
   "configuration_digest": "944239f5c1b971c3b14dd1118b8908977d1bcaabd15946e44cbcfb1214db754d",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "57ba1eee029e60b7a8dc6a9fd18198238b303f9e0c152d128a139a0996385890",
+  "identity": "a851c56284c2a5d1e951b0a6cb6ff37f96f3ee388acdfddc46e6e4d66f909d3e",
   "operation": "skill-tree-3d-motion",
   "operations": {
     "skill-tree-3d": {
@@ -3293,7 +3293,7 @@
     }
   },
   "owned_resources": {
-    "SKILL.md": "47db18a7ec2a7045c91bbdea0539234ddacb4b3413571fc1313cc125ba71d8e8",
+    "SKILL.md": "9a14d03bc00daad9500a07af2a25705fc2e15bc0c0d25e42dc58086e25183658",
     "agents/openai.yaml": "50ae6e6b849728207fdc29c3ae87ef7bc677fdc7d330b66692a9e726922a1cfe",
     "references/3d-authoring-roles.md": "9983b41a3b78f7a359cf10572ba42a30bae63629661f7ee13c5a471d572306f9",
     "references/3d-stages.md": "4c829938e698b50fbbcaf87f79647382d9091fc8f7061eb12cf8b0e96efcb10f",
@@ -3302,16 +3302,16 @@
     "references/3d-workshop-roles.md": "ed3cd2f786a61bb9a76ff4dfa2141ded4d43852c11ab8dfe6d11afe95bb8c8af",
     "references/decision-governance.md": "9c8e67477e2fb76a78b5e87df8d59f458688d45f889886f986e9513c45c30c92",
     "references/document-rules.md": "6a8500da7426257490a1c7f1234f4f4f4cb705e02e5271b947fb961b38872b69",
-    "references/future-workflow.md": "a6722281530d4993a94cf90144bcbf4f863cade4acef8cda22aeb0ee245c9bae",
+    "references/future-workflow.md": "dba55d636c5c495b39794c6bb9062b07bffa5346b32448f80850b21da696764c",
     "references/installation-profile.md": "5a8ab3d1a37d094b679543ec3c32090a5102ef7fd5399ab1925cbfd4eb7bd235",
     "references/pending-task-format.md": "4c0c1ff62c07fbbd3c2e85320e5f74ef73ced158a0ff347c3cef22d1cd67cfa9",
-    "references/pending-task-intake.md": "706e7603ee49a8579afafda6a7aabb6cc6f897004f2b36479d5d247741b2b309",
+    "references/pending-task-intake.md": "02ba0908361c8d60a843018e1fd00c00c08ef51dd40d33221b280b8cb6c4e3a2",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "2062ace6efcf1d89f236784f00d475749ae01fabbf5b1a330b578c437c2a37e5",
-    "references/run-workspaces.md": "170251170232d01dee1cadbe9cb59f554d49c4e4cbcd490a6bc5d5a62f698292",
+    "references/run-workspaces.md": "8b8dfbf6086d0dedff1e33fe23796b3f32dbfc873fa8f4b731de586ba6133357",
     "references/validation-policy.md": "8ab3ed2b2f73595d4ebbff29af451cefb5f0b804ea1499be9dc385effff5f5f3",
     "references/web-development.md": "67bb456b2322e102e84e198ba89468159f59d05d7bed2c996d4eb97db38b1d90",
-    "references/workflow-metadata.md": "cf95343cd1618c226d7ed69a9f236300540b202b0fbd6100efb2232c3d181027",
+    "references/workflow-metadata.md": "1e404c94b2bfa1e447ff4960cb6cddda70edf1d2b7ca3c83092560817907a2dd",
     "scripts/3d-model-providers.py": "abcefbf96fb74849888a3688a5f3d3d8bff396e25fc22849f365267e10b634cf",
     "scripts/3d-provider-blender.py": "ae91c24ef30695b5c24d65b6861318edb50b3e6690876289628f26e99e6fd538",
     "scripts/3d-review/evidence.py": "5ac272ec3fc1b80efb6ad033b51247c2281271ed4689b9ac1df493f855f988d9",
@@ -3334,10 +3334,10 @@
     "scripts/plugin-registry.js": "7aefa14eab27e35d9687842e1d2ed0b2b5fc52c8dad4ccb1c0c6fa71ecdf7005",
     "scripts/plugin-runtime.js": "62caaa416cb4f375fef45edb71c1cbe3b2f9c0acb734a95e0b9099470cf6c8a5",
     "scripts/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
-    "scripts/run-workspaces.py": "26d7cc73b6b232dd1d9018a4628a8a198579c7bc964d21dc1e7c02e90a94471e",
+    "scripts/run-workspaces.py": "8fa88468e8dd9fb4eecb1379c89f782a6158cb5e9da87d75942e35f14cc85edd",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
-    "scripts/workflow-state.py": "49112093c87f36a50f80e8b4d770431c1cf3173070d6d9a9349776635e03a1be"
+    "scripts/workflow-state.py": "392776a3eda5b5b42f3462c8ebf0145daa7cfdeff5bbeae037b5e2e43b308fb2"
   },
   "packages": {},
   "parameter_defaults": {},

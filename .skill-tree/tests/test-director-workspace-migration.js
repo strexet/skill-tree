@@ -69,10 +69,10 @@ test('the Director installer relocates a registered legacy workspace and its dir
   write(bundle, maintenance, configured);
   const workflow = 'common/scripts/workflow-state.py';
   const currentGuard = read(bundle, workflow);
-  const pathSelection = "homes = [store.source_root / '.skill-tree/.director', store.source_root / '.skill-tree-director']";
-  assert.ok(currentGuard.toString().includes(pathSelection));
+  const pathSelection = /^    homes = \[.*'\.skill-tree\/\.director'.*\]$/m;
+  assert.match(currentGuard.toString(), pathSelection);
   const priorGuard = currentGuard.toString().replace('SHARED_WORKSPACE_ROUTING = 2', 'SHARED_WORKSPACE_ROUTING = 1')
-    .replace(pathSelection, "homes = [store.root / '.skill-tree-director']");
+    .replace(pathSelection, "    homes = [store.root / '.skill-tree-director']");
   assert.notEqual(currentGuard.toString(), priorGuard);
   write(bundle, workflow, priorGuard);
   const initRules = 'src/init-rules/skill-tree-skills.md';
@@ -98,6 +98,15 @@ test('the Director installer relocates a registered legacy workspace and its dir
   const oldProfile = json(product, profile);
   const linked = path.join(old, 'sources/projects/site');
   const repository = path.join(old, 'sources/skill-tree');
+  // Recreate the full checkout of an installed legacy maintenance source.
+  const marker = '.git/skill-tree-director-maintenance.json';
+  const state = json(repository, marker);
+  assert.equal(state.checkout_layout, 'source-only-v1');
+  assert.deepEqual(state.excluded_deployments, []);
+  git(repository, 'sparse-checkout', 'disable');
+  delete state.checkout_layout;
+  delete state.excluded_deployments;
+  write(repository, marker, JSON.stringify(state));
   install(repository, '--project', '--flavor', 'general');
   write(linked, 'README.md', 'Staged maintenance edit\n');
   git(linked, 'add', 'README.md');

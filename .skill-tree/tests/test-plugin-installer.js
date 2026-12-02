@@ -71,6 +71,28 @@ function stage(run) {
   return {core: envelope.core, plugins: envelope.plugin_stage ?? envelope.plugins};
 }
 
+function assertOnlyInstallationReceipt(f, before, result, {dryRun = false} = {}) {
+  const envelope = output(result);
+  const rows = Array.isArray(envelope) ? envelope : envelope.core;
+  assert.equal(rows.length, 1);
+  const [row] = rows;
+  const actual = core.filesAt(f.root, '.skill-tree');
+  if (dryRun) {
+    assert.equal(row.operation_id, undefined);
+  } else {
+    assert.match(row.operation_id, /^OP-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+    const relative = 'artifacts/setup-operations/' + row.operation_id + '.json';
+    assert.equal(Object.hasOwn(before, relative), false);
+    const receipt = JSON.parse(fs.readFileSync(path.join(f.root, '.skill-tree', relative), 'utf8'));
+    assert.equal(receipt.operation_id, row.operation_id);
+    assert.equal(receipt.kind, 'install');
+    assert.equal(receipt.status, row.ok ? 'completed' : 'failed');
+    assert.deepEqual(receipt.observed, receipt.before);
+    delete actual[relative];
+  }
+  assert.deepEqual(actual, before);
+}
+
 function assertNoWorkflow(f) {
   for (const relative of [
     '.skill-tree/documents/future.json', '.skill-tree/documents/future.md',
@@ -138,20 +160,21 @@ test('a serialized shared-manager proposal activates exact A–B–A, replays of
   assert.equal(run(f, ['--yes']).status, 0);
   const proposal = await installProposal(f);
   const file = store(f, proposal);
-  const before = core.treeHash(f.root, '.skill-tree');
   for (const flags of [
     ['--yes', '--plugins', file],
     ['--yes', '--plugins', file, '--confirm-plugins', '0'.repeat(64)],
   ]) {
+    const before = core.filesAt(f.root, '.skill-tree');
     const rejected = run(f, flags);
     assert.notEqual(rejected.status, 0);
     assert.match(rejected.stdout + rejected.stderr, /consent|confirm|digest/i);
-    assert.equal(core.treeHash(f.root, '.skill-tree'), before);
+    assertOnlyInstallationReceipt(f, before, rejected);
   }
+  const beforeDry = core.filesAt(f.root, '.skill-tree');
   const dry = run(f, ['--dry-run', ...confirm(file, proposal)]);
   assert.equal(dry.status, 0, dry.stderr + dry.stdout);
   assert.equal(stage(dry).plugins.dry_run, true);
-  assert.equal(core.treeHash(f.root, '.skill-tree'), before);
+  assertOnlyInstallationReceipt(f, beforeDry, dry, {dryRun: true});
   const foreign = setup(t);
   assert.equal(run(foreign, ['--yes']).status, 0);
   const wrongTarget = run(foreign, confirm(file, proposal));
@@ -272,18 +295,20 @@ test('interrupted optional activation keeps verified core results and requires o
     ['--yes'],
     ['--yes', '--plugins', proposalFile, '--confirm-plugins', '0'.repeat(64)],
   ]) {
+    const before = core.filesAt(f.root, '.skill-tree');
     const held = run(f, flags);
     assert.notEqual(held.status, 0);
     assert.match(held.stdout + held.stderr, /recovery|journal|confirm|digest/i);
-    assert.equal(core.treeHash(f.root, '.skill-tree'), paused, flags.join(' '));
+    assertOnlyInstallationReceipt(f, before, held, {dryRun: flags.includes('--dry-run')});
   }
   assertNoWorkflow(f);
 
   const owner = path.join(f.root, '.skill-tree/installation/manager.js');
+  const beforeRollback = core.treeHash(f.root, '.skill-tree');
   const rollback = run(f, ['--rollback'], {file: owner});
   assert.notEqual(rollback.status, 0);
   assert.match(rollback.stderr, /plugin installation recovery/i);
-  assert.equal(core.treeHash(f.root, '.skill-tree'), paused);
+  assert.equal(core.treeHash(f.root, '.skill-tree'), beforeRollback);
   const recovered = run(f, ['--recover'], {file: owner});
   assert.equal(recovered.status, 0, recovered.stderr + recovered.stdout);
   assert.equal(fs.existsSync(path.join(f.root, journal)), false);
@@ -601,16 +626,16 @@ test('offline dry-run rejects digest-correct malformed manager envelopes without
   const lifecycle = hiddenBindings.mutation.proposal;
   lifecycle.manager_preview_digest = registry.hash(registry.json(hiddenBindings.preview));
   lifecycle.digest = require('../lib/plugin-lifecycle.js').proposalDigest(lifecycle);
-  const before = core.treeHash(f.root, '.skill-tree');
   for (const malformed of [missingNested, wrongAction, hiddenBindings]) {
     delete malformed.digest;
     malformed.digest = registry.hash(registry.json(malformed));
     const file = store(f, malformed);
     for (const flags of malformed === hiddenBindings ? [['--dry-run'], []] : [['--dry-run']]) {
+      const before = core.filesAt(f.root, '.skill-tree');
       const result = run(f, [...flags, ...confirm(file, malformed)]);
       assert.notEqual(result.status, 0, result.stderr + result.stdout);
       assert.equal(stage(result).plugins.status, 'blocked');
-      assert.equal(core.treeHash(f.root, '.skill-tree'), before);
+      assertOnlyInstallationReceipt(f, before, result, {dryRun: flags.includes('--dry-run')});
     }
   }
   assertNoWorkflow(f);
@@ -641,12 +666,12 @@ test('a rehashed incomplete save-known entry cannot pass offline inspection or l
   delete malformed.digest;
   malformed.digest = registry.hash(registry.json(malformed));
   const file = store(f, malformed);
-  const before = core.treeHash(f.root, '.skill-tree');
   for (const flags of [['--dry-run'], []]) {
+    const before = core.filesAt(f.root, '.skill-tree');
     const rejected = run(f, [...flags, ...confirm(file, malformed)]);
     assert.notEqual(rejected.status, 0, rejected.stderr + rejected.stdout);
     assert.ok(['blocked', 'failed'].includes(stage(rejected).plugins.status));
-    assert.equal(core.treeHash(f.root, '.skill-tree'), before);
+    assertOnlyInstallationReceipt(f, before, rejected, {dryRun: flags.includes('--dry-run')});
     assert.equal(fs.existsSync(path.join(f.root, '.skill-tree/installation/plugin-known.json')), false);
     assert.equal(fs.existsSync(path.join(f.root, registry.REGISTRY)), false);
   }

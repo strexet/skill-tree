@@ -825,7 +825,7 @@ def recover_locator(store, payload, *, bootstrap_state_sha256=None):
         if payload.get('queue_id') != registry['queue_id']:
             raise RunError('Recovery requires the exact queue ID')
         mapping = payload.get('worktrees', {})
-        required={rid for rid,run in registry['runs'].items() if not delivery_finished(run)}
+        required = {rid for rid, run in registry['runs'].items() if requires_worktree_locator(run)}
         if not isinstance(mapping,dict) or not required.issubset(mapping) or set(mapping)-set(registry['runs']):
             raise RunError('Recovery requires every unfinished retained run locator and rejects unknown run IDs')
         restored, pending = {}, {}
@@ -915,6 +915,13 @@ def publication_lock(root, remote, target):
         yield
     finally:
         path.unlink(missing_ok=True)
+
+def requires_worktree_locator(run):
+    delivery = run.get('delivery', {})
+    director_handoff = (run.get('reviewed_local_delivery') and run.get('workspace', {}).get('dispatch_owner_token')
+                        and delivery.get('status') == 'review-ready' and delivery.get('publication') == 'not-requested')
+    return not delivery_finished(run) or bool(director_handoff)
+
 
 def local_merge_order(run):
     authorization = run.get('delivery', {}).get('authorization', {})

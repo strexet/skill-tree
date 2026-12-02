@@ -245,9 +245,9 @@ test('installed implementation operations select scoped commits and local contro
  }
  assert.match(skillText(0),/implementation_operation: "implement-next"/);
  assert.match(skillText(1),/implementation_operation: "work-through-next"/);
- assert.match(skillText(1),/merge-reviewed/);
+ assert.match(skillText(1),/offer the pull request review and fix cycle/);
  assert.match(skillText(2),/implementation_operation: "implement-all"/);
- assert.match(skillText(2),/merge locally into the recorded launch branch/);
+ assert.match(skillText(2),/Offer the pull request review and fix cycle/);
 
  const review=command(1,'start',{implementation_operation:'work-through-next'},['--standalone','--id',next]);
  const merge=command(2,'start',{implementation_operation:'implement-all',snapshot_ids:[all]},['--standalone','--mode','all']);
@@ -255,7 +255,7 @@ test('installed implementation operations select scoped commits and local contro
  assert.equal(merge.workspace.base_commit,launch);
  assert.equal(review.reviewed_local_delivery.launch.ref,'refs/heads/launch');
  assert.equal(review.reviewed_local_delivery.merge_at_finish,false);
- assert.equal(merge.reviewed_local_delivery.merge_at_finish,true);
+ assert.equal(merge.reviewed_local_delivery.merge_at_finish,false);
  assert.notEqual(merge.workspace.branch,review.workspace.branch);
  command(0,'begin',{task_id:leaf,implementation_operation:'implement-next'},['--standalone']);
  write(root,'source.py','value = 2\n');
@@ -400,12 +400,15 @@ test('installed Full Cycle hands off focused commands and admits the linked suit
  const snapshot={...preflight,state:'OPEN',pr:{id:'fixture-pr',number:1,url:'https://example.invalid/fixture/pull/1'},
                  threads:[],reviews:[],comments:[],checks:[]};
  command(prHelper,'init',publication,{...authority,snapshot,final_validation:{path:link.path}});
+ const coverage={[link.check_id]:['source.py']};
  command(prHelper,'review',publication,{snapshot,review:{
   head:snapshot.head,base_oid:snapshot.base_oid,target_branch:'develop',files:snapshot.changed_files,
   context_inspected:true,discussions_inspected:true,checks_inspected:true,findings:[],
+  final_validation_coverage:coverage,
  }});
  const ready=command(prHelper,'final-validation',publication,{snapshot,final_validation:{action:'prepare',attempt_id:'final'}});
  assert.deepEqual(ready.final_validation.checks,suite.checks);
+ assert.deepEqual(ready.final_validation.coverage,coverage);
  assert.equal(ready.final_validation.attempts.final.status,'prepared');
 });
 

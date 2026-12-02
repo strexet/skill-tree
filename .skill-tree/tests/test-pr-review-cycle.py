@@ -32,6 +32,99 @@ class ReviewCycleTests(unittest.TestCase):
     def test_owner_merge_forms(self):
         for instruction in ['ПР с мерджем','with merge','merge=true','затем смержи в develop','затем смерджи в develop','затем смржи в develop','затем вмержи в develop','then merge into develop']:
             with self.subTest(instruction=instruction):self.assertTrue(pr.parameters('feature/example',{'instruction':instruction})['merge'])
+    def test_merge_repository_binds_default_scope_to_verified_remote_and_canonical_pr(self):
+        remote = 'https://github.com/Fixture/Project.git'
+        self.snapshot['remote_id'] = hashlib.sha256(remote.encode()).hexdigest()
+        self.snapshot['pr']['url'] = 'https://github.com/Fixture/Project/pull/1'
+        record = pr.new_record(self.snapshot,self.params)
+        with patch.object(pr.ws,'local_git_text',return_value=remote):
+            self.assertEqual(pr.merge_repository(Path('.'),record,self.snapshot),'fixture/project')
+            foreign = deepcopy(self.snapshot)
+            foreign['pr']['url'] = 'https://other.invalid/Fixture/Project/pull/1'
+            with self.assertRaisesRegex(pr.ReviewError,'exact open PR'):
+                pr.merge_repository(Path('.'),record,foreign)
+            changed = pr.new_record(foreign,self.params)
+            with self.assertRaisesRegex(pr.ReviewError,'repository and hostname'):
+                pr.merge_repository(Path('.'),changed,foreign)
+        with patch.object(pr.ws,'local_git_text',return_value=remote.replace('Project','Other')):
+            with self.assertRaisesRegex(pr.ReviewError,'recorded remote'):
+                pr.merge_repository(Path('.'),record,self.snapshot)
+
+    def test_merge_and_handoff_accept_only_the_configured_ssh_alias_destination(self):
+        remote = 'git@github.fixture:Fixture/Project.git'
+        self.snapshot['remote_id'] = hashlib.sha256(remote.encode()).hexdigest()
+        self.snapshot['pr']['url'] = 'https://github.com/Fixture/Project/pull/1'
+        record = pr.new_record(self.snapshot, self.params)
+        default_transport = SimpleNamespace(returncode=1)
+        known_host = SimpleNamespace(returncode=0, stdout='host github.fixture\nhostname github.com\n')
+        wrong_host = SimpleNamespace(returncode=0, stdout='hostname other.invalid\n')
+        with patch.object(pr.ws, 'local_git_text', return_value=remote), \
+             patch.object(pr.ws, 'local_git_environment', return_value={}), \
+             patch.object(pr.ws, 'local_git', return_value=default_transport), \
+             patch.object(pr.subprocess, 'run', return_value=known_host) as ssh:
+            self.assertEqual(pr.merge_repository(Path('.'), record, self.snapshot), 'fixture/project')
+            self.assertEqual(pr.handoff_provider_scope(Path('.'), record['identity'])[:3],
+                             ('github.com', 'fixture/project', 'fixture/project'))
+            self.assertEqual(ssh.call_args.args[0], ['ssh', '-G', '-l', 'git', '--', 'github.fixture'])
+            foreign = deepcopy(self.snapshot)
+            foreign['pr']['url'] = 'https://github.com/Fixture/Other/pull/1'
+            with self.assertRaisesRegex(pr.ReviewError, 'repository and hostname'):
+                pr.merge_repository(Path('.'), pr.new_record(foreign, self.params), foreign)
+            ssh.return_value = SimpleNamespace(returncode=0, stdout='hostname ssh.github.com\nport 443\n')
+            self.assertEqual(pr.merge_repository(Path('.'), record, self.snapshot), 'fixture/project')
+            self.assertEqual(pr.handoff_provider_scope(Path('.'), record['identity'])[0], 'github.com')
+            ssh.return_value = SimpleNamespace(returncode=0, stdout='hostname ssh.github.com\nport 22\n')
+            with self.assertRaisesRegex(pr.ReviewError, 'repository and hostname'):
+                pr.merge_repository(Path('.'), record, self.snapshot)
+            ssh.return_value = wrong_host
+            with self.assertRaisesRegex(pr.ReviewError, 'repository and hostname'):
+                pr.merge_repository(Path('.'), record, self.snapshot)
+            direct = 'git@github.com:Fixture/Project.git'
+            direct_snapshot = deepcopy(self.snapshot)
+            direct_snapshot['remote_id'] = hashlib.sha256(direct.encode()).hexdigest()
+            with patch.object(pr.ws, 'local_git_text', return_value=direct):
+                with self.assertRaisesRegex(pr.ReviewError, 'repository and hostname'):
+                    pr.merge_repository(Path('.'), pr.new_record(direct_snapshot, self.params), direct_snapshot)
+        with patch.object(pr.ws, 'local_git_text', return_value=remote), \
+             patch.object(pr.ws, 'local_git_environment', return_value={'GIT_SSH_COMMAND': 'custom-ssh'}), \
+             patch.object(pr.subprocess, 'run') as ssh:
+            with self.assertRaisesRegex(pr.ReviewError, 'repository and hostname'):
+                pr.merge_repository(Path('.'), record, self.snapshot)
+            ssh.assert_not_called()
+
+    def test_publication_preflight_compares_effective_ssh_and_https_hosts(self):
+        base_url = 'git@github.fixture:Fixture/Project.git'
+        head_url = 'https://github.com/Fork/Project.git'
+        request = {'base_repository': 'fixture/project', 'head_repository': 'fork/project', 'head_remote': 'fork'}
+        with patch.object(pr.ws, 'git', side_effect=['fork\norigin', head_url]), \
+             patch.object(pr.ws, 'local_git_environment', return_value={}), \
+             patch.object(pr.ws, 'local_git', return_value=SimpleNamespace(returncode=1)), \
+             patch.object(pr.subprocess, 'run',
+                          return_value=SimpleNamespace(returncode=0, stdout='hostname github.com\n')):
+            self.assertEqual(pr.publication_repositories(Path('.'), request, base_url, 'origin'), request)
+
+    def test_retained_director_handoff_preserves_ancestry_and_bound_target(self):
+        retained = {
+            'delivery': {'publication': 'fixture-publication'},
+            'reviewed_local_delivery': {'merge_at_finish': False},
+            'workspace': {'base_branch': 'develop', 'dispatch_owner_token': 'director-owner'},
+        }
+        self.assertTrue(pr.requires_director_merge_commit(retained))
+        self.assertEqual(pr.bound_delivery_target(retained), 'develop')
+        ready = {**retained, 'delivery': {'publication': 'not-requested', 'status': 'review-ready',
+                  'implementation': 'completed', 'order_completed': True}}
+        self.assertTrue(pr.ws.delivery_finished(ready))
+        self.assertTrue(pr.ws.requires_worktree_locator(ready))
+        registry = {'runs': {'fixture-run': retained}}
+        record = {'identity': {'target_branch': 'release/example'}}
+        with self.assertRaisesRegex(pr.ReviewError, 'original target branch'):
+            pr.matching_publication_run(registry, Path('.'), Path('.'), record, 'fixture-publication')
+        ordinary = deepcopy(retained)
+        ordinary['workspace'].pop('dispatch_owner_token')
+        self.assertFalse(pr.requires_director_merge_commit(ordinary))
+        self.assertIs(pr.matching_publication_run({'runs': {'fixture-run': ordinary}},
+            Path('.'), Path('.'), record, 'fixture-publication'), ordinary)
+
     def test_full_cycle_forwards_the_original_owner_instruction_to_the_pr_gate(self):
         result=pr.parameters('feature/example',{
             'instruction':'проведи задачу по полному циклу skill-tree',
@@ -509,6 +602,40 @@ class SuccessivePublicationTests(unittest.TestCase):
         self.assertIs(pr.matching_publication_run(registry, self.root, source, record, old_carrier), old)
         self.assertIsNone(pr.matching_publication_run(registry, self.root, source, record, new_carrier))
 
+    def test_unapplied_local_delivery_can_resume_only_on_its_exact_pull_request_target(self):
+        source = self.root / 'registered-source'
+        source.mkdir()
+        workspace = {'branch': 'develop', 'repo_id': 'fixture', 'remote': 'origin',
+                     'remote_id': 'original-remote', 'base_branch': 'main'}
+        carrier = '.skill-tree/history/publications/pub-' + '2'*32 + '.json'
+        for policy, status, reviewed in (
+            ({'reviewed_local_delivery': {'merge_at_finish': True}}, 'reviewed-local-pending',
+             {'identity': {'head': self.second['head']}}),
+            ({}, 'local-delivery-pending', {'source_head': self.second['head']}),
+        ):
+            run = {'id': 'fixture', 'workspace': workspace, **policy, 'delivery': {
+                'publication': 'not-requested', 'implementation': 'completed', 'status': status,
+                'authorization': {'pr': False, 'merge': True, 'target_branch': 'main'},
+                'reviewed_source': reviewed}}
+            registry = {'runs': {'fixture': run}}
+            with (patch.object(pr.ws, 'runtime', return_value={'worktrees': {'fixture': str(source)}}),
+                  patch.object(pr.ws, 'common_dir', return_value=self.root / '.git'),
+                  patch.object(pr.ws, 'git', side_effect=['develop', self.second['head']])):
+                record = {'identity': pr.identity(self.second), 'authorization': {'pr': True}}
+                self.assertIs(pr.matching_publication_run(registry, self.root, source, record,
+                                                          carrier, attach=True), run)
+                wrong = {**record, 'identity': {**record['identity'], 'target_branch': 'release/other'}}
+                self.assertIsNone(pr.matching_publication_run(registry, self.root, source, wrong,
+                                                              carrier, attach=True))
+                unauthorized = {**record, 'authorization': {'pr': False}}
+                self.assertIsNone(pr.matching_publication_run(registry, self.root, source, unauthorized,
+                                                              carrier, attach=True))
+            run['delivery'].update(publication=carrier, authorization={'pr': True, 'merge': True, 'target_branch': 'main'},
+                                   implementation_receipt_sha256='a'*64)
+            with self.assertRaisesRegex(pr.ReviewError, 'original target branch'):
+                pr.matching_publication_run(registry, self.root, source, wrong, carrier, attach=True)
+            self.assertIs(pr.matching_publication_run(registry, self.root, source, record, carrier), run)
+
     def test_reject_block_and_new_operations_on_a_completed_publication(self):
         key = self.merge_first()
         carrier = self.carrier(key)
@@ -980,9 +1107,12 @@ if args[0] == 'api':
         self.assertEqual(seen['pr'], snapshot['pr'])
         self.assertEqual(seen['authorization'], publication['authorization'])
         self.assertIn(operation_key, seen['operations'])
-        with self.assertRaisesRegex(pr.ReviewError, 'current target'):
+        workflow = pr.owned_module('fixture_pr_gate_workflow', CORE/'common/scripts/workflow-state.py')
+        gate_store = workflow.Store(self.root, neutral=True)
+        gate_store.source_root = checkout
+        with self.assertRaisesRegex(pr.ReviewError, 'Merge lacks explicit owner authorization'):
             ready = {'review': {'key': pr.review_key(observed)}}
-            pr.merge_gate({**seen, **ready}, observed)
+            pr.merge_gate({**seen, **ready}, observed, store=gate_store)
         self.assertEqual(self.git(self.root, 'show-ref'), refs)
 
     def test_existing_publication_resumes_from_exact_isolated_checkout(self):
@@ -1524,7 +1654,7 @@ class FullCycleQualificationTests(unittest.TestCase):
             'source_branch':self.run['workspace']['branch'],'target_branch':'develop',
             'base_oid':self.run['workspace']['base_commit'],'same_repository':True,
             'candidate_objects_required':True,'state':'OPEN','mergeable':'MERGEABLE',
-            'pr':{'id':'PR_full_cycle_fixture','number':25,'url':'https://example.invalid/pr/25'},
+            'pr':{'id':'PR_full_cycle_fixture','number':25,'url':'https://example.invalid/fixture/full-cycle/pull/25'},
             'checks':[],'checks_known':True,'required_checks_missing':[],
             'approvals_known':True,'approvals_required':False,
             'reviews':[],'comments':[],'threads':[],
@@ -1588,7 +1718,7 @@ class FullCycleQualificationTests(unittest.TestCase):
 
     def operation(self):
         return {'key':'merge-fixture','request':{'operation':'merge','head':self.snapshot['head'],
-            'target_branch':'develop','number':25,'method':'merge'}}
+            'target_branch':'develop','number':25,'method':'merge','repository':'fixture/full-cycle'}}
 
     def test_pr25_blocks_without_suite_then_merges_after_current_pass(self):
         self.prepare()
@@ -1626,6 +1756,9 @@ class FullCycleQualificationTests(unittest.TestCase):
         wrong=self.operation()
         wrong['request']['method']='unsupported'
         self.invoke('operation',error='exact open PR',**wrong)
+        missing=self.operation()
+        del missing['request']['repository']
+        self.invoke('operation',error='exact open PR',**missing)
         wrong=self.operation()
         wrong['request']['repository']='fixture/wrong'
         self.invoke('operation',error='exact open PR',**wrong)
@@ -1653,6 +1786,37 @@ class FullCycleQualificationTests(unittest.TestCase):
         self.invoke('init',full_cycle_run_id=self.run['id'])
         self.invoke('merge-gate',error='Full Cycle requires a committed final validation suite')
 
+
+    def test_standalone_publication_obeys_committed_target_suite_at_the_merge_operation(self):
+        local = self.local
+        self.check['argv'] = ['python3','-c','from pathlib import Path; assert "value = 2" in Path("source.py").read_text()']
+        config = local.root/'.skill-tree/config/delivery-validation.json'
+        config.write_text(json.dumps({'schema':1,'recipes':{
+            'fixture-final':{'lane':'unit','argv':self.check['argv'],
+                             'delivery_validation':{'path':'final-suite.json','check_id':'suite'}},
+        }}))
+        local.git(local.root,'add',str(config.relative_to(local.root)))
+        local.git(local.root,'commit','-m','Require the exact current target check')
+        local.git(local.root,'branch','-f','develop','HEAD')
+        local.git(local.root,'push','origin','develop')
+
+        self.prepare(started_as_full_cycle=False)
+        initial = self.invoke('init')
+        self.assertNotIn('final_qualification',initial)
+        self.review()
+        for command in ('ready','merge-gate'):
+            self.invoke(command,error='current target requires a committed final validation suite')
+        self.invoke('operation',error='current target requires a committed final validation suite',**self.operation())
+        self.invoke('operation',snapshot={},error='requires a current provider snapshot',**self.operation())
+
+        declared = self.invoke('init',final_validation={'path':'final-suite.json'})
+        self.assertEqual(declared['publication_id'],initial['publication_id'])
+        result = self.review(cover=True)
+        self.assertIn('coverage',result['final_validation'])
+        self.invoke('operation',error='no verified passing final validation',**self.operation())
+        self.assertEqual(self.execute('qualified')['final_validation']['attempts']['qualified']['status'],'passed')
+        result = self.invoke('operation',**self.operation())
+        self.assertEqual(result['operations']['merge-fixture']['state'],'prepared')
 
     def test_named_exclusion_requires_owner_and_target_policy_and_keeps_recipe_check(self):
         local=self.local

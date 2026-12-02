@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const {createHash, randomUUID} = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -333,6 +334,53 @@ test('installed Setup registers existing, default and custom projects with selec
       fs.writeFileSync(registryPath,current);
       assert.notEqual(fs.readFileSync(path.join(root,future),'utf8'),childBefore);
       assert.equal(fs.readFileSync(path.join(home,future),'utf8'),directorBefore);
+      const sourceHash = () => createHash('sha256').update(fs.readFileSync(path.join(root, future))).digest('hex');
+      const errorReport = {
+        expected_source_hash: sourceHash(), occurrence_id: 'ER-' + randomUUID(),
+        component: 'director-project', signature: 'bounded-fixture-error',
+        title: 'Record the Director fixture error', phase: 'validation', revision: head,
+        environment: 'Local disposable Director fixture', error: 'Fixture check failed',
+        inputs: 'Registered site project', steps: ['Run the fixture check.'], reproduction: 'confirmed',
+        expected_behavior: 'The fixture check passes.', observed_behavior: 'The fixture check reports an error.',
+        impact: 'Validation needs a retry.', recovery_status: 'recovered', evidence: ['Fixture observation']
+      };
+      const scopedError = {project_id: 'site', queue_id: result.queue_id, report: errorReport};
+      assert.throws(() => invoke('project-capture-error', {...scopedError, queue_id: 'wrong'}), /queue ownership changed/);
+      fs.writeFileSync(registryPath, JSON.stringify(restricted));
+      try {
+        assert.throws(() => invoke('project-capture-error', scopedError), /does not allow Pending intake/);
+      } finally {
+        fs.writeFileSync(registryPath, current);
+      }
+      const capture = invoke('project-capture-error', scopedError);
+      assert.match(capture.pending_id, /^P-[a-f0-9-]+$/);
+      assert.equal(capture.queue_id, result.queue_id);
+      assert.deepEqual(invoke('project-capture-error', scopedError), capture);
+      const scopedRegistry = JSON.parse(current);
+      scopedRegistry.areas.site.scope = 'nested-with-canonical-file';
+      fs.writeFileSync(registryPath, JSON.stringify(scopedRegistry));
+      try {
+        assert.equal(invoke('project-menu').projects.length, 0);
+        const scopedReport = {...errorReport, expected_source_hash: sourceHash(),
+          occurrence_id: 'ER-' + randomUUID()};
+        const scopedCapture = invoke('project-capture-error', {...scopedError, report: scopedReport});
+        assert.equal(scopedCapture.pending_id, capture.pending_id);
+        assert.equal(scopedCapture.queue_id, result.queue_id);
+      } finally {
+        fs.writeFileSync(registryPath, current);
+      }
+      assert.match(fs.readFileSync(path.join(root, future), 'utf8'), /Fixture check failed/);
+      assert.equal(fs.readFileSync(path.join(home, future), 'utf8'), directorBefore);
+      const linkedCapture = path.join(base, 'linked-error-capture');
+      git(root, 'worktree', 'add', '--detach', linkedCapture, head);
+      const installedCapture = path.join(root, '.agents/skills/skill-tree-add-pending-task/scripts/workflow-state.py');
+      fs.writeFileSync(input, JSON.stringify({
+        ...errorReport, expected_source_hash: sourceHash(), occurrence_id: 'ER-' + randomUUID()
+      }));
+      const afterCapture = fs.readFileSync(path.join(root, future));
+      assert.throws(() => run('python3', ['-B', installedCapture, 'capture-error', linkedCapture,
+        '--standalone', '--input', input]), /Director owns the default route/);
+      assert.deepEqual(fs.readFileSync(path.join(root, future)), afterCapture);
       const existingProfile = data(target,'.skill-tree/installation/profile.json');
       assert.equal(existingProfile.destinations['.claude/skills/skill-tree-add-pending-task'],undefined);
       install('claude-code');

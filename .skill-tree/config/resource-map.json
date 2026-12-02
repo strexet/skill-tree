@@ -356,6 +356,7 @@
   "skill-tree-create-documents-snapshot": {
     "references": {
       "decision-governance.md": "common/references/decision-governance.md",
+      "pending-task-intake.md": "common/references/pending-task-intake.md",
       "document-rules.md": "common/references/document-rules.md",
       "installation-profile.md": "common/references/installation-profile.md",
       "plugin-invocation.md": "common/references/plugin-invocation.md",
@@ -1073,6 +1074,7 @@
   "skill-tree-game-design": {
     "references": {
       "decision-governance.md": "common/references/decision-governance.md",
+      "pending-task-intake.md": "common/references/pending-task-intake.md",
       "document-rules.md": "common/references/document-rules.md",
       "game-design-disciplines.md": "common/references/game-design-disciplines.md",
       "game-design-gdd.md": "common/references/game-design-gdd.md",
@@ -1106,6 +1108,7 @@
   "skill-tree-game-design-balance": {
     "references": {
       "decision-governance.md": "common/references/decision-governance.md",
+      "pending-task-intake.md": "common/references/pending-task-intake.md",
       "document-rules.md": "common/references/document-rules.md",
       "game-design-balance-methods.md": "common/references/game-design-balance-methods.md",
       "game-design-balance-study.md": "common/references/game-design-balance-study.md",
@@ -1140,6 +1143,7 @@
   "skill-tree-game-design-mechanics": {
     "references": {
       "decision-governance.md": "common/references/decision-governance.md",
+      "pending-task-intake.md": "common/references/pending-task-intake.md",
       "document-rules.md": "common/references/document-rules.md",
       "game-design-atlas.md": "common/references/game-design-atlas.md",
       "game-design-disciplines.md": "common/references/game-design-disciplines.md",
@@ -1351,6 +1355,7 @@
   "skill-tree-plugins": {
     "references": {
       "decision-governance.md": "common/references/decision-governance.md",
+      "pending-task-intake.md": "common/references/pending-task-intake.md",
       "installation-profile.md": "common/references/installation-profile.md",
       "plugin-invocation.md": "common/references/plugin-invocation.md",
       "validation-policy.md": "common/references/validation-policy.md"

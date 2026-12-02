@@ -1,0 +1,45 @@
+{
+  "checks": [
+    {
+      "id": "sync-packages",
+      "argv": [
+        "npm",
+        "run",
+        "sync:check"
+      ]
+    },
+    {
+      "id": "strict-repository",
+      "argv": [
+        "npm",
+        "run",
+        "validate"
+      ]
+    },
+    {
+      "id": "full-python",
+      "argv": [
+        "npm",
+        "run",
+        "test:py"
+      ]
+    },
+    {
+      "id": "full-node",
+      "argv": [
+        "npm",
+        "run",
+        "test:node"
+      ]
+    },
+    {
+      "id": "diff-check",
+      "argv": [
+        "git",
+        "diff",
+        "--check",
+        "origin/develop...HEAD"
+      ]
+    }
+  ]
+}

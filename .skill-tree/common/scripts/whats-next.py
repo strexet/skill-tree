@@ -145,7 +145,10 @@ def run_view(run, rows, completed):
     current = execution.get('current_task_id')
     scope = list(dict.fromkeys(execution['snapshot'] + execution['required_ids']))
     head = execution.get('next_action')
-    if head is None and run.get('delivery', {}).get('status') in {'implementation-completed', 'pr-review-in-progress', 'pr-ready'}:
+    delivery_status = run.get('delivery', {}).get('status')
+    if execution is run and delivery_status in {'review-ready','reviewed-local-pending','local-delivery-pending'}:
+        head = workflow.PR_INTEGRATION_REQUIRED
+    elif head is None and delivery_status in {'implementation-completed', 'pr-review-in-progress', 'pr-ready'}:
         head = 'Continue the recorded PR delivery'
     return {
         'run_id': run['id'], 'phase': execution['phase'], 'current_task_id': current,

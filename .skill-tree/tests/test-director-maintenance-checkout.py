@@ -115,18 +115,29 @@ class MaintenanceCheckoutTests(unittest.TestCase):
         environment.update(GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='credential.https://github.com.useHttpPath',
                            GIT_CONFIG_VALUE_0='true')
         process = subprocess.run
-        seen = []
+        seen = {}
         def observe(command, **kwargs):
-            if 'core.hooksPath=' + os.devnull in command and (command[-1] == 'HEAD' or 'clone' in command):
-                child = kwargs.get('env', os.environ)
-                seen.append(('clone' in command, 'GIT_CONFIG_COUNT' in child))
+            guard = 'core.hooksPath=' + os.devnull
+            if guard in command:
+                args = command[command.index(guard) + 1:]
+                while args[:1] == ['-c']:
+                    args = args[2:]
+                child = kwargs['env']
+                # Compact checkout may lazily fetch missing blobs during materialization.
+                transport = args[0] in {'clone', 'fetch', 'read-tree'} or args[:2] in (
+                    ['sparse-checkout', 'set'], ['worktree', 'add'],
+                )
+                actual = 'GIT_CONFIG_COUNT' in child
+                self.assertEqual(actual, transport, args[:2])
+                if not transport:
+                    self.assertEqual(child.get('GIT_NO_LAZY_FETCH'), '1', args[:2])
+                    self.assertEqual(child.get('GIT_ALLOW_PROTOCOL'), '', args[:2])
+                seen[args[0]] = actual
             return process(command, **kwargs)
         with patch.dict(os.environ, environment, clear=True), patch.object(subprocess, 'run', side_effect=observe):
             result = maintenance.prepare(self.service, 'tool')
             self.assertEqual(maintenance.inspect(self.service, 'tool'), result)
-        self.assertIn((True, True), seen)
-        self.assertIn((False, False), seen)
-        self.assertNotIn((False, True), seen)
+        self.assertTrue({'clone', 'fetch', 'sparse-checkout', 'read-tree', 'worktree', 'rev-parse'} <= seen.keys())
         environment.update(GIT_CONFIG_KEY_0='core.hooksPath', GIT_CONFIG_VALUE_0=str(self.root / 'foreign'))
         with patch.dict(os.environ, environment, clear=True):
             with self.assertRaisesRegex(ValueError, 'Unsupported inherited Git setting'):
@@ -169,10 +180,11 @@ class MaintenanceCheckoutTests(unittest.TestCase):
 
     def test_retry_after_reserved_branch_recovers_the_original_worktree(self):
         original = maintenance.git
-        def interrupted(root, *args):
-            if args[:2] == ('worktree', 'add'):
+        def interrupted(root, *args, **options):
+            operation = args[2:] if args[:2] == ('-c', 'core.sparseCheckout=false') else args
+            if operation[:2] == ('worktree', 'add'):
                 raise ValueError('Interrupted before creating the project checkout')
-            return original(root, *args)
+            return original(root, *args, **options)
         with patch.object(maintenance, 'git', side_effect=interrupted), self.assertRaisesRegex(ValueError, 'Interrupted'):
             maintenance.prepare(self.service, 'tool')
         result = maintenance.prepare(self.service, 'tool')

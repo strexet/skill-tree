@@ -664,62 +664,31 @@ class DirectorTopologyTests(unittest.TestCase):
         body = self.core(root, 'read', None, '--id', task)['body']
         return {'task_id': task, 'body_sha256': sha(body.encode())}
 
-    def accept_full_cycle_fixture_review(self, wf, store, scope, candidate, check):
-        source = wf['file_hash'](store.future)
-        scope_hash = wf['digest'](wf['dump'](scope).encode())
-        context = {**scope,'id':'full-cycle-fixture-'+scope['kind'],
-                   'semantic_fingerprint':scope_hash,'content_fingerprint':scope_hash}
-        owner = {'id':'fixture-owner','context_id':'fixture-owner-context'}
-        frame = wf['orchestration_action'](store,'orchestration-start',{
-            'request_id':'full-cycle-fixture-'+scope['kind'],'context':context,
-            'authority':{'id':'fixture-grant','revision':1,'context_id':context['id'],
-                         'allowed_kinds':['specification-acceptance'],'constraints':['Disposable fixture delivery.'],
-                         'evidence':{'kind':'owner-message','reference':'Scripted fixture owner grant.'}},
-            'executor':{'id':'fixture-executor','context_id':'fixture-executor-context'},'mode':'manual',
-            'capabilities':{'independent_actors':False},'expected_source_hash':source})
-
-        def step(command, **payload):
-            nonlocal frame
-            frame = wf['orchestration_action'](store,'orchestration-'+command,{
-                'orchestration_id':frame['id'],'expected_source_hash':source,
-                'expected_orchestration_hash':frame['orchestration_hash'],
-                'expected_orchestration_revision':frame['revision'],**payload})
-            return frame
-
-        def inspect(command):
-            return wf['orchestration_action'](store,'orchestration-'+command,{'orchestration_id':frame['id']})
-
-        step('research',reference='Inspected the exact primary fixture candidate.')
-        step('plan',plan_digest=scope_hash,required_checks=[check],reference='Review the original fixture scope.')
-        step('question',purpose='plan',question={
-            'id':'fixture-plan','kind':'specification-acceptance','significance':'routine',
-            'text':'Accept the scoped fixture plan?','options':[{'id':'accept','text':'Accept the plan.'},
-                                                            {'id':'revise','text':'Revise the plan.'}],
-            'recommendation':'accept'})
-        pending = inspect('next')
-        step('prepare-actor',input_digest=pending['input_digest'],expected_decision_hash=pending['decision_hash'],actor=owner)
-        waiting = inspect('next')
-        step('record-actor',attempt_id=waiting['attempt_id'],input_digest=waiting['input_digest'],
-             expected_decision_hash=waiting['decision_hash'],
-             result={'status':'answered','answer':'accept','rationale':'The scripted primary scope is accepted.'},
-             evidence={'kind':'submitted-answer','reference':'Scripted fixture answer.',
-                       'actor_id':owner['id'],'actor_context_id':owner['context_id']})
-        accepted = step('accept-decision')
-        step('accept-plan',decision_receipt=accepted['acceptance'])
-        step('implement',identity=candidate,reference='Sealed the exact accepted primary Git candidate.')
-        evidence, = inspect('check-evidence')['checks']
-        self.assertEqual(evidence['status'],'reusable')
-        step('checks',identity=candidate,reused_checks=[{
-            key:evidence[key] for key in ('id','task_id','check_id','attempt_id')}])
-        step('review',identity=candidate,review_id='fixture-'+scope['kind'],findings=[],
-             reference='Inspected the disposable primary candidate and source evidence.')
-        return frame['id']
-
     def test_directed_full_cycle_delivers_primary_and_retains_deferred_intake(self):
         root = self.external
         self.install(root, 'unity', WRITER, 'skill-tree-full-cycle')
         self.git(root, 'config', 'user.name', 'Director Fixture')
         self.git(root, 'config', 'user.email', 'fixture@example.invalid')
+        instruction = 'Review and merge the partitioned Full Cycle fixture into develop.'
+        final_suite = 'final-suite.json'
+        check_source = (
+            'from pathlib import Path; '
+            'proof, = Path(".skill-tree/run-evidence").glob("wr-*/primary.txt"); '
+            'assert Path("game/source.txt").read_text() == proof.read_text() == "Accepted game input.\\n"'
+        )
+        write(root, final_suite, json.dumps({'checks': [
+            {'id': 'primary-final', 'argv': [sys.executable, '-B', '-c', check_source]},
+        ]}))
+        self.git(root, 'add', '--', final_suite)
+        self.git(root, 'commit', '-m', 'Declare final validation for the exact primary input and evidence')
+        with (root/'.git/info/exclude').open('a') as excludes:
+            excludes.write('\n/.agents/skills/\n/.skill-tree/installation/\n'
+                           '/.skill-tree/artifacts/setup-operations/\n/.skill-tree/local/\n')
+        remote = self.base/'external-unused.git'
+        remote.mkdir()
+        self.git(remote, 'init', '--bare')
+        self.git(root, 'push', 'origin', 'develop')
+        target_before = self.git(root, 'rev-parse', 'HEAD').strip()
         area = self.declaration['areas'][-1]
         area['scope'] = '.'
         area['allowed_effects'].extend(['preview', 'intake', 'process'])
@@ -806,10 +775,10 @@ class DirectorTopologyTests(unittest.TestCase):
                          ['full_cycle_partition'],partition)
 
         entry = root/AGENTS/'skill-tree-full-cycle/scripts/workflow-state.py'
-        launch = self.invoke(entry,root,'start',{'implementation_operation':'work-through-next',
-            'local_base':True,'local_base_authorization':'Use the disposable local fixture base.',
+        launch = self.invoke(entry,root,'start',{
+            'full_cycle_delivery':True,'expected_source_hash':sha((root/QUEUE).read_bytes()),
             'base_branch':'develop','delivery_authorization':{
-                'merge':True,'owner_instruction':'Verify reviewed delivery in the disposable fixture.'}},
+                'pr':True,'merge':True,'target_branch':'develop','owner_instruction':instruction}},
             ['--standalone','--mode','next','--id',ready],None)
         self.assertEqual(launch['snapshot'],[ready])
         worktree = Path(launch['profile_handoff']['worktree'])
@@ -821,25 +790,35 @@ class DirectorTopologyTests(unittest.TestCase):
         write(worktree,relative,content)
         proof = f".skill-tree/run-evidence/{launch['id'].lower()}/primary.txt"
         write(worktree,proof,(worktree/relative).read_text())
-        candidate = wf['mark_implemented'](store,{'task_id':ready,'changed_files':[relative,proof]})
+        wf['mark_implemented'](store,{'task_id':ready,'changed_files':[relative,proof]})
         prepared = wf['prepare_check'](store,{'task_id':ready,'check_id':check['id']})
         self.assertEqual((worktree/relative).read_text(),content)
         wf['record_check'](store,{'task_id':ready,'check_id':check['id'],'attempt_id':prepared['attempt_id'],
             'result':'pass','classification':'executed-control','actual_lane':prepared['recipe']['lane'],
             'environment_identity':prepared['environment_identity'],'cleanup':'The disposable fixture file was read.',
             'evidence':[proof],'assertions':[{'assertion':criterion,'result':'pass'}]})
-        review = self.accept_full_cycle_fixture_review(
-            wf,store,{'kind':'task','task_ids':[ready]},candidate['git_review_identity'],check['id'])
-        completed = wf['complete'](store,{'task_id':ready,'review_id':review,'outcome':'The selected game input changed.',
-            'source_fingerprints':wf['fingerprints'](store,[relative]),
+        self.git(worktree,'add','--',relative,proof)
+        self.git(worktree,'commit','-m','Commit the accepted primary input and evidence')
+        primary_commit = self.git(worktree,'rev-parse','HEAD').strip()
+        self.assertEqual(set(self.git(worktree,'diff-tree','--no-commit-id','--name-only','-r',
+                                      primary_commit).splitlines()),{relative,proof})
+        completed = wf['complete'](store,{'task_id':ready,'commits':[primary_commit],
+            'outcome':'The selected game input changed.','source_fingerprints':wf['fingerprints'](store,[relative]),
             'acceptance':[{'criterion':criterion,'result':'pass','evidence':[proof]}]})
+        self.assertEqual(completed['commits'],[primary_commit])
         wf['advance'](store)
-        controller = wf['controller_review_identity'](store)
-        controller_review = self.accept_full_cycle_fixture_review(
-            wf,store,controller['review_scope'],controller['identity'],check['id'])
-        delivered = wf['finish'](store,{'review_id':controller_review})
+        finished = wf['finish'](store)
         self.assertEqual(completed['parent_pending_ids'],[pending_result])
-        self.assertEqual(delivered['delivery']['status'],'merged')
+        self.assertEqual(finished['delivery']['status'],'implementation-completed')
+        self.assertFalse(finished['delivery']['order_completed'])
+        self.assertEqual(self.git(root,'rev-parse','HEAD').strip(),target_before)
+        self.assertEqual(self.git(remote,'rev-parse','refs/heads/develop').strip(),target_before)
+        self.assertEqual(self.git(worktree,'status','--porcelain','--untracked-files=all'),'')
+        delivered = self.deliver_fixture_pull_request(
+            root,worktree,instruction=instruction,final_suite=final_suite)
+        self.assertEqual(delivered['status'],'merged')
+        self.assertEqual(delivered['local_target_sync']['status'],'synchronized')
+        self.assertEqual(delivered['final_validation']['attempts']['primary-final']['status'],'passed')
         self.assertEqual((root/relative).read_text(),content)
         self.assertEqual(self.core(root,'read',None,'--id',pending_later)['body'],pending)
         delivered_state = snapshot(root/QUEUE,root/STATE,root/PROFILE)
@@ -1498,7 +1477,10 @@ raise SystemExit(entry['main'](sys.argv[3:]))
                 'source_fingerprints': wf['fingerprints'](store, [relative]),
                 'acceptance': [{'criterion': check['assertion'], 'result': 'pass', 'evidence': [proof]}]})
             wf['advance'](store)
-            wf['finish'](store, {'review_id': review})
+            finished = wf['finish'](store, {'review_id': review})
+            self.assertEqual(finished['delivery']['status'], 'review-ready')
+            self.assertFalse(finished['delivery']['order_completed'])
+            self.assertFalse(wf['workspaces'].delivery_finished(finished))
             status = self.director('run-status', key)
             self.director('run-complete-assignment', {**key, 'expected_run_sha256': status['run_sha256'],
                 'assignment_id': launch['assignment_id'], 'outcome_id': outcome['id']})
@@ -1506,10 +1488,108 @@ raise SystemExit(entry['main'](sys.argv[3:]))
             before_merge = self.director('run-advance-all', {**key, 'expected_run_sha256': waiting['run_sha256']}, family='run')
             self.assertEqual((before_merge['phase'], before_merge['launches']), ('running', []))
             self.assertIn(task_id, before_merge['implement_all']['remaining_ids'])
-            merged = wf['merge_reviewed_controller'](store, {'owner_instruction': 'Integrate the checked disposable fixture branch.'})
-        self.assertEqual(merged['delivery']['status'], 'merged')
+        merged = self.deliver_fixture_pull_request(
+            root,workspace,instruction='Review and merge the disposable fixture PR into develop.',managed=True)
+        self.assertEqual(merged['status'], 'merged')
+        self.assertEqual(merged['local_target_sync']['status'], 'synchronized')
         self.assertEqual((root / relative).read_text(), content)
         return self.director('run-status', key)
+
+    def deliver_fixture_pull_request(self, root, workspace, *, instruction, managed=False, final_suite=None):
+        branch = self.git(workspace, 'branch', '--show-current').strip()
+        head = self.git(workspace, 'rev-parse', 'HEAD').strip()
+        base = self.git(root, 'rev-parse', 'HEAD').strip()
+        remote = Path(self.git(root, 'remote', 'get-url', 'origin').strip())
+        repository = 'fixture/managed-delivery'
+        provider = self.base / ('provider-' + head[:12])
+        number = 1 + len(list(self.base.glob('provider-*')))
+        self.git(workspace, 'push', 'origin', branch)
+        helper = SOURCE / 'common/scripts/pr-review-state.py'
+        modules = runpy.run_path(str(helper))
+        observation = {
+            'repo_id': modules['ws'].repo_id(root), 'remote': 'origin', 'remote_id': sha(str(remote).encode()),
+            'source_branch': branch, 'target_branch': 'develop', 'head': head, 'base_oid': base,
+            'candidate_objects_required': True, 'state': 'OPEN', 'mergeable': 'MERGEABLE',
+            'pr': {'id': f'PR_fixture_{number}', 'number': number,
+                   'url': f'https://example.invalid/{repository}/pull/{number}'},
+            'changed_files': self.git(workspace, 'diff', '--name-only', f'{base}...{head}').splitlines(),
+            'checks': [], 'checks_known': True, 'required_checks_missing': [],
+            'approvals_known': True, 'approvals_required': False, 'approved': False,
+            'threads': [], 'reviews': [], 'comments': [],
+        }
+        declaration = {'snapshot':observation,'instruction':instruction,
+                       'instruction_origin':'owner','target_branch':'develop','merge':True}
+        if final_suite:
+            declaration['final_validation'] = {'path':final_suite}
+        init = self.invoke(helper,workspace,'init',declaration,[],None)
+        selection = ['--publication-id',init['publication_id']]
+        if managed:
+            self.assertEqual(init['required_merge_method'],'merge')
+            retarget = {**observation,'target_branch':'release/example'}
+            self.invoke(helper,workspace,'init',{
+                'snapshot':retarget,'instruction':'Review and merge the disposable fixture PR into release/example.',
+                'instruction_origin':'owner','target_branch':'release/example','merge':True,
+            },selection,'An attached delivery requires its original target branch')
+            self.assertEqual(self.git(root,'rev-parse','HEAD').strip(),base)
+        review = {
+            'head':head,'base_oid':base,'target_branch':'develop','files':observation['changed_files'],
+            'context_inspected':True,'discussions_inspected':True,'checks_inspected':True,
+            'findings':[],'evidence':['Reviewed the exact disposable fixture commits.'],
+        }
+        if final_suite:
+            self.assertIn('final_qualification',init)
+            review['final_validation_coverage'] = {
+                check['id']:observation['changed_files'] for check in init['final_validation']['checks']}
+        self.invoke(helper,workspace,'review',{'snapshot':observation,'review':review},selection,None)
+        if final_suite:
+            self.execute_fixture_final_validation(helper,workspace,observation,selection)
+        operation = {'operation': 'merge', 'number': number, 'head': head,
+                     'target_branch': 'develop', 'repository': repository, 'method': 'merge'}
+        request = {'snapshot': observation, 'key': 'merge-current-pr', 'request': operation}
+        if managed:
+            for method in ('squash','rebase'):
+                self.invoke(helper,workspace,'operation',{**request,'request':{**operation,'method':method}},
+                            selection,'Director managed delivery requires a merge commit')
+                self.assertEqual(self.git(root,'rev-parse','HEAD').strip(),base)
+        prepared = self.invoke(helper, workspace, 'operation', request, selection, None)
+        self.assertEqual(prepared['operations']['merge-current-pr']['state'], 'prepared')
+
+        self.git(self.base, 'clone', '--branch', 'develop', remote, provider)
+        self.git(provider, '-c', 'user.name=Director Fixture', '-c', 'user.email=fixture@example.invalid',
+                 'merge', '--no-ff', '--no-edit', 'origin/' + branch)
+        integrated = self.git(provider, 'rev-parse', 'HEAD').strip()
+        self.assertEqual(self.git(provider, 'show', '-s', '--format=%P', integrated).split(), [base, head])
+        self.git(provider, 'push', 'origin', 'develop')
+        self.assertEqual(self.git(root, 'rev-parse', 'HEAD').strip(), base)
+        self.invoke(helper, workspace, 'operation', {
+            **request, 'result': {'merged': True, 'sha': integrated},
+        }, selection, None)
+        return self.invoke(helper, workspace, 'observe', {'snapshot': {
+            **observation, 'state': 'MERGED', 'merge_commit': integrated, 'same_repository': True,
+        }}, selection, None)
+
+    def execute_fixture_final_validation(self, helper, workspace, observation, selection):
+        attempt_id = 'primary-final'
+        request = {'snapshot':observation,
+                   'final_validation':{'action':'prepare','attempt_id':attempt_id}}
+        prepared = self.invoke(helper,workspace,'final-validation',request,selection,None)['final_validation']
+        check, = prepared['checks']
+        outcome = subprocess.run(check['argv'],cwd=workspace,env=GIT_ENV,
+                                 capture_output=True,text=True,timeout=30)
+        relative = f"{prepared['evidence_root']}/{attempt_id}/{check['id']}.json"
+        proof = write(workspace,relative,json.dumps({
+            'candidate':prepared['attempts'][attempt_id]['candidate'],'attempt_id':attempt_id,
+            'check_id':check['id'],'argv':check['argv'],'exit_code':outcome.returncode,
+            'output':outcome.stdout+outcome.stderr,
+        }))
+        recorded = self.invoke(helper,workspace,'final-validation',{**request,'final_validation':{
+            'action':'record','attempt_id':attempt_id,'results':[{
+                'id':check['id'],'exit_code':outcome.returncode,
+                'evidence':{'path':relative,'sha256':sha(proof.read_bytes())},
+            }],
+        }},selection,None)
+        self.assertEqual(recorded['final_validation']['attempts'][attempt_id]['status'],'passed',
+                         outcome.stdout+outcome.stderr)
 
     def test_managed_implement_all_resumes_after_verified_incorporation(self):
         self.declaration['areas'][0]['allowed_effects'].append('launch')
@@ -1518,6 +1598,10 @@ raise SystemExit(entry['main'](sys.argv[3:]))
         write(self.parent, 'story/consumer.txt', 'Original consumer input.\n')
         self.git(self.parent, 'add', '--', 'story/consumer.txt')
         self.git(self.parent, 'commit', '-m', 'Add the managed consumer fixture')
+        remote = self.base / 'parent-unused.git'
+        remote.mkdir()
+        self.git(remote, 'init', '--bare')
+        self.git(self.parent, 'push', 'origin', 'develop')
         self.register()
         first = self.child_task(self.parent, ['story/source.txt'], 'Check managed producer')
         second = self.child_task(self.parent, ['story/consumer.txt'], 'Check managed consumer', [first['task_id']])
