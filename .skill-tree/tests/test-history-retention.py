@@ -22,7 +22,7 @@ class HistoryRetentionTests(unittest.TestCase):
         fixture.accept_scoped_source(fixture.tid, commit_evidence=True)
         note = fixture.source / 'local-work.txt'
         note.write_text('Untracked work defers cleanup.\n')
-        run = fixture.finish_reviewed_fixture()
+        run = fixture.finish_historically_merged_fixture()
         self.assertEqual(run['delivery']['worktree_cleanup']['status'], 'deferred')
         store = wf.Store(fixture.root, allow_unselected=True, neutral=True)
         receipt = wf._delivery_receipt_path(run, '-reviewed-merge')
