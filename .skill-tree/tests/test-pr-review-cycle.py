@@ -1600,8 +1600,61 @@ if args[0] == 'api':
         self.assertIn('collision', pending['local_target_sync']['reason'])
         self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), self.old)
         self.assertEqual((self.root / 'product.py').read_text(), 'local change')
-        self.git(self.root, 'restore', 'product.py')
-        self.assertTrue(self.invoke('observe')['order_completed'])
+        unrelated = self.root / 'local.txt'
+        unrelated.write_text('staged local edit')
+        self.git(self.root, 'add', 'local.txt')
+        unrelated.write_text('unstaged local edit')
+        untracked = self.root / 'untracked.txt'
+        untracked.write_text('untracked local edit')
+        incoming = self.root / 'product.py'
+        incoming.write_text('staged incoming edit')
+        self.git(self.root, 'add', 'product.py')
+        staged_collision = self.invoke('observe')
+        self.assertFalse(staged_collision['order_completed'])
+        self.assertIn('collision', staged_collision['local_target_sync']['reason'])
+        self.assertIn('product.py', staged_collision['local_target_sync']['reason'])
+        self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), self.old)
+        self.assertEqual(self.git(self.root, 'show', ':product.py'), 'staged incoming edit')
+        self.git(self.root, 'reset', '--', 'product.py')
+
+        incoming.write_text('old')
+        os.utime(incoming, ns=(1_000_000_000, 1_000_000_000))
+        resumed = self.invoke('observe')
+        self.assertTrue(resumed['order_completed'], resumed)
+        self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), self.remote_head)
+        self.assertEqual(incoming.read_text(), 'fixed')
+        self.assertEqual(self.git(self.root, 'show', ':local.txt'), 'staged local edit')
+        self.assertEqual(unrelated.read_text(), 'unstaged local edit')
+        self.assertEqual(untracked.read_text(), 'untracked local edit')
+
+    def test_protected_refresh_refuses_new_raw_bytes_normalized_by_git_filter(self):
+        self.git(self.root, 'switch', '-c', 'release/main', self.old)
+        self.git(self.root, 'config', 'filter.fixture.clean', 'tr 0 o')
+        (self.root / '.git/info/attributes').write_text('product.py filter=fixture\n')
+        incoming = self.root / 'product.py'
+        incoming.write_text('old')
+        os.utime(incoming, ns=(1_000_000_000, 1_000_000_000))
+        publication = pr.new_record(self.snapshot, pr.parameters('feature/fix', {'target_branch': 'release/main'}))
+        publication['merge_commit'] = self.integrated
+        actual = pr.ws.local_git
+        intervened = []
+
+        def write_before_refresh(root, *args, **kwargs):
+            if 'add' in args and '--refresh' in args:
+                intervened.append(True)
+                incoming.write_text('0ld')
+            return actual(root, *args, **kwargs)
+
+
+        with patch.object(pr.ws, 'local_worktree_dirt', return_value={'product.py'}), \
+                patch.object(pr.ws, 'local_git', side_effect=write_before_refresh):
+            result = pr.synchronize_local_target(self.root.resolve(), publication)
+        self.assertEqual(intervened, [True], result)
+        self.assertEqual(result['status'], 'pending', result)
+        self.assertIn('collision', result['reason'])
+        self.assertIn('product.py', result['reason'])
+        self.assertEqual(incoming.read_text(), '0ld')
+        self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), self.old)
 
     def test_divergence_keeps_local_commit_and_closed_pr_does_not_sync(self):
         self.git(self.root, 'branch', 'release/main', self.source)

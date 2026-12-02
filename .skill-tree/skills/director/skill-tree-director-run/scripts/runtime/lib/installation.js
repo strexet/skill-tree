@@ -1,12 +1,13 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
-const {randomUUID}=require('node:crypto');
+const {createHash,randomUUID}=require('node:crypto');
 const c=require('./composer.js');
 const development=require('./development-policies.js');
 const BEGIN='<!-- BEGIN skill-tree-skills -->',END='<!-- END skill-tree-skills -->';
 const INSTALL='.skill-tree/installation',PROFILE=INSTALL+'/profile.json';
 const AGENTS_PATH='AGENTS.md',REGENERATE_AGENTS=Symbol('regenerate-agents');
 const INITIAL_WORKTREE_PROFILE=Symbol('initial-worktree-profile');
+const INITIAL_TRACKED_PROFILE=Symbol('initial-tracked-profile');
 const SETUP_OPERATIONS='.skill-tree/artifacts/setup-operations';
 const setupOperationId=/^OP-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const isCodexBridge=record=>Array.isArray(record?.providers)&&record.providers.includes('codex');
@@ -523,7 +524,10 @@ function bundle(source,flavor){
  return files;
 }
 function plan(root,source,flavor,selections,options={}){
- const profileBefore=treeHash(root,PROFILE);const old=receipt(root);if(old)verifyOwned(root,old);
+ const profileBefore=treeHash(root,PROFILE);
+ const inherited=options[INITIAL_TRACKED_PROFILE]?.();
+ const old=inherited??receipt(root);
+ if(old&&!inherited)verifyOwned(root,old);
  const workflowBefore=treeHash(root,WORKFLOW);
  if(!old&&fs.existsSync(c.safe(root,INSTALL))){
   if(hasRetainedCore(root))throw missingReceipt(root);
@@ -560,7 +564,7 @@ function plan(root,source,flavor,selections,options={}){
  const legacyOpenCode='.opencode/AGENTS.md';
  const legacyOwners=old?.bridges?.[legacyOpenCode]?.providers||[];
  const openCode=c.readJson(source,'config/providers.json').providers.find(provider=>provider.id==='opencode');
- const migrateOpenCode=legacyOwners.includes('opencode')&&openCode?.bridgePath===AGENTS_PATH;
+ const migrateOpenCode=!inherited&&legacyOwners.includes('opencode')&&openCode?.bridgePath===AGENTS_PATH;
  if(migrateOpenCode){
   selectedBridges.delete(legacyOpenCode);
   const remaining=legacyOwners.filter(owner=>owner!=='opencode');
@@ -573,7 +577,7 @@ function plan(root,source,flavor,selections,options={}){
    delete bridges[legacyOpenCode];
   }
  }
- const bridgePaths=new Set([...selectedBridges,...Object.keys(bridges)]);
+ const bridgePaths=new Set(inherited?[]:[...selectedBridges,...Object.keys(bridges)]);
  if(migrateOpenCode)bridgePaths.add(AGENTS_PATH);
  for(const rel of bridgePaths){
   const current=c.read(root,rel)||'',existing=bridgeBlock(current);bridgeBefore[rel]=treeHash(root,rel);
@@ -800,6 +804,45 @@ function uninstall(root,selections,options={}){
 }
 function refresh(root,source,dryRun=false){const p=receipt(root,true);return install(root,source,p.flavor,Object.entries(p.destinations).map(([rel,d])=>({rel,provider:d.provider,name:d.name})),{dryRun,bridges:Object.keys(p.bridges||{}),recoverPluginPending:false});}
 
+function inheritedWorktreeProfile(target, expected, git, baseline) {
+ const prior=receipt(target,true,true);
+ if(prior.project_root===target)throw Error('The initial tracked foreign profile changed');
+ const bridges=Object.keys(prior.bridges||{});
+ const relatives=new Set([PROFILE,...bridges]);
+ for(const [relative,record] of Object.entries(prior.destinations)){
+  if(!Object.hasOwn(expected,relative)||record.name!==expected[relative].name||
+     !owners(record).every(provider=>expected[relative].providers.includes(provider)))
+   throw Error('Inherited profile contains an unselected provider destination: '+relative);
+  for(const name of Object.keys(record.files))relatives.add(relative+'/'+name);
+ }
+ for(const relative of Object.keys(prior.bundle_digests)){
+  if(relative!==INSTALL+'/manager.js'&&relative!==INSTALL+'/package.json'&&!relative.startsWith(INSTALL+'/source/'))
+   throw Error('Inherited profile contains an unsupported maintenance path: '+relative);
+  relatives.add(relative);
+ }
+ const entries = raw => new Map(raw.split('\0').filter(Boolean).map(row=>{
+  const separator=row.indexOf('\t');
+  return [row.slice(separator+1),row.slice(0,separator)];
+ }));
+ const roots=[PROFILE,...Object.keys(prior.destinations),INSTALL+'/manager.js',
+             INSTALL+'/package.json',INSTALL+'/source',...bridges];
+ const tree=entries(git(target,'ls-tree','-r','-z',baseline,'--',...roots));
+ const index=entries(git(target,'ls-files','--stage','-z','--',...roots));
+ const algorithm=git(target,'rev-parse','--show-object-format');
+ for(const relative of relatives){
+  const raw=setupProofBytes(target,relative,Infinity),entry=tree.get(relative);
+  if(!Buffer.isBuffer(raw)||!entry||!/^100(?:644|755) blob [0-9a-f]+$/.test(entry))
+   throw Error('Inherited worktree profile requires an exact tracked file: '+relative);
+  const [mode,,oid]=entry.split(' ');
+  const actualMode=fs.lstatSync(c.safe(target,relative)).mode & 0o100 ? '100755' : '100644';
+  const actualOid=createHash(algorithm).update('blob '+raw.length+'\0').update(raw).digest('hex');
+  if(index.get(relative)!==mode+' '+oid+' 0'||actualMode!==mode||actualOid!==oid)
+   throw Error('Inherited worktree profile differs from the original tracked files: '+relative);
+ }
+ verifyOwned(target,prior);
+ return prior;
+}
+
 function initialWorktreeProfile(root, request, mode) {
  if (!['install','verify','replay'].includes(mode) || typeof request.worktree !== 'string' || !path.isAbsolute(request.worktree)) {
   throw Error('Select the exact run worktree profile action');
@@ -808,8 +851,9 @@ function initialWorktreeProfile(root, request, mode) {
  const source = c.safe(root,INSTALL+'/source');
  const {execFileSync} = require('node:child_process');
  const git = (checkout,...args) => execFileSync('git',
-  ['--no-replace-objects','--no-optional-locks','-C',checkout,'-c','core.fsmonitor=false',...args],
-  {encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:5000}).trim();
+  ['--no-replace-objects','--no-optional-locks','--literal-pathspecs','-C',checkout,'-c','core.fsmonitor=false',...args],
+  {encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:5000,
+   env:{...process.env,GIT_NO_LAZY_FETCH:'1',GIT_ALLOW_PROTOCOL:''}}).trim();
  const same = (left,right) => c.json(left) === c.json(right);
  function verifyReservation() {
   const state = c.read(root,WORKFLOW);
@@ -851,9 +895,9 @@ function initialWorktreeProfile(root, request, mode) {
   if (mode !== 'replay' && (verified.identity !== run.admission.identity || verified.flavor !== run.admission.flavor)) {
    throw Error('The canonical installation differs from the original run admission');
   }
-  return verified;
+  return {profile:verified,baseline:run.workspace.base_commit};
  }
- const original = verifyReservation();
+ const {profile:original,baseline} = verifyReservation();
  function isolatedDestination() {
   const common = path.resolve(root,git(root,'rev-parse','--git-common-dir'));
   const locator = c.readJson(common,'skill-tree-runtime.json');
@@ -894,14 +938,25 @@ function initialWorktreeProfile(root, request, mode) {
    throw Error('Restore the original configured plugin generation in the exact worktree through the owned plugin setup path');
   }
  };
- if (mode === 'install' && c.read(target,PROFILE) === null) {
+ const current = mode === 'install' ? receipt(target,false,true) : null;
+ if (mode === 'install' && (!current || current.project_root !== target)) {
   const selections = Object.entries(expected).flatMap(([rel,row])=>row.providers.map(provider=>({rel,provider,name:row.name})));
   const isolated = isolatedDestination();
-  install(target,source,original.flavor,selections,{[INITIAL_WORKTREE_PROFILE]:isolated,recoverPending:false,
+  if (current && !isolated) throw Error('A tracked foreign profile requires an isolated initial worktree');
+  const tracked = current ? {
+   [INITIAL_TRACKED_PROFILE]() {
+    const {stage,backups,last}=transactionPaths();
+    if ([stage,backups,last].some(relative=>fs.existsSync(c.safe(target,relative))))
+     throw Error('Retained installation data conflicts with initial tracked profile admission');
+    return inheritedWorktreeProfile(target,expected,git,baseline);
+   }
+  } : {};
+  install(target,source,original.flavor,selections,{...tracked,[INITIAL_WORKTREE_PROFILE]:isolated,recoverPending:false,
    recoverPluginPending:false,sharedRuntime:usesSharedWorkflow(original),
    guardPlan(planned){
     verifyReservation();
     if (isolated && !isolatedDestination()) throw Error('The reserved profile destination now overlaps another checkout');
+    if (current) inheritedWorktreeProfile(target,expected,git,baseline);
     validate(planned.profile);
     if (Object.keys(planned.changes).some(relative=>!relative.startsWith(INSTALL+'/') && !Object.hasOwn(expected,relative))) {
      throw Error('Initial profile setup cannot change product files, bridges or workflow metadata');
