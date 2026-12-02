@@ -201,6 +201,88 @@ raise SystemExit(entry['main'](sys.argv[3:]))
  const after=JSON.parse(fs.readFileSync(path.join(root,'.skill-tree/documents/future.json')));assert.deepEqual(after,before);
 });
 
+test('initial profile admission replaces the exact tracked foreign baseline in an isolated worktree', t => {
+ const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'skill-tree-tracked-profile-')));
+ t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+ const root=path.join(base,'queue'),target=path.join(base,'worktree'),remote=path.join(base,'remote.git');
+ fs.mkdirSync(root);
+ const git=(checkout,...args)=>run('git',['-C',checkout,...args]);
+ git(root,'init','-b','develop');
+ git(root,'config','user.name','Fixture');git(root,'config','user.email','fixture@example.invalid');
+ write(root,'source.py','value = 1\n');
+ write(root,'AGENTS.md','# Fixture instructions\n');
+ write(root,'.skill-tree/documents/future.md','# Future Work\n\n## Pending Task Format\n\n## Pending Queue\n\n## Prioritized Next Changes\n\n## Backlog\n');
+ run(process.execPath,[cli,'--target',root,'--only','codex','--flavor','general','--skills','skill-tree-work-through-next','--with-init']);
+ const profile='.skill-tree/installation/profile.json';
+ const pkg='.agents/skills/skill-tree-work-through-next';
+ git(root,'add','--force','--',pkg,'.skill-tree/installation','AGENTS.md','source.py','.skill-tree/documents/future.md');
+ // Generated transaction backups are local to the installing checkout.
+ const tracked=git(root,'ls-files','.skill-tree/installation').split('\n');
+ const transient=tracked.filter(rel=>rel.startsWith('.skill-tree/installation/.'));
+ if(transient.length)git(root,'rm','--cached','--',...transient);
+ git(root,'commit','-m','Track the original owned installation and product');
+ run('git',['init','--bare',remote]);
+ git(root,'remote','add','origin',remote);git(root,'push','origin','develop');
+
+ const helper=path.join(root,pkg,'scripts/workflow-state.py');
+ let step=0;
+ function command(name,input,options=[]) {
+  const request=path.join(base,`profile-request-${step++}.json`);
+  fs.writeFileSync(request,JSON.stringify(input));
+  return JSON.parse(run('python3',['-B',helper,name,root,'--input',request,...options]));
+ }
+ const pending=command('intake',{title:'Admit exact tracked profile fixture',description:'Verify the canonical reservation.',expected_behavior:'Admit the original worktree.'});
+ const goal='Admit the original worktree.';
+ const check={id:'behavior',recipe_id:'static-inspection',criteria:[goal],sources:['source.py'],parameters:{},assertion:goal,timing:'immediate'};
+ const body='Goal:\n- '+goal+'\n\nTouch:\n- source.py\n\nValidation:\n```json\n'+JSON.stringify({checks:[check]})+'\n```\n\nAcceptance:\n- '+goal+'\n';
+ const [task]=command('process',{selectors:[pending.id],dispositions:{[pending.id]:{status:'promoted',reason:'The exact tracked profile fixture reproduces worktree admission.'}},tasks:[{title:'Admit exact tracked profile fixture',body,parent_pending_ids:[pending.id]}]}).created_ids;
+ command('workspace-setup',{});
+ const started=command('start',{worktree:target},['--id',task]);
+ const [program,...args]=started.profile_handoff.argv;
+ const targetProfile=path.join(target,profile);
+ const inherited=fs.readFileSync(targetProfile);
+ const canonicalBefore=fs.readFileSync(path.join(root,profile));
+ assert.equal(JSON.parse(inherited).project_root,root);
+ const checkpoint=path.join(root,'.skill-tree/documents/future.json');
+ const before=fs.readFileSync(checkpoint);
+ const source=path.join(target,pkg,'SKILL.md');
+ const originalPackage=fs.readFileSync(source);
+ const instructions=fs.readFileSync(path.join(target,'AGENTS.md'));
+ const originalHead=git(target,'rev-parse','HEAD');
+ const conflict=Buffer.concat([originalPackage,Buffer.from('\nLocal modification.\n')]);
+ fs.writeFileSync(source,conflict);
+ const blocked=spawnSync(program,args,{encoding:'utf8',timeout:45000});
+ assert.equal(blocked.status,2,blocked.stdout+blocked.stderr);
+ assert.match(blocked.stdout+blocked.stderr,/original tracked files: .*SKILL\.md/);
+ assert.deepEqual(fs.readFileSync(source),conflict);
+ assert.deepEqual(fs.readFileSync(targetProfile),inherited);
+ assert.deepEqual(fs.readFileSync(checkpoint),before);
+ fs.writeFileSync(source,originalPackage);
+ const bridge=path.join(target,'AGENTS.md');
+ const changedBridge=Buffer.concat([instructions,Buffer.from('\nUncommitted instructions.\n')]);
+ fs.writeFileSync(bridge,changedBridge);
+ const blockedBridge=spawnSync(program,args,{encoding:'utf8',timeout:45000});
+ assert.equal(blockedBridge.status,2,blockedBridge.stdout+blockedBridge.stderr);
+ assert.match(blockedBridge.stdout+blockedBridge.stderr,/original tracked files: AGENTS\.md/);
+ assert.deepEqual(fs.readFileSync(bridge),changedBridge);
+ assert.deepEqual(fs.readFileSync(checkpoint),before);
+ fs.writeFileSync(bridge,instructions);
+ write(target,'unrelated.txt','Keep the unrelated worktree file.\n');
+
+ const admitted=JSON.parse(run(program,args,{timeout:45000}));
+ assert.equal(admitted.status,'admitted');
+ assert.equal(admitted.run_id,started.id);
+ const adopted=JSON.parse(fs.readFileSync(targetProfile));
+ assert.equal(adopted.project_root,target);
+ assert.equal(adopted.identity,admitted.admission.identity);
+ assert.deepEqual(fs.readFileSync(path.join(root,profile)),canonicalBefore);
+ assert.deepEqual(fs.readFileSync(path.join(target,'AGENTS.md')),instructions);
+ assert.equal(fs.readFileSync(path.join(target,'unrelated.txt'),'utf8'),'Keep the unrelated worktree file.\n');
+ assert.equal(git(target,'rev-parse','HEAD'),originalHead);
+ assert.equal(JSON.parse(fs.readFileSync(checkpoint)).run_registry.claims[task],started.id);
+ assert.deepEqual(JSON.parse(run(program,args,{timeout:45000})),admitted);
+});
+
 test('installed implementation operations select scoped commits and local controller defaults', t => {
  const base=fs.mkdtempSync(path.join(os.tmpdir(),'skill-tree-local-git-policy-'));
  t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
