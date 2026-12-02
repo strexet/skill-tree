@@ -293,6 +293,8 @@ def reconcile(record,snapshot,*,retarget=None):
     if not same_publication_source(record['identity'], snapshot):
         raise ReviewError('Publication repository/source identity conflict')
     guard_merged_publication(record, snapshot)
+    if creation_observation_handoff(record):
+        guard_creation_observation(record, snapshot)
     previous_target=record['identity']['target_branch']
     target_changed=previous_target!=snapshot['target_branch']
     if target_changed:
@@ -1484,10 +1486,10 @@ def final_validation_preparation(record, attempt_id):
 
 def read_final_validation_result(root, state, attempt_id, attempt, check, supplied=None):
     path = final_validation_result_path(state,attempt_id,check['id'])
-    limit = 16*1024*1024
-    raw = _regular_input(_profile_path(root,path),'Final validation evidence',limit)
-    if raw is not None and len(raw)>limit:
-        raise ReviewError('Final validation evidence exceeds the receipt size limit')
+    try:
+        raw = _regular_input(_profile_path(root,path),'Final validation evidence',16*1024*1024)
+    except InputReadLimit as error:
+        raise IncompleteFinalValidationArtifact(str(error)) from error
     actual_digest = hashlib.sha256(raw).hexdigest() if raw else None
     if not raw or (supplied is not None and supplied['evidence']['sha256']!=actual_digest):
         raise IncompleteFinalValidationArtifact('Final validation evidence is missing or changed for '+check['id'])
@@ -1968,6 +1970,110 @@ def operation(record,key,request,result=None):
     if result is not None:slot.update({'state':'confirmed','result':result})
     return record
 
+
+_OBSERVE_CREATED_PR = 'Observe the created PR at the original source head before preparing follow-on operations'
+
+
+def creation_observation_handoff(record):
+    creation = record.get('pr_creation')
+    if not creation or record.get('pr'):
+        return None
+    result = record['operations'][creation['operation_key']].get('result')
+    handoff = {
+        **creation, 'publication_id': record['publication_id'],
+        'source_branch': record['identity']['source_branch'],
+        **repository_scope(record['identity']), 'next': 'observe',
+    }
+    if result:
+        handoff['pr'] = {key: result[key] for key in ('number', 'url', 'id') if key in result}
+    return handoff
+
+
+def valid_creation_result(pull):
+    return (isinstance(pull, dict) and type(pull.get('number')) is int and pull['number'] > 0
+            and isinstance(pull.get('url'), str) and bool(pull['url'].strip())
+            and ('id' not in pull or type(pull['id']) in (str, int) and bool(pull['id'])))
+
+
+def creation_result_matches(result, observed):
+    return all(key not in result or type(result[key]) is type(observed.get(key))
+               and result[key] == observed[key] for key in ('id', 'number', 'url'))
+
+
+def guard_creation_observation(record, snapshot):
+    creation = record['pr_creation']
+    if (not same_publication_source(record['identity'], snapshot)
+            or snapshot.get('target_branch') != creation['target_branch']):
+        raise ReviewError('PR creation requires the original repository/source and target branch')
+    if snapshot.get('head') != creation['head']:
+        raise ReviewError(_OBSERVE_CREATED_PR)
+    pull = snapshot.get('pr')
+    if pull is None:
+        return
+    confirmed = record['operations'][creation['operation_key']].get('result')
+    if not valid_creation_result(pull) or 'id' not in pull:
+        raise ReviewError('Observe the full provider identity of the created PR')
+    if confirmed is not None and not creation_result_matches(confirmed, pull):
+        raise ReviewError('Provider PR identity conflicts with the confirmed creation result')
+    if snapshot.get('state') != 'OPEN' and not (confirmed and snapshot.get('state') in {'CLOSED', 'MERGED'}):
+        raise ReviewError('PR creation requires an observed open PR or the confirmed PR terminal state')
+
+
+def verify_creation_provider(root, record, snapshot):
+    guard_creation_observation(record, snapshot)
+    pull = snapshot.get('pr')
+    if pull is not None:
+        try:
+            merge_repository(root, {**record, 'pr': pull}, snapshot)
+        except ReviewError as error:
+            raise ReviewError('PR creation requires the canonical provider PR URL and verified repository') from error
+
+
+def publication_operation(root, record, snapshot, key, request, result=None):
+    operations = record['operations']
+    if not isinstance(request, dict) or request.get('action') != 'create-pr':
+        if creation_observation_handoff(record) and key not in operations:
+            raise ReviewError(_OBSERVE_CREATED_PR)
+        return operation(record, key, request, result)
+
+    creation = record.get('pr_creation')
+    attempted = {'operation_key': key, 'head': request.get('head'), 'target_branch': request.get('base')}
+    slot = operations.get(key)
+    if creation is not None and creation != attempted:
+        raise ReviewError('Reconcile the original PR creation before preparing another one')
+    if slot is not None and slot['request_digest'] != digest(request):
+        raise ReviewError('Publication operation key replay conflicts with the original request')
+    if slot is None and (result is not None or record.get('pr')):
+        raise ReviewError('PR creation confirmation requires the original prepared creation')
+    if creation is None and not record.get('pr') and (attempted['head'] != record['identity']['head']
+            or attempted['target_branch'] != record['identity']['target_branch']):
+        raise ReviewError('PR creation requires the original source head and target branch')
+    # Validate the original receipt before re-observing, even after the publication moves.
+    updated = operation(record, key, request, result)
+    updated['pr_creation'] = attempted
+    if result is not None and not valid_creation_result(result):
+        raise ReviewError('The confirmed creation result requires the provider PR number and URL')
+    if record.get('pr'):
+        if snapshot and (not same_publication_source(record['identity'], snapshot)
+                or snapshot.get('target_branch') not in {record['identity']['target_branch'], attempted['target_branch']}
+                or snapshot.get('pr') not in (None, record['pr'])):
+            raise ReviewError('PR creation replay differs from the original repository/source or PR identity')
+        if result is not None and not creation_result_matches(result, record['pr']):
+            raise ReviewError('The confirmed creation result conflicts with the recorded provider PR')
+        return updated
+    if not snapshot:
+        raise ReviewError('PR creation requires the original publication snapshot')
+    if snapshot.get('pr') is not None:
+        verify_creation_provider(root, updated, snapshot)
+        if result is not None:
+            if snapshot.get('state') != 'OPEN':
+                raise ReviewError('First PR creation confirmation requires the open provider snapshot; use observe for terminal state')
+            return reconcile(updated, snapshot)
+        raise ReviewError('Observe the existing provider PR instead of preparing a create operation')
+    guard_creation_observation(updated, snapshot)
+    return updated
+
+
 def registered_target(root, ref):
     worktrees = ws.local_git(root, 'worktree', 'list', '--porcelain', '-z').stdout.decode()
     matches = []
@@ -1993,6 +2099,10 @@ def _profile_path(root, relative):
     return full
 
 
+class InputReadLimit(ValueError):
+    """The input is a regular file above the supported read limit."""
+
+
 def _regular_input(full, label, limit=None):
     try:
         descriptor = os.open(full, os.O_RDONLY | getattr(os,'O_NOFOLLOW',0) | getattr(os,'O_NONBLOCK',0))
@@ -2003,7 +2113,7 @@ def _regular_input(full, label, limit=None):
             raise ValueError(label+' require regular files')
         content = source.read() if limit is None else source.read(limit+1)
         if limit is not None and len(content) > limit:
-            raise ValueError(label+' exceed the read limit')
+            raise InputReadLimit(label+' exceed the read limit')
         return content
 
 
@@ -2546,6 +2656,9 @@ def dispatch(args):
                             isolated_review_requirements(store,snapshot,record,key,wf)
                     if prepared_review:wf._hook_watch_guard(prepared_review['watch'],prepared_review['package_root'])
                     record=_retire_review_hook_references(store,record,snapshot)
+                    if (args.command != 'operation' and record and snapshot.get('pr')
+                            and creation_observation_handoff(record)):
+                        verify_creation_provider(canonical, record, snapshot)
                     if args.command=='init':
                         params=parameters(snapshot['source_branch'],payload)
                         if params['source_branch']!=snapshot['source_branch'] or params['target_branch']!=snapshot['target_branch']:raise ReviewError('Publication parameter/snapshot identity conflict')
@@ -2603,10 +2716,14 @@ def dispatch(args):
                             result=deepcopy(record);result['status']='blocked';result['blocked_reason']=payload['reason']
                         else:
                             requested = snapshot.get('pr')
+                            typed_create = isinstance(request,dict) and request.get('action')=='create-pr'
                             if (snapshot and record['status'] == 'merged' and publication_complete(record)
                                     and payload['key'] not in record['operations']):
                                 raise ReviewError('A completed publication only accepts replay of original operations')
-                            if snapshot and (not same_publication_source(record['identity'], snapshot)
+                            if (not typed_create and creation_observation_handoff(record)
+                                    and payload['key'] not in record['operations']):
+                                raise ReviewError(_OBSERVE_CREATED_PR)
+                            if snapshot and not typed_create and (not same_publication_source(record['identity'], snapshot)
                                     or record['identity']['target_branch'] != snapshot.get('target_branch')
                                     or record.get('pr') and requested and record['pr']['id'] != requested['id']
                                     or (record['status'] == 'merged' or not record.get('pr'))
@@ -2628,7 +2745,8 @@ def dispatch(args):
                                 if required_method and request['method']!=required_method:
                                     raise ReviewError('Director managed delivery requires a merge commit with the reviewed source as second parent')
                                 record=merge_gate(record,snapshot,store=store)
-                            result=operation(record,payload['key'],payload['request'],payload.get('result'))
+                            result=publication_operation(canonical,record,snapshot,payload['key'],
+                                                         payload['request'],payload.get('result'))
                 observed_integration = (args.command in {'init', 'observe', 'review', 'inspection', 'ready', 'merge-gate'}
                                         and snapshot.get('state') == 'MERGED' and result['status'] == 'merged')
                 if observed_integration:
@@ -2718,6 +2836,8 @@ def dispatch(args):
             result={'publication_id':key,**result}
             if args.command=='final-validation' and payload['final_validation']['action']=='prepare':
                 result['validation_preparation']=final_validation_preparation(result,payload['final_validation']['attempt_id'])
+            if args.command=='operation' and (handoff:=creation_observation_handoff(result)):
+                result['creation_observation']=handoff
             if explicit_source:
                 result['source_checkout']=source_checkout
         print(json.dumps(result,indent=2,ensure_ascii=False));return 0

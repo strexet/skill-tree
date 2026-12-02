@@ -98,6 +98,17 @@ class FinalValidationRecoveryTests(unittest.TestCase):
             self.act('cancel',**self.cancellation())
         self.assertEqual(self.record['final_validation']['attempts']['interrupted']['status'],'prepared')
 
+    def test_regular_receipt_above_read_limit_can_be_retained_and_cancelled(self):
+        self.act('prepare')
+        evidence = self.write_result('suite')
+        self.write_result('smoke')
+        oversized = 16*1024*1024 + 1
+        with evidence.open('ab') as stream:
+            stream.truncate(oversized)
+        self.act('cancel',**self.cancellation())
+        self.assertEqual(self.record['final_validation']['attempts']['interrupted']['status'],'cancelled')
+        self.assertEqual(evidence.stat().st_size,oversized)
+
     def test_preparation_exposes_exact_receipt_path_and_fixed_fields(self):
         self.act('prepare')
         plan=pr.final_validation_preparation(self.record,'interrupted')
@@ -112,4 +123,3 @@ class FinalValidationRecoveryTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-
