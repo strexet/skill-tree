@@ -2,6 +2,7 @@
 """Persist exact-head PR review evidence and idempotent publication operations."""
 from contextlib import contextmanager
 from copy import deepcopy
+from datetime import datetime, timezone
 import argparse
 import hashlib
 import importlib.util
@@ -292,6 +293,8 @@ def reconcile(record,snapshot,*,retarget=None):
     if not same_publication_source(record['identity'], snapshot):
         raise ReviewError('Publication repository/source identity conflict')
     guard_merged_publication(record, snapshot)
+    if creation_observation_handoff(record):
+        guard_creation_observation(record, snapshot)
     previous_target=record['identity']['target_branch']
     target_changed=previous_target!=snapshot['target_branch']
     if target_changed:
@@ -1442,12 +1445,12 @@ def declare_final_validation(store, record, snapshot, request, *, existing, payl
     }
 
 
-def verified_final_validation(store, record, snapshot):
+def verified_final_validation(store, record, snapshot, *, require_review=True):
     if snapshot.get('state') != 'OPEN':
         raise ReviewError('Final validation requires a confirmed open provider PR')
     state = record['final_validation']
     candidate = final_validation_candidate(record, snapshot)
-    if state.get('code_review') != candidate or unresolved_findings(record, snapshot, store):
+    if require_review and (state.get('code_review') != candidate or unresolved_findings(record, snapshot, store)):
         raise ReviewError('Complete the current code review and resolve findings before final validation')
     root, checkout, definition = final_validation_inputs(store, snapshot, state['path'])
     if any(state.get(key) != value for key, value in definition.items()):
@@ -1458,6 +1461,51 @@ def verified_final_validation(store, record, snapshot):
     return root, candidate, checkout
 
 
+class IncompleteFinalValidationArtifact(ReviewError):
+    """The exact receipt is absent or does not yet contain a usable result."""
+
+
+def final_validation_result_path(state, attempt_id, check_id):
+    return f"{state['evidence_root']}/{attempt_id}/{check_id}.json"
+
+
+def final_validation_result_template(attempt_id, attempt, check):
+    return {'attempt_id':attempt_id,'candidate':attempt['candidate'],
+            'check_id':check['id'],'argv':check['argv']}
+
+
+def final_validation_preparation(record, attempt_id):
+    state = record['final_validation']
+    attempt = state['attempts'][attempt_id]
+    return {'attempt_id':attempt_id,'candidate':attempt['candidate'],'checkout':attempt['checkout'],
+            'checks':[{'id':check['id'],
+                       'evidence_path':final_validation_result_path(state,attempt_id,check['id']),
+                       'receipt_template':final_validation_result_template(attempt_id,attempt,check)}
+                      for check in effective_final_checks(state)]}
+
+
+def read_final_validation_result(root, state, attempt_id, attempt, check, supplied=None):
+    path = final_validation_result_path(state,attempt_id,check['id'])
+    try:
+        raw = _regular_input(_profile_path(root,path),'Final validation evidence',16*1024*1024)
+    except InputReadLimit as error:
+        raise IncompleteFinalValidationArtifact(str(error)) from error
+    actual_digest = hashlib.sha256(raw).hexdigest() if raw else None
+    if not raw or (supplied is not None and supplied['evidence']['sha256']!=actual_digest):
+        raise IncompleteFinalValidationArtifact('Final validation evidence is missing or changed for '+check['id'])
+    try:
+        observed = json.loads(raw)
+    except (UnicodeError,json.JSONDecodeError) as error:
+        raise IncompleteFinalValidationArtifact('Final validation evidence is not a complete receipt for '+check['id']) from error
+    expected = final_validation_result_template(attempt_id,attempt,check)
+    if (not isinstance(observed,dict) or set(observed)!=set(expected)|{'exit_code','output'}
+            or type(observed['exit_code']) is not int or not isinstance(observed['output'],str)
+            or any(observed[key]!=value for key,value in expected.items())
+            or (supplied is not None and supplied['exit_code']!=observed['exit_code'])):
+        raise IncompleteFinalValidationArtifact('Final validation evidence does not match the prepared command and result')
+    return {'id':check['id'],'exit_code':observed['exit_code'],'evidence':{'path':path,'sha256':actual_digest}}
+
+
 def final_validation_results(root, state, attempt_id, attempt, results):
     checks = effective_final_checks(state)
     if (not isinstance(results, list) or any(not isinstance(row, dict) for row in results)
@@ -1465,23 +1513,25 @@ def final_validation_results(root, state, attempt_id, attempt, results):
         raise ReviewError('Final validation requires one result per declared check in declaration order')
     for row, check in zip(results, checks):
         evidence = row.get('evidence')
-        path = f"{state['evidence_root']}/{attempt_id}/{check['id']}.json"
+        path = final_validation_result_path(state,attempt_id,check['id'])
         if (set(row) != {'id', 'exit_code', 'evidence'} or type(row['exit_code']) is not int
                 or not isinstance(evidence, dict) or set(evidence) != {'path', 'sha256'}
                 or evidence['path'] != path or not isinstance(evidence['sha256'], str)
                 or not re.fullmatch(r'[a-f0-9]{64}', evidence['sha256'])):
             raise ReviewError('Final validation requires evidence at the exact attempt and check path')
-        raw = _regular_input(_profile_path(root, path), 'Final validation evidence', 16*1024*1024)
-        if not raw or hashlib.sha256(raw).hexdigest() != evidence['sha256']:
-            raise ReviewError('Final validation evidence is missing or changed for ' + check['id'])
-        observed = json.loads(raw)
-        expected = {'attempt_id': attempt_id, 'candidate': attempt['candidate'], 'check_id': check['id'],
-                    'argv': check['argv'], 'exit_code': row['exit_code']}
-        if (not isinstance(observed, dict) or set(observed) != set(expected) | {'output'}
-                or type(observed.get('exit_code')) is not int or not isinstance(observed.get('output'), str)
-                or any(observed.get(key) != value for key, value in expected.items())):
-            raise ReviewError('Final validation evidence does not match the prepared command and result')
+        read_final_validation_result(root,state,attempt_id,attempt,check,supplied=row)
     return all(row['exit_code'] == 0 for row in results)
+
+
+def require_incomplete_final_results(root, state, attempt_id, attempt):
+    incomplete = False
+    for check in effective_final_checks(state):
+        try:
+            read_final_validation_result(root,state,attempt_id,attempt,check)
+        except IncompleteFinalValidationArtifact:
+            incomplete = True
+    if not incomplete:
+        raise ReviewError('Record the available final validation results before considering another attempt')
 
 
 def current_final_pass(root, state, candidate, checkout):
@@ -1497,24 +1547,47 @@ def current_final_pass(root, state, candidate, checkout):
 
 def final_validation_transition(store, record, snapshot, request):
     record = reconcile(record, snapshot)
-    if snapshot.get('state') != 'OPEN' or record['status'] in {'blocked', 'merged'} or 'final_validation' not in record:
+    action = request.get('action') if isinstance(request,dict) else None
+    if (snapshot.get('state') != 'OPEN' or 'final_validation' not in record
+            or record['status']=='blocked' and action!='cancel'):
         raise ReviewError('Final validation requires an open publication with a declared suite')
-    if not isinstance(request, dict) or request.get('action') not in ('prepare', 'record'):
-        raise ReviewError('Final validation requires a prepare or record action')
-    action = request['action']
+    actions = {'prepare':set(),'record':{'results'},
+               'cancel':{'candidate','checkout','executor_state','reason'}}
+    if not isinstance(action,str) or action not in actions:
+        raise ReviewError('Final validation requires a prepare, record or cancel action')
     attempt_id = request.get('attempt_id')
-    fields = {'action', 'attempt_id'} | ({'results'} if action == 'record' else set())
-    if set(request) != fields or not isinstance(attempt_id, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', attempt_id):
+    if set(request) != {'action','attempt_id'}|actions[action] or not isinstance(attempt_id,str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}',attempt_id):
         raise ReviewError('Final validation requires an exact attempt ID and action payload')
     if action == 'prepare' and any(not thread.get('resolved') and (thread.get('required') or thread.get('actionable'))
                                    for thread in snapshot.get('threads', [])):
         raise ReviewError('Resolve current mandatory or actionable discussions before final validation')
-    root, candidate, checkout = verified_final_validation(store, record, snapshot)
+    root, candidate, checkout = verified_final_validation(store,record,snapshot,require_review=action!='cancel')
     state = record['final_validation']
     attempts = state['attempts']
     attempt = attempts.get(attempt_id)
     if attempt and (attempt['candidate'] != candidate or attempt['checkout'] != checkout):
         raise ReviewError('Final validation attempt belongs to a different candidate or checkout')
+    if action == 'cancel':
+        if not attempt or request['candidate']!=candidate or request['checkout']!=checkout:
+            raise ReviewError('Cancellation requires the exact prepared candidate, checkout and attempt')
+        if (request['executor_state'] not in ('stopped','not-started')
+                or not isinstance(request['reason'],str) or not request['reason'].strip() or len(request['reason'])>2048):
+            raise ReviewError('Cancellation requires an executor observation that the runner stopped or never started and a specific reason')
+        request_digest = digest(request)
+        if attempt['status']=='cancelled':
+            if attempt['cancellation']['request_digest']!=request_digest:
+                raise ReviewError('Final validation replay conflicts with the original cancellation')
+            return record
+        if attempt['status']!='prepared':
+            raise ReviewError('Only a prepared final validation attempt can be cancelled')
+        require_incomplete_final_results(root,state,attempt_id,attempt)
+        attempt.update(status='cancelled',cancellation={
+            'executor_state':request['executor_state'],'reason':request['reason'],
+            'request_digest':request_digest,'recorded_at':datetime.now(timezone.utc).isoformat(),
+        })
+        return record
+    if attempt and attempt['status']=='cancelled':
+        raise ReviewError('The original final validation attempt was cancelled; prepare a new attempt ID')
     if action == 'prepare':
         if attempt is not None:
             return record
@@ -1897,6 +1970,109 @@ def operation(record,key,request,result=None):
     if result is not None:slot.update({'state':'confirmed','result':result})
     return record
 
+
+_OBSERVE_CREATED_PR = 'Observe the created PR at the original source head before preparing follow-on operations'
+
+
+def creation_observation_handoff(record):
+    creation = record.get('pr_creation')
+    if not creation or record.get('pr'):
+        return None
+    result = record['operations'][creation['operation_key']].get('result')
+    handoff = {
+        **creation, 'publication_id': record['publication_id'],
+        'source_branch': record['identity']['source_branch'],
+        **repository_scope(record['identity']), 'next': 'observe',
+    }
+    if result:
+        handoff['pr'] = {key: result[key] for key in ('number', 'url', 'id') if key in result}
+    return handoff
+
+
+def valid_creation_result(pull):
+    return (isinstance(pull, dict) and type(pull.get('number')) is int and pull['number'] > 0
+            and isinstance(pull.get('url'), str) and bool(pull['url'].strip())
+            and ('id' not in pull or type(pull['id']) in (str, int) and bool(pull['id'])))
+
+
+def creation_result_matches(result, observed):
+    return all(key not in result or type(result[key]) is type(observed.get(key))
+               and result[key] == observed[key] for key in ('id', 'number', 'url'))
+
+
+def guard_creation_observation(record, snapshot):
+    creation = record['pr_creation']
+    if (not same_publication_source(record['identity'], snapshot)
+            or snapshot.get('target_branch') != creation['target_branch']):
+        raise ReviewError('PR creation requires the original repository/source and target branch')
+    if snapshot.get('head') != creation['head']:
+        raise ReviewError(_OBSERVE_CREATED_PR)
+    pull = snapshot.get('pr')
+    if pull is None:
+        return
+    confirmed = record['operations'][creation['operation_key']].get('result')
+    if not valid_creation_result(pull) or 'id' not in pull:
+        raise ReviewError('Observe the full provider identity of the created PR')
+    if confirmed is not None and not creation_result_matches(confirmed, pull):
+        raise ReviewError('Provider PR identity conflicts with the confirmed creation result')
+    if snapshot.get('state') != 'OPEN' and not (confirmed and snapshot.get('state') in {'CLOSED', 'MERGED'}):
+        raise ReviewError('PR creation requires an observed open PR or the confirmed PR terminal state')
+
+
+def verify_creation_repository(root, record, pull):
+    try:
+        merge_repository(root, {**record, 'pr': pull}, {'pr': pull})
+    except ReviewError as error:
+        raise ReviewError('PR creation requires the canonical provider PR URL and verified repository') from error
+
+
+def publication_operation(root, record, snapshot, key, request, result=None):
+    operations = record['operations']
+    if not isinstance(request, dict) or request.get('action') != 'create-pr':
+        if creation_observation_handoff(record) and key not in operations:
+            raise ReviewError(_OBSERVE_CREATED_PR)
+        return operation(record, key, request, result)
+
+    creation = record.get('pr_creation')
+    attempted = {'operation_key': key, 'head': request.get('head'), 'target_branch': request.get('base')}
+    slot = operations.get(key)
+    if creation is not None and creation != attempted:
+        raise ReviewError('Reconcile the original PR creation before preparing another one')
+    if slot is not None and slot['request_digest'] != digest(request):
+        raise ReviewError('Publication operation key replay conflicts with the original request')
+    if slot is None and (result is not None or record.get('pr')):
+        raise ReviewError('PR creation confirmation requires the original prepared creation')
+    if creation is None and not record.get('pr') and (attempted['head'] != record['identity']['head']
+            or attempted['target_branch'] != record['identity']['target_branch']):
+        raise ReviewError('PR creation requires the original source head and target branch')
+    # Validate the original receipt before re-observing, even after the publication moves.
+    updated = operation(record, key, request, result)
+    updated['pr_creation'] = attempted
+    if result is not None and not valid_creation_result(result):
+        raise ReviewError('The confirmed creation result requires the provider PR number and URL')
+    if record.get('pr'):
+        if snapshot and (not same_publication_source(record['identity'], snapshot)
+                or snapshot.get('target_branch') not in {record['identity']['target_branch'], attempted['target_branch']}
+                or snapshot.get('pr') not in (None, record['pr'])):
+            raise ReviewError('PR creation replay differs from the original repository/source or PR identity')
+        if result is not None and not creation_result_matches(result, record['pr']):
+            raise ReviewError('The confirmed creation result conflicts with the recorded provider PR')
+        return updated
+    if not snapshot:
+        raise ReviewError('PR creation requires the original publication snapshot')
+    guard_creation_observation(updated, snapshot)
+    if snapshot.get('pr') is not None:
+        verify_creation_repository(root, updated, snapshot['pr'])
+        if result is not None:
+            if snapshot.get('state') != 'OPEN':
+                raise ReviewError('First PR creation confirmation requires the open provider snapshot; use observe for terminal state')
+            return reconcile(updated, snapshot)
+        raise ReviewError('Observe the existing provider PR instead of preparing a create operation')
+    if result is not None:
+        verify_creation_repository(root, updated, result)
+    return updated
+
+
 def registered_target(root, ref):
     worktrees = ws.local_git(root, 'worktree', 'list', '--porcelain', '-z').stdout.decode()
     matches = []
@@ -1922,6 +2098,10 @@ def _profile_path(root, relative):
     return full
 
 
+class InputReadLimit(ValueError):
+    """The input is a regular file above the supported read limit."""
+
+
 def _regular_input(full, label, limit=None):
     try:
         descriptor = os.open(full, os.O_RDONLY | getattr(os,'O_NOFOLLOW',0) | getattr(os,'O_NONBLOCK',0))
@@ -1932,7 +2112,7 @@ def _regular_input(full, label, limit=None):
             raise ValueError(label+' require regular files')
         content = source.read() if limit is None else source.read(limit+1)
         if limit is not None and len(content) > limit:
-            raise ValueError(label+' exceed the read limit')
+            raise InputReadLimit(label+' exceed the read limit')
         return content
 
 
@@ -2475,6 +2655,10 @@ def dispatch(args):
                             isolated_review_requirements(store,snapshot,record,key,wf)
                     if prepared_review:wf._hook_watch_guard(prepared_review['watch'],prepared_review['package_root'])
                     record=_retire_review_hook_references(store,record,snapshot)
+                    if (args.command != 'operation' and record and snapshot.get('pr')
+                            and creation_observation_handoff(record)):
+                        guard_creation_observation(record, snapshot)
+                        verify_creation_repository(canonical, record, snapshot['pr'])
                     if args.command=='init':
                         params=parameters(snapshot['source_branch'],payload)
                         if params['source_branch']!=snapshot['source_branch'] or params['target_branch']!=snapshot['target_branch']:raise ReviewError('Publication parameter/snapshot identity conflict')
@@ -2532,10 +2716,14 @@ def dispatch(args):
                             result=deepcopy(record);result['status']='blocked';result['blocked_reason']=payload['reason']
                         else:
                             requested = snapshot.get('pr')
+                            typed_create = isinstance(request,dict) and request.get('action')=='create-pr'
                             if (snapshot and record['status'] == 'merged' and publication_complete(record)
                                     and payload['key'] not in record['operations']):
                                 raise ReviewError('A completed publication only accepts replay of original operations')
-                            if snapshot and (not same_publication_source(record['identity'], snapshot)
+                            if (not typed_create and creation_observation_handoff(record)
+                                    and payload['key'] not in record['operations']):
+                                raise ReviewError(_OBSERVE_CREATED_PR)
+                            if snapshot and not typed_create and (not same_publication_source(record['identity'], snapshot)
                                     or record['identity']['target_branch'] != snapshot.get('target_branch')
                                     or record.get('pr') and requested and record['pr']['id'] != requested['id']
                                     or (record['status'] == 'merged' or not record.get('pr'))
@@ -2557,7 +2745,8 @@ def dispatch(args):
                                 if required_method and request['method']!=required_method:
                                     raise ReviewError('Director managed delivery requires a merge commit with the reviewed source as second parent')
                                 record=merge_gate(record,snapshot,store=store)
-                            result=operation(record,payload['key'],payload['request'],payload.get('result'))
+                            result=publication_operation(canonical,record,snapshot,payload['key'],
+                                                         payload['request'],payload.get('result'))
                 observed_integration = (args.command in {'init', 'observe', 'review', 'inspection', 'ready', 'merge-gate'}
                                         and snapshot.get('state') == 'MERGED' and result['status'] == 'merged')
                 if observed_integration:
@@ -2591,6 +2780,12 @@ def dispatch(args):
                     if result['status'] not in {'blocked','merged'} and 'final_qualification' in result:
                         bind_full_cycle_qualification(result,run,snapshot or result['identity'],
                             payload if args.command=='init' else {},params if args.command=='init' else None)
+                    if args.command=='final-validation' and payload['final_validation']['action']=='cancel':
+                        attempt_id=payload['final_validation']['attempt_id']
+                        previous=record['final_validation']['attempts'][attempt_id]
+                        if previous['status']=='prepared':
+                            verified_root,_,_ = verified_final_validation(store,result,snapshot,require_review=False)
+                            require_incomplete_final_results(verified_root,result['final_validation'],attempt_id,previous)
                     carrier_write={relative:json.dumps(result,sort_keys=True,indent=2)+'\n'}
                     if not run:
                         store.commit(carrier_write)
@@ -2639,6 +2834,10 @@ def dispatch(args):
                     except (ReviewError, wf.WorkflowError, ws.RunError, OSError, subprocess.TimeoutExpired) as error:
                         result['worktree_cleanup'] = {'status': 'deferred', 'reason': str(error)}
             result={'publication_id':key,**result}
+            if args.command=='final-validation' and payload['final_validation']['action']=='prepare':
+                result['validation_preparation']=final_validation_preparation(result,payload['final_validation']['attempt_id'])
+            if args.command=='operation' and (handoff:=creation_observation_handoff(result)):
+                result['creation_observation']=handoff
             if explicit_source:
                 result['source_checkout']=source_checkout
         print(json.dumps(result,indent=2,ensure_ascii=False));return 0
