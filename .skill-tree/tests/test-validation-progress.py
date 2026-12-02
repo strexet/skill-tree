@@ -960,6 +960,221 @@ sys.stdin.readline()
         fresh=wf.check_snapshot(self.store,original,due[0],state)
         self.assertNotEqual(fresh['environment_identity'],prepared['environment_identity'])
 
+    def browser_recovery_fixture(self):
+        configuration = self.store.base / 'config/repository.json'
+        configuration.write_text(json.dumps({'schema':1,'role':'source','recipes':{
+            'fixture-browser':{'lane':'browser','input_paths':[]}
+        }}))
+        (self.root / 'independent.py').write_text('value = 1\n')
+        task_id = self.task('Browser check interruption', recipe='fixture-browser',
+                            independent_source='independent.py')
+        self.store.future.write_text(self.store.text().replace(
+            '"id": "independent", "recipe_id": "fixture-browser"',
+            '"id": "independent", "recipe_id": "static-inspection"'))
+        self.progress(task_id)
+        independent = self.passed(task_id, 'independent')
+        execution = dict.fromkeys(wf.EXECUTION_FIELDS, 'fixture')
+        execution.update(project_root=str(self.root), cleanup_seconds=5,
+                         identity_evidence=['browser-identity.json'],
+                         deadline_utc=(datetime.now(timezone.utc)+timedelta(seconds=60)).isoformat())
+        (self.root / 'browser-identity.json').write_text('{"build":"original browser fixture"}\n')
+        return task_id, execution, independent
+
+    def browser_result(self, attempt):
+        return {'task_id':attempt['task_id'],'check_id':attempt['check_id'],'attempt_id':attempt['attempt_id'],
+                'classification':'executed-control','result':'pass','actual_lane':'browser',
+                'environment_identity':attempt['environment_identity'],
+                'counts':{'expected':1,'discovered':1,'passed':1,'failed':0,'skipped':0},
+                'cleanup':'The controlled browser fixture reported release.',
+                'evidence':['report.json']}
+
+    def test_interrupted_browser_check_reconciles_exact_session_and_preserves_independent_check(self):
+        task_id, execution, independent = self.browser_recovery_fixture()
+        selection = {'task_id':task_id,'check_id':'behavior'}
+        prior = wf.prepare_check(self.store, {**selection,'execution':execution})
+        passed = wf.record_check(self.store, self.browser_result(prior))
+        execution['session_identity'] = 'interrupted-browser'
+        interrupted = wf.prepare_check(self.store, {**selection,'execution':execution})
+        self.assertEqual(passed['key'], interrupted['key'])
+        identity = {**selection,'attempt_id':interrupted['attempt_id']}
+        original = wf.reconcile_check(self.store, {**identity,'action':'inspect'})
+        self.assertEqual(original['browser_execution']['session_identity'], 'interrupted-browser')
+        self.assertEqual(original['browser_execution']['identity_evidence'][0]['sha256'],
+                         wf.file_hash(self.root / 'browser-identity.json'))
+        with self.assertRaisesRegex(wf.WorkflowError, 'original pending'):
+            wf.prepare_check(self.store, {**selection,'execution':execution})
+        self.assertFalse(original['stale'])
+        origin = {key:original[key] for key in ('task_id','check_id','attempt_id','run_id',
+                  'expected_key','expected_definition','environment_identity')}
+        teardown = self.root / 'teardown.json'
+        captured = {'schema':1,'kind':'browser-runtime-observation','attempt_id':identity['attempt_id'],
+                    'execution_sha256':original['browser_execution_sha256'],
+                    'observed_at':datetime.now(timezone.utc).isoformat(),
+                    'resources':dict.fromkeys(('browser','server','fixture'),'released'),
+                    'details':'The browser, server and fixture are absent in the controlled cleanup fixture.'}
+        teardown.write_text(json.dumps(captured))
+        supporting = {'path':teardown.name,'sha256':wf.file_hash(teardown)}
+        resource = {'status':'released','observation':'The fixture observes no retained resource.',
+                    'evidence':[supporting]}
+        evidence = {**origin,'schema':1,'kind':'browser-execution-cleanup',
+                    'execution_sha256':original['browser_execution_sha256'],
+                    'observed_at':datetime.now(timezone.utc).isoformat(),
+                    'resources':dict.fromkeys(('browser','server','fixture'), resource)}
+        cleanup_file = self.root / 'browser-cleanup.json'
+
+        def cancel(proof, observed=original['observed']):
+            cleanup_file.write_text(json.dumps(proof))
+            return {**identity,'action':'cancel','expected_key':origin['expected_key'],
+                    'expected_definition':origin['expected_definition'],'observed':observed,
+                    'cleanup':{'path':cleanup_file.name,'sha256':wf.file_hash(cleanup_file)}}
+
+        state = self.store.state.read_bytes()
+        with self.assertRaisesRegex(wf.WorkflowError, 'exact browser execution'):
+            wf.reconcile_check(self.store, cancel({**evidence,'execution_sha256':'0'*64}))
+        with self.assertRaisesRegex(wf.WorkflowError, 'each browser'):
+            wf.reconcile_check(self.store, cancel({**evidence,'resources':{'browser':resource}}))
+        with self.assertRaisesRegex(wf.WorkflowError, 'released'):
+            live = {**resource,'status':'live'}
+            wf.reconcile_check(self.store, cancel({**evidence,'resources':{**evidence['resources'],'server':live}}))
+        teardown.write_text('Different observation.\n')
+        with self.assertRaisesRegex(wf.WorkflowError, 'missing or mismatched'):
+            wf.reconcile_check(self.store, cancel(evidence))
+        wrong_attempt = {**captured,'attempt_id':prior['attempt_id']}
+        teardown.write_text(json.dumps(wrong_attempt))
+        misplaced = {**resource,'evidence':[{'path':teardown.name,'sha256':wf.file_hash(teardown)}]}
+        with self.assertRaisesRegex(wf.WorkflowError, 'match the runtime observation'):
+            wf.reconcile_check(self.store, cancel({**evidence,'resources':dict.fromkeys(('browser','server','fixture'),misplaced)}))
+        teardown.write_text(json.dumps(captured))
+        self.assertEqual(self.store.state.read_bytes(), state)
+
+        request = cancel(evidence)
+        cancelled = wf.reconcile_check(self.store, request)
+        self.assertEqual(cancelled['status'], 'cancelled-no-result')
+        self.assertEqual(wf.reconcile_check(self.store, request), cancelled)
+        with self.assertRaisesRegex(wf.WorkflowError, 'Conflicting replay'):
+            wf.reconcile_check(self.store, {**request,'observed':{}})
+        with self.assertRaisesRegex(wf.WorkflowError, 'cancelled without a result'):
+            wf.record_check(self.store, self.browser_result(interrupted))
+        slot = self.store.load()['task_progress'][task_id]['checks']['behavior']
+        self.assertEqual(slot['receipts'][prior['attempt_id']], passed)
+        self.assertNotIn('result', slot)
+        with self.assertRaisesRegex(wf.WorkflowError, 'pending, failed or unavailable'):
+            wf.validate_task_checks(self.store, task_id, check_id='behavior')
+        other = wf.validate_task_checks(self.store, task_id, check_id='independent')
+        self.assertEqual(other[0]['result'], independent)
+        execution['session_identity'] = 'explicit-retry'
+        retry = wf.prepare_check(self.store, {**selection,'execution':execution})
+        self.assertNotEqual(retry['attempt_id'], interrupted['attempt_id'])
+        result = wf.record_check(self.store, self.browser_result(retry))
+        self.assertEqual(result['result'], 'pass')
+
+    def test_browser_reconciliation_exposes_lost_original_artifact_without_rebinding(self):
+        task_id, execution, _ = self.browser_recovery_fixture()
+        selection = {'task_id':task_id,'check_id':'behavior'}
+        execution['session_identity'] = 'original-browser'
+        attempt = wf.prepare_check(self.store, {**selection,'execution':execution})
+        identity = {**selection,'attempt_id':attempt['attempt_id']}
+        state = self.store.load()
+        entry = state['task_progress'][task_id]
+        session = next(iter(entry['execution_sessions'].values()))
+        session['session_identity'] = 'different-browser'
+        self.store.save(self.store.text(), state)
+        (self.root / 'browser-identity.json').unlink()
+        observed = wf.reconcile_check(self.store, {**identity,'action':'inspect'})
+        self.assertTrue(observed['stale'])
+        self.assertEqual(observed['browser_execution']['session_identity'], 'original-browser')
+        self.assertFalse(observed['observed']['browser_identity_evidence'][0]['available'])
+        with self.assertRaisesRegex(wf.WorkflowError, 'missing or mismatched'):
+            wf.record_check(self.store, self.browser_result(attempt))
+
+        trace = self.root / 'restart-cleanup-observation.json'
+        trace.write_text(json.dumps({
+            'schema':1,'kind':'browser-runtime-observation','attempt_id':identity['attempt_id'],
+            'execution_sha256':observed['browser_execution_sha256'],
+            'observed_at':datetime.now(timezone.utc).isoformat(),
+            'resources':dict.fromkeys(('browser','server','fixture'),'released'),
+            'details':'The controlled restart fixture confirms that all original resources are gone.'}))
+        resources = dict.fromkeys(('browser','server','fixture'), {
+            'status':'released','observation':'The restart fixture observes the original resource absent.',
+            'evidence':[{'path':trace.name,'sha256':wf.file_hash(trace)}]})
+        expected = {key:observed[key] for key in ('expected_key','expected_definition')}
+        artifact = self.root / 'restart-cleanup.json'
+        proof = {**identity,**expected,'run_id':observed['run_id'],
+                 'environment_identity':attempt['environment_identity'],'schema':1,
+                 'kind':'browser-execution-cleanup','execution_sha256':observed['browser_execution_sha256'],
+                 'observed_at':datetime.now(timezone.utc).isoformat(),'resources':resources}
+        artifact.write_text(json.dumps(proof))
+        request = {**identity,**expected,'action':'cancel','observed':observed['observed'],
+                   'cleanup':{'path':artifact.name,'sha256':wf.file_hash(artifact)}}
+        with self.assertRaisesRegex(wf.WorkflowError, 'exact current browser observation'):
+            wf.reconcile_check(self.store, {**request,'observed':{}})
+        self.assertEqual(wf.reconcile_check(self.store, request)['status'], 'cancelled-no-result')
+        (self.root / 'retry-identity.json').write_text('{"build":"replacement fixture"}\n')
+        execution.update(session_identity='replacement-browser',identity_evidence=['retry-identity.json'])
+        retry = wf.prepare_check(self.store, {**selection,'execution':execution})
+        self.assertNotEqual(retry['attempt_id'], attempt['attempt_id'])
+        self.assertEqual(wf.record_check(self.store, self.browser_result(retry))['result'], 'pass')
+
+    def test_browser_prepare_requires_exact_artifact_hashes_and_reports_recipe_drift(self):
+        task_id, execution, _ = self.browser_recovery_fixture()
+        configuration = self.store.base / 'config/repository.json'
+        recipe = json.loads(configuration.read_text())
+        recipe['recipes']['fixture-browser']['input_paths'] = ['browser-config.json']
+        configuration.write_text(json.dumps(recipe))
+        recipe_input = self.root / 'browser-config.json'
+        recipe_input.write_text('{"timeout":1000}\n')
+        selection = {'task_id':task_id,'check_id':'behavior'}
+        bogus = {**execution,'identity_evidence':[{'path':'browser-identity.json','sha256':''}]}
+        with self.assertRaisesRegex(wf.WorkflowError, 'exact SHA-256'):
+            wf.prepare_check(self.store, {**selection,'execution':bogus})
+        attempt = wf.prepare_check(self.store, {**selection,'execution':execution})
+        request = {**selection,'attempt_id':attempt['attempt_id'],'action':'inspect'}
+        original = wf.reconcile_check(self.store, request)
+        recipe_input.write_text('{"timeout":2000}\n')
+        observed = wf.reconcile_check(self.store, request)
+        self.assertTrue(observed['stale'])
+        self.assertIn('browser_recipe_environment', observed['observed'])
+        self.assertEqual(observed['browser_execution_sha256'], original['browser_execution_sha256'])
+
+    def test_browser_checks_sharing_a_recipe_keep_each_original_session(self):
+        task_id, execution, _ = self.browser_recovery_fixture()
+        self.store.future.write_text(self.store.text().replace(
+            '"id": "independent", "recipe_id": "static-inspection"',
+            '"id": "independent", "recipe_id": "fixture-browser"'))
+        first = wf.prepare_check(self.store, {'task_id':task_id,'check_id':'behavior','execution':execution})
+        (self.root / 'second-browser.json').write_text('{"build":"second browser fixture"}\n')
+        second_execution = {**execution,'identity_evidence':['second-browser.json'],
+                            'session_identity':'second-browser'}
+        second = wf.prepare_check(self.store, {'task_id':task_id,'check_id':'independent',
+                                               'execution':second_execution})
+        second_result = wf.record_check(self.store, self.browser_result(second))
+        first_result = wf.record_check(self.store, self.browser_result(first))
+        self.assertEqual(next(iter(first_result['execution_sessions'].values()))['session_identity'],
+                         execution['session_identity'])
+        self.assertEqual(next(iter(second_result['execution_sessions'].values()))['session_identity'],
+                         second_execution['session_identity'])
+        state = self.store.load()
+        task = wf.validation_task(self.store, task_id)
+        for check in wf.check_specs(task):
+            slot = state['task_progress'][task_id]['checks'][check['id']]
+            self.assertEqual(wf.retained_revalidation_check(self.store,state,task,check,slot,historical=False),
+                             slot['result'])
+
+    def test_browser_cancellation_does_not_infer_legacy_session_ownership(self):
+        task_id, execution, _ = self.browser_recovery_fixture()
+        selection = {'task_id':task_id,'check_id':'behavior'}
+        attempt = wf.prepare_check(self.store, {**selection,'execution':execution})
+        state = self.store.load()
+        del state['task_progress'][task_id]['checks']['behavior']['attempt']['prepared_browser']
+        self.store.save(self.store.text(), state)
+        identity = {**selection,'attempt_id':attempt['attempt_id']}
+        observed = wf.reconcile_check(self.store, {**identity,'action':'inspect'})
+        self.assertNotIn('browser_execution', observed)
+        with self.assertRaisesRegex(wf.WorkflowError, 'lacks a retained execution identity'):
+            wf.reconcile_check(self.store, {**identity,'action':'cancel',
+                'expected_key':observed['expected_key'],'expected_definition':observed['expected_definition'],
+                'observed':observed['observed'],'cleanup':{}})
+
     def test_lane_preflight_matches_browser_and_server_receipts(self):
         configuration = self.store.base/'config/repository.json'
         configuration.write_text(json.dumps({'schema':1,'role':'source','recipes':{

@@ -46,6 +46,8 @@ Source/check-set changes invalidate affected results. Unaffected passes remain a
 
 A pending attempt blocks acceptance even when an earlier result passes or the current task removes the check. For local runner recovery, bind the live original process group to the prepared attempt before drift. After cleanup, `reconcile-check` verifies current drift and absence of the bound group and records a cancellation receipt. Earlier results, recorded stops and admission remain separate. The workflow metadata contract defines the exact request and evidence fields.
 
+A local Browser attempt retains the original execution identity and artifact fingerprints before launch. The coordinator can cancel the exact interrupted attempt once the runtime owner observes cleanup of the browser, server and fixture and Core verifies the corresponding evidence. Cancellation retains earlier receipts as historical evidence. Preserve original session artifacts under attempt-specific paths for ordinary result recording.
+
 An owned static or unit runner can retain the finished result before leaving the original native process group. After coordinator interruption, `reconcile-check` can recover the result using the exact receipt digest, the current check and evidence, and verified absence of the original group. Verified cleanup can close a native local attempt with an unavailable result so the current check can retry.
 
 Use installed `run-check` for one current local static or unit check with a resolved argument vector and an explicit bounded execution request. Revalidation uses the same exact runner path and the existing `accept-revalidation` gate. Check results with missing test discovery, changed inputs or uncertain cleanup require the recorded prerequisite or reconciliation.

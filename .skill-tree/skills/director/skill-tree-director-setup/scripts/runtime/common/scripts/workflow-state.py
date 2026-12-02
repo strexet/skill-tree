@@ -2115,7 +2115,7 @@ def retained_revalidation_check(store, state, task, check, entry, *, historical)
     if not record or record.get('result') != 'pass':
         return None
     try:
-        sessions = record.get('execution_sessions',{}) if historical else None
+        sessions = record.get('execution_sessions',{}) if historical or record.get('prepared_browser_session') else None
         observed = check_snapshot(store,task,check,state,historical_sessions=sessions)
         if record['key'] != observed['key'] or record['definition'] != observed['definition']:
             return None
@@ -5791,7 +5791,7 @@ def execution_session(store,recipe,environment,entry,provided=None,require_curre
     sessions[environment]=deepcopy(session)
     return session
 
-def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=None):
+def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=None,capture_browser=False):
     sources=fingerprints(store,check['sources'])
     invariants=policy_invariants(task,check_id=check['id'])
     for invariant in invariants:
@@ -5811,15 +5811,29 @@ def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=Non
     else:
         entry = state['task_progress'].get(task['id'],{})
         session = execution_session(store,recipe,environment,entry)
+    prepared_browser = None
     if session:
         identity={key:session[key] for key in ['tool_identity','fixture_identity','build_identity','save_service_isolation','editor_version'] if key in session}
+        browser = capture_browser and recipe['lane']=='browser' and not recipe.get('execution_binding')
         identity['evidence']=[evidence_pointer(store,ref,required=True) for ref in session['identity_evidence']]
+        if browser:
+            if any(not isinstance(ref['sha256'],str) or not re.fullmatch('[a-f0-9]{64}',ref['sha256'])
+                   for ref in identity['evidence']):
+                raise WorkflowError('Browser identity evidence requires exact SHA-256 digests')
+            prepared_browser = {
+                'checkout': str(store.source_root),
+                'recipe_environment': environment,
+                'session': {**deepcopy(session), 'identity_evidence': deepcopy(identity['evidence'])},
+            }
         environment=digest(dump({'recipe_environment':environment,'execution':identity}).encode())
     executable={key:check[key] for key in ['recipe_id','sources','parameters','assertion']}
     identity={'check':executable,'recipe':recipe,'sources':sources,'environment':environment,'group':group_fingerprint(store,task,state)}
     if invariants:identity[POLICY_INVARIANTS]=invariants
     key=digest(dump(identity).encode())
-    return {'key':key,'definition':task_signature(task),'sources':sources,'environment_identity':environment,'recipe':recipe}
+    snapshot = {'key':key,'definition':task_signature(task),'sources':sources,'environment_identity':environment,'recipe':recipe}
+    if prepared_browser is not None:
+        snapshot['prepared_browser'] = prepared_browser
+    return snapshot
 
 def completed_task_body(store, record):
     # The outcome and applied completion event jointly identify the removed specification.
@@ -6231,16 +6245,25 @@ def observed_recipe_input_drift(store,attempt):
     recipe=attempt['recipe']
     paths=recipe.get('input_paths',[])
     profile_path=store.source_root/'.skill-tree/installation/profile.json'
-    if not paths or recipe.get('execution_binding') or recipe.get('lane') in PRODUCT_LANES or not profile_path.is_file():
+    browser = attempt.get('prepared_browser')
+    if (not paths or recipe.get('execution_binding') or not profile_path.is_file()
+            or recipe.get('lane') in PRODUCT_LANES and browser is None):
         return None
     profile=json.loads(profile_path.read_text())
     inputs=profile.get('inputs',{})
     original={path:inputs.get(path) for path in paths}
     original_environment=digest(dump({'recipe':recipe,'inputs':original}).encode())
-    if original_environment!=attempt['environment_identity']:
+    expected_environment = browser['recipe_environment'] if browser else attempt['environment_identity']
+    if original_environment != expected_environment:
         return None
     current=fingerprints(store,paths)
     return current if current!=original else None
+
+def prepared_browser_sessions(prepared):
+    if prepared is None:
+        return None
+    return {prepared['recipe_environment']: prepared['session']}
+
 
 def check_drift(store,state,task,check_id,attempt):
     observed={'key':None,'definition':task_signature(task),'sources':fingerprints(store,list(attempt['sources']))}
@@ -6252,12 +6275,30 @@ def check_drift(store,state,task,check_id,attempt):
         observed['local_launch']=local_check_launch_observation(inputs)
         launch_drift=observed['local_launch']!=local_check_launch_observation(attempt['local_launch'])
         direct=direct or launch_drift
+    browser = attempt.get('prepared_browser')
+    if browser:
+        original = browser['session']['identity_evidence']
+        available = [evidence_pointer(store, ref) for ref in original]
+        if available != original:
+            observed['browser_identity_evidence'] = available
+            direct = True
     current=next((check for check in check_specs(task) if check['id']==check_id),None)
     if current:
-        try:observed['key']=check_snapshot(store,task,current,state)['key']
+        try:
+            sessions = prepared_browser_sessions(browser)
+            observed['key'] = check_snapshot(store,task,current,state,historical_sessions=sessions)['key']
         except json.JSONDecodeError:
             if not launch_drift:raise
         except WorkflowError:
+            if browser:
+                try:
+                    _, current_environment = recipe_for(store,current)
+                except WorkflowError:
+                    pass
+                else:
+                    if current_environment != browser['recipe_environment']:
+                        observed['browser_recipe_environment'] = current_environment
+                        direct = True
             recipe_inputs=observed_recipe_input_drift(store,attempt)
             if recipe_inputs is not None:
                 observed['recipe_inputs']=recipe_inputs
@@ -6364,7 +6405,7 @@ def read_check_artifact(root,relative,limit=65536):
     finally:
         os.close(directory)
 
-def check_cleanup_evidence(store,reference,origin,binding):
+def read_check_cleanup(store,reference):
     if not isinstance(reference,dict) or set(reference)!={'path','sha256'} or not isinstance(reference['sha256'],str) or not re.fullmatch('[a-f0-9]{64}',reference['sha256']):
         raise WorkflowError('Supply the exact cleanup artifact path and SHA-256')
     try:
@@ -6374,6 +6415,11 @@ def check_cleanup_evidence(store,reference,origin,binding):
         proof=json.loads(raw)
     except (OSError,UnicodeError,json.JSONDecodeError,NotImplementedError) as error:
         raise WorkflowError('The original runner cleanup artifact is unreadable') from error
+    return proof
+
+
+def check_cleanup_evidence(store,reference,origin,binding):
+    proof = read_check_cleanup(store,reference)
     expected={**origin,'schema':1,'kind':'local-process-group-cleanup',
               'host':binding['host'],'process_group':binding['process_group'],'observed_live_processes':0}
     if (not isinstance(proof,dict) or set(proof)!=set(expected)|{'observed_at'} or
@@ -6383,6 +6429,70 @@ def check_cleanup_evidence(store,reference,origin,binding):
     if not check_runner_timestamp(binding['bound_at'])<=at<=datetime.now(timezone.utc):
         raise WorkflowError('Cleanup observation must follow the original live runner binding')
     return {**reference,'observation':proof}
+
+def browser_execution_identity(attempt):
+    prepared = attempt.get('prepared_browser')
+    if prepared is None:
+        return None
+    session = prepared['session']
+    return {'checkout':prepared['checkout'],
+            **{key:deepcopy(session[key]) for key in
+               ('session_identity','fixture_identity','build_identity','identity_evidence')}}
+
+
+def browser_check_cleanup(store, reference, origin, attempt):
+    execution = browser_execution_identity(attempt)
+    if (not execution or execution['checkout'] != str(store.source_root)
+            or not isinstance(execution['session_identity'],str)
+            or not execution['session_identity'].strip() or not execution['identity_evidence']):
+        raise WorkflowError('The original browser attempt lacks a retained execution identity for the exact checkout')
+    proof = read_check_cleanup(store, reference)
+    expected = {**origin,'schema':1,'kind':'browser-execution-cleanup',
+                'execution_sha256':digest(dump(execution).encode())}
+    if (not isinstance(proof,dict) or set(proof)!=set(expected)|{'observed_at','resources'}
+            or any(type(proof[key]) is not type(value) or proof[key]!=value for key,value in expected.items())):
+        raise WorkflowError('Cleanup evidence must identify the exact browser execution and original attempt')
+    observed_at = check_runner_timestamp(proof['observed_at'])
+    prepared_at = check_runner_timestamp(attempt['prepared_at'])
+    if not prepared_at <= observed_at <= datetime.now(timezone.utc):
+        raise WorkflowError('Browser cleanup observation must follow the original attempt preparation')
+    resources = proof['resources']
+    if not isinstance(resources,dict) or set(resources)!={'browser','server','fixture'}:
+        raise WorkflowError('Cleanup evidence must account for each browser, server and fixture resource')
+    original_paths = {row['path'] for row in execution['identity_evidence']}
+    for role, resource in resources.items():
+        if (not isinstance(resource,dict) or set(resource)!={'status','observation','evidence'}
+                or resource['status'] not in ('released','not-started','not-owned')
+                or not isinstance(resource['observation'],str) or not resource['observation'].strip()
+                or not isinstance(resource['evidence'],list) or not resource['evidence']):
+            raise WorkflowError('Each browser cleanup resource requires a released, not-started or not-owned observation and supporting evidence')
+        for ref in resource['evidence']:
+            if (not isinstance(ref,dict) or set(ref)!={'path','sha256'}
+                    or not isinstance(ref['path'],str) or ref['path'] in original_paths
+                    or not isinstance(ref['sha256'],str) or not re.fullmatch('[a-f0-9]{64}',ref['sha256'])):
+                raise WorkflowError('Browser cleanup requires separate exact supporting artifact paths and hashes')
+            try:
+                raw = read_check_artifact(store.source_root,ref['path'],1024*1024)
+            except OSError as error:
+                raise WorkflowError('Browser cleanup supporting evidence is missing or mismatched') from error
+            if not raw or len(raw)>1024*1024 or digest(raw)!=ref['sha256']:
+                raise WorkflowError('Browser cleanup supporting evidence is missing or mismatched')
+            try:
+                supporting = json.loads(raw)
+            except (UnicodeError,json.JSONDecodeError) as error:
+                raise WorkflowError('Browser cleanup requires a captured runtime observation') from error
+            if (not isinstance(supporting,dict) or supporting.get('schema')!=1
+                    or supporting.get('kind')!='browser-runtime-observation'
+                    or supporting.get('attempt_id')!=origin['attempt_id']
+                    or supporting.get('execution_sha256')!=expected['execution_sha256']
+                    or not isinstance(supporting.get('resources'),dict)
+                    or supporting['resources'].get(role)!=resource['status']
+                    or not isinstance(supporting.get('details'),str) or not supporting['details'].strip()):
+                raise WorkflowError('Browser cleanup supporting evidence must match the runtime observation, original attempt and resource status')
+            if not prepared_at <= check_runner_timestamp(supporting.get('observed_at')) <= observed_at:
+                raise WorkflowError('Browser runtime evidence must follow preparation and precede the cleanup acknowledgement')
+    return {**reference,'observation':proof}
+
 
 def retained_local_check_result(store, slot, attempt_id):
     relative='.skill-tree/history/check-runner-results/'+attempt_id.lower()+'.json'
@@ -6560,6 +6670,9 @@ def reconcile_check(store,payload):
         observed,stale=check_drift(store,state,task,payload['check_id'],attempt)
         result={**origin,'observed':observed,'stale':stale,
                 'runner_binding':slot.get('runner_bindings',{}).get(attempt['attempt_id'])}
+        browser = browser_execution_identity(attempt)
+        if browser is not None:
+            result.update(browser_execution=browser,browser_execution_sha256=digest(dump(browser).encode()))
         if attempt['attempt_id'] in slot.get('runner_results',{}):
             try:
                 relative,sha,_=retained_local_check_result(store,slot,attempt['attempt_id'])
@@ -6597,6 +6710,23 @@ def reconcile_check(store,payload):
         if any(payload[key]!=origin[key] for key in ('expected_key','expected_definition')):
             raise WorkflowError('Original prepared check key or definition changed')
         recipe=attempt['recipe']
+        if action=='cancel' and recipe['lane']=='browser' and not recipe.get('execution_binding'):
+            observed, stale = check_drift(store,state,task,payload['check_id'],attempt)
+            if observed != payload['observed']:
+                raise WorkflowError('Reconciliation requires the exact current browser observation')
+            cleanup = browser_check_cleanup(store,payload['cleanup'],origin,attempt)
+            if check_drift(store,state,task,payload['check_id'],attempt)!=(observed,stale):
+                raise WorkflowError('Browser check drift changed during cleanup verification')
+            receipt = {**origin,'status':'cancelled-no-result','original_attempt':deepcopy(attempt),
+                       'observed':observed,'cleanup':cleanup,'cancellation_reason':'browser-result-unavailable',
+                       'request_digest':request_digest,'recorded_at':now()}
+            prior = slot.pop('result',None)
+            if prior is not None and prior['attempt_id'] not in slot.get('receipts',{}):
+                receipt['prior_result'] = prior
+            slot.setdefault('receipts',{})[attempt['attempt_id']]=receipt
+            store.expect_unchanged(reference,None)
+            store.save(text,state,{reference:dump(receipt)},update_navigation=False)
+            return receipt
         if recipe.get('lane') in PRODUCT_LANES or recipe.get('execution_binding'):
             raise WorkflowError('Original runner requires cleanup evidence beyond the local process group')
         group_binding=slot.get('runner_bindings',{}).get(attempt['attempt_id'])
@@ -6674,7 +6804,7 @@ def prepare_check(store,payload, *, local_runner=None):
         profile, profile_path, profile_hash = verified_recipe_profile(store,state)
         recipe,environment=recipe_for(store,check,profile=profile)
         execution_session(store,recipe,environment,entry,payload.get('execution'),require_current=True)
-        snapshot=check_snapshot(store,task,check,state,profile=profile)
+        snapshot=check_snapshot(store,task,check,state,profile=profile,capture_browser=True)
         if file_hash(profile_path) != profile_hash or recipe_for(store,check,profile=profile) != (recipe,environment):
             raise WorkflowError('The owned recipe profile changed during check preparation')
         launch=payload.get('launch')
@@ -7163,7 +7293,14 @@ def record_check_result(store,state,payload, *, bound_runner=False):
     if (binding.get('process_identity') and attempt['recipe']['lane'] in {'static','unit'}
             and not attempt['recipe'].get('execution_binding') and not bound_runner):
         raise WorkflowError('Recover the exact bound runner result through reconcile-check')
-    current=check_snapshot(store,task,check,state)
+    browser = attempt.get('prepared_browser')
+    if browser:
+        if browser['checkout'] != str(store.source_root):
+            raise WorkflowError('The recorded result must use the original browser checkout')
+        if state.get('run_registry'):
+            workspaces.environment(store,{'runtime':True})
+    sessions = prepared_browser_sessions(browser)
+    current=check_snapshot(store,task,check,state,historical_sessions=sessions)
     if current['key']!=attempt['key'] or current['definition']!=attempt['definition']:raise WorkflowError('Prepared check is stale; source/test/check-set changed')
     classification=payload.get('classification')
     if classification not in CHECK_CLASSIFICATIONS:raise WorkflowError('Check requires an operation classification')
@@ -7190,7 +7327,11 @@ def record_check_result(store,state,payload, *, bound_runner=False):
     timings=payload.get('timing',{})
     if not isinstance(timings,dict) or any(key not in {'active_controller_seconds','tool_wall_seconds','prerequisite_wait_seconds'} or type(value) not in {int,float} or value<0 for key,value in timings.items()):raise WorkflowError('Operation timings require separate nonnegative controller, tool and prerequisite observations')
     record={key:deepcopy(payload[key]) for key in ['result','classification','actual_lane','counts','assertions','failure_category','cleanup','timing'] if key in payload}
-    record.update({key:attempt[key] for key in ['key','definition','sources','environment_identity','attempt_id']});record.update({'evidence':evidence,'recorded_at':now(),'execution_sessions':deepcopy(entry.get('execution_sessions',{}))})
+    record.update({key:attempt[key] for key in ['key','definition','sources','environment_identity','attempt_id']})
+    record.update({'evidence':evidence,'recorded_at':now(),
+                   'execution_sessions':deepcopy(sessions if browser else entry.get('execution_sessions',{}))})
+    if browser:
+        record['prepared_browser_session'] = True
     if result=='red':slot['red']=record
     slot['result']=record
     record['payload_hash']=digest(dump(payload).encode());slot.setdefault('receipts',{})[attempt['attempt_id']]=record
@@ -7223,7 +7364,7 @@ def validate_task_checks(store,tid,state=None,check_id=None):
         record=entry['checks'].get(check['id'],{}).get('result')
         if not record or record['result']!='pass':raise WorkflowError('Required check pending, failed or unavailable: '+check['id'])
         historical = entry.get('revalidation') and entry.get('retained_result_attempt_ids',{}).get(check['id']) == record['attempt_id']
-        sessions = record.get('execution_sessions',{}) if historical else None
+        sessions = record.get('execution_sessions',{}) if historical or record.get('prepared_browser_session') else None
         current=check_snapshot(store,task,check,state,historical_sessions=sessions)
         if record['key']!=current['key'] or record['definition']!=current['definition']:raise WorkflowError('Required check evidence is stale: '+check['id'])
         verify_current_local_check_receipt(store,current['recipe'],record)
@@ -7302,10 +7443,13 @@ def review_check_evidence(store,identity,scope,state=None):
                     raise WorkflowError('No directly executed passing Core check receipt')
                 if kind=='task' and slot.get('receipts',{}).get(result['attempt_id'])!=result:
                     raise WorkflowError('The passing receipt is missing from its original check attempt')
-                sessions=entry.get('execution_sessions',result.get('execution_sessions',{}))
+                prepared_browser = result.get('prepared_browser_session')
+                sessions = (result['execution_sessions'] if prepared_browser
+                            else entry.get('execution_sessions',result.get('execution_sessions',{})))
                 context={**state,'task_progress':{**state['task_progress'],tid:{**entry,
                            'execution_sessions':deepcopy(sessions)}}}
-                snapshot=check_snapshot(store,task,check,context)
+                snapshot=check_snapshot(store,task,check,context,
+                                        historical_sessions=sessions if prepared_browser else None)
                 if (any(result.get(key)!=snapshot[key] for key in ('key','definition','sources','environment_identity'))
                         or result.get('actual_lane')!=snapshot['recipe']['lane']):
                     raise WorkflowError('Check source, assertion, recipe or environment changed')
@@ -7399,7 +7543,9 @@ def reuse_check(store,payload):
         if pending_check_attempt(target_entry.get('checks',{}).get(target_check['id'],{})):
             raise WorkflowError('Reconcile the pending target check attempt before sharing evidence')
         recipe,environment=recipe_for(store,target_check)
-        source_session=state['task_progress'][source['id']].get('execution_sessions',{}).get(environment)
+        source_sessions = (record['execution_sessions'] if record.get('prepared_browser_session')
+                           else state['task_progress'][source['id']].get('execution_sessions',{}))
+        source_session = source_sessions.get(environment)
         if source_session:target_entry.setdefault('execution_sessions',{}).setdefault(environment,deepcopy(source_session))
         snapshot=check_snapshot(store,target,target_check,state)
         if snapshot['key']!=record['key']:raise WorkflowError('Shared checks differ in recipe, parameters, assertion, sources or environment')
