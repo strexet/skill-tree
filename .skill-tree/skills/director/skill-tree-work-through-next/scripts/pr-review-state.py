@@ -2,6 +2,7 @@
 """Persist exact-head PR review evidence and idempotent publication operations."""
 from contextlib import contextmanager
 from copy import deepcopy
+from datetime import datetime, timezone
 import argparse
 import hashlib
 import importlib.util
@@ -1442,12 +1443,12 @@ def declare_final_validation(store, record, snapshot, request, *, existing, payl
     }
 
 
-def verified_final_validation(store, record, snapshot):
+def verified_final_validation(store, record, snapshot, *, require_review=True):
     if snapshot.get('state') != 'OPEN':
         raise ReviewError('Final validation requires a confirmed open provider PR')
     state = record['final_validation']
     candidate = final_validation_candidate(record, snapshot)
-    if state.get('code_review') != candidate or unresolved_findings(record, snapshot, store):
+    if require_review and (state.get('code_review') != candidate or unresolved_findings(record, snapshot, store)):
         raise ReviewError('Complete the current code review and resolve findings before final validation')
     root, checkout, definition = final_validation_inputs(store, snapshot, state['path'])
     if any(state.get(key) != value for key, value in definition.items()):
@@ -1458,6 +1459,51 @@ def verified_final_validation(store, record, snapshot):
     return root, candidate, checkout
 
 
+class IncompleteFinalValidationArtifact(ReviewError):
+    """The exact receipt is absent or does not yet contain a usable result."""
+
+
+def final_validation_result_path(state, attempt_id, check_id):
+    return f"{state['evidence_root']}/{attempt_id}/{check_id}.json"
+
+
+def final_validation_result_template(attempt_id, attempt, check):
+    return {'attempt_id':attempt_id,'candidate':attempt['candidate'],
+            'check_id':check['id'],'argv':check['argv']}
+
+
+def final_validation_preparation(record, attempt_id):
+    state = record['final_validation']
+    attempt = state['attempts'][attempt_id]
+    return {'attempt_id':attempt_id,'candidate':attempt['candidate'],'checkout':attempt['checkout'],
+            'checks':[{'id':check['id'],
+                       'evidence_path':final_validation_result_path(state,attempt_id,check['id']),
+                       'receipt_template':final_validation_result_template(attempt_id,attempt,check)}
+                      for check in effective_final_checks(state)]}
+
+
+def read_final_validation_result(root, state, attempt_id, attempt, check, supplied=None):
+    path = final_validation_result_path(state,attempt_id,check['id'])
+    limit = 16*1024*1024
+    raw = _regular_input(_profile_path(root,path),'Final validation evidence',limit)
+    if raw is not None and len(raw)>limit:
+        raise ReviewError('Final validation evidence exceeds the receipt size limit')
+    actual_digest = hashlib.sha256(raw).hexdigest() if raw else None
+    if not raw or (supplied is not None and supplied['evidence']['sha256']!=actual_digest):
+        raise IncompleteFinalValidationArtifact('Final validation evidence is missing or changed for '+check['id'])
+    try:
+        observed = json.loads(raw)
+    except (UnicodeError,json.JSONDecodeError) as error:
+        raise IncompleteFinalValidationArtifact('Final validation evidence is not a complete receipt for '+check['id']) from error
+    expected = final_validation_result_template(attempt_id,attempt,check)
+    if (not isinstance(observed,dict) or set(observed)!=set(expected)|{'exit_code','output'}
+            or type(observed['exit_code']) is not int or not isinstance(observed['output'],str)
+            or any(observed[key]!=value for key,value in expected.items())
+            or (supplied is not None and supplied['exit_code']!=observed['exit_code'])):
+        raise IncompleteFinalValidationArtifact('Final validation evidence does not match the prepared command and result')
+    return {'id':check['id'],'exit_code':observed['exit_code'],'evidence':{'path':path,'sha256':actual_digest}}
+
+
 def final_validation_results(root, state, attempt_id, attempt, results):
     checks = effective_final_checks(state)
     if (not isinstance(results, list) or any(not isinstance(row, dict) for row in results)
@@ -1465,23 +1511,25 @@ def final_validation_results(root, state, attempt_id, attempt, results):
         raise ReviewError('Final validation requires one result per declared check in declaration order')
     for row, check in zip(results, checks):
         evidence = row.get('evidence')
-        path = f"{state['evidence_root']}/{attempt_id}/{check['id']}.json"
+        path = final_validation_result_path(state,attempt_id,check['id'])
         if (set(row) != {'id', 'exit_code', 'evidence'} or type(row['exit_code']) is not int
                 or not isinstance(evidence, dict) or set(evidence) != {'path', 'sha256'}
                 or evidence['path'] != path or not isinstance(evidence['sha256'], str)
                 or not re.fullmatch(r'[a-f0-9]{64}', evidence['sha256'])):
             raise ReviewError('Final validation requires evidence at the exact attempt and check path')
-        raw = _regular_input(_profile_path(root, path), 'Final validation evidence', 16*1024*1024)
-        if not raw or hashlib.sha256(raw).hexdigest() != evidence['sha256']:
-            raise ReviewError('Final validation evidence is missing or changed for ' + check['id'])
-        observed = json.loads(raw)
-        expected = {'attempt_id': attempt_id, 'candidate': attempt['candidate'], 'check_id': check['id'],
-                    'argv': check['argv'], 'exit_code': row['exit_code']}
-        if (not isinstance(observed, dict) or set(observed) != set(expected) | {'output'}
-                or type(observed.get('exit_code')) is not int or not isinstance(observed.get('output'), str)
-                or any(observed.get(key) != value for key, value in expected.items())):
-            raise ReviewError('Final validation evidence does not match the prepared command and result')
+        read_final_validation_result(root,state,attempt_id,attempt,check,supplied=row)
     return all(row['exit_code'] == 0 for row in results)
+
+
+def require_incomplete_final_results(root, state, attempt_id, attempt):
+    incomplete = False
+    for check in effective_final_checks(state):
+        try:
+            read_final_validation_result(root,state,attempt_id,attempt,check)
+        except IncompleteFinalValidationArtifact:
+            incomplete = True
+    if not incomplete:
+        raise ReviewError('Record the available final validation results before considering another attempt')
 
 
 def current_final_pass(root, state, candidate, checkout):
@@ -1497,24 +1545,47 @@ def current_final_pass(root, state, candidate, checkout):
 
 def final_validation_transition(store, record, snapshot, request):
     record = reconcile(record, snapshot)
-    if snapshot.get('state') != 'OPEN' or record['status'] in {'blocked', 'merged'} or 'final_validation' not in record:
+    action = request.get('action') if isinstance(request,dict) else None
+    if (snapshot.get('state') != 'OPEN' or 'final_validation' not in record
+            or record['status']=='blocked' and action!='cancel'):
         raise ReviewError('Final validation requires an open publication with a declared suite')
-    if not isinstance(request, dict) or request.get('action') not in ('prepare', 'record'):
-        raise ReviewError('Final validation requires a prepare or record action')
-    action = request['action']
+    actions = {'prepare':set(),'record':{'results'},
+               'cancel':{'candidate','checkout','executor_state','reason'}}
+    if not isinstance(action,str) or action not in actions:
+        raise ReviewError('Final validation requires a prepare, record or cancel action')
     attempt_id = request.get('attempt_id')
-    fields = {'action', 'attempt_id'} | ({'results'} if action == 'record' else set())
-    if set(request) != fields or not isinstance(attempt_id, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', attempt_id):
+    if set(request) != {'action','attempt_id'}|actions[action] or not isinstance(attempt_id,str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}',attempt_id):
         raise ReviewError('Final validation requires an exact attempt ID and action payload')
     if action == 'prepare' and any(not thread.get('resolved') and (thread.get('required') or thread.get('actionable'))
                                    for thread in snapshot.get('threads', [])):
         raise ReviewError('Resolve current mandatory or actionable discussions before final validation')
-    root, candidate, checkout = verified_final_validation(store, record, snapshot)
+    root, candidate, checkout = verified_final_validation(store,record,snapshot,require_review=action!='cancel')
     state = record['final_validation']
     attempts = state['attempts']
     attempt = attempts.get(attempt_id)
     if attempt and (attempt['candidate'] != candidate or attempt['checkout'] != checkout):
         raise ReviewError('Final validation attempt belongs to a different candidate or checkout')
+    if action == 'cancel':
+        if not attempt or request['candidate']!=candidate or request['checkout']!=checkout:
+            raise ReviewError('Cancellation requires the exact prepared candidate, checkout and attempt')
+        if (request['executor_state'] not in ('stopped','not-started')
+                or not isinstance(request['reason'],str) or not request['reason'].strip() or len(request['reason'])>2048):
+            raise ReviewError('Cancellation requires an executor observation that the runner stopped or never started and a specific reason')
+        request_digest = digest(request)
+        if attempt['status']=='cancelled':
+            if attempt['cancellation']['request_digest']!=request_digest:
+                raise ReviewError('Final validation replay conflicts with the original cancellation')
+            return record
+        if attempt['status']!='prepared':
+            raise ReviewError('Only a prepared final validation attempt can be cancelled')
+        require_incomplete_final_results(root,state,attempt_id,attempt)
+        attempt.update(status='cancelled',cancellation={
+            'executor_state':request['executor_state'],'reason':request['reason'],
+            'request_digest':request_digest,'recorded_at':datetime.now(timezone.utc).isoformat(),
+        })
+        return record
+    if attempt and attempt['status']=='cancelled':
+        raise ReviewError('The original final validation attempt was cancelled; prepare a new attempt ID')
     if action == 'prepare':
         if attempt is not None:
             return record
@@ -2591,6 +2662,12 @@ def dispatch(args):
                     if result['status'] not in {'blocked','merged'} and 'final_qualification' in result:
                         bind_full_cycle_qualification(result,run,snapshot or result['identity'],
                             payload if args.command=='init' else {},params if args.command=='init' else None)
+                    if args.command=='final-validation' and payload['final_validation']['action']=='cancel':
+                        attempt_id=payload['final_validation']['attempt_id']
+                        previous=record['final_validation']['attempts'][attempt_id]
+                        if previous['status']=='prepared':
+                            verified_root,_,_ = verified_final_validation(store,result,snapshot,require_review=False)
+                            require_incomplete_final_results(verified_root,result['final_validation'],attempt_id,previous)
                     carrier_write={relative:json.dumps(result,sort_keys=True,indent=2)+'\n'}
                     if not run:
                         store.commit(carrier_write)
@@ -2639,6 +2716,8 @@ def dispatch(args):
                     except (ReviewError, wf.WorkflowError, ws.RunError, OSError, subprocess.TimeoutExpired) as error:
                         result['worktree_cleanup'] = {'status': 'deferred', 'reason': str(error)}
             result={'publication_id':key,**result}
+            if args.command=='final-validation' and payload['final_validation']['action']=='prepare':
+                result['validation_preparation']=final_validation_preparation(result,payload['final_validation']['attempt_id'])
             if explicit_source:
                 result['source_checkout']=source_checkout
         print(json.dumps(result,indent=2,ensure_ascii=False));return 0
