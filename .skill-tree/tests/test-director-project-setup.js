@@ -57,8 +57,10 @@ test('installed Setup registers existing, default and custom projects with selec
   const install = host => run(process.execPath,[path.join(__dirname,'../bin/install.js'),'--only',host,
     '--target',root,'--source',composed]);
   const coreSetup = path.join(__dirname,'../common/scripts/workflow-state.py');
+  // Register the existing project from a minimal prior installation. Setup
+  // installs the full catalog, which the routing assertions below exercise.
   run(process.execPath,[path.join(__dirname,'../bin/install.js'),'--only','codex','--target',root,
-    '--source',composed,'--project','--flavor','web']);
+    '--source',composed,'--project','--flavor','web','--skills','skill-tree-add-pending-task']);
   install('codex');
   const ownerSettings = path.join(root,'.claude/settings.json');
   fs.mkdirSync(path.dirname(ownerSettings),{recursive:true});

@@ -6134,6 +6134,11 @@
     },
     {
       "owner": "skill-tree",
+      "path": ".skill-tree/scripts/run-node-tests.js",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
       "path": ".skill-tree/scripts/run-tests.py",
       "role": "canonical"
     },
@@ -6579,7 +6584,7 @@
     ".skill-tree/common/scripts/whats-next.py": "eb1e4f5bc5c5f5c3d70fb312edec043cb57408f84263f3308c00aed8bb0ff502",
     ".skill-tree/common/scripts/workflow-state.py": "fd52818fa41b7625ff5ee04d310ba28725ce320553e671eb25c1f28b0156c3e6",
     ".skill-tree/config/capabilities.json": "7213710d95b954beb121c20e177edec9c7deab27f509154b8fb61f3c03f01a04",
-    ".skill-tree/config/delivery-validation.json": "259515a870122587171fac60c394ddd29313657580f6e57cf06994bb3f527169",
+    ".skill-tree/config/delivery-validation.json": "a3fd39b629e0c1aa8df6b584f0a4e28f4baa100c2c087fb3c25557223fa58314",
     ".skill-tree/config/flavors.json": "f845cd150260ed45311a02140d3db280ef69f0e277da40f2f56a4804eca64f0f",
     ".skill-tree/config/pending-defects-final-suite.json": "9abb2939c91d6d438a70b20ab1d1f7366cd69c2cfb464cc90a512b499762b5d3",
     ".skill-tree/config/plugin-catalog-eligibility.json": "92a81b29135aaf8deb94c86f56481dfaa5fe9b543ab461c492aceab56efe1042",
@@ -6590,7 +6595,7 @@
     ".skill-tree/config/providers.json": "a436dd2deb2a81dbf8ed2817754697921233c41de76e393a841166765a16e32b",
     ".skill-tree/config/repository.json": "c9c8106a799778fae6fedbca29ea9aa12a14acad7c6d8072988aca08988f8297",
     ".skill-tree/config/resource-map.json": "e103b32983d95e3b48e48689517091eef0c21688ccbf6d4c72bc9b7dd31d44c6",
-    ".skill-tree/config/source-delivery-suite.json": "dc5dfbc36e57f9b74ca35f510e39987bf8b3a0739cc58499bcf3cfb73e450404",
+    ".skill-tree/config/source-delivery-suite.json": "ad75dc9bf07c4f1c867c54764b30ef84c7d646ea240cbb20fe0c71d3788663c0",
     ".skill-tree/documents/agent-compatibility.md": "e7b051efe37f0e528ff82db666e60ee6b05bb214dabbdc73e1eaac85daa8b5d6",
     ".skill-tree/documents/build-and-release.md": "b3290687b422f9416607ff459d5ed4c70def803cfb302e5e6d65e30ad2961b54",
     ".skill-tree/documents/dependencies.md": "e524d1d314d8c443e000260860e71fca6db4bd6938e86cb7443379a6fb2db4f3",
@@ -6621,7 +6626,7 @@
     ".skill-tree/documents/skill-tree-3d-guide.md": "8161101c80e8380f6136cd6d929fe127cb9225ce118f07c901170911228777d9",
     ".skill-tree/documents/task-clarification-contract.md": "ceab4175e4e293fb9bba5b54c713ee769702c2b18e912ad784a1a7e99cf5e3dc",
     ".skill-tree/documents/technical.md": "b2ffc458051ab045b10414c951db184292c4ea3de9ca3cc000ca1cead47d82b0",
-    ".skill-tree/documents/testing.md": "de169454b70a54d39629fe7399ea03842f36aae439cdb9c4433022d9e2b7dcd8",
+    ".skill-tree/documents/testing.md": "307a484fce7a5f85a5f1c7ce2d62c4beab4a4c837c59360931eebda3a7015ecc",
     ".skill-tree/documents/workflow-redesign-conformance.md": "a97b9c8cd39ce29ef7f81264563575917e3fb1dd4a92fd197053e6f9ff841873",
     ".skill-tree/documents/workflow-redesign-rnd-plan.md": "abc1b0870fb062f4a0a2c4799e1de000181601b679e02ad49c1bcb77d9ec21fb",
     ".skill-tree/domains/director/capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
@@ -6657,7 +6662,8 @@
     ".skill-tree/lib/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
     ".skill-tree/lib/plugins.js": "ac1953986cb59aca438f29202816f7c5bcdbc0f156651b0ef88819dd00ea2acc",
     ".skill-tree/scripts/agent-conformance.py": "e14b387f60d200fea4484c4a40d359c5a8d1339e26abf2addb82d5c8ab5a1e16",
-    ".skill-tree/scripts/run-tests.py": "00c61ad36efcc208865692e5822f38dd4bbbc036d058bc7e55bc81c3851b711e",
+    ".skill-tree/scripts/run-node-tests.js": "455cbe56337bdd0edc032bed58ae8b3e80e3921119e148d4e3cffb57afc16341",
+    ".skill-tree/scripts/run-tests.py": "ec479bae1d64079244fa81584e8487b697d6d7a461cbca15c8fa9f3331d8a66a",
     ".skill-tree/scripts/sync-skill-references.py": "eafdc147fd80e69bbf7dfa3ecb3cb0004890dc02ebd5af07286228017298a9f4",
     ".skill-tree/scripts/validate-skill-repository.py": "95a32d18564530de6fd40b9b77ed938cba88a2edb769d6d078a1b9771cce7b1a",
     ".skill-tree/src/init-rules/skill-tree-skills.md": "602dee0d8859904922a76a338e3452a1dc86e597dba0d00b006bf31ff9e795c6",
@@ -6666,7 +6672,6 @@
   },
   "state": ".skill-tree/documents/future.json",
   "validation_commands": [
-    "npm run sync:check",
     "npm run validate",
     "npm run test:py",
     "npm run test:node",
