@@ -3188,7 +3188,7 @@
   "configuration_digest": "944239f5c1b971c3b14dd1118b8908977d1bcaabd15946e44cbcfb1214db754d",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "d3ffd055122982fd4baa2ce1ee60dd8eb7170da13f48183a855d97805b7bbd8b",
+  "identity": "3251d492355f56dd9cfe44870fb888e21a460747b1ec44c08a616e99add8982c",
   "operation": "skill-tree-create-documents-snapshot",
   "operations": {
     "skill-tree-3d": {
@@ -3300,7 +3300,7 @@
     "references/installation-profile.md": "5a8ab3d1a37d094b679543ec3c32090a5102ef7fd5399ab1925cbfd4eb7bd235",
     "references/pending-task-intake.md": "02ba0908361c8d60a843018e1fd00c00c08ef51dd40d33221b280b8cb6c4e3a2",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    "references/project-profile.md": "ba2bb19be19f985da081eb2856dfb98ee8db8d7a4f94c580d08572c0bae31dd2",
+    "references/project-profile.md": "33ccaf4853bbd454d0787a2e3a35df6d16d2f8664966fdc41f8a6e096ab16718",
     "references/snapshot-rules.md": "18142120546fcd532e496fbd14aefbe449fa63da40cbcca577db249b91dcd30e",
     "references/validation-policy.md": "1be7b69187acb784b70374b7159fafd6c888c8be948d6cc5bbd1faf9c3ca698a",
     "scripts/create-documentation-snapshot.py": "612aea11e766621747490ddeb13dd24e980cdd30c499d0756635b1c3cce1df93",

@@ -13,7 +13,7 @@ Flavor: general. Static compatibility only; execution remains unqualified.
     "ui": []
   },
   "gaps": [],
-  "instruction_profile_id": "4b7fc07eb1be6745a63811f92fab99cfcc3331b5eb5c495d2a6b328c784b33ea",
+  "instruction_profile_id": "a6c0536e2fc9a6e9631b58eba826a5b4c530ac6476bebafe46c79447097dee38",
   "recipes": {
     "creature-catalog-closeout-package": {
       "argv": [
@@ -170,7 +170,7 @@ Flavor: general. Static compatibility only; execution remains unqualified.
         "run",
         "test:node"
       ],
-      "command_digest": "8d70f3bc56930afba27f11fe773c7efa45bb2267291dd199e8b4439dc6bed3ac",
+      "command_digest": "f5b0a59ce5e8a84297a33cf1cdb6bd78e2d29cb1481aba433e229c68976275c7",
       "input_paths": [
         "package.json"
       ],

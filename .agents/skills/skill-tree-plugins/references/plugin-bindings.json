@@ -3188,7 +3188,7 @@
   "configuration_digest": "944239f5c1b971c3b14dd1118b8908977d1bcaabd15946e44cbcfb1214db754d",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "59ab08e5c568c86f0aabf9716d18cfa7b7a80102f79178b796e5f3aab0ccb179",
+  "identity": "c4612f9fbd801b29ee593af31aa1be7ade27f9663a2fa9df34f922ddfc0114b4",
   "operation": "skill-tree-plugins",
   "operations": {
     "skill-tree-3d": {
@@ -3299,7 +3299,7 @@
     "references/installation-profile.md": "5a8ab3d1a37d094b679543ec3c32090a5102ef7fd5399ab1925cbfd4eb7bd235",
     "references/pending-task-intake.md": "02ba0908361c8d60a843018e1fd00c00c08ef51dd40d33221b280b8cb6c4e3a2",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    "references/project-profile.md": "ba2bb19be19f985da081eb2856dfb98ee8db8d7a4f94c580d08572c0bae31dd2",
+    "references/project-profile.md": "33ccaf4853bbd454d0787a2e3a35df6d16d2f8664966fdc41f8a6e096ab16718",
     "references/validation-policy.md": "1be7b69187acb784b70374b7159fafd6c888c8be948d6cc5bbd1faf9c3ca698a",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "dd1b6fb5dfb56b93ad531abf87f4f713b5934156133007bb4014b56ec9f285e5",
