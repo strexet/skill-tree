@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.13.0 (2026-12-03)
+
+### Added
+
+- ArtWorkshop can submit an approved 3D model reference through Meshy or Tripo, resume the recorded provider task, preserve the original GLB and import an editable Blender draft.
+- Capture supported workflow errors in Pending with reproduction evidence. Retries reuse the original occurrence and preserve existing queue state.
+
+### Changed
+
+- New workflow deliveries integrate through a reviewed pull request. Verified historical local delivery receipts remain available for recovery.
+
+### Fixed
+
+- Interrupted browser checks and final validation attempts support guarded cancellation and a fresh attempt. Recovery preserves the original evidence and requires recording final results that are already available.
+- PR creation confirmation associates the publication with the exact provider PR. Confirmations containing only a number and URL require verified observation before review fixes proceed.
+- Fresh linked worktrees can use a verified tracked installation. Protected target synchronization refreshes verified Git index entries, and GitHub delivery recognizes verified OpenSSH aliases.
+
 ## 0.12.0 (2026-11-30)
 
 ### Added
