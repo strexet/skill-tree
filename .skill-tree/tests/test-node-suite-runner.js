@@ -43,8 +43,8 @@ test('the node suite discovers all test files, starts observed long files early 
   assert.equal(result.stdout.match(/^1\.\.2$/gm).length, 1);
   assert.match(result.stdout, /# Subtest: alphabetical remainder/);
   assert.match(result.stdout, /# Subtest: long integration/);
-  const [major, minor] = process.versions.node.split('.').map(Number);
-  if (major !== 18 || minor >= 17) {
+  const major = Number(process.versions.node.split('.')[0]);
+  if (major >= 22) {
     assert.ok(result.stdout.indexOf('# Subtest: long integration') <
       result.stdout.indexOf('# Subtest: alphabetical remainder'));
   }
@@ -68,7 +68,7 @@ test('the node suite fails for failed tests, empty discovery and invalid worker 
   assert.match(failed.stdout, /^# fail 1$/m);
 });
 
-test('the node suite preserves a passing native verdict for an expected todo failure', t => {
+test('the node suite preserves the native verdict for an expected todo failure', t => {
   const setup = fixture(t);
   setup.add('test-todo.js', [
     "const test = require('node:test');",
@@ -77,7 +77,13 @@ test('the node suite preserves a passing native verdict for an expected todo fai
   ].join('\n'));
   const result = setup.run();
   assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const env = {...process.env};
+  delete env.NODE_TEST_CONTEXT;
+  const native = spawnSync(process.execPath, ['--test', path.join(setup.tests, 'test-todo.js')], {
+    env, cwd: setup.root, encoding: 'utf8', timeout: 15_000,
+  });
+  assert.ifError(native.error);
+  assert.equal(result.status, native.status, result.stdout + result.stderr);
   assert.match(result.stdout, /^# tests 2$/m);
   assert.match(result.stdout, /^# pass 1$/m);
   assert.match(result.stdout, /^# fail 0$/m);

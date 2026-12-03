@@ -56,11 +56,15 @@ async function main() {
   const caseDurations = new Map();
   const fileDurations = new Map();
   try {
-    // Node releases before 18.17 expose the test CLI without programmatic reporters.
+    // Older programmatic runners can retain a child after abort. The native
+    // CLI already handles cancellation on those releases.
     const [major, minor] = process.versions.node.split('.').map(Number);
-    if (major === 18 && minor < 17) {
+    if (major < 22) {
+      const hasConcurrencyFlag = major >= 21 ||
+        (major === 20 && minor >= 1) || (major === 18 && minor >= 19);
+      const flags = hasConcurrencyFlag ? [`--test-concurrency=${concurrency}`] : [];
       const status = await new Promise((resolve, reject) => {
-        const child = spawn(process.execPath, ['--test', ...files], {
+        const child = spawn(process.execPath, ['--test', ...flags, ...files], {
           signal: controller.signal, stdio: 'inherit',
         });
         child.once('error', error => {
@@ -68,7 +72,7 @@ async function main() {
         });
         child.once('close', resolve);
       });
-      process.exitCode = status ?? 1;
+      process.exitCode = status || process.exitCode || (status === null ? 1 : 0);
       return;
     }
 
