@@ -1,0 +1,6 @@
+{
+  "checks": [
+    {"id": "sync-packages", "argv": ["npm", "run", "sync:check"]},
+    {"id": "strict-repository", "argv": ["npm", "run", "validate"]}
+  ]
+}

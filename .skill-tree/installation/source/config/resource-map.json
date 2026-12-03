@@ -34,6 +34,8 @@
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "3d-stages.py": "common/scripts/3d-stages.py",
+      "3d-model-providers.py": "common/scripts/3d-model-providers.py",
+      "3d-provider-blender.py": "common/scripts/3d-provider-blender.py",
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
@@ -80,6 +82,8 @@
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "3d-stages.py": "common/scripts/3d-stages.py",
+      "3d-model-providers.py": "common/scripts/3d-model-providers.py",
+      "3d-provider-blender.py": "common/scripts/3d-provider-blender.py",
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
@@ -126,6 +130,8 @@
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "3d-stages.py": "common/scripts/3d-stages.py",
+      "3d-model-providers.py": "common/scripts/3d-model-providers.py",
+      "3d-provider-blender.py": "common/scripts/3d-provider-blender.py",
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
@@ -171,6 +177,8 @@
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "3d-stages.py": "common/scripts/3d-stages.py",
+      "3d-model-providers.py": "common/scripts/3d-model-providers.py",
+      "3d-provider-blender.py": "common/scripts/3d-provider-blender.py",
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
@@ -216,6 +224,8 @@
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "3d-stages.py": "common/scripts/3d-stages.py",
+      "3d-model-providers.py": "common/scripts/3d-model-providers.py",
+      "3d-provider-blender.py": "common/scripts/3d-provider-blender.py",
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
@@ -261,6 +271,8 @@
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "3d-stages.py": "common/scripts/3d-stages.py",
+      "3d-model-providers.py": "common/scripts/3d-model-providers.py",
+      "3d-provider-blender.py": "common/scripts/3d-provider-blender.py",
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
@@ -344,6 +356,7 @@
   "skill-tree-create-documents-snapshot": {
     "references": {
       "decision-governance.md": "common/references/decision-governance.md",
+      "pending-task-intake.md": "common/references/pending-task-intake.md",
       "document-rules.md": "common/references/document-rules.md",
       "installation-profile.md": "common/references/installation-profile.md",
       "plugin-invocation.md": "common/references/plugin-invocation.md",
@@ -1061,6 +1074,7 @@
   "skill-tree-game-design": {
     "references": {
       "decision-governance.md": "common/references/decision-governance.md",
+      "pending-task-intake.md": "common/references/pending-task-intake.md",
       "document-rules.md": "common/references/document-rules.md",
       "game-design-disciplines.md": "common/references/game-design-disciplines.md",
       "game-design-gdd.md": "common/references/game-design-gdd.md",
@@ -1094,6 +1108,7 @@
   "skill-tree-game-design-balance": {
     "references": {
       "decision-governance.md": "common/references/decision-governance.md",
+      "pending-task-intake.md": "common/references/pending-task-intake.md",
       "document-rules.md": "common/references/document-rules.md",
       "game-design-balance-methods.md": "common/references/game-design-balance-methods.md",
       "game-design-balance-study.md": "common/references/game-design-balance-study.md",
@@ -1128,6 +1143,7 @@
   "skill-tree-game-design-mechanics": {
     "references": {
       "decision-governance.md": "common/references/decision-governance.md",
+      "pending-task-intake.md": "common/references/pending-task-intake.md",
       "document-rules.md": "common/references/document-rules.md",
       "game-design-atlas.md": "common/references/game-design-atlas.md",
       "game-design-disciplines.md": "common/references/game-design-disciplines.md",
@@ -1339,6 +1355,7 @@
   "skill-tree-plugins": {
     "references": {
       "decision-governance.md": "common/references/decision-governance.md",
+      "pending-task-intake.md": "common/references/pending-task-intake.md",
       "installation-profile.md": "common/references/installation-profile.md",
       "plugin-invocation.md": "common/references/plugin-invocation.md",
       "validation-policy.md": "common/references/validation-policy.md"
@@ -1548,6 +1565,28 @@
       "workflow-state.py": "common/scripts/workflow-state.py",
       "api-contract-locks.js": "lib/api-contract-locks.js",
       "development-policies.js": "lib/development-policies.js"
+    }
+  },
+  "skill-tree-whats-next": {
+    "references": {
+      "decision-governance.md": "common/references/decision-governance.md",
+      "document-rules.md": "common/references/document-rules.md",
+      "future-workflow.md": "common/references/future-workflow.md",
+      "installation-profile.md": "common/references/installation-profile.md",
+      "validation-policy.md": "common/references/validation-policy.md",
+      "whats-next.md": "common/references/whats-next.md",
+      "pending-task-intake.md": "common/references/pending-task-intake.md",
+      "workflow-metadata.md": "common/references/workflow-metadata.md",
+      "run-workspaces.md": "common/references/run-workspaces.md",
+      "plugin-invocation.md": "common/references/plugin-invocation.md"
+    },
+    "scripts": {
+      "decision-governance.py": "common/scripts/decision-governance.py",
+      "decision-orchestration.py": "common/scripts/decision-orchestration.py",
+      "run-workspaces.py": "common/scripts/run-workspaces.py",
+      "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "workflow-state.py": "common/scripts/workflow-state.py",
+      "whats-next.py": "common/scripts/whats-next.py"
     }
   }
 }

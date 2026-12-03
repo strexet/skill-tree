@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "composer_version": "1.0.0",
-  "release_version": "0.10.1",
+  "release_version": "0.13.0",
   "flavors": {
     "general": {
       "sections": "domains/general/sections.json",
@@ -174,6 +174,7 @@
     "skill-tree-process-future-pending",
     "skill-tree-repo-documentation",
     "skill-tree-repo-documentation-audit",
+    "skill-tree-whats-next",
     "skill-tree-work-through-next"
   ]
 }

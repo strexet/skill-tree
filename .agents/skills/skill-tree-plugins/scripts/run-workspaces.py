@@ -405,6 +405,13 @@ def provision(store, run, payload):
     run['workspace'] = spec
     run['cleanup_origin_sha256'] = locator_path_sha256(path)
     run['delivery'] = {'implementation': 'in-progress', 'publication': 'not-requested', 'status': 'implementation-in-progress', 'authorization': payload.get('delivery_authorization', {})}
+    if payload.get('full_cycle_delivery') is True or run.get('full_cycle_wave'):
+        grant = run['delivery']['authorization']
+        instruction=grant.get('owner_instruction',grant.get('instruction'))
+        run['delivery']['final_qualification'] = {
+            'run_id': run['id'], 'target_branch': grant['target_branch'],
+            'owner_instruction_sha256': hashlib.sha256(instruction.encode()).hexdigest(),
+        }
     run['workspace_state'] = 'reserved'
     return path
 
@@ -818,7 +825,7 @@ def recover_locator(store, payload, *, bootstrap_state_sha256=None):
         if payload.get('queue_id') != registry['queue_id']:
             raise RunError('Recovery requires the exact queue ID')
         mapping = payload.get('worktrees', {})
-        required={rid for rid,run in registry['runs'].items() if not delivery_finished(run)}
+        required = {rid for rid, run in registry['runs'].items() if requires_worktree_locator(run)}
         if not isinstance(mapping,dict) or not required.issubset(mapping) or set(mapping)-set(registry['runs']):
             raise RunError('Recovery requires every unfinished retained run locator and rejects unknown run IDs')
         restored, pending = {}, {}
@@ -908,6 +915,13 @@ def publication_lock(root, remote, target):
         yield
     finally:
         path.unlink(missing_ok=True)
+
+def requires_worktree_locator(run):
+    delivery = run.get('delivery', {})
+    director_handoff = (run.get('reviewed_local_delivery') and run.get('workspace', {}).get('dispatch_owner_token')
+                        and delivery.get('status') == 'review-ready' and delivery.get('publication') == 'not-requested')
+    return not delivery_finished(run) or bool(director_handoff)
+
 
 def local_merge_order(run):
     authorization = run.get('delivery', {}).get('authorization', {})
@@ -1755,8 +1769,9 @@ def run_local_merge(root, source_root, preparation, *, fast_forward=False):
             if signature not in {'G','U'}:
                 raise RunError('The reviewed merge source does not have a current valid Git signature')
         allow_staged = preparation.get('allow_unrelated_staged', False)
-        dirt = {path for path in local_worktree_dirt(root, allow_staged=allow_staged)
-                if not local_unchanged_file(root, path)}
+        dirt = local_worktree_dirt(root, allow_staged=allow_staged)
+        unchanged = {path for path in dirt if local_unchanged_file(root, path)}
+        dirt.difference_update(unchanged)
         if allow_staged:
             dirt.update(local_git_paths(root, 'diff', '--cached', '--name-only', '--no-renames', '-z', '--'))
         local_preflight_collisions(root, preparation['incoming'], dirt)
@@ -1765,6 +1780,17 @@ def run_local_merge(root, source_root, preparation, *, fast_forward=False):
             hooks.mkdir()
             index = Path(workspace) / 'index'
             shutil.copy2(index_path, index)
+            # Refresh only byte- and mode-verified incoming files on the copied index.
+            # The protected checkout still checks the refreshed entries before updating.
+            refresh = sorted(unchanged.intersection(preparation['incoming']))
+            if refresh:
+                result = local_git(root, '-c', f'core.hooksPath={hooks}', '-c', 'core.ignoreStat=false',
+                                   'add', '--refresh', '--', *refresh, index=index, accepted=(0, 1))
+                for relative in refresh:
+                    if not local_unchanged_file(root, relative):
+                        raise RunError('Incoming path has a tracked worktree collision after index refresh: ' + repr(relative))
+                if result.returncode:
+                    raise RunError('Could not refresh stat metadata for the verified incoming files')
             merge = source_head if fast_forward else local_git_text(
                 root, 'commit-tree', preparation['source_tree'], signing, '-p', target_head,
                 '-p', source_head, '-m', f'Merge {source_ref} into {target_ref}')
