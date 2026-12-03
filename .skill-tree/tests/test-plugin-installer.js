@@ -54,13 +54,40 @@ function setup(t) {
   return {base, root, sources, marker, guard};
 }
 
-function run(f, flags = [], {only = ['codex'], guard = f.guard, file = installer} = {}) {
+function run(f, flags = [], {only = ['codex'], guard = f.guard, file = installer, timeout = 30000} = {}) {
   const args = file === installer ?
     ['--target', f.root, '--flavor', 'general', ...only.flatMap(id => ['--only', id]), ...flags] : flags;
-  return spawnSync(process.execPath, [...(guard ? ['--require', guard] : []), file, ...args], {
-    cwd: f.base, encoding: 'utf8', timeout: 30000, input: '', env: {...process.env, NODE_PATH: ''},
+  const started = process.hrtime.bigint();
+  const result = spawnSync(process.execPath, [...(guard ? ['--require', guard] : []), file, ...args], {
+    cwd: f.base, encoding: 'utf8', timeout, input: '', env: {...process.env, NODE_PATH: ''},
   });
+  if (result.error || result.signal || result.status === null) {
+    const elapsed = Number(process.hrtime.bigint() - started) / 1e6;
+    throw new Error([
+      `Installer child ${path.basename(file)} failed after ${elapsed.toFixed(0)}ms (deadline ${timeout}ms)`,
+      `status=${result.status} signal=${result.signal ?? 'none'} code=${result.error?.code ?? 'none'}`,
+      `stdout:\n${result.stdout ?? ''}`,
+      `stderr:\n${result.stderr ?? ''}`,
+    ].join('\n'), {cause: result.error});
+  }
+  return result;
 }
+
+test('installer child timeouts fail with transport diagnostics while nonzero exits remain inspectable', t => {
+  const f = setup(t);
+  const stalled = write(f.base, 'stalled-child.cjs', 'setInterval(() => {}, 100);');
+  assert.throws(() => run(f, [], {file: stalled, guard: null, timeout: 500}), error => {
+    assert.equal(error.cause.code, 'ETIMEDOUT');
+    assert.match(error.message, /failed after \d+ms \(deadline 500ms\)/);
+    assert.match(error.message, /status=null signal=.+ code=ETIMEDOUT/);
+    assert.match(error.message, /stdout:[\s\S]*stderr:/);
+    return true;
+  });
+  const rejected = write(f.base, 'rejected-child.cjs', 'console.error("fixture rejection"); process.exitCode = 2;');
+  const result = run(f, [], {file: rejected, guard: null});
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /fixture rejection/);
+});
 
 function output(run) {
   return JSON.parse(run.stdout.split('\nDocumentation setup remains separate:')[0]);
