@@ -34,7 +34,14 @@ class RepositoryValidationTests(unittest.TestCase):
     def test_source_validation_excludes_self_installation_and_retains_source_checks(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo=Path(tmp)
-            shutil.copytree(ROOT,repo/'.skill-tree',ignore=shutil.ignore_patterns('installation','artifacts','__pycache__'))
+            # The separate full-source test covers navigation and repository
+            # history. This copy exercises only strict source and ownership.
+            source_paths = ('bin', 'common', 'config', 'domains', 'lib', 'scripts',
+                            'skills', 'src', 'templates', 'tests/fixtures/director',
+                            'examples/3d/workshop/review')
+            for relative in source_paths:
+                shutil.copytree(ROOT / relative, repo / '.skill-tree' / relative,
+                                ignore=shutil.ignore_patterns('__pycache__'))
             for name in ['AGENTS.md','CLAUDE.md','GEMINI.md','README.md','LICENSE','package.json','install.sh','install.ps1']:
                 shutil.copy2(ROOT.parent/name,repo/name)
             installation=repo/'.skill-tree/installation'

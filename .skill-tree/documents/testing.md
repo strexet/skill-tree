@@ -4,7 +4,9 @@
 
 Python fixtures cover parsing, intake, selection, scoped controllers, state recovery, evidence, source integration and review gates. Node fixtures cover composition, owned installation, providers, execution bindings and standalone flavor installation. Fixtures use temporary repositories and explicit local simulations.
 
-Strict source validation checks canonical structure, generated resources, prose and navigation. Installed maintenance snapshots and transaction backups use separate receipt verification. The installed repository-documentation validator additionally requires the complete current-document set.
+On Node 22 and newer, the Node suite schedules long integration files first. The suite defaults to at most four workers where the native runner supports concurrency controls. Set `SKILL_TREE_NODE_TEST_CONCURRENCY` to a positive integer to override the Node worker budget. The Python suite defaults to at most four independent module workers. Run `npm run test:py -- --jobs 1` for the serial reference.
+
+Strict source validation checks canonical structure, generated resources, prose and navigation. The source delivery suite runs strict validation once. The standalone `npm run sync:check` command remains available for focused generation checks. Installed maintenance snapshots and transaction backups use separate receipt verification. The installed repository-documentation validator additionally requires the complete current-document set.
 
 The installed profile exposes package-script recipes and source-role recipes declared in `.skill-tree/config/repository.json`. Source declarations retain stable IDs and input fingerprints. Target declarations in `.skill-tree/validation-recipes.json` supplement the recipe map; collisions reject composition.
 

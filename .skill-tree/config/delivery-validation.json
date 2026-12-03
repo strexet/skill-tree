@@ -1,18 +1,6 @@
 {
   "schema": 1,
   "recipes": {
-    "delivery-package-sync": {
-      "lane": "unit",
-      "argv": [
-        "npm",
-        "run",
-        "sync:check"
-      ],
-      "delivery_validation": {
-        "path": ".skill-tree/config/source-delivery-suite.json",
-        "check_id": "sync-packages"
-      }
-    },
     "delivery-strict-repository": {
       "lane": "unit",
       "argv": [
