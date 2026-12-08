@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import json
 from datetime import datetime, timedelta
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -756,6 +757,64 @@ class RunWorkspaceTests(unittest.TestCase):
                 wf.start(wf.Store(self.root,allow_unselected=True),'all',workspace={'snapshot_ids':[chosen,wf.identity('T')]})
             provision.assert_not_called()
         self.assertEqual(before,self.store.state.read_bytes());self.assertEqual(locator,ws.runtime(self.root))
+    def test_full_cycle_rejects_git_environment_before_remote_lookup_or_reservation(self):
+        task = self.task('Preflight inherited Git settings before starting Full Cycle')
+        destination = self.base/'full-cycle-checkout'
+        trace = self.base/'git-trace.log'
+        request = self.base/'start.json'
+        request.write_text(json.dumps({
+            'expected_source_hash': wf.file_hash(self.store.future),
+            'branch': 'fixture/full-cycle',
+            'worktree': str(destination),
+            'full_cycle_delivery': True,
+            'delivery_authorization': {
+                'pr': True, 'merge': True, 'target_branch': 'develop',
+                'owner_instruction': 'Fixture Full Cycle authorization.',
+            },
+        }))
+        command = [
+            sys.executable, '-B', str(CORE/'common/scripts/workflow-state.py'), 'start',
+            str(self.root), '--standalone', '--mode', 'next', '--id', task, '--input', str(request),
+        ]
+        def durable_state():
+            return (
+                self.store.future.read_bytes(), self.store.state.read_bytes(),
+                ws.runtime_file(self.root).read_bytes(),
+                self.call(self.root, 'show-ref'),
+                self.call(self.root, 'worktree', 'list', '--porcelain'),
+                destination.exists(),
+            )
+
+        before = durable_state()
+        environment = {
+            key: value for key, value in os.environ.items()
+            if not key.startswith(('GIT_CONFIG_KEY_', 'GIT_CONFIG_VALUE_'))
+        }
+        environment.update(GIT_TRACE=str(trace), GIT_CONFIG_COUNT='1',
+                           GIT_CONFIG_KEY_0=f'url.{self.remote.as_uri()}.insteadOf',
+                           GIT_CONFIG_VALUE_0=str(self.remote))
+        refused = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=30)
+        self.assertEqual(refused.returncode, 2, refused.stdout+refused.stderr)
+        self.assertIn('Unsupported inherited Git setting at index 0', refused.stdout)
+        remote_operations = [
+            line for line in trace.read_text().splitlines()
+            if ' remote get-url ' in line or ' fetch ' in line
+        ]
+        self.assertEqual(remote_operations, [])
+        self.assertEqual(durable_state(), before)
+
+        environment.update(GIT_CONFIG_KEY_0='color.ui', GIT_CONFIG_VALUE_0='never')
+        started = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=30)
+        self.assertEqual(started.returncode, 0, started.stdout+started.stderr)
+        run = json.loads(started.stdout)
+        self.assertEqual(run['snapshot'], [task])
+        registry = json.loads(self.store.state.read_bytes())['run_registry']
+        self.assertEqual(set(registry['runs']), {run['id']})
+        self.assertEqual(registry['claims'], {task: run['id']})
+        self.assertEqual(self.location(run), destination)
+        self.assertEqual(self.call(destination, 'branch', '--show-current'), 'fixture/full-cycle')
+        self.assertIn(f'worktree {destination}', self.call(self.root, 'worktree', 'list', '--porcelain'))
+
     def test_group_preview_from_linked_checkout_uses_canonical_queue_and_frozen_scope(self):
         dep = self.task('Outside prerequisite', topic='infrastructure', priority=130)
         first = self.task('First grouped root', [dep], topic='director')
