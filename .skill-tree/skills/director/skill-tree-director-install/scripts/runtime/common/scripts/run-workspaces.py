@@ -709,7 +709,7 @@ def retained_ignored_entry(path, entry, retained, index):
         return relative in retained
     files = local_git_paths(path, 'ls-files', '--others', '--ignored', '--exclude-standard', '-z',
                             '--', relative, index=index)
-    # A directory left empty after evidence retention holds no local data.
+    # Accept an ignored directory only when every file inside is verified retained evidence.
     return files <= retained
 
 

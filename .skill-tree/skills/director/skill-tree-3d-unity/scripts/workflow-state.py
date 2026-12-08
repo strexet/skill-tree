@@ -3037,7 +3037,7 @@ def retain_ignored_evidence(store, run, checkout, relative, expected):
 
 def retained_history_evidence(store, run_id, reference):
     expected, relative = reference.get('sha256'), reference.get('path')
-    if not isinstance(expected, str) or not re.fullmatch(r'[a-f0-9]{64}', expected) or not workspaces.repository_relative(relative):
+    if not valid_id(run_id, 'WR') or not isinstance(expected, str) or not re.fullmatch(r'[a-f0-9]{64}', expected) or not workspaces.repository_relative(relative):
         return False
     try:
         return retained_evidence_hash(store, run_id, expected, relative) == expected
