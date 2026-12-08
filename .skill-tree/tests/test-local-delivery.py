@@ -502,6 +502,126 @@ class LocalDeliveryTests(unittest.TestCase):
         history, = wf.history(wf.Store(self.root), self.tid)
         self.assertTrue(history['acceptance'][0]['evidence'][0]['available'])
 
+    def record_canonical_runner_result(self, content='{"result":"pass"}',
+                                       relative='.skill-tree/history/check-runner-results/c-fixture-runner.json'):
+        # Run checks store runner results in the canonical history, never in the run worktree.
+        path = self.root/relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+        store = wf.Store(self.root, self.run['id'])
+        with store.lock():
+            text = store.text()
+            state = store.load(text)
+            run = state['run_registry']['runs'][self.run['id']]
+            run.setdefault('revalidation_source_reviews', {})[self.tid] = {
+                'sources': {}, 'evidence': [{'path':relative, 'sha256':wf.file_hash(path), 'available':True}]}
+            store.save(text, state, update_navigation=False)
+        return relative, path
+
+    def test_cleanup_accepts_canonical_history_evidence(self):
+        self.start_reviewed_controller('all')
+        self.accept_scoped_source(self.tid, commit_evidence=True)
+        self.git(self.root, 'worktree', 'lock', self.source)
+        held = self.finish_historically_merged_fixture()
+        self.assertEqual(held['delivery']['worktree_cleanup']['status'], 'deferred')
+        self.git(self.root, 'worktree', 'unlock', self.source)
+        relative, path = self.record_canonical_runner_result()
+        digest = wf.file_hash(path)
+        path.write_text('{"result":"changed"}')
+        changed = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(changed['status'], 'deferred')
+        self.assertIn('Canonical history evidence differs', changed['reason'])
+        path.unlink()
+        missing = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(missing['status'], 'deferred')
+        self.assertIn('Required evidence is unavailable at the recorded source commit: '+relative, missing['reason'])
+        self.assertTrue(self.source.is_dir())
+        path.write_text('{"result":"pass"}')
+        cleanup = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(cleanup['status'], 'removed', cleanup.get('reason'))
+        self.assertEqual(cleanup['canonical_evidence'], [{'path':relative, 'sha256':digest}])
+        self.assertNotIn('ignored_evidence', cleanup)
+        self.assertFalse(self.source.exists())
+        self.assertEqual(path.read_text(), '{"result":"pass"}')
+
+    def test_canonical_history_evidence_precedes_ignored_classification(self):
+        self.start_reviewed_controller('all')
+        self.ignore_in_checkout('/.skill-tree/history/')
+        self.accept_scoped_source(self.tid, commit_evidence=True)
+        self.git(self.root, 'worktree', 'lock', self.source)
+        self.finish_historically_merged_fixture()
+        self.git(self.root, 'worktree', 'unlock', self.source)
+        relative, path = self.record_canonical_runner_result()
+        cleanup = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(cleanup['status'], 'removed', cleanup.get('reason'))
+        self.assertEqual(cleanup['canonical_evidence'], [{'path':relative, 'sha256':wf.file_hash(path)}])
+        self.assertNotIn(relative, [row['path'] for row in cleanup.get('ignored_evidence', [])])
+
+    def test_cleanup_defers_on_a_symlinked_canonical_runner_result(self):
+        self.start_reviewed_controller('all')
+        self.accept_scoped_source(self.tid, commit_evidence=True)
+        self.git(self.root, 'worktree', 'lock', self.source)
+        self.finish_historically_merged_fixture()
+        self.git(self.root, 'worktree', 'unlock', self.source)
+        relative, path = self.record_canonical_runner_result()
+        outside = self.base/'outside-runner.json'
+        outside.write_bytes(path.read_bytes())
+        path.unlink()
+        path.symlink_to(outside)
+        held = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(held['status'], 'deferred')
+        self.assertIn(relative, held['reason'])
+        self.assertTrue(self.source.is_dir())
+
+    def test_external_removal_reports_canonical_runner_result(self):
+        self.start_reviewed_controller('all')
+        self.accept_scoped_source(self.tid, commit_evidence=True)
+        self.git(self.root, 'worktree', 'lock', self.source)
+        self.finish_historically_merged_fixture()
+        self.git(self.root, 'worktree', 'unlock', self.source)
+        self.git(self.root, 'worktree', 'remove', '--force', self.source)
+        relative, path = self.record_canonical_runner_result()
+        observed = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']), {'external_removal':{
+            'worktree':str(self.source), 'reference':'Fixture owner removed the delivered worktree.'}})
+        self.assertEqual(observed['status'], 'removed', observed.get('reason'))
+        self.assertEqual(observed['removal'], 'external')
+        self.assertEqual(observed['canonical_evidence'], [{'path':relative, 'sha256':wf.file_hash(path)}])
+
+    def test_in_place_cleanup_combines_retained_and_canonical_evidence(self):
+        self.start_reviewed_controller('all')
+        self.ignore_in_checkout('/evidence/')
+        self.accept_scoped_source(self.tid, evidence='evidence/behavior.json')
+        unrelated = self.source/'evidence'/'local-notes.log'
+        unrelated.write_text('Ignored local data outside the recorded evidence.')
+        held = self.finish_historically_merged_fixture()
+        self.assertEqual(held['delivery']['worktree_cleanup']['status'], 'deferred')
+        unrelated.unlink()
+        relative, path = self.record_canonical_runner_result()
+        cleanup = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(cleanup['status'], 'removed', cleanup.get('reason'))
+        self.assertEqual([row['status'] for row in cleanup['ignored_evidence']], ['retained'])
+        self.assertEqual(cleanup['canonical_evidence'], [{'path':relative, 'sha256':wf.file_hash(path)}])
+        self.assertFalse(self.source.exists())
+
+    def test_other_history_evidence_is_not_accepted_as_canonical(self):
+        self.start_reviewed_controller('all')
+        self.accept_scoped_source(self.tid, commit_evidence=True)
+        self.git(self.root, 'worktree', 'lock', self.source)
+        self.finish_historically_merged_fixture()
+        self.git(self.root, 'worktree', 'unlock', self.source)
+        relative, _ = self.record_canonical_runner_result(relative='.skill-tree/history/run-notes/fixture.json')
+        held = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(held['status'], 'deferred')
+        self.assertIn('Required evidence is unavailable at the recorded source commit: '+relative, held['reason'])
+        self.assertTrue(self.source.is_dir())
+
+    def test_cleanup_evidence_walk_reaches_recorded_runner_results(self):
+        pointer = {'path':'.skill-tree/history/check-runner-results/c-fixture.json', 'sha256':'a'*64}
+        outcome = {'check_results':[{'check_id':'behavior', 'result':{
+            'result':'pass', 'evidence':[{'path':'report.json', 'sha256':'b'*64, 'available':True}],
+            'runner_result':pointer}}]}
+        self.assertIn(pointer, list(wf.cleanup_evidence_records([outcome])))
+
     def test_cleanup_defers_evidence_that_is_neither_committed_nor_ignored(self):
         self.start_reviewed_controller('all')
         self.accept_scoped_source(self.tid, evidence='evidence/behavior.json')
@@ -678,6 +798,8 @@ class LocalDeliveryTests(unittest.TestCase):
         self.start_reviewed_controller('next')
         self.assertEqual(self.run['workspace']['base_commit'],self.start_head)
         self.assertEqual(self.run['workspace']['base_branch'],'release/example')
+        self.assertEqual(self.run['workspace']['branch'], 'skill-tree/' + self.run['id'].lower())
+        self.assertEqual(self.git(self.source, 'branch', '--show-current'), self.run['workspace']['branch'])
         self.assertEqual(self.git(self.root,'branch','--show-current'),'main')
         task=self.accept_scoped_source(self.tid)
         self.assertEqual(len(task['commits']),1)
