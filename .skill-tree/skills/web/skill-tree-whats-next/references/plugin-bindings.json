@@ -17,10 +17,10 @@
     "references/workflow-metadata.md": "bc6ba09ac287455e6ce17fe2e4f61b3d9861ba9a8caace7d20e3532e47a7d0d5",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "dd1b6fb5dfb56b93ad531abf87f4f713b5934156133007bb4014b56ec9f285e5",
-    "scripts/run-workspaces.py": "1fc33b480fac8938d71c1d00068a162a1492bed5d312a5780604255aafd70379",
+    "scripts/run-workspaces.py": "65499673a12b8a0c87d42c2b0022af15b0c0c79680df3486bd1af806c0526fbd",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
     "scripts/whats-next.py": "eb1e4f5bc5c5f5c3d70fb312edec043cb57408f84263f3308c00aed8bb0ff502",
-    "scripts/workflow-state.py": "f2131ceb8312ed789b72171200083272e39cfc47290925ea379e418504c3098d"
+    "scripts/workflow-state.py": "351a426e0ba186f94308c51cba2fd59b4f5f08aa0e798580ed35c7e07039a377"
   },
   "schema": 1
 }
