@@ -667,7 +667,8 @@ def verify_external_worktree_removal(root, registry, run, requested, attempt):
     return locator_path_sha256(origin)
 
 
-def cleanup_source_guard(path, source_ref, source_head, retained=frozenset()):
+def cleanup_source_guard(path, source_ref, source_head, retained=None):
+    retained = retained or {}
     current = checked_out_branch(path)
     if (current['ref'], current['head']) != (source_ref, source_head):
         raise RunError('The worktree branch or head changed after delivery')
@@ -700,7 +701,7 @@ def cleanup_source_guard(path, source_ref, source_head, retained=frozenset()):
 
 
 def retained_ignored_entry(path, entry, retained, index):
-    """Accept only ignored files that cleanup verified and retained as run evidence."""
+    """Accept only ignored files whose current bytes match retained run evidence."""
     if not retained or not entry.startswith(b'!! '):
         return False
     try:
@@ -708,11 +709,20 @@ def retained_ignored_entry(path, entry, retained, index):
     except UnicodeError:
         return False
     if not relative.endswith('/'):
-        return relative in retained
+        return retained_file_matches(path, relative, retained)
     files = local_git_paths(path, 'ls-files', '--others', '--ignored', '--exclude-standard', '-z',
                             '--', relative, index=index)
-    # Accept an ignored directory only when every file inside is verified retained evidence.
-    return files <= retained
+    # Accept an ignored directory only when every file inside is matching retained evidence.
+    return all(retained_file_matches(path, name, retained) for name in files)
+
+
+def retained_file_matches(path, relative, retained):
+    expected = retained.get(relative)
+    target = path/relative
+    if (expected is None or any((path/parent).is_symlink() for parent in Path(relative).parents)
+            or target.is_symlink() or not target.is_file()):
+        return False
+    return hashlib.sha256(target.read_bytes()).hexdigest() == expected
 
 
 def remove_controller_worktree(root, path):

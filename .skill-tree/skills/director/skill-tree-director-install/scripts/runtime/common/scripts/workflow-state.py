@@ -3014,15 +3014,20 @@ def retained_evidence_hash(store, run_id, expected, relative):
 
 
 def retain_ignored_evidence(store, run, checkout, relative, expected):
-    """Copy a verified ignored worktree file into the canonical checkout before removal."""
+    """Copy a verified ignored worktree file into the canonical checkout before removal.
+
+    A worktree copy always matches the recorded digest; a missing one requires a retained copy."""
+    source = checkout/relative
+    present = source.exists() or source.is_symlink()
+    if present and (source.is_symlink() or not source.is_file() or file_hash(source) != expected):
+        raise WorkflowError('Ignored evidence in the worktree differs from the recorded digest: '+relative)
     retained = retained_evidence_hash(store, run['id'], expected, relative)
     if retained == expected:
         return
     if retained is not None:
         raise WorkflowError('The retained copy of ignored evidence differs from the recorded digest: '+relative)
-    source = checkout/relative
-    if source.is_symlink() or not source.is_file() or file_hash(source) != expected:
-        raise WorkflowError('Ignored evidence in the worktree differs from the recorded digest: '+relative)
+    if not present:
+        raise WorkflowError('Ignored evidence is missing from the worktree and has no retained copy: '+relative)
     target = store.owned(retained_evidence_path(run['id'], expected, relative))
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name('.'+target.name+'.'+uuid.uuid4().hex+'.tmp')
@@ -3062,7 +3067,8 @@ def cleanup_source_evidence(store, run, source_head, checkout=None):
     evidence = list(cleanup_evidence_records([outcomes, run.get('revalidated_checks', {}),
                                              run.get('revalidation_source_reviews', {})]))
     ignored = []
-    for relative, expected in sorted({(item['path'], item['sha256']) for item in evidence if item.get('available', True)}):
+    recorded = {(item['path'], item['sha256']) for item in evidence if item.get('available', True)}
+    for relative, expected in sorted(recorded, key=lambda item: (str(item[0]), str(item[1]))):
         if not expected:
             raise WorkflowError('Required evidence is unavailable at the recorded source commit: '+str(relative))
         committed = workspaces.committed_file_hash(store.root, source_head, relative)
@@ -3174,7 +3180,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
                 raise WorkflowError('The original staged worktree reappeared during cleanup reconciliation')
             return persist('removed',ignored=ignored)
         ignored = cleanup_source_evidence(store, run, scope['source_head'], checkout=path)
-        retained = frozenset(item['path'] for item in ignored)
+        retained = {item['path']:item['sha256'] for item in ignored}
         workspaces.cleanup_source_guard(path, scope['source_ref'], scope['source_head'], retained)
         cleanup_target_guard(store, scope)
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired) as error:

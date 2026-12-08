@@ -376,6 +376,50 @@ class LocalDeliveryTests(unittest.TestCase):
         self.assertEqual(proof['retained_path'], retained)
         self.assertEqual(wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id'])), cleanup)
 
+    def test_cleanup_removes_worktree_holding_only_verified_ignored_evidence(self):
+        self.start_reviewed_controller('all')
+        self.ignore_in_checkout('/evidence/')
+        self.accept_scoped_source(self.tid, evidence='evidence/behavior.json')
+        digest = wf.file_hash(self.source/'evidence'/'behavior.json')
+        result = self.finish_historically_merged_fixture()
+        cleanup = result['delivery']['worktree_cleanup']
+        retained = '.skill-tree/run-evidence/'+self.run['id'].lower()+'/retained/'+digest+'/evidence/behavior.json'
+        self.assertEqual(cleanup['status'], 'removed', cleanup.get('reason'))
+        self.assertEqual(cleanup['ignored_evidence'], [{
+            'path':'evidence/behavior.json', 'sha256':digest, 'status':'retained', 'retained_path':retained}])
+        self.assertFalse(self.source.exists())
+        self.assertEqual(wf.file_hash(self.root/retained), digest)
+
+    def test_cleanup_preserves_ignored_evidence_changed_after_retention(self):
+        self.start_reviewed_controller('all')
+        self.ignore_in_checkout('/evidence/')
+        self.accept_scoped_source(self.tid, evidence='evidence/behavior.json')
+        unrelated = self.source/'evidence'/'local-notes.log'
+        unrelated.write_text('Ignored local data outside the recorded evidence.')
+        held = self.finish_historically_merged_fixture()
+        self.assertEqual(held['delivery']['worktree_cleanup']['status'], 'deferred')
+        unrelated.unlink()
+        changed = self.source/'evidence'/'behavior.json'
+        changed.write_text('{"rerun":"newer local result"}')
+        retry = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(retry['status'], 'deferred')
+        self.assertIn('differs from the recorded digest', retry['reason'])
+        self.assertEqual(changed.read_text(), '{"rerun":"newer local result"}')
+        changed.write_text('{}')
+        stage = ws.stage_controller_worktree
+
+        def change_after_staging(root, path, attempt):
+            staged = stage(root, path, attempt)
+            (staged/'evidence'/'behavior.json').write_text('{"rerun":"written during removal"}')
+            return staged
+
+        with patch.object(ws, 'stage_controller_worktree', side_effect=change_after_staging):
+            raced = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(raced['status'], 'deferred')
+        self.assertEqual(changed.read_text(), '{"rerun":"written during removal"}')
+        changed.write_text('{}')
+        self.assertEqual(wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))['status'], 'removed')
+
     def test_cleanup_acknowledges_external_removal_with_only_recorded_ignored_digests(self):
         self.start_reviewed_controller('all')
         self.ignore_in_checkout('/evidence/')
