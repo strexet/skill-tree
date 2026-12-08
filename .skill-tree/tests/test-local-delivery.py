@@ -390,6 +390,33 @@ class LocalDeliveryTests(unittest.TestCase):
         self.assertFalse(self.source.exists())
         self.assertEqual(wf.file_hash(self.root/retained), digest)
 
+    def test_cleanup_checks_file_level_ignored_evidence_and_rejects_a_symlink(self):
+        self.start_reviewed_controller('all')
+        self.ignore_in_checkout('*.result.json')
+        self.accept_scoped_source(self.tid, evidence='behavior.result.json')
+        evidence = self.source/'behavior.result.json'
+        digest = wf.file_hash(evidence)
+        retained = '.skill-tree/run-evidence/'+self.run['id'].lower()+'/retained/'+digest+'/behavior.result.json'
+        unrelated = self.source/'notes.result.json'
+        unrelated.write_text('Ignored local data outside the recorded evidence.')
+        held = self.finish_historically_merged_fixture()
+        self.assertEqual(held['delivery']['worktree_cleanup']['status'], 'deferred')
+        self.assertEqual((self.root/retained).read_text(), '{}')
+        unrelated.unlink()
+        outside = self.base/'outside-evidence.json'
+        outside.write_text('{}')
+        evidence.unlink()
+        evidence.symlink_to(outside)
+        linked = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(linked['status'], 'deferred')
+        self.assertTrue(evidence.is_symlink())
+        evidence.unlink()
+        evidence.write_text('{}')
+        cleanup = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(cleanup['status'], 'removed', cleanup.get('reason'))
+        self.assertEqual(cleanup['ignored_evidence'][0]['status'], 'retained')
+        self.assertEqual(outside.read_text(), '{}')
+
     def test_cleanup_preserves_ignored_evidence_changed_after_retention(self):
         self.start_reviewed_controller('all')
         self.ignore_in_checkout('/evidence/')

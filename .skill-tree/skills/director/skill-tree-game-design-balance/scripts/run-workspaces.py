@@ -722,7 +722,11 @@ def retained_file_matches(path, relative, retained):
     if (expected is None or any((path/parent).is_symlink() for parent in Path(relative).parents)
             or target.is_symlink() or not target.is_file()):
         return False
-    return hashlib.sha256(target.read_bytes()).hexdigest() == expected
+    digest = hashlib.sha256()
+    with target.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b''):
+            digest.update(chunk)
+    return digest.hexdigest() == expected
 
 
 def remove_controller_worktree(root, path):
