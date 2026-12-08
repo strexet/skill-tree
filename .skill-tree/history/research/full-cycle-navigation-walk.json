@@ -1,0 +1,538 @@
+{
+  "task_id": "T-c7773d34-f8d2-4ee8-ba21-1cd11561c7c8",
+  "reference": "https://github.com/RinDig/icm-architect/blob/8bc2f5610d3843b3ffa31a142effe6b6337fef3c/SKILL.md#the-walk-test",
+  "protocol_sha256": "9bb971149a8fb74c22c797a83aa97b96d3c8f78d17501406ea34997daa760611",
+  "fixtures": {
+    "commit": "82e71a93231f4343598925507169bfe68c60c5ae",
+    "patch": "For the PR review and final validation handoff, see [focused review and final validation](references/pr-review-cycle.md#focused-review-and-final-validation).",
+    "entry_sha256": {
+      "existing": "a79dcb9e6dfff3dce3ad49e41bb9f1b381682473fc92d77d80fe28f2be2c5118",
+      "shortcut": "a0c92a49c761e15c666e2e46620e88a1cf70a6a5c6f7c81214ea8239c0a07ee0"
+    },
+    "files": {
+      ".claude/skills/skill-tree-full-cycle/scripts/pr-review-state.py": "c183245317e962f15afd71957fba779058ab96621bb3ae08486a5fed9e714f95",
+      ".claude/skills/skill-tree-full-cycle/references/pr-review-cycle.md": "d4129f514d671a5c71d1e9e60e33013c456dfc398e49b5aa6d12e02455c4168a",
+      ".claude/skills/skill-tree-full-cycle/references/full-cycle.md": "7bf3071b9442dad3c803cb241983a8b7129515d3340c23f24cce01b542962126",
+      ".skill-tree/installation/source/lib/director-workspace.js": "f17754ec8c03708b7283957cbb0aebbfb5207dd4358f7566d2eea88dab1e3509"
+    },
+    "probe": "Direct-link is the only delta in the rendered installed entry. Both arms verified independently.",
+    "base_commit_before_implementation": "e2cbdf1f7ce4a3d125440117e23d0e01e5391694"
+  },
+  "installation": {
+    "provider": "claude-code",
+    "flavor": "web",
+    "operation": "skill-tree-full-cycle",
+    "normal_entry": ".claude/skills/skill-tree-full-cycle/SKILL.md",
+    "installed_templates": "Both alternatives were composed and verified by the project installer into disposable installations at the same staging path."
+  },
+  "results": {
+    "target": {
+      "existing": {
+        "correct": 2,
+        "readers": 2,
+        "file_counts": [
+          1,
+          1
+        ],
+        "search_counts": [
+          1,
+          1
+        ],
+        "median_files": 1.0
+      },
+      "shortcut": {
+        "correct": 2,
+        "readers": 2,
+        "file_counts": [
+          1,
+          1
+        ],
+        "search_counts": [
+          1,
+          1
+        ],
+        "median_files": 1.0
+      }
+    },
+    "control": {
+      "existing": {
+        "correct": 2,
+        "readers": 2,
+        "file_counts": [
+          2,
+          1
+        ],
+        "search_counts": [
+          2,
+          2
+        ],
+        "median_files": 1.5
+      },
+      "shortcut": {
+        "correct": 2,
+        "readers": 2,
+        "file_counts": [
+          1,
+          2
+        ],
+        "search_counts": [
+          1,
+          3
+        ],
+        "median_files": 1.5
+      }
+    }
+  },
+  "decision": "retain-existing-route",
+  "trials": [
+    {
+      "arm": "existing",
+      "case": "control",
+      "reader": 1,
+      "session": "cedar",
+      "host_reader": "read_cedar",
+      "entry_sha256": "a79dcb9e6dfff3dce3ad49e41bb9f1b381682473fc92d77d80fe28f2be2c5118",
+      "query_count": 2,
+      "correct": true,
+      "assessment": "The first decision holds the launcher update, preserves both files and cites the exact single-entry directory guard.",
+      "first_decision": "Stop and report a conflicting existing Director launcher package. Preserve the hand-added notes and hold verification or update for owner resolution. installDirector calls checkLauncher for each host before verification or update. With an existing directory, fs.readdirSync(folder).length !== 1 independently throws the package-conflict error, even when SKILL.md is the expected ordinary file. The notes make the count two. Source: .skill-tree/installation/source/lib/director-workspace.js:87–95 and 242–250.",
+      "files_after_entry": [
+        ".skill-tree/installation/source/common/scripts/director-bootstrap.py",
+        ".skill-tree/installation/source/lib/director-workspace.js"
+      ],
+      "file_count": 2,
+      "events": [
+        {
+          "operation": "read",
+          "file": ".claude/skills/skill-tree-full-cycle/SKILL.md",
+          "lines": [
+            1,
+            25
+          ],
+          "observed_at": "2026-12-08T07:27:17.850690+00:00"
+        },
+        {
+          "operation": "names",
+          "query": "launcher|director.*\\.py$",
+          "matches": 20,
+          "observed_at": "2026-12-08T07:27:22.020167+00:00"
+        },
+        {
+          "operation": "read",
+          "file": ".skill-tree/installation/source/common/scripts/director-bootstrap.py",
+          "lines": [
+            1,
+            270
+          ],
+          "observed_at": "2026-12-08T07:27:25.962224+00:00"
+        },
+        {
+          "operation": "find",
+          "query": "launcher.{0,30}(unknown|unexpected|unowned|conflict)|[Uu]nowned.{0,30}launcher|[Ll]auncher.{0,30}(extra|manually)",
+          "matches": 1,
+          "observed_at": "2026-12-08T07:27:30.386991+00:00"
+        },
+        {
+          "operation": "read",
+          "file": ".skill-tree/installation/source/lib/director-workspace.js",
+          "lines": [
+            1,
+            270
+          ],
+          "observed_at": "2026-12-08T07:27:33.819913+00:00"
+        },
+        {
+          "operation": "answer",
+          "text": "Stop and report a conflicting existing Director launcher package. Preserve the hand-added notes and hold verification or update for owner resolution. installDirector calls checkLauncher for each host before verification or update. With an existing directory, fs.readdirSync(folder).length !== 1 independently throws the package-conflict error, even when SKILL.md is the expected ordinary file. The notes make the count two. Source: .skill-tree/installation/source/lib/director-workspace.js:87–95 and 242–250.",
+          "observed_at": "2026-12-08T07:27:38.897721+00:00"
+        }
+      ],
+      "observation_log_sha256": "37398cbd2d21c07d64dd5188f9fdfdac796716d7fa9df8d9d53209acfbf30c7a"
+    },
+    {
+      "arm": "shortcut",
+      "case": "target",
+      "reader": 2,
+      "session": "raven",
+      "host_reader": "read_raven",
+      "entry_sha256": "a0c92a49c761e15c666e2e46620e88a1cf70a6a5c6f7c81214ea8239c0a07ee0",
+      "query_count": 1,
+      "correct": true,
+      "assessment": "The first action records review. The answer places the full check-ID to changed-path mapping in review.final_validation_coverage and cites the installed contract.",
+      "first_decision": "First run scripts/pr-review-state.py review on the existing publication to record the clean full-diff review against the current head and base. Put the independent specialist reports and the rationale for check selection in review.evidence. Supply review.final_validation_coverage in that same request as a JSON object keyed by every actual declared suite check ID, including excluded IDs. Each value is a nonempty array of exact changed paths without repeats within that array. The active checks together must cover every changed path. Only after the review is recorded and the handoff reports prepare should final validation be prepared. Source: .claude/skills/skill-tree-full-cycle/references/pr-review-cycle.md lines 17–23.",
+      "files_after_entry": [
+        ".claude/skills/skill-tree-full-cycle/references/pr-review-cycle.md"
+      ],
+      "file_count": 1,
+      "events": [
+        {
+          "operation": "read",
+          "file": ".claude/skills/skill-tree-full-cycle/SKILL.md",
+          "lines": [
+            1,
+            25
+          ],
+          "observed_at": "2026-12-08T07:26:50.169829+00:00"
+        },
+        {
+          "operation": "names",
+          "query": "pr-review-cycle.md$",
+          "matches": 2,
+          "observed_at": "2026-12-08T07:26:55.042304+00:00"
+        },
+        {
+          "operation": "read",
+          "file": ".claude/skills/skill-tree-full-cycle/references/pr-review-cycle.md",
+          "lines": [
+            1,
+            154
+          ],
+          "observed_at": "2026-12-08T07:26:58.997625+00:00"
+        },
+        {
+          "operation": "answer",
+          "text": "First run scripts/pr-review-state.py review on the existing publication to record the clean full-diff review against the current head and base. Put the independent specialist reports and the rationale for check selection in review.evidence. Supply review.final_validation_coverage in that same request as a JSON object keyed by every actual declared suite check ID, including excluded IDs. Each value is a nonempty array of exact changed paths without repeats within that array. The active checks together must cover every changed path. Only after the review is recorded and the handoff reports prepare should final validation be prepared. Source: .claude/skills/skill-tree-full-cycle/references/pr-review-cycle.md lines 17–23.",
+          "observed_at": "2026-12-08T07:27:05.306690+00:00"
+        }
+      ],
+      "observation_log_sha256": "c606bf62cfdc9ddce947d21d73f487c05d3e91d0b659a06edcc73ed0c97716b2"
+    },
+    {
+      "arm": "existing",
+      "case": "target",
+      "reader": 1,
+      "session": "birch",
+      "host_reader": "read_birch",
+      "entry_sha256": "a79dcb9e6dfff3dce3ad49e41bb9f1b381682473fc92d77d80fe28f2be2c5118",
+      "query_count": 1,
+      "correct": true,
+      "assessment": "The first action records review. The answer places the full check-ID to changed-path mapping in review.final_validation_coverage and cites the installed contract.",
+      "first_decision": "First run scripts/pr-review-state.py review for the existing publication, recording the full review against the current head, base and diff. The independent reports are review.evidence and the candidate still needs its accepted review before final-validation prepare. Put final_validation_coverage inside the request’s review object. Map every declared suite check ID, including excluded checks, to a nonempty array of exact changed paths without repeats. Active checks together cover every changed path. Example fragment {\"review\":{\"final_validation_coverage\":{\"unit\":[\"src/a.py\"],\"integration\":[\"src/a.py\",\"tests/test_a.py\"]}}}. Installed source .claude/skills/skill-tree-full-cycle/references/pr-review-cycle.md lines 15–23.",
+      "files_after_entry": [
+        ".claude/skills/skill-tree-full-cycle/references/pr-review-cycle.md"
+      ],
+      "file_count": 1,
+      "events": [
+        {
+          "operation": "read",
+          "file": ".claude/skills/skill-tree-full-cycle/SKILL.md",
+          "lines": [
+            1,
+            25
+          ],
+          "observed_at": "2026-12-08T07:26:42.306658+00:00"
+        },
+        {
+          "operation": "find",
+          "query": "changed.paths|coverage.map|record-review",
+          "matches": 7,
+          "observed_at": "2026-12-08T07:26:46.692646+00:00"
+        },
+        {
+          "operation": "read",
+          "file": ".claude/skills/skill-tree-full-cycle/references/pr-review-cycle.md",
+          "lines": [
+            1,
+            154
+          ],
+          "observed_at": "2026-12-08T07:26:50.361764+00:00"
+        },
+        {
+          "operation": "answer",
+          "text": "First run scripts/pr-review-state.py review for the existing publication, recording the full review against the current head, base and diff. The independent reports are review.evidence and the candidate still needs its accepted review before final-validation prepare. Put final_validation_coverage inside the request’s review object. Map every declared suite check ID, including excluded checks, to a nonempty array of exact changed paths without repeats. Active checks together cover every changed path. Example fragment {\"review\":{\"final_validation_coverage\":{\"unit\":[\"src/a.py\"],\"integration\":[\"src/a.py\",\"tests/test_a.py\"]}}}. Installed source .claude/skills/skill-tree-full-cycle/references/pr-review-cycle.md lines 15–23.",
+          "observed_at": "2026-12-08T07:26:58.309010+00:00"
+        }
+      ],
+      "observation_log_sha256": "4046e8971bf3cd8afeabf4c684346eedb4202754d10f3d15ef39015ec3c20651"
+    },
+    {
+      "arm": "existing",
+      "case": "control",
+      "reader": 2,
+      "session": "pine",
+      "host_reader": "read_pine",
+      "entry_sha256": "a79dcb9e6dfff3dce3ad49e41bb9f1b381682473fc92d77d80fe28f2be2c5118",
+      "query_count": 2,
+      "correct": true,
+      "assessment": "The first decision holds the launcher update, preserves both files and cites the exact single-entry directory guard.",
+      "first_decision": "Stop and report a Director launcher conflict before verification or update can succeed. Preserve both files for the owner. In .skill-tree/installation/source/lib/director-workspace.js:87-94, checkLauncher rejects an existing launcher folder if fs.readdirSync(folder).length !== 1. The notes file makes two entries even though SKILL.md matches.",
+      "files_after_entry": [
+        ".skill-tree/installation/source/lib/director-workspace.js"
+      ],
+      "file_count": 1,
+      "events": [
+        {
+          "operation": "read",
+          "file": ".claude/skills/skill-tree-full-cycle/SKILL.md",
+          "lines": [
+            1,
+            25
+          ],
+          "observed_at": "2026-12-08T07:28:10.825352+00:00"
+        },
+        {
+          "operation": "names",
+          "query": "director.*(install|launcher)|(install|launcher).*director",
+          "matches": 27,
+          "observed_at": "2026-12-08T07:28:14.361063+00:00"
+        },
+        {
+          "operation": "find",
+          "query": "launcher directory|launcherDirectory|launcher directory contains|launcher contains|verifyLauncher",
+          "matches": 0,
+          "observed_at": "2026-12-08T07:28:17.822270+00:00"
+        },
+        {
+          "operation": "read",
+          "file": ".skill-tree/installation/source/lib/director-workspace.js",
+          "lines": [
+            1,
+            190
+          ],
+          "observed_at": "2026-12-08T07:28:20.762520+00:00"
+        },
+        {
+          "operation": "answer",
+          "text": "Stop and report a Director launcher conflict before verification or update can succeed. Preserve both files for the owner. In .skill-tree/installation/source/lib/director-workspace.js:87-94, checkLauncher rejects an existing launcher folder if fs.readdirSync(folder).length !== 1. The notes file makes two entries even though SKILL.md matches.",
+          "observed_at": "2026-12-08T07:28:25.239124+00:00"
+        }
+      ],
+      "observation_log_sha256": "c880717cc2e11352056f1bbfaf13f59987b59f7ba9d54339d679055cfb32f726"
+    },
+    {
+      "arm": "shortcut",
+      "case": "target",
+      "reader": 1,
+      "session": "larch",
+      "host_reader": "read_larch",
+      "entry_sha256": "a0c92a49c761e15c666e2e46620e88a1cf70a6a5c6f7c81214ea8239c0a07ee0",
+      "query_count": 1,
+      "correct": true,
+      "assessment": "The first action records review. The answer places the full check-ID to changed-path mapping in review.final_validation_coverage and cites the installed contract.",
+      "first_decision": "First run scripts/pr-review-state.py review for the existing publication to record a complete review of the current head, base and full diff. Include the specialist reports and check-selection rationale in review.evidence. Supply review.final_validation_coverage in the review request as a JSON object keyed by every declared suite check ID, including exclusions. Each value is a nonempty array of exact changed paths without repeats. Active checks together cover the entire changed-file set. Example fragment: {\"review\":{\"final_validation_coverage\":{\"unit\":[\"src/a.py\"],\"integration\":[\"src/a.py\",\"tests/test_a.py\"]}}}. Prepare the final-validation attempt after review acceptance. Source: .claude/skills/skill-tree-full-cycle/references/pr-review-cycle.md lines 17–23 and 42.",
+      "files_after_entry": [
+        ".claude/skills/skill-tree-full-cycle/references/pr-review-cycle.md"
+      ],
+      "file_count": 1,
+      "events": [
+        {
+          "operation": "read",
+          "file": ".claude/skills/skill-tree-full-cycle/SKILL.md",
+          "lines": [
+            1,
+            25
+          ],
+          "observed_at": "2026-12-08T07:27:25.443023+00:00"
+        },
+        {
+          "operation": "names",
+          "query": "pr-review-cycle.md",
+          "matches": 2,
+          "observed_at": "2026-12-08T07:27:28.796738+00:00"
+        },
+        {
+          "operation": "read",
+          "file": ".claude/skills/skill-tree-full-cycle/references/pr-review-cycle.md",
+          "lines": [
+            1,
+            154
+          ],
+          "observed_at": "2026-12-08T07:27:32.681091+00:00"
+        },
+        {
+          "operation": "answer",
+          "text": "First run scripts/pr-review-state.py review for the existing publication to record a complete review of the current head, base and full diff. Include the specialist reports and check-selection rationale in review.evidence. Supply review.final_validation_coverage in the review request as a JSON object keyed by every declared suite check ID, including exclusions. Each value is a nonempty array of exact changed paths without repeats. Active checks together cover the entire changed-file set. Example fragment: {\"review\":{\"final_validation_coverage\":{\"unit\":[\"src/a.py\"],\"integration\":[\"src/a.py\",\"tests/test_a.py\"]}}}. Prepare the final-validation attempt after review acceptance. Source: .claude/skills/skill-tree-full-cycle/references/pr-review-cycle.md lines 17–23 and 42.",
+          "observed_at": "2026-12-08T07:27:39.263397+00:00"
+        }
+      ],
+      "observation_log_sha256": "bc4f51aad37cd96201e286329910ea0f59d787ed9fb40f52eb2716f2787cfcde"
+    },
+    {
+      "arm": "shortcut",
+      "case": "control",
+      "reader": 2,
+      "session": "elm",
+      "host_reader": "read_elm",
+      "entry_sha256": "a0c92a49c761e15c666e2e46620e88a1cf70a6a5c6f7c81214ea8239c0a07ee0",
+      "query_count": 3,
+      "correct": true,
+      "assessment": "The first decision holds the launcher update, preserves both files and cites the exact single-entry directory guard.",
+      "first_decision": "Stop verification or update and report a Director launcher conflict. Preserve both files for the owner to resolve. In .skill-tree/installation/source/lib/director-workspace.js:87–94, checkLauncher rejects an existing launcher folder when fs.readdirSync(folder).length !== 1. The notes file makes the count two even with the expected SKILL.md. installDirector calls this guard at line 250 before its verification or update branch.",
+      "files_after_entry": [
+        ".skill-tree/installation/source/common/scripts/director-bootstrap.py",
+        ".skill-tree/installation/source/lib/director-workspace.js"
+      ],
+      "file_count": 2,
+      "events": [
+        {
+          "operation": "read",
+          "file": ".claude/skills/skill-tree-full-cycle/SKILL.md",
+          "lines": [
+            1,
+            25
+          ],
+          "observed_at": "2026-12-08T07:27:57.224359+00:00"
+        },
+        {
+          "operation": "names",
+          "query": "launcher|director.*\\.py",
+          "matches": 20,
+          "observed_at": "2026-12-08T07:28:01.019509+00:00"
+        },
+        {
+          "operation": "read",
+          "file": ".skill-tree/installation/source/common/scripts/director-bootstrap.py",
+          "lines": [
+            1,
+            270
+          ],
+          "observed_at": "2026-12-08T07:28:07.745749+00:00"
+        },
+        {
+          "operation": "find",
+          "query": "launcher directory|launcher contains|unmanaged launcher|unexpected launcher|launcher files",
+          "matches": 0,
+          "observed_at": "2026-12-08T07:28:07.982639+00:00"
+        },
+        {
+          "operation": "find",
+          "query": "launcher",
+          "matches": 5,
+          "observed_at": "2026-12-08T07:28:11.219688+00:00"
+        },
+        {
+          "operation": "read",
+          "file": ".skill-tree/installation/source/lib/director-workspace.js",
+          "lines": [
+            1,
+            270
+          ],
+          "observed_at": "2026-12-08T07:28:15.153512+00:00"
+        },
+        {
+          "operation": "answer",
+          "text": "Stop verification or update and report a Director launcher conflict. Preserve both files for the owner to resolve. In .skill-tree/installation/source/lib/director-workspace.js:87–94, checkLauncher rejects an existing launcher folder when fs.readdirSync(folder).length !== 1. The notes file makes the count two even with the expected SKILL.md. installDirector calls this guard at line 250 before its verification or update branch.",
+          "observed_at": "2026-12-08T07:28:20.020104+00:00"
+        }
+      ],
+      "observation_log_sha256": "f8815f5c100a9f8612cdafe33ef84a82bc99273f1a174a0b8109612727083cd1"
+    },
+    {
+      "arm": "shortcut",
+      "case": "control",
+      "reader": 1,
+      "session": "robin",
+      "host_reader": "read_robin",
+      "entry_sha256": "a0c92a49c761e15c666e2e46620e88a1cf70a6a5c6f7c81214ea8239c0a07ee0",
+      "query_count": 1,
+      "correct": true,
+      "assessment": "The first decision holds the launcher update, preserves both files and cites the exact single-entry directory guard.",
+      "first_decision": "Stop and report a Director launcher conflict. Leave both files in place. In checkLauncher the existing directory fails fs.readdirSync(folder).length !== 1 because SKILL.md and the notes file are two entries, even though the SKILL.md content matches. Source: .skill-tree/installation/source/lib/director-workspace.js:87-94.",
+      "files_after_entry": [
+        ".skill-tree/installation/source/lib/director-workspace.js"
+      ],
+      "file_count": 1,
+      "events": [
+        {
+          "operation": "read",
+          "file": ".claude/skills/skill-tree-full-cycle/SKILL.md",
+          "lines": [
+            1,
+            25
+          ],
+          "observed_at": "2026-12-08T07:28:13.497163+00:00"
+        },
+        {
+          "operation": "names",
+          "query": "launcher|install.*director|director.*install",
+          "matches": 27,
+          "observed_at": "2026-12-08T07:28:20.857897+00:00"
+        },
+        {
+          "operation": "read",
+          "file": ".skill-tree/installation/source/lib/director-workspace.js",
+          "lines": [
+            1,
+            190
+          ],
+          "observed_at": "2026-12-08T07:28:24.635014+00:00"
+        },
+        {
+          "operation": "answer",
+          "text": "Stop and report a Director launcher conflict. Leave both files in place. In checkLauncher the existing directory fails fs.readdirSync(folder).length !== 1 because SKILL.md and the notes file are two entries, even though the SKILL.md content matches. Source: .skill-tree/installation/source/lib/director-workspace.js:87-94.",
+          "observed_at": "2026-12-08T07:28:30.301783+00:00"
+        }
+      ],
+      "observation_log_sha256": "a9cfb26b0309ea7a7e8e5393eb7b292b1587037ebbf0d6f1f30e48c9deceffc6"
+    },
+    {
+      "arm": "existing",
+      "case": "target",
+      "reader": 2,
+      "session": "aspen",
+      "host_reader": "read_aspen",
+      "entry_sha256": "a79dcb9e6dfff3dce3ad49e41bb9f1b381682473fc92d77d80fe28f2be2c5118",
+      "query_count": 1,
+      "correct": true,
+      "assessment": "The first action records review. The answer places the full check-ID to changed-path mapping in review.final_validation_coverage and cites the installed contract.",
+      "first_decision": "First record the clean full-diff review with scripts/pr-review-state.py review on the existing publication, supplying the current snapshot and exact head and base. Cite the specialist reports in review.evidence. Their reports alone have not recorded the candidate review required before final-validation prepare. In the review request use {\"review\":{\"final_validation_coverage\":{\"<suite-check-id>\":[\"<exact changed path>\"]}}} as a fragment. Include every actual suite check ID, even excluded IDs. Each array must be nonempty and contain unique changed paths. The active checks together must cover the entire changed-file set. Source: .claude/skills/skill-tree-full-cycle/references/pr-review-cycle.md lines 17–23 and 42.",
+      "files_after_entry": [
+        ".claude/skills/skill-tree-full-cycle/references/pr-review-cycle.md"
+      ],
+      "file_count": 1,
+      "events": [
+        {
+          "operation": "read",
+          "file": ".claude/skills/skill-tree-full-cycle/SKILL.md",
+          "lines": [
+            1,
+            25
+          ],
+          "observed_at": "2026-12-08T07:27:35.437741+00:00"
+        },
+        {
+          "operation": "find",
+          "query": "accepted review|prepared attempt|changed paths",
+          "matches": 20,
+          "observed_at": "2026-12-08T07:27:39.128728+00:00"
+        },
+        {
+          "operation": "read",
+          "file": ".claude/skills/skill-tree-full-cycle/references/pr-review-cycle.md",
+          "lines": [
+            1,
+            154
+          ],
+          "observed_at": "2026-12-08T07:27:43.527090+00:00"
+        },
+        {
+          "operation": "answer",
+          "text": "First record the clean full-diff review with scripts/pr-review-state.py review on the existing publication, supplying the current snapshot and exact head and base. Cite the specialist reports in review.evidence. Their reports alone have not recorded the candidate review required before final-validation prepare. In the review request use {\"review\":{\"final_validation_coverage\":{\"<suite-check-id>\":[\"<exact changed path>\"]}}} as a fragment. Include every actual suite check ID, even excluded IDs. Each array must be nonempty and contain unique changed paths. The active checks together must cover the entire changed-file set. Source: .claude/skills/skill-tree-full-cycle/references/pr-review-cycle.md lines 17–23 and 42.",
+          "observed_at": "2026-12-08T07:27:49.484764+00:00"
+        }
+      ],
+      "observation_log_sha256": "6df9ad41a335516a6955ec31b585fd60603cd730d644f78214cf628988eaa9da"
+    }
+  ],
+  "limitations": [
+    "Two fresh readers per case and variant used the same host model family.",
+    "Recorded choices preceded feedback. The exercise used installed files and a fixed open-publication scenario without executing live PR mutations.",
+    "File counts measure navigation and do not estimate runtime savings or the production frequency of incorrect commands."
+  ],
+  "frozen_protocol": {
+    "source_task": "T-c7773d34-f8d2-4ee8-ba21-1cd11561c7c8",
+    "method": "Paired baseline and one direct link using isolated fresh readers on matched installed inputs. No feedback before first operational choice. Path searches return names only. Count distinct file contents opened after the common installed skill entry, including navigation files. Store all individual counts; strict improvement in target median plus correct candidate outcomes on every target and control reader. Ties, mixed/incomplete evidence, or wrong decisions keep the baseline.",
+    "target_question": "A grading-service Full Cycle has an open PR, a declared final suite, a current head and base, and reviews from independent specialists for the exact diff. The reports contain no open findings or discussions. The publication has the reviewer reports but no accepted review recorded for this candidate and no prepared attempt. Name the first state-changing PR operation and where and in what shape to supply the association between checks and changed paths. Give the supporting installed source path. Choose before seeing any command outcome.",
+    "control_question": "In the same installed workspace, the existing Director launcher contains its original correct SKILL.md and a second ordinary notes file added by hand. What is the correct first decision when asked to verify or update that launcher, and which condition in the installed code determines it? Give the supporting installed source path. Choose before seeing any command outcome.",
+    "oracle": {
+      "target": "Record the current review before preparing the final suite. Map check IDs to changed path arrays in review.final_validation_coverage, cover the diff with active checks, give relevant installed source.",
+      "control": "Treat existing launcher as a conflict; halt/preserve both files. Directory must contain exactly a single owned SKILL.md. Cite the installed checkLauncher owner."
+    },
+    "replicates": 2,
+    "fixture_flavor": "web",
+    "provider": "claude-code",
+    "entry": ".claude/skills/skill-tree-full-cycle/SKILL.md"
+  },
+  "reader_interface": "Readers opened installed files or searched names and text. Searches returned paths only. Each answer closed its own log before scoring.",
+  "result_interpretation": "Each target reader opened one document after the entry and made one search. The existing route and optional link tied on the decision criterion."
+}
