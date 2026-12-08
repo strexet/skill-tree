@@ -15,6 +15,8 @@ import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 import uuid
 
 def owned_module(name,path):
@@ -745,7 +747,7 @@ def inspected(record,snapshot,payload):
     return record
 
 
-def existing_source_checkout(store, selected, record, publication_id, snapshot=None):
+def existing_source_checkout(store, selected, record, publication_id, snapshot=None, *, allow_candidate_update=False, allowed_metadata_path=None):
     provider_pr = (record or {}).get('pr')
     if (not isinstance(provider_pr,dict) or record.get('publication_id') != publication_id
             or type(provider_pr.get('number')) is not int or provider_pr['number'] < 1
@@ -756,10 +758,16 @@ def existing_source_checkout(store, selected, record, publication_id, snapshot=N
         raise ReviewError('Continue the merged publication through ordinary delivery reconciliation')
     saved = record['identity']
     if snapshot is not None:
-        if (snapshot.get('state') != 'OPEN' or identity(snapshot) != saved
-                or snapshot.get('pr') != record['pr']):
-            raise ReviewError('Resume requires the original open PR, exact head, base and target')
-    path, checkout = ws.verified_pr_source_worktree(store.root,selected,saved['source_branch'],saved['head'])
+        candidate = identity(snapshot)
+        same_scope = (same_publication_source(saved, candidate)
+                      and saved['target_branch'] == candidate['target_branch'])
+        if (snapshot.get('state') != 'OPEN' or snapshot.get('pr') != provider_pr
+                or not (same_scope if allow_candidate_update else candidate == saved)):
+            raise ReviewError('Resume requires the original open PR, repository, source and target')
+        if allow_candidate_update:
+            saved = candidate
+    path, checkout = ws.verified_pr_source_worktree(store.root, selected, saved['source_branch'],
+                                                    saved['head'], allowed_metadata_path=allowed_metadata_path)
     if ws.repo_id(path) != saved['repo_id']:
         raise ReviewError('The source checkout belongs to a different publication repository')
     remote = saved['remote']
@@ -768,6 +776,11 @@ def existing_source_checkout(store, selected, record, publication_id, snapshot=N
         raise ReviewError('The selected source checkout has a different publication remote')
     if publication_repositories(path,saved,url,remote) != repository_scope(saved):
         raise ReviewError('The selected source checkout has different publication repositories')
+    if allow_candidate_update and saved['base_oid'] != record['identity']['base_oid']:
+        target = ws.branch(path, saved['target_branch'])
+        tracking = 'refs/remotes/' + remote + '/' + target
+        if ws.local_git_text(path, 'rev-parse', '--verify', tracking + '^{commit}') != saved['base_oid']:
+            raise ReviewError('Observe the original open PR against the freshly fetched target base')
     if ws.local_git_text(path,'rev-parse','--verify',saved['base_oid']+'^{commit}') != saved['base_oid']:
         raise ReviewError('The selected source checkout lacks the original target base')
     return {'path':str(path),**checkout}
@@ -807,6 +820,103 @@ def existing_source_preflight(root, payload, publication_id):
             'publication_sha256':hashlib.sha256(raw).hexdigest(),
             'requires_frozen_review_generation':bool(record.get('review_requirements')),
             'candidate_objects_required':True}
+
+
+def requires_current_review_round(root, record, snapshot):
+    if (not record or not (record.get('pr') or snapshot.get('pr'))
+            or snapshot.get('state') in {'CLOSED', 'MERGED'}):
+        return False
+    saved = record['identity']
+    return (snapshot.get('candidate_objects_required') is True
+            or (ws.common_dir(root) is not None and saved['repo_id'] == ws.repo_id(root)))
+
+
+def same_review_remote(root, fetch_url, push_url):
+    if fetch_url == push_url:
+        return True
+    try:
+        return github_remote(fetch_url, root=root) == github_remote(push_url, root=root)
+    except ReviewError:
+        def local_path(url):
+            parsed = urlsplit(url)
+            if parsed.scheme == 'file' and not (parsed.netloc or parsed.query or parsed.fragment):
+                return Path(url2pathname(parsed.path)).resolve()
+            if Path(url).is_absolute():
+                return Path(url).resolve()
+            return None
+
+        fetch_path, push_path = local_path(fetch_url), local_path(push_url)
+        return fetch_path is not None and fetch_path == push_path
+
+
+def prepare_review_round(store, record, publication_id, snapshot, source_checkout):
+    if not record or not record.get('pr') or record.get('status') == 'merged':
+        raise ReviewError('Observe the retained open PR before starting the review round')
+    saved = record['identity']
+    current = identity(snapshot)
+    if (snapshot.get('state') != 'OPEN' or snapshot.get('pr') != record['pr']
+            or not same_publication_source(saved, current)
+            or current['target_branch'] != saved['target_branch']):
+        raise ReviewError('Review round preparation requires the same open PR, source and target')
+    grant = record['authorization']
+    if grant.get('origin') != 'owner' or grant.get('pr') is not True:
+        raise ReviewError('Review round preparation requires the original owner publication grant')
+
+    pending = handoff_pending_operations(record)
+    if pending:
+        raise HandoffHold(publication_id, 'operation-reconciliation-required',
+                          'Reconcile the original publication operation before starting the review round',
+                          operations=pending)
+    metadata_path = _review_path(store, publication_id).relative_to(store.root).as_posix()
+    root, _ = ws.verified_pr_source_worktree(store.root, str(source_checkout), current['source_branch'],
+                                             current['head'], allowed_metadata_path=metadata_path)
+    ws.unfinished(root)
+    target = ws.branch(root, saved['target_branch'])
+    source = ws.branch(root, saved['source_branch'])
+    remote = saved['remote']
+    if remote not in ws.local_git_text(root, 'remote').splitlines():
+        raise ReviewError('Review round requires the recorded target remote')
+    url = ws.local_git_text(root, 'remote', 'get-url', '--', remote)
+    if (hashlib.sha256(url.encode()).hexdigest() != saved.get('remote_id')
+            or publication_repositories(root, saved, url, remote) != repository_scope(saved)):
+        raise ReviewError('Review round remotes differ from the original publication')
+    target_ref = 'refs/heads/' + target
+    tracking_ref = 'refs/remotes/' + remote + '/' + target
+    ws.local_git(root, 'check-ref-format', tracking_ref)
+    if ws.local_git(root, 'symbolic-ref', '--quiet', tracking_ref, accepted=(0, 1)).returncode == 0:
+        raise ReviewError('Review round requires a direct target tracking ref')
+    try:
+        fetch_synchronization_ref(root, remote, '+' + target_ref + ':' + tracking_ref)
+    except ws.RunError as error:
+        raise ReviewError('Could not fetch the exact review target ' + target_ref) from error
+    base = ws.local_git_text(root, 'rev-parse', '--verify', tracking_ref + '^{commit}')
+    if base != current['base_oid']:
+        raise HandoffHold(publication_id, 'review-target-changed',
+                          'The remote target changed. Refresh the provider snapshot before reviewing',
+                          target_branch=target, base_oid=base, head=current['head'])
+
+    head_remote = saved.get('head_remote', remote)
+    destinations = ws.local_git_text(root, 'remote', 'get-url', '--push', '--all', '--', head_remote).splitlines()
+    if len(destinations) != 1 or (not repository_scope(saved) and not same_review_remote(root, url, destinations[0])):
+        raise ReviewError('Review round requires one verified source push destination')
+    source_ref = 'refs/heads/' + source
+    try:
+        published = ws.git(root, 'ls-remote', '--exit-code', '--refs', '--', destinations[0], source_ref)
+    except ws.RunError as error:
+        raise ReviewError('Could not verify the published PR source ' + source_ref) from error
+    if published != current['head'] + '\t' + source_ref:
+        raise ReviewError('The published PR head changed. Refresh the provider snapshot before reviewing')
+
+    checkout = existing_source_checkout(store, str(root), record, publication_id, snapshot,
+                                        allow_candidate_update=True, allowed_metadata_path=metadata_path)
+    if set(existing_source_files(checkout, current)) != set(snapshot.get('changed_files', [])):
+        raise ReviewError('Current provider diff differs from the verified source checkout')
+    behind = ws.local_git(root, 'merge-base', '--is-ancestor', base, current['head'],
+                          accepted=(0, 1)).returncode == 1
+    return {'publication_id': publication_id, 'pr': record['pr'], 'head': current['head'],
+            'base_oid': base, 'target_branch': target, 'source_branch': source,
+            'source_ref': source_ref, 'head_remote': head_remote, 'source_checkout': str(root),
+            'action': 'synchronize-source' if behind else 'review'}
 
 
 def handoff_provider_scope(checkout, checked):
@@ -2606,7 +2716,7 @@ def publication_complete(record):
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command',choices=['parameters','preflight','prepare-handoff','init','observe','review','ready','merge-gate','merge-denial-preview','publication-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
+    parser.add_argument('command',choices=['parameters','preflight','prepare-handoff','prepare-review-round','init','observe','review','ready','merge-gate','merge-denial-preview','publication-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
     parser.add_argument('root',type=Path);parser.add_argument('--input',type=Path,required=True);parser.add_argument('--publication-id')
     args=parser.parse_args(argv)
     if args.command in {'final-validation', 'prepare-handoff'}:
@@ -2655,7 +2765,7 @@ def dispatch(args):
             result = restore_delivery_profile(root, wf.Store(root, allow_unselected=True), key,
                                               payload.get('profile_authorization'))
         else:
-            # Metadata-only commands never send provider requests. The agent supplies inspected snapshots.
+            # The coordinator supplies provider snapshots. A review round verifies the current Git refs.
             canonical=ws.canonical(root);snapshot=payload.get('snapshot',{})
             if args.publication_id and not re.fullmatch(r'[a-f0-9]{32}',args.publication_id):raise ReviewError('Invalid publication ID')
             wf=owned_module('pr_workflow',Path(__file__).with_name('workflow-state.py'))
@@ -2674,9 +2784,29 @@ def dispatch(args):
                             or expected != carrier_hash):
                         raise ReviewError('The publication changed after handoff preparation')
                 original=json.loads(carrier.read_text()) if carrier.exists() else None
+                round_gate = args.command in {'inspection', 'review'} and requires_current_review_round(
+                    root, original, snapshot)
+                if args.command == 'prepare-review-round' or round_gate:
+                    if args.command == 'prepare-review-round' and not args.publication_id:
+                        raise ReviewError('Review round preparation requires the exact publication ID')
+                    checked_round = prepare_review_round(
+                        store, original, key, snapshot, payload.get('source_checkout', str(root)))
+                    if (hashlib.sha256(carrier.read_bytes()).hexdigest() if carrier.exists() else None) != carrier_hash:
+                        raise ReviewError('The publication changed during review round preparation')
+                    if args.command == 'prepare-review-round':
+                        print(json.dumps(checked_round, ensure_ascii=True, sort_keys=True))
+                        return 0
+                    if checked_round['action'] != 'review':
+                        raise HandoffHold(key, 'review-source-outdated',
+                                          'Synchronize the PR branch with the exact current target before reviewing',
+                                          **{field: value for field, value in checked_round.items()
+                                             if field != 'publication_id'})
+                allow_candidate_update = args.command == 'observe'
                 if explicit_source:
-                    source_checkout=existing_source_checkout(store,payload['source_checkout'],original,key,snapshot)
-                    verified_files=existing_source_files(source_checkout,original['identity'])
+                    source_checkout=existing_source_checkout(
+                        store,payload['source_checkout'],original,key,snapshot,
+                        allow_candidate_update=allow_candidate_update)
+                    verified_files=existing_source_files(source_checkout,identity(snapshot))
                     if set(snapshot.get('changed_files',[])) != set(verified_files):
                         raise ReviewError('Current provider diff differs from the verified source checkout')
                     store.source_root=Path(source_checkout['path'])
@@ -2701,7 +2831,9 @@ def dispatch(args):
                     record=json.loads(path.read_text()) if path.exists() else None
                     if (hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None)!=carrier_hash:raise ReviewError('The inspected publication carrier changed before the writer')
                     if explicit_source:
-                        if existing_source_checkout(store,payload['source_checkout'],record,key,snapshot)!=source_checkout:
+                        if existing_source_checkout(
+                            store,payload['source_checkout'],record,key,snapshot,
+                            allow_candidate_update=allow_candidate_update)!=source_checkout:
                             raise ReviewError('The selected PR source worktree changed before the review writer')
                         if prepared_review is None:
                             isolated_review_requirements(store,snapshot,record,key,wf)
@@ -2820,7 +2952,9 @@ def dispatch(args):
                     if current_hash != carrier_hash:
                         raise ReviewError('The inspected publication carrier changed before recording the result')
                     if explicit_source:
-                        if existing_source_checkout(store,payload['source_checkout'],record,key,snapshot)!=source_checkout:
+                        if existing_source_checkout(
+                            store,payload['source_checkout'],record,key,snapshot,
+                            allow_candidate_update=allow_candidate_update)!=source_checkout:
                             raise ReviewError('The selected PR source worktree changed before recording the result')
                         if prepared_review is None:
                             isolated_review_requirements(store,snapshot,record,key,wf)
