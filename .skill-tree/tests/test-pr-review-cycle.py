@@ -1,6 +1,6 @@
 import hashlib
 import importlib.util
-from contextlib import contextmanager, redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stdout
 import io
 import json
 import os
@@ -530,6 +530,48 @@ class SuccessivePublicationTests(unittest.TestCase):
     def carrier(self, publication_id):
         return self.root / '.skill-tree/history/publications' / f'pub-{publication_id}.json'
 
+    def test_create_confirmation_waits_for_publication_lock_and_replays_original(self):
+        code, initialized = self.invoke('init', self.second, **self.grant)
+        self.assertEqual(code, 0, initialized)
+        publication = initialized['publication_id']
+        request = {'action': 'create-pr', 'head': self.second['head'], 'base': 'main'}
+        prepared = {'key': 'original-create', 'request': request}
+        self.assertEqual(self.invoke('operation', self.second, publication, **prepared)[0], 0)
+        observed = {**self.second, 'state': 'OPEN',
+                    'pr': {'id': 'PR_original', 'number': 15, 'url': 'https://example.invalid/pr/15'}}
+        confirmation = {**prepared, 'result': {key: observed['pr'][key] for key in ('number', 'url')}}
+        before = self.carrier(publication).read_bytes()
+
+        with ExitStack() as owner:
+            owner.enter_context(pr.ws.publication_lock(self.root, 'origin', 'main'))
+            lock, = (self.root/'.git').glob('skill-tree-publication-*.lock')
+            lock_bytes = lock.read_bytes()
+            with (patch.object(pr.ws, 'monotonic', side_effect=[100, 160], create=True),
+                  patch.object(pr, 'verify_creation_repository') as verify):
+                code, blocked = self.invoke('operation', observed, publication, **confirmation)
+                self.assertEqual(code, 2, blocked)
+                self.assertIn('Publication/merge lock exists', blocked['error'])
+                verify.assert_not_called()
+            self.assertEqual(lock.read_bytes(), lock_bytes)
+            self.assertEqual(self.carrier(publication).read_bytes(), before)
+
+            def release_original_lock(_):
+                self.assertEqual(lock.read_bytes(), lock_bytes)
+                self.assertEqual(self.carrier(publication).read_bytes(), before)
+                owner.close()
+
+            with (patch.object(pr.ws, 'sleep', side_effect=release_original_lock, create=True) as wait,
+                  patch.object(pr, 'verify_creation_repository')):
+                code, confirmed = self.invoke('operation', observed, publication, **confirmation)
+                self.assertEqual(code, 0, confirmed)
+                wait.assert_called_once()
+
+        self.assertEqual(confirmed['pr'], observed['pr'])
+        self.assertEqual(list(confirmed['operations']), ['original-create'])
+        self.assertEqual(confirmed['operations']['original-create']['state'], 'confirmed')
+        with patch.object(pr, 'verify_creation_repository'):
+            self.assertEqual(self.invoke('operation', observed, publication, **confirmation), (0, confirmed))
+
     def merge_first(self):
         code, first = self.invoke('init', self.first, **self.grant)
         self.assertEqual(code, 0, first)
@@ -837,6 +879,36 @@ class LocalTargetSyncTests(unittest.TestCase):
         artifact.write_bytes(raw)
         return [{'id': check['id'], 'exit_code': observation.returncode,
                  'evidence': {'path': path, 'sha256': hashlib.sha256(raw).hexdigest()}}]
+
+    def test_final_attempt_checks_exact_receipt_path_before_reserving(self):
+        self.commit('Prepare a passing candidate', {'product.py': 'ready'})
+        check = self.setup_final_validation()
+        reviewed = self.final_command('review', review=self.final_inspection())
+        root = reviewed['final_validation']['evidence_root']
+        attempt = 'receipt-check'
+        relative = f"{root}/{attempt}/{check['id']}.json"
+        exclude = self.root/'.git/info/exclude'
+        metadata_rules = ('/.skill-tree/*\n!/.skill-tree/local/\n'
+                          '/.skill-tree/local/*\n!/.skill-tree/local/pr-final-validation/\n')
+        exclude.write_text(metadata_rules)
+        self.final_attempt('prepare', attempt, error=f'Git must ignore final validation receipt path {relative}')
+        self.assertEqual(self.final_command('observe')['final_validation']['attempts'], {})
+        self.assertFalse((self.root/relative).exists())
+        self.assertEqual(self.git(self.root, 'status', '--porcelain'), '')
+
+        exclude.write_text(metadata_rules + f'/{root}/**/*.json\n!/{relative}\n')
+        self.final_attempt('prepare', attempt, error=f'Git must ignore final validation receipt path {relative}')
+        self.assertEqual(self.final_command('observe')['final_validation']['attempts'], {})
+
+        exclude.write_text(metadata_rules + f'/{relative}\n')
+        initial = self.final_attempt('prepare', attempt)
+        exclude.write_text(metadata_rules)
+        self.assertEqual(self.final_attempt('prepare', attempt), initial)
+        exclude.write_text(metadata_rules + f'/{relative}\n')
+        result = self.actual_final_result(check, attempt)
+        self.assertEqual(self.git(self.root, 'status', '--porcelain'), '')
+        recorded = self.final_attempt('record', attempt, results=result)
+        self.assertEqual(recorded['final_validation']['attempts'][attempt]['status'], 'passed')
 
     def test_declared_final_suite_follows_focused_fix_rounds_and_survives_provider_changes(self):
         check = self.setup_final_validation()
