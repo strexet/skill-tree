@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "41d1473d7d8ed35785b0e28cbbc66b5dc813f78c557c69915a49e8e3d6fcb481",
+  "identity": "692e0675fcf1970a9bc6a9435d355e559bd971e1b4a5fcb52a5e367c7c24e2f3",
   "operation": "skill-tree-full-cycle",
   "operations": {
     "skill-tree-2d": {
@@ -3768,7 +3768,7 @@
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
     "references/validation-policy.md": "1be7b69187acb784b70374b7159fafd6c888c8be948d6cc5bbd1faf9c3ca698a",
-    "references/workflow-metadata.md": "17275b0a5f304a08206ea04adfc30af02a16a6c7ece794ed75b2099d187a82db",
+    "references/workflow-metadata.md": "bc6ba09ac287455e6ce17fe2e4f61b3d9861ba9a8caace7d20e3532e47a7d0d5",
     "scripts/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "dd1b6fb5dfb56b93ad531abf87f4f713b5934156133007bb4014b56ec9f285e5",

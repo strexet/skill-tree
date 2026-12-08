@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "28d770b4e52e31fb718308eab09e5a44c52bdc30c8160748f7a986202d43ce02",
+  "identity": "566fb08e7fd2c21c6c2900ce0c5206fb72f444f201c61e338801aee552b0e60d",
   "operation": "skill-tree-3d",
   "operations": {
     "skill-tree-2d": {
@@ -3768,7 +3768,7 @@
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
     "references/validation-policy.md": "1be7b69187acb784b70374b7159fafd6c888c8be948d6cc5bbd1faf9c3ca698a",
-    "references/workflow-metadata.md": "17275b0a5f304a08206ea04adfc30af02a16a6c7ece794ed75b2099d187a82db",
+    "references/workflow-metadata.md": "bc6ba09ac287455e6ce17fe2e4f61b3d9861ba9a8caace7d20e3532e47a7d0d5",
     "scripts/3d-model-providers.py": "abcefbf96fb74849888a3688a5f3d3d8bff396e25fc22849f365267e10b634cf",
     "scripts/3d-neutral-symmetry.py": "110ddf58e7847e0ac56d10e0a2fcfc6baf81ee2bca3155548356f96411b1565f",
     "scripts/3d-provider-blender.py": "ae91c24ef30695b5c24d65b6861318edb50b3e6690876289628f26e99e6fd538",
