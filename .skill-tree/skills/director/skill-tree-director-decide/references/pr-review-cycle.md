@@ -92,6 +92,8 @@ Push the exact source branch without force. Create/update the PR with a descript
 
 For PR creation, prepare an `operation` with `request.action: create-pr`, the exact pushed commit in `request.head`, and the target branch in `request.base`. Confirm with the original request and key, the provider PR number and URL, and a normalized snapshot of the created open PR. The snapshot supplies the provider identity and binds the PR in the same write as confirmation. The target tip may advance during creation.
 
+Metadata lock refusals retain the original error and include `lock.kind` as `publication` or `queue-writer`, `lock.command` and, for recognized operations, `lock.action`. Preserve the response with the original request and reconcile any provider effect before retrying the local metadata command.
+
 A confirmation with only a number and URL returns `creation_observation`. Inspect the identified PR at the original source head and target, then submit that normalized snapshot through `observe` before preparing a review-fix push or any new operation. If the create response was lost, inspect the provider at that same branch pair and source commit, observe the existing PR, and confirm the original key when the result is available. The retained operation prevents a second create key.
 
 ### Start every review round
