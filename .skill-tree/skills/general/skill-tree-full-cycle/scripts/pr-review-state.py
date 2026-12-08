@@ -2616,9 +2616,20 @@ def main(argv=None):
 
 
 def dispatch(args):
+    action = None
     try:
         payload=json.loads(args.input.read_text());root=args.root.resolve()
         if not isinstance(payload,dict):raise ReviewError('Publication requests require an object')
+        if args.command == 'operation' and isinstance(payload.get('request'), dict):
+            operation = payload['request']
+            if operation.get('operation') == 'merge':
+                action = 'merge'
+            elif operation.get('action') in ('create-pr', 'push', 'mark-ready', 'comment'):
+                action = operation['action']
+        elif args.command == 'final-validation' and isinstance(payload.get('final_validation'), dict):
+            candidate_action = payload['final_validation'].get('action')
+            if candidate_action in ('prepare', 'record', 'cancel'):
+                action = candidate_action
         explicit_source = 'source_checkout' in payload
         if explicit_source and args.command != 'prepare-handoff' and (not args.publication_id
                 or args.command in {'parameters','profile-maintenance','init','operation','review-reconcile'}):
@@ -2664,7 +2675,8 @@ def dispatch(args):
             cleanup_run_id = None
             source_checkout = None
             with ws.publication_lock(root, snapshot.get('remote','origin'),
-                                     snapshot.get('target_branch') or args.publication_id or '', wait_seconds=3):
+                                     snapshot.get('target_branch') or args.publication_id or '',
+                                     wait_seconds=ws.METADATA_LOCK_WAIT_SECONDS):
                 key = args.publication_id or select_publication(store, snapshot, args.command, payload)
                 carrier=_review_path(store,key)
                 carrier_hash=hashlib.sha256(carrier.read_bytes()).hexdigest() if carrier.exists() else None
@@ -2903,6 +2915,7 @@ def dispatch(args):
     except HandoffHold as exc:
         print(json.dumps(exc.result,ensure_ascii=False));return 2
     except (ReviewError,ws.RunError,OSError,ValueError,KeyError,subprocess.TimeoutExpired) as exc:
-        print(json.dumps({'ok':False,'error':str(exc)},ensure_ascii=False));return 2
+        details = ws.lock_error_details(exc,args.command,action=action)
+        print(json.dumps({'ok':False,'error':str(exc),**details},ensure_ascii=False));return 2
 
 if __name__=='__main__':raise SystemExit(main())
