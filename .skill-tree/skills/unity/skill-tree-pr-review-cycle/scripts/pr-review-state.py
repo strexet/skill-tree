@@ -1641,6 +1641,11 @@ def final_validation_transition(store, record, snapshot, request):
             raise ReviewError('Reconcile the original prepared final validation attempt')
         if next_action['action'] == 'inspect-readiness':
             raise ReviewError('The current final validation pass remains available')
+        for check in effective_final_checks(state):
+            path = final_validation_result_path(state, attempt_id, check['id'])
+            if ws.local_git(root, 'check-ignore', '--quiet', '--', path,
+                            accepted=(0, 1), literal_pathspecs=False).returncode:
+                raise ReviewError(f'Git must ignore final validation receipt path {path} before preparation')
         attempts[attempt_id] = {'candidate': candidate, 'checkout': checkout, 'status': 'prepared'}
     else:
         if attempt is None:
@@ -2658,7 +2663,8 @@ def dispatch(args):
                      else wf.Store(root,allow_unselected=True))
             cleanup_run_id = None
             source_checkout = None
-            with ws.publication_lock(root,snapshot.get('remote','origin'),snapshot.get('target_branch') or args.publication_id or ''):
+            with ws.publication_lock(root, snapshot.get('remote','origin'),
+                                     snapshot.get('target_branch') or args.publication_id or '', wait_seconds=3):
                 key = args.publication_id or select_publication(store, snapshot, args.command, payload)
                 carrier=_review_path(store,key)
                 carrier_hash=hashlib.sha256(carrier.read_bytes()).hexdigest() if carrier.exists() else None
