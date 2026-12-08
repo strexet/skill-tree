@@ -7149,7 +7149,7 @@
   "source_digests": {
     ".skill-tree/bin/compose.js": "a76cc67f569a0eed011baff1fa3f0a75354263af8ab67493a09005a399f134b4",
     ".skill-tree/bin/install.js": "0ca7f053dd5a4666a2d2e4325752ef1a4ad4e3fe81f01c8c9b76fb3536511dee",
-    ".skill-tree/common/references/2d-workflow.md": "2d8b7c49c4db373922db0c90e588a5f93989f5898dc35cbd1e4a1f409660cad7",
+    ".skill-tree/common/references/2d-workflow.md": "f55cb460b49f471200eed32f9641a61fa316f0836a1c8e508a2dae17ce0d87d1",
     ".skill-tree/common/references/3d-authoring-roles.md": "9983b41a3b78f7a359cf10572ba42a30bae63629661f7ee13c5a471d572306f9",
     ".skill-tree/common/references/3d-stages.md": "4c829938e698b50fbbcaf87f79647382d9091fc8f7061eb12cf8b0e96efcb10f",
     ".skill-tree/common/references/3d-unity-roles.md": "a2dfd76eab6f4d4565007cfcdc6009b4aa3583642cede908d12f6c7cbf04fd75",

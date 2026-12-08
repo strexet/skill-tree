@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "a21589b44bed21887b0add969b10b20634359577497ecc049fab7c33ed2ca744",
+  "identity": "9f49b283842ce64c268940cc9ac14c441a3de758781f4c6dab9bf3fda34ab364",
   "operation": "skill-tree-2d-stylize",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "888d56f13cfe54c65f4f2570d95c21c99a3f9bbe9dd623bc8f651194215f85e3",
     "agents/openai.yaml": "0a5d886f56010cd6903c8ea2488e9550efa29dbb5d156206346044f8a37ccab2",
-    "references/2d-workflow.md": "2d8b7c49c4db373922db0c90e588a5f93989f5898dc35cbd1e4a1f409660cad7",
+    "references/2d-workflow.md": "f55cb460b49f471200eed32f9641a61fa316f0836a1c8e508a2dae17ce0d87d1",
     "references/decision-governance.md": "9c8e67477e2fb76a78b5e87df8d59f458688d45f889886f986e9513c45c30c92",
     "references/installation-profile.md": "5a8ab3d1a37d094b679543ec3c32090a5102ef7fd5399ab1925cbfd4eb7bd235",
     "references/pending-task-intake.md": "02ba0908361c8d60a843018e1fd00c00c08ef51dd40d33221b280b8cb6c4e3a2",
