@@ -111,6 +111,9 @@ class SourceTests(unittest.TestCase):
         base = self.register("base")
         master = self.register("master", status="accepted")
         rejected = self.register("rejected", status="rejected", parent="base")
+        (self.root / "rejected.png").write_bytes(b"a later iteration")
+        self.assertEqual(self.reopen(revision="rejected"), rejected)
+        self.assertEqual((self.root / rejected["record"]["image"]["path"]).read_bytes(), b"rejected")
         intent = {"asset": "merchant", "target_use": "concept", "indexed_revision": "rejected"}
         review = self.cli({**intent, "operation": "review"})
         self.assertEqual(review["revision_inputs"], rejected)
@@ -125,6 +128,29 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(restored["session"]["master_revision"], "master")
         self.assertEqual(self.reopen(revision="master"), master)
         self.assertEqual(self.reopen(revision="rejected"), rejected)
+
+    def test_crop_rejects_replaced_source_and_checks_reference_after_registration(self):
+        self.register("base")
+        exact_source = {"asset": "merchant", "revision": "base"}
+        crop = {"name": "collar", "frame": "top-left pixels", "origin": [1, 2], "size": [8, 8]}
+        self.register("master", inputs=[{"role": "materialized crop", "path": "color.png",
+                                         "source_revision": exact_source, "crop": crop}])
+        (self.root / "base.png").write_bytes(b"a newer revision")
+        self.cli(self.make("edit", inputs=[{"role": "collar source", "path": "base.png",
+                                           "source_revision": exact_source, "crop": crop}]),
+                 "--sources", "register", error="source revision for input 1 (collar source)")
+        restored = self.reopen(revision="master")
+        self.assertFalse(restored["reproducible"])
+        self.assertIn("source revision for input 1 (materialized crop)", restored["issues"][0])
+
+    def test_archived_source_rejects_reuse_of_overwritten_original_path(self):
+        rejected = self.register("rejected", status="rejected")
+        (self.root / "rejected.png").write_bytes(b"later edit")
+        source = {"asset": "merchant", "revision": "rejected"}
+        request = self.make("edit", inputs=[{"role": "local donor", "path": "rejected.png", "source_revision": source}])
+        self.cli(request, "--sources", "register", error="Bytes differ from source revision for input 1 (local donor)")
+        request["inputs"][0]["path"] = rejected["record"]["image"]["path"]
+        self.assertTrue(self.cli(request, "--sources", "register")["reproducible"])
 
     def test_mask_only_records_source_revision_and_coordinates(self):
         base = self.register("base")

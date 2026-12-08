@@ -97,11 +97,25 @@ def read_revision(root, asset, revision):
     return record, digest(raw)
 
 
-def revision_pin(root, identity):
+def revision_reference(root, identity):
     require(isinstance(identity, dict) and set(identity) == {"asset", "revision"},
             "A revision reference requires the exact asset and revision")
-    _, fingerprint = read_revision(root, identity["asset"], identity["revision"])
-    return {**identity, "sha256": fingerprint}
+    record, fingerprint = read_revision(root, identity["asset"], identity["revision"])
+    return {**identity, "sha256": fingerprint}, record["image"]
+
+
+def verify_source_image(root, image, label):
+    fingerprint = artifact_digest(root, image, label)
+    require(fingerprint == image["sha256"], f"Changed bytes for {label}: {image['path']}")
+
+
+def verify_shared_source_path(root, supplied, reference, label):
+    supplied_name = supplied.get("original_path", supplied["path"])
+    reference_name = reference.get("original_path", reference["path"])
+    supplied_paths = {local_path(root, path, label) for path in (supplied["path"], supplied_name)}
+    reference_paths = {local_path(root, path, label) for path in (reference["path"], reference_name)}
+    require(supplied_paths.isdisjoint(reference_paths) or supplied["sha256"] == reference["sha256"],
+            f"Bytes differ from {label}: {supplied_name}")
 
 
 def file_pin(root, path, label, retain=False, previous=None):
@@ -162,7 +176,11 @@ def pin_input(root, item, index, previous):
         require(type(retain) is bool, f"Invalid retain flag for {label}")
         entry["file"] = file_pin(root, item["path"], label, retain, previous.get("file"))
     if "source_revision" in item:
-        entry["source_revision"] = revision_pin(root, item["source_revision"])
+        entry["source_revision"], reference_image = revision_reference(root, item["source_revision"])
+        if "file" in entry:
+            source_label = f"source revision for {label}"
+            verify_source_image(root, reference_image, source_label)
+            verify_shared_source_path(root, entry["file"], reference_image, source_label)
     if "crop" in item:
         require("source_revision" in entry, f"Crop requires a source revision for {label}")
         entry["crop"] = crop_record(item["crop"])
@@ -188,13 +206,15 @@ def register(root, request):
     require(prompt is None or isinstance(prompt, str), "Prompt requires literal text")
     parent = request.get("parent")
     require(parent is None or (identifier(parent) and parent != revision), "Invalid parent revision")
-    existing_inputs = read_revision(root, asset, revision)[0]["inputs"] if path.is_file() else []
+    previous = read_revision(root, asset, revision)[0] if path.is_file() else {}
+    existing_inputs = previous.get("inputs", [])
     pinned = [pin_input(root, item, index, existing_inputs[index] if index < len(existing_inputs) else {})
               for index, item in enumerate(inputs)]
     record = {
         "schema": 1, "asset": asset, "revision": revision, "status": status, "target_use": request["target_use"],
-        "image": file_pin(root, request["image"], "revision image"), "aliases": sorted(aliases), "prompt": prompt,
-        "parent": revision_pin(root, {"asset": asset, "revision": parent}) if parent is not None else None,
+        "image": file_pin(root, request["image"], "revision image", status == "rejected", previous.get("image")),
+        "aliases": sorted(aliases), "prompt": prompt,
+        "parent": revision_reference(root, {"asset": asset, "revision": parent})[0] if parent is not None else None,
         "inputs": pinned,
     }
     publish_record(path, record)
@@ -235,6 +255,19 @@ def recorded_revision_digest(root, pin, label):
     return read_revision(root, pin["asset"], pin["revision"])[1]
 
 
+def verify_input_revision(root, item, label, issues):
+    pin = item["source_revision"]
+    try:
+        record, fingerprint = read_revision(root, pin["asset"], pin["revision"])
+        require(fingerprint == pin["sha256"], f"Changed bytes for {label}: {pin['revision']}")
+        image = record["image"]
+        verify_source_image(root, image, label)
+        if "file" in item:
+            verify_shared_source_path(root, item["file"], image, label)
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        issues.append(f"{label}: {error}")
+
+
 def reopen(root, request):
     require(set(request) in ({"asset", "revision"}, {"asset", "alias"}),
             "Reopen requires an asset and either an exact revision or an alias")
@@ -254,7 +287,7 @@ def reopen(root, request):
         else:
             verify_pin(root, item.get("file"), label, artifact_digest, issues)
         if "source_revision" in item:
-            verify_pin(root, item["source_revision"], f"source revision for {label}", recorded_revision_digest, issues)
+            verify_input_revision(root, item, f"source revision for {label}", issues)
         if "mask" in item:
             verify_pin(root, item["mask"], f"mask for {label}", artifact_digest, issues)
     return {"record": record, "record_sha256": fingerprint, "reproducible": not issues, "issues": issues}
