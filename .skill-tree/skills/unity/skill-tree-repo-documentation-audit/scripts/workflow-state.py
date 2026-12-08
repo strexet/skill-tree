@@ -7270,7 +7270,7 @@ def local_check_child():
     count=local_check_count(recipe['lane'],report) if not truncated else None
     unavailable=exit_code<0 or (exit_code==0 and recipe['lane']=='unit' and not count)
     if unavailable:
-        report_root,report_path=store.root,'.skill-tree/history/check-runner-diagnostics/'+filename
+        report_root,report_path=store.root,'.skill-tree/artifacts/check-runner-diagnostics/'+filename
     else:
         report_root,report_path=store.source_root,'.skill-tree/artifacts/check-executions/'+filename
     evidence=local_check_output(report_root,report_path,{

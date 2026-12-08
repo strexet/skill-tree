@@ -292,7 +292,7 @@ class ValidationProgressTests(unittest.TestCase):
         self.assertEqual(result['status'],'reconciliation-required')
         attempt=result['attempt_id']
         filename=attempt.lower()+'.json'
-        diagnostic=self.store.root/'.skill-tree/history/check-runner-diagnostics'/filename
+        diagnostic=self.store.root/'.skill-tree/artifacts/check-runner-diagnostics'/filename
         self.assertEqual(json.loads(diagnostic.read_text())['output'], 'Unqualified fixture output.\n')
         directory=self.store.source_root/'.skill-tree/artifacts/check-executions'
         self.assertFalse((directory/filename).exists())
