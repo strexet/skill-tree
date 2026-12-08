@@ -7266,13 +7266,18 @@ def local_check_child():
     execution_deadline=deadline-timedelta(seconds=attempt['launch']['cleanup_seconds'])
     exit_code,report,truncated,elapsed=local_check_execution(attempt['local_launch']['argv'],store.source_root,
                                                             execution_deadline)
-    report_path='.skill-tree/artifacts/check-executions/'+attempt['attempt_id'].lower()+'.json'
+    filename=attempt['attempt_id'].lower()+'.json'
     count=local_check_count(recipe['lane'],report) if not truncated else None
-    evidence=local_check_output(store.source_root,report_path,{
+    unavailable=exit_code<0 or (exit_code==0 and recipe['lane']=='unit' and not count)
+    if unavailable:
+        report_root,report_path=store.root,'.skill-tree/history/check-runner-diagnostics/'+filename
+    else:
+        report_root,report_path=store.source_root,'.skill-tree/artifacts/check-executions/'+filename
+    evidence=local_check_output(report_root,report_path,{
         'schema':1,'kind':'local-check-execution','origin':origin,'exit_code':exit_code,
         'output':report,'truncated':truncated,'observed_tests':count,'tool_wall_seconds':elapsed,
         'executable_sha256':attempt['local_launch']['executable_sha256']})
-    if exit_code<0 or (exit_code==0 and recipe['lane']=='unit' and not count):
+    if unavailable:
         return 2
     outcome={'result':'pass' if exit_code==0 else 'fail','classification':'executed-control',
              'actual_lane':recipe['lane'],'environment_identity':attempt['environment_identity'],

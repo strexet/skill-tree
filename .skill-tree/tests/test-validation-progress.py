@@ -284,6 +284,22 @@ class ValidationProgressTests(unittest.TestCase):
         self.assertEqual(wf.local_check_count('unit',json.dumps({**report,'numPassedTests':True})),0)
         self.assertEqual(wf.local_check_count('unit',json.dumps({**report,'numTotalTests':0,'numPassedTests':0})),0)
 
+    def test_native_runner_keeps_unavailable_verdict_diagnostics_outside_worktree(self):
+        recipe=self.local_runner_fixture('unit', program="print('Unqualified fixture output.')\n")
+        tid=self.task(recipe=recipe)
+        self.review_candidate(tid,controller=True,record_result=False)
+        result=wf.run_check(self.store,self.local_runner_request(tid))
+        self.assertEqual(result['status'],'reconciliation-required')
+        attempt=result['attempt_id']
+        filename=attempt.lower()+'.json'
+        diagnostic=self.store.root/'.skill-tree/history/check-runner-diagnostics'/filename
+        self.assertEqual(json.loads(diagnostic.read_text())['output'], 'Unqualified fixture output.\n')
+        directory=self.store.source_root/'.skill-tree/artifacts/check-executions'
+        self.assertFalse((directory/filename).exists())
+        cancelled=wf.run_check(self.store,{'task_id':tid,'check_id':'behavior','action':'reconcile','attempt_id':attempt})
+        self.assertEqual(cancelled['status'],'cancelled-no-result')
+        self.assertEqual(list(directory.iterdir()), [directory/(attempt.lower()+'-cleanup.json')])
+
     def test_native_runner_records_actual_unittest_discovery(self):
         recipe=self.local_runner_fixture('unit',program=(
             'import unittest\n'
