@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "54f1a49692f33a19b28d7741b9a2ce49e185fcdfb6e3cf236124e58a88f0369c",
+  "identity": "63d46f9fe5c62fdc732804f9435e229f0d4f0b094c71254f2b7a867414976253",
   "operation": "skill-tree-2d-review",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "b77020fc398b3103301b27ffed60e452b006eeaefc2d94a5dfa13bb78dd18fe5",
     "agents/openai.yaml": "047c153f15f412f87c7f39a89ebb6a1218bbbe8feeb5e574ac9379dfd97257e6",
-    "references/2d-workflow.md": "6b846203d34b9352a76571df9f9109f9876cbaca97a2ccbca7badc67bbbb97bd",
+    "references/2d-workflow.md": "ed037242c28bb45d9187a075830d151bd613db1b301554f42e68b20770c6dad5",
     "references/decision-governance.md": "9c8e67477e2fb76a78b5e87df8d59f458688d45f889886f986e9513c45c30c92",
     "references/installation-profile.md": "5a8ab3d1a37d094b679543ec3c32090a5102ef7fd5399ab1925cbfd4eb7bd235",
     "references/pending-task-intake.md": "02ba0908361c8d60a843018e1fd00c00c08ef51dd40d33221b280b8cb6c4e3a2",
@@ -3759,7 +3759,8 @@
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
     "references/validation-policy.md": "1be7b69187acb784b70374b7159fafd6c888c8be948d6cc5bbd1faf9c3ca698a",
-    "scripts/2d-workflow.py": "aed94052e44b223548f1b42e57dde4100650bdef3bcac26ce8ac36407efa8372",
+    "scripts/2d-sources.py": "3da3c5b76120140f6280b988a9b54b523d5cfbb0f5993617de7b6655033d3c1a",
+    "scripts/2d-workflow.py": "4c98b373fa5ca05f252dcaeef55e6275d3be8c8ad9d50e829a9908ac3295fe39",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "dd1b6fb5dfb56b93ad531abf87f4f713b5934156133007bb4014b56ec9f285e5",
     "scripts/director-dispatch.py": "41438736aeed0da210bd7f65971193f25c84a68c2536be66f52b7f7cf3a040cf",
