@@ -283,12 +283,16 @@ def branch(root, name):
     git(root, 'check-ref-format', '--branch', name)
     return name
 
+def working_branch(root, run_id, payload):
+    name = payload.get('branch', payload.get('branch_prefix', 'skill-tree/') + run_id.lower())
+    return branch(root, name)
+
 def workspace_identity(store, rid, payload, existing=False, launch=None):
     if launch is not None:
         base = launch['ref'].removeprefix('refs/heads/')
         if payload.get('base_branch', base) != base:
             raise RunError('Reviewed local delivery starts from the checked-out launch branch')
-        working = branch(store.root, payload.get('branch', payload.get('branch_prefix', 'codex/')+rid.lower()))
+        working = working_branch(store.root, rid, payload)
         if working == base:
             raise RunError('The run branch must differ from the checked-out launch branch')
         return {'repo_id':repo_id(store.root),'remote':None,'remote_id':None,'base_branch':base,
@@ -309,7 +313,7 @@ def workspace_identity(store, rid, payload, existing=False, launch=None):
         git(store.root, 'fetch', '--no-tags', remote)
         ref = 'refs/remotes/'+remote+'/'+base
     commit = git(store.root, 'rev-parse', '--verify', ref+'^{commit}')
-    working = branch(store.root, payload.get('branch', payload.get('branch_prefix', 'codex/')+rid.lower()))
+    working = working_branch(store.root, rid, payload)
     if working == base:
         raise RunError('Working branch differs from base_branch')
     if existing:
