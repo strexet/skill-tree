@@ -691,15 +691,24 @@ class RunWorkspaceTests(unittest.TestCase):
             ws.worker_checkout(self.location(first),str(self.location(second)))
     def test_default_workspace_uses_remote_develop_and_stable_run_branch(self):
         tid=self.task();run=self.start(tid);path=self.location(run)
-        self.assertEqual(run['workspace']['base_branch'],'develop');self.assertTrue(run['workspace']['branch'].startswith('codex/wr-'));self.assertNotEqual(path,self.root)
+        self.assertEqual(run['workspace']['base_branch'],'develop')
+        self.assertEqual(run['workspace']['branch'], 'skill-tree/' + run['id'].lower())
+        self.assertEqual(self.call(path, 'branch', '--show-current'), run['workspace']['branch'])
+        self.assertNotEqual(path,self.root)
         self.assertEqual(run['workspace']['base_commit'],self.call(self.root,'rev-parse','origin/develop'))
         state=wf.Store(path).load();self.assertEqual(state['active_run']['id'],run['id']);self.assertEqual(state['run_registry']['claims'][tid],run['id'])
         self.assertEqual(wf.Store(path).root,self.root)
+    def test_explicit_workspace_prefix_overrides_default(self):
+        run = self.start(self.task(), branch_prefix='project/')
+        self.assertEqual(run['workspace']['branch'], 'project/' + run['id'].lower())
     def test_registered_schema_is_rejected_by_single_run_only_helpers(self):
         raw=json.loads(self.store.state.read_text());self.assertEqual(raw['schema'],3);self.assertIsNone(raw['active_run'])
         self.assertNotEqual(raw['schema'],2)
     def test_two_runs_different_bases_and_explicit_selection(self):
-        a=self.task('First');b=self.task('Second');first=self.start(a);second=self.start(b,base_branch='release/example',branch='host/second',worktree=str(self.base/'second'))
+        a=self.task('First');b=self.task('Second');first=self.start(a)
+        second = self.start(b, base_branch='release/example', branch='host/second',
+                            branch_prefix='project/', worktree=str(self.base/'second'))
+        self.assertEqual(second['workspace']['branch'], 'host/second')
         registry=wf.Store(self.root,allow_unselected=True).load()['run_registry'];self.assertEqual(len(registry['runs']),2);self.assertEqual(second['workspace']['base_branch'],'release/example')
         with self.assertRaisesRegex(ws.RunError,'Multiple runs'):wf.Store(self.root).load()
         self.assertEqual(wf.Store(self.root,first['id']).load()['active_run']['id'],first['id'])
