@@ -80,7 +80,8 @@ class WorkerPool:
             with self.lock:
                 if self.stopped:
                     raise InterruptedError('Test worker launch cancelled')
-                process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT)
+                environment = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}
+                process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, env=environment)
                 self.processes.add(process)
             try:
                 status = process.wait()

@@ -676,6 +676,47 @@ def verify_external_worktree_removal(root, registry, run, requested, attempt):
     return locator_path_sha256(origin)
 
 
+def read_cleanup_record(path, expected):
+    """Parse only the same regular-file bytes authenticated by the run."""
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, 'rb') as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise RunError('Owned runtime metadata must be a regular file')
+        data = stream.read(16 * 1024 * 1024 + 1)
+    if len(data) > 16 * 1024 * 1024 or hashlib.sha256(data).hexdigest() != expected:
+        raise RunError('The recorded runtime metadata digest changed')
+    return json.loads(data)
+
+
+def cleanup_initial_runtime(path, run):
+    """Read the exact initial installer preimages from the owned Git registration."""
+    receipt = task_index_path(path).parent/'skill-tree-initial-runtime.json'
+    expected = run.get('initial_profile', {}).get('runtime_receipt_sha256')
+    if not expected:
+        return {}
+    if path_absent(receipt):
+        raise RunError('The recorded initial installer runtime receipt is missing')
+    record = read_cleanup_record(receipt, expected)
+    files = record.get('files') if isinstance(record, dict) else None
+    if (not isinstance(files, dict) or record.get('owner') != run['workspace'].get('cleanup_owner')
+            or any(not repository_relative(relative) or not isinstance(checksum, str)
+                   or not re.fullmatch(r'[a-f0-9]{64}', checksum) for relative, checksum in files.items())):
+        raise RunError('The initial installer runtime receipt does not match the owned run')
+    return files
+
+
+def cleanup_installed_files(path, run):
+    """Recover the installed ignored package identities from the admitted profile."""
+    expected = run.get('initial_profile', {}).get('profile_sha256')
+    if not expected or not retained_file_matches(path, PROFILE_FILE, {PROFILE_FILE:expected}):
+        return {}
+    record = read_cleanup_record(path/PROFILE_FILE, expected)
+    result = {PROFILE_FILE:expected, **record['bundle_digests']}
+    for directory, package in record['destinations'].items():
+        result.update({directory+'/'+relative:checksum for relative, checksum in package['files'].items()})
+    return result
+
+
 def cleanup_source_guard(path, source_ref, source_head, retained=None):
     retained = retained or {}
     current = checked_out_branch(path)
@@ -704,26 +745,35 @@ def cleanup_source_guard(path, source_ref, source_head, retained=None):
         local_git(path, 'read-tree', source_head, index=index)
         status = local_git(path, '-c', 'core.filemode=true', 'status', '--porcelain', '-z',
                 '--ignore-submodules=none', '--untracked-files=all', '--ignored=matching', index=index).stdout
-        if any(not retained_ignored_entry(path, entry, retained, index)
+        directories = {parent.as_posix() for relative in retained for parent in Path(relative).parents}
+        if any(not retained_ignored_entry(path, entry, retained, directories)
                for entry in status.split(b'\0') if entry):
             raise RunError('The selected worktree contains local, untracked or ignored content')
 
 
-def retained_ignored_entry(path, entry, retained, index):
-    """Accept only ignored files whose current bytes match retained run evidence."""
+def retained_ignored_entry(path, entry, retained, directories):
+    """Check actual ignored directory contents, including empty directories and symlinks."""
     if not retained or not entry.startswith(b'!! '):
         return False
-    try:
-        relative = entry[3:].decode('utf-8')
-    except UnicodeError:
-        return False
-    if not relative.endswith('/'):
-        return retained_file_matches(path, relative, retained)
-    files = local_git_paths(path, 'ls-files', '--others', '--ignored', '--exclude-standard', '-z',
-                            '--', relative, index=index)
-    # Accept an ignored directory only when every file inside is matching retained evidence.
-    return all(retained_file_matches(path, name, retained) for name in files)
+    relative = os.fsdecode(entry[3:]).removesuffix('/')
+    if entry.endswith(b'/'):
+        return retained_ignored_directory(path, relative, retained, directories)
+    return retained_file_matches(path, relative, retained)
 
+
+def retained_ignored_directory(path, relative, retained, directories):
+    directory = path/relative
+    if relative not in directories or directory.is_symlink() or not directory.is_dir():
+        return False
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            child = relative+'/'+entry.name
+            if entry.is_dir(follow_symlinks=False):
+                if not retained_ignored_directory(path, child, retained, directories):
+                    return False
+            elif not retained_file_matches(path, child, retained):
+                return False
+    return True
 
 def retained_file_matches(path, relative, retained):
     expected = retained.get(relative)

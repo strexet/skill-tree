@@ -376,6 +376,50 @@ class LocalDeliveryTests(unittest.TestCase):
         self.assertEqual(proof['retained_path'], retained)
         self.assertEqual(wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id'])), cleanup)
 
+    def test_cleanup_matches_owned_initial_runtime_in_a_wholly_ignored_directory(self):
+        self.start_reviewed_controller('all')
+        self.ignore_in_checkout('/.skill-tree/')
+        self.accept_scoped_source(self.tid, evidence='.skill-tree/artifacts/check-executions/c-owned.json')
+        relative = '.skill-tree/installation/.last-transaction.json'
+        runtime = self.source/relative
+        runtime.parent.mkdir(parents=True)
+        runtime.write_text('owned runtime bytes')
+        registration = ws.linked_registration(self.root, self.source)
+        marker = self.run['workspace']['cleanup_owner']
+        receipt = registration/'skill-tree-initial-runtime.json'
+        receipt.write_text(json.dumps({'owner': marker, 'files': {relative: wf.file_hash(runtime)}}))
+        sealed = receipt.read_bytes()
+        with self.selected.lock():
+            state = self.selected.load()
+            state['active_run']['initial_profile'] = {
+                'status': 'admitted', 'claimed_task_ids': [self.tid],
+                'worktree_path_sha256': ws.locator_path_sha256(self.source),
+                'source_profile_sha256': 'a'*64, 'profile_sha256': 'b'*64,
+                'runtime_receipt_sha256': wf.file_hash(receipt),
+            }
+            self.selected.save(self.selected.text(), state)
+        empty = runtime.parent/'unrelated'
+        empty.mkdir()
+        held = self.finish_historically_merged_fixture()
+        self.assertEqual(held['delivery']['worktree_cleanup']['status'], 'deferred')
+        self.assertTrue(empty.is_dir())
+        empty.rmdir()
+        store = wf.Store(self.root, self.run['id'])
+        receipt.write_bytes(sealed+b' ')
+        tampered = wf.cleanup_controller_worktree(store)
+        self.assertIn('runtime metadata digest changed', tampered['reason'])
+        receipt.write_bytes(sealed)
+        runtime.write_text('changed runtime bytes')
+        self.assertEqual(wf.cleanup_controller_worktree(store)['status'], 'deferred')
+        self.assertEqual(runtime.read_text(), 'changed runtime bytes')
+        runtime.write_text('owned runtime bytes')
+        cleaned = wf.cleanup_controller_worktree(store)
+        self.assertEqual(cleaned['status'], 'removed', cleaned.get('reason'))
+        self.assertFalse(self.source.exists())
+        self.assertEqual(len(cleaned['ignored_evidence']), 1)
+        self.assertTrue((self.root/cleaned['ignored_evidence'][0]['retained_path']).is_file())
+        self.assertEqual(wf.cleanup_controller_worktree(store), cleaned)
+
     def test_cleanup_removes_worktree_holding_only_verified_ignored_evidence(self):
         self.start_reviewed_controller('all')
         self.ignore_in_checkout('/evidence/')

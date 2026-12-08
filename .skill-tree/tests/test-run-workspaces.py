@@ -155,6 +155,9 @@ class RunWorkspaceTests(unittest.TestCase):
         result = json.loads(prepared.stdout)
         self.assertEqual(result['run_id'],run['id'])
         self.assertEqual(result['status'],'admitted')
+        runtime = ws.cleanup_initial_runtime(path, selected.load()['active_run'])
+        journal = '.skill-tree/installation/.last-transaction.json'
+        self.assertEqual(runtime[journal], wf.file_hash(path/journal))
         replay = subprocess.run(command,capture_output=True,text=True,timeout=60)
         self.assertEqual(replay.returncode,0,replay.stdout+replay.stderr)
         self.assertEqual(json.loads(replay.stdout),result)
@@ -174,6 +177,21 @@ class RunWorkspaceTests(unittest.TestCase):
         self.assertEqual(canonical_profile.read_bytes(),original)
         self.assertEqual(self.call(self.root,'symbolic-ref','--short','HEAD'),canonical_branch)
         self.assertEqual(wf.begin_task(selected,{'task_id':task})['phase'],'implement')
+
+    def test_initial_profile_retry_does_not_adopt_unacknowledged_runtime_bytes(self):
+        run, _, path, _, _, _ = self.installed_web_profile_fixture()
+        selected = wf.Store(path, run['id'])
+        request = ws.initial_profile_context(selected, selected.load(), path)
+        installed = wf.initial_profile_installer(selected, request, 'install')
+        receipt = ws.linked_registration(self.root, path)/'skill-tree-initial-runtime.json'
+        self.assertEqual(installed['runtime_receipt_sha256'], wf.file_hash(receipt))
+        receipt.write_bytes(receipt.read_bytes()+b' ')
+        with self.assertRaisesRegex(wf.WorkflowError, 'sealed initial worktree runtime receipt changed'):
+            wf.finalize_initial_profile(selected, path, installed)
+        self.assertEqual(wf.prepare_worktree_profile(selected)['status'], 'admitted')
+        admitted = selected.load()['active_run']
+        self.assertNotIn('runtime_receipt_sha256', admitted['initial_profile'])
+        self.assertEqual(ws.cleanup_initial_runtime(path, admitted), {})
 
     def test_initial_profile_admits_another_parked_worktree_while_a_run_executes(self):
         first, first_task, first_path, canonical_profile, original, _ = self.installed_web_profile_fixture()

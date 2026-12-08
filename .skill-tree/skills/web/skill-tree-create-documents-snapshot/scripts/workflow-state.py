@@ -621,6 +621,10 @@ def validate_run(run):
         if initial['status']=='admitted' and (not isinstance(initial.get('profile_sha256'),str)
                 or not re.fullmatch('[a-f0-9]{64}',initial['profile_sha256'])):
             raise WorkflowError('Corrupt initial worktree profile receipt')
+        if 'runtime_receipt_sha256' in initial and (initial['status'] != 'admitted'
+                or not isinstance(initial['runtime_receipt_sha256'], str)
+                or not re.fullmatch('[a-f0-9]{64}', initial['runtime_receipt_sha256'])):
+            raise WorkflowError('Corrupt initial worktree runtime receipt')
     focus=run.get('maintenance')
     if focus is not None:
         if not isinstance(focus,dict) or not valid_id(focus.get('id'),'MF') or not run.get('stop_reason') or focus.get('execution_restriction')!='static-unit-only' or not focus.get('instruction') or not isinstance(focus.get('admission'),dict):raise WorkflowError('Corrupt maintenance scope')
@@ -3025,7 +3029,7 @@ def retain_ignored_evidence(store, run, checkout, relative, expected):
     """Copy a verified ignored worktree file into the canonical checkout before removal.
 
     A worktree copy always matches the recorded digest; a missing one requires a retained copy."""
-    source = checkout/relative
+    source = binding_path(checkout, relative)
     present = source.exists() or source.is_symlink()
     if present and (source.is_symlink() or not source.is_file() or file_hash(source) != expected):
         raise WorkflowError('Ignored evidence in the worktree differs from the recorded digest: '+relative)
@@ -3077,7 +3081,51 @@ def canonical_history_evidence_hash(store, relative):
     return digest(raw) if len(raw) <= 65536 else 'invalid'
 
 
-def cleanup_source_evidence(store, run, source_head, checkout=None):
+def cleanup_publication_evidence(store, run, publication):
+    if not publication:
+        return
+    record = json.loads(store.owned(publication).read_text())
+    path = workspaces.runtime(store.root)['worktrees'][run['id']]
+    name = run['workspace']['cleanup_owner']['registration']
+    registration = digest(('worktrees/'+name).encode())
+    identity = digest(json.dumps({'path':path, 'registration':registration},
+                                 sort_keys=True, ensure_ascii=False).encode())
+    state = record.get('final_validation', {})
+    for attempt in state.get('attempts', {}).values():
+        if attempt.get('registration') == registration or attempt.get('checkout') == identity:
+            yield from cleanup_evidence_records(attempt.get('results', attempt.get('partial_results', [])))
+
+
+def cleanup_local_check_evidence(store, run, checkout):
+    if checkout is None:
+        return
+    directory = checkout/'.skill-tree/artifacts/check-executions'
+    if any((checkout/parent).is_symlink() for parent in directory.relative_to(checkout).parents):
+        return
+    if directory.is_symlink() or not directory.is_dir():
+        return
+    for report in directory.iterdir():
+        match = re.fullmatch(r'(c-[a-f0-9-]{36})(?:-cleanup)?\.json', report.name)
+        if not match:
+            continue
+        attempt_id = match[1]
+        try:
+            raw = read_check_artifact(store.root, '.skill-tree/history/check-reconciliations/'+attempt_id+'.json',
+                                      1024*1024)
+        except FileNotFoundError:
+            continue
+        if len(raw) > 1024*1024:
+            raise WorkflowError('The local check reconciliation receipt exceeds its read limit')
+        record = json.loads(raw)
+        if record.get('run_id') != run['id'] or record.get('attempt_id', '').lower() != attempt_id:
+            continue
+        relative = report.relative_to(checkout).as_posix()
+        for item in cleanup_evidence_records(record):
+            if item['path'] == relative:
+                yield item
+
+
+def cleanup_source_evidence(store, run, source_head, checkout=None, publication=None):
     """Verify committed evidence and account for evidence the project ignores.
 
     Returns the ignored and canonical evidence records. A check runner result is
@@ -3094,6 +3142,8 @@ def cleanup_source_evidence(store, run, source_head, checkout=None):
             raise WorkflowError('The delivered source no longer contains a recorded task commit')
     evidence = list(cleanup_evidence_records([outcomes, run.get('revalidated_checks', {}),
                                              run.get('revalidation_source_reviews', {})]))
+    evidence.extend(cleanup_publication_evidence(store, run, publication))
+    evidence.extend(cleanup_local_check_evidence(store, run, checkout))
     ignored = []
     recorded = {(item['path'], item['sha256']) for item in evidence if item.get('available', True)}
     for relative, expected in sorted(recorded, key=lambda item: (str(item[0]), str(item[1]))):
@@ -3109,7 +3159,7 @@ def cleanup_source_evidence(store, run, source_head, checkout=None):
         if canonical is not None:
             raise WorkflowError('Canonical history evidence differs from the recorded digest: '+str(relative))
         if (committed is not None or not re.fullmatch(r'[a-f0-9]{64}', expected)
-                or not workspaces.ignored_by_checkout(store.root, relative)):
+                or not workspaces.ignored_by_checkout(checkout or store.root, relative)):
             raise WorkflowError('Required evidence is unavailable at the recorded source commit: '+str(relative))
         if checkout is not None:
             retain_ignored_evidence(store, run, checkout, relative, expected)
@@ -3152,7 +3202,7 @@ def cleanup_absence_delivery_guard(store,run,scope):
             or workspaces.local_git_text(store.root,'rev-parse','--verify',source_ref+'^{commit}') != scope['source_head']):
         raise WorkflowError('The original worktree source branch or head changed after delivery')
     cleanup_target_guard(store,scope)
-    return cleanup_source_evidence(store,run,scope['source_head'])
+    return cleanup_source_evidence(store,run,scope['source_head'],publication=scope.get('publication'))
 
 
 def replay_worktree_cleanup(record, external_removal):
@@ -3172,6 +3222,10 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
     original = record.get('attempt')
 
     def persist(status, reason=None, *, removal=None, ignored=None):
+        nonlocal record
+        if ignored is None:
+            ignored = [*record.get('ignored_evidence', []),
+                       *({**item,'status':'canonical'} for item in record.get('canonical_evidence', []))]
         result = {'status':status, **({'attempt':original} if original else {}), **({'reason':reason} if reason else {})}
         if removal is not None:
             result['removal'] = removal
@@ -3184,6 +3238,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
             delivery['worktree_cleanup'] = result
             state['run_registry']['runs'][run['id']] = run
             store.save(store.text(), state, update_navigation=False)
+        record = result
         return result
 
     try:
@@ -3213,12 +3268,20 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
             if not original or not original.get('staged'):
                 raise WorkflowError('External worktree removal requires a separate acknowledgement')
             ignored = cleanup_absence_delivery_guard(store,run,scope)
+            for item in record.get('ignored_evidence', []):
+                if (item['status'] != 'retained' or not retained_history_evidence(store, run['id'], item)):
+                    raise WorkflowError('Prepared retained cleanup evidence is missing or changed')
+                if item not in ignored:
+                    ignored.append(item)
             if workspaces.cleanup_checkout(store.root,registry,run,original) is not None:
                 raise WorkflowError('The original staged worktree reappeared during cleanup reconciliation')
             return persist('removed',ignored=ignored)
-        ignored = cleanup_source_evidence(store, run, scope['source_head'], checkout=path)
-        # The content guard rehashes worktree bytes; canonical rows match the preserved canonical copy.
-        retained = {item['path']:item['sha256'] for item in ignored}
+        ignored = cleanup_source_evidence(store, run, scope['source_head'], checkout=path,
+                                          publication=scope.get('publication'))
+        retained = workspaces.cleanup_initial_runtime(path, run)
+        retained.update(workspaces.cleanup_installed_files(path, run))
+        # The content guard rehashes worktree bytes; evidence copies survive removal.
+        retained.update({item['path']:item['sha256'] for item in ignored})
         workspaces.cleanup_source_guard(path, scope['source_ref'], scope['source_head'], retained)
         cleanup_target_guard(store, scope)
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
@@ -3229,7 +3292,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
 
     if not original:
         original = {'id':str(uuid.uuid4()), 'scope':scope, 'locator_sha256':digest(os.fsencode(path))}
-    persist('prepared')
+    persist('prepared', ignored=ignored)
     try:
         if workspaces.cleanup_checkout(store.root, registry, run, original) != path:
             raise WorkflowError('The original worktree changed after removal preparation')
@@ -3240,7 +3303,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         reason = str(error) if isinstance(error, (WorkflowError, workspaces.RunError)) else 'Staging requires recovery'
         return persist('deferred', reason + '. Inspect the original or staged checkout in Git worktree list')
     original = {**original, 'staged':True}
-    persist('prepared')
+    persist('prepared', ignored=ignored)
     try:
         if cleanup_delivery_scope(store, run) != scope:
             raise WorkflowError('The confirmed delivery changed during cleanup')
@@ -5084,15 +5147,20 @@ try {
     return json.loads(process.stdout)
 
 
-def initial_profile_installer(store, request, mode):
-    return owned_profile_installer(store,request,mode)
+def initial_profile_installer(store, request, mode, expected_runtime=None):
+    request = {**request, 'runtime_receipt': True}
+    if expected_runtime is not None:
+        request['expected_runtime_receipt_sha256'] = expected_runtime
+    return owned_profile_installer(store, request, mode)
 
 
 def recorded_initial_admission(store, state, caller, expected=None):
     run = state['active_run']
     request = workspaces.initial_profile_context(store,state,caller,replay=True)
-    receipt = initial_profile_installer(store,request,'replay')
+    receipt = initial_profile_installer(store, request, 'replay', run['initial_profile'].get('runtime_receipt_sha256'))
     original = {'admission':run['admission'],'profile_sha256':run['initial_profile']['profile_sha256']}
+    if 'runtime_receipt_sha256' in run['initial_profile']:
+        original['runtime_receipt_sha256'] = run['initial_profile']['runtime_receipt_sha256']
     if receipt != original or (expected is not None and receipt != expected):
         raise WorkflowError('The recorded initial admission does not match the installed receipt')
     return receipt['admission']
@@ -5119,7 +5187,7 @@ def finalize_initial_profile(store, caller, expected):
         if run and run.get('initial_profile',{}).get('status')=='admitted':
             return recorded_initial_admission(store,state,caller,expected)
         request = workspaces.initial_profile_context(store, state, caller)
-        receipt = initial_profile_installer(store, request, 'verify')
+        receipt = initial_profile_installer(store, request, 'verify', (expected or {}).get('runtime_receipt_sha256'))
         if expected is not None and receipt != expected:
             raise WorkflowError('The verified worktree profile differs from the just-installed receipt')
         if file_hash(store.state) != request['state_sha256']:
@@ -5127,6 +5195,8 @@ def finalize_initial_profile(store, caller, expected):
         admitted = receipt['admission']
         run['admission'] = admitted
         run['initial_profile'].update(status='admitted', profile_sha256=receipt['profile_sha256'])
+        if 'runtime_receipt_sha256' in receipt:
+            run['initial_profile']['runtime_receipt_sha256'] = receipt['runtime_receipt_sha256']
         run.update(phase='implement', stop_reason=None, next_action='Implement selected task')
         store.save(text,state)
         return admitted
