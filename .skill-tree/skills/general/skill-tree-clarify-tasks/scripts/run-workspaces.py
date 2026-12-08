@@ -21,6 +21,10 @@ import uuid
 class RunError(ValueError):
     pass
 
+class PublicationLockBusy(RunError):
+    lock_kind = 'publication'
+
+
 class LocalRefRejected(RunError):
     """The protected ref gate rejected the write before touching the target checkout."""
 
@@ -668,7 +672,8 @@ def verify_external_worktree_removal(root, registry, run, requested, attempt):
     return locator_path_sha256(origin)
 
 
-def cleanup_source_guard(path, source_ref, source_head):
+def cleanup_source_guard(path, source_ref, source_head, retained=None):
+    retained = retained or {}
     current = checked_out_branch(path)
     if (current['ref'], current['head']) != (source_ref, source_head):
         raise RunError('The worktree branch or head changed after delivery')
@@ -693,9 +698,40 @@ def cleanup_source_guard(path, source_ref, source_head):
     with tempfile.TemporaryDirectory(prefix='skill-tree-cleanup-index-') as temporary:
         index = Path(temporary)/'index'
         local_git(path, 'read-tree', source_head, index=index)
-        if local_git(path, '-c', 'core.filemode=true', 'status', '--porcelain', '-z',
-                '--ignore-submodules=none', '--untracked-files=all', '--ignored=matching', index=index).stdout:
+        status = local_git(path, '-c', 'core.filemode=true', 'status', '--porcelain', '-z',
+                '--ignore-submodules=none', '--untracked-files=all', '--ignored=matching', index=index).stdout
+        if any(not retained_ignored_entry(path, entry, retained, index)
+               for entry in status.split(b'\0') if entry):
             raise RunError('The selected worktree contains local, untracked or ignored content')
+
+
+def retained_ignored_entry(path, entry, retained, index):
+    """Accept only ignored files whose current bytes match retained run evidence."""
+    if not retained or not entry.startswith(b'!! '):
+        return False
+    try:
+        relative = entry[3:].decode('utf-8')
+    except UnicodeError:
+        return False
+    if not relative.endswith('/'):
+        return retained_file_matches(path, relative, retained)
+    files = local_git_paths(path, 'ls-files', '--others', '--ignored', '--exclude-standard', '-z',
+                            '--', relative, index=index)
+    # Accept an ignored directory only when every file inside is matching retained evidence.
+    return all(retained_file_matches(path, name, retained) for name in files)
+
+
+def retained_file_matches(path, relative, retained):
+    expected = retained.get(relative)
+    target = path/relative
+    if (expected is None or any((path/parent).is_symlink() for parent in Path(relative).parents)
+            or target.is_symlink() or not target.is_file()):
+        return False
+    digest = hashlib.sha256()
+    with target.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b''):
+            digest.update(chunk)
+    return digest.hexdigest() == expected
 
 
 def remove_controller_worktree(root, path):
@@ -739,10 +775,23 @@ def cleanup_target_head(root, target_ref, remote=None, remote_id=None):
     return fields[0].decode('ascii')
 
 
+def repository_relative(relative):
+    return (isinstance(relative, str) and not Path(relative).is_absolute()
+            and all(part not in {'', '.', '..'} for part in relative.split('/')) and '\0' not in relative)
+
+
+def ignored_by_checkout(root, relative):
+    """Report whether the checkout's Git ignore rules exclude an untracked path."""
+    # check-ignore rejects literal pathspec magic, so reject other magic prefixes here.
+    if not repository_relative(relative) or relative.startswith(':'):
+        return False
+    return local_git(root, 'check-ignore', '--quiet', '--no-index', '--', relative,
+                     accepted=(0, 1), literal_pathspecs=False).returncode == 0
+
+
 def committed_file_hash(root, head, relative):
     if (not isinstance(head, str) or not re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', head)
-            or not isinstance(relative, str) or Path(relative).is_absolute()
-            or any(part in {'', '.', '..'} for part in relative.split('/')) or '\0' in relative):
+            or not repository_relative(relative)):
         return None
     entry = local_git(root, 'ls-tree', '-z', head, '--', relative, accepted=(0, 128))
     details, separator, name = entry.stdout.partition(b'\t')
@@ -906,19 +955,38 @@ def resource(store, payload):
         store.save(text,state)
         return result
 
-@contextmanager
-def publication_lock(root, remote, target, *, wait_seconds=0):
-    path = common_dir(root)/('skill-tree-publication-'+hashlib.sha256((remote+'\0'+target).encode()).hexdigest()+'.lock')
+METADATA_LOCK_WAIT_SECONDS = 3
+
+
+def acquire_metadata_lock(path, *, wait_seconds):
     deadline = monotonic() + wait_seconds
     while True:
         try:
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            break
-        except FileExistsError as exc:
+            return os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
             remaining = deadline - monotonic()
             if remaining <= 0:
-                raise RunError('Publication/merge lock exists; inspect owner before explicit recovery') from exc
+                raise
             sleep(min(0.1, remaining))
+
+
+def lock_error_details(error, command, *, action=None):
+    kind = getattr(error, 'lock_kind', None)
+    if kind not in ('queue-writer', 'publication'):
+        return {}
+    lock = {'kind': kind, 'command': command}
+    if action:
+        lock['action'] = action
+    return {'lock': lock}
+
+
+@contextmanager
+def publication_lock(root, remote, target, *, wait_seconds=0):
+    path = common_dir(root)/('skill-tree-publication-'+hashlib.sha256((remote+'\0'+target).encode()).hexdigest()+'.lock')
+    try:
+        fd = acquire_metadata_lock(path, wait_seconds=wait_seconds)
+    except FileExistsError as exc:
+        raise PublicationLockBusy('Publication/merge lock exists; inspect owner before explicit recovery') from exc
     try:
         os.write(fd, json.dumps({'pid': os.getpid(), 'host': socket.gethostname()}).encode()); os.close(fd)
         yield
@@ -1001,8 +1069,8 @@ def local_git_text(root, *args):
     return local_git(root, *args).stdout.decode('utf-8').strip()
 
 
-def local_git_paths(root, *args, literal_pathspecs=True):
-    raw = local_git(root, *args, literal_pathspecs=literal_pathspecs).stdout
+def local_git_paths(root, *args, literal_pathspecs=True, index=None):
+    raw = local_git(root, *args, literal_pathspecs=literal_pathspecs, index=index).stdout
     try:
         return set(raw.decode('utf-8').split('\0')[:-1])
     except UnicodeError as exc:
@@ -1182,7 +1250,7 @@ def checked_out_branch(root):
     return {'ref': ref, 'head': head, 'checkout': checkout}
 
 
-def verified_pr_source_worktree(canonical_root, selected, source_branch, head):
+def verified_pr_source_worktree(canonical_root, selected, source_branch, head, *, allowed_metadata_path=None):
     local_git_environment()
     if not isinstance(selected,str):
         raise RunError('PR resume requires an exact source checkout path')
@@ -1199,7 +1267,12 @@ def verified_pr_source_worktree(canonical_root, selected, source_branch, head):
     entries = local_git(path,'ls-files','-v','-z','--').stdout.split(b'\0')
     if any(entry[:1] == b'S' or entry[:1].islower() for entry in entries):
         raise RunError('The selected PR source index must expose every tracked file')
-    if local_git(path,'status','--porcelain','-z').stdout:
+    if path == canonical_root and allowed_metadata_path is not None:
+        dirty = local_worktree_dirt(path)
+        dirty.discard(allowed_metadata_path)
+    else:
+        dirty = local_git(path,'status','--porcelain','-z').stdout
+    if dirty:
         raise RunError('The selected PR source worktree has uncommitted changes')
     return path,identity
 

@@ -192,7 +192,7 @@ class LocalDeliveryTests(unittest.TestCase):
         self.selected=wf.Store(self.source,self.run['id'])
         return self.run
 
-    def accept_scoped_source(self,task_id, *, commit_evidence=False, relative=None, extra=None):
+    def accept_scoped_source(self,task_id, *, commit_evidence=False, relative=None, extra=None, evidence='report.json'):
         criterion='Preserve scoped source behavior.'
         store=self.selected
         wf.begin_task(store,{'task_id':task_id})
@@ -201,8 +201,9 @@ class LocalDeliveryTests(unittest.TestCase):
         baseline=path.read_text() if path.exists() else ''
         path.write_text((extra or {}).get(relative,baseline+'# '+task_id+'\n'))
         for name,content in (extra or {}).items():(self.source/name).write_text(content)
-        (self.source/'report.json').write_text('{}')
-        paths = list(dict.fromkeys([relative,*(extra or {}),*(['report.json'] if commit_evidence else [])]))
+        (self.source/evidence).parent.mkdir(parents=True,exist_ok=True)
+        (self.source/evidence).write_text('{}')
+        paths = list(dict.fromkeys([relative,*(extra or {}),*([evidence] if commit_evidence else [])]))
         info=wf.mark_implemented(store,{'task_id':task_id,'changed_files':paths})
         attempt=wf.prepare_check(store,{'task_id':task_id,'check_id':'behavior'})
         lane=attempt['recipe']['lane']
@@ -211,13 +212,13 @@ class LocalDeliveryTests(unittest.TestCase):
             'environment_identity':attempt['environment_identity'],
             'assertions':[{'assertion':criterion,'result':'pass'}],
             **({'counts':{'expected':1,'discovered':1,'passed':1,'failed':0,'skipped':0}} if lane=='unit' else {}),
-            'cleanup':'No product process was launched.','evidence':['report.json']})
+            'cleanup':'No product process was launched.','evidence':[evidence]})
         task_review=wf.identity('DO')
         expected=info['git_review_identity']
         with patch.object(wf,'verified_implementation_review',return_value={'orchestration_hash':'b'*64}) as check:
             result=wf.complete(store,{'task_id':task_id,'review_id':task_review,
                 'outcome':'Accepted scoped fixture source.','source_fingerprints':wf.fingerprints(store,['source.py',relative]),
-                'acceptance':[{'criterion':criterion,'result':'pass','evidence':['report.json']}]})
+                'acceptance':[{'criterion':criterion,'result':'pass','evidence':[evidence]}]})
         check.assert_called_once_with(store,task_review,expected,{'kind':'task','task_ids':[task_id]})
         return result
 
@@ -340,6 +341,179 @@ class LocalDeliveryTests(unittest.TestCase):
         self.assertEqual(wf.cleanup_controller_worktree(wf.Store(self.root,run_id),evidence),observed)
         self.assertFalse(self.source.exists())
 
+
+    def ignore_in_checkout(self, rule):
+        exclude = Path(self.git(self.root, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude'))
+        with exclude.open('a') as rules:
+            rules.write('\n'+rule+'\n')
+
+    def test_cleanup_retains_ignored_evidence_before_in_place_removal(self):
+        self.start_reviewed_controller('all')
+        self.ignore_in_checkout('/evidence/')
+        self.accept_scoped_source(self.tid, evidence='evidence/behavior.json')
+        unrelated = self.source/'evidence'/'local-notes.log'
+        unrelated.write_text('Ignored local data outside the recorded evidence.')
+        held = self.finish_historically_merged_fixture()
+        self.assertEqual(held['delivery']['status'], 'merged')
+        self.assertEqual(held['delivery']['worktree_cleanup']['status'], 'deferred')
+        self.assertIn('ignored content', held['delivery']['worktree_cleanup']['reason'])
+        self.assertEqual(unrelated.read_text(), 'Ignored local data outside the recorded evidence.')
+        digest = wf.file_hash(self.source/'evidence'/'behavior.json')
+        retained = '.skill-tree/run-evidence/'+self.run['id'].lower()+'/retained/'+digest+'/evidence/behavior.json'
+        self.assertEqual((self.root/retained).read_text(), '{}')
+        unrelated.unlink()
+        (self.source/'evidence'/'behavior.json').unlink()
+        cleanup = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(cleanup['status'], 'removed', cleanup.get('reason'))
+        self.assertEqual(cleanup['ignored_evidence'], [{
+            'path':'evidence/behavior.json', 'sha256':digest,
+            'status':'retained', 'retained_path':retained}])
+        self.assertFalse(self.source.exists())
+        self.assertEqual((self.root/retained).read_text(), '{}')
+        history, = wf.history(wf.Store(self.root), self.tid)
+        proof = history['acceptance'][0]['evidence'][0]
+        self.assertTrue(proof['available'])
+        self.assertEqual(proof['retained_path'], retained)
+        self.assertEqual(wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id'])), cleanup)
+
+    def test_cleanup_removes_worktree_holding_only_verified_ignored_evidence(self):
+        self.start_reviewed_controller('all')
+        self.ignore_in_checkout('/evidence/')
+        self.accept_scoped_source(self.tid, evidence='evidence/behavior.json')
+        digest = wf.file_hash(self.source/'evidence'/'behavior.json')
+        result = self.finish_historically_merged_fixture()
+        cleanup = result['delivery']['worktree_cleanup']
+        retained = '.skill-tree/run-evidence/'+self.run['id'].lower()+'/retained/'+digest+'/evidence/behavior.json'
+        self.assertEqual(cleanup['status'], 'removed', cleanup.get('reason'))
+        self.assertEqual(cleanup['ignored_evidence'], [{
+            'path':'evidence/behavior.json', 'sha256':digest, 'status':'retained', 'retained_path':retained}])
+        self.assertFalse(self.source.exists())
+        self.assertEqual(wf.file_hash(self.root/retained), digest)
+
+    def test_cleanup_checks_file_level_ignored_evidence_and_rejects_a_symlink(self):
+        self.start_reviewed_controller('all')
+        self.ignore_in_checkout('*.result.json')
+        self.accept_scoped_source(self.tid, evidence='behavior.result.json')
+        evidence = self.source/'behavior.result.json'
+        digest = wf.file_hash(evidence)
+        retained = '.skill-tree/run-evidence/'+self.run['id'].lower()+'/retained/'+digest+'/behavior.result.json'
+        unrelated = self.source/'notes.result.json'
+        unrelated.write_text('Ignored local data outside the recorded evidence.')
+        held = self.finish_historically_merged_fixture()
+        self.assertEqual(held['delivery']['worktree_cleanup']['status'], 'deferred')
+        self.assertEqual((self.root/retained).read_text(), '{}')
+        unrelated.unlink()
+        outside = self.base/'outside-evidence.json'
+        outside.write_text('{}')
+        evidence.unlink()
+        evidence.symlink_to(outside)
+        linked = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(linked['status'], 'deferred')
+        self.assertTrue(evidence.is_symlink())
+        evidence.unlink()
+        evidence.write_text('{}')
+        cleanup = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(cleanup['status'], 'removed', cleanup.get('reason'))
+        self.assertEqual(cleanup['ignored_evidence'][0]['status'], 'retained')
+        self.assertEqual(outside.read_text(), '{}')
+
+    def test_cleanup_preserves_ignored_evidence_changed_after_retention(self):
+        self.start_reviewed_controller('all')
+        self.ignore_in_checkout('/evidence/')
+        self.accept_scoped_source(self.tid, evidence='evidence/behavior.json')
+        unrelated = self.source/'evidence'/'local-notes.log'
+        unrelated.write_text('Ignored local data outside the recorded evidence.')
+        held = self.finish_historically_merged_fixture()
+        self.assertEqual(held['delivery']['worktree_cleanup']['status'], 'deferred')
+        unrelated.unlink()
+        changed = self.source/'evidence'/'behavior.json'
+        changed.write_text('{"rerun":"newer local result"}')
+        retry = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(retry['status'], 'deferred')
+        self.assertIn('differs from the recorded digest', retry['reason'])
+        self.assertEqual(changed.read_text(), '{"rerun":"newer local result"}')
+        changed.write_text('{}')
+        stage = ws.stage_controller_worktree
+
+        def change_after_staging(root, path, attempt):
+            staged = stage(root, path, attempt)
+            (staged/'evidence'/'behavior.json').write_text('{"rerun":"written during removal"}')
+            return staged
+
+        with patch.object(ws, 'stage_controller_worktree', side_effect=change_after_staging):
+            raced = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(raced['status'], 'deferred')
+        self.assertEqual(changed.read_text(), '{"rerun":"written during removal"}')
+        changed.write_text('{}')
+        self.assertEqual(wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))['status'], 'removed')
+
+    def test_cleanup_acknowledges_external_removal_with_only_recorded_ignored_digests(self):
+        self.start_reviewed_controller('all')
+        self.ignore_in_checkout('/evidence/')
+        outcome = self.accept_scoped_source(self.tid, evidence='evidence/behavior.json')
+        self.git(self.root, 'worktree', 'lock', self.source)
+        closed = self.finish_historically_merged_fixture()
+        self.assertEqual(closed['delivery']['worktree_cleanup']['status'], 'deferred')
+        self.git(self.root, 'worktree', 'unlock', self.source)
+        self.git(self.root, 'worktree', 'remove', '--force', self.source)
+        run_id = self.run['id']
+        request = {'external_removal':{'worktree':str(self.source),
+                   'reference':'Fixture owner archived the ignored evidence outside the repository.'}}
+        ref = 'refs/heads/'+self.run['workspace']['branch']
+        self.git(self.root, 'update-ref', ref, self.run['workspace']['base_commit'], outcome['commits'][0])
+        moved = wf.cleanup_controller_worktree(wf.Store(self.root, run_id), request)
+        self.assertEqual(moved['status'], 'deferred')
+        self.assertIn('source branch or head changed', moved['reason'])
+        self.git(self.root, 'update-ref', ref, outcome['commits'][0], self.run['workspace']['base_commit'])
+        observed = wf.cleanup_controller_worktree(wf.Store(self.root, run_id), request)
+        self.assertEqual(observed['status'], 'removed')
+        self.assertEqual(observed['removal'], 'external')
+        recorded, = observed['ignored_evidence']
+        self.assertEqual((recorded['path'], recorded['status']), ('evidence/behavior.json', 'unavailable'))
+        self.assertRegex(recorded['sha256'], r'^[a-f0-9]{64}$')
+        self.assertFalse((self.root/'.skill-tree/run-evidence'/run_id.lower()).exists())
+        history, = wf.history(wf.Store(self.root), self.tid)
+        self.assertFalse(history['acceptance'][0]['evidence'][0]['available'])
+        self.assertEqual(wf.cleanup_controller_worktree(wf.Store(self.root, run_id), request), observed)
+
+    def test_cleanup_reports_retained_evidence_after_deferred_attempt_and_forced_removal(self):
+        self.start_reviewed_controller('all')
+        self.ignore_in_checkout('/evidence/')
+        self.ignore_in_checkout('/dependencies/')
+        self.accept_scoped_source(self.tid, evidence='evidence/behavior.json')
+        (self.source/'dependencies').mkdir()
+        (self.source/'dependencies'/'package.js').write_text('Installed dependency outside the evidence.')
+        held = self.finish_historically_merged_fixture()
+        self.assertEqual(held['delivery']['worktree_cleanup']['status'], 'deferred')
+        digest = wf.file_hash(self.source/'evidence'/'behavior.json')
+        retained = '.skill-tree/run-evidence/'+self.run['id'].lower()+'/retained/'+digest+'/evidence/behavior.json'
+        self.git(self.root, 'worktree', 'remove', '--force', self.source)
+        request = {'external_removal':{'worktree':str(self.source),
+                   'reference':'Fixture owner removed the deferred worktree with ignored dependencies.'}}
+        (self.root/retained).write_text('{"tampered":true}')
+        tampered = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']), request)
+        self.assertEqual(tampered['status'], 'deferred')
+        self.assertIn('retained copy of ignored evidence differs', tampered['reason'])
+        (self.root/retained).write_text('{}')
+        observed = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']), request)
+        self.assertEqual(observed['status'], 'removed')
+        self.assertEqual(observed['ignored_evidence'], [{
+            'path':'evidence/behavior.json', 'sha256':digest, 'status':'retained', 'retained_path':retained}])
+        history, = wf.history(wf.Store(self.root), self.tid)
+        self.assertTrue(history['acceptance'][0]['evidence'][0]['available'])
+
+    def test_cleanup_defers_evidence_that_is_neither_committed_nor_ignored(self):
+        self.start_reviewed_controller('all')
+        self.accept_scoped_source(self.tid, evidence='evidence/behavior.json')
+        self.git(self.root, 'worktree', 'lock', self.source)
+        self.finish_historically_merged_fixture()
+        self.git(self.root, 'worktree', 'unlock', self.source)
+        self.git(self.root, 'worktree', 'remove', '--force', self.source)
+        held = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']), {'external_removal':{
+            'worktree':str(self.source), 'reference':'Fixture removed a worktree with uncommitted evidence.'}})
+        self.assertEqual(held['status'], 'deferred')
+        self.assertIn('Required evidence is unavailable at the recorded source commit: evidence/behavior.json',
+                      held['reason'])
 
     def test_cleanup_holds_a_locator_rebound_without_verified_relocation(self):
         self.start_reviewed_controller('all')
