@@ -392,6 +392,8 @@ def activate_worktree_locator(root, data, run_id, path):
 
 def provision(store, run, payload):
     """Reserve claims first; interrupted provisioning retains the same run ID."""
+    # Linked registration requires a supported environment. Check before remote lookup or fetch.
+    local_git_environment()
     policy = run.get('reviewed_local_delivery')
     spec = workspace_identity(store, run['id'], payload, launch=policy['launch'] if policy else None)
     common = common_dir(store.root)
