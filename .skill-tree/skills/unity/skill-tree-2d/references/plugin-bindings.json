@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "7e95989e2581937e8c38f33ba610ec88f92983b06e33c34f30215d1dae6c2194",
+  "identity": "aba2e411acb2a6b0b28116d159beebdf7d9137ae9917bbb8cd4129ee4129f578",
   "operation": "skill-tree-2d",
   "operations": {
     "skill-tree-2d": {
@@ -3759,7 +3759,7 @@
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
     "references/validation-policy.md": "1be7b69187acb784b70374b7159fafd6c888c8be948d6cc5bbd1faf9c3ca698a",
-    "scripts/2d-workflow.py": "4b5214142954715a69e262e3f4940de925689e90b4d54499847f2758938a2845",
+    "scripts/2d-workflow.py": "aed94052e44b223548f1b42e57dde4100650bdef3bcac26ce8ac36407efa8372",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "dd1b6fb5dfb56b93ad531abf87f4f713b5934156133007bb4014b56ec9f285e5",
     "scripts/director-dispatch.py": "41438736aeed0da210bd7f65971193f25c84a68c2536be66f52b7f7cf3a040cf",

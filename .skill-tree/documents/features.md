@@ -1,6 +1,6 @@
 # Current Features
 
-All four flavors expose the 24 shared operations below. The director flavor adds nine operations for cross-project coordination.
+All four flavors expose the shared operations below. The director flavor adds nine operations for cross-project coordination.
 
 | Operation | Current responsibility |
 | --- | --- |

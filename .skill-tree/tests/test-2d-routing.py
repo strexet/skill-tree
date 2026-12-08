@@ -1,12 +1,14 @@
 """Exercise the shared image workflow through the standalone command."""
 
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "common/scripts/2d-workflow.py"
@@ -90,6 +92,21 @@ class RoutingTests(unittest.TestCase):
         self.cli(request, "--save", "working.json")
         (self.root / "base.png").write_bytes(b"a different working image")
         self.cli({}, "--resume", "working.json", error="Saved source image changed")
+
+    def test_active_approved_image_requires_one_consistent_digest(self):
+        spec = importlib.util.spec_from_file_location("art_route", SCRIPT)
+        art_route = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(art_route)
+        approval = self.decision("full.json", "master", "whole-image")
+        request = {
+            **self.intent, "operation": "edit", "revisions": self.revisions,
+            "working_revision": "master", "master_revision": "master", "decisions": [approval],
+        }
+        approved = hashlib.sha256((self.root / "master.png").read_bytes()).hexdigest()
+        replacement = hashlib.sha256(b"a different source image").hexdigest()
+        with patch.object(art_route, "image_digest", side_effect=[approved, replacement]):
+            with self.assertRaisesRegex(ValueError, "Approved source image changed"):
+                art_route.route(self.root.resolve(), request)
 
     def test_whole_image_and_region_decisions_do_not_transfer_authority(self):
         approval = self.decision("full.json", "master", "whole-image")
