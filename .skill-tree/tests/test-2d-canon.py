@@ -136,6 +136,26 @@ class CanonTests(unittest.TestCase):
             self.assertEqual(len(found["walls"]["evidence"]), 2)
             self.assertEqual(found["roof"]["status"], "unknown")
 
+    def test_missing_image_preserves_the_decision_question_for_conflicting_records(self):
+        first, first_image = self.image_revision("merchant", "first-palette")
+        second, _ = self.image_revision("merchant", "second-palette")
+        red = self.local("first-decision", self.fact("palette", "ochre", "first-palette", source=first))
+        blue = self.local("second-decision", self.fact("palette", "blue", "second-palette", source=second),
+                          self.fact("posture", "upright", "posture-approved"))
+        (self.root / first_image).unlink()
+        query = self.selection([red, blue], "palette", "posture")
+        result = self.properties(self.cli(query, "--canon"))
+
+        palette = result["palette"]
+        self.assertEqual(palette["status"], "unknown")
+        self.assertIn("palette", palette["question"])
+        self.assertIn("unavailable indexed evidence", palette["reason"])
+        self.assertEqual({row["decision"]: row["source"]["revision"] for row in palette["evidence"]},
+                         {"first-palette": "first-palette", "second-palette": "second-palette"})
+        lost = next(row for row in palette["evidence"] if row["decision"] == "first-palette")
+        self.assertIn(first_image, lost["issue"])
+        self.assertEqual(result["posture"]["value"], "upright")
+
     def test_scoped_exception_and_proposal_preserve_saved_revision(self):
         base = self.local("world-identity", self.fact("coat", "ochre", "coat-base"),
                           self.fact("posture", "upright", "posture-base"))

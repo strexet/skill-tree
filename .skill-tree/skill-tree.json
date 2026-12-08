@@ -7174,7 +7174,7 @@
   "source_digests": {
     ".skill-tree/bin/compose.js": "a76cc67f569a0eed011baff1fa3f0a75354263af8ab67493a09005a399f134b4",
     ".skill-tree/bin/install.js": "0ca7f053dd5a4666a2d2e4325752ef1a4ad4e3fe81f01c8c9b76fb3536511dee",
-    ".skill-tree/common/references/2d-workflow.md": "71cabf3e9017c437043d33468c9ba1c8d0aed9437a01c27bf3df508f4f2543a5",
+    ".skill-tree/common/references/2d-workflow.md": "5d9d4b845fcb4cd9fa90cd49d39322873d75b0dfc72530fb15dbda33d5ab6817",
     ".skill-tree/common/references/3d-authoring-roles.md": "9983b41a3b78f7a359cf10572ba42a30bae63629661f7ee13c5a471d572306f9",
     ".skill-tree/common/references/3d-stages.md": "4c829938e698b50fbbcaf87f79647382d9091fc8f7061eb12cf8b0e96efcb10f",
     ".skill-tree/common/references/3d-unity-roles.md": "a2dfd76eab6f4d4565007cfcdc6009b4aa3583642cede908d12f6c7cbf04fd75",
@@ -7277,7 +7277,7 @@
     ".skill-tree/common/references/validation-policy.md": "1be7b69187acb784b70374b7159fafd6c888c8be948d6cc5bbd1faf9c3ca698a",
     ".skill-tree/common/references/whats-next.md": "f588ec1563e6b577837b166df089c7f3c9b7d8503935467597da18ce95be5ec0",
     ".skill-tree/common/references/workflow-metadata.md": "bc6ba09ac287455e6ce17fe2e4f61b3d9861ba9a8caace7d20e3532e47a7d0d5",
-    ".skill-tree/common/scripts/2d-canon.py": "1f38eec621da9d907eeda9bb450564c9e725c8ff966fe9805754dc6276f71363",
+    ".skill-tree/common/scripts/2d-canon.py": "3e6f19f9adc5fe1b89152bbcb5e119dc7d35370a0b585a9585f3ed5d5c6b3d36",
     ".skill-tree/common/scripts/2d-sources.py": "3da3c5b76120140f6280b988a9b54b523d5cfbb0f5993617de7b6655033d3c1a",
     ".skill-tree/common/scripts/2d-workflow.py": "ac94600c53904b0c59bcc1207b0ada4dff93d5f158f54a3c8a1d293c432b0cfb",
     ".skill-tree/common/scripts/3d-model-providers.py": "abcefbf96fb74849888a3688a5f3d3d8bff396e25fc22849f365267e10b634cf",

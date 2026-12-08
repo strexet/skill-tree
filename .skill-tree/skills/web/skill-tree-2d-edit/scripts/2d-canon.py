@@ -201,12 +201,15 @@ def resolve_property(prop, rows):
     )]
     result = {"property": prop, "status": "unknown", "evidence": strongest,
               "alternatives": [row for row in rows if row not in strongest]}
+    competing_values = len({value_key(row["value"]) for row in strongest}) > 1
+    if competing_values:
+        result["question"] = f"Which recorded value applies to {prop}?"
     if not strongest:
         result["reason"] = "No applicable accepted visual decision"
     elif any("issue" in row for row in strongest):
         result["reason"] = "An applicable accepted decision has unavailable indexed evidence"
-    elif len({value_key(row["value"]) for row in strongest}) > 1:
-        result.update(status="conflict", question=f"Which recorded value applies to {prop}?")
+    elif competing_values:
+        result["status"] = "conflict"
     else:
         result.update(status="resolved", value=strongest[0]["value"])
     return result
