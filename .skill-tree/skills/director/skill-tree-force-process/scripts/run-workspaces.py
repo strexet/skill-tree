@@ -1250,7 +1250,7 @@ def checked_out_branch(root):
     return {'ref': ref, 'head': head, 'checkout': checkout}
 
 
-def verified_pr_source_worktree(canonical_root, selected, source_branch, head):
+def verified_pr_source_worktree(canonical_root, selected, source_branch, head, *, allowed_metadata_path=None):
     local_git_environment()
     if not isinstance(selected,str):
         raise RunError('PR resume requires an exact source checkout path')
@@ -1267,7 +1267,12 @@ def verified_pr_source_worktree(canonical_root, selected, source_branch, head):
     entries = local_git(path,'ls-files','-v','-z','--').stdout.split(b'\0')
     if any(entry[:1] == b'S' or entry[:1].islower() for entry in entries):
         raise RunError('The selected PR source index must expose every tracked file')
-    if local_git(path,'status','--porcelain','-z').stdout:
+    if path == canonical_root and allowed_metadata_path is not None:
+        dirty = local_worktree_dirt(path)
+        dirty.discard(allowed_metadata_path)
+    else:
+        dirty = local_git(path,'status','--porcelain','-z').stdout
+    if dirty:
         raise RunError('The selected PR source worktree has uncommitted changes')
     return path,identity
 

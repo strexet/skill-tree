@@ -499,6 +499,156 @@ class ReviewCycleTests(unittest.TestCase):
             result=provider.ensure('feature/example','develop','Title','Body')
         self.assertEqual(result['number'],3);self.assertEqual(len(writes),1)
 
+class ReviewRoundTargetTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='pr-review-round-')
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.remote = self.root / 'remote.git'
+        self.target = self.root / 'target'
+        self.source = self.root / 'source'
+        self.input = self.root / 'input.json'
+        self.git(self.root, 'init', '--bare', '-b', 'develop', self.remote)
+        self.git(self.root, 'clone', self.remote, self.target)
+        (self.target / 'base.txt').write_text('baseline')
+        self.initial_base = self.commit(self.target, 'Initial target')
+        self.git(self.target, 'push', 'origin', 'develop')
+        self.git(self.root, 'clone', self.remote, self.source)
+        self.git(self.source, 'remote', 'set-url', '--push', 'origin', self.remote.as_uri())
+        self.git(self.source, 'switch', '-c', 'feature')
+        (self.source / 'feature.txt').write_text('initial change')
+        self.initial_head = self.commit(self.source, 'Source change')
+        self.git(self.source, 'push', 'origin', 'feature')
+        self.snapshot = {
+            **pr.preflight(self.source, self.parameters()), 'state': 'OPEN',
+            'pr': {'id': 'PR_round', 'number': 7, 'url': 'https://github.com/example/project/pull/7'},
+            'checks': [], 'checks_known': True, 'approvals_known': True, 'approvals_required': False,
+            'reviews': [], 'comments': [], 'threads': [],
+        }
+        self.publication = None
+        self.publication = self.invoke('init')['publication_id']
+
+    @staticmethod
+    def parameters():
+        return {'instruction': 'Create a PR and complete review/fix', 'instruction_origin': 'owner'}
+
+    @staticmethod
+    def git(root, *args):
+        return pr.ws.local_git_text(root, '-c', 'user.name=Review Fixture',
+                                    '-c', 'user.email=fixture@example.invalid',
+                                    '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=' + os.devnull,
+                                    *(str(arg) for arg in args))
+
+    def commit(self, root, message):
+        self.git(root, 'add', '--', *(path.name for path in sorted(root.glob('*.txt'))))
+        self.git(root, 'commit', '-qm', message)
+        return self.git(root, 'rev-parse', 'HEAD')
+
+    def advance_target(self, path, value):
+        (self.target / path).write_text(value)
+        base = self.commit(self.target, 'Advance target')
+        self.git(self.target, 'push', 'origin', 'develop')
+        return base
+
+    def invoke(self, command, *, status=0, snapshot=None, **fields):
+        current = self.snapshot if snapshot is None else snapshot
+        self.input.write_text(json.dumps({**self.parameters(), 'snapshot': current, **fields}))
+        args = [command, str(self.source), '--input', str(self.input)]
+        if self.publication:
+            args += ['--publication-id', self.publication]
+        output = io.StringIO()
+        with redirect_stdout(output):
+            result = pr.main(args)
+        self.assertEqual(result, status, output.getvalue())
+        return json.loads(output.getvalue())
+
+    def review(self, *, status=0, snapshot=None):
+        current = self.snapshot if snapshot is None else snapshot
+        review = {key: current[key] for key in ('head', 'base_oid', 'target_branch')}
+        review.update(files=current['changed_files'], context_inspected=True,
+                      discussions_inspected=True, checks_inspected=True, findings=[])
+        return self.invoke('review', status=status, snapshot=current, review=review)
+
+    def test_target_is_refreshed_before_every_round(self):
+        first = self.review()
+        first_base = self.advance_target('advance-one.txt', 'first')
+        stale = {key: value for key, value in self.snapshot.items() if key != 'candidate_objects_required'}
+        self.assertIn('target', self.review(status=2, snapshot=stale)['error'].lower())
+
+        self.snapshot['base_oid'] = first_base
+        held = self.invoke('prepare-review-round')
+        self.assertEqual(held['action'], 'synchronize-source')
+        self.assertEqual((held['head'], held['base_oid']), (self.initial_head, first_base))
+        self.assertEqual(self.git(self.source, 'rev-parse', 'HEAD'), self.initial_head)
+        self.review(status=2)
+
+        self.git(self.source, 'merge', '--no-edit', first_base)
+        self.snapshot['head'] = self.git(self.source, 'rev-parse', 'HEAD')
+        self.invoke('prepare-review-round', status=2)
+        self.git(self.source, 'push', 'origin', 'feature')
+        current = self.invoke('prepare-review-round')
+        self.assertEqual(current['action'], 'review')
+        self.assertEqual(self.review()['pr'], first['pr'])
+
+        (self.source / 'feature.txt').write_text('review fix')
+        self.snapshot['head'] = self.commit(self.source, 'Review fix')
+        self.git(self.source, 'push', 'origin', 'feature')
+        second_base = self.advance_target('advance-two.txt', 'second')
+        self.review(status=2)
+        self.snapshot['base_oid'] = second_base
+        self.assertEqual(self.invoke('prepare-review-round')['action'], 'synchronize-source')
+        self.git(self.source, 'merge', '--no-edit', second_base)
+        self.snapshot['head'] = self.git(self.source, 'rev-parse', 'HEAD')
+        self.git(self.source, 'push', 'origin', 'feature')
+        ready = self.invoke('prepare-review-round')
+        self.assertEqual(ready['action'], 'review')
+        self.assertEqual(ready['base_oid'], second_base)
+        self.assertEqual(self.review()['pr'], first['pr'])
+        self.assertEqual(self.git(self.source, 'rev-parse', 'HEAD'), ready['head'])
+
+    def test_first_provider_observation_cannot_skip_round_preparation(self):
+        carrier = self.source / '.skill-tree/history/publications' / ('pub-' + self.publication + '.json')
+        real_record = json.loads(carrier.read_text())
+        carrier.write_text(json.dumps({**real_record, 'pr': None}))
+        self.advance_target('advance.txt', 'new target')
+        self.assertIn('Observe the retained open PR', self.review(status=2)['error'])
+        self.invoke('observe')
+        self.review(status=2)
+
+    def test_prepared_push_must_be_reconciled_before_review(self):
+        request = {'action': 'push', 'head': self.initial_head}
+        self.invoke('operation', key='prepared-push', request=request)
+        held = self.invoke('prepare-review-round', status=2)
+        self.assertEqual(held['reason'], 'operation-reconciliation-required')
+        self.assertEqual(held['operations'][0]['key'], 'prepared-push')
+        self.review(status=2)
+        self.invoke('operation', key='prepared-push', request=request, result={'head': self.initial_head})
+        self.assertEqual(self.invoke('prepare-review-round')['action'], 'review')
+
+    def test_conflict_holds_review_until_source_is_resolved_and_published(self):
+        target = self.advance_target('feature.txt', 'conflicting target change')
+        self.snapshot['base_oid'] = target
+        self.assertEqual(self.invoke('prepare-review-round')['action'], 'synchronize-source')
+        with self.assertRaises(pr.ws.RunError):
+            self.git(self.source, 'merge', '--no-edit', target)
+        self.invoke('prepare-review-round', status=2)
+        self.assertEqual(self.git(self.remote, 'rev-parse', 'refs/heads/feature'), self.initial_head)
+        (self.source / 'feature.txt').write_text('combined change')
+        self.snapshot['head'] = self.commit(self.source, 'Resolve synchronization conflict')
+        self.invoke('prepare-review-round', status=2)
+        self.git(self.source, 'push', 'origin', 'feature')
+        self.assertEqual(self.invoke('prepare-review-round')['action'], 'review')
+        self.assertEqual(self.review()['identity']['head'], self.snapshot['head'])
+
+    def test_missing_remote_target_cannot_reuse_tracking_ref(self):
+        self.assertEqual(self.invoke('prepare-review-round')['action'], 'review')
+        self.git(self.target, 'branch', 'other')
+        self.git(self.target, 'push', 'origin', 'other')
+        self.git(self.remote, 'symbolic-ref', 'HEAD', 'refs/heads/other')
+        self.git(self.target, 'push', 'origin', ':develop')
+        self.review(status=2)
+
+
 class SuccessivePublicationTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -825,6 +975,15 @@ class LocalTargetSyncTests(unittest.TestCase):
             'python3', '-c',
             "from pathlib import Path; v=Path('product.py').read_text(); print(v); raise SystemExit(v != 'ready')",
         ]}
+        # Keep the fixture PR's product.py changes distinct from the final suite base.
+        target_ref = 'refs/heads/release/main'
+        baseline_tree = self.git(self.root, 'rev-parse', self.old+'^{tree}')
+        base = self.git(self.root, 'commit-tree', baseline_tree, '-p', self.old,
+                        '-m', 'Start the final validation target')
+        self.git(self.root, 'push', '--force-with-lease='+target_ref+':'+self.remote_head,
+                 'origin', base+':'+target_ref)
+        self.remote_head = base
+        self.git(self.root, 'merge', '--no-edit', base)
         self.commit('Declare an owned final suite', {'final-suite.json': json.dumps({'checks': [check]})})
         self.snapshot.update(state='OPEN', head=self.git(self.root, 'rev-parse', 'HEAD'),
                              base_oid=self.remote_head, candidate_objects_required=True,
@@ -837,6 +996,7 @@ class LocalTargetSyncTests(unittest.TestCase):
         return check
 
     def refresh_final_snapshot(self):
+        self.git(self.root, 'push', 'origin', 'HEAD:refs/heads/feature/fix')
         self.snapshot.update(head=self.git(self.root, 'rev-parse', 'HEAD'))
         diff = self.snapshot['base_oid']+'...'+self.snapshot['head']
         self.snapshot['changed_files'] = self.git(self.root, 'diff', '--name-only', diff).splitlines()
@@ -961,7 +1121,7 @@ class LocalTargetSyncTests(unittest.TestCase):
         self.final_command('inspection', inspection=self.final_inspection())
         self.final_command('merge-gate')
         self.snapshot.pop('state')
-        self.final_command('inspection', inspection=self.final_inspection())
+        self.final_command('inspection', inspection=self.final_inspection(), error='same open PR')
         self.final_command('merge-gate', error='requires a confirmed open provider PR')
         self.snapshot['state'] = 'OPEN'
         self.snapshot['threads'] = [{'id': 'new', 'actionable': True, 'resolved': False}]
@@ -992,7 +1152,12 @@ class LocalTargetSyncTests(unittest.TestCase):
         ref = 'refs/remotes/origin/release/main'
         self.git(self.root, 'update-ref', ref, self.integrated)
         self.final_attempt('prepare', 'fixed', error='repository or base')
-        self.snapshot['base_oid'] = self.integrated
+        target_tree = self.git(self.root, 'rev-parse', self.remote_head+'^{tree}')
+        fresh_base = self.git(self.root, 'commit-tree', target_tree, '-p', self.remote_head,
+                              '-m', 'Advance final validation target')
+        self.git(self.root, 'push', 'origin', fresh_base+':refs/heads/release/main')
+        self.git(self.root, 'merge', '--no-edit', fresh_base)
+        self.snapshot['base_oid'] = fresh_base
         self.refresh_final_snapshot()
         self.assertEqual(self.final_command('observe')['final_validation_handoff'], {'action': 'review'})
         self.final_attempt('prepare', 'new-base', error='Complete the current code review')
@@ -1331,7 +1496,7 @@ if args[0] == 'api':
         self.assertIn('original Git repository',invoke(selected=unrelated,success=False)['error'])
         self.assertEqual(carrier.read_bytes(),after)
         wrong_head = {**snapshot,'head':self.old}
-        self.assertIn('original open PR',invoke(observed=wrong_head,success=False)['error'])
+        self.assertIn('original branch or head',invoke(observed=wrong_head,success=False)['error'])
         wrong_base = {**snapshot,'base_oid':snapshot['head']}
         self.assertIn('original open PR',invoke(observed=wrong_base,success=False)['error'])
         wrong_pr = {**snapshot,'pr':{**snapshot['pr'],'id':'different-provider-pr'}}
@@ -1831,6 +1996,7 @@ class FullCycleQualificationTests(unittest.TestCase):
 
     def refresh_head(self):
         local=self.local
+        local.git(local.source, 'push', 'origin', self.snapshot['source_branch'])
         self.snapshot['head']=local.git(local.source,'rev-parse','HEAD')
         self.snapshot['changed_files']=local.git(local.source,'diff','--name-only',
             self.snapshot['base_oid']+'...'+self.snapshot['head']).splitlines()
