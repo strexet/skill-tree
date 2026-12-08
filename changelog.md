@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Worktree cleanup completes after a verified merge when the project ignores the evidence path, such as `.skill-tree/`. Cleanup verifies and retains ignored evidence in the canonical checkout before the worktree checks. When other ignored content keeps in-place cleanup deferred, an acknowledged external removal reports the retained evidence. For runs completed before the fix, the acknowledgement records ignored evidence available only as a recorded SHA-256 digest ([#36](https://github.com/strexet/skill-tree/issues/36)).
+
 ## 0.13.0 (2026-12-03)
 
 ### Added
