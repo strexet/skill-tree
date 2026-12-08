@@ -2430,6 +2430,73 @@ def synchronized_profile_prerequisite(root, ref, expected_head):
     return None
 
 
+NAVIGATION_PATH = '.skill-tree/skill-tree.json'
+
+
+def tracked_navigation(root, head):
+    entry = ws.local_git_text(root, 'ls-tree', '--full-tree', head, '--', NAVIGATION_PATH)
+    if not entry.startswith('100644 blob '):
+        return None
+    content = ws.local_git(root, 'show', head + ':' + NAVIGATION_PATH).stdout
+    try:
+        settings = json.loads(content)
+    except ValueError:
+        return None
+    if isinstance(settings, dict) and settings.get('format') == 'skill-tree-manifest':
+        return content, settings
+    return None
+
+
+@contextmanager
+def navigation_checkout_overlay(store, workflow, preparation):
+    root = store.root
+    before_head, after_head = preparation['target_head'], preparation['source_head']
+    before = tracked_navigation(root, before_head)
+    after = tracked_navigation(root, after_head)
+    current = _profile_input(root, NAVIGATION_PATH)
+    path = store.owned(NAVIGATION_PATH)
+    if (before is None or after is None or current is None or path.stat().st_mode & stat.S_IXUSR
+            or ws.local_git(root, 'diff', '--cached', '--quiet', '--', NAVIGATION_PATH, accepted=(0, 1)).returncode):
+        yield
+        return
+
+    before_bytes, before_settings = before
+    after_bytes, after_settings = after
+    store.verify_future_integrity()
+    if current != before_bytes:
+        # A local overlay is replaceable only when the tracked settings reproduce every byte.
+        if current != workflow.dump(workflow.manifest(store, existing=before_settings)).encode():
+            yield
+            return
+        store.commit({NAVIGATION_PATH: before_bytes.decode()})
+    try:
+        yield
+    finally:
+        observed = ws.local_git_text(root, 'rev-parse', '--verify', preparation['target_ref'])
+        present = _profile_input(root, NAVIGATION_PATH)
+        if observed == before_head and present == before_bytes:
+            if current != before_bytes:
+                store.commit({NAVIGATION_PATH: current.decode()})
+        elif observed == after_head and present == after_bytes:
+            rebuilt = workflow.dump(workflow.manifest(store, existing=after_settings))
+            if rebuilt.encode() != after_bytes:
+                store.replace(path, rebuilt)
+        else:
+            raise ReviewError('Canonical navigation changed during the protected local update; inspect the local target')
+
+
+def apply_checked_out_target(root, worktree, writer, preparation):
+    if (NAVIGATION_PATH not in preparation['incoming'] or ws.canonical(root) != worktree
+            or not (worktree/'.skill-tree/documents/future.md').is_file()):
+        ws.run_local_merge(worktree, writer, preparation, fast_forward=True)
+        return
+    workflow = owned_module('pr_navigation_workflow', Path(__file__).with_name('workflow-state.py'))
+    store = workflow.Store(worktree, allow_unselected=True, route_queue=False, neutral=True)
+    with store.lock():
+        ws.run_local_merge(worktree, writer, preparation, fast_forward=True,
+                           checkout_overlay=lambda: navigation_checkout_overlay(store, workflow, preparation))
+
+
 def fast_forward_checked_out_target(root, worktree, checkout, tracking, remote_head):
     # The protected ref update needs a different Git HEAD from the target.
     preparation = {
@@ -2439,7 +2506,7 @@ def fast_forward_checked_out_target(root, worktree, checkout, tracking, remote_h
         'allow_unrelated_staged': True,
     }
     if root != worktree:
-        ws.run_local_merge(worktree, root, preparation, fast_forward=True)
+        apply_checked_out_target(root, worktree, root, preparation)
         return
     ws.local_git_policy(worktree, signed=True, fast_forward=True)
     with tempfile.TemporaryDirectory(prefix='skill-tree-pr-target-') as temporary:
@@ -2453,7 +2520,7 @@ def fast_forward_checked_out_target(root, worktree, checkout, tracking, remote_h
         try:
             ws.local_git(writer, *no_hooks, 'read-tree', '--reset', '-u', remote_head)
             initialized = True
-            ws.run_local_merge(worktree, writer, preparation, fast_forward=True)
+            apply_checked_out_target(root, worktree, writer, preparation)
         finally:
             # The incomplete checkout exists only inside private scratch space.
             options = () if initialized else ('--force',)
@@ -2533,8 +2600,9 @@ def synchronize_local_target(root, record):
         prerequisite = synchronized_profile_prerequisite(root, ref, receipt['local_head'])
         if prerequisite:
             receipt['profile_prerequisite'] = prerequisite
-    except (ReviewError, ws.RunError) as error:
+    except ValueError as error:
         receipt['reason'] = str(error)
+        receipt.update(ws.lock_error_details(error, 'local-target-sync'))
     except (OSError, UnicodeError, subprocess.TimeoutExpired):
         receipt['reason'] = 'The local target Git operation was unavailable or timed out'
     return receipt
