@@ -4758,8 +4758,10 @@ def installed_catalog(root):
         entrypoints.update(root.glob(pattern))
     return [{'name':p.parent.name,'entrypoint':p.relative_to(root).as_posix(),'resources':[r.relative_to(root).as_posix() for r in sorted(p.parent.rglob('*')) if r.is_file() and '__pycache__' not in r.parts]} for p in sorted(entrypoints) if p.is_file()]
 
-def manifest(store):
-    path=store.base/'skill-tree.json';existing=json.loads(path.read_text()) if path.exists() else {}
+def manifest(store, *, existing=None):
+    if existing is None:
+        path=store.base/'skill-tree.json'
+        existing=json.loads(path.read_text()) if path.exists() else {}
     role='source' if (store.base/'config/repository.json').is_file() and json.loads((store.base/'config/repository.json').read_text()).get('role')=='source' else 'target';files=[]
     for p in sorted((store.base/'documents').rglob('*')):
         if p.is_file() and not p.is_symlink() and '__pycache__' not in p.parts and p.name!='.DS_Store':files.append({'path':p.relative_to(store.root).as_posix(),'role':'generated-index-and-active-state' if p==store.state else 'canonical','owner':'skill-tree'})
