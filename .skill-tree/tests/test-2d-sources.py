@@ -129,6 +129,26 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(self.reopen(revision="master"), master)
         self.assertEqual(self.reopen(revision="rejected"), rejected)
 
+    def test_review_can_reopen_verified_output_with_unavailable_inputs(self):
+        rejected = self.register("rejected", status="rejected", inputs=[{"role": "donor", "path": "color.png"}])
+        self.register("edit", inputs=[{"role": "donor", "path": "color.png"}])
+        intent = {"asset": "merchant", "target_use": "concept", "indexed_revision": "rejected",
+                  "operation": "review"}
+        self.cli(intent, "--save", "review.json")
+        (self.root / "rejected.png").write_bytes(b"next iteration")
+        (self.root / "color.png").unlink()
+
+        review = self.cli(intent)
+        self.assertEqual(self.cli({}, "--resume", "review.json"), review)
+        self.assertEqual((self.root / review["source_image"]).read_bytes(), b"rejected")
+        self.assertEqual(review["revision_inputs"]["record_sha256"], rejected["record_sha256"])
+        self.assertFalse(review["revision_inputs"]["reproducible"])
+        self.assertEqual(review["revision_inputs"]["issues"], ["Missing input 1 (donor): color.png"])
+        self.cli({**intent, "operation": "edit", "indexed_revision": "edit"}, error="Missing input 1 (donor)")
+
+        (self.root / review["source_image"]).write_bytes(b"changed archived image")
+        self.cli(intent, error="Indexed source image changed")
+
     def test_crop_rejects_replaced_source_and_checks_reference_after_registration(self):
         self.register("base")
         exact_source = {"asset": "merchant", "revision": "base"}

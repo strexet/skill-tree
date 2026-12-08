@@ -149,7 +149,14 @@ def route(root, request, focused_operation=None, saved=None):
         "next_input": None if stage_input in intent else stage_input,
     }
     if indexed is not None:
-        require(saved is None or saved.get("revision_inputs") == indexed, "Saved indexed revision changed")
+        if saved is not None:
+            previous = saved.get("revision_inputs")
+            if operation == "review":
+                require(isinstance(previous, dict)
+                        and previous.get("record_sha256") == indexed["record_sha256"]
+                        and previous.get("record") == indexed["record"], "Saved indexed revision changed")
+            else:
+                require(previous == indexed, "Saved indexed revision changed")
         response["revision_inputs"] = indexed
     return response
 
@@ -160,7 +167,7 @@ def indexed_selection(root, intent):
     require("working_revision" not in intent and "source_image" not in intent,
             "Select an indexed revision or a direct image source")
     selected = sources.reopen(root, {"asset": intent["asset"], "revision": intent["indexed_revision"]})
-    require(selected["reproducible"], "; ".join(selected["issues"]))
+    require(intent["operation"] == "review" or selected["reproducible"], "; ".join(selected["issues"]))
     record = selected["record"]
     require(record["target_use"] == intent["target_use"], "Indexed revision has a different target use")
     revision = record["revision"]
