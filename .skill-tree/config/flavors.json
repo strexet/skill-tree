@@ -152,6 +152,11 @@
     }
   },
   "core_operations": [
+    "skill-tree-2d",
+    "skill-tree-2d-create",
+    "skill-tree-2d-edit",
+    "skill-tree-2d-review",
+    "skill-tree-2d-stylize",
     "skill-tree-3d",
     "skill-tree-3d-blender",
     "skill-tree-3d-motion",

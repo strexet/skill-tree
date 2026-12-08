@@ -5,6 +5,7 @@
 | `.skill-tree/templates/` | Authored operation instructions and locked invariants. |
 | `.skill-tree/common/references/` | Shared canonical workflow and validation contracts. |
 | `.skill-tree/common/scripts/` | Canonical workflow, review, validation and snapshot helpers. |
+| [2D workflow](../common/references/2d-workflow.md) | Image stage routing, session records and scoped art approvals. |
 | `.skill-tree/domains/` | General, web, unity and Director sections and conditional resources. |
 | `.skill-tree/config/` | Flavor, capability, provider, resource and source-role registries. |
 | `.skill-tree/lib/` | Composer, installation and execution-binding implementation. |
