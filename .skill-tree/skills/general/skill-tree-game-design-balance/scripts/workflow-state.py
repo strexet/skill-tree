@@ -3058,12 +3058,29 @@ def retained_history_evidence(store, run_id, reference):
         return False
 
 
+# Run checks write runner results only in the canonical checkout; other history evidence follows the source rules.
+CANONICAL_HISTORY_EVIDENCE = '.skill-tree/history/check-runner-results/'
+
+
+def canonical_history_evidence_hash(store, relative):
+    """Hash a canonical runner result that worktree removal cannot change."""
+    if not workspaces.repository_relative(relative) or not relative.startswith(CANONICAL_HISTORY_EVIDENCE):
+        return None
+    path = store.owned(relative)
+    if any((store.root/parent).is_symlink() for parent in Path(relative).parents):
+        return 'invalid'
+    if not path.exists() and not path.is_symlink():
+        return None
+    return file_hash(path) if path.is_file() and not path.is_symlink() else 'invalid'
+
+
 def cleanup_source_evidence(store, run, source_head, checkout=None):
     """Verify committed evidence and account for evidence the project ignores.
 
-    Returns the ignored evidence records. A worktree copy is verified and retained
-    in the canonical checkout. Without a worktree, a matching retained copy is used;
-    otherwise only the recorded digest remains."""
+    Returns the ignored and canonical evidence records. A check runner result is
+    verified in the canonical checkout. An ignored worktree copy is verified
+    and retained in the canonical checkout. Without a worktree, a matching retained
+    copy is used; otherwise only the recorded digest remains."""
     outcomes = [row for row in store.outcomes() if row.get('run_id') == run['id']]
     if {row['task_id']:row['id'] for row in outcomes} != run.get('completion_refs', {}):
         raise WorkflowError('The controller completion evidence ledger is unavailable or changed')
@@ -3082,6 +3099,12 @@ def cleanup_source_evidence(store, run, source_head, checkout=None):
         committed = workspaces.committed_file_hash(store.root, source_head, relative)
         if committed == expected:
             continue
+        canonical = canonical_history_evidence_hash(store, relative) if committed is None else None
+        if canonical == expected:
+            ignored.append({'path':relative, 'sha256':expected, 'status':'canonical'})
+            continue
+        if canonical is not None:
+            raise WorkflowError('Canonical history evidence differs from the recorded digest: '+str(relative))
         if (committed is not None or not re.fullmatch(r'[a-f0-9]{64}', expected)
                 or not workspaces.ignored_by_checkout(store.root, relative)):
             raise WorkflowError('Required evidence is unavailable at the recorded source commit: '+str(relative))
@@ -3149,8 +3172,11 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         result = {'status':status, **({'attempt':original} if original else {}), **({'reason':reason} if reason else {})}
         if removal is not None:
             result['removal'] = removal
-        if ignored:
-            result['ignored_evidence'] = ignored
+        for key, rows in (('ignored_evidence', [row for row in ignored or [] if row['status'] != 'canonical']),
+                          ('canonical_evidence', [{'path':row['path'], 'sha256':row['sha256']}
+                                                  for row in ignored or [] if row['status'] == 'canonical'])):
+            if rows:
+                result[key] = rows
         if delivery.get('worktree_cleanup') != result:
             delivery['worktree_cleanup'] = result
             state['run_registry']['runs'][run['id']] = run
@@ -3188,7 +3214,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
                 raise WorkflowError('The original staged worktree reappeared during cleanup reconciliation')
             return persist('removed',ignored=ignored)
         ignored = cleanup_source_evidence(store, run, scope['source_head'], checkout=path)
-        retained = {item['path']:item['sha256'] for item in ignored}
+        retained = {item['path']:item['sha256'] for item in ignored if item['status'] == 'retained'}
         workspaces.cleanup_source_guard(path, scope['source_ref'], scope['source_head'], retained)
         cleanup_target_guard(store, scope)
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
