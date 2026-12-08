@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "375d8083402c5cdb0967fd4d0b1a9d4fbd06c9c7a4b3ef5c7fec2406941648ce",
+  "identity": "f8ed060ea70057fe6da593f92942c8289e8649fc8259a9938006a4c593f1743e",
   "operation": "skill-tree-clarify-tasks",
   "operations": {
     "skill-tree-2d": {
@@ -3760,7 +3760,7 @@
     "references/pending-task-intake.md": "02ba0908361c8d60a843018e1fd00c00c08ef51dd40d33221b280b8cb6c4e3a2",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "6cff4b0a86113a1620a8a90d90a38519fe838451c5fd2ccbec4968a9226a2afa",
-    "references/run-workspaces.md": "25b18a93dd6ad5ac8c6e65afb6d0eecc5803351e755e1ab617813a1a2c180d51",
+    "references/run-workspaces.md": "948ef14a83a8e352c884b1ddc8c221a2b1fff04e8fd620ca13b83c15cfc4cc63",
     "references/validation-policy.md": "1be7b69187acb784b70374b7159fafd6c888c8be948d6cc5bbd1faf9c3ca698a",
     "references/web-development.md": "67bb456b2322e102e84e198ba89468159f59d05d7bed2c996d4eb97db38b1d90",
     "references/workflow-metadata.md": "bc6ba09ac287455e6ce17fe2e4f61b3d9861ba9a8caace7d20e3532e47a7d0d5",
@@ -3783,7 +3783,7 @@
     "scripts/select-prioritized-task.py": "93f12ac5a333fb072bf8d9d849d08e3b422af856d582d492902647efe35c896f",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
-    "scripts/workflow-state.py": "351a426e0ba186f94308c51cba2fd59b4f5f08aa0e798580ed35c7e07039a377"
+    "scripts/workflow-state.py": "e4d0d47786cd36d25318e61a9c60171b3352d78e48e72c44cf38ff51ccdca558"
   },
   "packages": {},
   "parameter_defaults": {},
