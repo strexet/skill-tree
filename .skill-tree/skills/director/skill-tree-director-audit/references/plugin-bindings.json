@@ -3188,7 +3188,7 @@
   "configuration_digest": "944239f5c1b971c3b14dd1118b8908977d1bcaabd15946e44cbcfb1214db754d",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "5707fe37ee4d51d3ef369c09a46bded7c3934789ad9f802ad485d3aba268aa0b",
+  "identity": "38fe599552f0545e9cba02517009dcd2766c59904fee0cbb140ffe9e560db6da",
   "operation": "skill-tree-director-audit",
   "operations": {
     "skill-tree-3d": {
@@ -3307,7 +3307,7 @@
     "references/pending-task-format.md": "4c0c1ff62c07fbbd3c2e85320e5f74ef73ced158a0ff347c3cef22d1cd67cfa9",
     "references/pending-task-intake.md": "02ba0908361c8d60a843018e1fd00c00c08ef51dd40d33221b280b8cb6c4e3a2",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    "references/pr-review-cycle.md": "5d535bfaa36a4d01b420e914b4698bd50670a10be3b84acd88149e641437d392",
+    "references/pr-review-cycle.md": "d4129f514d671a5c71d1e9e60e33013c456dfc398e49b5aa6d12e02455c4168a",
     "references/project-profile.md": "99f2a149cef6d15c0a7ab02dc0fd5cac94d777fe34bb1217496a2fcf507ed724",
     "references/run-workspaces.md": "0a03a4f6aee933153fd9e8c8de02c79fabe51d95acfe6b7b3df200a236f8d19d",
     "references/validation-policy.md": "1be7b69187acb784b70374b7159fafd6c888c8be948d6cc5bbd1faf9c3ca698a",
@@ -3340,7 +3340,7 @@
     "scripts/runtime/common/scripts/parallel-preview.py": "5425da8665a31cfc681853cf5e5579d2a75295a08ee74399da717f803cf441bc",
     "scripts/runtime/common/scripts/plugin-invocation.py": "aca65cd589ec6bb989be0a9d2227daec115349d45b4a06f98731b11d416d7c29",
     "scripts/runtime/common/scripts/plugin-processing.py": "71e6ee8f1c9b7015d031872bd6fc63a3875e41807bf81eb4133f2c69fe7f3ee4",
-    "scripts/runtime/common/scripts/pr-review-state.py": "d7a6195f7286bc8718559ca8b74cbf73b7299ff47f65f1987933c355403cbc82",
+    "scripts/runtime/common/scripts/pr-review-state.py": "c183245317e962f15afd71957fba779058ab96621bb3ae08486a5fed9e714f95",
     "scripts/runtime/common/scripts/run-workspaces.py": "db9c4889ae74003ef71547752bd6080aef507a6e561efb6336cba6c32a048121",
     "scripts/runtime/common/scripts/setup-operation-receipts.py": "82225c0da2a672774fb1cd8e1ecba4f91afbdcbf61a2157fa10385a27d73032e",
     "scripts/runtime/common/scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",

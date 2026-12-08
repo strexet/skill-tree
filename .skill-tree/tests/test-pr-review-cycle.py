@@ -799,13 +799,15 @@ class LocalTargetSyncTests(unittest.TestCase):
         diff = self.snapshot['base_oid']+'...'+self.snapshot['head']
         self.snapshot['changed_files'] = self.git(self.root, 'diff', '--name-only', diff).splitlines()
 
-    def final_command(self, command, *, error=None, **fields):
+    def final_command(self, command, *, error=None, publication_id=None, **fields):
         payload = {'snapshot': self.snapshot, 'target_branch': 'release/main',
                    'instruction': 'Review and then merge into release/main', 'instruction_origin': 'owner', **fields}
         self.request.write_text(json.dumps(payload))
-        process = subprocess.run(
-            ['python3', '-B', str(CORE/'common/scripts/pr-review-state.py'), command, str(self.root),
-             '--input', str(self.request)], capture_output=True, text=True, timeout=30)
+        args = ['python3', '-B', str(CORE/'common/scripts/pr-review-state.py'), command, str(self.root),
+                '--input', str(self.request)]
+        if publication_id:
+            args.extend(['--publication-id', publication_id])
+        process = subprocess.run(args, capture_output=True, text=True, timeout=30)
         self.assertEqual(process.returncode, 2 if error else 0, process.stdout+process.stderr)
         result = json.loads(process.stdout)
         if error:
@@ -840,9 +842,12 @@ class LocalTargetSyncTests(unittest.TestCase):
         check = self.setup_final_validation()
         finding = {'id': 'F1', 'path': 'product.py', 'line': 1, 'cause': 'fixture',
                    'consequence': 'fixture misses two conditions', 'severity': 'medium'}
+        observed = self.final_command('observe')
+        self.assertEqual(observed['final_validation_handoff'], {'action': 'review'})
         self.final_attempt('prepare', 'early', error='Complete the current code review')
         for contents in ('partially fixed', 'ready'):
             review = self.final_command('review', review=self.final_inspection(findings=[finding]))
+            self.assertEqual(review['final_validation_handoff'], {'action': 'resolve-findings', 'finding_ids': ['F1']})
             self.assertEqual(review['final_validation']['phase'], 'code-review')
             self.assertEqual(review['final_validation']['attempts'], {})
             self.final_attempt('prepare', 'early', error='Complete the current code review')
@@ -851,9 +856,12 @@ class LocalTargetSyncTests(unittest.TestCase):
         fixed = {**finding, 'status': 'verified-fixed', 'verified_head': self.snapshot['head'],
                  'verification_evidence': ['targeted-fixture-regression']}
         current = self.final_command('review', review=self.final_inspection(findings=[fixed]))
+        self.assertEqual(current['final_validation_handoff'], {'action': 'prepare'})
         self.assertEqual(current['final_validation']['phase'], 'final-validation')
         self.final_command('ready', error='no verified passing final validation')
         original = self.final_attempt('prepare', 'first')
+        self.assertEqual(self.final_command('observe')['final_validation_handoff'],
+                         {'action': 'reconcile-attempt', 'attempt_id': 'first'})
         self.assertEqual(original, self.final_attempt('prepare', 'first'))
         self.final_attempt('prepare', 'second', error='Reconcile the original')
         self.final_attempt('record', 'first', results=[], error='one result per declared check')
@@ -865,6 +873,7 @@ class LocalTargetSyncTests(unittest.TestCase):
         self.assertEqual(result[0]['exit_code'], 0)
         recorded = self.final_attempt('record', 'first', results=result)
         self.assertEqual(recorded, self.final_attempt('record', 'first', results=result))
+        self.assertEqual(self.final_command('observe')['final_validation_handoff'], {'action': 'inspect-readiness'})
         self.final_attempt('record', 'first', results=[{**result[0], 'exit_code': 1}],
                            error='result replay conflicts')
         self.final_command('ready', error='Required checks remain pending')
@@ -884,7 +893,8 @@ class LocalTargetSyncTests(unittest.TestCase):
         self.final_command('merge-gate', error='requires a confirmed open provider PR')
         self.snapshot['state'] = 'OPEN'
         self.snapshot['threads'] = [{'id': 'new', 'actionable': True, 'resolved': False}]
-        self.final_command('inspection', inspection=self.final_inspection())
+        inspected = self.final_command('inspection', inspection=self.final_inspection())
+        self.assertEqual(inspected['final_validation_handoff'], {'action': 'resolve-discussions'})
         self.final_command('merge-gate', error='discussions remain unresolved')
         self.final_attempt('prepare', 'new', error='actionable discussions')
         self.snapshot['threads'] = []
@@ -902,6 +912,7 @@ class LocalTargetSyncTests(unittest.TestCase):
         self.final_command('ready', error='no verified passing final validation')
         self.commit('Fix failure in final validation', {'product.py': 'ready'})
         self.refresh_final_snapshot()
+        self.assertEqual(self.final_command('observe')['final_validation_handoff'], {'action': 'review'})
         self.final_attempt('prepare', 'fixed', error='Complete the current code review')
         self.final_command('review', review=self.final_inspection())
         self.final_attempt('record', 'old', results=result, error='different candidate')
@@ -911,6 +922,7 @@ class LocalTargetSyncTests(unittest.TestCase):
         self.final_attempt('prepare', 'fixed', error='repository or base')
         self.snapshot['base_oid'] = self.integrated
         self.refresh_final_snapshot()
+        self.assertEqual(self.final_command('observe')['final_validation_handoff'], {'action': 'review'})
         self.final_attempt('prepare', 'new-base', error='Complete the current code review')
         self.final_command('review', review=self.final_inspection())
         fresh = self.final_attempt('prepare', 'new-base')['final_validation']
@@ -926,6 +938,34 @@ class LocalTargetSyncTests(unittest.TestCase):
         self.final_command('inspection', inspection=self.final_inspection())
         self.final_command('ready')
 
+    def test_handoff_requires_original_checkout_for_prepared_attempt(self):
+        self.setup_final_validation()
+        reviewed = self.final_command('review', review=self.final_inspection())
+        prepared = self.final_attempt('prepare', 'first')['final_validation']['attempts']['first']
+        self.git(self.root, 'switch', '--detach')
+        other = (self.root.parent/'other-source').resolve()
+        self.git(self.root, 'worktree', 'add', str(other), 'feature/fix')
+        source = {'publication_id': reviewed['publication_id'], 'source_checkout': str(other)}
+        handoff = self.final_command('observe', **source)['final_validation_handoff']
+        self.assertEqual(handoff['action'], 'blocked')
+        self.assertEqual((handoff['attempt_id'], handoff['checkout']), ('first', prepared['checkout']))
+        self.assertIn('original', handoff['reason'])
+        self.final_command('final-validation', **source, final_validation={'action':'prepare','attempt_id':'first'},
+                           error='different candidate or checkout')
+        self.final_command('final-validation', **source, final_validation={'action':'prepare','attempt_id':'new'},
+                           error='Reconcile the original prepared final validation attempt')
+
+    def test_observe_keeps_an_invalid_discussion_snapshot_with_a_blocked_handoff(self):
+        self.setup_final_validation()
+        self.snapshot['threads'] = [None]
+        observed = self.final_command('observe')
+        self.assertEqual(observed['final_validation_handoff']['action'], 'blocked')
+        self.assertIn('discussion', observed['final_validation_handoff']['reason'])
+        carrier = self.root/'.skill-tree/history/publications'/('pub-'+observed['publication_id']+'.json')
+        persisted = json.loads(carrier.read_bytes())
+        self.assertEqual(persisted['snapshot_key'], pr.review_key(self.snapshot))
+        self.assertNotIn('final_validation_handoff', persisted)
+
     def test_final_suite_refuses_changed_declaration_checkout_and_provider_identity(self):
         self.setup_final_validation()
         self.final_command('review', review=self.final_inspection())
@@ -933,6 +973,9 @@ class LocalTargetSyncTests(unittest.TestCase):
         self.final_attempt('prepare', 'hidden', error='expose every tracked file')
         self.git(self.root, 'update-index', '--no-assume-unchanged', 'product.py')
         (self.root/'untracked.py').write_text('unexpected')
+        blocked = self.final_command('observe')['final_validation_handoff']
+        self.assertEqual(blocked['action'], 'blocked')
+        self.assertIn('uncommitted changes', blocked['reason'])
         self.final_attempt('prepare', 'dirty', error='uncommitted changes')
         (self.root/'untracked.py').unlink()
         original_pr = dict(self.snapshot['pr'])
@@ -1791,8 +1834,17 @@ class FullCycleQualificationTests(unittest.TestCase):
             self.invoke('operation',snapshot={},error='requires a current provider snapshot',**self.operation())
         finally:
             carrier.write_bytes(original)
-        self.invoke('init',final_validation={'path':'final-suite.json'})
-        self.review(cover=True)
+        declared = self.invoke('init',final_validation={'path':'final-suite.json'})
+        self.assertEqual(declared['final_validation_handoff'], {
+            'action': 'review', 'coverage_field': 'review.final_validation_coverage', 'check_ids': ['suite'],
+        })
+        self.assertNotIn('final_validation_handoff', json.loads(carrier.read_bytes()))
+        self.invoke('review', review={**{key:self.snapshot[key] for key in ('head','base_oid','target_branch')},
+                                     'files':self.snapshot['changed_files'], 'context_inspected':True,
+                                     'discussions_inspected':True, 'checks_inspected':True,
+                                     'final_validation_coverage':['suite']}, error='review.final_validation_coverage')
+        accepted = self.review(cover=True)
+        self.assertEqual(accepted['final_validation_handoff'], {'action': 'prepare'})
         self.invoke('merge-gate',error='no verified passing final validation')
         self.assertEqual(self.execute('first')['final_validation']['attempts']['first']['status'],'failed')
         self.invoke('merge-gate',error='no verified passing final validation')

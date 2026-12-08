@@ -1397,10 +1397,10 @@ def full_cycle_coverage(state, files, coverage):
             or any(not isinstance(paths,list) or not paths or any(not isinstance(path,str) for path in paths)
                    or len(set(paths))!=len(paths) for paths in coverage.values())
             or {path for paths in coverage.values() for path in paths}-touched):
-        raise ReviewError('Map every final check to relevant changed paths and cover the full reviewed diff')
+        raise ReviewError('Map every final check to relevant changed paths in review.final_validation_coverage and cover the full reviewed diff')
     effective={check['id'] for check in effective_final_checks(state)}
     if {path for check in effective for path in coverage[check]}!=touched:
-        raise ReviewError('The remaining final checks must cover the full reviewed diff')
+        raise ReviewError('The remaining final checks must cover the full reviewed diff in review.final_validation_coverage')
     return {check:sorted(paths) for check,paths in coverage.items()}
 
 
@@ -1445,13 +1445,17 @@ def declare_final_validation(store, record, snapshot, request, *, existing, payl
     }
 
 
+class FinalReviewRequired(ReviewError):
+    pass
+
+
 def verified_final_validation(store, record, snapshot, *, require_review=True):
     if snapshot.get('state') != 'OPEN':
         raise ReviewError('Final validation requires a confirmed open provider PR')
     state = record['final_validation']
     candidate = final_validation_candidate(record, snapshot)
     if require_review and (state.get('code_review') != candidate or unresolved_findings(record, snapshot, store)):
-        raise ReviewError('Complete the current code review and resolve findings before final validation')
+        raise FinalReviewRequired('Complete the current code review and resolve findings before final validation')
     root, checkout, definition = final_validation_inputs(store, snapshot, state['path'])
     if any(state.get(key) != value for key, value in definition.items()):
         raise ReviewError('Final validation definition differs from the original publication declaration')
@@ -1545,6 +1549,46 @@ def current_final_pass(root, state, candidate, checkout):
     return False
 
 
+def unresolved_discussions(snapshot):
+    threads = snapshot.get('threads', [])
+    if not isinstance(threads, list) or any(not isinstance(thread, dict) for thread in threads):
+        raise ReviewError('Inspect current PR discussions and supply a list of discussion records')
+    return any(not thread.get('resolved') and (thread.get('required') or thread.get('actionable'))
+               for thread in threads)
+
+
+def next_final_attempt(root, state, candidate, checkout):
+    for attempt_id, attempt in state['attempts'].items():
+        if attempt['status'] == 'prepared' and attempt['candidate'] == candidate:
+            if attempt['checkout'] != checkout:
+                return {'action': 'blocked', 'reason': 'Reconcile the original prepared final validation attempt from its recorded checkout',
+                        'attempt_id': attempt_id, 'checkout': attempt['checkout']}
+            return {'action': 'reconcile-attempt', 'attempt_id': attempt_id}
+    if current_final_pass(root, state, candidate, checkout):
+        return {'action': 'inspect-readiness'}
+    return {'action': 'prepare'}
+
+
+def final_validation_handoff(store, record, snapshot):
+    if record['status'] == 'blocked':
+        return {'action': 'blocked', 'reason': record['blocked_reason']}
+    if unresolved_discussions(snapshot):
+        return {'action': 'resolve-discussions'}
+    state = record['final_validation']
+    try:
+        root, candidate, checkout = verified_final_validation(store, record, snapshot)
+    except FinalReviewRequired:
+        findings = unresolved_findings(record, snapshot, store)
+        if findings:
+            return {'action': 'resolve-findings', 'finding_ids': [finding['id'] for finding in findings]}
+        next_action = {'action': 'review'}
+        if record.get('final_qualification') or required_target_checks(store, snapshot):
+            next_action.update(coverage_field='review.final_validation_coverage',
+                               check_ids=[check['id'] for check in state['checks']])
+        return next_action
+    return next_final_attempt(root, state, candidate, checkout)
+
+
 def final_validation_transition(store, record, snapshot, request):
     record = reconcile(record, snapshot)
     action = request.get('action') if isinstance(request,dict) else None
@@ -1558,8 +1602,7 @@ def final_validation_transition(store, record, snapshot, request):
     attempt_id = request.get('attempt_id')
     if set(request) != {'action','attempt_id'}|actions[action] or not isinstance(attempt_id,str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}',attempt_id):
         raise ReviewError('Final validation requires an exact attempt ID and action payload')
-    if action == 'prepare' and any(not thread.get('resolved') and (thread.get('required') or thread.get('actionable'))
-                                   for thread in snapshot.get('threads', [])):
+    if action == 'prepare' and unresolved_discussions(snapshot):
         raise ReviewError('Resolve current mandatory or actionable discussions before final validation')
     root, candidate, checkout = verified_final_validation(store,record,snapshot,require_review=action!='cancel')
     state = record['final_validation']
@@ -1591,9 +1634,12 @@ def final_validation_transition(store, record, snapshot, request):
     if action == 'prepare':
         if attempt is not None:
             return record
-        if any(row['status'] == 'prepared' and row['candidate'] == candidate for row in attempts.values()):
+        next_action = next_final_attempt(root, state, candidate, checkout)
+        if next_action['action'] == 'blocked':
+            raise ReviewError(next_action['reason'])
+        if next_action['action'] == 'reconcile-attempt':
             raise ReviewError('Reconcile the original prepared final validation attempt')
-        if current_final_pass(root, state, candidate, checkout):
+        if next_action['action'] == 'inspect-readiness':
             raise ReviewError('The current final validation pass remains available')
         attempts[attempt_id] = {'candidate': candidate, 'checkout': checkout, 'status': 'prepared'}
     else:
@@ -1643,7 +1689,7 @@ def ready(record,snapshot,*,store=None):
             raise ReviewError('Development policy ' + policy['development_policy'] + ' blocked review at ' +
                               policy['path'] + ':' + str(policy['line']) + ': ' + policy['cause'])
         raise ReviewError('Current full review or actionable finding verification remains incomplete')
-    if any(not t.get('resolved') and (t.get('required') or t.get('actionable')) for t in snapshot.get('threads',[])):
+    if unresolved_discussions(snapshot):
         raise ReviewError('Mandatory/actionable PR discussions remain unresolved')
     if snapshot.get('checks_known') is not True:raise ReviewError('Required check policy is unknown')
     checks=snapshot.get('checks',[])
@@ -2834,6 +2880,13 @@ def dispatch(args):
                     except (ReviewError, wf.WorkflowError, ws.RunError, OSError, subprocess.TimeoutExpired) as error:
                         result['worktree_cleanup'] = {'status': 'deferred', 'reason': str(error)}
             result={'publication_id':key,**result}
+            if (args.command in {'init', 'observe', 'review', 'inspection'}
+                    and 'final_validation' in result and snapshot.get('state') == 'OPEN' and snapshot.get('pr')):
+                try:
+                    with offline_candidate_git():
+                        result['final_validation_handoff'] = final_validation_handoff(store, result, snapshot)
+                except (ValueError, KeyError, TypeError, OSError, subprocess.TimeoutExpired) as error:
+                    result['final_validation_handoff'] = {'action': 'blocked', 'reason': str(error)}
             if args.command=='final-validation' and payload['final_validation']['action']=='prepare':
                 result['validation_preparation']=final_validation_preparation(result,payload['final_validation']['attempt_id'])
             if args.command=='operation' and (handoff:=creation_observation_handoff(result)):
