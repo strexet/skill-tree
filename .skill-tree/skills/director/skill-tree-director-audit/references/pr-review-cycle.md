@@ -143,6 +143,8 @@ The integration observation fetches the exact target on the recorded remote and 
 
 The tracking-ref fetch and the exact, non-forced local fetch for an unchecked target check executable reference-transaction hooks before using a private empty hook directory. Both fetches disable automatic maintenance. A checked-out target uses the protected ref and index update with the applicable hook, signing and dirty-path checks. The private ref writer uses an empty hook directory for setup and cleanup.
 
+When the incoming diff changes the tracked navigation manifest of the canonical checkout, the protected local update shares the queue writer. Remote fetch completes before the writer is acquired. An unstaged overlay qualifies only when tracked settings and current project metadata reproduce the local bytes. A successful update rebuilds navigation from the accepted target settings and current queue. A rejected update restores the verified overlay when the original ref and expected file bytes remain current.
+
 Report the provider integration and local synchronization separately. Complete the delivery and apply the [controller worktree cleanup policy](run-workspaces.md#post-merge-worktree-cleanup) only after verified local synchronization. Cleanup also requires positive same-repository source evidence and a bounded live Git read of the recorded remote target.
 
 ## Metadata and examples

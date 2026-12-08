@@ -1,0 +1,203 @@
+import io
+import json
+from contextlib import contextmanager, redirect_stdout
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+CORE = Path(__file__).resolve().parents[1]
+WF = runpy.run_path(str(CORE/'common/scripts/workflow-state.py'))
+PR = runpy.run_path(str(CORE/'common/scripts/pr-review-state.py'))
+SR = PR['synchronize_local_target']
+WS = PR['ws']
+NAVIGATION = WF['NAVIGATION']
+
+
+class CanonicalNavigationSyncTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name).resolve()
+        self.root, self.remote = base/'queue', base/'origin.git'
+        self.request_file = base/'request.json'
+        self.git(base, 'init', '--bare', str(self.remote))
+        self.git(base, 'init', '-b', 'develop', str(self.root))
+        self.git(self.root, 'config', 'user.name', 'Fixture')
+        self.git(self.root, 'config', 'user.email', 'fixture@example.invalid')
+        self.git(self.root, 'remote', 'add', 'origin', str(self.remote))
+        (self.root/'.git/info/exclude').write_text('/.skill-tree/*\n!/'+NAVIGATION+'\n')
+
+        self.navigation = self.root/NAVIGATION
+        self.store = WF['Store'](self.root)
+        self.store.future.parent.mkdir(parents=True)
+        self.store.future.write_text(
+            '# Future Work\n\n## Pending Task Format\n\nFixed task headers.\n\n'
+            '## Pending Queue\n\n## Prioritized Next Changes\n\n## Backlog\n'
+        )
+        self.enqueue('Canonical baseline')
+        (self.root/'product.txt').write_text('Base product.\n')
+        (self.root/'notes.txt').write_text('Base notes.\n')
+        self.git(self.root, 'add', NAVIGATION, 'product.txt', 'notes.txt')
+        self.git(self.root, 'commit', '-m', 'Base target with tracked navigation')
+        self.base_head = self.git(self.root, 'rev-parse', 'HEAD')
+
+        self.git(self.root, 'switch', '-c', 'feature/merged')
+        incoming = json.loads(self.navigation.read_bytes())
+        incoming['retention']['runs'] = 27
+        self.navigation.write_text(WF['dump'](incoming))
+        (self.root/'product.txt').write_text('Merged product.\n')
+        self.git(self.root, 'add', NAVIGATION, 'product.txt')
+        self.git(self.root, 'commit', '-m', 'Merged product and navigation settings')
+        self.tip = self.git(self.root, 'rev-parse', 'HEAD')
+        self.git(self.root, 'push', 'origin', 'HEAD:refs/heads/develop')
+        self.git(self.root, 'switch', 'develop')
+
+        self.snapshot = {
+            'repo_id': WS.repo_id(self.root),
+            'remote': 'origin',
+            'remote_id': WF['digest'](str(self.remote).encode()),
+            'source_branch': 'feature/merged', 'target_branch': 'develop',
+            'head': self.tip, 'base_oid': self.base_head,
+            'pr': {'id': 'PR_fixture', 'number': 11, 'url': 'https://example.invalid/pr/11'},
+            'state': 'MERGED', 'merge_commit': self.tip,
+            'changed_files': ['product.txt', NAVIGATION],
+        }
+        self.record = {
+            'identity': PR['identity'](self.snapshot), 'merge_commit': self.tip,
+        }
+
+    def git(self, root, *args):
+        return subprocess.check_output(['git', '-C', str(root), *args],
+                                       stderr=subprocess.PIPE, text=True, timeout=30).strip()
+
+    def enqueue(self, title):
+        store = WF['Store'](self.root)
+        return WF['intake'](store, {
+            'title': title,
+            'description': 'Record controlled canonical navigation evidence.',
+            'expected_behavior': 'Preserve the accepted source and queue metadata.',
+        })
+
+    def observe_merge(self):
+        self.request_file.write_text(json.dumps({'snapshot': self.snapshot}))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = PR['main'](['init', str(self.root), '--input', str(self.request_file)])
+        result = json.loads(out.getvalue())
+        self.assertEqual(code, 0, result)
+        return result
+
+    def test_observation_integrates_after_generated_navigation_changes_during_fetch(self):
+        (self.root/'notes.txt').write_text('Local documentation edits.\n')
+        fetch = PR['fetch_synchronization_ref']
+        merge = WS.run_local_merge
+        writes = []
+        locked = []
+
+        def fetch_then_write_navigation(*args):
+            result = fetch(*args)
+            self.assertFalse((self.store.base/'.writer-lock').exists())
+            task = self.enqueue('Concurrent metadata write during synchronization')
+            writes.append((task['id'], self.store.future.read_bytes(), self.store.state.read_bytes()))
+            return result
+
+        def observe_writer(*args, **kwargs):
+            locked.append((self.store.base/'.writer-lock').is_file())
+            return merge(*args, **kwargs)
+
+        with (patch.dict(SR.__globals__, {'fetch_synchronization_ref': fetch_then_write_navigation}),
+              patch.object(WS, 'run_local_merge', side_effect=observe_writer)):
+            result = self.observe_merge()
+
+        self.assertEqual(result['local_target_sync']['status'], 'synchronized', result['local_target_sync'])
+        self.assertTrue(result['order_completed'])
+        self.assertEqual(locked, [True])
+        self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), self.tip)
+        self.assertEqual((self.root/'notes.txt').read_text(), 'Local documentation edits.\n')
+        self.assertEqual((self.root/'product.txt').read_text(), 'Merged product.\n')
+        task_id, raw_queue, raw_index = writes[0]
+        self.assertEqual(self.store.future.read_bytes(), raw_queue)
+        self.assertEqual(self.store.state.read_bytes(), raw_index)
+        self.assertIn(task_id, [task['id'] for task in WF['parse'](self.store.text())])
+        navigation = json.loads(self.navigation.read_bytes())
+        self.assertEqual(navigation, WF['manifest'](self.store))
+        self.assertEqual(navigation['retention']['runs'], 27)
+        self.assertEqual(navigation['source_digests'][WF['FUTURE_QUEUE']], WF['file_hash'](self.store.future))
+
+    def test_handwritten_manifest_settings_remain_protected(self):
+        self.enqueue('Generated task accompanying a manual edit')
+        edited = json.loads(self.navigation.read_bytes())
+        edited['retention']['runs'] = 63
+        self.navigation.write_text(WF['dump'](edited))
+        prior = self.navigation.read_bytes()
+        result = SR(self.root, self.record)
+        self.assertEqual(result['status'], 'pending', result)
+        self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), self.base_head)
+        self.assertEqual(self.navigation.read_bytes(), prior)
+
+    def test_staged_navigation_remains_protected(self):
+        self.enqueue('Generated navigation staged by the owner')
+        self.git(self.root, 'add', NAVIGATION)
+        index = self.git(self.root, 'rev-parse', ':'+NAVIGATION)
+        prior = self.navigation.read_bytes()
+        result = SR(self.root, self.record)
+        self.assertEqual(result['status'], 'pending', result)
+        self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), self.base_head)
+        self.assertEqual(self.git(self.root, 'rev-parse', ':'+NAVIGATION), index)
+        self.assertEqual(self.navigation.read_bytes(), prior)
+
+    def test_linked_source_uses_the_canonical_writer_and_queue(self):
+        WF['workspaces'].setup(self.store, {})
+        linked = self.root.parent/'linked-source'
+        self.git(self.root, 'worktree', 'add', str(linked), 'feature/merged')
+        self.enqueue('Canonical state after linked checkout creation')
+        self.assertEqual(WS.canonical(linked), self.root)
+
+        result = SR(linked, self.record)
+
+        self.assertEqual(result['status'], 'synchronized', result)
+        self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), self.tip)
+        self.assertEqual(json.loads(self.navigation.read_bytes()), WF['manifest'](self.store))
+        self.assertFalse((linked/'.skill-tree/.writer-lock').exists())
+
+    def test_failed_update_restores_generated_navigation_for_exact_retry(self):
+        self.enqueue('Generated task before a failed ref update')
+        prior = self.navigation.read_bytes()
+        merged_blob = WS.local_git(self.root, 'show', self.tip+':'+NAVIGATION).stdout
+        transaction = WS.local_ref_transaction
+        attempted = []
+
+        @contextmanager
+        def fail_ref(*args, **kwargs):
+            with transaction(*args, **kwargs) as process:
+                def stop_before_commit(*_args, **_kwargs):
+                    attempted.append(self.navigation.read_bytes())
+                    process.terminate()
+                    process.wait(timeout=5)
+                    raise WS.RunError('Fixture rejected the protected ref update')
+
+                with patch.object(process, 'communicate', side_effect=stop_before_commit):
+                    yield process
+
+        with patch.object(WS, 'local_ref_transaction', side_effect=fail_ref):
+            result = SR(self.root, self.record)
+
+        self.assertEqual(result['status'], 'pending', result)
+        self.assertIn('Fixture rejected', result['reason'])
+        self.assertEqual(attempted, [merged_blob])
+        self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), self.base_head)
+        self.assertEqual(self.navigation.read_bytes(), prior)
+        self.assertFalse((self.store.base/'.writer-lock').exists())
+
+        retried = SR(self.root, self.record)
+        self.assertEqual(retried['status'], 'synchronized', retried)
+        self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), self.tip)
+        self.assertEqual(json.loads(self.navigation.read_bytes()), WF['manifest'](self.store))
+
+
+if __name__ == '__main__':
+    unittest.main()
