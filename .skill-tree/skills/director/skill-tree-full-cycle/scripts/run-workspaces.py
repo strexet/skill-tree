@@ -665,7 +665,7 @@ def verify_external_worktree_removal(root, registry, run, requested, attempt):
     return locator_path_sha256(origin)
 
 
-def cleanup_source_guard(path, source_ref, source_head):
+def cleanup_source_guard(path, source_ref, source_head, retained=frozenset()):
     current = checked_out_branch(path)
     if (current['ref'], current['head']) != (source_ref, source_head):
         raise RunError('The worktree branch or head changed after delivery')
@@ -690,9 +690,27 @@ def cleanup_source_guard(path, source_ref, source_head):
     with tempfile.TemporaryDirectory(prefix='skill-tree-cleanup-index-') as temporary:
         index = Path(temporary)/'index'
         local_git(path, 'read-tree', source_head, index=index)
-        if local_git(path, '-c', 'core.filemode=true', 'status', '--porcelain', '-z',
-                '--ignore-submodules=none', '--untracked-files=all', '--ignored=matching', index=index).stdout:
+        status = local_git(path, '-c', 'core.filemode=true', 'status', '--porcelain', '-z',
+                '--ignore-submodules=none', '--untracked-files=all', '--ignored=matching', index=index).stdout
+        if any(not retained_ignored_entry(path, entry, retained, index)
+               for entry in status.split(b'\0') if entry):
             raise RunError('The selected worktree contains local, untracked or ignored content')
+
+
+def retained_ignored_entry(path, entry, retained, index):
+    """Accept only ignored files that cleanup verified and retained as run evidence."""
+    if not retained or not entry.startswith(b'!! '):
+        return False
+    try:
+        relative = entry[3:].decode('utf-8')
+    except UnicodeError:
+        return False
+    if not relative.endswith('/'):
+        return relative in retained
+    files = local_git_paths(path, 'ls-files', '--others', '--ignored', '--exclude-standard', '-z',
+                            '--', relative, index=index)
+    # A directory left empty after evidence retention holds no local data.
+    return files <= retained
 
 
 def remove_controller_worktree(root, path):
@@ -736,10 +754,23 @@ def cleanup_target_head(root, target_ref, remote=None, remote_id=None):
     return fields[0].decode('ascii')
 
 
+def repository_relative(relative):
+    return (isinstance(relative, str) and not Path(relative).is_absolute()
+            and all(part not in {'', '.', '..'} for part in relative.split('/')) and '\0' not in relative)
+
+
+def ignored_by_checkout(root, relative):
+    """Report whether the checkout's Git ignore rules exclude an untracked path."""
+    # check-ignore rejects literal pathspec magic, so reject other magic prefixes here.
+    if not repository_relative(relative) or relative.startswith(':'):
+        return False
+    return local_git(root, 'check-ignore', '--quiet', '--no-index', '--', relative,
+                     accepted=(0, 1), literal_pathspecs=False).returncode == 0
+
+
 def committed_file_hash(root, head, relative):
     if (not isinstance(head, str) or not re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', head)
-            or not isinstance(relative, str) or Path(relative).is_absolute()
-            or any(part in {'', '.', '..'} for part in relative.split('/')) or '\0' in relative):
+            or not repository_relative(relative)):
         return None
     entry = local_git(root, 'ls-tree', '-z', head, '--', relative, accepted=(0, 128))
     details, separator, name = entry.stdout.partition(b'\t')
@@ -992,8 +1023,8 @@ def local_git_text(root, *args):
     return local_git(root, *args).stdout.decode('utf-8').strip()
 
 
-def local_git_paths(root, *args, literal_pathspecs=True):
-    raw = local_git(root, *args, literal_pathspecs=literal_pathspecs).stdout
+def local_git_paths(root, *args, literal_pathspecs=True, index=None):
+    raw = local_git(root, *args, literal_pathspecs=literal_pathspecs, index=index).stdout
     try:
         return set(raw.decode('utf-8').split('\0')[:-1])
     except UnicodeError as exc:

@@ -3002,7 +3002,55 @@ def cleanup_evidence_records(value):
             yield from cleanup_evidence_records(item)
 
 
-def cleanup_source_evidence(store, run, source_head):
+def retained_evidence_path(run_id, expected, relative):
+    return '.skill-tree/run-evidence/'+run_id.lower()+'/retained/'+expected+'/'+relative
+
+
+def retained_evidence_hash(store, run_id, expected, relative):
+    path = store.owned(retained_evidence_path(run_id, expected, relative))
+    if not path.exists() and not path.is_symlink():
+        return None
+    return file_hash(path) if path.is_file() and not path.is_symlink() else 'invalid'
+
+
+def retain_ignored_evidence(store, run, checkout, relative, expected):
+    """Copy a verified ignored worktree file into the canonical checkout before removal."""
+    retained = retained_evidence_hash(store, run['id'], expected, relative)
+    if retained == expected:
+        return
+    if retained is not None:
+        raise WorkflowError('The retained copy of ignored evidence differs from the recorded digest: '+relative)
+    source = checkout/relative
+    if source.is_symlink() or not source.is_file() or file_hash(source) != expected:
+        raise WorkflowError('Ignored evidence in the worktree differs from the recorded digest: '+relative)
+    target = store.owned(retained_evidence_path(run['id'], expected, relative))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name('.'+target.name+'.'+uuid.uuid4().hex+'.tmp')
+    try:
+        shutil.copyfile(source, temporary)
+        if file_hash(temporary) != expected:
+            raise WorkflowError('Ignored evidence changed while the retained copy was written: '+relative)
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def retained_history_evidence(store, run_id, reference):
+    expected, relative = reference.get('sha256'), reference.get('path')
+    if not isinstance(expected, str) or not re.fullmatch(r'[a-f0-9]{64}', expected) or not workspaces.repository_relative(relative):
+        return False
+    try:
+        return retained_evidence_hash(store, run_id, expected, relative) == expected
+    except (WorkflowError, OSError):
+        return False
+
+
+def cleanup_source_evidence(store, run, source_head, checkout=None):
+    """Verify committed evidence and account for evidence the project ignores.
+
+    Returns the ignored evidence records. A worktree copy is verified and retained
+    in the canonical checkout. Without a worktree, a matching retained copy is used;
+    otherwise only the recorded digest remains."""
     outcomes = [row for row in store.outcomes() if row.get('run_id') == run['id']]
     if {row['task_id']:row['id'] for row in outcomes} != run.get('completion_refs', {}):
         raise WorkflowError('The controller completion evidence ledger is unavailable or changed')
@@ -3013,9 +3061,28 @@ def cleanup_source_evidence(store, run, source_head):
             raise WorkflowError('The delivered source no longer contains a recorded task commit')
     evidence = list(cleanup_evidence_records([outcomes, run.get('revalidated_checks', {}),
                                              run.get('revalidation_source_reviews', {})]))
-    for relative, expected in {(item['path'], item['sha256']) for item in evidence if item.get('available', True)}:
-        if not expected or workspaces.committed_file_hash(store.root, source_head, relative) != expected:
+    ignored = []
+    for relative, expected in sorted({(item['path'], item['sha256']) for item in evidence if item.get('available', True)}):
+        if not expected:
             raise WorkflowError('Required evidence is unavailable at the recorded source commit: '+str(relative))
+        committed = workspaces.committed_file_hash(store.root, source_head, relative)
+        if committed == expected:
+            continue
+        if (committed is not None or not re.fullmatch(r'[a-f0-9]{64}', expected)
+                or not workspaces.ignored_by_checkout(store.root, relative)):
+            raise WorkflowError('Required evidence is unavailable at the recorded source commit: '+str(relative))
+        if checkout is not None:
+            retain_ignored_evidence(store, run, checkout, relative, expected)
+        retained = retained_evidence_hash(store, run['id'], expected, relative)
+        if retained == expected:
+            ignored.append({'path':relative, 'sha256':expected, 'status':'retained',
+                            'retained_path':retained_evidence_path(run['id'], expected, relative)})
+        elif retained is not None:
+            raise WorkflowError('The retained copy of ignored evidence differs from the recorded digest: '+relative)
+        else:
+            ignored.append({'path':relative, 'sha256':expected, 'status':'unavailable',
+                            'reason':'Git ignores the evidence path and the worktree copy is no longer available'})
+    return ignored
 
 
 def cleanup_target_guard(store, scope):
@@ -3045,7 +3112,7 @@ def cleanup_absence_delivery_guard(store,run,scope):
             or workspaces.local_git_text(store.root,'rev-parse','--verify',source_ref+'^{commit}') != scope['source_head']):
         raise WorkflowError('The original worktree source branch or head changed after delivery')
     cleanup_target_guard(store,scope)
-    cleanup_source_evidence(store,run,scope['source_head'])
+    return cleanup_source_evidence(store,run,scope['source_head'])
 
 
 def replay_worktree_cleanup(record, external_removal):
@@ -3064,10 +3131,12 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         return replay_worktree_cleanup(record,external_removal)
     original = record.get('attempt')
 
-    def persist(status, reason=None, *, removal=None):
+    def persist(status, reason=None, *, removal=None, ignored=None):
         result = {'status':status, **({'attempt':original} if original else {}), **({'reason':reason} if reason else {})}
         if removal is not None:
             result['removal'] = removal
+        if ignored:
+            result['ignored_evidence'] = ignored
         if delivery.get('worktree_cleanup') != result:
             delivery['worktree_cleanup'] = result
             state['run_registry']['runs'][run['id']] = run
@@ -3089,24 +3158,25 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
             locator_sha = workspaces.verify_external_worktree_removal(store.root,registry,run,external_removal['worktree'],original)
             if original and original['locator_sha256'] != locator_sha:
                 raise WorkflowError('External removal path differs from the original prepared cleanup')
-            cleanup_absence_delivery_guard(store,run,scope)
+            ignored = cleanup_absence_delivery_guard(store,run,scope)
             if workspaces.verify_external_worktree_removal(store.root,registry,run,external_removal['worktree'],original) != locator_sha:
                 raise WorkflowError('The original worktree location changed during external acknowledgement')
             receipt = {'reference':external_removal['reference'],'request_sha256':digest(dump(external_removal).encode())}
             original = {**(original or {'id':str(uuid.uuid4()),'scope':scope,'locator_sha256':locator_sha}),
                         'external_removal':receipt}
-            return persist('removed',removal='external')
+            return persist('removed',removal='external',ignored=ignored)
         path = workspaces.cleanup_checkout(store.root, registry, run, original)
         if path is None:
             if not original or not original.get('staged'):
                 raise WorkflowError('External worktree removal requires a separate acknowledgement')
-            cleanup_absence_delivery_guard(store,run,scope)
+            ignored = cleanup_absence_delivery_guard(store,run,scope)
             if workspaces.cleanup_checkout(store.root,registry,run,original) is not None:
                 raise WorkflowError('The original staged worktree reappeared during cleanup reconciliation')
-            return persist('removed')
-        workspaces.cleanup_source_guard(path, scope['source_ref'], scope['source_head'])
+            return persist('removed',ignored=ignored)
+        ignored = cleanup_source_evidence(store, run, scope['source_head'], checkout=path)
+        retained = frozenset(item['path'] for item in ignored)
+        workspaces.cleanup_source_guard(path, scope['source_ref'], scope['source_head'], retained)
         cleanup_target_guard(store, scope)
-        cleanup_source_evidence(store, run, scope['source_head'])
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         reason = str(error) if isinstance(error, (WorkflowError, workspaces.RunError)) else 'Cleanup prerequisites could not be verified'
         if original:
@@ -3131,7 +3201,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         if cleanup_delivery_scope(store, run) != scope:
             raise WorkflowError('The confirmed delivery changed during cleanup')
         cleanup_target_guard(store, scope)
-        workspaces.cleanup_source_guard(staged, scope['source_ref'], scope['source_head'])
+        workspaces.cleanup_source_guard(staged, scope['source_ref'], scope['source_head'], retained)
         workspaces.remove_controller_worktree(store.root, staged)
         if workspaces.cleanup_checkout(store.root, registry, run, original) is not None:
             raise WorkflowError('Git did not confirm removal of the original worktree')
@@ -3146,7 +3216,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         staged.parent.rmdir()
     except OSError:
         pass
-    return persist('removed')
+    return persist('removed', ignored=ignored)
 
 
 def cleanup_controller_worktree(store,payload=None):
@@ -4651,6 +4721,9 @@ def history(store,task_id=None,component=None):
             available = bool(reference.get('sha256')) and fingerprint == reference['sha256']
             if not available and archived_evidence and reference.get('sha256'):
                 return evidence_pointer(proof_store, reference)
+            if not available and outcome.get('run_id') and retained_history_evidence(store, outcome['run_id'], reference):
+                return {**reference, 'available':True,
+                        'retained_path':retained_evidence_path(outcome['run_id'], reference['sha256'], reference['path'])}
             return {**reference, 'available':available, **({'git_commit':committed} if available else {})}
 
         for check in view.get('acceptance',[]):check['evidence']=[history_evidence(e) for e in check.get('evidence',[])]
