@@ -79,6 +79,11 @@ except (ValueError,OSError) as error:
 class WorkflowError(ValueError):
     pass
 
+
+class WriterLockBusy(WorkflowError):
+    lock_kind = 'queue-writer'
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -358,8 +363,11 @@ class Store:
         self.base.mkdir(exist_ok=True)
         if (self.base/'installation/.install-lock').exists():raise WorkflowError('Installation lock exists; implementation waits for the owned profile transaction')
         path=self.base/'.writer-lock'
-        try: fd=os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
-        except FileExistsError as exc: raise WorkflowError('Writer lock exists; verify owner PID/host before explicit lock removal') from exc
+        try:
+            wait_seconds = workspaces.METADATA_LOCK_WAIT_SECONDS if local_delivery is None else 0
+            fd = workspaces.acquire_metadata_lock(path, wait_seconds=wait_seconds)
+        except FileExistsError as exc:
+            raise WriterLockBusy('Writer lock exists; verify owner PID/host before explicit lock removal') from exc
         try:
             os.write(fd,dump({'pid':os.getpid(),'host':socket.gethostname()}).encode());os.close(fd)
             if (self.base/'installation/.install-lock').exists():raise WorkflowError('Installation lock exists; preserve the profile handoff')
@@ -10019,7 +10027,7 @@ def main(argv=None):
         else:result={'removed' if args.apply else 'candidates':prune(store,args.apply)}
         print(json.dumps(result,ensure_ascii=True,indent=2,sort_keys=True)+'\n' if cmd in HOOK_COMMANDS else dump(result),end='');return 0
     except (WorkflowError,workspaces.RunError,OSError,json.JSONDecodeError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
-        print(dump({'ok':False,'error':str(exc)}),end='');return 2
+        print(dump({'ok':False,'error':str(exc),**workspaces.lock_error_details(exc,args.command)}),end='');return 2
 if __name__=='__main__':
     if sys.argv[1:]==['_local-check-child']:
         try:

@@ -21,6 +21,10 @@ import uuid
 class RunError(ValueError):
     pass
 
+class PublicationLockBusy(RunError):
+    lock_kind = 'publication'
+
+
 class LocalRefRejected(RunError):
     """The protected ref gate rejected the write before touching the target checkout."""
 
@@ -951,19 +955,38 @@ def resource(store, payload):
         store.save(text,state)
         return result
 
-@contextmanager
-def publication_lock(root, remote, target, *, wait_seconds=0):
-    path = common_dir(root)/('skill-tree-publication-'+hashlib.sha256((remote+'\0'+target).encode()).hexdigest()+'.lock')
+METADATA_LOCK_WAIT_SECONDS = 3
+
+
+def acquire_metadata_lock(path, *, wait_seconds):
     deadline = monotonic() + wait_seconds
     while True:
         try:
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            break
-        except FileExistsError as exc:
+            return os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
             remaining = deadline - monotonic()
             if remaining <= 0:
-                raise RunError('Publication/merge lock exists; inspect owner before explicit recovery') from exc
+                raise
             sleep(min(0.1, remaining))
+
+
+def lock_error_details(error, command, *, action=None):
+    kind = getattr(error, 'lock_kind', None)
+    if kind not in ('queue-writer', 'publication'):
+        return {}
+    lock = {'kind': kind, 'command': command}
+    if action:
+        lock['action'] = action
+    return {'lock': lock}
+
+
+@contextmanager
+def publication_lock(root, remote, target, *, wait_seconds=0):
+    path = common_dir(root)/('skill-tree-publication-'+hashlib.sha256((remote+'\0'+target).encode()).hexdigest()+'.lock')
+    try:
+        fd = acquire_metadata_lock(path, wait_seconds=wait_seconds)
+    except FileExistsError as exc:
+        raise PublicationLockBusy('Publication/merge lock exists; inspect owner before explicit recovery') from exc
     try:
         os.write(fd, json.dumps({'pid': os.getpid(), 'host': socket.gethostname()}).encode()); os.close(fd)
         yield
