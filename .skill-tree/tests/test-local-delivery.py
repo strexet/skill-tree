@@ -798,6 +798,8 @@ class LocalDeliveryTests(unittest.TestCase):
         self.start_reviewed_controller('next')
         self.assertEqual(self.run['workspace']['base_commit'],self.start_head)
         self.assertEqual(self.run['workspace']['base_branch'],'release/example')
+        self.assertEqual(self.run['workspace']['branch'], 'skill-tree/' + self.run['id'].lower())
+        self.assertEqual(self.git(self.source, 'branch', '--show-current'), self.run['workspace']['branch'])
         self.assertEqual(self.git(self.root,'branch','--show-current'),'main')
         task=self.accept_scoped_source(self.tid)
         self.assertEqual(len(task['commits']),1)
