@@ -15,15 +15,15 @@ STAGE_INPUTS = {
     "review": "review_criteria",
 }
 
-def load_sources():
-    path = Path(__file__).with_name("2d-sources.py")
-    spec = importlib.util.spec_from_file_location("skill_tree_2d_sources", path)
+def load_resource(name):
+    path = Path(__file__).with_name(name + ".py")
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-sources = load_sources()
+sources = load_resource("2d-sources")
 require = sources.require
 identifier = sources.identifier
 local_path = sources.local_path
@@ -183,7 +183,9 @@ def main(argv=None):
     parser.add_argument("root", type=Path)
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--operation", choices=STAGE_INPUTS)
-    parser.add_argument("--sources", choices=("register", "reopen"))
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--sources", choices=("register", "reopen"))
+    modes.add_argument("--canon", action="store_true")
     parser.add_argument("--resume")
     parser.add_argument("--save")
     args = parser.parse_args(argv)
@@ -199,7 +201,16 @@ def main(argv=None):
             saved = None
             if args.resume:
                 saved = object_record(file_path(root, args.resume, "saved session").read_bytes(), "saved session")
-            response = route(root, request, args.operation, saved)
+            if args.canon:
+                require(args.operation is None, "Select visual canon separately from a stage handoff")
+                canon = load_resource("2d-canon")
+                if saved is not None:
+                    require(not request and saved.get("kind") == "2d-visual-resolution",
+                            "Resume visual canon with an empty request and a visual resolution")
+                response = canon.resolve(root, request if saved is None else saved.get("selection"), sources)
+                require(saved is None or saved == response, "Saved visual canon evidence changed")
+            else:
+                response = route(root, request, args.operation, saved)
             if args.save:
                 sources.publish_record(local_path(root, args.save, "session output"), response)
     except (OSError, ValueError, RuntimeError) as error:

@@ -379,6 +379,7 @@ test('all 2D operations carry the shared standalone route in every flavor', t =>
       assert.ok(files, `${name} in ${flavor}`);
       assert.equal(files['scripts/2d-workflow.py'], c.read(source, 'common/scripts/2d-workflow.py'));
       assert.equal(files['scripts/2d-sources.py'], c.read(source, 'common/scripts/2d-sources.py'));
+      assert.equal(files['scripts/2d-canon.py'], c.read(source, 'common/scripts/2d-canon.py'));
       assert.equal(files['references/2d-workflow.md'], c.read(source, 'common/references/2d-workflow.md'));
       assert.match(files['SKILL.md'], /scripts\/2d-workflow\.py/);
     }
