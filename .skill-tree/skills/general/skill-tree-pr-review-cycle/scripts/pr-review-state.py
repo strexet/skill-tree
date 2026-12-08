@@ -1637,13 +1637,14 @@ def final_validation_results(root, state, attempt_id, attempt, results):
     return all(row['exit_code'] == 0 for row in results)
 
 
-def available_final_results(root, state, attempt_id, attempt, checks):
+def available_final_results(root, state, attempt_id, attempt, checks, *, superseded=False):
     partial = []
     for check in checks:
         try:
             partial.append(read_final_validation_result(root,state,attempt_id,attempt,check))
-        except IncompleteFinalValidationArtifact:
-            continue
+        except (OSError, ValueError) as error:
+            if not superseded and not isinstance(error, IncompleteFinalValidationArtifact):
+                raise
     return partial
 
 
@@ -1767,7 +1768,8 @@ def final_validation_transition(store, record, snapshot, request):
             if (previous['status'] == 'prepared' and previous['candidate'] != candidate
                     and same_checkout and 'partial_results' not in previous):
                 # Older results remain evidence without qualifying the new candidate.
-                previous['partial_results'] = available_final_results(root, state, previous_id, previous, checks)
+                previous['partial_results'] = available_final_results(
+                    root, state, previous_id, previous, checks, superseded=True)
         for check in checks:
             path = final_validation_result_path(state, attempt_id, check['id'])
             if ws.local_git(root, 'check-ignore', '--quiet', '--', path,

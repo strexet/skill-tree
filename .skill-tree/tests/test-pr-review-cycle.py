@@ -2101,8 +2101,10 @@ class FullCycleQualificationTests(unittest.TestCase):
         self.assertEqual(len(cancelled['final_validation']['attempts']['partial']['partial_results']), 1)
         self.assertEqual(self.execute('first')['final_validation']['attempts']['first']['status'],'failed')
         self.invoke('merge-gate',error='no verified passing final validation')
-        write_partial_attempt('superseded')
+        superseded = write_partial_attempt('superseded')
         local=self.local
+        unrelated_link = local.source/superseded['checks'][1]['evidence_path']
+        unrelated_link.symlink_to(local.root/'source.py')
         (local.source/'source.py').write_text('value = 3\n')
         local.git(local.source,'commit','-am','Fix the checked behavior')
         self.refresh_head()
@@ -2135,6 +2137,10 @@ class FullCycleQualificationTests(unittest.TestCase):
         self.assertEqual(merged['local_target_sync']['status'],'synchronized')
         self.assertEqual(local.git(local.remote,'rev-parse','refs/heads/develop'),self.snapshot['head'])
         cleanup = merged['worktree_cleanup']
+        self.assertEqual(cleanup['status'], 'deferred', cleanup.get('reason'))
+        self.assertTrue(unrelated_link.is_symlink())
+        unrelated_link.unlink()
+        cleanup = self.wf.cleanup_controller_worktree(self.wf.Store(local.root, self.run['id']))
         self.assertEqual(cleanup['status'], 'removed', cleanup.get('reason'))
         self.assertFalse(local.source.exists())
         receipts = {Path(row['path']).parent.name: row for row in cleanup['ignored_evidence']}
