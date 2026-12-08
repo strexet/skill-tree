@@ -24,3 +24,13 @@ Use `--save <project-relative-session.json>` to keep the selected stage and inpu
 ## Carry an observed art decision
 
 Pass `decisions` as project-relative paths to existing owner approval records. An approval record identifies `kind` as `owner-approval` and includes `asset`, `target_use`, `revision`, `image_sha256` and `scope`. The scope is `whole-image` or an object whose `region` names the approved area. Create the record from the actual owner decision on the reviewed image. The router checks the referenced image bytes and scopes and verifies the recorded approval evidence again on reopen. A proposed or rejected revision, a completed review and a newer filename confer no approval. Approval of a region supplies donor authority for the recorded area.
+
+## Register and reopen exact sources
+
+Use `--sources register` with a JSON request containing `asset`, `target_use`, `revision`, `status` and `image`. The image is a project-relative path. Optional fields are `parent` with a previous revision of the same asset, `aliases` with names used in source material, `prompt` with the exact text, and `inputs` in the order sent to the image operation.
+
+Each input records `role` and either `path` or a `missing` label. Use `source_revision` with exact `asset` and `revision` for an indexed source. A `crop` also requires the source revision, plus `name`, `frame`, `origin` as `[x, y]` and `size` as `[width, height]`. State the coordinate origin in `frame`. A `mask` also requires the source revision. A project-relative mask path uses the top-left source pixel frame with origin `[0, 0]`. Provide `path`, `frame` and `origin` in a mask object when the mask has a different placement. Set `retain` to `true` for a reused intermediate to store an exact copy by SHA-256. Registered records and retained files move with `.skill-tree/art-2d/` and the referenced project files.
+
+Use `--sources reopen` with `asset` and either `revision` or `alias`. The response contains the record, a `reproducible` verdict and the exact missing or changed inputs in `issues`. An ambiguous alias lists matching revisions for explicit selection. A historical record can remain inspectable with an unavailable input. Retained intermediates reopen from the copy when the temporary file is gone.
+
+To restore the indexed image as a stage input, include the exact ID in `indexed_revision` of a normal stage request. The handoff includes the verified source record. A review can open a rejected revision. Working and accepted revisions remain eligible for ordinary editing. Existing owner decision evidence remains required for an accepted master or an accepted donor region. Updates use a new revision. Repeating an identical registration returns the same record.
