@@ -10,6 +10,7 @@
     "scripts": {
       "2d-workflow.py": "common/scripts/2d-workflow.py",
       "2d-sources.py": "common/scripts/2d-sources.py",
+      "2d-canon.py": "common/scripts/2d-canon.py",
       "package.json": "common/scripts/commonjs-package.json",
       "decision-governance.py": "common/scripts/decision-governance.py",
       "decision-orchestration.py": "common/scripts/decision-orchestration.py",
@@ -40,6 +41,7 @@
     "scripts": {
       "2d-workflow.py": "common/scripts/2d-workflow.py",
       "2d-sources.py": "common/scripts/2d-sources.py",
+      "2d-canon.py": "common/scripts/2d-canon.py",
       "package.json": "common/scripts/commonjs-package.json",
       "decision-governance.py": "common/scripts/decision-governance.py",
       "decision-orchestration.py": "common/scripts/decision-orchestration.py",
@@ -70,6 +72,7 @@
     "scripts": {
       "2d-workflow.py": "common/scripts/2d-workflow.py",
       "2d-sources.py": "common/scripts/2d-sources.py",
+      "2d-canon.py": "common/scripts/2d-canon.py",
       "package.json": "common/scripts/commonjs-package.json",
       "decision-governance.py": "common/scripts/decision-governance.py",
       "decision-orchestration.py": "common/scripts/decision-orchestration.py",
@@ -100,6 +103,7 @@
     "scripts": {
       "2d-workflow.py": "common/scripts/2d-workflow.py",
       "2d-sources.py": "common/scripts/2d-sources.py",
+      "2d-canon.py": "common/scripts/2d-canon.py",
       "package.json": "common/scripts/commonjs-package.json",
       "decision-governance.py": "common/scripts/decision-governance.py",
       "decision-orchestration.py": "common/scripts/decision-orchestration.py",
@@ -130,6 +134,7 @@
     "scripts": {
       "2d-workflow.py": "common/scripts/2d-workflow.py",
       "2d-sources.py": "common/scripts/2d-sources.py",
+      "2d-canon.py": "common/scripts/2d-canon.py",
       "package.json": "common/scripts/commonjs-package.json",
       "decision-governance.py": "common/scripts/decision-governance.py",
       "decision-orchestration.py": "common/scripts/decision-orchestration.py",
