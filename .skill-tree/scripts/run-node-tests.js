@@ -41,6 +41,7 @@ function workerCount(override) {
 }
 
 async function main() {
+  process.env.PYTHONDONTWRITEBYTECODE = '1';
   const directory = fs.realpathSync(path.resolve(__dirname, '../tests'));
   const files = discover(directory);
   if (!files.length) throw Error('No Node test files were discovered');

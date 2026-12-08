@@ -2055,6 +2055,7 @@ class FullCycleQualificationTests(unittest.TestCase):
             'target_branch':'develop','number':25,'method':'merge','repository':'fixture/full-cycle'}}
 
     def test_pr25_blocks_without_suite_then_merges_after_current_pass(self):
+        self.suite['checks'].append({**self.check,'id':'extra'})
         self.prepare()
         self.invoke('init')
         self.review()
@@ -2074,7 +2075,7 @@ class FullCycleQualificationTests(unittest.TestCase):
             carrier.write_bytes(original)
         declared = self.invoke('init',final_validation={'path':'final-suite.json'})
         self.assertEqual(declared['final_validation_handoff'], {
-            'action': 'review', 'coverage_field': 'review.final_validation_coverage', 'check_ids': ['suite'],
+            'action': 'review', 'coverage_field': 'review.final_validation_coverage', 'check_ids': ['suite', 'extra'],
         })
         self.assertNotIn('final_validation_handoff', json.loads(carrier.read_bytes()))
         self.invoke('review', review={**{key:self.snapshot[key] for key in ('head','base_oid','target_branch')},
@@ -2084,9 +2085,26 @@ class FullCycleQualificationTests(unittest.TestCase):
         accepted = self.review(cover=True)
         self.assertEqual(accepted['final_validation_handoff'], {'action': 'prepare'})
         self.invoke('merge-gate',error='no verified passing final validation')
+        def write_partial_attempt(attempt_id):
+            prepared = self.attempt(attempt_id, 'prepare')['validation_preparation']
+            attempt = prepared['checks'][0]
+            artifact = self.local.source/attempt['evidence_path']
+            artifact.parent.mkdir(parents=True)
+            result = subprocess.run(self.check['argv'], cwd=self.local.source, capture_output=True, text=True, timeout=10)
+            artifact.write_text(json.dumps({**attempt['receipt_template'], 'exit_code': result.returncode,
+                                            'output': result.stdout+result.stderr}))
+            return prepared
+
+        prepared = write_partial_attempt('partial')
+        cancelled = self.attempt('partial', 'cancel', candidate=prepared['candidate'], checkout=prepared['checkout'],
+                                 executor_state='stopped', reason='Second check did not start.')
+        self.assertEqual(len(cancelled['final_validation']['attempts']['partial']['partial_results']), 1)
         self.assertEqual(self.execute('first')['final_validation']['attempts']['first']['status'],'failed')
         self.invoke('merge-gate',error='no verified passing final validation')
+        superseded = write_partial_attempt('superseded')
         local=self.local
+        unrelated_link = local.source/superseded['checks'][1]['evidence_path']
+        unrelated_link.symlink_to(local.root/'source.py')
         (local.source/'source.py').write_text('value = 3\n')
         local.git(local.source,'commit','-am','Fix the checked behavior')
         self.refresh_head()
@@ -2118,6 +2136,17 @@ class FullCycleQualificationTests(unittest.TestCase):
         self.assertEqual(merged['status'],'merged')
         self.assertEqual(merged['local_target_sync']['status'],'synchronized')
         self.assertEqual(local.git(local.remote,'rev-parse','refs/heads/develop'),self.snapshot['head'])
+        cleanup = merged['worktree_cleanup']
+        self.assertEqual(cleanup['status'], 'deferred', cleanup.get('reason'))
+        self.assertTrue(unrelated_link.is_symlink())
+        unrelated_link.unlink()
+        cleanup = self.wf.cleanup_controller_worktree(self.wf.Store(local.root, self.run['id']))
+        self.assertEqual(cleanup['status'], 'removed', cleanup.get('reason'))
+        self.assertFalse(local.source.exists())
+        receipts = {Path(row['path']).parent.name: row for row in cleanup['ignored_evidence']}
+        self.assertEqual(set(receipts), {'first', 'current', 'partial', 'superseded'})
+        for row in receipts.values():
+            self.assertEqual(self.wf.file_hash(local.root/row['retained_path']), row['sha256'])
 
     def test_standalone_gate_and_exact_legacy_adoption(self):
         self.prepare(started_as_full_cycle=False)

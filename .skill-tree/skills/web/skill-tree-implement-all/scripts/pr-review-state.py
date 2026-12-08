@@ -1637,15 +1637,23 @@ def final_validation_results(root, state, attempt_id, attempt, results):
     return all(row['exit_code'] == 0 for row in results)
 
 
-def require_incomplete_final_results(root, state, attempt_id, attempt):
-    incomplete = False
-    for check in effective_final_checks(state):
+def available_final_results(root, state, attempt_id, attempt, checks, *, superseded=False):
+    partial = []
+    for check in checks:
         try:
-            read_final_validation_result(root,state,attempt_id,attempt,check)
-        except IncompleteFinalValidationArtifact:
-            incomplete = True
-    if not incomplete:
+            partial.append(read_final_validation_result(root,state,attempt_id,attempt,check))
+        except (OSError, ValueError) as error:
+            if not superseded and not isinstance(error, IncompleteFinalValidationArtifact):
+                raise
+    return partial
+
+
+def require_incomplete_final_results(root, state, attempt_id, attempt):
+    checks = effective_final_checks(state)
+    partial = available_final_results(root, state, attempt_id, attempt, checks)
+    if len(partial) == len(checks):
         raise ReviewError('Record the available final validation results before considering another attempt')
+    return partial
 
 
 def current_final_pass(root, state, candidate, checkout):
@@ -1733,7 +1741,9 @@ def final_validation_transition(store, record, snapshot, request):
             return record
         if attempt['status']!='prepared':
             raise ReviewError('Only a prepared final validation attempt can be cancelled')
-        require_incomplete_final_results(root,state,attempt_id,attempt)
+        partial = require_incomplete_final_results(root,state,attempt_id,attempt)
+        if partial:
+            attempt['partial_results'] = partial
         attempt.update(status='cancelled',cancellation={
             'executor_state':request['executor_state'],'reason':request['reason'],
             'request_digest':request_digest,'recorded_at':datetime.now(timezone.utc).isoformat(),
@@ -1751,12 +1761,22 @@ def final_validation_transition(store, record, snapshot, request):
             raise ReviewError('Reconcile the original prepared final validation attempt')
         if next_action['action'] == 'inspect-readiness':
             raise ReviewError('The current final validation pass remains available')
-        for check in effective_final_checks(state):
+        registration = ws.checked_out_branch(root)['checkout']
+        checks = effective_final_checks(state)
+        for previous_id, previous in attempts.items():
+            same_checkout = previous['checkout'] == checkout or previous.get('registration') == registration
+            if (previous['status'] == 'prepared' and previous['candidate'] != candidate
+                    and same_checkout and 'partial_results' not in previous):
+                # Older results remain evidence without qualifying the new candidate.
+                previous['partial_results'] = available_final_results(
+                    root, state, previous_id, previous, checks, superseded=True)
+        for check in checks:
             path = final_validation_result_path(state, attempt_id, check['id'])
             if ws.local_git(root, 'check-ignore', '--quiet', '--', path,
                             accepted=(0, 1), literal_pathspecs=False).returncode:
                 raise ReviewError(f'Git must ignore final validation receipt path {path} before preparation')
-        attempts[attempt_id] = {'candidate': candidate, 'checkout': checkout, 'status': 'prepared'}
+        attempts[attempt_id] = {'candidate': candidate, 'checkout': checkout, 'status': 'prepared',
+                                'registration': registration}
     else:
         if attempt is None:
             raise ReviewError('Prepare the exact final validation attempt before recording results')
@@ -3051,7 +3071,9 @@ def dispatch(args):
                         previous=record['final_validation']['attempts'][attempt_id]
                         if previous['status']=='prepared':
                             verified_root,_,_ = verified_final_validation(store,result,snapshot,require_review=False)
-                            require_incomplete_final_results(verified_root,result['final_validation'],attempt_id,previous)
+                            partial = require_incomplete_final_results(verified_root,result['final_validation'],attempt_id,previous)
+                            if partial != result['final_validation']['attempts'][attempt_id].get('partial_results', []):
+                                raise ReviewError('Partial final validation receipts changed before cancellation')
                     carrier_write={relative:json.dumps(result,sort_keys=True,indent=2)+'\n'}
                     if not run:
                         store.commit(carrier_write)

@@ -94,4 +94,6 @@ def validate(strict=False):
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--strict',action='store_true');parser.add_argument('--format',choices=['text','json'],default='text');args=parser.parse_args(argv);result=validate(args.strict)
     print(json.dumps(result,indent=2) if args.format=='json' else ('skill repository valid' if result['ok'] else '\n'.join(result['errors'])));return int(not result['ok'])
-if __name__=='__main__':raise SystemExit(main())
+if __name__ == '__main__':
+    sys.dont_write_bytecode = True
+    raise SystemExit(main())

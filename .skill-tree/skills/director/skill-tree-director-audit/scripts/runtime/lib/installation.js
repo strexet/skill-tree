@@ -768,7 +768,7 @@ function install(root,source,flavor,selections,options={}){
    const current=c.resolveProfile(source,root,flavor,planned);
    if(current.environment_id!==result.profile.environment_id)throw Error('Project inputs changed during profile staging; refresh from current inputs');
    options.guardPlan?.(result);
-  },'core',session?(journalBytes)=>sealSetupActivation(root,session,journalBytes):undefined,
+  },'core',session?(journalBytes)=>sealSetupActivation(root,session,journalBytes):options.sealInitialRuntime,
     session&&options.guardedActivationProof?{id:session.id,request_sha256:session.record.request_sha256}:undefined);
   try{verify(root,source);}catch(error){
    if(result.delta.length){try{restoreGeneration(root);}catch(recovery){throw Error('Profile verification failed; preserved generation backups require conflict review: '+error.message+'; '+recovery.message);}}
@@ -843,6 +843,31 @@ function inheritedWorktreeProfile(target, expected, git, baseline) {
  return prior;
 }
 
+function sealInitialWorktreeRuntime(root, registration, owner, journalBytes) {
+ const {last,backups}=transactionPaths();
+ if([last,backups].some(relative=>fs.existsSync(c.safe(root,relative))))
+  throw Error('Retained installation data changed before initial worktree activation');
+ const files={[last]:c.hash(journalBytes)};
+ for(const entry of JSON.parse(journalBytes).entries){
+  const before=filesAt(root,entry.dest);
+  if((before===null?null:c.hash(c.json(before)))!==entry.old)
+   throw Error('Initial worktree backup bytes changed before journal activation');
+  for(const [relative,checksum] of Object.entries(before||{}))
+   files[relative?entry.backup+'/'+relative:entry.backup]=checksum;
+ }
+ const relative='skill-tree-initial-runtime.json';
+ const contents=c.json({owner,files});
+ const current=setupProofBytes(registration,relative);
+ if(Buffer.isBuffer(current)&&current.equals(Buffer.from(contents)))return c.hash(contents);
+ if(current!==null)throw Error('The original initial worktree runtime receipt changed');
+ const staged=c.safe(registration,'.skill-tree-initial-runtime-'+randomUUID()+'.tmp');
+ try{
+  fs.writeFileSync(staged,contents,{flag:'wx',mode:0o600});
+  fs.linkSync(staged,c.safe(registration,relative));
+ }finally{fs.rmSync(staged,{force:true});}
+ return c.hash(contents);
+}
+
 function initialWorktreeProfile(root, request, mode) {
  if (!['install','verify','replay'].includes(mode) || typeof request.worktree !== 'string' || !path.isAbsolute(request.worktree)) {
   throw Error('Select the exact run worktree profile action');
@@ -895,9 +920,9 @@ function initialWorktreeProfile(root, request, mode) {
   if (mode !== 'replay' && (verified.identity !== run.admission.identity || verified.flavor !== run.admission.flavor)) {
    throw Error('The canonical installation differs from the original run admission');
   }
-  return {profile:verified,baseline:run.workspace.base_commit};
+  return {profile:verified,baseline:run.workspace.base_commit,registration};
  }
- const {profile:original,baseline} = verifyReservation();
+ const {profile:original,baseline,registration} = verifyReservation();
  function isolatedDestination() {
   const common = path.resolve(root,git(root,'rev-parse','--git-common-dir'));
   const locator = c.readJson(common,'skill-tree-runtime.json');
@@ -939,20 +964,24 @@ function initialWorktreeProfile(root, request, mode) {
   }
  };
  const current = mode === 'install' ? receipt(target,false,true) : null;
+ let sealedRuntime;
  if (mode === 'install' && (!current || current.project_root !== target)) {
   const selections = Object.entries(expected).flatMap(([rel,row])=>row.providers.map(provider=>({rel,provider,name:row.name})));
   const isolated = isolatedDestination();
   if (current && !isolated) throw Error('A tracked foreign profile requires an isolated initial worktree');
+  const {stage,backups,last}=transactionPaths();
+  if ([stage,backups,last].some(relative=>fs.existsSync(c.safe(target,relative))))
+   throw Error('Retained installation data conflicts with initial worktree profile admission');
   const tracked = current ? {
    [INITIAL_TRACKED_PROFILE]() {
-    const {stage,backups,last}=transactionPaths();
-    if ([stage,backups,last].some(relative=>fs.existsSync(c.safe(target,relative))))
-     throw Error('Retained installation data conflicts with initial tracked profile admission');
     return inheritedWorktreeProfile(target,expected,git,baseline);
    }
   } : {};
   install(target,source,original.flavor,selections,{...tracked,[INITIAL_WORKTREE_PROFILE]:isolated,recoverPending:false,
    recoverPluginPending:false,sharedRuntime:usesSharedWorkflow(original),
+   sealInitialRuntime:request.runtime_receipt&&request.owner&&isolated
+    ? journal=>{sealedRuntime=sealInitialWorktreeRuntime(target,registration,request.owner,journal);}
+    : undefined,
    guardPlan(planned){
     verifyReservation();
     if (isolated && !isolatedDestination()) throw Error('The reserved profile destination now overlaps another checkout');
@@ -967,6 +996,13 @@ function initialWorktreeProfile(root, request, mode) {
  validate(candidate);
  const response = {profile_sha256:c.hash(c.read(target,PROFILE)),
   admission:{identity:candidate.identity,environment_id:candidate.environment_id,flavor:candidate.flavor}};
+ const expectedRuntime=sealedRuntime??request.expected_runtime_receipt_sha256;
+ if(expectedRuntime!==undefined){
+  const runtime=setupProofBytes(registration,'skill-tree-initial-runtime.json');
+  if(!Buffer.isBuffer(runtime)||c.hash(runtime)!==expectedRuntime)
+   throw Error('The sealed initial worktree runtime receipt changed or is unavailable');
+  response.runtime_receipt_sha256=expectedRuntime;
+ }
  verifyReservation();
  return response;
 }
