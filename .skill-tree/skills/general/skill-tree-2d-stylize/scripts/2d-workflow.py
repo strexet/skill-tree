@@ -2,12 +2,10 @@
 """Route 2D art requests and reopen an exact project-local session."""
 
 import argparse
-import hashlib
+import importlib.util
 import json
-import os
 from pathlib import Path
 import sys
-import tempfile
 
 
 STAGE_INPUTS = {
@@ -16,53 +14,28 @@ STAGE_INPUTS = {
     "edit": "change_request",
     "review": "review_criteria",
 }
-REVISION_STATUSES = {"proposed", "working", "accepted", "rejected"}
+
+def load_sources():
+    path = Path(__file__).with_name("2d-sources.py")
+    spec = importlib.util.spec_from_file_location("skill_tree_2d_sources", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+sources = load_sources()
+require = sources.require
+identifier = sources.identifier
+local_path = sources.local_path
+file_path = sources.file_path
+object_record = sources.object_record
+digest = sources.digest
+image_digest = sources.image_digest
+REVISION_STATUSES = sources.REVISION_STATUSES
 REQUEST_FIELDS = {
     "asset", "target_use", "operation", "source_image", "revisions", "working_revision",
-    "decisions", "master_revision", "donor", *STAGE_INPUTS.values(),
+    "decisions", "master_revision", "donor", "indexed_revision", *STAGE_INPUTS.values(),
 }
-
-
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
-
-
-def identifier(value):
-    return isinstance(value, str) and bool(value.strip())
-
-
-def local_path(root, value, label):
-    require(identifier(value), f"{label} requires a project-relative path")
-    path = Path(value)
-    require(not path.is_absolute() and ".." not in path.parts, f"{label} requires a project-relative path")
-    resolved = (root / path).resolve()
-    require(resolved.is_relative_to(root) and resolved != root, f"{label} must stay inside the project")
-    return resolved
-
-
-def file_path(root, value, label):
-    path = local_path(root, value, label)
-    require(path.is_file(), f"Missing {label}: {value}")
-    return path
-
-
-def object_record(content, label):
-    value = json.loads(content)
-    require(isinstance(value, dict), f"{label} must be a JSON object")
-    return value
-
-
-def digest(content):
-    return hashlib.sha256(content).hexdigest()
-
-
-def image_digest(path):
-    hasher = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            hasher.update(chunk)
-    return hasher.hexdigest()
 
 
 def region_scope(scope):
@@ -157,15 +130,17 @@ def route(root, request, focused_operation=None, saved=None):
     for field in STAGE_INPUTS.values():
         if field in intent:
             require(field == stage_input and identifier(intent[field]), f"Invalid {field} for the selected operation")
-    source, pins, approved_images = resolve_selection(root, intent)
+    selected, indexed = indexed_selection(root, intent)
+    source, pins, approved_images = resolve_selection(root, selected)
     require(saved is None or saved.get("approval_sha256") == pins, "Saved approval evidence changed")
     require(operation == "create" or source is not None, f"{operation} requires source_image or working_revision")
     source_path = file_path(root, source, "source image") if source is not None else None
     source_sha = image_digest(source_path) if source_path is not None else None
     require(all(approved_images.get(source_key, source_sha) == source_sha for source_key in (source, source_path)),
             "Approved source image changed")
+    require(indexed is None or indexed["record"]["image"]["sha256"] == source_sha, "Indexed source image changed")
     require(saved is None or saved.get("source_sha256") == source_sha, "Saved source image changed")
-    return {
+    response = {
         "schema": 1,
         "session": intent,
         "approval_sha256": pins,
@@ -173,20 +148,34 @@ def route(root, request, focused_operation=None, saved=None):
         "source_sha256": source_sha,
         "next_input": None if stage_input in intent else stage_input,
     }
+    if indexed is not None:
+        if saved is not None:
+            previous = saved.get("revision_inputs")
+            if operation == "review":
+                require(isinstance(previous, dict)
+                        and previous.get("record_sha256") == indexed["record_sha256"]
+                        and previous.get("record") == indexed["record"], "Saved indexed revision changed")
+            else:
+                require(previous == indexed, "Saved indexed revision changed")
+        response["revision_inputs"] = indexed
+    return response
 
 
-def save_session(path, response):
-    """Publish a complete immutable record, including on concurrent retries."""
-    content = (json.dumps(response, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    require(not path.exists() or path.is_file(), "Session output must be a file")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
-        prepared = Path(directory) / "session.json"
-        prepared.write_bytes(content)
-        try:
-            os.link(prepared, path)
-        except FileExistsError:
-            require(path.read_bytes() == content, "Session already exists with different content")
+def indexed_selection(root, intent):
+    if "indexed_revision" not in intent:
+        return intent, None
+    require("working_revision" not in intent and "source_image" not in intent,
+            "Select an indexed revision or a direct image source")
+    selected = sources.reopen(root, {"asset": intent["asset"], "revision": intent["indexed_revision"]})
+    require(intent["operation"] == "review" or selected["reproducible"], "; ".join(selected["issues"]))
+    record = selected["record"]
+    require(record["target_use"] == intent["target_use"], "Indexed revision has a different target use")
+    revision = record["revision"]
+    revisions = intent.get("revisions", {})
+    require(isinstance(revisions, dict), "revisions must identify saved image revisions")
+    entry = {"image": record["image"]["path"], "status": record["status"]}
+    require(revisions.get(revision, entry) == entry, "Direct revision conflicts with the indexed revision")
+    return {**intent, "revisions": {**revisions, revision: entry}, "working_revision": revision}, selected
 
 
 def main(argv=None):
@@ -194,6 +183,7 @@ def main(argv=None):
     parser.add_argument("root", type=Path)
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--operation", choices=STAGE_INPUTS)
+    parser.add_argument("--sources", choices=("register", "reopen"))
     parser.add_argument("--resume")
     parser.add_argument("--save")
     args = parser.parse_args(argv)
@@ -201,12 +191,17 @@ def main(argv=None):
         root = args.root.resolve(strict=True)
         require(root.is_dir(), "Select a project directory")
         request = object_record(args.input.read_bytes(), "2D request")
-        saved = None
-        if args.resume:
-            saved = object_record(file_path(root, args.resume, "saved session").read_bytes(), "saved session")
-        response = route(root, request, args.operation, saved)
-        if args.save:
-            save_session(local_path(root, args.save, "session output"), response)
+        if args.sources:
+            require(not (args.operation or args.resume or args.save), "Select a source operation separately from a stage handoff")
+            action = sources.register if args.sources == "register" else sources.reopen
+            response = action(root, request)
+        else:
+            saved = None
+            if args.resume:
+                saved = object_record(file_path(root, args.resume, "saved session").read_bytes(), "saved session")
+            response = route(root, request, args.operation, saved)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "session output"), response)
     except (OSError, ValueError, RuntimeError) as error:
         print(json.dumps({"error": str(error)}))
         return 2

@@ -20,10 +20,10 @@
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "dd1b6fb5dfb56b93ad531abf87f4f713b5934156133007bb4014b56ec9f285e5",
     "scripts/inspect-unity-repository.py": "794230aca0f338a9d5a6ce7dd62df2016c9d13fb9622174429f9188225fb78e9",
-    "scripts/run-workspaces.py": "1fc33b480fac8938d71c1d00068a162a1492bed5d312a5780604255aafd70379",
+    "scripts/run-workspaces.py": "65499673a12b8a0c87d42c2b0022af15b0c0c79680df3486bd1af806c0526fbd",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
     "scripts/whats-next.py": "eb1e4f5bc5c5f5c3d70fb312edec043cb57408f84263f3308c00aed8bb0ff502",
-    "scripts/workflow-state.py": "9bf82173b28b82c6df7f554020d82258852968b512e7e829dcf381c6710dabbb"
+    "scripts/workflow-state.py": "d916d834d75c446d3581f659647eb83afcd02177cffc3d214ea546f7914c879f"
   },
   "schema": 1
 }

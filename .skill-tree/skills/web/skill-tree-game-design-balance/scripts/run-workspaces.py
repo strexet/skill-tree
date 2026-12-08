@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Git workspaces, canonical queue routing and compatible multi-run metadata."""
 from collections import deque
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 import hashlib
 import json
@@ -1818,7 +1818,7 @@ def local_ref_transaction(root, hooks, source_ref, source_head, target_ref, targ
                 process.wait(timeout=5)
 
 
-def run_local_merge(root, source_root, preparation, *, fast_forward=False):
+def run_local_merge(root, source_root, preparation, *, fast_forward=False, checkout_overlay=None):
     source_ref, source_head = preparation['source_ref'], preparation['source_head']
     target_ref, target_head = preparation['target_ref'], preparation['target_head']
     reviewed=preparation.get('allow_unrelated_staged',False)
@@ -1836,7 +1836,7 @@ def run_local_merge(root, source_root, preparation, *, fast_forward=False):
     index_path = Path(local_git_text(root, 'rev-parse', '--path-format=absolute', '--git-path', 'index'))
     if head_path.is_symlink() or index_path.is_symlink() or not index_path.is_file():
         raise RunError('Protected local merge requires ordinary Git HEAD and index paths')
-    with local_git_lock(index_path.with_suffix('.lock')), local_git_lock(head_path.with_suffix('.lock')):
+    with local_git_lock(index_path.with_suffix('.lock')), local_git_lock(head_path.with_suffix('.lock')), ExitStack() as overlays:
         if (local_git_text(root, 'symbolic-ref', '--no-recurse', 'HEAD') != target_ref
                 or local_git_text(root, 'rev-parse', '--verify', target_ref) != target_head):
             raise LocalRefRejected('The exact prepared target branch or head changed before integration')
@@ -1850,13 +1850,18 @@ def run_local_merge(root, source_root, preparation, *, fast_forward=False):
             signature=local_git_text(root,*defaults,'show','-s','--format=%G?',source_head)
             if signature not in {'G','U'}:
                 raise RunError('The reviewed merge source does not have a current valid Git signature')
+        if checkout_overlay is not None:
+            overlays.enter_context(checkout_overlay())
+        incoming = preparation['incoming']
         allow_staged = preparation.get('allow_unrelated_staged', False)
         dirt = local_worktree_dirt(root, allow_staged=allow_staged)
-        unchanged = {path for path in dirt if local_unchanged_file(root, path)}
+        unchanged = {path for path in dirt
+                     if any(local_overlap(path, changed) for changed in incoming)
+                     and local_unchanged_file(root, path)}
         dirt.difference_update(unchanged)
         if allow_staged:
             dirt.update(local_git_paths(root, 'diff', '--cached', '--name-only', '--no-renames', '-z', '--'))
-        local_preflight_collisions(root, preparation['incoming'], dirt)
+        local_preflight_collisions(root, incoming, dirt)
         with tempfile.TemporaryDirectory(prefix='skill-tree-local-merge-', dir=index_path.parent) as workspace:
             hooks = Path(workspace) / 'hooks'
             hooks.mkdir()
@@ -1864,7 +1869,7 @@ def run_local_merge(root, source_root, preparation, *, fast_forward=False):
             shutil.copy2(index_path, index)
             # Refresh only byte- and mode-verified incoming files on the copied index.
             # The protected checkout still checks the refreshed entries before updating.
-            refresh = sorted(unchanged.intersection(preparation['incoming']))
+            refresh = sorted(unchanged.intersection(incoming))
             if refresh:
                 result = local_git(root, '-c', f'core.hooksPath={hooks}', '-c', 'core.ignoreStat=false',
                                    'add', '--refresh', '--', *refresh, index=index, accepted=(0, 1))

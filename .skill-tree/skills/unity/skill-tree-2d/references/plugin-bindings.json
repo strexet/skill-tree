@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "49e9ca26c46432b727c7309cca93b619a87f06f903bce3759fce423c7b3e0f6d",
+  "identity": "b405b8032114b7b7a7a2b0c0a9e7569b23e6fe7cc002451ad9631314372be0ea",
   "operation": "skill-tree-2d",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "882fa89644764315de59929c39babc2884398b8d38995ae746ed90e2e5324f82",
     "agents/openai.yaml": "a47808c42d257e98fce629da2c7f31fc4b933bdc52e8ef3be094e36822967120",
-    "references/2d-workflow.md": "6b846203d34b9352a76571df9f9109f9876cbaca97a2ccbca7badc67bbbb97bd",
+    "references/2d-workflow.md": "ed037242c28bb45d9187a075830d151bd613db1b301554f42e68b20770c6dad5",
     "references/decision-governance.md": "9c8e67477e2fb76a78b5e87df8d59f458688d45f889886f986e9513c45c30c92",
     "references/installation-profile.md": "5a8ab3d1a37d094b679543ec3c32090a5102ef7fd5399ab1925cbfd4eb7bd235",
     "references/pending-task-intake.md": "02ba0908361c8d60a843018e1fd00c00c08ef51dd40d33221b280b8cb6c4e3a2",
@@ -3759,7 +3759,8 @@
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
     "references/validation-policy.md": "1be7b69187acb784b70374b7159fafd6c888c8be948d6cc5bbd1faf9c3ca698a",
-    "scripts/2d-workflow.py": "aed94052e44b223548f1b42e57dde4100650bdef3bcac26ce8ac36407efa8372",
+    "scripts/2d-sources.py": "3da3c5b76120140f6280b988a9b54b523d5cfbb0f5993617de7b6655033d3c1a",
+    "scripts/2d-workflow.py": "4c98b373fa5ca05f252dcaeef55e6275d3be8c8ad9d50e829a9908ac3295fe39",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "dd1b6fb5dfb56b93ad531abf87f4f713b5934156133007bb4014b56ec9f285e5",
     "scripts/director-dispatch.py": "41438736aeed0da210bd7f65971193f25c84a68c2536be66f52b7f7cf3a040cf",
@@ -3774,10 +3775,10 @@
     "scripts/plugin-registry.js": "7aefa14eab27e35d9687842e1d2ed0b2b5fc52c8dad4ccb1c0c6fa71ecdf7005",
     "scripts/plugin-runtime.js": "62caaa416cb4f375fef45edb71c1cbe3b2f9c0acb734a95e0b9099470cf6c8a5",
     "scripts/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
-    "scripts/run-workspaces.py": "1fc33b480fac8938d71c1d00068a162a1492bed5d312a5780604255aafd70379",
+    "scripts/run-workspaces.py": "65499673a12b8a0c87d42c2b0022af15b0c0c79680df3486bd1af806c0526fbd",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
-    "scripts/workflow-state.py": "9bf82173b28b82c6df7f554020d82258852968b512e7e829dcf381c6710dabbb"
+    "scripts/workflow-state.py": "d916d834d75c446d3581f659647eb83afcd02177cffc3d214ea546f7914c879f"
   },
   "packages": {},
   "parameter_defaults": {},
