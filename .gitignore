@@ -15,6 +15,7 @@ build/
 tmp/
 
 .skill-tree/artifacts/
+/.skill-tree/local/pr-final-validation/
 .skill-tree/history/validation/director/lantern-art/blender.log
 .skill-tree/.writer-lock
 .skill-tree/.transaction.json
