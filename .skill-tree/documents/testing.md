@@ -4,6 +4,8 @@
 
 Python fixtures cover parsing, intake, selection, scoped controllers, state recovery, evidence, source integration and review gates. Node fixtures cover composition, owned installation, providers, execution bindings and standalone flavor installation. Fixtures use temporary repositories and explicit local simulations.
 
+2D route fixtures exercise all four image stages, exact session reopen and whole-image and region approval boundaries. The composer suite checks the shared route in each flavor.
+
 On Node 22 and newer, the Node suite schedules long integration files first. The suite defaults to at most four workers where the native runner supports concurrency controls. Set `SKILL_TREE_NODE_TEST_CONCURRENCY` to a positive integer to override the Node worker budget. The Python suite defaults to at most four independent module workers. Run `npm run test:py -- --jobs 1` for the serial reference.
 
 Strict source validation checks canonical structure, generated resources, prose and navigation. The source delivery suite runs strict validation once. The standalone `npm run sync:check` command remains available for focused generation checks. Installed maintenance snapshots and transaction backups use separate receipt verification. The installed repository-documentation validator additionally requires the complete current-document set.

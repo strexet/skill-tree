@@ -5,7 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const source = path.resolve(__dirname, '..');
 const c = require('../lib/composer.js');
-const expectedOperations = ['skill-tree-3d','skill-tree-3d-blender','skill-tree-3d-motion','skill-tree-3d-references','skill-tree-3d-texture','skill-tree-3d-unity','skill-tree-add-pending-task','skill-tree-clarify-tasks','skill-tree-create-documents-snapshot','skill-tree-force-process','skill-tree-full-cycle','skill-tree-game-design','skill-tree-game-design-balance','skill-tree-game-design-mechanics','skill-tree-implement-all','skill-tree-implement-next-future-task','skill-tree-narative','skill-tree-plugins','skill-tree-pr-review-cycle','skill-tree-process-future-pending','skill-tree-repo-documentation','skill-tree-repo-documentation-audit','skill-tree-whats-next','skill-tree-work-through-next'];
+const art2dOperations = ['skill-tree-2d', 'skill-tree-2d-create', 'skill-tree-2d-edit', 'skill-tree-2d-review', 'skill-tree-2d-stylize'];
+const expectedOperations = [...art2dOperations,'skill-tree-3d','skill-tree-3d-blender','skill-tree-3d-motion','skill-tree-3d-references','skill-tree-3d-texture','skill-tree-3d-unity','skill-tree-add-pending-task','skill-tree-clarify-tasks','skill-tree-create-documents-snapshot','skill-tree-force-process','skill-tree-full-cycle','skill-tree-game-design','skill-tree-game-design-balance','skill-tree-game-design-mechanics','skill-tree-implement-all','skill-tree-implement-next-future-task','skill-tree-narative','skill-tree-plugins','skill-tree-pr-review-cycle','skill-tree-process-future-pending','skill-tree-repo-documentation','skill-tree-repo-documentation-audit','skill-tree-whats-next','skill-tree-work-through-next'];
 function fixture(t) { const root=fs.mkdtempSync(path.join(os.tmpdir(),'skill-tree-compose-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));return root; }
 function write(root,rel,data) { const p=path.join(root,rel);fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,typeof data==='string'?data:JSON.stringify(data)); }
 test('source recipe identities survive composition and retain freshness and collision checks',t=>{
@@ -365,4 +366,20 @@ test('What’s Next ships a copied, read-only status entry in every flavor', t =
   assert.equal(fs.readFileSync(path.join(root, '.skill-tree/documents/future.md'), 'utf8'), queue);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, '.skill-tree/documents/future.json'), 'utf8')), state);
  }
+});
+
+
+test('all 2D operations carry the shared standalone route in every flavor', t => {
+  const root = fixture(t);
+  for (const flavor of ['general', 'web', 'unity', 'director']) {
+    if (flavor === 'unity') write(root, 'ProjectSettings/ProjectVersion.txt', 'm_EditorVersion: 6000.0.83f1');
+    const { packages } = c.compose(source, c.resolveProfile(source, root, flavor));
+    for (const name of art2dOperations) {
+      const files = packages[name];
+      assert.ok(files, `${name} in ${flavor}`);
+      assert.equal(files['scripts/2d-workflow.py'], c.read(source, 'common/scripts/2d-workflow.py'));
+      assert.equal(files['references/2d-workflow.md'], c.read(source, 'common/references/2d-workflow.md'));
+      assert.match(files['SKILL.md'], /scripts\/2d-workflow\.py/);
+    }
+  }
 });

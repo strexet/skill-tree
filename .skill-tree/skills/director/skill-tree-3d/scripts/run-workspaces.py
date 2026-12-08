@@ -14,6 +14,7 @@ import stat
 import subprocess
 import tempfile
 from threading import Timer
+from time import monotonic, sleep
 import unicodedata
 import uuid
 
@@ -951,12 +952,18 @@ def resource(store, payload):
         return result
 
 @contextmanager
-def publication_lock(root, remote, target):
+def publication_lock(root, remote, target, *, wait_seconds=0):
     path = common_dir(root)/('skill-tree-publication-'+hashlib.sha256((remote+'\0'+target).encode()).hexdigest()+'.lock')
-    try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError as exc:
-        raise RunError('Publication/merge lock exists; inspect owner before explicit recovery') from exc
+    deadline = monotonic() + wait_seconds
+    while True:
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            break
+        except FileExistsError as exc:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise RunError('Publication/merge lock exists; inspect owner before explicit recovery') from exc
+            sleep(min(0.1, remaining))
     try:
         os.write(fd, json.dumps({'pid': os.getpid(), 'host': socket.gethostname()}).encode()); os.close(fd)
         yield

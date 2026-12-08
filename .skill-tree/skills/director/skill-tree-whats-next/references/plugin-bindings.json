@@ -16,7 +16,7 @@
     "references/workflow-metadata.md": "96fbd701ca10467388a489401c69f04215d9bd5e7a333a5c899bb1190250d0ee",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "dd1b6fb5dfb56b93ad531abf87f4f713b5934156133007bb4014b56ec9f285e5",
-    "scripts/run-workspaces.py": "73b68da939351158071f0c8698600ac2cbc85c8aeac8202b44cdf48df1b0818d",
+    "scripts/run-workspaces.py": "73593f3eceb89edb9b5de9b81e7df415cd459fb893505917debccd2398b3caa1",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
     "scripts/whats-next.py": "eb1e4f5bc5c5f5c3d70fb312edec043cb57408f84263f3308c00aed8bb0ff502",
     "scripts/workflow-state.py": "69ce414703bdbbd90b2aca71f8ce698024455506e6dd375156a29041d01527d9"
