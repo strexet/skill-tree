@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "f856818bbe8511cec9c2e84f47fd50b98a85f67047249c7f5bb5b1d3b84843bd",
+  "identity": "e0224cd51ee109710655b8725ab15711de4a3a27f15330efd8c7690fb6d977ec",
   "operation": "skill-tree-2d-create",
   "operations": {
     "skill-tree-2d": {
@@ -3774,7 +3774,7 @@
     "scripts/run-workspaces.py": "65499673a12b8a0c87d42c2b0022af15b0c0c79680df3486bd1af806c0526fbd",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
-    "scripts/workflow-state.py": "d916d834d75c446d3581f659647eb83afcd02177cffc3d214ea546f7914c879f"
+    "scripts/workflow-state.py": "e4d0d47786cd36d25318e61a9c60171b3352d78e48e72c44cf38ff51ccdca558"
   },
   "packages": {},
   "parameter_defaults": {},

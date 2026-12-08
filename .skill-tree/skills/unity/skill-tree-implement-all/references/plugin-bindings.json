@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "4d7bca2ad7ef614389d604ebad41b6ed10e493dfe456fc6adc6f63bc20701a73",
+  "identity": "8ab197febd2bc3f1808a3f4d2603784fe8015a7d196fd72ab8a1141abb23789e",
   "operation": "skill-tree-implement-all",
   "operations": {
     "skill-tree-2d": {
@@ -3763,7 +3763,7 @@
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/pr-review-cycle.md": "fe9628890bdc0d71451ddf25f4e90f656717b090ef3994ec8dad0ab78eb0b276",
     "references/project-profile.md": "887917fc622ea2878e1fd7b96fac75a33c00a407cd64fa86059481ca7cf8e0b5",
-    "references/run-workspaces.md": "ce7c2a969c6fe2862d17b323506a1b2cf190f2e82daf6f41c9aa40640f2eb765",
+    "references/run-workspaces.md": "3cad239e85ce99fae0d85a2b99c98439adb402eb966e382a335ddbb350abd858",
     "references/ugui-testing.md": "873c236f793ff3c9ece8f0d0346c5c48513e8220406fce216751571c58b79073",
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
@@ -3790,7 +3790,7 @@
     "scripts/run-workspaces.py": "65499673a12b8a0c87d42c2b0022af15b0c0c79680df3486bd1af806c0526fbd",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
-    "scripts/workflow-state.py": "d916d834d75c446d3581f659647eb83afcd02177cffc3d214ea546f7914c879f"
+    "scripts/workflow-state.py": "e4d0d47786cd36d25318e61a9c60171b3352d78e48e72c44cf38ff51ccdca558"
   },
   "packages": {},
   "parameter_defaults": {},

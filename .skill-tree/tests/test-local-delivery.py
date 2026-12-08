@@ -557,6 +557,52 @@ class LocalDeliveryTests(unittest.TestCase):
         self.assertEqual(cleanup['canonical_evidence'], [{'path':relative, 'sha256':wf.file_hash(path)}])
         self.assertNotIn(relative, [row['path'] for row in cleanup.get('ignored_evidence', [])])
 
+    def test_cleanup_defers_on_a_symlinked_canonical_runner_result(self):
+        self.start_reviewed_controller('all')
+        self.accept_scoped_source(self.tid, commit_evidence=True)
+        self.git(self.root, 'worktree', 'lock', self.source)
+        self.finish_historically_merged_fixture()
+        self.git(self.root, 'worktree', 'unlock', self.source)
+        relative, path = self.record_canonical_runner_result()
+        outside = self.base/'outside-runner.json'
+        outside.write_bytes(path.read_bytes())
+        path.unlink()
+        path.symlink_to(outside)
+        held = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(held['status'], 'deferred')
+        self.assertIn(relative, held['reason'])
+        self.assertTrue(self.source.is_dir())
+
+    def test_external_removal_reports_canonical_runner_result(self):
+        self.start_reviewed_controller('all')
+        self.accept_scoped_source(self.tid, commit_evidence=True)
+        self.git(self.root, 'worktree', 'lock', self.source)
+        self.finish_historically_merged_fixture()
+        self.git(self.root, 'worktree', 'unlock', self.source)
+        self.git(self.root, 'worktree', 'remove', '--force', self.source)
+        relative, path = self.record_canonical_runner_result()
+        observed = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']), {'external_removal':{
+            'worktree':str(self.source), 'reference':'Fixture owner removed the delivered worktree.'}})
+        self.assertEqual(observed['status'], 'removed', observed.get('reason'))
+        self.assertEqual(observed['removal'], 'external')
+        self.assertEqual(observed['canonical_evidence'], [{'path':relative, 'sha256':wf.file_hash(path)}])
+
+    def test_in_place_cleanup_combines_retained_and_canonical_evidence(self):
+        self.start_reviewed_controller('all')
+        self.ignore_in_checkout('/evidence/')
+        self.accept_scoped_source(self.tid, evidence='evidence/behavior.json')
+        unrelated = self.source/'evidence'/'local-notes.log'
+        unrelated.write_text('Ignored local data outside the recorded evidence.')
+        held = self.finish_historically_merged_fixture()
+        self.assertEqual(held['delivery']['worktree_cleanup']['status'], 'deferred')
+        unrelated.unlink()
+        relative, path = self.record_canonical_runner_result()
+        cleanup = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(cleanup['status'], 'removed', cleanup.get('reason'))
+        self.assertEqual([row['status'] for row in cleanup['ignored_evidence']], ['retained'])
+        self.assertEqual(cleanup['canonical_evidence'], [{'path':relative, 'sha256':wf.file_hash(path)}])
+        self.assertFalse(self.source.exists())
+
     def test_other_history_evidence_is_not_accepted_as_canonical(self):
         self.start_reviewed_controller('all')
         self.accept_scoped_source(self.tid, commit_evidence=True)

@@ -3066,12 +3066,15 @@ def canonical_history_evidence_hash(store, relative):
     """Hash a canonical runner result that worktree removal cannot change."""
     if not workspaces.repository_relative(relative) or not relative.startswith(CANONICAL_HISTORY_EVIDENCE):
         return None
-    path = store.owned(relative)
-    if any((store.root/parent).is_symlink() for parent in Path(relative).parents):
-        return 'invalid'
-    if not path.exists() and not path.is_symlink():
+    store.owned(relative)
+    try:
+        # The runner result reader refuses symlinked components and special files.
+        raw = read_check_artifact(store.root, relative)
+    except FileNotFoundError:
         return None
-    return file_hash(path) if path.is_file() and not path.is_symlink() else 'invalid'
+    except (OSError, WorkflowError, NotImplementedError):
+        return 'invalid'
+    return digest(raw) if len(raw) <= 65536 else 'invalid'
 
 
 def cleanup_source_evidence(store, run, source_head, checkout=None):
@@ -3214,7 +3217,8 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
                 raise WorkflowError('The original staged worktree reappeared during cleanup reconciliation')
             return persist('removed',ignored=ignored)
         ignored = cleanup_source_evidence(store, run, scope['source_head'], checkout=path)
-        retained = {item['path']:item['sha256'] for item in ignored if item['status'] == 'retained'}
+        # The content guard rehashes worktree bytes; canonical rows match the preserved canonical copy.
+        retained = {item['path']:item['sha256'] for item in ignored}
         workspaces.cleanup_source_guard(path, scope['source_ref'], scope['source_head'], retained)
         cleanup_target_guard(store, scope)
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
