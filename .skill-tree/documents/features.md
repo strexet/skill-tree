@@ -22,6 +22,8 @@ All four flavors expose the 24 shared operations below. The director flavor adds
 | `skill-tree-game-design` | Develop and review the game design and GDD for an explicitly scoped project. |
 | `skill-tree-game-design-mechanics` | Develop mechanic rules, examples, boundaries and checks. |
 | `skill-tree-game-design-balance` | Establish balance assumptions, models, checks and playtest evidence. |
+| `skill-tree-2d` | Route image requests for a selected asset and target use. |
+| `skill-tree-2d-create`, `skill-tree-2d-stylize`, `skill-tree-2d-edit`, `skill-tree-2d-review` | Select a focused image stage and preserve the working revision and approval scope on reopen. |
 | `skill-tree-3d` | Coordinate Unity asset creation, staged review and scoped delivery. |
 | `skill-tree-3d-references` | Prepare source references and a reviewable reference package. |
 | `skill-tree-3d-blender` | Produce and review Blender model and surface outputs. |

@@ -4,6 +4,156 @@
     "aliases": [
       {
         "anchor": "before",
+        "operation": "skill-tree-2d",
+        "phrase": "before skill-tree-2d"
+      },
+      {
+        "anchor": "before",
+        "operation": "skill-tree-2d",
+        "phrase": "before skill tree 2d"
+      },
+      {
+        "anchor": "during",
+        "operation": "skill-tree-2d",
+        "phrase": "during skill-tree-2d"
+      },
+      {
+        "anchor": "during",
+        "operation": "skill-tree-2d",
+        "phrase": "during skill tree 2d"
+      },
+      {
+        "anchor": "after",
+        "operation": "skill-tree-2d",
+        "phrase": "after skill-tree-2d"
+      },
+      {
+        "anchor": "after",
+        "operation": "skill-tree-2d",
+        "phrase": "after skill tree 2d"
+      },
+      {
+        "anchor": "before",
+        "operation": "skill-tree-2d-create",
+        "phrase": "before skill-tree-2d-create"
+      },
+      {
+        "anchor": "before",
+        "operation": "skill-tree-2d-create",
+        "phrase": "before skill tree 2d create"
+      },
+      {
+        "anchor": "during",
+        "operation": "skill-tree-2d-create",
+        "phrase": "during skill-tree-2d-create"
+      },
+      {
+        "anchor": "during",
+        "operation": "skill-tree-2d-create",
+        "phrase": "during skill tree 2d create"
+      },
+      {
+        "anchor": "after",
+        "operation": "skill-tree-2d-create",
+        "phrase": "after skill-tree-2d-create"
+      },
+      {
+        "anchor": "after",
+        "operation": "skill-tree-2d-create",
+        "phrase": "after skill tree 2d create"
+      },
+      {
+        "anchor": "before",
+        "operation": "skill-tree-2d-edit",
+        "phrase": "before skill-tree-2d-edit"
+      },
+      {
+        "anchor": "before",
+        "operation": "skill-tree-2d-edit",
+        "phrase": "before skill tree 2d edit"
+      },
+      {
+        "anchor": "during",
+        "operation": "skill-tree-2d-edit",
+        "phrase": "during skill-tree-2d-edit"
+      },
+      {
+        "anchor": "during",
+        "operation": "skill-tree-2d-edit",
+        "phrase": "during skill tree 2d edit"
+      },
+      {
+        "anchor": "after",
+        "operation": "skill-tree-2d-edit",
+        "phrase": "after skill-tree-2d-edit"
+      },
+      {
+        "anchor": "after",
+        "operation": "skill-tree-2d-edit",
+        "phrase": "after skill tree 2d edit"
+      },
+      {
+        "anchor": "before",
+        "operation": "skill-tree-2d-review",
+        "phrase": "before skill-tree-2d-review"
+      },
+      {
+        "anchor": "before",
+        "operation": "skill-tree-2d-review",
+        "phrase": "before skill tree 2d review"
+      },
+      {
+        "anchor": "during",
+        "operation": "skill-tree-2d-review",
+        "phrase": "during skill-tree-2d-review"
+      },
+      {
+        "anchor": "during",
+        "operation": "skill-tree-2d-review",
+        "phrase": "during skill tree 2d review"
+      },
+      {
+        "anchor": "after",
+        "operation": "skill-tree-2d-review",
+        "phrase": "after skill-tree-2d-review"
+      },
+      {
+        "anchor": "after",
+        "operation": "skill-tree-2d-review",
+        "phrase": "after skill tree 2d review"
+      },
+      {
+        "anchor": "before",
+        "operation": "skill-tree-2d-stylize",
+        "phrase": "before skill-tree-2d-stylize"
+      },
+      {
+        "anchor": "before",
+        "operation": "skill-tree-2d-stylize",
+        "phrase": "before skill tree 2d stylize"
+      },
+      {
+        "anchor": "during",
+        "operation": "skill-tree-2d-stylize",
+        "phrase": "during skill-tree-2d-stylize"
+      },
+      {
+        "anchor": "during",
+        "operation": "skill-tree-2d-stylize",
+        "phrase": "during skill tree 2d stylize"
+      },
+      {
+        "anchor": "after",
+        "operation": "skill-tree-2d-stylize",
+        "phrase": "after skill-tree-2d-stylize"
+      },
+      {
+        "anchor": "after",
+        "operation": "skill-tree-2d-stylize",
+        "phrase": "after skill tree 2d stylize"
+      },
+      {
+        "anchor": "before",
         "operation": "skill-tree-3d",
         "phrase": "before skill-tree-3d"
       },
@@ -1038,8 +1188,293 @@
         "phrase": "after-validation skill-tree-repo-documentation-audit"
       }
     ],
-    "digest": "a3c8d38e80995a80ae753105214f02674de371421329bf50a135d1fb22b9bd41",
+    "digest": "9ef5b189b0c9d026042b1f2adf0e6aef434a670b840cfafce39a3406d59228c5",
     "entries": [
+      {
+        "anchor": "before",
+        "boundary_id": "skill-tree-2d:before",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d",
+        "status": "resolved",
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
+      },
+      {
+        "anchor": "during",
+        "boundary_id": "skill-tree-2d:during",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d",
+        "status": "resolved",
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
+      },
+      {
+        "anchor": "after",
+        "boundary_id": "skill-tree-2d:after",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d",
+        "status": "resolved",
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
+      },
+      {
+        "anchor": "before",
+        "boundary_id": "skill-tree-2d-create:before",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-create",
+        "status": "resolved",
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
+      },
+      {
+        "anchor": "during",
+        "boundary_id": "skill-tree-2d-create:during",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-create",
+        "status": "resolved",
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
+      },
+      {
+        "anchor": "after",
+        "boundary_id": "skill-tree-2d-create:after",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-create",
+        "status": "resolved",
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
+      },
+      {
+        "anchor": "before",
+        "boundary_id": "skill-tree-2d-edit:before",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-edit",
+        "status": "resolved",
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
+      },
+      {
+        "anchor": "during",
+        "boundary_id": "skill-tree-2d-edit:during",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-edit",
+        "status": "resolved",
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
+      },
+      {
+        "anchor": "after",
+        "boundary_id": "skill-tree-2d-edit:after",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-edit",
+        "status": "resolved",
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
+      },
+      {
+        "anchor": "before",
+        "boundary_id": "skill-tree-2d-review:before",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-review",
+        "status": "resolved",
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
+      },
+      {
+        "anchor": "during",
+        "boundary_id": "skill-tree-2d-review:during",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-review",
+        "status": "resolved",
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
+      },
+      {
+        "anchor": "after",
+        "boundary_id": "skill-tree-2d-review:after",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-review",
+        "status": "resolved",
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
+      },
+      {
+        "anchor": "before",
+        "boundary_id": "skill-tree-2d-stylize:before",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-stylize",
+        "status": "resolved",
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
+      },
+      {
+        "anchor": "during",
+        "boundary_id": "skill-tree-2d-stylize:during",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-stylize",
+        "status": "resolved",
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
+      },
+      {
+        "anchor": "after",
+        "boundary_id": "skill-tree-2d-stylize:after",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-stylize",
+        "status": "resolved",
+        "version": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46"
+      },
       {
         "anchor": "before",
         "boundary_id": "skill-tree-3d:before",
@@ -3151,6 +3586,11 @@
       }
     ],
     "operations": [
+      "skill-tree-2d",
+      "skill-tree-2d-create",
+      "skill-tree-2d-edit",
+      "skill-tree-2d-review",
+      "skill-tree-2d-stylize",
       "skill-tree-3d",
       "skill-tree-3d-blender",
       "skill-tree-3d-motion",
@@ -3185,12 +3625,27 @@
       "skill-tree-work-through-next"
     ]
   },
-  "configuration_digest": "944239f5c1b971c3b14dd1118b8908977d1bcaabd15946e44cbcfb1214db754d",
+  "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "e80ef173cb5c6bb69dd5ccb417c2642c0c0dbad7d13ffffccbd61afa9214c352",
+  "identity": "ba09d25cfe8d316326e44f241752375659955ef3ed79c9220b46e3db45abfbdd",
   "operation": "skill-tree-repo-documentation-audit",
   "operations": {
+    "skill-tree-2d": {
+      "title": "Skill Tree 2D"
+    },
+    "skill-tree-2d-create": {
+      "title": "Skill Tree 2D Create"
+    },
+    "skill-tree-2d-edit": {
+      "title": "Skill Tree 2D Edit"
+    },
+    "skill-tree-2d-review": {
+      "title": "Skill Tree 2D Review"
+    },
+    "skill-tree-2d-stylize": {
+      "title": "Skill Tree 2D Stylize"
+    },
     "skill-tree-3d": {
       "title": "Skill Tree 3D"
     },
