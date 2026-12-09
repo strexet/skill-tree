@@ -198,6 +198,47 @@ class ValidationProgressTests(unittest.TestCase):
             self.assertTrue(archived['historical'])
         self.assertEqual((self.store.source_root/'runner-invocations').read_text(),'run\nrun\n')
 
+    def test_native_runner_keeps_current_evidence_across_codex_alias_path_rotation(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as temporary:
+            codex_home = Path(temporary)
+            codex = codex_home / 'codex'
+            codex.write_text('#!/bin/sh\nexit 0\n')
+            codex.chmod(0o700)
+            first, second = [codex_home / 'tmp' / 'arg0-macos' / ('codex-arg0' + suffix)
+                             for suffix in ('First', 'Second')]
+            for slot in (first, second):
+                slot.mkdir(parents=True)
+                (slot / '.lock').touch()
+                for alias in ('apply_patch', 'applypatch'):
+                    (slot / alias).symlink_to(codex)
+            recipe = self.local_runner_fixture(program=(
+                "import os\nfrom pathlib import Path\n"
+                "Path('runner-path').write_text(os.environ['PATH'])\n"
+            ))
+            tid = self.task(recipe=recipe)
+            self.review_candidate(tid, controller=True, record_result=False)
+            stable_path = os.environ.get('PATH', os.defpath) + os.pathsep
+
+            with patch.dict(os.environ, {'CODEX_HOME': str(codex_home), 'PATH': str(first) + os.pathsep + stable_path}):
+                record = wf.run_check(self.store, self.local_runner_request(tid))['record']
+            self.assertEqual((self.store.source_root / 'runner-path').read_text(), stable_path)
+
+            with patch.dict(os.environ, {'CODEX_HOME': str(codex_home), 'PATH': str(second) + os.pathsep + stable_path}):
+                self.assertEqual(wf.validate_task_checks(self.store, tid)[0]['result'], record)
+                (second / 'ordinary-tool').touch()
+                with self.assertRaisesRegex(wf.WorkflowError, 'Local check runner.*changed'):
+                    wf.validate_task_checks(self.store, tid)
+
+            relative_home = os.path.relpath(codex_home)
+            relative_path = os.path.relpath(first) + os.pathsep + stable_path
+            with patch.dict(os.environ, {'CODEX_HOME': relative_home, 'PATH': relative_path}):
+                self.assertEqual(wf.local_check_runner_environment()['PATH'], relative_path)
+
+            with patch.dict(os.environ, {'CODEX_HOME': str(codex_home), 'PATH': str(first)}):
+                self.assertEqual(wf.local_check_runner_environment()['PATH'], str(first))
+
     def test_local_runner_tool_drift_blocks_current_task_and_review_gates(self):
         import shlex
 

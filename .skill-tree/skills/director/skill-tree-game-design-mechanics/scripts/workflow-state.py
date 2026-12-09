@@ -7102,12 +7102,45 @@ def local_check_selected(store,state,task,check):
         require_completed_dependencies(store,state,done,task['depends_on'])
 
 
+def codex_session_alias_directory(path, codex_home):
+    if (not path.is_absolute() or not codex_home.is_absolute()
+            or path.parent.parent != codex_home / 'tmp' or path.parent.name not in {'arg0', 'arg0-macos'}
+            or not re.fullmatch(r'codex-arg0[A-Za-z0-9]+', path.name)):
+        return False
+    try:
+        for directory in (path.parent, path):
+            info = directory.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
+                return False
+        aliases = {entry.name: entry for entry in path.iterdir()}
+        lock = aliases.pop('.lock', None)
+        if lock is not None and not stat.S_ISREG(lock.lstat().st_mode):
+            return False
+        if not aliases or aliases.keys() - {'apply_patch', 'applypatch'}:
+            return False
+        if not all(alias.is_symlink() for alias in aliases.values()):
+            return False
+        targets = {alias.resolve(strict=True) for alias in aliases.values()}
+        if len(targets) != 1:
+            return False
+        target = targets.pop()
+        return target.name == 'codex' and target.is_file() and os.access(target, os.X_OK)
+    except (OSError, RuntimeError):
+        return False
+
+
 def local_check_runner_environment():
     env = workspaces.local_git_environment()
     for key in tuple(env):
         if key.startswith(('DYLD_', 'LD_', 'PYTHON', 'NODE_')) or key in {'BASH_ENV','ENV'}:
             env.pop(key)
     env['PYTHONDONTWRITEBYTECODE']='1'
+    if 'PATH' in env:
+        codex_home = Path(env.get('CODEX_HOME') or Path.home() / '.codex').expanduser()
+        entries = env['PATH'].split(os.pathsep)
+        runner_entries = [entry for entry in entries if not codex_session_alias_directory(Path(entry), codex_home)]
+        if runner_entries:
+            env['PATH'] = os.pathsep.join(runner_entries)
     return env
 
 
