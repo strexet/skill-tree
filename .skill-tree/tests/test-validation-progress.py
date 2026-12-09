@@ -139,13 +139,80 @@ class ValidationProgressTests(unittest.TestCase):
         self.assertEqual(self.store.state.read_bytes(),before)
         self.assertFalse((self.store.source_root/'runner-invocations').exists())
 
-    def test_native_runner_cancels_only_after_its_timed_out_group_departs(self):
+    def reconcile_fixture_deadline(self, tid, result):
         import time
 
+        request={'task_id':tid,'check_id':'behavior','action':'reconcile','attempt_id':result['attempt_id']}
+        expires=time.monotonic()+4
+        while True:
+            cancelled=wf.run_check(self.store,request)
+            if cancelled['status']!='reconciliation-required' or time.monotonic()>=expires:
+                break
+            time.sleep(0.05)
+        self.assertEqual(cancelled['status'],'cancelled-no-result',cancelled)
+        receipt=cancelled['receipt']
+        self.assertEqual(receipt['cancellation_reason'],'local-execution-deadline')
+        self.assertEqual(receipt['deadline_diagnostic'],result['observation']['deadline_diagnostic'])
+        replay=wf.run_check(self.store,request)
+        self.assertTrue(replay['replayed'])
+        self.assertEqual(replay['receipt'],receipt)
+        wf.require_departed_check_runner(receipt['runner_binding']['process_group'])
+        return request,receipt
+
+    def read_fixture_deadline(self, result):
+        self.assertEqual(result['status'],'reconciliation-required')
+        self.assertNotIn('record',result)
+        self.assertNotIn('runner_result',result['observation'])
+        self.assertEqual(result['observation']['runner_status'],'timed-out')
+        evidence=result['observation']['deadline_diagnostic']
+        self.assertEqual(evidence['path'],'.skill-tree/artifacts/check-runner-diagnostics/'+result['attempt_id'].lower()+'.json')
+        path=self.store.root/evidence['path']
+        raw=path.read_bytes()
+        self.assertEqual(wf.digest(raw),evidence['sha256'])
+        report=json.loads(raw)
+        self.assertEqual(report['origin']['attempt_id'],result['attempt_id'])
+        self.assertEqual(report['process_group'],result['observation']['runner_binding']['process_group'])
+        return report,path
+
+    def test_native_runner_cancels_only_after_its_timed_out_group_departs(self):
         recipe=self.local_runner_fixture(program=(
             "from pathlib import Path\n"
-            "import time\n"
-            "Path('runner-invocations').write_text('started\\n')\n"
+            "import sys, time\n"
+            "path=Path('runner-invocations')\n"
+            "if path.exists(): raise SystemExit(0)\n"
+            "path.write_text('started\\n')\n"
+            "sys.stdout.buffer.write(b'first deadline marker\\n' + bytes(270 * 1024))\n"
+            "sys.stdout.buffer.flush()\n"
+            "time.sleep(30)\n"
+        ))
+        tid=self.task(recipe=recipe)
+        self.review_candidate(tid,controller=True,record_result=False)
+        timed=self.local_runner_request(tid,cleanup_seconds=2,
+            deadline_utc=(datetime.now(timezone.utc)+timedelta(seconds=8)).isoformat())
+        result=wf.run_check(self.store,timed)
+        self.assertEqual((self.store.source_root/'runner-invocations').read_text(),'started\n')
+        report,artifact=self.read_fixture_deadline(result)
+        self.assertTrue(report['truncated'])
+        self.assertEqual(len(report['output']),256*1024)
+        self.assertTrue(report['output'].startswith('first deadline marker\n'))
+        request,receipt=self.reconcile_fixture_deadline(tid,result)
+        self.assertEqual(report['origin']['run_id'],receipt['run_id'])
+        retained=artifact.read_bytes()
+        artifact.write_bytes(retained+b' ')
+        with self.assertRaisesRegex(wf.WorkflowError,'deadline diagnostic changed'):
+            wf.run_check(self.store,request)
+        artifact.write_bytes(retained)
+        retry=wf.run_check(self.store,self.local_runner_request(tid))
+        self.assertEqual(retry['record']['result'],'pass')
+        self.assertNotEqual(retry['attempt_id'],result['attempt_id'])
+        self.assertEqual(wf.run_check(self.store,request)['receipt'],receipt)
+
+    def test_native_runner_does_not_accept_a_unit_footer_before_a_wait_timeout(self):
+        recipe=self.local_runner_fixture('unit', program=(
+            "import os, time\n"
+            "print('Ran 1 test in 0.001s\\n\\nOK',flush=True)\n"
+            "os.close(1)\n"
+            "os.close(2)\n"
             "time.sleep(30)\n"
         ))
         tid=self.task(recipe=recipe)
@@ -153,19 +220,87 @@ class ValidationProgressTests(unittest.TestCase):
         request=self.local_runner_request(tid,cleanup_seconds=2,
             deadline_utc=(datetime.now(timezone.utc)+timedelta(seconds=8)).isoformat())
         result=wf.run_check(self.store,request)
+        report,_=self.read_fixture_deadline(result)
+        self.assertFalse(report['truncated'])
+        self.assertEqual(wf.local_check_count('unit',report['output']),1)
+        self.reconcile_fixture_deadline(tid,result)
+        slot=self.store.load()['task_progress'][tid]['checks']['behavior']
+        self.assertNotIn('result',slot)
+        self.assertNotIn('runner_results',slot)
+
+    def sleeping_deadline_fixture(self):
+        recipe=self.local_runner_fixture(program=(
+            "import sys, time\n"
+            "print('late deadline marker',flush=True)\n"
+            "time.sleep(30)\n"
+        ))
+        tid=self.task(recipe=recipe)
+        self.review_candidate(tid,controller=True,record_result=False)
+        request=self.local_runner_request(tid,cleanup_seconds=2,
+            deadline_utc=(datetime.now(timezone.utc)+timedelta(seconds=8)).isoformat())
+        return tid,request
+
+    def test_coordinator_wait_timeout_keeps_the_delivered_deadline_diagnostic(self):
+        tid,request=self.sleeping_deadline_fixture()
+        original=subprocess.Popen.communicate
+        def late_coordinator(process,input=None,timeout=None):
+            if not (isinstance(process.args,list) and '_local-check-child' in process.args):
+                return original(process,input=input,timeout=timeout)
+            delivered,_=original(process,input=input,timeout=timeout)
+            raise subprocess.TimeoutExpired(process.args,timeout,output=delivered)
+        with patch.object(subprocess.Popen,'communicate',late_coordinator):
+            result=wf.run_check(self.store,request)
         self.assertEqual(result['status'],'reconciliation-required')
-        self.assertEqual((self.store.source_root/'runner-invocations').read_text(),'started\n')
-        request={'task_id':tid,'check_id':'behavior','action':'reconcile','attempt_id':result['attempt_id']}
-        expires=time.monotonic()+4
-        while True:
-            cancelled=wf.run_check(self.store,request)
-            if cancelled['status']!='reconciliation-required' or time.monotonic()>=expires:break
-            time.sleep(0.05)
-        self.assertEqual(cancelled['status'],'cancelled-no-result',cancelled)
-        self.assertEqual(cancelled['receipt']['cancellation_reason'],'local-result-unavailable')
-        replay=wf.run_check(self.store,request)
-        self.assertTrue(replay['replayed'])
-        self.assertEqual(replay['receipt'],cancelled['receipt'])
+        self.assertNotIn('deadline_diagnostic_error',result)
+        path=self.store.root/('.skill-tree/artifacts/check-runner-diagnostics/'+result['attempt_id'].lower()+'.json')
+        report=json.loads(path.read_bytes())
+        self.assertEqual(report['origin']['attempt_id'],result['attempt_id'])
+        self.assertTrue(report['output'].startswith('late deadline marker\n'))
+        _,receipt=self.reconcile_fixture_deadline(tid,{**result,'observation':{
+            'deadline_diagnostic':{'path':str(path.relative_to(self.store.root)),'sha256':wf.digest(path.read_bytes())}}})
+        self.assertEqual(receipt['deadline_diagnostic']['sha256'],wf.digest(path.read_bytes()))
+
+    def test_timed_out_attempt_cannot_recover_a_retained_result(self):
+        tid,request=self.sleeping_deadline_fixture()
+        result=wf.run_check(self.store,request)
+        self.read_fixture_deadline(result)
+        identity={'task_id':tid,'check_id':'behavior','attempt_id':result['attempt_id']}
+        observation=result['observation']
+        with self.assertRaisesRegex(wf.WorkflowError,'timed-out original attempt cannot recover'):
+            wf.reconcile_check(self.store,{**identity,'action':'recover-result','result_sha256':'0'*64,
+                **{key:observation[key] for key in ('expected_key','expected_definition')}})
+        original=wf.reconcile_check
+        def retained_pass(store,payload):
+            observed=original(store,payload)
+            if payload['action']=='inspect':
+                return {**observed,'runner_result':{'path':'.skill-tree/history/check-runner-results/retained.json',
+                                                    'sha256':'0'*64}}
+            return observed
+        with patch.object(wf,'reconcile_check',retained_pass), \
+                patch.object(wf,'local_check_result_available',lambda *_:True):
+            _,receipt=self.reconcile_fixture_deadline(tid,result)
+        self.assertEqual(receipt['cancellation_reason'],'local-execution-deadline')
+        self.assertNotIn('result',self.store.load()['task_progress'][tid]['checks']['behavior'])
+
+    def test_group_helper_cannot_retain_a_result_after_the_execution_deadline(self):
+        tid,request=self.sleeping_deadline_fixture()
+        result=wf.run_check(self.store,request)
+        observation=result['observation']
+        binding=observation['runner_binding']
+        group=binding['process_group']
+        retain={'task_id':tid,'check_id':'behavior','attempt_id':result['attempt_id'],'action':'retain-result',
+                **{key:observation[key] for key in ('expected_key','expected_definition')},
+                'result':{'classification':'executed-control','result':'pass'},'exit_code':0}
+        def as_group_member(pid):
+            return patch.multiple(wf.os,getpgrp=lambda:group,getsid=lambda _:binding['session'],getpid=lambda:pid)
+        with as_group_member(group+1):
+            with self.assertRaisesRegex(wf.WorkflowError,'helper cannot retain a result after the original execution deadline'):
+                wf.reconcile_check(self.store,retain)
+        with as_group_member(group):
+            with self.assertRaises(wf.WorkflowError) as leader:
+                wf.reconcile_check(self.store,retain)
+        self.assertNotIn('after the original execution deadline',str(leader.exception))
+        self.reconcile_fixture_deadline(tid,result)
 
     def test_native_runner_retries_only_the_explicit_unsuccessful_receipt(self):
         recipe=self.local_runner_fixture(program=(
