@@ -6614,10 +6614,14 @@ def check_reconciliation_target(store,state,payload,run_id):
     attempt=pending_check_attempt(slot)
     if not attempt or attempt['attempt_id']!=payload['attempt_id']:
         raise WorkflowError('Select the exact original pending check attempt')
-    origin={key:payload[key] for key in ('task_id','check_id','attempt_id')}
-    origin.update(run_id=run_id,expected_key=attempt['key'],expected_definition=attempt['definition'],
-                  environment_identity=attempt['environment_identity'])
-    return task,slot,attempt,origin
+    selection={key:payload[key] for key in ('task_id','check_id')}
+    return task,slot,attempt,local_check_origin(run_id,selection,attempt)
+
+
+def local_check_origin(run_id, selection, attempt):
+    return {**selection,'attempt_id':attempt['attempt_id'],'run_id':run_id,
+            'expected_key':attempt['key'],'expected_definition':attempt['definition'],
+            'environment_identity':attempt['environment_identity']}
 
 def local_process_group_identity(pid, pgid):
     """Read the live same-user leader's native process birth identity."""
@@ -6885,6 +6889,8 @@ def reconcile_local_check_result(store,text,state,payload,origin,binding,attempt
     if action=='retain-result':
         if (not hasattr(os,'getsid') or os.getpgrp()!=group or os.getsid(0)!=binding.get('session')):
             raise WorkflowError('Only the original bound runner group may retain its result')
+        if attempt.get('local_launch') and os.getpid()!=group and datetime.now(timezone.utc)>=local_check_execution_deadline(attempt):
+            raise WorkflowError('A group helper cannot retain a result after the original execution deadline')
         try:
             if os.getpgid(group)!=group or os.getsid(group)!=binding['session']:
                 raise WorkflowError('The original runner leader no longer owns the process group')
@@ -6969,6 +6975,9 @@ def reconcile_check(store,payload):
                 result['runner_result']={'path':relative,'sha256':sha}
             except WorkflowError as error:
                 result['runner_result_error']=str(error)
+        diagnostic=retained_local_check_deadline(store,origin,result['runner_binding'],attempt)
+        if diagnostic:
+            result.update(runner_status='timed-out',deadline_diagnostic=diagnostic)
         return result
     with store.lock():
         text=store.text();state=store.load(text);run=state['active_run'];run_id=run['id'] if run else None
@@ -6995,6 +7004,8 @@ def reconcile_check(store,payload):
                 raise WorkflowError('Conflicting replay of the original check reconciliation')
             if action=='recover-result':
                 verify_recovered_check_replay(store,state,receipt,payload)
+            else:
+                verify_reconciled_check_deadline(store,receipt)
             return receipt
         task,slot,attempt,origin=check_reconciliation_target(store,state,payload,run_id)
         if any(payload[key]!=origin[key] for key in ('expected_key','expected_definition')):
@@ -7052,6 +7063,9 @@ def reconcile_check(store,payload):
         if (not group_binding or any(group_binding.get(key)!=value for key,value in origin.items()) or
                 group_binding.get('host')!=socket.gethostname()):
             raise WorkflowError('The original attempt lacks a verified live runner binding on this host')
+        diagnostic=retained_local_check_deadline(store,origin,group_binding,attempt)
+        if action=='recover-result' and diagnostic:
+            raise WorkflowError('A timed-out original attempt cannot recover a retained result; cancel it after its group departs')
         if action in {'retain-result','recover-result'}:
             receipt=reconcile_local_check_result(store,text,state,payload,origin,group_binding,attempt,slot,request_digest)
             if action=='recover-result':
@@ -7067,12 +7081,17 @@ def reconcile_check(store,payload):
         if check_drift(store,state,task,payload['check_id'],attempt)!=(observed,stale):
             raise WorkflowError('Source or check drift changed during cleanup verification')
         require_departed_check_runner(group)
-        if not stale and local_check_result_available(store,slot,attempt['attempt_id']):
+        if not stale and not diagnostic and local_check_result_available(store,slot,attempt['attempt_id']):
             raise WorkflowError('Recover the available original result through reconcile-check')
         receipt={**origin,'status':'cancelled-no-result','original_attempt':deepcopy(attempt),
                  'runner_binding':deepcopy(group_binding),'observed':observed,'cleanup':cleanup,
                  'cancellation_reason':'source-or-check-drift' if stale else 'local-result-unavailable',
                  'request_digest':request_digest,'recorded_at':now()}
+        if diagnostic:
+            store.expect_unchanged(diagnostic['path'],diagnostic['sha256'])
+            receipt['deadline_diagnostic']=diagnostic
+            if not stale:
+                receipt['cancellation_reason']='local-execution-deadline'
         slot.setdefault('receipts',{})[attempt['attempt_id']]=receipt
         store.expect_unchanged(reference,None)
         store.save(text,state,{reference:dump(receipt)},update_navigation=False)
@@ -7131,6 +7150,9 @@ def prepare_check(store,payload, *, local_runner=None):
         store.save(text,state);return {**attempt,'task_id':task['id'],'check_id':check['id'],'assertion':check['assertion']}
 
 LOCAL_CHECK_RUNNER_LANES = {'static', 'unit'}
+LOCAL_CHECK_OUTPUT_LIMIT = 256 * 1024
+# A captured byte may expand to a six-byte JSON escape. Leave room for the original binding.
+LOCAL_CHECK_DEADLINE_LIMIT = 6 * LOCAL_CHECK_OUTPUT_LIMIT + 8192
 
 
 def local_check_handoff(store, state, task, check):
@@ -7324,37 +7346,134 @@ def local_check_output(root, relative, document):
     return {'path':relative,'sha256':digest(encoded)}
 
 
-def local_check_execution(argv,root,deadline):
+def local_check_deadline_path(attempt):
+    return '.skill-tree/artifacts/check-runner-diagnostics/'+attempt['attempt_id'].lower()+'.json'
+
+
+def local_check_execution_deadline(attempt):
+    deadline=check_runner_timestamp(attempt['launch']['deadline_utc'])
+    return deadline-timedelta(seconds=attempt['launch']['cleanup_seconds'])
+
+
+def local_check_deadline_identity(origin, group, attempt):
+    return {'schema':1,'kind':'local-check-deadline','origin':origin,'process_group':group,
+            'execution_deadline_utc':local_check_execution_deadline(attempt).isoformat()}
+
+
+def parse_local_check_deadline(raw, identity):
+    if not raw or len(raw)>LOCAL_CHECK_DEADLINE_LIMIT or not raw.endswith(b'\n'):
+        return None
+    try:
+        result=json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    if (not isinstance(result,dict) or set(result)!=set(identity)|{'output','truncated'}
+            or any(result[key]!=value for key,value in identity.items())
+            or not isinstance(result['output'],str) or type(result['truncated']) is not bool):
+        return None
+    return result
+
+
+def retained_local_check_deadline(store, origin, binding, attempt):
+    if not attempt.get('local_launch') or not binding:
+        return None
+    path=local_check_deadline_path(attempt)
+    try:
+        raw=read_check_artifact(store.root,path,LOCAL_CHECK_DEADLINE_LIMIT)
+    except (OSError,WorkflowError):
+        return None
+    identity=local_check_deadline_identity(origin,binding['process_group'],attempt)
+    if parse_local_check_deadline(raw,identity) is not None:
+        return {'path':path,'sha256':digest(raw)}
+    return None
+
+
+def persist_local_check_deadline(store, selection, attempt, process_group, report):
+    if not report:
+        return None
+    origin=local_check_origin(store.run_id,selection,attempt)
+    document=parse_local_check_deadline(report,local_check_deadline_identity(origin,process_group,attempt))
+    if document is None:
+        return 'The original runner sent an incomplete or invalid deadline diagnostic.'
+    try:
+        local_check_output(store.root,local_check_deadline_path(attempt),document)
+    except (OSError,WorkflowError) as error:
+        return str(error)
+    return None
+
+
+def verify_reconciled_check_deadline(store, receipt):
+    reference=receipt.get('deadline_diagnostic')
+    if reference:
+        attempt=receipt['original_attempt']
+        selections={key:receipt[key] for key in ('task_id','check_id')}
+        origin=local_check_origin(receipt['run_id'],selections,attempt)
+        if retained_local_check_deadline(store,origin,receipt['runner_binding'],attempt)!=reference:
+            raise WorkflowError('The original local check deadline diagnostic changed')
+
+
+def send_local_check_deadline(document, cleanup_seconds):
+    import selectors
+    import time
+
+    # The coordinator drains this channel concurrently. Diagnostic I/O never holds group cleanup.
+    ends=time.monotonic()+min(0.5,cleanup_seconds/2)
+    pending=memoryview(dump(document).encode())
+    fd=sys.stdout.fileno()
+    os.set_blocking(fd,False)
+    with selectors.DefaultSelector() as channels:
+        channels.register(fd,selectors.EVENT_WRITE)
+        while pending:
+            remaining=ends-time.monotonic()
+            if remaining<=0 or not channels.select(remaining):
+                return
+            try:
+                pending=pending[os.write(fd,pending):]
+            except BlockingIOError:
+                continue
+            except BrokenPipeError:
+                return
+
+
+def local_check_execution(argv,root,deadline,on_deadline):
     import selectors
     import signal
     import time
 
-    seconds = (deadline-datetime.now(timezone.utc)).total_seconds()
+    seconds=(deadline-datetime.now(timezone.utc)).total_seconds()
+    started=time.monotonic()
+    ends=started+seconds
+    output=bytearray()
+    truncated=False
+
+    def expire():
+        try:
+            on_deadline(output.decode('utf-8',errors='replace'),truncated)
+        finally:
+            os.killpg(os.getpgrp(),signal.SIGKILL)
+
     if seconds<=0:
+        expire()
         raise WorkflowError('The local check execution deadline expired')
-    started = time.monotonic()
-    ends = started+seconds
-    output = bytearray()
-    truncated = False
     with subprocess.Popen(argv,cwd=root,env=local_check_runner_environment(),
                           stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT) as child:
-        with selectors.DefaultSelector() as channels:
-            channels.register(child.stdout,selectors.EVENT_READ)
-            while channels.get_map():
-                remaining=ends-time.monotonic()
-                if remaining<=0 or not channels.select(remaining):
-                    os.killpg(os.getpgrp(),signal.SIGKILL)
-                block=os.read(child.stdout.fileno(),8192)
-                if not block:
-                    channels.unregister(child.stdout)
-                else:
-                    available=256*1024-len(output)
-                    output.extend(block[:available])
-                    truncated|=len(block)>available
         try:
+            with selectors.DefaultSelector() as channels:
+                channels.register(child.stdout,selectors.EVENT_READ)
+                while channels.get_map():
+                    remaining=ends-time.monotonic()
+                    if remaining<=0 or not channels.select(remaining):
+                        raise subprocess.TimeoutExpired(argv,seconds)
+                    block=os.read(child.stdout.fileno(),8192)
+                    if not block:
+                        channels.unregister(child.stdout)
+                    else:
+                        available=LOCAL_CHECK_OUTPUT_LIMIT-len(output)
+                        output.extend(block[:available])
+                        truncated|=len(block)>available
             exit_code=child.wait(timeout=max(0,ends-time.monotonic()))
         except subprocess.TimeoutExpired:
-            os.killpg(os.getpgrp(),signal.SIGKILL)
+            expire()
             raise
     report=output.decode('utf-8',errors='replace')
     return exit_code,report,truncated,max(0,time.monotonic()-started)
@@ -7397,14 +7516,20 @@ def local_check_child():
     task,check,recipe=verify_local_check_launch(store,state,selection,attempt)
     local_check_selected(store,state,task,check)
     deadline=check_runner_timestamp(attempt['launch']['deadline_utc'])
-    execution_deadline=deadline-timedelta(seconds=attempt['launch']['cleanup_seconds'])
+    cleanup_seconds=attempt['launch']['cleanup_seconds']
+    execution_deadline=local_check_execution_deadline(attempt)
+    identity=local_check_deadline_identity(origin,binding['process_group'],attempt)
+
+    def on_deadline(report,truncated):
+        send_local_check_deadline({**identity,'output':report,'truncated':truncated},cleanup_seconds)
+
     exit_code,report,truncated,elapsed=local_check_execution(attempt['local_launch']['argv'],store.source_root,
-                                                            execution_deadline)
+                                                            execution_deadline,on_deadline)
     filename=attempt['attempt_id'].lower()+'.json'
     count=local_check_count(recipe['lane'],report) if not truncated else None
     unavailable=exit_code<0 or (exit_code==0 and recipe['lane']=='unit' and not count)
     if unavailable:
-        report_root,report_path=store.root,'.skill-tree/artifacts/check-runner-diagnostics/'+filename
+        report_root,report_path=store.root,local_check_deadline_path(attempt)
     else:
         report_root,report_path=store.source_root,'.skill-tree/artifacts/check-executions/'+filename
     evidence=local_check_output(report_root,report_path,{
@@ -7450,7 +7575,7 @@ def local_check_resume(store,selection,attempt,*,cancel=False):
         return {**response,'status':'reconciliation-required','next_action':str(error)}
     original={**request,**{key:inspected[key] for key in ('expected_key','expected_definition')}}
     evidence=inspected.get('runner_result')
-    if not inspected['stale'] and evidence:
+    if not inspected['stale'] and evidence and not inspected.get('deadline_diagnostic'):
         receipt=reconcile_check(store,{**original,'action':'recover-result','result_sha256':evidence['sha256']})
         return {**response,'status':'recorded','record':receipt['record']}
     if not cancel or inspected.get('runner_result_error'):
@@ -7513,6 +7638,7 @@ def run_check(store,payload):
         if cancelled.get('status')=='cancelled-no-result' and cancelled.get('original_attempt',{}).get('local_launch'):
             if json.loads(read_check_artifact(store.root,path,1024*1024))!=cancelled:
                 raise WorkflowError('The original local cancellation receipt changed')
+            verify_reconciled_check_deadline(store,cancelled)
             return {**handoff,'status':'cancelled-no-result','receipt':cancelled,'replayed':True}
         raw=read_check_artifact(store.root,path,1024*1024)
         if len(raw)>1024*1024:
@@ -7577,7 +7703,7 @@ def run_check(store,payload):
             'deadline_utc':payload['deadline_utc'],'cleanup_seconds':reserve,'execution_profile':'owned-local-check'}
     child=subprocess.Popen([sys.executable,'-B',str(Path(__file__).resolve()),'_local-check-child'],
                            cwd=store.source_root,env=local_check_runner_environment(),start_new_session=True,
-                           stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+                           stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
     try:
         attempt=prepare_check(store,{**selection,'launch':launch},local_runner=(child.pid,launch_plan))
     except BaseException:
@@ -7587,12 +7713,19 @@ def run_check(store,payload):
     message=dump({'root':str(store.source_root),'run_id':store.run_id,'launch':launch_plan,
                   'selection':{**selection,'attempt_id':attempt['attempt_id']}}).encode()
     try:
-        _,diagnostics=child.communicate(message,timeout=max(0,(deadline-datetime.now(timezone.utc)).total_seconds()))
-    except subprocess.TimeoutExpired:
+        deadline_report,diagnostics=child.communicate(message,timeout=max(0,(deadline-datetime.now(timezone.utc)).total_seconds()))
+    except subprocess.TimeoutExpired as expired:
         # The live supervisor enforces the execution deadline in its own process group.
-        return {**handoff,'status':'reconciliation-required','attempt_id':attempt['attempt_id'],
-                'next_action':'Reconcile the exact original local runner after its process group departs.'}
+        response={**handoff,'status':'reconciliation-required','attempt_id':attempt['attempt_id'],
+                  'next_action':'Reconcile the exact original local runner after its process group departs.'}
+        deadline_error=persist_local_check_deadline(store,selection,attempt,child.pid,expired.stdout)
+        if deadline_error:
+            response['deadline_diagnostic_error']=deadline_error
+        return response
+    deadline_error=persist_local_check_deadline(store,selection,attempt,child.pid,deadline_report)
     response={**handoff,**local_check_resume(store,selection,attempt)}
+    if deadline_error:
+        response['deadline_diagnostic_error']=deadline_error
     if response['status']=='reconciliation-required' and child.returncode:
         response['runner_exit_code']=child.returncode
         if diagnostics:response['runner_diagnostic']=diagnostics[:8192].decode('utf-8',errors='replace').strip()
