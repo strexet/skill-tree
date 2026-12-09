@@ -103,6 +103,65 @@ class MetadataLockContentionTests(unittest.TestCase):
             self.assertEqual(self.writer_lock.read_bytes(), holder)
             self.assertEqual((self.store.future.read_bytes(), self.store.state.read_bytes()), before)
 
+    def test_installation_contention_preserves_queue_and_retries_the_exact_request(self):
+        request = self.intake_request('Apply after installation releases')
+        before = (self.store.future.read_bytes(), self.store.state.read_bytes())
+        lock = self.store.base/'installation/.install-lock'
+        lock.parent.mkdir(exist_ok=True)
+        lock.write_text('fixture installation owner')
+        code, result = self.invoke(wf, 'intake', request, '--standalone')
+        self.assertEqual(code, 2, result)
+        self.assertEqual(result['lock'], {'kind': 'installation', 'command': 'intake'})
+        self.assertEqual(lock.read_text(), 'fixture installation owner')
+        self.assertFalse(self.writer_lock.exists())
+        self.assertEqual((self.store.future.read_bytes(), self.store.state.read_bytes()), before)
+        lock.unlink()
+        self.assertEqual(self.invoke(wf, 'intake', request, '--standalone')[0], 0)
+
+    def test_explicit_delivery_wait_observes_release_at_the_deadline(self):
+        with ExitStack() as owner:
+            owner.enter_context(self.store.lock())
+            holder = self.writer_lock.read_bytes()
+
+            def release(delay):
+                self.assertAlmostEqual(delay, 0.05)
+                self.assertEqual(self.writer_lock.read_bytes(), holder)
+                owner.close()
+
+            with (patch.object(wf['workspaces'], 'monotonic', side_effect=[100, 104.95]),
+                  patch.object(wf['workspaces'], 'sleep', side_effect=release) as wait):
+                with self.store.lock(local_delivery={'run_id': 'fixture'}, wait_seconds=5):
+                    self.assertTrue(self.writer_lock.is_file())
+                wait.assert_called_once()
+        self.assertFalse(self.writer_lock.exists())
+
+    def test_snapshot_mode_reports_the_required_switch_for_a_valid_list(self):
+        pending = wf['parse'](self.store.text())[0]['id']
+        criterion = 'Preserve the exact snapshot.'
+        check = {'id': 'snapshot', 'recipe_id': 'static-inspection', 'criteria': [criterion],
+                 'sources': ['source.py'], 'parameters': {}, 'assertion': criterion, 'timing': 'immediate'}
+        fence = chr(96) * 3
+        body = ('Goal:\n- ' + criterion + '\n\nTouch:\n- source.py\n\nValidation:\n'
+                + fence + 'json\n' + json.dumps({'checks': [check]}) + '\n' + fence
+                + '\n\nAcceptance:\n- ' + criterion + '\n')
+        task = wf['process'](self.store, {
+            'selectors': [pending],
+            'dispositions': {pending: {'status': 'promoted', 'reason': 'Fixture requires an exact snapshot.'}},
+            'tasks': [{'title': 'Exact snapshot fixture', 'parent_pending_ids': [pending], 'body': body}],
+        })['created_ids'][0]
+        select = wf['_start_selection']
+        with self.assertRaisesRegex(wf['WorkflowError'], '--mode all'):
+            select(self.store, 'next', None, {'snapshot_ids': [task]})
+        with self.assertRaisesRegex(wf['WorkflowError'], 'nonempty unique list'):
+            select(self.store, 'next', None, {'snapshot_ids': [task, task]})
+        with self.assertRaisesRegex(wf['WorkflowError'], 'single task selector'):
+            select(self.store, 'all', task, {'snapshot_ids': [task]})
+        with self.assertRaisesRegex(wf['WorkflowError'], 'exact prioritized tasks'):
+            select(self.store, 'next', None, {'snapshot_ids': [wf['identity']('T')]})
+        with self.assertRaisesRegex(wf['WorkflowError'], 'single task selector'):
+            select(self.store, 'all', '', {'snapshot_ids': [task]})
+        self.assertEqual(select(self.store, 'all', None, {'snapshot_ids': [task]})[2], [task])
+
     def test_delivery_owned_writer_keeps_immediate_refusal(self):
         with self.store.lock():
             holder = self.writer_lock.read_bytes()

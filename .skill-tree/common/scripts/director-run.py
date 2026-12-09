@@ -1,7 +1,6 @@
 """Coordinate one explicitly authorized Director run and its Manual questions."""
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import os
@@ -10,7 +9,6 @@ import re
 import socket
 from subprocess import TimeoutExpired
 import sys
-from time import monotonic, sleep
 
 
 DIRECTORY = '.skill-tree/director/runs/'
@@ -827,24 +825,6 @@ class DirectorRun:
                 parent.update(last_progress_at=now,
                               progress_reference='Verified nested worker receipt '+attempt['receipt_sha256'])
 
-    @contextmanager
-    def _supervision_writer(self, owner, *, may_wait):
-        deadline = monotonic() + SUPERVISION_LOCK_WAIT_SECONDS
-        with ExitStack() as locks:
-            while True:
-                try:
-                    locks.enter_context(self.store.lock(local_delivery=owner))
-                    break
-                except D.WF.WorkflowError as error:
-                    remaining = deadline - monotonic()
-                    if (not may_wait or remaining <= 0 or not isinstance(error.__cause__, FileExistsError)
-                            or not str(error).startswith('Writer lock exists;')):
-                        raise
-                    sleep(min(0.05, remaining))
-                    if monotonic() >= deadline:
-                        raise
-            yield
-
     def supervise(self, payload):
         D._require(isinstance(payload, dict) and isinstance(payload.get('action'), str), 'Select a supervised run action')
         action = payload['action']
@@ -864,7 +844,8 @@ class DirectorRun:
         request = D._digest({key: value for key, value in payload.items() if key != 'expected_run_sha256'})
         owner = {'kind': 'director-run-supervision', 'request': request}
         compatible = action in COHERENT_WORKER_ACTIONS
-        with self._supervision_writer(owner, may_wait=compatible):
+        wait_seconds = SUPERVISION_LOCK_WAIT_SECONDS if compatible else 0
+        with self.store.lock(local_delivery=owner, wait_seconds=wait_seconds):
             relative, state, sha = self._load(payload['director_run_id'])
             policy = state.get('supervision')
             D._require(policy and policy['host'] == socket.gethostname(), 'Supervision requires the original local host and opt-in run')

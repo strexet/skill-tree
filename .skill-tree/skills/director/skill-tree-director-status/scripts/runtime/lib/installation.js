@@ -475,12 +475,31 @@ function finishSetupOperation(root,session,status,stage){
  writeSetupReceipt(root,session.relative,{...session.record,status,stage,
   observed_at:new Date().toISOString(),observed:setupObservation(root)},false);
 }
+function acquireInstallationLock(filename,message){
+ try{return fs.openSync(filename,'wx',0o600);}
+ catch(error){
+  if(error.code!=='EEXIST')throw error;
+  const held=Error(message);
+  held.lockKind='installation';
+  throw held;
+ }
+}
+
 function locked(root,action,{recoverPending=true,recoverPluginPending=true,onPending,setup,beforeRecovery}={}){
- const owner=queueRoot(root),barrier=owner!==root?path.join(owner,INSTALL+'/.install-lock'):null;let barrierFd;
- if(barrier){fs.mkdirSync(path.dirname(barrier),{recursive:true});try{barrierFd=fs.openSync(barrier,'wx',0o600);fs.writeFileSync(barrierFd,c.json({pid:process.pid,host:require('node:os').hostname()}));}catch{throw Error('Canonical installation lock exists');}}
- const dir=c.safe(root,INSTALL);fs.mkdirSync(dir,{recursive:true});const lock=c.safe(root,INSTALL+'/.install-lock');let fd;
- try{fd=fs.openSync(lock,'wx',0o600);}catch{if(barrier){fs.closeSync(barrierFd);fs.unlinkSync(barrier);}throw Error('Installation lock exists; inspect PID/host before explicit removal');}
- try{fs.writeFileSync(fd,c.json({pid:process.pid,host:require('node:os').hostname()}));if(fs.existsSync(c.safe(owner,'.skill-tree/.writer-lock')))throw Error('Workflow writer lock exists; reach a cleanup/handoff boundary before installation');
+ const owner=queueRoot(root),barrier=owner!==root?c.safe(owner,INSTALL+'/.install-lock'):null;
+ const lock=c.safe(root,INSTALL+'/.install-lock');
+ const identity=c.json({pid:process.pid,host:require('node:os').hostname()});
+ let barrierFd,fd;
+ try{
+  if(barrier){
+   fs.mkdirSync(path.dirname(barrier),{recursive:true});
+   barrierFd=acquireInstallationLock(barrier,'Canonical installation lock exists');
+   fs.writeFileSync(barrierFd,identity);
+  }
+  fs.mkdirSync(path.dirname(lock),{recursive:true});
+  fd=acquireInstallationLock(lock,'Installation lock exists; inspect PID/host before explicit removal');
+  fs.writeFileSync(fd,identity);
+  if(fs.existsSync(c.safe(owner,'.skill-tree/.writer-lock')))throw Error('Workflow writer lock exists; reach a cleanup/handoff boundary before installation');
   beforeRecovery?.();
   const session=setup?beginSetupOperation(root,setup):null;
   if(session?.replayed)return {...setup.replay(session.layout),operation_id:session.id,replayed:true};
@@ -511,7 +530,10 @@ function locked(root,action,{recoverPending=true,recoverPluginPending=true,onPen
   try{finishSetupOperation(root,session,'completed','complete');}
   catch(error){error.operation_id=session.id;throw error;}
   return {...value,operation_id:session.id};
- }finally{fs.closeSync(fd);fs.unlinkSync(lock);if(barrier){fs.closeSync(barrierFd);fs.unlinkSync(barrier);}}
+ }finally{
+  try{if(fd!==undefined){fs.closeSync(fd);fs.unlinkSync(lock);}}
+  finally{if(barrierFd!==undefined){fs.closeSync(barrierFd);fs.unlinkSync(barrier);}}
+ }
 }
 function bundle(source,flavor){
  const files={};for(const rel of Object.keys(c.sourceInputs(source))){
@@ -744,6 +766,35 @@ function guardedMissingDestination(root,operation,relative,before,after){
   c.hash(nextBytes)===after&&treeHash(root,entry.backup)===entry.old&&treeHash(root,entry.staged)===entry.next;
 }
 
+function navigationRefresh(root,profile){
+ const relative='.skill-tree/skill-tree.json';
+ const raw=setupProofBytes(root,relative);
+ if(!Buffer.isBuffer(raw))return undefined;
+ const repository=setupProofBytes(root,'.skill-tree/config/repository.json');
+ if(repository!==null&&!Buffer.isBuffer(repository))return undefined;
+ let manifest;
+ try{
+  if(Buffer.isBuffer(repository)){
+   const configuration=JSON.parse(repository);
+   if(!configuration||typeof configuration!=='object'||Array.isArray(configuration)||configuration.role==='source')return undefined;
+  }
+  manifest=JSON.parse(raw);
+ }catch(error){if(error instanceof SyntaxError)return undefined;throw error;}
+ if(manifest?.format!=='skill-tree-manifest'||manifest.role!=='target'||!Array.isArray(manifest.catalog))return undefined;
+ const catalog=new Map(manifest.catalog.filter(row=>typeof row?.entrypoint==='string').map(row=>[row.entrypoint,row.resources]));
+ const stale=Object.entries(profile.destinations).some(([destination,record])=>{
+  if(!/^(?:\.[^/]+\/(?:skills|agent\/skills)\/|skills\/)?skill-tree-[a-z0-9-]+$/.test(destination))return false;
+  const files=Object.keys(record.files);
+  const resources=catalog.get(destination+'/SKILL.md');
+  if(!Array.isArray(resources)||resources.length!==files.length)return true;
+  const observed=new Set(resources);
+  return files.some(file=>!observed.has(destination+'/'+file));
+ });
+ if(!stale)return undefined;
+ return {status:'refresh-required',manifest:relative,cwd:root,
+  argv:['python3','-B',INSTALL+'/source/common/scripts/workflow-state.py','manifest','.','--catalog-only','--apply']};
+}
+
 function install(root,source,flavor,selections,options={}){
  if(options.dryRun){const result=plan(root,source,flavor,selections,options);return {profile:result.profile,delta:result.delta,action:'dry-run'};}
  const setup={
@@ -755,7 +806,8 @@ function install(root,source,flavor,selections,options={}){
    if(options.guardPlan||options.updateDevelopmentPolicy)throw Error('Guarded installation replay requires a fresh operation');
    const candidate=plan(root,source,flavor,selections,{...options,sharedRuntime});
    if(candidate.delta.length)throw Error('The previously verified setup generation changed');
-   return {profile:verify(root,source),delta:[],action:'verified no-op current'};
+   const profile=verify(root,source);
+   return {profile,delta:[],action:'verified no-op current',navigation_refresh:navigationRefresh(root,profile)};
   }
  };
  return locked(root,(session)=>{
@@ -774,7 +826,8 @@ function install(root,source,flavor,selections,options={}){
    if(result.delta.length){try{restoreGeneration(root);}catch(recovery){throw Error('Profile verification failed; preserved generation backups require conflict review: '+error.message+'; '+recovery.message);}}
    throw error;
   }
-  return {profile:result.profile,delta:result.delta,action:result.delta.length?'installed':'verified no-op current'};
+  return {profile:result.profile,delta:result.delta,action:result.delta.length?'installed':'verified no-op current',
+   navigation_refresh:navigationRefresh(root,result.profile)};
  },{recoverPending:options.recoverPending,recoverPluginPending:options.recoverPluginPending,
     beforeRecovery:options.beforeActivationRecovery,
     setup:Object.hasOwn(options,INITIAL_WORKTREE_PROFILE)?undefined:setup});
@@ -1344,7 +1397,7 @@ function localMain(root,source,args){
   }
   if(args.includes('--verify')){verify(root,source);console.log('Owned installation verified');return 0;}
   if(!args.includes('--refresh-profile'))throw Error('Use --refresh-profile or --verify');
-  const result=refresh(root,source,args.includes('--dry-run'));console.log(c.json({action:result.action,changed:result.delta,facts:result.profile.facts,gaps:result.profile.gaps,operation_id:result.operation_id}));return 0;
+  const result=refresh(root,source,args.includes('--dry-run'));console.log(c.json({action:result.action,changed:result.delta,facts:result.profile.facts,gaps:result.profile.gaps,operation_id:result.operation_id,navigation_refresh:result.navigation_refresh}));return 0;
  }catch(error){console.error(error.message);if(error.operation_id)console.error('Setup operation '+error.operation_id);return 2;}
 }
 module.exports={INSTALL,PROFILE,filesAt,treeHash,receipt,verifyOwned,bridgeBlock,transactionPaths,recover,transaction,locked,queueRoot,workflowState,hasActiveOperation,readHookRecords,pendingHookOperation,stoppedWorkflow,plan,install,guardedInstallOperation,guardedMissingDestination,initialWorktreeProfile,verify,verifyTaskGroupingProfile,uninstall,refresh,maintainDeliveredProfile,maintainCompatibleWorktreeProfile,rollback,rebind,localMain,updateDevelopmentPolicy};

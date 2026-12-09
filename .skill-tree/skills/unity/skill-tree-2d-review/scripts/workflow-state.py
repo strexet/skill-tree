@@ -84,6 +84,10 @@ class WriterLockBusy(WorkflowError):
     lock_kind = 'queue-writer'
 
 
+class InstallationLockBusy(WorkflowError):
+    lock_kind = 'installation'
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -359,18 +363,19 @@ class Store:
             raise WorkflowError('Metadata path outside owned directory: '+relative)
         return path
     @contextmanager
-    def lock(self, *, local_delivery=None):
+    def lock(self, *, local_delivery=None, wait_seconds=None):
         self.base.mkdir(exist_ok=True)
-        if (self.base/'installation/.install-lock').exists():raise WorkflowError('Installation lock exists; implementation waits for the owned profile transaction')
+        if (self.base/'installation/.install-lock').exists():raise InstallationLockBusy('Installation lock exists; retry the same request after the owned profile transaction')
         path=self.base/'.writer-lock'
         try:
-            wait_seconds = workspaces.METADATA_LOCK_WAIT_SECONDS if local_delivery is None else 0
+            if wait_seconds is None:
+                wait_seconds = workspaces.METADATA_LOCK_WAIT_SECONDS if local_delivery is None else 0
             fd = workspaces.acquire_metadata_lock(path, wait_seconds=wait_seconds)
         except FileExistsError as exc:
             raise WriterLockBusy('Writer lock exists; verify owner PID/host before explicit lock removal') from exc
         try:
             os.write(fd,dump({'pid':os.getpid(),'host':socket.gethostname()}).encode());os.close(fd)
-            if (self.base/'installation/.install-lock').exists():raise WorkflowError('Installation lock exists; preserve the profile handoff')
+            if (self.base/'installation/.install-lock').exists():raise InstallationLockBusy('Installation lock exists; preserve the profile handoff and retry the same request after release')
             self._local_delivery = local_delivery
             self.recover()
             mutable=[self.future,self.state,self.base/'skill-tree.json',self.base/'history/task-outcomes.jsonl',*list((self.base/'history').rglob('*.json')),*list((self.base/'clarifications').glob('*.json')),*list((self.base/'decisions').glob('*.json')),*list((self.base/'invocations').glob('*.json'))]
@@ -1760,12 +1765,16 @@ def _start_selection(store,mode,selector,workspace,text=None):
     scoped='snapshot_ids' in options
     if scoped:
         ids=options['snapshot_ids']
-        if mode!='all' or selector or not isinstance(ids,list) or not ids or any(not valid_id(tid,'T') for tid in ids) or len(set(ids))!=len(ids):
+        if not isinstance(ids,list) or not ids or any(not valid_id(tid,'T') for tid in ids) or len(set(ids))!=len(ids):
             raise WorkflowError('Exact Implement All snapshot requires a nonempty unique list of prioritized T- IDs')
+        if selector is not None:
+            raise WorkflowError('Exact snapshot IDs cannot be combined with a single task selector')
         selected=set(ids)
         roots=sorted([t for t in tasks if t['queue']=='Prioritized Next Changes' and t['id'] in selected],key=lambda t:-t['priority'])
         missing=selected-{t['id'] for t in roots}
         if missing:raise WorkflowError('Snapshot IDs must identify exact prioritized tasks: '+', '.join(sorted(missing)))
+        if mode != 'all':
+            raise WorkflowError('Exact snapshot IDs require --mode all')
         for task in roots:select(tasks,task['id'])
         chosen=roots[0];snapshot=[t['id'] for t in roots]
     else:
@@ -4884,6 +4893,53 @@ def installed_catalog(root):
         entrypoints.update(root.glob(pattern))
     return [{'name':p.parent.name,'entrypoint':p.relative_to(root).as_posix(),'resources':[r.relative_to(root).as_posix() for r in sorted(p.parent.rglob('*')) if r.is_file() and '__pycache__' not in r.parts]} for p in sorted(entrypoints) if p.is_file()]
 
+
+def catalog_refresh_file(store, relative, *, optional=False):
+    limit = 16 * 1024 * 1024
+    try:
+        if os.name == 'nt':
+            path = binding_path(store.root, relative)
+            if not stat.S_ISREG(path.lstat().st_mode):
+                raise WorkflowError('Expected a regular file')
+            with path.open('rb') as stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    raise WorkflowError('Expected a regular file')
+                raw = stream.read(limit + 1)
+        else:
+            raw = read_check_artifact(store.root, relative, limit)
+    except FileNotFoundError:
+        if optional:
+            return None
+        raise
+    except (OSError, WorkflowError) as error:
+        raise WorkflowError('Catalog-only refresh requires a regular readable file: '+relative) from error
+    if len(raw) > limit:
+        raise WorkflowError('Catalog-only refresh input exceeds the read limit: '+relative)
+    document = json.loads(raw)
+    if not isinstance(document, dict):
+        raise WorkflowError('Catalog-only refresh requires an object in '+relative)
+    return document
+
+
+def catalog_refresh_inputs(store):
+    repository = catalog_refresh_file(store, '.skill-tree/config/repository.json', optional=True)
+    if repository and repository.get('role') == 'source':
+        raise WorkflowError('Catalog-only refresh cannot replace a source repository catalog')
+    existing = catalog_refresh_file(store, NAVIGATION)
+    if (existing.get('format') != 'skill-tree-manifest' or existing.get('role') != 'target'
+            or not isinstance(existing.get('catalog'), list)):
+        raise WorkflowError('Catalog-only refresh requires an existing target navigation manifest')
+    return existing
+
+
+def installed_catalog_manifest(store):
+    existing = catalog_refresh_inputs(store)
+    previous = {row['entrypoint']: row for row in existing['catalog']
+                if isinstance(row, dict) and isinstance(row.get('entrypoint'), str)}
+    catalog = [{**previous.get(row['entrypoint'], {}), **row} for row in installed_catalog(store.root)]
+    return {**existing, 'catalog': catalog}
+
+
 def manifest(store, *, existing=None):
     if existing is None:
         path=store.base/'skill-tree.json'
@@ -5159,7 +5215,8 @@ try {
   const result = apply(process.argv[2], request, process.argv[3]);
   process.stdout.write(JSON.stringify(result));
 } catch (error) {
-  process.stderr.write(error.message);
+  process.stderr.write(error.lockKind === 'installation'
+    ? JSON.stringify({lock_kind: error.lockKind, message: error.message}) : error.message);
   process.exitCode = 2;
 }
 """
@@ -5175,7 +5232,18 @@ try {
         operation='Compatible profile refresh' if compatible else 'Initial profile setup'
         raise WorkflowError(operation+' did not finish. Inspect the retained installation journal before retrying the same run') from error
     if process.returncode:
-        raise WorkflowError(process.stderr.strip() or ('The verified installer could not reconcile the compatible refresh'
+        message = process.stderr.strip()
+        # The owned manager reports these exact barriers before activation or journal recovery.
+        if message == 'Workflow writer lock exists; reach a cleanup/handoff boundary before installation':
+            raise WriterLockBusy(message + '. Retry the same profile handoff after release.')
+        try:
+            failure = json.loads(message)
+        except json.JSONDecodeError:
+            failure = None
+        if (isinstance(failure, dict) and set(failure) == {'lock_kind', 'message'}
+                and failure['lock_kind'] == 'installation' and isinstance(failure['message'], str)):
+            raise InstallationLockBusy(failure['message'] + '. Retry the same profile handoff after release.')
+        raise WorkflowError(message or ('The verified installer could not reconcile the compatible refresh'
                             if compatible else 'The verified canonical installer could not complete the worktree profile handoff'))
     return json.loads(process.stdout)
 
@@ -10031,6 +10099,7 @@ def record_worker(store, state, payload, assignment, request):
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','validation-impact','validation-preflight','runs','export-run','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--standalone',action='store_true',help='Use the canonical queue and selected checkout without attaching to a registered controller.')
     parser.add_argument('--preview',type=Path,help='Retained Force Process Preview JSON')
     parser.add_argument('--receipt',type=Path,help='Original Process Pending receipt JSON')
@@ -10039,6 +10108,8 @@ def main(argv=None):
     args=parser.parse_args(argv)
     try:
         cmd=args.command
+        if args.catalog_only and cmd != 'manifest':
+            raise WorkflowError('Only manifest accepts --catalog-only')
         if cmd != 'force-process-verify' and (args.preview or args.receipt or args.expected_preview_sha256):
             raise WorkflowError('Only Force Process Verify accepts a Preview and receipt input')
         if cmd in FORCE_PROCESS_READS:
@@ -10103,12 +10174,15 @@ def main(argv=None):
             else:result=clarification_mutate(store,cmd,payload)
         elif cmd=='manifest':
             store=Store(args.root,args.run_id,allow_unselected=True,route_queue=False)
+            read_manifest = installed_catalog_manifest if args.catalog_only else manifest
             if args.apply:
+                if args.catalog_only:
+                    catalog_refresh_inputs(store)
                 with store.lock():
                     store.verify_future_integrity()
-                    result=manifest(store)
+                    result=read_manifest(store)
                     store.commit({NAVIGATION:dump(result)})
-            else:result=manifest(store)
+            else:result=read_manifest(store)
         elif cmd=='refresh':
             with store.lock():
                 store.verify_future_integrity()

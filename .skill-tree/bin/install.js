@@ -591,6 +591,7 @@ async function main(argv = process.argv.slice(2), {promptFactory} = {}) {
         }
         rows.push({provider: provider.id, ok: true, action: result.action, flavor, changed: result.delta,
           operation_id: result.operation_id,
+          navigation_refresh: result.navigation_refresh,
           workflow_runtime: result.profile.workflow_runtime,
           profile_identity: result.profile.identity, environment_identity: result.profile.environment_id,
           input_fingerprints: result.profile.inputs,
