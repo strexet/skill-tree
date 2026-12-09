@@ -3591,12 +3591,13 @@ def current_target_checked_evidence(store,attempt,inputs):
 
 def current_target_check_counts(lane,report):
     if lane=='static':return None
+    spec_count = node_spec_check_count(report)
     summaries=list(re.finditer(r'(?m)^Ran ([0-9]+) tests? in ([^\r\n]*)\r?$',report))
     verdicts=list(re.finditer(
         r'(?m)^(?:OK|FAILED)( \((?:failures|errors|skipped|expected failures|unexpected successes)=[^\r\n]*\))?[ \t]*\r?$',
         report))
     if summaries or any(verdict[1] for verdict in verdicts):
-        if len(summaries)!=1 or len(verdicts)!=1:return 0
+        if spec_count is not None or len(summaries)!=1 or len(verdicts)!=1:return 0
         summary,verdict=summaries[0],verdicts[0]
         if (not re.fullmatch(r'[0-9]+(?:\.[0-9]+)?s',summary[2])
                 or verdict.group().rstrip()!='OK' or verdict.start()<=summary.end()
@@ -3605,9 +3606,41 @@ def current_target_check_counts(lane,report):
         try:return int(summary[1])
         except ValueError:return 0
     tap={name:int(value) for name,value in re.findall(r'(?m)^# (tests|pass|fail|skipped|todo) (\d+)\s*$',report)}
-    if (set(tap)=={'tests','pass','fail','skipped','todo'} and tap['tests']==tap['pass']
-            and all(tap[name]==0 for name in ('fail','skipped','todo'))):return tap['tests']
-    return 0
+    if tap:
+        if (spec_count is None and set(tap)=={'tests','pass','fail','skipped','todo'} and tap['tests']==tap['pass']
+                and all(tap[name]==0 for name in ('fail','skipped','todo'))):
+            return tap['tests']
+        return 0
+    return spec_count or 0
+
+
+def node_spec_check_count(report):
+    """Distinguish an absent spec footer from an invalid verdict."""
+    report = re.sub(r'\x1b\[[0-9;]*m', '', report)
+    markers = re.compile(r'(?m)^ℹ (?:tests|suites|pass|fail|cancelled|skipped|todo|duration_ms)(?: |\r?$)')
+    marker = markers.search(report)
+    if marker is None:
+        return None
+    footer = re.compile(
+        r'(?m)^ℹ tests ([0-9]+)\r?\n(?:ℹ suites [0-9]+\r?\n)?ℹ pass ([0-9]+)\r?\n'
+        r'ℹ fail ([0-9]+)\r?\nℹ cancelled ([0-9]+)\r?\nℹ skipped ([0-9]+)\r?\n'
+        r'ℹ todo ([0-9]+)\r?\nℹ duration_ms [0-9]+(?:\.[0-9]+)?\r?$'
+    )
+    summaries = list(footer.finditer(report))
+    if (len(summaries) != 1 or marker.start() != summaries[0].start()
+            or markers.search(report, summaries[0].end())):
+        return 0
+    tail = report[summaries[0].end():].strip()
+    if tail and not re.fullmatch(
+            r'ℹ start of coverage report\r?\n'
+            r'(?:ℹ (?!start of coverage report|end of coverage report)[^\r\n]*\r?\n)+'
+            r'ℹ end of coverage report', tail):
+        return 0
+    try:
+        total, passed, failed, cancelled, skipped, todo = map(int, summaries[0].groups())
+    except ValueError:
+        return 0
+    return total if total == passed and not (failed or cancelled or skipped or todo) else 0
 
 
 def current_target_state(store,policy):
