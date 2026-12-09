@@ -322,7 +322,7 @@ class ReviewCycleTests(unittest.TestCase):
         args=gh.call_args.args;self.assertIn('sha='+'a'*40,args);self.assertNotIn('--admin',args)
     def test_merge_adapter_retains_scoped_http_refusal(self):
         provider = pr.GitHub('/unused','owner/repo')
-        refused = subprocess.CompletedProcess([],1,'','gh: Workflow update denied (HTTP 403)\n')
+        refused = subprocess.CompletedProcess([],1,b'',b'gh: Workflow update denied (HTTP 403)\n')
         with patch.object(pr.subprocess,'run',return_value=refused) as call:
             with self.assertRaises(pr.ReviewError) as raised:
                 provider.merge(1,'a'*40,'squash')
@@ -334,11 +334,73 @@ class ReviewCycleTests(unittest.TestCase):
         for stderr in ('transport unavailable','gh: upstream failure (HTTP 502)',
                        'gh: authentication stderr\ngh: Workflow update denied (HTTP 403)',
                        'gh: bearer some-private-token (HTTP 403)'):
-            transport = subprocess.CompletedProcess([],1,'',stderr)
+            transport = subprocess.CompletedProcess([],1,b'',stderr.encode())
             with self.subTest(stderr=stderr), patch.object(pr.subprocess,'run',return_value=transport):
                 with self.assertRaises(pr.ReviewError) as missing:
                     provider.merge(1,'a'*40,'squash')
                 self.assertFalse(hasattr(missing.exception,'provider_refusal'))
+
+    def test_guarded_merge_uses_the_http_envelope_instead_of_noisy_stderr(self):
+        provider = pr.GitHub('/unused', 'owner/repo', host='github.com')
+        denied = subprocess.CompletedProcess([], 1,
+            b'HTTP/2.0 403 Forbidden\r\nContent-Type: application/json\r\n\r\n'
+            b'{"message":"Workflow update denied","status":"403"}',
+            b'Supplementary CLI diagnostics\xff\ngh: Workflow update denied (HTTP 403)\n')
+        with patch.object(pr.subprocess, 'run', return_value=denied) as call:
+            with self.assertRaisesRegex(pr.ReviewError, 'HTTP 403.*Workflow update denied') as raised:
+                provider.merge(29, 'a' * 40, 'merge')
+        self.assertFalse(call.call_args.kwargs['text'])
+        self.assertIn('--include', call.call_args.args[0])
+        self.assertIn('sha=' + 'a' * 40, call.call_args.args[0])
+        self.assertEqual(raised.exception.provider_refusal, {
+            'provider': 'github', 'repository': 'owner/repo', 'number': 29, 'head': 'a' * 40,
+            'http_status': 403, 'message': 'Workflow update denied',
+        })
+
+        merged = {'merged': True, 'sha': 'b' * 40}
+        success = subprocess.CompletedProcess([], 0,
+            b'HTTP/1.1 200 OK\nContent-Type: application/json\n\n' + json.dumps(merged).encode(), b'')
+        with patch.object(pr.subprocess, 'run', return_value=success):
+            self.assertEqual(provider.merge(29, 'a' * 40, 'merge'), merged)
+
+    def test_guarded_merge_leaves_an_uncertain_response_for_reconciliation(self):
+        provider = pr.GitHub('/unused', 'owner/repo')
+        stderr = 'gh: This fallback must remain unused (HTTP 403)'
+        for stdout in (
+            'HTTP/2.0 403 Forbidden\n\n{"message":"Bearer some-private-token"}',
+            'HTTP/2.0 403 Forbidden\n\n{"message":"Claimed denial","status":"409"}',
+            'HTTP/2.0 403 Forbidden\n\n{"message":"Claimed denial","status":"409","status":"403"}',
+            'HTTP/2.0 403 Forbidden\n\n{"message":"Incomplete',
+            'HTTP/2.0 403 Forbidden\nHTTP/2.0 503 Unavailable\n\n{"message":"Ambiguous status"}',
+            'HTTP/2.0 403 Forbidden\n\n' + json.dumps({'merged': True, 'sha': 'b' * 40, 'message': 'Mixed outcome'}),
+            'HTTP/2.0 503 Unavailable\n\n{"message":"Unknown provider effect"}',
+        ):
+            with self.subTest(stdout=stdout), patch.object(pr.subprocess, 'run',
+                    return_value=subprocess.CompletedProcess([], 1, stdout.encode(), stderr.encode())):
+                with self.assertRaisesRegex(pr.ReviewError, 'Observe the original PR before retrying') as raised:
+                    provider.merge(29, 'a' * 40, 'merge')
+                self.assertFalse(hasattr(raised.exception, 'provider_refusal'))
+                self.assertNotIn('private-token', str(raised.exception))
+
+        for ambiguous in ({'status': '403', 'message': 'Unexpected body'},
+                          {'merged': True, 'sha': 'b' * 40, 'status': '403'},
+                          {'merged': False, 'sha': 'b' * 40}, {'merged': True, 'sha': 'unexpected'}):
+            stdout = 'HTTP/2.0 200 OK\n\n' + json.dumps(ambiguous)
+            with self.subTest(ambiguous=ambiguous), patch.object(pr.subprocess, 'run',
+                    return_value=subprocess.CompletedProcess([], 0, stdout.encode(), b'')):
+                with self.assertRaisesRegex(pr.ReviewError, 'Observe the original PR before retrying'):
+                    provider.merge(29, 'a' * 40, 'merge')
+
+        for output in (b'HTTP/2.0 202 Accepted\n\n' + json.dumps({'merged': True, 'sha': 'b' * 40}).encode(),
+                       b'HTTP/2.0 200 OK\n\n{\xff'):
+            with self.subTest(output=output), patch.object(pr.subprocess, 'run',
+                    return_value=subprocess.CompletedProcess([], 0, output, b'')):
+                with self.assertRaisesRegex(pr.ReviewError, 'Observe the original PR before retrying'):
+                    provider.merge(29, 'a' * 40, 'merge')
+
+        with patch.object(pr.subprocess, 'run', side_effect=subprocess.TimeoutExpired(['gh'], 45)):
+            with self.assertRaisesRegex(pr.ReviewError, 'timed out.*Observe the original PR'):
+                provider.merge(29, 'a' * 40, 'merge')
 
     def test_workflow_denial_preview_survives_observed_base_drift_without_writes(self):
         with tempfile.TemporaryDirectory(prefix='merge-denial-fixture-') as temporary:

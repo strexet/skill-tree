@@ -52,6 +52,8 @@ An owned static or unit runner can retain the finished result before leaving the
 
 Use installed `run-check` for one current local static or unit check with a resolved argument vector and an explicit bounded execution request. Revalidation uses the same exact runner path and the existing `accept-revalidation` gate. Check results with missing test discovery, changed inputs or uncertain cleanup require the recorded prerequisite or reconciliation.
 
+The native runner uses one PATH for executable lookup, launch and receipt checks. The native runner excludes verified Codex session directories that contain only patch alias symlinks to the Codex executable and an optional lock file. Every remaining entry preserves the original PATH order and lookup behavior. A receipt with a different environment fingerprint follows the scoped revalidation path.
+
 For unittest, native and reviewed current-target execution require a successful process exit and one nonempty count with the adjacent bare OK verdict. Ordinary output and metrics surrounding the completion block remain in the retained report. A missing, conflicting, skipped or ambiguous summary cannot establish a pass. A recognized unsuccessful unittest report cannot qualify through an unrelated TAP summary. Retain the original check and execution evidence for reconciliation. Native Node unit checks also accept one complete spec reporter summary with nonzero discovery and zero failures, cancellations, skips or todo results. Mixed reporter summaries cannot qualify a Node spec run.
 
 ## Final run evidence

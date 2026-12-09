@@ -1952,6 +1952,60 @@ def merge_denial_preview(root, record, payload):
             'prerequisite':prerequisite}
 
 
+def github_response_object(pairs):
+    payload = {}
+    for key, value in pairs:
+        if key in payload:
+            raise ValueError('Duplicate GitHub response key')
+        payload[key] = value
+    return payload
+
+
+def github_merge_http_response(stdout):
+    if len(stdout) > 128 * 1024:
+        return None, None
+    envelope, separator, body = stdout.replace('\r\n', '\n').partition('\n\n')
+    status_line, *headers = envelope.split('\n')
+    status = re.fullmatch(r'HTTP/(?:[123]|[12]\.[01]) ([1-5][0-9]{2})(?: [^\r\n]*)?', status_line)
+    if not separator or not status or any(not re.fullmatch(r'[A-Za-z0-9-]+:.*', line) for line in headers):
+        return None, None
+    try:
+        payload = json.loads(body, object_pairs_hook=github_response_object)
+    except (ValueError, RecursionError):
+        payload = None
+    return int(status[1]), payload if isinstance(payload, dict) else None
+
+
+def github_merge_cli_result(result):
+    try:
+        stdout = result.stdout.decode('utf-8')
+    except UnicodeError:
+        raise ReviewError('GitHub merge response could not be decoded. Observe the original PR before retrying.') from None
+    status, payload = github_merge_http_response(stdout)
+    status_matches = payload is not None and str(payload.get('status', status)) == str(status)
+    if result.returncode == 0 and status == 200 and status_matches:
+        sha = payload.get('sha')
+        if payload.get('merged') is True and isinstance(sha, str) and re.fullmatch(r'[0-9a-f]{40}', sha):
+            return payload
+    message = None
+    if result.returncode and status_matches and payload.get('merged') is not True:
+        message = payload.get('message')
+    elif result.returncode and not stdout.strip():
+        try:
+            stderr = result.stderr.decode('utf-8')
+        except UnicodeError:
+            stderr = ''
+        legacy = re.fullmatch(r'gh: (.{1,2048}) \(HTTP (4[0-9]{2})\)', stderr.strip())
+        if legacy:
+            status, message = int(legacy[2]), legacy[1]
+    if scoped_refusal(status, message):
+        error = ReviewError(f'GitHub refused the merge (HTTP {status}). {message}')
+        error.http_refusal = {'http_status': status, 'message': message}
+        raise error
+    hint = f' (HTTP {status})' if status is not None else ''
+    raise ReviewError(f'GitHub merge could not be confirmed{hint}. Observe the original PR before retrying.')
+
+
 class GitHub:
     """Authorized gh fallback; connectors can supply the same normalized snapshots."""
     def __init__(self, root, repository, head_repository=None, *, host=None):
@@ -1972,18 +2026,23 @@ class GitHub:
             raise ReviewError('Select the reviewed base and head remotes in publication preflight')
         return cls(root, checked['base_repository'], checked['head_repository'], host=host)
     def gh(self,*args):
+        guarded_merge = (len(args) >= 4 and args[:3] == ('api', '--method', 'PUT')
+                         and re.fullmatch(r'repos/[^/]+/[^/]+/pulls/\d+/merge', args[3]))
+        if guarded_merge:
+            args = (*args, '--include')
         if self.host and args[:1] == ('api',):
             args = (*args, '--hostname', self.host)
         if '--paginate' in args and '--slurp' not in args:args=(*args,'--slurp')
-        result=subprocess.run(['gh',*map(str,args)],cwd=self.root,capture_output=True,text=True,timeout=45)
+        try:
+            result = subprocess.run(['gh', *map(str, args)], cwd=self.root, capture_output=True, text=not guarded_merge, timeout=45)
+        except subprocess.TimeoutExpired:
+            if not guarded_merge:
+                raise
+            raise ReviewError('GitHub merge timed out. Observe the original PR before retrying.') from None
+        if guarded_merge:
+            return github_merge_cli_result(result)
         if result.returncode:
-            error = ReviewError('GitHub access or operation failed; preserve the publication checkpoint')
-            if (len(args) >= 4 and args[:3] == ('api','--method','PUT')
-                    and re.fullmatch(r'repos/[^/]+/[^/]+/pulls/\d+/merge', args[3])):
-                response = re.fullmatch(r'gh: (.{1,2048}) \(HTTP (4[0-9]{2})\)', result.stderr.strip())
-                if response and scoped_refusal(int(response[2]), response[1]):
-                    error.http_refusal = {'http_status':int(response[2]),'message':response[1]}
-            raise error
+            raise ReviewError('GitHub access or operation failed; preserve the publication checkpoint')
         data=json.loads(result.stdout) if result.stdout.strip() else None
         if '--slurp' in args and data and isinstance(data[0],list):return [item for page in data for item in page]
         return data
