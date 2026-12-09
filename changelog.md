@@ -1,11 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.14.0 (2026-12-10)
+
+### Added
+
+- Register the 2D workflow with scoped art sessions. 2D work keeps and reopens the exact revision sources, and resolves the visual canon from scoped decisions.
+
+### Changed
+
+- New Skill Tree branches use provider-neutral names.
+- Full Cycle guides callers through PR review and final validation. The PR branch is synchronized with the target before every review round.
+- Canonical navigation is coordinated with local PR target synchronization.
 
 ### Fixed
 
 - Worktree cleanup accepts check runner results that the canonical checkout retains with the recorded SHA-256. Delivered worktrees no longer stay deferred when the project neither commits nor ignores the run history.
 - Worktree cleanup completes after a verified merge when the project ignores the evidence path, such as `.skill-tree/`. Cleanup verifies and retains ignored evidence in the canonical checkout before the worktree checks. When other ignored content keeps in-place cleanup deferred, an acknowledged external removal reports the retained evidence. For runs completed before the fix, the acknowledgement records ignored evidence available only as a recorded SHA-256 digest ([#36](https://github.com/strexet/skill-tree/issues/36)).
+- Full Cycle worktrees that replaced the tracked installation profile with the run's admitted profile can publish, pass final validation and be cleaned up after merge. Post-merge cleanup of the owned Skill Tree runtime completes.
+- Orchestration snapshots pin the installation profile of the frame's run worktree, so `orchestration-next` with a selected run no longer reports a changed profile.
+- A local check that reaches the runner deadline keeps the output and deadline diagnostic. `run-check` reports the expiry and guides only to recovery steps that Core accepts.
+- Inherited Git settings are validated before Full Cycle reserves workspaces. Short queue writer contention is recovered, metadata lock errors are classified, and PR publication lock contention is handled with final receipt paths verified.
+- Native checks use a stable PATH. GitHub merge failures report diagnostics. Installed Full Cycle and Node runner checks work again.
 
 ## 0.13.0 (2026-12-03)
 
