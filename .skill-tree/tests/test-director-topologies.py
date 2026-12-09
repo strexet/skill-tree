@@ -1709,8 +1709,7 @@ raise SystemExit(entry['main'](sys.argv[3:]))
         clock = (self.supervised_time + timedelta(seconds=seconds)).isoformat()
         path = write(self.base, identity('supervision') + '.json', json.dumps(payload))
         entry = self.parent / AGENTS / 'skill-tree-director-run/scripts/runtime/common/scripts/director-state.py'
-        tick = '''from contextlib import ExitStack, contextmanager
-from datetime import datetime
+        tick = '''from datetime import datetime
 from pathlib import Path
 import runpy
 import sys
@@ -1719,21 +1718,14 @@ director = runpy.run_path(sys.argv[1])
 load = director['WF'].owned_module
 now = datetime.fromisoformat(sys.argv[2])
 if sys.argv[3] != '-':
-    workflow = director['WF']
-    lock = workflow.Store.lock
+    workspaces = director['WF'].workspaces
+    sleep = workspaces.sleep
 
-    @contextmanager
-    def observed_lock(store, **arguments):
-        with ExitStack() as writer:
-            try:
-                writer.enter_context(lock(store, **arguments))
-            except workflow.WorkflowError as error:
-                if isinstance(error.__cause__, FileExistsError) and str(error).startswith('Writer lock exists;'):
-                    Path(sys.argv[3]).touch()
-                raise
-            yield
+    def observed_wait(delay):
+        Path(sys.argv[3]).touch()
+        sleep(delay)
 
-    workflow.Store.lock = observed_lock
+    workspaces.sleep = observed_wait
 
 def with_clock(name, path):
     helper = load(name, path)

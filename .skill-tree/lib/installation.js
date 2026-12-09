@@ -475,12 +475,31 @@ function finishSetupOperation(root,session,status,stage){
  writeSetupReceipt(root,session.relative,{...session.record,status,stage,
   observed_at:new Date().toISOString(),observed:setupObservation(root)},false);
 }
+function acquireInstallationLock(filename,message){
+ try{return fs.openSync(filename,'wx',0o600);}
+ catch(error){
+  if(error.code!=='EEXIST')throw error;
+  const held=Error(message);
+  held.lockKind='installation';
+  throw held;
+ }
+}
+
 function locked(root,action,{recoverPending=true,recoverPluginPending=true,onPending,setup,beforeRecovery}={}){
- const owner=queueRoot(root),barrier=owner!==root?path.join(owner,INSTALL+'/.install-lock'):null;let barrierFd;
- if(barrier){fs.mkdirSync(path.dirname(barrier),{recursive:true});try{barrierFd=fs.openSync(barrier,'wx',0o600);fs.writeFileSync(barrierFd,c.json({pid:process.pid,host:require('node:os').hostname()}));}catch{throw Error('Canonical installation lock exists');}}
- const dir=c.safe(root,INSTALL);fs.mkdirSync(dir,{recursive:true});const lock=c.safe(root,INSTALL+'/.install-lock');let fd;
- try{fd=fs.openSync(lock,'wx',0o600);}catch{if(barrier){fs.closeSync(barrierFd);fs.unlinkSync(barrier);}throw Error('Installation lock exists; inspect PID/host before explicit removal');}
- try{fs.writeFileSync(fd,c.json({pid:process.pid,host:require('node:os').hostname()}));if(fs.existsSync(c.safe(owner,'.skill-tree/.writer-lock')))throw Error('Workflow writer lock exists; reach a cleanup/handoff boundary before installation');
+ const owner=queueRoot(root),barrier=owner!==root?c.safe(owner,INSTALL+'/.install-lock'):null;
+ const lock=c.safe(root,INSTALL+'/.install-lock');
+ const identity=c.json({pid:process.pid,host:require('node:os').hostname()});
+ let barrierFd,fd;
+ try{
+  if(barrier){
+   fs.mkdirSync(path.dirname(barrier),{recursive:true});
+   barrierFd=acquireInstallationLock(barrier,'Canonical installation lock exists');
+   fs.writeFileSync(barrierFd,identity);
+  }
+  fs.mkdirSync(path.dirname(lock),{recursive:true});
+  fd=acquireInstallationLock(lock,'Installation lock exists; inspect PID/host before explicit removal');
+  fs.writeFileSync(fd,identity);
+  if(fs.existsSync(c.safe(owner,'.skill-tree/.writer-lock')))throw Error('Workflow writer lock exists; reach a cleanup/handoff boundary before installation');
   beforeRecovery?.();
   const session=setup?beginSetupOperation(root,setup):null;
   if(session?.replayed)return {...setup.replay(session.layout),operation_id:session.id,replayed:true};
@@ -511,7 +530,10 @@ function locked(root,action,{recoverPending=true,recoverPluginPending=true,onPen
   try{finishSetupOperation(root,session,'completed','complete');}
   catch(error){error.operation_id=session.id;throw error;}
   return {...value,operation_id:session.id};
- }finally{fs.closeSync(fd);fs.unlinkSync(lock);if(barrier){fs.closeSync(barrierFd);fs.unlinkSync(barrier);}}
+ }finally{
+  try{if(fd!==undefined){fs.closeSync(fd);fs.unlinkSync(lock);}}
+  finally{if(barrierFd!==undefined){fs.closeSync(barrierFd);fs.unlinkSync(barrier);}}
+ }
 }
 function bundle(source,flavor){
  const files={};for(const rel of Object.keys(c.sourceInputs(source))){

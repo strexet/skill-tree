@@ -1026,7 +1026,7 @@ def acquire_metadata_lock(path, *, wait_seconds):
 
 def lock_error_details(error, command, *, action=None):
     kind = getattr(error, 'lock_kind', None)
-    if kind not in ('queue-writer', 'publication'):
+    if kind not in ('queue-writer', 'installation', 'publication'):
         return {}
     lock = {'kind': kind, 'command': command}
     if action:

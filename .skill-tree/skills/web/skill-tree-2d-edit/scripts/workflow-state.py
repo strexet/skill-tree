@@ -84,6 +84,10 @@ class WriterLockBusy(WorkflowError):
     lock_kind = 'queue-writer'
 
 
+class InstallationLockBusy(WorkflowError):
+    lock_kind = 'installation'
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -359,18 +363,19 @@ class Store:
             raise WorkflowError('Metadata path outside owned directory: '+relative)
         return path
     @contextmanager
-    def lock(self, *, local_delivery=None):
+    def lock(self, *, local_delivery=None, wait_seconds=None):
         self.base.mkdir(exist_ok=True)
-        if (self.base/'installation/.install-lock').exists():raise WorkflowError('Installation lock exists; implementation waits for the owned profile transaction')
+        if (self.base/'installation/.install-lock').exists():raise InstallationLockBusy('Installation lock exists; retry the same request after the owned profile transaction')
         path=self.base/'.writer-lock'
         try:
-            wait_seconds = workspaces.METADATA_LOCK_WAIT_SECONDS if local_delivery is None else 0
+            if wait_seconds is None:
+                wait_seconds = workspaces.METADATA_LOCK_WAIT_SECONDS if local_delivery is None else 0
             fd = workspaces.acquire_metadata_lock(path, wait_seconds=wait_seconds)
         except FileExistsError as exc:
             raise WriterLockBusy('Writer lock exists; verify owner PID/host before explicit lock removal') from exc
         try:
             os.write(fd,dump({'pid':os.getpid(),'host':socket.gethostname()}).encode());os.close(fd)
-            if (self.base/'installation/.install-lock').exists():raise WorkflowError('Installation lock exists; preserve the profile handoff')
+            if (self.base/'installation/.install-lock').exists():raise InstallationLockBusy('Installation lock exists; preserve the profile handoff and retry the same request after release')
             self._local_delivery = local_delivery
             self.recover()
             mutable=[self.future,self.state,self.base/'skill-tree.json',self.base/'history/task-outcomes.jsonl',*list((self.base/'history').rglob('*.json')),*list((self.base/'clarifications').glob('*.json')),*list((self.base/'decisions').glob('*.json')),*list((self.base/'invocations').glob('*.json'))]
@@ -1760,12 +1765,16 @@ def _start_selection(store,mode,selector,workspace,text=None):
     scoped='snapshot_ids' in options
     if scoped:
         ids=options['snapshot_ids']
-        if mode!='all' or selector or not isinstance(ids,list) or not ids or any(not valid_id(tid,'T') for tid in ids) or len(set(ids))!=len(ids):
+        if not isinstance(ids,list) or not ids or any(not valid_id(tid,'T') for tid in ids) or len(set(ids))!=len(ids):
             raise WorkflowError('Exact Implement All snapshot requires a nonempty unique list of prioritized T- IDs')
+        if selector is not None:
+            raise WorkflowError('Exact snapshot IDs cannot be combined with a single task selector')
         selected=set(ids)
         roots=sorted([t for t in tasks if t['queue']=='Prioritized Next Changes' and t['id'] in selected],key=lambda t:-t['priority'])
         missing=selected-{t['id'] for t in roots}
         if missing:raise WorkflowError('Snapshot IDs must identify exact prioritized tasks: '+', '.join(sorted(missing)))
+        if mode != 'all':
+            raise WorkflowError('Exact snapshot IDs require --mode all')
         for task in roots:select(tasks,task['id'])
         chosen=roots[0];snapshot=[t['id'] for t in roots]
     else:
@@ -5159,7 +5168,8 @@ try {
   const result = apply(process.argv[2], request, process.argv[3]);
   process.stdout.write(JSON.stringify(result));
 } catch (error) {
-  process.stderr.write(error.message);
+  process.stderr.write(error.lockKind === 'installation'
+    ? JSON.stringify({lock_kind: error.lockKind, message: error.message}) : error.message);
   process.exitCode = 2;
 }
 """
@@ -5175,7 +5185,18 @@ try {
         operation='Compatible profile refresh' if compatible else 'Initial profile setup'
         raise WorkflowError(operation+' did not finish. Inspect the retained installation journal before retrying the same run') from error
     if process.returncode:
-        raise WorkflowError(process.stderr.strip() or ('The verified installer could not reconcile the compatible refresh'
+        message = process.stderr.strip()
+        # The owned manager reports these exact barriers before activation or journal recovery.
+        if message == 'Workflow writer lock exists; reach a cleanup/handoff boundary before installation':
+            raise WriterLockBusy(message + '. Retry the same profile handoff after release.')
+        try:
+            failure = json.loads(message)
+        except json.JSONDecodeError:
+            failure = None
+        if (isinstance(failure, dict) and set(failure) == {'lock_kind', 'message'}
+                and failure['lock_kind'] == 'installation' and isinstance(failure['message'], str)):
+            raise InstallationLockBusy(failure['message'] + '. Retry the same profile handoff after release.')
+        raise WorkflowError(message or ('The verified installer could not reconcile the compatible refresh'
                             if compatible else 'The verified canonical installer could not complete the worktree profile handoff'))
     return json.loads(process.stdout)
 

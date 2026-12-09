@@ -5,6 +5,43 @@ function run(root,extra=[],entry=cli){return spawnSync(process.execPath,[entry,'
 
 const pendingOnly=['--skills','skill-tree-add-pending-task'];
 
+test('owned installer separates hard lock errors and releases an acquired barrier after a failed owner write', t => {
+  const root = fs.realpathSync(setup(t));
+  const manager = require('../lib/installation.js');
+  const lock = path.join(root, '.skill-tree/installation/.install-lock');
+  const open = fs.openSync;
+  const denied = Object.assign(new Error('Fixture permission denied'), {code: 'EACCES'});
+  const openMock = t.mock.method(fs, 'openSync', (file, ...args) => {
+    if (file === lock) throw denied;
+    return open(file, ...args);
+  });
+  assert.throws(() => manager.locked(root, () => assert.fail('Unexpected installation')), error => error === denied);
+  assert.equal(fs.existsSync(lock), false);
+  openMock.mock.restore();
+
+  const linked = root + '-linked';
+  t.after(() => fs.rmSync(linked, {recursive: true, force: true}));
+  const git = (...args) => {
+    const result = spawnSync('git', ['-C', root, ...args], {encoding: 'utf8'});
+    assert.equal(result.status, 0, result.stderr);
+  };
+  git('init', '-q', '-b', 'develop');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+    'commit', '-q', '--allow-empty', '-m', 'Fixture source');
+  git('worktree', 'add', '-q', '-b', 'linked', linked);
+  fs.writeFileSync(path.join(root, '.git/skill-tree-runtime.json'), JSON.stringify({schema: 1, canonical_root: root}));
+  const write = fs.writeFileSync;
+  const space = Object.assign(new Error('Fixture owner write failed'), {code: 'ENOSPC'});
+  const writeMock = t.mock.method(fs, 'writeFileSync', (file, ...args) => {
+    if (typeof file === 'number') throw space;
+    return write(file, ...args);
+  });
+  assert.throws(() => manager.locked(linked, () => assert.fail('Unexpected installation')), error => error === space);
+  writeMock.mock.restore();
+  assert.equal(fs.existsSync(lock), false);
+  assert.equal(fs.existsSync(path.join(linked, '.skill-tree/installation/.install-lock')), false);
+});
+
 test('opt-in workflow runtime measures both owned layouts and preserves standalone, verification and rollback', t => {
  const root=fs.realpathSync(setup(t));
  const portable=fs.realpathSync(setup(t));

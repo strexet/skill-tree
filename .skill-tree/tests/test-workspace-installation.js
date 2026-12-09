@@ -204,6 +204,30 @@ test('initial profile admission replaces the exact tracked foreign baseline in a
  const originalPackage=fs.readFileSync(source);
  const instructions=fs.readFileSync(path.join(target,'AGENTS.md'));
  const originalHead=git(target,'rev-parse','HEAD');
+ const writerLock=path.join(root,'.skill-tree/.writer-lock');
+ fs.writeFileSync(writerLock,'fixture writer identity',{flag:'wx'});
+ try {
+  const waiting=spawnSync(program,args,{encoding:'utf8',timeout:45000});
+  assert.equal(waiting.status,2,waiting.stdout+waiting.stderr);
+  assert.deepEqual(JSON.parse(waiting.stdout).lock,{kind:'queue-writer',command:'prepare-worktree-profile'});
+  assert.equal(fs.readFileSync(writerLock,'utf8'),'fixture writer identity');
+  assert.deepEqual(fs.readFileSync(targetProfile),inherited);
+  assert.deepEqual(fs.readFileSync(checkpoint),before);
+ } finally {
+  fs.unlinkSync(writerLock);
+ }
+ const installLock=path.join(root,'.skill-tree/installation/.install-lock');
+ fs.writeFileSync(installLock,'fixture installation identity',{flag:'wx'});
+ try {
+  const waiting=spawnSync(program,args,{encoding:'utf8',timeout:45000});
+  assert.equal(waiting.status,2,waiting.stdout+waiting.stderr);
+  assert.deepEqual(JSON.parse(waiting.stdout).lock,{kind:'installation',command:'prepare-worktree-profile'});
+  assert.equal(fs.readFileSync(installLock,'utf8'),'fixture installation identity');
+  assert.deepEqual(fs.readFileSync(targetProfile),inherited);
+  assert.deepEqual(fs.readFileSync(checkpoint),before);
+ } finally {
+  fs.unlinkSync(installLock);
+ }
  const conflict=Buffer.concat([originalPackage,Buffer.from('\nLocal modification.\n')]);
  fs.writeFileSync(source,conflict);
  const blocked=spawnSync(program,args,{encoding:'utf8',timeout:45000});
