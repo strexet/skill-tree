@@ -631,6 +631,90 @@ class ReviewRoundTargetTests(unittest.TestCase):
                       discussions_inspected=True, checks_inspected=True, findings=[])
         return self.invoke('review', status=status, snapshot=current, review=review)
 
+    def owned_profile_checkout(self):
+        # The publication record from setUp is local metadata, not checkout content.
+        with (self.source / '.git/info/exclude').open('a') as rules:
+            rules.write('/.skill-tree/history/\n')
+        profile = self.source / pr.ws.PROFILE_FILE
+        profile.parent.mkdir(parents=True)
+        profile.write_text('committed profile')
+        self.git(self.source, 'add', '--', pr.ws.PROFILE_FILE)
+        self.git(self.source, 'commit', '-qm', 'Track the installation profile')
+        profile.write_text('admitted profile')
+        return profile, {b' M ' + pr.ws.PROFILE_FILE.encode()}
+
+    def test_preflight_accepts_only_the_owned_admitted_profile(self):
+        profile, owned = self.owned_profile_checkout()
+        with self.assertRaisesRegex(pr.ReviewError, 'Dirty worktree'):
+            pr.preflight(self.source, self.parameters())
+        with patch.object(pr, 'owned_profile_entries', return_value=owned):
+            self.assertEqual(pr.preflight(self.source, self.parameters())['head'],
+                             self.git(self.source, 'rev-parse', 'HEAD'))
+            (self.source / 'feature.txt').write_text('local change')
+            with self.assertRaisesRegex(pr.ReviewError, 'Dirty worktree'):
+                pr.preflight(self.source, self.parameters())
+            self.git(self.source, 'checkout', '--', 'feature.txt')
+            self.git(self.source, 'add', '--', pr.ws.PROFILE_FILE)
+            with self.assertRaisesRegex(pr.ReviewError, 'Dirty worktree'):
+                pr.preflight(self.source, self.parameters())
+
+    def test_final_validation_source_allows_only_the_owned_admitted_profile(self):
+        profile, owned = self.owned_profile_checkout()
+        head = self.git(self.source, 'rev-parse', 'HEAD')
+        self.assertFalse(pr.exact_committed_source(self.source, head))
+        with patch.object(pr, 'owned_profile_entries', return_value=owned):
+            self.assertTrue(pr.exact_committed_source(self.source, head))
+            (self.source / 'untracked.txt').write_text('local file')
+            self.assertFalse(pr.exact_committed_source(self.source, head))
+            (self.source / 'untracked.txt').unlink()
+            (self.source / 'feature.txt').write_text('local change')
+            self.assertFalse(pr.exact_committed_source(self.source, head))
+            self.git(self.source, 'checkout', '--', 'feature.txt')
+            self.assertFalse(pr.exact_committed_source(self.source, self.initial_head))
+        profile.write_text('committed profile')
+        self.assertTrue(pr.exact_committed_source(self.source, head))
+
+    def test_source_worktree_verification_exempts_only_the_owned_profile_entry(self):
+        profile, owned = self.owned_profile_checkout()
+        head = self.git(self.source, 'rev-parse', 'HEAD')
+        verify = lambda entries: pr.ws.verified_pr_source_worktree(
+            self.source, str(self.source), 'feature', head, owned_entries=entries)
+        with self.assertRaisesRegex(pr.ws.RunError, 'uncommitted changes'):
+            verify(frozenset())
+        self.assertEqual(verify(owned)[0], self.source)
+        (self.source / 'feature.txt').write_text('local change')
+        with self.assertRaisesRegex(pr.ws.RunError, 'uncommitted changes'):
+            verify(owned)
+        self.git(self.source, 'checkout', '--', 'feature.txt')
+        self.git(self.source, 'add', '--', pr.ws.PROFILE_FILE)
+        with self.assertRaisesRegex(pr.ws.RunError, 'uncommitted changes'):
+            verify(owned)
+        self.assertEqual(pr.selected_owned_profile_entries(str(self.root / 'missing')), set())
+
+    def test_owned_profile_digest_belongs_to_the_exact_registered_run(self):
+        profile, _ = self.owned_profile_checkout()
+        digest = hashlib.sha256(b'admitted profile').hexdigest()
+        initial = {'status': 'admitted', 'profile_sha256': digest,
+                   'worktree_path_sha256': pr.ws.locator_path_sha256(os.path.realpath(self.source))}
+        registry = {'runs': {'WR-a': {'initial_profile': initial}, 'WR-b': {'initial_profile': initial}}}
+        def owned(worktrees, runs=registry):
+            with patch.object(pr.ws, 'runtime', return_value={'worktrees': worktrees}):
+                found = pr.ws.owned_checkout_profile(self.root, runs, self.source)
+            return pr.ws.owned_tracked_profile(self.source, found)
+        self.assertEqual(owned({'WR-a': str(self.source)}), {pr.ws.PROFILE_FILE})
+        self.assertEqual(owned({'WR-a': str(self.target)}), set())
+        self.assertEqual(owned({'WR-a': str(self.source), 'WR-b': str(self.source)}), set())
+        pending = {'runs': {'WR-a': {'initial_profile': {**initial, 'status': 'pending'}}}}
+        self.assertEqual(owned({'WR-a': str(self.source)}, pending), set())
+        moved = {'runs': {'WR-a': {'initial_profile': {**initial, 'worktree_path_sha256': 'f'*64}}}}
+        self.assertEqual(owned({'WR-a': str(self.source)}, moved), set())
+        self.git(self.source, 'add', '--', pr.ws.PROFILE_FILE)
+        self.assertEqual(owned({'WR-a': str(self.source)}), set())
+        self.git(self.source, 'restore', '--staged', '--', pr.ws.PROFILE_FILE)
+        profile.write_text('changed profile')
+        self.assertEqual(owned({'WR-a': str(self.source)}), set())
+        self.assertEqual(pr.owned_profile_entries(self.source), set())
+
     def test_target_is_refreshed_before_every_round(self):
         first = self.review()
         first_base = self.advance_target('advance-one.txt', 'first')
