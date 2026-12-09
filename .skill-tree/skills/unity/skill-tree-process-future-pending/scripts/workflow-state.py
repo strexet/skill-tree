@@ -7409,17 +7409,21 @@ def retained_local_check_deadline(store, origin, binding, attempt):
 
 
 def persist_local_check_deadline(store, selection, attempt, process_group, report):
+    """Retain a delivered deadline diagnostic and return (error, reference)."""
     if not report:
-        return None
+        return None,None
     origin=local_check_origin(store.run_id,selection,attempt)
     document=parse_local_check_deadline(report,local_check_deadline_identity(origin,process_group,attempt))
     if document is None:
-        return 'The original runner sent an incomplete or invalid deadline diagnostic.'
+        return 'The original runner sent an incomplete or invalid deadline diagnostic.',None
     try:
-        local_check_output(store.root,local_check_deadline_path(attempt),document)
+        reference=local_check_output(store.root,local_check_deadline_path(attempt),document)
+    except FileExistsError:
+        reference=retained_local_check_deadline(store,origin,{'process_group':process_group},attempt)
+        return (None,reference) if reference else ('The retained deadline diagnostic differs from the original attempt.',None)
     except (OSError,WorkflowError) as error:
-        return str(error)
-    return None
+        return str(error),None
+    return None,reference
 
 
 def verify_reconciled_check_deadline(store, receipt):
@@ -7582,23 +7586,72 @@ def local_check_child():
             time.sleep(0.1)
 
 
+def local_check_deadline_fields(observation, attempt=None):
+    """Top-level report of an original attempt that reached the execution deadline."""
+    diagnostic=(observation or {}).get('deadline_diagnostic')
+    if diagnostic:
+        return {'deadline_expired':True,'deadline_diagnostic':diagnostic}
+    # A failed diagnostic write still leaves the expiry visible from the recorded launch deadline,
+    # unless the runner retained a result before cleanup.
+    if (observation or {}).get('runner_result') or (observation or {}).get('runner_result_error'):
+        return {}
+    launch=(attempt or {}).get('launch') if (attempt or {}).get('local_launch') else None
+    try:expired=bool(launch) and datetime.now(timezone.utc)>=local_check_execution_deadline(attempt)
+    except (KeyError,TypeError,ValueError,WorkflowError):expired=False
+    return {'deadline_expired':True} if expired else {}
+
+def cancelled_check_deadline_fields(receipt):
+    """Report the expiry of a cancelled attempt from the verified receipt diagnostic alone."""
+    diagnostic=(receipt or {}).get('deadline_diagnostic')
+    return {'deadline_expired':True,'deadline_diagnostic':diagnostic} if diagnostic else {}
+
+def local_check_expiry_note(deadline):
+    if deadline.get('deadline_diagnostic'):
+        return 'The original attempt reached its execution deadline without a verdict.'
+    return 'The original attempt passed its execution deadline without a retained verdict.'
+
+def fresh_check_attempt_guidance(store,selection,*,deadline=False):
+    """Name the one run request Core accepts after a local cancellation."""
+    slot=store.load()['task_progress'].get(selection['task_id'],{}).get('checks',{}).get(selection['check_id'],{})
+    pending=pending_check_attempt(slot)
+    if pending:
+        return ('A newer attempt '+pending['attempt_id']+' is pending. Inspect or reconcile it with attempt_id '
+                +pending['attempt_id']+' before any fresh attempt.')
+    prior=slot.get('result')
+    if prior and prior.get('result')!='pass' and prior.get('attempt_id'):
+        guidance=('Launch a fresh attempt with action run and retry_attempt_id '+prior['attempt_id']
+                  +', the latest unsuccessful result; a plain run replays that result while the result is still current.')
+    else:
+        guidance='Launch a fresh attempt with action run without retry_attempt_id.'
+    guidance+=' A cancelled attempt ID is never a valid retry_attempt_id.'
+    if deadline:
+        guidance+=' Choose a deadline_utc that covers the full check duration.'
+    return guidance
+
 def local_check_resume(store,selection,attempt,*,cancel=False):
     request={**selection,'attempt_id':attempt['attempt_id']}
     inspected=reconcile_check(store,{**request,'action':'inspect'})
-    response={'attempt_id':request['attempt_id'],'observation':inspected}
+    deadline=local_check_deadline_fields(inspected,attempt)
+    response={'attempt_id':request['attempt_id'],'observation':inspected,**deadline}
     binding=inspected['runner_binding']
     if not binding or not attempt.get('local_launch'):
         return {**response,'status':'reconciliation-required','next_action':'Use reconcile-check for the original attempt.'}
     try:
         require_departed_check_runner(check_runner_group(binding['process_group']))
     except WorkflowError as error:
-        return {**response,'status':'reconciliation-required','next_action':str(error)}
+        expiry=' '+local_check_expiry_note(deadline) if deadline else ''
+        return {**response,'status':'reconciliation-required','next_action':str(error)+expiry}
     original={**request,**{key:inspected[key] for key in ('expected_key','expected_definition')}}
     evidence=inspected.get('runner_result')
     if not inspected['stale'] and evidence and not inspected.get('deadline_diagnostic'):
         receipt=reconcile_check(store,{**original,'action':'recover-result','result_sha256':evidence['sha256']})
-        return {**response,'status':'recorded','record':receipt['record']}
-    if not cancel or inspected.get('runner_result_error'):
+        return {'attempt_id':request['attempt_id'],'observation':inspected,'status':'recorded','record':receipt['record']}
+    if deadline and not cancel:
+        return {**response,'status':'reconciliation-required',
+                'next_action':local_check_expiry_note(deadline)+' Reconcile the attempt with action reconcile and attempt_id '
+                              +request['attempt_id']+' before a fresh attempt.'}
+    # A verified deadline diagnostic cancels the attempt even when the retained runner result is unusable.
+    if not cancel or (inspected.get('runner_result_error') and not inspected.get('deadline_diagnostic')):
         return {**response,'status':'reconciliation-required',
                 'next_action':'Repair the retained result or explicitly reconcile the departed original attempt.'}
     origin={key:inspected[key] for key in ('task_id','check_id','attempt_id','run_id','expected_key',
@@ -7611,7 +7664,9 @@ def local_check_resume(store,selection,attempt,*,cancel=False):
         raw=read_check_artifact(store.source_root,report_path)
         evidence={'path':report_path,'sha256':digest(raw)}
     receipt=reconcile_check(store,{**original,'action':'cancel','observed':inspected['observed'],'cleanup':evidence})
-    return {**response,'status':'cancelled-no-result','receipt':receipt,'next_action':'Select a fresh attempt explicitly.'}
+    expiry=cancelled_check_deadline_fields(receipt)
+    return {'attempt_id':request['attempt_id'],'observation':inspected,**expiry,'status':'cancelled-no-result','receipt':receipt,
+            'next_action':fresh_check_attempt_guidance(store,request,deadline=bool(expiry))}
 
 
 def run_check(store,payload):
@@ -7643,9 +7698,12 @@ def run_check(store,payload):
     pending=pending_check_attempt(slot)
     if pending and (action!='reconcile' or payload['attempt_id']==pending['attempt_id']):
         if action=='inspect':
+            observation=reconcile_check(store,{**selection,'attempt_id':pending['attempt_id'],'action':'inspect'})
+            deadline=local_check_deadline_fields(observation,pending)
             return {**handoff,'status':'reconciliation-required','attempt_id':pending['attempt_id'],
-                    'observation':reconcile_check(store,{**selection,'attempt_id':pending['attempt_id'],'action':'inspect'}),
-                    'next_action':'Reconcile the exact original check attempt.'}
+                    'observation':observation,**deadline,
+                    'next_action':(local_check_expiry_note(deadline)+' ' if deadline else '')
+                                  +'Reconcile the exact original check attempt.'}
         return {**handoff,**local_check_resume(store,selection,pending,cancel=action=='reconcile')}
     prior=slot.get('result')
     if task.get('completed_contract') and not entry:
@@ -7659,7 +7717,9 @@ def run_check(store,payload):
             if json.loads(read_check_artifact(store.root,path,1024*1024))!=cancelled:
                 raise WorkflowError('The original local cancellation receipt changed')
             verify_reconciled_check_deadline(store,cancelled)
-            return {**handoff,'status':'cancelled-no-result','receipt':cancelled,'replayed':True}
+            expiry=cancelled_check_deadline_fields(cancelled)
+            return {**handoff,'status':'cancelled-no-result','receipt':cancelled,'replayed':True,**expiry,
+                    'next_action':fresh_check_attempt_guidance(store,selection,deadline=bool(expiry))}
         raw=read_check_artifact(store.root,path,1024*1024)
         if len(raw)>1024*1024:
             raise WorkflowError('The original check acknowledgement exceeds the receipt size limit')
@@ -7736,13 +7796,16 @@ def run_check(store,payload):
         deadline_report,diagnostics=child.communicate(message,timeout=max(0,(deadline-datetime.now(timezone.utc)).total_seconds()))
     except subprocess.TimeoutExpired as expired:
         # The live supervisor enforces the execution deadline in its own process group.
-        response={**handoff,'status':'reconciliation-required','attempt_id':attempt['attempt_id'],
-                  'next_action':'Reconcile the exact original local runner after its process group departs.'}
-        deadline_error=persist_local_check_deadline(store,selection,attempt,child.pid,expired.stdout)
+        response={**handoff,'status':'reconciliation-required','attempt_id':attempt['attempt_id'],'deadline_expired':True,
+                  'next_action':'The original attempt reached its execution deadline without a verdict. '
+                                'Reconcile the exact original local runner after its process group departs.'}
+        deadline_error,reference=persist_local_check_deadline(store,selection,attempt,child.pid,expired.stdout)
         if deadline_error:
             response['deadline_diagnostic_error']=deadline_error
+        elif reference:
+            response['deadline_diagnostic']=reference
         return response
-    deadline_error=persist_local_check_deadline(store,selection,attempt,child.pid,deadline_report)
+    deadline_error,_=persist_local_check_deadline(store,selection,attempt,child.pid,deadline_report)
     response={**handoff,**local_check_resume(store,selection,attempt)}
     if deadline_error:
         response['deadline_diagnostic_error']=deadline_error

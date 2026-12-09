@@ -153,9 +153,15 @@ class ValidationProgressTests(unittest.TestCase):
         receipt=cancelled['receipt']
         self.assertEqual(receipt['cancellation_reason'],'local-execution-deadline')
         self.assertEqual(receipt['deadline_diagnostic'],result['observation']['deadline_diagnostic'])
+        self.assertTrue(cancelled['deadline_expired'])
+        self.assertIn('never a valid retry_attempt_id',cancelled['next_action'])
+        self.assertIn('deadline_utc',cancelled['next_action'])
         replay=wf.run_check(self.store,request)
         self.assertTrue(replay['replayed'])
         self.assertEqual(replay['receipt'],receipt)
+        self.assertEqual(replay['next_action'],cancelled['next_action'])
+        self.assertTrue(replay['deadline_expired'])
+        self.assertEqual(replay['deadline_diagnostic'],receipt['deadline_diagnostic'])
         wf.require_departed_check_runner(receipt['runner_binding']['process_group'])
         return request,receipt
 
@@ -165,6 +171,10 @@ class ValidationProgressTests(unittest.TestCase):
         self.assertNotIn('runner_result',result['observation'])
         self.assertEqual(result['observation']['runner_status'],'timed-out')
         evidence=result['observation']['deadline_diagnostic']
+        self.assertTrue(result['deadline_expired'])
+        self.assertEqual(result['deadline_diagnostic'],evidence)
+        self.assertIn('execution deadline',result['next_action'])
+        self.assertNotIn('Repair',result['next_action'])
         self.assertEqual(evidence['path'],'.skill-tree/artifacts/check-runner-diagnostics/'+result['attempt_id'].lower()+'.json')
         path=self.store.root/evidence['path']
         raw=path.read_bytes()
@@ -253,6 +263,9 @@ class ValidationProgressTests(unittest.TestCase):
         self.assertEqual(result['status'],'reconciliation-required')
         self.assertNotIn('deadline_diagnostic_error',result)
         path=self.store.root/('.skill-tree/artifacts/check-runner-diagnostics/'+result['attempt_id'].lower()+'.json')
+        self.assertTrue(result['deadline_expired'])
+        self.assertEqual(result['deadline_diagnostic'],{'path':str(path.relative_to(self.store.root)),
+                                                        'sha256':wf.digest(path.read_bytes())})
         report=json.loads(path.read_bytes())
         self.assertEqual(report['origin']['attempt_id'],result['attempt_id'])
         self.assertTrue(report['output'].startswith('late deadline marker\n'))
@@ -281,6 +294,176 @@ class ValidationProgressTests(unittest.TestCase):
             _,receipt=self.reconcile_fixture_deadline(tid,result)
         self.assertEqual(receipt['cancellation_reason'],'local-execution-deadline')
         self.assertNotIn('result',self.store.load()['task_progress'][tid]['checks']['behavior'])
+
+    def test_deadline_guidance_names_the_only_accepted_fresh_attempt(self):
+        tid,request=self.sleeping_deadline_fixture()
+        result=wf.run_check(self.store,request)
+        self.read_fixture_deadline(result)
+        inspected=wf.run_check(self.store,{'task_id':tid,'check_id':'behavior','action':'inspect'})
+        self.assertTrue(inspected['deadline_expired'])
+        self.assertIn('execution deadline',inspected['next_action'])
+        _,receipt=self.reconcile_fixture_deadline(tid,result)
+        guidance=wf.run_check(self.store,{'task_id':tid,'check_id':'behavior','action':'reconcile',
+                                          'attempt_id':result['attempt_id']})['next_action']
+        self.assertIn('without retry_attempt_id',guidance)
+        with self.assertRaisesRegex(wf.WorkflowError,'latest unsuccessful check receipt'):
+            wf.run_check(self.store,{**request,'retry_attempt_id':result['attempt_id'],
+                'deadline_utc':(datetime.now(timezone.utc)+timedelta(seconds=25)).isoformat()})
+        (self.store.source_root/'verify-runner.py').write_text('raise SystemExit(0)\n')
+        fresh=wf.run_check(self.store,{**request,'deadline_utc':(datetime.now(timezone.utc)+timedelta(seconds=25)).isoformat()})
+        self.assertEqual(fresh['record']['result'],'pass')
+        self.assertNotEqual(fresh['record']['attempt_id'],receipt['attempt_id'])
+
+    def test_deadline_cancel_after_a_recorded_fail_guides_to_the_earlier_retry(self):
+        recipe=self.local_runner_fixture(program=(
+            "import sys, time\n"
+            "from pathlib import Path\n"
+            "marker=Path('runner-invocations')\n"
+            "if not marker.exists():\n"
+            "    marker.write_text('run\\n')\n"
+            "    raise SystemExit(1)\n"
+            "print('late deadline marker',flush=True)\n"
+            "time.sleep(30)\n"
+        ))
+        tid=self.task(recipe=recipe)
+        self.review_candidate(tid,controller=True,record_result=False)
+        first=wf.run_check(self.store,self.local_runner_request(tid))['record']
+        self.assertEqual(first['result'],'fail')
+        retry=self.local_runner_request(tid,retry_attempt_id=first['attempt_id'],cleanup_seconds=2,
+            deadline_utc=(datetime.now(timezone.utc)+timedelta(seconds=8)).isoformat())
+        result=wf.run_check(self.store,retry)
+        self.read_fixture_deadline(result)
+        request,_=self.reconcile_fixture_deadline(tid,result)
+        guidance=wf.run_check(self.store,request)['next_action']
+        self.assertIn('retry_attempt_id '+first['attempt_id'],guidance)
+        self.assertEqual(wf.run_check(self.store,self.local_runner_request(tid))['record'],first)
+        (self.store.source_root/'verify-runner.py').write_text('raise SystemExit(0)\n')
+        fresh=wf.run_check(self.store,self.local_runner_request(tid,retry_attempt_id=first['attempt_id']))
+        self.assertEqual(fresh['record']['result'],'pass')
+        self.assertNotIn(fresh['record']['attempt_id'],{first['attempt_id'],result['attempt_id']})
+
+    def test_deadline_cancel_proceeds_despite_a_runner_result_error(self):
+        tid,request=self.sleeping_deadline_fixture()
+        result=wf.run_check(self.store,request)
+        self.read_fixture_deadline(result)
+        original=wf.reconcile_check
+        def broken_result(store,payload):
+            observed=original(store,payload)
+            if payload['action']=='inspect':
+                return {**observed,'runner_result_error':'fixture retained result error'}
+            return observed
+        with patch.object(wf,'reconcile_check',broken_result):
+            _,receipt=self.reconcile_fixture_deadline(tid,result)
+        self.assertEqual(receipt['cancellation_reason'],'local-execution-deadline')
+
+    def test_deadline_expiry_survives_a_missing_diagnostic(self):
+        tid,request=self.sleeping_deadline_fixture()
+        result=wf.run_check(self.store,request)
+        self.read_fixture_deadline(result)
+        original=wf.reconcile_check
+        def without_diagnostic(store,payload):
+            observed=original(store,payload)
+            if payload['action']=='inspect':
+                observed=dict(observed);observed.pop('deadline_diagnostic',None)
+            return observed
+        with patch.object(wf,'reconcile_check',without_diagnostic):
+            inspected=wf.run_check(self.store,{'task_id':tid,'check_id':'behavior','action':'inspect'})
+            run=wf.run_check(self.store,request)
+        for response in (inspected,run):
+            self.assertTrue(response['deadline_expired'],response)
+            self.assertNotIn('deadline_diagnostic',response)
+            self.assertIn('execution deadline',response['next_action'])
+            self.assertNotIn('Repair',response['next_action'])
+        self.reconcile_fixture_deadline(tid,result)
+
+    def test_runner_result_error_without_a_deadline_diagnostic_still_refuses_cancel(self):
+        tid,request=self.sleeping_deadline_fixture()
+        result=wf.run_check(self.store,request)
+        self.read_fixture_deadline(result)
+        original=wf.reconcile_check
+        def broken_without_diagnostic(store,payload):
+            observed=original(store,payload)
+            if payload['action']=='inspect':
+                observed={**observed,'runner_result_error':'fixture retained result error'}
+                observed.pop('deadline_diagnostic',None)
+            return observed
+        reconcile={'task_id':tid,'check_id':'behavior','action':'reconcile','attempt_id':result['attempt_id']}
+        import time
+        expires=time.monotonic()+4
+        while True:
+            try:
+                wf.require_departed_check_runner(wf.check_runner_group(result['observation']['runner_binding']['process_group']))
+                break
+            except wf.WorkflowError:
+                if time.monotonic()>=expires:
+                    raise
+                time.sleep(0.05)
+        with patch.object(wf,'reconcile_check',broken_without_diagnostic):
+            refused=wf.run_check(self.store,reconcile)
+        self.assertEqual(refused['status'],'reconciliation-required',refused)
+        self.assertIn('Repair the retained result',refused['next_action'])
+        self.assertNotIn('receipt',refused)
+        self.reconcile_fixture_deadline(tid,result)
+
+    def test_replayed_cancel_guides_to_a_newer_pending_attempt(self):
+        tid,request=self.sleeping_deadline_fixture()
+        first=wf.run_check(self.store,request)
+        self.read_fixture_deadline(first)
+        reconcile,_=self.reconcile_fixture_deadline(tid,first)
+        second=wf.run_check(self.store,{**request,'deadline_utc':(datetime.now(timezone.utc)+timedelta(seconds=8)).isoformat()})
+        self.read_fixture_deadline(second)
+        self.assertNotEqual(second['attempt_id'],first['attempt_id'])
+        replay=wf.run_check(self.store,reconcile)
+        self.assertTrue(replay['replayed'])
+        self.assertIn(second['attempt_id'],replay['next_action'])
+        self.assertNotIn('Launch a fresh attempt',replay['next_action'])
+        self.reconcile_fixture_deadline(tid,second)
+
+    def test_launch_deadline_fallback_ignores_a_retained_result(self):
+        past={'local_launch':True,'launch':{'deadline_utc':(datetime.now(timezone.utc)-timedelta(seconds=60)).isoformat(),
+                                            'cleanup_seconds':2}}
+        future={'local_launch':True,'launch':{'deadline_utc':(datetime.now(timezone.utc)+timedelta(seconds=60)).isoformat(),
+                                              'cleanup_seconds':2}}
+        self.assertEqual(wf.local_check_deadline_fields({},past),{'deadline_expired':True})
+        self.assertEqual(wf.local_check_deadline_fields({'runner_result':{'path':'x','sha256':'0'*64}},past),{})
+        self.assertEqual(wf.local_check_deadline_fields({'runner_result_error':'unusable'},past),{})
+        self.assertEqual(wf.local_check_deadline_fields({},future),{})
+        self.assertEqual(wf.local_check_deadline_fields({},None),{})
+
+    def test_recorded_result_after_the_execution_deadline_reports_no_expiry(self):
+        recipe=self.local_runner_fixture(program="raise SystemExit(0)\n")
+        tid=self.task(recipe=recipe)
+        self.review_candidate(tid,controller=True,record_result=False)
+        with patch.object(wf,'local_check_execution_deadline',
+                          lambda attempt:datetime.now(timezone.utc)-timedelta(seconds=1)):
+            result=wf.run_check(self.store,self.local_runner_request(tid))
+        self.assertEqual(result['status'],'recorded',result)
+        self.assertEqual(result['record']['result'],'pass')
+        self.assertNotIn('deadline_expired',result)
+
+    def test_drift_cancel_of_a_deadline_attempt_keeps_the_expiry_on_replay(self):
+        import time
+        tid,request=self.sleeping_deadline_fixture()
+        result=wf.run_check(self.store,request)
+        self.read_fixture_deadline(result)
+        (self.store.source_root/'verify-runner.py').write_text('raise SystemExit(0)\n')
+        reconcile={'task_id':tid,'check_id':'behavior','action':'reconcile','attempt_id':result['attempt_id']}
+        expires=time.monotonic()+4
+        while True:
+            cancelled=wf.run_check(self.store,reconcile)
+            if cancelled['status']!='reconciliation-required' or time.monotonic()>=expires:
+                break
+            time.sleep(0.05)
+        self.assertEqual(cancelled['status'],'cancelled-no-result',cancelled)
+        receipt=cancelled['receipt']
+        self.assertEqual(receipt['cancellation_reason'],'source-or-check-drift')
+        self.assertEqual(receipt['deadline_diagnostic'],result['observation']['deadline_diagnostic'])
+        replay=wf.run_check(self.store,reconcile)
+        for response in (cancelled,replay):
+            self.assertTrue(response['deadline_expired'])
+            self.assertEqual(response['deadline_diagnostic'],receipt['deadline_diagnostic'])
+            self.assertIn('deadline_utc',response['next_action'])
+        self.assertEqual(replay['next_action'],cancelled['next_action'])
 
     def test_group_helper_cannot_retain_a_result_after_the_execution_deadline(self):
         tid,request=self.sleeping_deadline_fixture()
