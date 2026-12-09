@@ -1,5 +1,6 @@
 """Synthetic orchestration guards; native host observations are a separate required check."""
 import copy
+from contextlib import contextmanager
 import hashlib
 import importlib.util
 import json
@@ -82,7 +83,7 @@ class OrchestrationTests(unittest.TestCase):
                                  OrchestrationError=ValueError)
         request = {'orchestration_id':wf.identity('DO')}
         with (patch.object(wf,'owned_module',return_value=helper),
-              patch.object(wf,'orchestration_execution_snapshot',side_effect=lambda current:{'checkout':current.source_root}),
+              patch.object(wf,'orchestration_execution_snapshot',side_effect=lambda current,context=None:{'checkout':current.source_root}),
               patch.object(wf,'decision_context_guard'),
               patch.object(wf,'next_task',return_value={'worker_brief':brief}) as handoff):
             self.assertEqual(wf.orchestration_action(store,'orchestration-next',request)['worker_brief'],brief)
@@ -93,6 +94,167 @@ class OrchestrationTests(unittest.TestCase):
             run['current_task_id']=wf.identity('T')
             self.assertNotIn('worker_brief',wf.orchestration_action(store,'orchestration-next',request))
             self.assertEqual(handoff.call_count,2)
+
+    def profile_checkouts(self):
+        canonical, linked = self.root/'canonical', self.root/'linked'
+        for checkout, body in ((canonical, 'canonical profile'), (linked, 'admitted worktree profile')):
+            (checkout/'.skill-tree/installation').mkdir(parents=True)
+            (checkout/'.skill-tree/installation/profile.json').write_text(body)
+        return canonical, linked
+
+    def test_snapshot_pins_the_frame_run_profile_for_every_invoking_root(self):
+        canonical, linked = self.profile_checkouts()
+        run_id = wf.identity('WR')
+        stores = [SimpleNamespace(root=canonical, source_root=source) for source in (canonical, linked)]
+        with patch.object(wf.workspaces, 'runtime', return_value={'worktrees': {run_id: str(linked)}}):
+            bound = [wf.orchestration_execution_snapshot(store, {'run_id': run_id}) for store in stores]
+            unbound = [wf.orchestration_execution_snapshot(store, {'kind': 'document'}) for store in stores]
+            foreign = wf.orchestration_execution_snapshot(stores[1], {'run_id': wf.identity('WR')})
+            self.assertEqual(bound[0], bound[1])
+            self.assertEqual(bound[0]['owned-profile'], sha('admitted worktree profile'))
+            self.assertEqual(unbound[0], unbound[1])
+            self.assertEqual(unbound[0]['owned-profile'], sha('canonical profile'))
+            self.assertEqual(foreign['owned-profile'], sha('canonical profile'))
+            (linked/'.skill-tree/installation/profile.json').write_text('changed worktree profile')
+            self.assertNotEqual(wf.orchestration_execution_snapshot(stores[0], {'run_id': run_id}), bound[0])
+
+    def test_selected_run_next_matches_a_frame_pinned_from_the_canonical_root(self):
+        canonical, linked = self.profile_checkouts()
+        task_id, run_id = wf.identity('T'), wf.identity('WR')
+        context = {'kind':'task','id':'task-scope:'+task_id,'task_ids':[task_id],'run_id':run_id,
+                   'semantic_fingerprint':sha('one admitted task'),'content_fingerprint':sha('one body')}
+        run = {'current_task_id':task_id,'delivery':{'authorization':{'pr':True}}}
+        store = SimpleNamespace(run_id=run_id, root=canonical, source_root=canonical)
+        def project():
+            store.source_root = linked
+            return {'active_run':run}
+        store.load = project
+        brief = {'task_id':task_id,'run_id':run_id,'semantic_fingerprint':context['semantic_fingerprint'],
+                 'content_fingerprint':context['content_fingerprint'],'checks':[{'check_id':'unit'}]}
+        with patch.object(wf.workspaces, 'runtime', return_value={'worktrees': {run_id: str(linked)}}):
+            frame = {'context':context,'phase':'implement','plan':{'required_checks':['unit']},
+                     'execution_snapshot':wf.orchestration_execution_snapshot(
+                         SimpleNamespace(root=canonical, source_root=canonical), context)}
+            helper = SimpleNamespace(read=lambda *_:frame, next_action=lambda *_:{'phase':'implement','action':'phase'},
+                                     OrchestrationError=ValueError)
+            request = {'orchestration_id':wf.identity('DO')}
+            with (patch.object(wf,'owned_module',return_value=helper),
+                  patch.object(wf,'decision_context_guard'),
+                  patch.object(wf,'next_task',return_value={'worker_brief':brief})):
+                self.assertEqual(wf.orchestration_action(store,'orchestration-next',request)['worker_brief'],brief)
+                (linked/'.skill-tree/installation/profile.json').write_text('changed worktree profile')
+                store.source_root = canonical
+                with self.assertRaisesRegex(wf.WorkflowError, 'Core bundle/profile changed'):
+                    wf.orchestration_action(store,'orchestration-next',request)
+
+    def test_review_verification_uses_the_frame_run_profile_from_any_root(self):
+        canonical, linked = self.profile_checkouts()
+        run_id, task_id = wf.identity('WR'), wf.identity('T')
+        context = {'kind':'task','run_id':run_id,'task_ids':[task_id]}
+        identity = {'head':'1'*40,'base_oid':'1'*40,'source_digest':sha('source')}
+        with patch.object(wf.workspaces, 'runtime', return_value={'worktrees': {run_id: str(linked)}}):
+            review = {'phase':'ready','identity':identity,'context':context,'checks':{'passed':True},
+                      'review':{'findings':[]},
+                      'execution_snapshot':wf.orchestration_execution_snapshot(
+                          SimpleNamespace(root=canonical, source_root=canonical), context)}
+            helper = SimpleNamespace(read=lambda *_:review, fresh_plan=lambda *_:None, clear_decision=lambda *_:None,
+                                     OrchestrationError=ValueError)
+            with patch.object(wf,'owned_module',return_value=helper), patch.object(wf,'guard_reused_review_checks'):
+                for source in (canonical, linked):
+                    store = SimpleNamespace(root=canonical, source_root=source)
+                    self.assertIs(wf.verified_implementation_review(
+                        store, wf.identity('DO'), identity, {'kind':'task','task_ids':[task_id]}), review)
+                (linked/'.skill-tree/installation/profile.json').write_text('changed worktree profile')
+                with self.assertRaisesRegex(wf.WorkflowError, 'current clean implementation review'):
+                    wf.verified_implementation_review(SimpleNamespace(root=canonical, source_root=linked),
+                                                      wf.identity('DO'), identity, {'kind':'task','task_ids':[task_id]})
+
+    def test_claimed_task_run_pins_the_run_profile_for_a_frame_without_run_id(self):
+        canonical, linked = self.profile_checkouts()
+        task_id, run_id = wf.identity('T'), wf.identity('WR')
+        state = canonical/'.skill-tree/documents/future.json'
+        state.parent.mkdir(parents=True)
+        store = SimpleNamespace(root=canonical, source_root=canonical)
+        context = {'kind':'task','task_ids':[task_id]}
+        with patch.object(wf.workspaces, 'runtime', return_value={'worktrees': {run_id: str(linked)}}):
+            self.assertEqual(wf.orchestration_execution_snapshot(store, context)['owned-profile'], sha('canonical profile'))
+            state.write_text(json.dumps({'run_registry': {'claims': {task_id: run_id}, 'runs': {}}}))
+            pinned = wf.orchestration_execution_snapshot(store, context)
+            self.assertEqual(pinned['owned-profile'], sha('admitted worktree profile'))
+            self.assertEqual(wf.orchestration_execution_snapshot(SimpleNamespace(root=canonical, source_root=linked), context),
+                             pinned)
+            (linked/'.skill-tree/installation/profile.json').write_text('changed worktree profile')
+            self.assertNotEqual(wf.orchestration_execution_snapshot(store, context), pinned)
+            other = wf.identity('T')
+            state.write_text(json.dumps({'run_registry': {'claims': {task_id: run_id, other: wf.identity('WR')}, 'runs': {}}}))
+            self.assertEqual(wf.orchestration_execution_snapshot(store, {**context, 'task_ids':[task_id, other]})['owned-profile'],
+                             sha('canonical profile'))
+
+    def test_completed_task_frame_keeps_the_admitting_run_profile_after_the_claim_ends(self):
+        canonical, linked = self.profile_checkouts()
+        task_id, run_id = wf.identity('T'), wf.identity('WR')
+        state = canonical/'.skill-tree/documents/future.json'
+        state.parent.mkdir(parents=True)
+        store = SimpleNamespace(root=canonical, source_root=canonical)
+        context = {'kind':'task','task_ids':[task_id]}
+        registry = {'claims': {task_id: run_id}, 'runs': {run_id: {'admitted_task_ids': [task_id]}}}
+        with patch.object(wf.workspaces, 'runtime', return_value={'worktrees': {run_id: str(linked)}}):
+            state.write_text(json.dumps({'run_registry': registry}))
+            pinned = wf.orchestration_execution_snapshot(store, context)
+            state.write_text(json.dumps({'run_registry': {**registry, 'claims': {}}}))
+            self.assertEqual(wf.orchestration_execution_snapshot(store, context), pinned)
+            second = wf.identity('WR')
+            registry['runs'][second] = {'admitted_task_ids': [task_id]}
+            state.write_text(json.dumps({'run_registry': {**registry, 'claims': {}}}))
+            self.assertEqual(wf.orchestration_execution_snapshot(store, context)['owned-profile'], sha('canonical profile'))
+            ledger = canonical/wf.OUTCOME_LEDGER
+            ledger.parent.mkdir(parents=True, exist_ok=True)
+            ledger.write_text(json.dumps({'task_id': task_id, 'disposition': 'completed', 'run_id': run_id})+'\n')
+            for source in (canonical, linked):
+                self.assertEqual(wf.orchestration_execution_snapshot(
+                    SimpleNamespace(root=canonical, source_root=source), context), pinned)
+            (linked/'.skill-tree/installation/profile.json').write_text('changed after completion')
+            self.assertNotEqual(wf.orchestration_execution_snapshot(store, context), pinned)
+
+    def test_start_resume_and_mutation_recheck_pin_the_frame_run_profile(self):
+        canonical, linked = self.profile_checkouts()
+        run_id = wf.identity('WR')
+        context = {'kind':'document','id':'doc-scope','run_id':run_id}
+        @contextmanager
+        def held():
+            yield
+        store = SimpleNamespace(run_id=None, root=canonical, source_root=canonical,
+                                future=canonical/'absent-future.md', lock=held)
+        calls = []
+        frame = {'id':wf.identity('DO'),'context':context,'phase':'plan','execution_snapshot':None}
+        def mutate(bound, command, payload):
+            bound.guard()
+            calls.append((command, payload))
+            return 'mutated'
+        def start(bound, payload):
+            bound.guard()
+            calls.append(('start', payload))
+            return 'started'
+        helper = SimpleNamespace(read=lambda *_:frame, mutate=mutate, start=start, OrchestrationError=ValueError)
+        with (patch.object(wf.workspaces, 'runtime', return_value={'worktrees': {run_id: str(linked)}}),
+              patch.object(wf,'owned_module',return_value=helper), patch.object(wf,'decision_context_guard')):
+            self.assertEqual(wf.orchestration_action(store,'orchestration-start',{'context':context}),'started')
+            pinned = calls[-1][1]['execution_snapshot']
+            self.assertEqual(pinned['owned-profile'], sha('admitted worktree profile'))
+            self.assertEqual(wf.orchestration_action(store,'orchestration-resume',{'orchestration_id':frame['id']}),'mutated')
+            self.assertEqual(calls[-1][1]['execution_snapshot'], pinned)
+            frame['execution_snapshot'] = pinned
+            research = {'orchestration_id':frame['id'],'reference':'unit'}
+            worktree = SimpleNamespace(run_id=None, root=canonical, source_root=linked, future=store.future, lock=held)
+            for invoking in (store, worktree):
+                self.assertEqual(wf.orchestration_action(invoking,'orchestration-research',research),'mutated')
+            (linked/'.skill-tree/installation/profile.json').write_text('re-admitted worktree profile')
+            with self.assertRaisesRegex(wf.WorkflowError, 'Core bundle/profile changed'):
+                wf.orchestration_action(store,'orchestration-research',research)
+            self.assertEqual(wf.orchestration_action(store,'orchestration-resume',{'orchestration_id':frame['id']}),'mutated')
+            frame['execution_snapshot'] = calls[-1][1]['execution_snapshot']
+            self.assertEqual(frame['execution_snapshot']['owned-profile'], sha('re-admitted worktree profile'))
+            self.assertEqual(wf.orchestration_action(worktree,'orchestration-research',research),'mutated')
 
     def test_timing_distinguishes_review_and_pending_actor_wait_from_host_work(self):
         instants=[f'2026-11-25T12:00:{second:02d}+00:00' for second in range(20)]

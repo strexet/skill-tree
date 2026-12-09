@@ -2300,7 +2300,7 @@ def verified_implementation_review(store, review_id, identity, scope):
         raise WorkflowError(str(error)) from error
     if (review['phase']!='ready' or review['identity']!=identity
             or any(review['context'].get(key)!=value for key,value in scope.items())
-            or review['execution_snapshot']!=orchestration_execution_snapshot(store)
+            or review['execution_snapshot']!=orchestration_execution_snapshot(store,review['context'])
             or not review['checks']['passed'] or review['review']['findings']):
         raise WorkflowError('A current clean implementation review must cover the exact scoped Git identity')
     guard_reused_review_checks(store,review)
@@ -8970,11 +8970,54 @@ CLARIFICATION_FIELDS={'title','goal','scope','exclusions','dependencies','accept
 DECISION_COMMANDS={'decision-start','decision-read','decision-prepare','decision-record','decision-reconcile','decision-switch','decision-accept','decision-resume'}
 ORCHESTRATION_COMMANDS={'orchestration-'+command for command in ['start','read','next','timeline','check-evidence','question','prepare-actor','record-actor','reconcile-actor','switch-mode','accept-decision','research','plan','accept-plan','implement','checks','review','resolve','fix','resume','observe-failure']}
 
-def orchestration_execution_snapshot(store):
+def claimed_task_run(store, task_ids):
+    """The run that owns every task of a frame without a run ID: the current claim, else the completed outcome, else one admitting run."""
+    root=Path(store.root)
+    try:
+        registry=json.loads((root/'.skill-tree/documents/future.json').read_text())['run_registry']
+        claims,runs=registry['claims'],registry['runs']
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if (not isinstance(claims,dict) or not isinstance(runs,dict) or not isinstance(task_ids,list) or not task_ids
+            or any(not isinstance(task_id,str) for task_id in task_ids)):
+        return None
+    def single(owners):
+        return owners.pop() if len(owners)==1 and None not in owners else None
+    claimed=single({claims.get(task_id) for task_id in task_ids})
+    if claimed:
+        return claimed
+    # A completed task loses the claim; the completed outcome keeps the delivering run.
+    completed={}
+    try:
+        with (root/OUTCOME_LEDGER).open() as ledger:
+            for line in ledger:
+                row=json.loads(line) if line.strip() else {}
+                if isinstance(row,dict) and row.get('disposition')=='completed' and row.get('task_id') in task_ids:
+                    completed.setdefault(row['task_id'],set()).add(row.get('run_id'))
+    except (OSError, ValueError):
+        completed={}
+    delivered=single(set().union(*completed.values())) if set(completed)==set(task_ids) else None
+    if isinstance(delivered,str):
+        return delivered
+    admitting=[run_id for run_id,run in runs.items() if isinstance(run,dict)
+               and isinstance(run.get('admitted_task_ids'),list) and set(task_ids)<=set(run['admitted_task_ids'])]
+    return admitting[0] if len(admitting)==1 else None
+
+def orchestration_profile_root(store, context=None):
+    """The checkout whose installation profile a frame pins: the run worktree in the canonical locator, else the canonical checkout."""
+    context=context if isinstance(context,dict) else {}
+    run_id=context.get('run_id')
+    if not run_id and context.get('kind') in {'task','task-group'}:
+        run_id=claimed_task_run(store,context.get('task_ids'))
+    location=((workspaces.runtime(store.root) or {}).get('worktrees') or {}).get(run_id) if isinstance(run_id,str) else None
+    return Path(location) if isinstance(location,str) else Path(store.root)
+
+def orchestration_execution_snapshot(store, context=None):
     scripts=Path(__file__).parent;references=scripts.parent/'references'
     paths={'common/scripts/'+name:scripts/name for name in ['workflow-state.py','decision-governance.py','decision-orchestration.py','run-workspaces.py','validate-document-rules.py']}
     paths.update({'common/references/'+name:references/name for name in ['decision-governance.md','validation-policy.md']})
-    paths['owned-profile']=store.source_root/'.skill-tree/installation/profile.json'
+    # With a canonical run locator, the invoking root path and run selection never change the pinned profile.
+    paths['owned-profile']=orchestration_profile_root(store,context)/'.skill-tree/installation/profile.json'
     body = globals().get('OWNED_WORKFLOW_SOURCE_PATH')
     if body is not None:
         paths['common/scripts/workflow-state.py'] = body
@@ -9007,13 +9050,13 @@ def orchestration_action(store,command,payload):
                 and frame['context'].get('kind')=='task'
                 and frame['context'].get('run_id',store.run_id)==store.run_id):
             selected_run = store.load()['active_run']
-        current_snapshot=orchestration_execution_snapshot(store)
+        context=payload.get('context') if frame is None else payload.get('context',frame['context']) if command=='orchestration-resume' else frame['context']
+        current_snapshot=orchestration_execution_snapshot(store,context)
         if frame is None or command=='orchestration-resume':
             if 'execution_snapshot' in payload and payload['execution_snapshot']!=current_snapshot:raise WorkflowError('Orchestration execution snapshot differs from the actual current bundle/profile')
             payload={**payload,'execution_snapshot':current_snapshot}
         elif command!='orchestration-reconcile-actor' and frame.get('execution_snapshot')!=current_snapshot:raise WorkflowError('Core bundle/profile changed; reconcile original actors and explicitly resume the same orchestration')
         payload={key:value for key,value in payload.items() if key!='parent_policy_reconciliation'}
-        context=payload.get('context') if frame is None else payload.get('context',frame['context']) if command=='orchestration-resume' else frame['context']
         if frame is not None and command=='orchestration-resume' and frame['context'].get('session_id'):
             parent=clarification_read(store,frame['context']['session_id'])
             current=clarification_decision_context(parent,frame['context'].get('purpose'),frame['context'].get('question_id') if frame['context'].get('purpose')=='answer' else None)
@@ -9058,7 +9101,7 @@ def orchestration_action(store,command,payload):
                             and brief['semantic_fingerprint']==context['semantic_fingerprint']
                             and brief['content_fingerprint']==context['content_fingerprint']
                             and {row['check_id'] for row in brief['checks']}==set(frame['plan']['required_checks'])):
-                        if orchestration_execution_snapshot(store)!=current_snapshot:
+                        if orchestration_execution_snapshot(store,context)!=current_snapshot:
                             raise WorkflowError('The selected worktree snapshot changed during worker handoff')
                         result['worker_brief'] = brief
                     else:
@@ -9086,7 +9129,7 @@ def orchestration_action(store,command,payload):
                     if not payload.get('expected_source_hash'):raise WorkflowError('Orchestration mutation requires the inspected existing queue hash')
                     store.guard(payload['expected_source_hash'])
                 elif payload.get('expected_source_hash') is not None:raise WorkflowError('Orchestration queue context changed; reread before mutation')
-                if not cleanup and orchestration_execution_snapshot(store)!=current_snapshot:raise WorkflowError('Core execution inputs changed during the metadata operation')
+                if not cleanup and orchestration_execution_snapshot(store,context)!=current_snapshot:raise WorkflowError('Core execution inputs changed during the metadata operation')
                 scope_guard()
                 if reuse_requests:
                     current=incorporate_review_checks(store,frame,reuse_requests)
