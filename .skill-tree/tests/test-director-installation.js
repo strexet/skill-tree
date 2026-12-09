@@ -369,16 +369,27 @@ test('guided bootstrap applies only the reviewed projects and resumes a partial 
       area('alias', 'notes', { kind: 'existing', topology: 'separate', path: alias, scope: 'notes' }, 'general'),
     ],
   };
-  function invoke(operation, value) {
+  // The coordinator, source and new product may install serially. Each nested
+  // installation has a 120-second bound before the Core acknowledgement.
+  const applicationBudget = 3 * 120000 + 30000;
+  function invoke(operation, value, {phase = operation, timeout = 90000} = {}) {
     const input = write(directory, 'guided-request.json', JSON.stringify(value));
-    return spawn(PYTHON, ['-B', entry, operation, root, '--input', input], { timeout: 90000 });
+    const started = performance.now();
+    const result = spawnSync(PYTHON, ['-B', entry, operation, root, '--input', input],
+      {encoding: 'utf8', timeout});
+    const elapsed = Math.round(performance.now() - started);
+    if (phase !== operation) t.diagnostic(phase + ' elapsed ' + elapsed + ' ms');
+    assert.ifError(result.error && new Error(
+      phase + ' stopped after ' + elapsed + ' ms. ' + result.error.message
+      + '\n' + result.stdout + '\n' + result.stderr));
+    return result;
   }
 
   const sourceQueue = '# Retained source queue\r\n\r\n## Pending Task Format\r\n\r\n## Pending Queue\r\n\r\n## Prioritized Next Changes\r\n\r\n## Backlog\r\n';
   write(source, QUEUE, sourceQueue);
   const conflictPath = `${AGENTS}/skill-tree-work-through-next/SKILL.md`;
   write(source, conflictPath, '# Existing unrelated operation\n');
-  const preview = JSON.parse(pass(invoke('setup-preview', request)));
+  const preview = JSON.parse(pass(invoke('setup-preview', request, {phase: 'Preview reviewed setup'})));
   const input = { request, expected_preview_sha256: preview.preview_sha256 };
   assert.equal(invoke('setup-bootstrap', { ...input, expected_preview_sha256: 'a'.repeat(64) }).status, 2);
   assert.equal(fs.existsSync(root), false);
@@ -389,7 +400,7 @@ test('guided bootstrap applies only the reviewed projects and resumes a partial 
   assert.equal(fs.existsSync(root), false);
   fs.writeFileSync(path.join(existing, '.skill-tree/documents/project.md'), previous[4]);
 
-  const partial = invoke('setup-bootstrap', input);
+  const partial = invoke('setup-bootstrap', input, {phase: 'Apply until the reviewed collision', timeout: applicationBudget});
   assert.equal(partial.status, 2, partial.stdout + partial.stderr);
   const deferred = JSON.parse(partial.stdout);
   assert.equal(deferred.status, 'deferred', partial.stdout);
@@ -429,7 +440,7 @@ test('guided bootstrap applies only the reviewed projects and resumes a partial 
   assert.equal(fs.existsSync(shared), false);
   fs.rmSync(sharedParent, { recursive: true });
 
-  const result = JSON.parse(pass(invoke('setup-bootstrap', input)));
+  const result = JSON.parse(pass(invoke('setup-bootstrap', input, {phase: 'Resume the original setup', timeout: applicationBudget})));
   assert.equal(result.status, 'prepared');
   assert.deepEqual(read(root, STATE), retainedState);
   assert.equal(git(root, 'rev-parse', 'HEAD'), retainedHead);
@@ -451,7 +462,7 @@ test('guided bootstrap applies only the reviewed projects and resumes a partial 
 
   const journal = '.skill-tree/artifacts/director/setup-bootstrap.json';
   const retainedJournal = read(root, journal);
-  assert.deepEqual(JSON.parse(pass(invoke('setup-bootstrap', input))), result);
+  assert.deepEqual(JSON.parse(pass(invoke('setup-bootstrap', input, {phase: 'Verify the prepared replay', timeout: applicationBudget}))), result);
   assert.deepEqual(read(root, journal), retainedJournal);
   const sourceInput = '.skill-tree/templates/operations.json';
   const sourceBytes = read(source, sourceInput);
