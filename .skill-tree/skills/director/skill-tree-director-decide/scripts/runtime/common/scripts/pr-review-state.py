@@ -241,12 +241,36 @@ def repository_scope(snapshot):
     return {key: snapshot[key] for key in ('base_repository', 'head_repository', 'head_remote') if key in snapshot}
 
 
+def owned_profile_entries(root):
+    """Status entries of the run-owned admitted installation profile in this exact checkout."""
+    root = Path(root).resolve()
+    canonical = Path(ws.canonical(root)).resolve()
+    if canonical == root:
+        return set()
+    wf = owned_module('pr_owned_profile_workflow', Path(__file__).with_name('workflow-state.py'))
+    store = wf.Store(canonical, allow_unselected=True, neutral=True)
+    state = store.load() if store.state.is_file() and store.future.is_file() else None
+    registry = (state or {}).get('run_registry') or {}
+    owned = ws.owned_tracked_profile(root, ws.owned_checkout_profile(canonical, registry, root))
+    return {b' M ' + os.fsencode(relative) for relative in owned}
+
+
+def selected_owned_profile_entries(selected):
+    """Exempt the owned profile of a selected checkout; any failure to prove ownership exempts nothing."""
+    try:
+        path = Path(selected)
+        return owned_profile_entries(path) if path.is_absolute() and path.is_dir() else set()
+    except (ws.RunError, ReviewError, OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
 def preflight(root,payload):
     root=Path(root).resolve();ws.unfinished(root)
     current=ws.git(root,'symbolic-ref','--quiet','--short','HEAD')
     params=parameters(current,payload)
     if current!=params['source_branch']:raise ReviewError('Select the source branch worktree before publication')
-    if ws.git(root,'status','--porcelain'):raise ReviewError('Dirty worktree; preserve unrelated changes and make authorized scoped commits first')
+    status=[entry for entry in ws.local_git(root,'status','--porcelain','-z').stdout.split(b'\0') if entry]
+    if status and set(status)-owned_profile_entries(root):raise ReviewError('Dirty worktree; preserve unrelated changes and make authorized scoped commits first')
     remote=payload.get('remote','origin')
     if remote not in ws.git(root,'remote').splitlines():raise ReviewError('Unknown remote')
     url=ws.git(root,'remote','get-url',remote)
@@ -767,7 +791,8 @@ def existing_source_checkout(store, selected, record, publication_id, snapshot=N
         if allow_candidate_update:
             saved = candidate
     path, checkout = ws.verified_pr_source_worktree(store.root, selected, saved['source_branch'],
-                                                    saved['head'], allowed_metadata_path=allowed_metadata_path)
+                                                    saved['head'], allowed_metadata_path=allowed_metadata_path,
+                                                    owned_entries=selected_owned_profile_entries(selected))
     if ws.repo_id(path) != saved['repo_id']:
         raise ReviewError('The source checkout belongs to a different publication repository')
     remote = saved['remote']
@@ -869,7 +894,8 @@ def prepare_review_round(store, record, publication_id, snapshot, source_checkou
                           operations=pending)
     metadata_path = _review_path(store, publication_id).relative_to(store.root).as_posix()
     root, _ = ws.verified_pr_source_worktree(store.root, str(source_checkout), current['source_branch'],
-                                             current['head'], allowed_metadata_path=metadata_path)
+                                             current['head'], allowed_metadata_path=metadata_path,
+                                             owned_entries=selected_owned_profile_entries(str(source_checkout)))
     ws.unfinished(root)
     target = ws.branch(root, saved['target_branch'])
     source = ws.branch(root, saved['source_branch'])
@@ -1363,11 +1389,22 @@ def offline_candidate_git():
                 os.environ[name] = value
 
 
+def exact_committed_source(root, head):
+    """Compare checkout bytes with the head tree, allowing only the run-owned admitted profile."""
+    with tempfile.TemporaryDirectory(prefix='skill-tree-final-validation-') as temporary:
+        index = Path(temporary) / 'index'
+        ws.local_git(root, 'read-tree', head, index=index)
+        status = ws.local_git(root, '-c', 'core.filemode=true', 'status', '--porcelain', '-z',
+                              '--untracked-files=all', index=index).stdout
+    entries = {entry for entry in status.split(b'\0') if entry}
+    return not entries or not entries - owned_profile_entries(root)
+
 def final_validation_checkout(store, snapshot):
     if store is None or not snapshot.get('candidate_objects_required'):
         raise ReviewError('Final validation requires the verified source checkout and Git candidate')
     root, checkout = ws.verified_pr_source_worktree(
-        store.root, str(store.source_root), snapshot['source_branch'], snapshot['head'])
+        store.root, str(store.source_root), snapshot['source_branch'], snapshot['head'],
+        owned_entries=selected_owned_profile_entries(str(store.source_root)))
     target_ref = 'refs/remotes/' + snapshot['remote'] + '/' + snapshot['target_branch']
     if (ws.repo_id(root) != snapshot['repo_id']
             or ws.local_git_text(root, 'rev-parse', '--verify', target_ref + '^{commit}') != snapshot['base_oid']):
@@ -1378,12 +1415,8 @@ def final_validation_checkout(store, snapshot):
         raise ReviewError('Final validation remote differs from the reviewed remote')
     if set(existing_source_files({'path': str(root)}, snapshot)) != set(snapshot['changed_files']):
         raise ReviewError('Final validation requires the full reviewed diff')
-    with tempfile.TemporaryDirectory(prefix='skill-tree-final-validation-') as temporary:
-        index = Path(temporary) / 'index'
-        ws.local_git(root, 'read-tree', snapshot['head'], index=index)
-        if ws.local_git(root, '-c', 'core.filemode=true', 'status', '--porcelain', '-z',
-                        '--untracked-files=all', index=index).stdout:
-            raise ReviewError('Final validation requires the exact committed source bytes')
+    if not exact_committed_source(root, snapshot['head']):
+        raise ReviewError('Final validation requires the exact committed source bytes')
     return root, digest({'path': str(root), 'registration': checkout['checkout']})
 
 def final_validation_definition(root, head, path):

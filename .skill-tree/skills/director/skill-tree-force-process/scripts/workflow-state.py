@@ -630,6 +630,13 @@ def validate_run(run):
                 or not isinstance(initial['runtime_receipt_sha256'], str)
                 or not re.fullmatch('[a-f0-9]{64}', initial['runtime_receipt_sha256'])):
             raise WorkflowError('Corrupt initial worktree runtime receipt')
+        setup = initial.get('setup_files')
+        if 'setup_files' in initial and (initial['status'] != 'admitted' or 'runtime_receipt_sha256' in initial
+                or not isinstance(setup, dict)
+                or any(not isinstance(relative, str) or not workspaces.repository_relative(relative)
+                       or not isinstance(checksum, str) or not re.fullmatch('[a-f0-9]{64}', checksum)
+                       for relative, checksum in setup.items())):
+            raise WorkflowError('Corrupt initial worktree setup files')
     focus=run.get('maintenance')
     if focus is not None:
         if not isinstance(focus,dict) or not valid_id(focus.get('id'),'MF') or not run.get('stop_reason') or focus.get('execution_restriction')!='static-unit-only' or not focus.get('instruction') or not isinstance(focus.get('admission'),dict):raise WorkflowError('Corrupt maintenance scope')
@@ -3288,10 +3295,13 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         ignored = cleanup_source_evidence(store, run, scope['source_head'], checkout=path,
                                           publication=scope.get('publication'))
         retained = workspaces.cleanup_initial_runtime(path, run)
+        retained.update(workspaces.cleanup_initial_setup(path, run))
         retained.update(workspaces.cleanup_installed_files(path, run))
         # The content guard rehashes worktree bytes; evidence copies survive removal.
         retained.update({item['path']:item['sha256'] for item in ignored})
-        workspaces.cleanup_source_guard(path, scope['source_ref'], scope['source_head'], retained)
+        initial = run.get('initial_profile', {})
+        owned_profile = initial.get('profile_sha256') if initial.get('status') == 'admitted' else None
+        workspaces.cleanup_source_guard(path, scope['source_ref'], scope['source_head'], retained, owned_profile)
         cleanup_target_guard(store, scope)
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         reason = str(error) if isinstance(error, (WorkflowError, workspaces.RunError)) else 'Cleanup prerequisites could not be verified'
@@ -3313,10 +3323,13 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         return persist('deferred', reason + '. Inspect the original or staged checkout in Git worktree list')
     original = {**original, 'staged':True}
     persist('prepared', ignored=ignored)
+    admitted = None
     try:
         if cleanup_delivery_scope(store, run) != scope:
             raise WorkflowError('The confirmed delivery changed during cleanup')
         cleanup_target_guard(store, scope)
+        workspaces.cleanup_source_guard(staged, scope['source_ref'], scope['source_head'], retained, owned_profile)
+        admitted = workspaces.restore_owned_profile(staged, scope['source_head'], owned_profile)
         workspaces.cleanup_source_guard(staged, scope['source_ref'], scope['source_head'], retained)
         workspaces.remove_controller_worktree(store.root, staged)
         if workspaces.cleanup_checkout(store.root, registry, run, original) is not None:
@@ -3325,6 +3338,9 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         reason = str(error) if isinstance(error, (WorkflowError, workspaces.RunError)) else 'Git removal requires reconciliation'
         try:
             workspaces.restore_staged_worktree(store.root, registry, run, original)
+            current = workspaces.cleanup_checkout(store.root, registry, run, original)
+            if current is not None:
+                workspaces.reinstate_owned_profile(current, admitted, owned_profile)
         except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired):
             reason += '; inspect the original or staged checkout in Git worktree list'
         return persist('deferred', reason)
@@ -5298,6 +5314,10 @@ def finalize_initial_profile(store, caller, expected):
         run['initial_profile'].update(status='admitted', profile_sha256=receipt['profile_sha256'])
         if 'runtime_receipt_sha256' in receipt:
             run['initial_profile']['runtime_receipt_sha256'] = receipt['runtime_receipt_sha256']
+        else:
+            # An empty record marks an admission that found no setup journal, unlike a run admitted before the record.
+            run['initial_profile']['setup_files'] = workspaces.tracked_profile_setup_files(
+                store.source_root, run['initial_profile']['source_profile_sha256'], receipt['profile_sha256'])
         run.update(phase='implement', stop_reason=None, next_action='Implement selected task')
         store.save(text,state)
         return admitted

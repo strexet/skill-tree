@@ -717,7 +717,108 @@ def cleanup_installed_files(path, run):
     return result
 
 
-def cleanup_source_guard(path, source_ref, source_head, retained=None):
+SETUP_JOURNAL = '.skill-tree/installation/.last-transaction.json'
+SETUP_BACKUPS = '.skill-tree/installation/.backups'
+SETUP_STAGING = '.skill-tree/installation/.staging'
+SETUP_ACTIVE_JOURNAL = '.skill-tree/installation/.journal.json'
+SETUP_JOURNAL_LIMIT = 64 * 1024
+
+
+def installer_file_tree(sha256):
+    """The installer's tree digest of one regular file with the given content digest."""
+    return hashlib.sha256((json.dumps({'': sha256}, indent=2) + '\n').encode()).hexdigest()
+
+
+def tracked_profile_setup_files(path, source_profile_sha256, profile_sha256):
+    """Authenticate the setup journal that replaced a tracked profile and return the exact file digests."""
+    path = Path(path)
+    if not path_absent(path/SETUP_STAGING) or not path_absent(path/SETUP_ACTIVE_JOURNAL):
+        return {}
+    journal, backups = path/SETUP_JOURNAL, path/SETUP_BACKUPS
+    if any(item.is_symlink() for item in (path/'.skill-tree', path/'.skill-tree/installation', journal, backups)):
+        return {}
+    if path_absent(journal) or not journal.is_file() or path_absent(backups) or not backups.is_dir():
+        return {}
+    with journal.open('rb') as stream:
+        raw = stream.read(SETUP_JOURNAL_LIMIT + 1)
+    try:
+        record = json.loads(raw) if len(raw) <= SETUP_JOURNAL_LIMIT else None
+    except (ValueError, RecursionError):
+        return {}
+    if (not isinstance(record, dict) or set(record) != {'schema', 'channel', 'project_root', 'entries'}
+            or record['schema'] != 1 or record['channel'] != 'core'
+            or record['project_root'] != os.path.realpath(path)
+            or not isinstance(record['entries'], list) or len(record['entries']) != 1):
+        return {}
+    entry = record['entries'][0]
+    if (not isinstance(entry, dict) or set(entry) != {'backup', 'dest', 'next', 'old', 'staged'}
+            or entry['dest'] != PROFILE_FILE or not isinstance(entry['backup'], str)
+            or entry['old'] != installer_file_tree(source_profile_sha256)
+            or entry['next'] != installer_file_tree(profile_sha256)):
+        return {}
+    slot = re.fullmatch(re.escape(SETUP_BACKUPS) + r'/([0-9]+)', entry['backup'])
+    if not slot or entry['staged'] != SETUP_STAGING + '/' + slot[1]:
+        return {}
+    with os.scandir(backups) as children:
+        names = [child.name for child in children]
+    files = {SETUP_JOURNAL: hashlib.sha256(raw).hexdigest(), entry['backup']: source_profile_sha256}
+    if names != [slot[1]] or not retained_file_matches(path, entry['backup'], files):
+        return {}
+    return files
+
+
+def cleanup_initial_setup(path, run):
+    """Recover the tracked-profile setup files that admission recorded or the strict journal check proves."""
+    initial = run.get('initial_profile', {})
+    if initial.get('status') != 'admitted' or 'runtime_receipt_sha256' in initial:
+        return {}
+    files = tracked_profile_setup_files(path, initial['source_profile_sha256'], initial['profile_sha256'])
+    # Runs admitted before setup_files existed rely on the strict check alone until they finish.
+    recorded = initial.get('setup_files')
+    return files if recorded is None or recorded == files else {}
+
+
+def owned_tracked_profile(path, owned_profile):
+    """Name the tracked profile only while the checkout holds the run's admitted bytes and the committed index entry."""
+    if (owned_profile and retained_file_matches(Path(path), PROFILE_FILE, {PROFILE_FILE: owned_profile})
+            and not local_git(path, 'diff', '--cached', '--quiet', '--', PROFILE_FILE, accepted=(0, 1)).returncode):
+        return {PROFILE_FILE}
+    return set()
+
+
+def owned_checkout_profile(canonical_root, registry, checkout):
+    """Return the admitted profile digest of the exact run whose locator names this checkout."""
+    target = os.path.realpath(checkout)
+    worktrees = (runtime(canonical_root) or {}).get('worktrees', {})
+    matches = [run_id for run_id, location in worktrees.items()
+               if isinstance(location, str) and os.path.realpath(location) == target]
+    if len(matches) != 1:
+        return None
+    initial = (registry.get('runs', {}).get(matches[0]) or {}).get('initial_profile', {})
+    if initial.get('status') != 'admitted' or initial.get('worktree_path_sha256') != locator_path_sha256(target):
+        return None
+    return initial.get('profile_sha256')
+
+
+def restore_owned_profile(path, source_head, owned_profile):
+    """Return a run-owned tracked profile to the committed bytes and report the admitted bytes it replaced."""
+    if not owned_tracked_profile(path, owned_profile):
+        return None
+    admitted = (Path(path)/PROFILE_FILE).read_bytes()
+    local_git(path, 'restore', '--source=' + source_head, '--staged', '--worktree', '--', PROFILE_FILE)
+    return admitted
+
+
+def reinstate_owned_profile(path, admitted, owned_profile):
+    """Put the admitted bytes back after a failed removal so a retry still identifies the installed files."""
+    target = Path(path)/PROFILE_FILE
+    if (admitted is None or hashlib.sha256(admitted).hexdigest() != owned_profile
+            or target.is_symlink() or not target.is_file()):
+        return
+    target.write_bytes(admitted)
+
+
+def cleanup_source_guard(path, source_ref, source_head, retained=None, owned_profile=None):
     retained = retained or {}
     current = checked_out_branch(path)
     if (current['ref'], current['head']) != (source_ref, source_head):
@@ -737,7 +838,8 @@ def cleanup_source_guard(path, source_ref, source_head, retained=None):
     if any(local_git(path, 'merge-base', '--is-ancestor', head, source_head, accepted=(0, 1, 128)).returncode
            for head in recovery_heads - {source_head}):
         raise RunError('The selected worktree has recovery objects outside the delivered source history')
-    if local_worktree_dirt(path, allow_staged=True):
+    owned = owned_tracked_profile(path, owned_profile)
+    if local_worktree_dirt(path, allow_staged=True) - owned:
         raise RunError('The selected worktree contains local, untracked or ignored content')
     # A checkout index can consider same-size, timestamp-preserving writes clean.
     with tempfile.TemporaryDirectory(prefix='skill-tree-cleanup-index-') as temporary:
@@ -746,7 +848,8 @@ def cleanup_source_guard(path, source_ref, source_head, retained=None):
         status = local_git(path, '-c', 'core.filemode=true', 'status', '--porcelain', '-z',
                 '--ignore-submodules=none', '--untracked-files=all', '--ignored=matching', index=index).stdout
         directories = {parent.as_posix() for relative in retained for parent in Path(relative).parents}
-        if any(not retained_ignored_entry(path, entry, retained, directories)
+        accepted = {b' M '+os.fsencode(relative) for relative in owned}
+        if any(entry not in accepted and not retained_ignored_entry(path, entry, retained, directories)
                for entry in status.split(b'\0') if entry):
             raise RunError('The selected worktree contains local, untracked or ignored content')
 
@@ -1304,7 +1407,8 @@ def checked_out_branch(root):
     return {'ref': ref, 'head': head, 'checkout': checkout}
 
 
-def verified_pr_source_worktree(canonical_root, selected, source_branch, head, *, allowed_metadata_path=None):
+def verified_pr_source_worktree(canonical_root, selected, source_branch, head, *, allowed_metadata_path=None,
+                                owned_entries=frozenset()):
     local_git_environment()
     if not isinstance(selected,str):
         raise RunError('PR resume requires an exact source checkout path')
@@ -1325,7 +1429,9 @@ def verified_pr_source_worktree(canonical_root, selected, source_branch, head, *
         dirty = local_worktree_dirt(path)
         dirty.discard(allowed_metadata_path)
     else:
-        dirty = local_git(path,'status','--porcelain','-z').stdout
+        # A run-owned admitted profile is the only status entry a caller may exempt.
+        status = local_git(path,'status','--porcelain','-z').stdout
+        dirty = {entry for entry in status.split(b'\0') if entry} - set(owned_entries)
     if dirty:
         raise RunError('The selected PR source worktree has uncommitted changes')
     return path,identity

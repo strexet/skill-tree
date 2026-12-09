@@ -1,4 +1,5 @@
 """Resumable, verified local Git delivery fixtures."""
+import hashlib
 import importlib.util
 import json
 import os
@@ -419,6 +420,192 @@ class LocalDeliveryTests(unittest.TestCase):
         self.assertEqual(len(cleaned['ignored_evidence']), 1)
         self.assertTrue((self.root/cleaned['ignored_evidence'][0]['retained_path']).is_file())
         self.assertEqual(wf.cleanup_controller_worktree(store), cleaned)
+
+    def tracked_profile_fixture(self):
+        """Deliver a tracked installation profile whose admitted bytes setup will later write."""
+        self.start_reviewed_controller('all')
+        identity = wf.execution_run(self.selected.load()['active_run'])['admission']['identity']
+        self.profile_bytes = {
+            'committed': json.dumps({'identity': identity, 'committed': True}),
+            'admitted': json.dumps({'identity': identity, 'bundle_digests': {}, 'destinations': {}})}
+        self.profile_digests = {key: hashlib.sha256(value.encode()).hexdigest()
+                                for key, value in self.profile_bytes.items()}
+        (self.source/ws.PROFILE_FILE).parent.mkdir(parents=True, exist_ok=True)
+        self.accept_scoped_source(self.tid, commit_evidence=True,
+                                  extra={ws.PROFILE_FILE: self.profile_bytes['committed']})
+        self.ignore_in_checkout('/'+ws.SETUP_BACKUPS+'/')
+        self.ignore_in_checkout('/'+ws.SETUP_JOURNAL)
+
+    def install_admitted_profile(self):
+        """Replace the tracked profile through a setup journal, as the tracked installation does."""
+        (self.source/ws.PROFILE_FILE).write_text(self.profile_bytes['admitted'])
+        backups = self.source/ws.SETUP_BACKUPS
+        backups.mkdir()
+        (backups/'7').write_text(self.profile_bytes['committed'])
+        journal = {'schema': 1, 'channel': 'core', 'project_root': os.path.realpath(self.source),
+                   'entries': [{'backup': ws.SETUP_BACKUPS+'/7', 'dest': ws.PROFILE_FILE,
+                                'next': ws.installer_file_tree(self.profile_digests['admitted']),
+                                'old': ws.installer_file_tree(self.profile_digests['committed']),
+                                'staged': ws.SETUP_STAGING+'/7'}]}
+        (self.source/ws.SETUP_JOURNAL).write_text(json.dumps(journal))
+        return journal
+
+    def admit_tracked_profile(self, **extra):
+        with self.selected.lock():
+            state = self.selected.load()
+            state['active_run']['initial_profile'] = {
+                'status': 'admitted', 'claimed_task_ids': [self.tid],
+                'worktree_path_sha256': ws.locator_path_sha256(self.source),
+                'source_profile_sha256': self.profile_digests['committed'],
+                'profile_sha256': self.profile_digests['admitted'], **extra}
+            self.selected.save(self.selected.text(), state)
+
+    def record_setup_files(self, setup):
+        """Change the delivered run's recorded setup files after the merge, as an older admission would."""
+        store = wf.Store(self.root, self.run['id'])
+        with store.lock():
+            state = store.load()
+            state['run_registry']['runs'][self.run['id']]['initial_profile']['setup_files'] = setup
+            store.save(store.text(), state)
+
+    def test_cleanup_restores_the_owned_tracked_profile_behind_a_verified_setup_journal(self):
+        self.tracked_profile_fixture()
+        self.admit_tracked_profile()
+        self.finish_reviewed_fixture()
+        journal = self.install_admitted_profile()
+        stray = self.source/'source.py'
+        stray.write_text(stray.read_text()+'# local edit\n')
+        held = apply_historical_reviewed_merge(self.selected)
+        self.assertEqual(held['delivery']['status'], 'merged')
+        self.assertEqual(held['delivery']['worktree_cleanup']['status'], 'deferred')
+        self.assertIn('local, untracked or ignored content', held['delivery']['worktree_cleanup']['reason'])
+        self.git(self.source, 'checkout', '--', 'source.py')
+        store = wf.Store(self.root, self.run['id'])
+        path = self.source/ws.SETUP_JOURNAL
+        for change in ({'channel': 'other'}, {'project_root': str(self.root)}, {'extra': 1},
+                       {'entries': journal['entries']*2},
+                       {'entries': [{**journal['entries'][0], 'staged': ws.SETUP_STAGING+'/8'}]},
+                       {'entries': [{**journal['entries'][0], 'dest': GENERATION}]},
+                       {'entries': [{**journal['entries'][0], 'old': 'd'*64}]},
+                       {'entries': [{**journal['entries'][0], 'next': journal['entries'][0]['old']}]}):
+            with self.subTest(change=sorted(change)):
+                path.write_text(json.dumps({**journal, **change}))
+                self.assertEqual(wf.cleanup_controller_worktree(store)['status'], 'deferred')
+        path.write_text(json.dumps(journal))
+        backups = self.source/ws.SETUP_BACKUPS
+        (backups/'8').write_text('another backup')
+        self.assertEqual(wf.cleanup_controller_worktree(store)['status'], 'deferred')
+        (backups/'8').unlink()
+        (self.source/ws.SETUP_STAGING).mkdir()
+        self.assertEqual(wf.cleanup_controller_worktree(store)['status'], 'deferred')
+        (self.source/ws.SETUP_STAGING).rmdir()
+        (backups/'7').write_text('changed backup')
+        self.assertEqual(wf.cleanup_controller_worktree(store)['status'], 'deferred')
+        (backups/'7').write_text(self.profile_bytes['committed'])
+        profile = self.source/ws.PROFILE_FILE
+        profile.write_text(self.profile_bytes['admitted']+' ')
+        self.assertEqual(wf.cleanup_controller_worktree(store)['status'], 'deferred')
+        profile.write_text(self.profile_bytes['admitted'])
+        cleaned = wf.cleanup_controller_worktree(store)
+        self.assertEqual(cleaned['status'], 'removed', cleaned.get('reason'))
+        self.assertFalse(self.source.exists())
+        self.assertEqual(wf.cleanup_controller_worktree(store), cleaned)
+
+    def test_cleanup_accepts_a_committed_tracked_profile_and_honours_recorded_setup_files(self):
+        self.tracked_profile_fixture()
+        self.admit_tracked_profile()
+        self.finish_reviewed_fixture()
+        self.install_admitted_profile()
+        setup = ws.tracked_profile_setup_files(self.source, self.profile_digests['committed'],
+                                              self.profile_digests['admitted'])
+        self.assertEqual(sorted(setup), [ws.SETUP_BACKUPS+'/7', ws.SETUP_JOURNAL])
+        self.git(self.source, 'checkout', '--', ws.PROFILE_FILE)
+        self.record_setup_files({**setup, ws.SETUP_JOURNAL: 'e'*64})
+        held = apply_historical_reviewed_merge(self.selected)
+        self.assertEqual(held['delivery']['worktree_cleanup']['status'], 'deferred')
+        self.record_setup_files(setup)
+        cleaned = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(cleaned['status'], 'removed', cleaned.get('reason'))
+        self.assertFalse(self.source.exists())
+
+    def test_cleanup_keeps_a_staged_profile_and_reinstates_admitted_bytes_after_failed_removal(self):
+        self.tracked_profile_fixture()
+        self.admit_tracked_profile()
+        self.finish_reviewed_fixture()
+        self.install_admitted_profile()
+        self.git(self.source, 'add', '--', ws.PROFILE_FILE)
+        held = apply_historical_reviewed_merge(self.selected)
+        self.assertEqual(held['delivery']['worktree_cleanup']['status'], 'deferred')
+        self.assertEqual(self.git(self.source, 'diff', '--cached', '--name-only'), ws.PROFILE_FILE)
+        self.git(self.source, 'restore', '--staged', '--', ws.PROFILE_FILE)
+        store = wf.Store(self.root, self.run['id'])
+        with patch.object(ws, 'remove_controller_worktree', side_effect=ws.RunError('fixture removal failure')):
+            failed = wf.cleanup_controller_worktree(store)
+        self.assertEqual(failed['status'], 'deferred')
+        self.assertIn('fixture removal failure', failed['reason'])
+        self.assertEqual((self.source/ws.PROFILE_FILE).read_text(), self.profile_bytes['admitted'])
+        cleaned = wf.cleanup_controller_worktree(store)
+        self.assertEqual(cleaned['status'], 'removed', cleaned.get('reason'))
+        self.assertFalse(self.source.exists())
+
+    def test_admission_records_the_verified_setup_files_or_an_empty_map(self):
+        self.tracked_profile_fixture()
+        for name, installed in (('journal', True), ('none', False)):
+            with self.subTest(name):
+                if installed:
+                    self.install_admitted_profile()
+                with self.selected.lock():
+                    state = self.selected.load()
+                    state['active_run']['initial_profile'] = {
+                        'status': 'pending', 'claimed_task_ids': [self.tid],
+                        'worktree_path_sha256': ws.locator_path_sha256(self.source),
+                        'source_profile_sha256': self.profile_digests['committed']}
+                    self.selected.save(self.selected.text(), state)
+                admission = wf.execution_run(self.selected.load()['active_run'])['admission']
+                receipt = {'admission': admission, 'profile_sha256': self.profile_digests['admitted']}
+                with patch.object(ws, 'initial_profile_context',
+                                  side_effect=lambda store, *_: {'state_sha256': wf.file_hash(store.state)}), \
+                        patch.object(wf, 'initial_profile_installer', return_value=receipt):
+                    wf.finalize_initial_profile(self.selected, self.root, None)
+                initial = self.selected.load()['run_registry']['runs'][self.run['id']]['initial_profile']
+                expected = ws.tracked_profile_setup_files(
+                    self.source, self.profile_digests['committed'], self.profile_digests['admitted'])
+                self.assertEqual(bool(expected), installed)
+                self.assertEqual((initial['status'], initial['setup_files']), ('admitted', expected))
+                if installed:
+                    for path in (ws.SETUP_JOURNAL, ws.SETUP_BACKUPS+'/7'):
+                        (self.source/path).unlink()
+                    (self.source/ws.SETUP_BACKUPS).rmdir()
+
+    def test_setup_files_are_only_valid_on_an_admitted_profile_without_a_runtime_receipt(self):
+        self.tracked_profile_fixture()
+        self.install_admitted_profile()
+        setup = ws.tracked_profile_setup_files(self.source, self.profile_digests['committed'],
+                                              self.profile_digests['admitted'])
+        self.admit_tracked_profile(setup_files=setup)
+        run = self.selected.load()['run_registry']['runs'][self.run['id']]
+        self.assertEqual(run['initial_profile']['setup_files'], setup)
+        initial = run['initial_profile']
+        wf.validate_run({**run, 'initial_profile': {**initial, 'setup_files': {}}})
+        for name, change in (('list', {'setup_files': []}), ('outside', {'setup_files': {'../outside': 'a'*64}}),
+                             ('digest', {'setup_files': {ws.SETUP_JOURNAL: 'not-a-digest'}}),
+                             ('receipt', {'runtime_receipt_sha256': 'a'*64}),
+                             ('pending', {'status': 'pending'})):
+            with self.subTest(name), self.assertRaisesRegex(wf.WorkflowError, 'setup files'):
+                wf.validate_run({**run, 'initial_profile': {**initial, **change}})
+
+    def test_publication_checks_exempt_only_the_owned_admitted_profile(self):
+        self.tracked_profile_fixture()
+        self.install_admitted_profile()
+        spec = importlib.util.spec_from_file_location('owned_profile_pr', CORE/'common/scripts/pr-review-state.py')
+        pr = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pr)
+        self.assertEqual(pr.owned_profile_entries(self.source), set())
+        self.admit_tracked_profile()
+        self.assertEqual(pr.owned_profile_entries(self.source), {b' M '+ws.PROFILE_FILE.encode()})
+        self.assertEqual(pr.owned_profile_entries(self.root), set())
+        (self.source/ws.PROFILE_FILE).write_text(self.profile_bytes['admitted']+' ')
+        self.assertEqual(pr.owned_profile_entries(self.source), set())
 
     def test_cleanup_removes_worktree_holding_only_verified_ignored_evidence(self):
         self.start_reviewed_controller('all')
