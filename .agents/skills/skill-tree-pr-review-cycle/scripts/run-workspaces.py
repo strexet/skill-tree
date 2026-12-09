@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Git workspaces, canonical queue routing and compatible multi-run metadata."""
 from collections import deque
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 import hashlib
 import json
@@ -14,11 +14,16 @@ import stat
 import subprocess
 import tempfile
 from threading import Timer
+from time import monotonic, sleep
 import unicodedata
 import uuid
 
 class RunError(ValueError):
     pass
+
+class PublicationLockBusy(RunError):
+    lock_kind = 'publication'
+
 
 class LocalRefRejected(RunError):
     """The protected ref gate rejected the write before touching the target checkout."""
@@ -278,12 +283,16 @@ def branch(root, name):
     git(root, 'check-ref-format', '--branch', name)
     return name
 
+def working_branch(root, run_id, payload):
+    name = payload.get('branch', payload.get('branch_prefix', 'skill-tree/') + run_id.lower())
+    return branch(root, name)
+
 def workspace_identity(store, rid, payload, existing=False, launch=None):
     if launch is not None:
         base = launch['ref'].removeprefix('refs/heads/')
         if payload.get('base_branch', base) != base:
             raise RunError('Reviewed local delivery starts from the checked-out launch branch')
-        working = branch(store.root, payload.get('branch', payload.get('branch_prefix', 'codex/')+rid.lower()))
+        working = working_branch(store.root, rid, payload)
         if working == base:
             raise RunError('The run branch must differ from the checked-out launch branch')
         return {'repo_id':repo_id(store.root),'remote':None,'remote_id':None,'base_branch':base,
@@ -304,7 +313,7 @@ def workspace_identity(store, rid, payload, existing=False, launch=None):
         git(store.root, 'fetch', '--no-tags', remote)
         ref = 'refs/remotes/'+remote+'/'+base
     commit = git(store.root, 'rev-parse', '--verify', ref+'^{commit}')
-    working = branch(store.root, payload.get('branch', payload.get('branch_prefix', 'codex/')+rid.lower()))
+    working = working_branch(store.root, rid, payload)
     if working == base:
         raise RunError('Working branch differs from base_branch')
     if existing:
@@ -392,6 +401,8 @@ def activate_worktree_locator(root, data, run_id, path):
 
 def provision(store, run, payload):
     """Reserve claims first; interrupted provisioning retains the same run ID."""
+    # Linked registration requires a supported environment. Check before remote lookup or fetch.
+    local_git_environment()
     policy = run.get('reviewed_local_delivery')
     spec = workspace_identity(store, run['id'], payload, launch=policy['launch'] if policy else None)
     common = common_dir(store.root)
@@ -665,7 +676,150 @@ def verify_external_worktree_removal(root, registry, run, requested, attempt):
     return locator_path_sha256(origin)
 
 
-def cleanup_source_guard(path, source_ref, source_head):
+def read_cleanup_record(path, expected):
+    """Parse only the same regular-file bytes authenticated by the run."""
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, 'rb') as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise RunError('Owned runtime metadata must be a regular file')
+        data = stream.read(16 * 1024 * 1024 + 1)
+    if len(data) > 16 * 1024 * 1024 or hashlib.sha256(data).hexdigest() != expected:
+        raise RunError('The recorded runtime metadata digest changed')
+    return json.loads(data)
+
+
+def cleanup_initial_runtime(path, run):
+    """Read the exact initial installer preimages from the owned Git registration."""
+    receipt = task_index_path(path).parent/'skill-tree-initial-runtime.json'
+    expected = run.get('initial_profile', {}).get('runtime_receipt_sha256')
+    if not expected:
+        return {}
+    if path_absent(receipt):
+        raise RunError('The recorded initial installer runtime receipt is missing')
+    record = read_cleanup_record(receipt, expected)
+    files = record.get('files') if isinstance(record, dict) else None
+    if (not isinstance(files, dict) or record.get('owner') != run['workspace'].get('cleanup_owner')
+            or any(not repository_relative(relative) or not isinstance(checksum, str)
+                   or not re.fullmatch(r'[a-f0-9]{64}', checksum) for relative, checksum in files.items())):
+        raise RunError('The initial installer runtime receipt does not match the owned run')
+    return files
+
+
+def cleanup_installed_files(path, run):
+    """Recover the installed ignored package identities from the admitted profile."""
+    expected = run.get('initial_profile', {}).get('profile_sha256')
+    if not expected or not retained_file_matches(path, PROFILE_FILE, {PROFILE_FILE:expected}):
+        return {}
+    record = read_cleanup_record(path/PROFILE_FILE, expected)
+    result = {PROFILE_FILE:expected, **record['bundle_digests']}
+    for directory, package in record['destinations'].items():
+        result.update({directory+'/'+relative:checksum for relative, checksum in package['files'].items()})
+    return result
+
+
+SETUP_JOURNAL = '.skill-tree/installation/.last-transaction.json'
+SETUP_BACKUPS = '.skill-tree/installation/.backups'
+SETUP_STAGING = '.skill-tree/installation/.staging'
+SETUP_ACTIVE_JOURNAL = '.skill-tree/installation/.journal.json'
+SETUP_JOURNAL_LIMIT = 64 * 1024
+
+
+def installer_file_tree(sha256):
+    """The installer's tree digest of one regular file with the given content digest."""
+    return hashlib.sha256((json.dumps({'': sha256}, indent=2) + '\n').encode()).hexdigest()
+
+
+def tracked_profile_setup_files(path, source_profile_sha256, profile_sha256):
+    """Authenticate the setup journal that replaced a tracked profile and return the exact file digests."""
+    path = Path(path)
+    if not path_absent(path/SETUP_STAGING) or not path_absent(path/SETUP_ACTIVE_JOURNAL):
+        return {}
+    journal, backups = path/SETUP_JOURNAL, path/SETUP_BACKUPS
+    if any(item.is_symlink() for item in (path/'.skill-tree', path/'.skill-tree/installation', journal, backups)):
+        return {}
+    if path_absent(journal) or not journal.is_file() or path_absent(backups) or not backups.is_dir():
+        return {}
+    with journal.open('rb') as stream:
+        raw = stream.read(SETUP_JOURNAL_LIMIT + 1)
+    try:
+        record = json.loads(raw) if len(raw) <= SETUP_JOURNAL_LIMIT else None
+    except (ValueError, RecursionError):
+        return {}
+    if (not isinstance(record, dict) or set(record) != {'schema', 'channel', 'project_root', 'entries'}
+            or record['schema'] != 1 or record['channel'] != 'core'
+            or record['project_root'] != os.path.realpath(path)
+            or not isinstance(record['entries'], list) or len(record['entries']) != 1):
+        return {}
+    entry = record['entries'][0]
+    if (not isinstance(entry, dict) or set(entry) != {'backup', 'dest', 'next', 'old', 'staged'}
+            or entry['dest'] != PROFILE_FILE or not isinstance(entry['backup'], str)
+            or entry['old'] != installer_file_tree(source_profile_sha256)
+            or entry['next'] != installer_file_tree(profile_sha256)):
+        return {}
+    slot = re.fullmatch(re.escape(SETUP_BACKUPS) + r'/([0-9]+)', entry['backup'])
+    if not slot or entry['staged'] != SETUP_STAGING + '/' + slot[1]:
+        return {}
+    with os.scandir(backups) as children:
+        names = [child.name for child in children]
+    files = {SETUP_JOURNAL: hashlib.sha256(raw).hexdigest(), entry['backup']: source_profile_sha256}
+    if names != [slot[1]] or not retained_file_matches(path, entry['backup'], files):
+        return {}
+    return files
+
+
+def cleanup_initial_setup(path, run):
+    """Recover the tracked-profile setup files that admission recorded or the strict journal check proves."""
+    initial = run.get('initial_profile', {})
+    if initial.get('status') != 'admitted' or 'runtime_receipt_sha256' in initial:
+        return {}
+    files = tracked_profile_setup_files(path, initial['source_profile_sha256'], initial['profile_sha256'])
+    # Runs admitted before setup_files existed rely on the strict check alone until they finish.
+    recorded = initial.get('setup_files')
+    return files if recorded is None or recorded == files else {}
+
+
+def owned_tracked_profile(path, owned_profile):
+    """Name the tracked profile only while the checkout holds the run's admitted bytes and the committed index entry."""
+    if (owned_profile and retained_file_matches(Path(path), PROFILE_FILE, {PROFILE_FILE: owned_profile})
+            and not local_git(path, 'diff', '--cached', '--quiet', '--', PROFILE_FILE, accepted=(0, 1)).returncode):
+        return {PROFILE_FILE}
+    return set()
+
+
+def owned_checkout_profile(canonical_root, registry, checkout):
+    """Return the admitted profile digest of the exact run whose locator names this checkout."""
+    target = os.path.realpath(checkout)
+    worktrees = (runtime(canonical_root) or {}).get('worktrees', {})
+    matches = [run_id for run_id, location in worktrees.items()
+               if isinstance(location, str) and os.path.realpath(location) == target]
+    if len(matches) != 1:
+        return None
+    initial = (registry.get('runs', {}).get(matches[0]) or {}).get('initial_profile', {})
+    if initial.get('status') != 'admitted' or initial.get('worktree_path_sha256') != locator_path_sha256(target):
+        return None
+    return initial.get('profile_sha256')
+
+
+def restore_owned_profile(path, source_head, owned_profile):
+    """Return a run-owned tracked profile to the committed bytes and report the admitted bytes it replaced."""
+    if not owned_tracked_profile(path, owned_profile):
+        return None
+    admitted = (Path(path)/PROFILE_FILE).read_bytes()
+    local_git(path, 'restore', '--source=' + source_head, '--staged', '--worktree', '--', PROFILE_FILE)
+    return admitted
+
+
+def reinstate_owned_profile(path, admitted, owned_profile):
+    """Put the admitted bytes back after a failed removal so a retry still identifies the installed files."""
+    target = Path(path)/PROFILE_FILE
+    if (admitted is None or hashlib.sha256(admitted).hexdigest() != owned_profile
+            or target.is_symlink() or not target.is_file()):
+        return
+    target.write_bytes(admitted)
+
+
+def cleanup_source_guard(path, source_ref, source_head, retained=None, owned_profile=None):
+    retained = retained or {}
     current = checked_out_branch(path)
     if (current['ref'], current['head']) != (source_ref, source_head):
         raise RunError('The worktree branch or head changed after delivery')
@@ -684,15 +838,57 @@ def cleanup_source_guard(path, source_ref, source_head):
     if any(local_git(path, 'merge-base', '--is-ancestor', head, source_head, accepted=(0, 1, 128)).returncode
            for head in recovery_heads - {source_head}):
         raise RunError('The selected worktree has recovery objects outside the delivered source history')
-    if local_worktree_dirt(path, allow_staged=True):
+    owned = owned_tracked_profile(path, owned_profile)
+    if local_worktree_dirt(path, allow_staged=True) - owned:
         raise RunError('The selected worktree contains local, untracked or ignored content')
     # A checkout index can consider same-size, timestamp-preserving writes clean.
     with tempfile.TemporaryDirectory(prefix='skill-tree-cleanup-index-') as temporary:
         index = Path(temporary)/'index'
         local_git(path, 'read-tree', source_head, index=index)
-        if local_git(path, '-c', 'core.filemode=true', 'status', '--porcelain', '-z',
-                '--ignore-submodules=none', '--untracked-files=all', '--ignored=matching', index=index).stdout:
+        status = local_git(path, '-c', 'core.filemode=true', 'status', '--porcelain', '-z',
+                '--ignore-submodules=none', '--untracked-files=all', '--ignored=matching', index=index).stdout
+        directories = {parent.as_posix() for relative in retained for parent in Path(relative).parents}
+        accepted = {b' M '+os.fsencode(relative) for relative in owned}
+        if any(entry not in accepted and not retained_ignored_entry(path, entry, retained, directories)
+               for entry in status.split(b'\0') if entry):
             raise RunError('The selected worktree contains local, untracked or ignored content')
+
+
+def retained_ignored_entry(path, entry, retained, directories):
+    """Check actual ignored directory contents, including empty directories and symlinks."""
+    if not retained or not entry.startswith(b'!! '):
+        return False
+    relative = os.fsdecode(entry[3:]).removesuffix('/')
+    if entry.endswith(b'/'):
+        return retained_ignored_directory(path, relative, retained, directories)
+    return retained_file_matches(path, relative, retained)
+
+
+def retained_ignored_directory(path, relative, retained, directories):
+    directory = path/relative
+    if relative not in directories or directory.is_symlink() or not directory.is_dir():
+        return False
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            child = relative+'/'+entry.name
+            if entry.is_dir(follow_symlinks=False):
+                if not retained_ignored_directory(path, child, retained, directories):
+                    return False
+            elif not retained_file_matches(path, child, retained):
+                return False
+    return True
+
+def retained_file_matches(path, relative, retained):
+    expected = retained.get(relative)
+    target = path/relative
+    if (expected is None or any((path/parent).is_symlink() for parent in Path(relative).parents)
+            or target.is_symlink() or not target.is_file()):
+        return False
+    digest = hashlib.sha256()
+    with target.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b''):
+            digest.update(chunk)
+    return digest.hexdigest() == expected
 
 
 def remove_controller_worktree(root, path):
@@ -736,10 +932,23 @@ def cleanup_target_head(root, target_ref, remote=None, remote_id=None):
     return fields[0].decode('ascii')
 
 
+def repository_relative(relative):
+    return (isinstance(relative, str) and not Path(relative).is_absolute()
+            and all(part not in {'', '.', '..'} for part in relative.split('/')) and '\0' not in relative)
+
+
+def ignored_by_checkout(root, relative):
+    """Report whether the checkout's Git ignore rules exclude an untracked path."""
+    # check-ignore rejects literal pathspec magic, so reject other magic prefixes here.
+    if not repository_relative(relative) or relative.startswith(':'):
+        return False
+    return local_git(root, 'check-ignore', '--quiet', '--no-index', '--', relative,
+                     accepted=(0, 1), literal_pathspecs=False).returncode == 0
+
+
 def committed_file_hash(root, head, relative):
     if (not isinstance(head, str) or not re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', head)
-            or not isinstance(relative, str) or Path(relative).is_absolute()
-            or any(part in {'', '.', '..'} for part in relative.split('/')) or '\0' in relative):
+            or not repository_relative(relative)):
         return None
     entry = local_git(root, 'ls-tree', '-z', head, '--', relative, accepted=(0, 128))
     details, separator, name = entry.stdout.partition(b'\t')
@@ -903,13 +1112,38 @@ def resource(store, payload):
         store.save(text,state)
         return result
 
+METADATA_LOCK_WAIT_SECONDS = 3
+
+
+def acquire_metadata_lock(path, *, wait_seconds):
+    deadline = monotonic() + wait_seconds
+    while True:
+        try:
+            return os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise
+            sleep(min(0.1, remaining))
+
+
+def lock_error_details(error, command, *, action=None):
+    kind = getattr(error, 'lock_kind', None)
+    if kind not in ('queue-writer', 'installation', 'publication'):
+        return {}
+    lock = {'kind': kind, 'command': command}
+    if action:
+        lock['action'] = action
+    return {'lock': lock}
+
+
 @contextmanager
-def publication_lock(root, remote, target):
+def publication_lock(root, remote, target, *, wait_seconds=0):
     path = common_dir(root)/('skill-tree-publication-'+hashlib.sha256((remote+'\0'+target).encode()).hexdigest()+'.lock')
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        fd = acquire_metadata_lock(path, wait_seconds=wait_seconds)
     except FileExistsError as exc:
-        raise RunError('Publication/merge lock exists; inspect owner before explicit recovery') from exc
+        raise PublicationLockBusy('Publication/merge lock exists; inspect owner before explicit recovery') from exc
     try:
         os.write(fd, json.dumps({'pid': os.getpid(), 'host': socket.gethostname()}).encode()); os.close(fd)
         yield
@@ -992,8 +1226,8 @@ def local_git_text(root, *args):
     return local_git(root, *args).stdout.decode('utf-8').strip()
 
 
-def local_git_paths(root, *args, literal_pathspecs=True):
-    raw = local_git(root, *args, literal_pathspecs=literal_pathspecs).stdout
+def local_git_paths(root, *args, literal_pathspecs=True, index=None):
+    raw = local_git(root, *args, literal_pathspecs=literal_pathspecs, index=index).stdout
     try:
         return set(raw.decode('utf-8').split('\0')[:-1])
     except UnicodeError as exc:
@@ -1173,7 +1407,8 @@ def checked_out_branch(root):
     return {'ref': ref, 'head': head, 'checkout': checkout}
 
 
-def verified_pr_source_worktree(canonical_root, selected, source_branch, head):
+def verified_pr_source_worktree(canonical_root, selected, source_branch, head, *, allowed_metadata_path=None,
+                                owned_entries=frozenset()):
     local_git_environment()
     if not isinstance(selected,str):
         raise RunError('PR resume requires an exact source checkout path')
@@ -1190,7 +1425,14 @@ def verified_pr_source_worktree(canonical_root, selected, source_branch, head):
     entries = local_git(path,'ls-files','-v','-z','--').stdout.split(b'\0')
     if any(entry[:1] == b'S' or entry[:1].islower() for entry in entries):
         raise RunError('The selected PR source index must expose every tracked file')
-    if local_git(path,'status','--porcelain','-z').stdout:
+    if path == canonical_root and allowed_metadata_path is not None:
+        dirty = local_worktree_dirt(path)
+        dirty.discard(allowed_metadata_path)
+    else:
+        # A run-owned admitted profile is the only status entry a caller may exempt.
+        status = local_git(path,'status','--porcelain','-z').stdout
+        dirty = {entry for entry in status.split(b'\0') if entry} - set(owned_entries)
+    if dirty:
         raise RunError('The selected PR source worktree has uncommitted changes')
     return path,identity
 
@@ -1736,7 +1978,7 @@ def local_ref_transaction(root, hooks, source_ref, source_head, target_ref, targ
                 process.wait(timeout=5)
 
 
-def run_local_merge(root, source_root, preparation, *, fast_forward=False):
+def run_local_merge(root, source_root, preparation, *, fast_forward=False, checkout_overlay=None):
     source_ref, source_head = preparation['source_ref'], preparation['source_head']
     target_ref, target_head = preparation['target_ref'], preparation['target_head']
     reviewed=preparation.get('allow_unrelated_staged',False)
@@ -1754,7 +1996,7 @@ def run_local_merge(root, source_root, preparation, *, fast_forward=False):
     index_path = Path(local_git_text(root, 'rev-parse', '--path-format=absolute', '--git-path', 'index'))
     if head_path.is_symlink() or index_path.is_symlink() or not index_path.is_file():
         raise RunError('Protected local merge requires ordinary Git HEAD and index paths')
-    with local_git_lock(index_path.with_suffix('.lock')), local_git_lock(head_path.with_suffix('.lock')):
+    with local_git_lock(index_path.with_suffix('.lock')), local_git_lock(head_path.with_suffix('.lock')), ExitStack() as overlays:
         if (local_git_text(root, 'symbolic-ref', '--no-recurse', 'HEAD') != target_ref
                 or local_git_text(root, 'rev-parse', '--verify', target_ref) != target_head):
             raise LocalRefRejected('The exact prepared target branch or head changed before integration')
@@ -1768,13 +2010,18 @@ def run_local_merge(root, source_root, preparation, *, fast_forward=False):
             signature=local_git_text(root,*defaults,'show','-s','--format=%G?',source_head)
             if signature not in {'G','U'}:
                 raise RunError('The reviewed merge source does not have a current valid Git signature')
+        if checkout_overlay is not None:
+            overlays.enter_context(checkout_overlay())
+        incoming = preparation['incoming']
         allow_staged = preparation.get('allow_unrelated_staged', False)
         dirt = local_worktree_dirt(root, allow_staged=allow_staged)
-        unchanged = {path for path in dirt if local_unchanged_file(root, path)}
+        unchanged = {path for path in dirt
+                     if any(local_overlap(path, changed) for changed in incoming)
+                     and local_unchanged_file(root, path)}
         dirt.difference_update(unchanged)
         if allow_staged:
             dirt.update(local_git_paths(root, 'diff', '--cached', '--name-only', '--no-renames', '-z', '--'))
-        local_preflight_collisions(root, preparation['incoming'], dirt)
+        local_preflight_collisions(root, incoming, dirt)
         with tempfile.TemporaryDirectory(prefix='skill-tree-local-merge-', dir=index_path.parent) as workspace:
             hooks = Path(workspace) / 'hooks'
             hooks.mkdir()
@@ -1782,7 +2029,7 @@ def run_local_merge(root, source_root, preparation, *, fast_forward=False):
             shutil.copy2(index_path, index)
             # Refresh only byte- and mode-verified incoming files on the copied index.
             # The protected checkout still checks the refreshed entries before updating.
-            refresh = sorted(unchanged.intersection(preparation['incoming']))
+            refresh = sorted(unchanged.intersection(incoming))
             if refresh:
                 result = local_git(root, '-c', f'core.hooksPath={hooks}', '-c', 'core.ignoreStat=false',
                                    'add', '--refresh', '--', *refresh, index=index, accepted=(0, 1))

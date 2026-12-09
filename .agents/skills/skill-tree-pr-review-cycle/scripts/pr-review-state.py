@@ -15,6 +15,8 @@ import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 import uuid
 
 def owned_module(name,path):
@@ -239,12 +241,36 @@ def repository_scope(snapshot):
     return {key: snapshot[key] for key in ('base_repository', 'head_repository', 'head_remote') if key in snapshot}
 
 
+def owned_profile_entries(root):
+    """Status entries of the run-owned admitted installation profile in this exact checkout."""
+    root = Path(root).resolve()
+    canonical = Path(ws.canonical(root)).resolve()
+    if canonical == root:
+        return set()
+    wf = owned_module('pr_owned_profile_workflow', Path(__file__).with_name('workflow-state.py'))
+    store = wf.Store(canonical, allow_unselected=True, neutral=True)
+    state = store.load() if store.state.is_file() and store.future.is_file() else None
+    registry = (state or {}).get('run_registry') or {}
+    owned = ws.owned_tracked_profile(root, ws.owned_checkout_profile(canonical, registry, root))
+    return {b' M ' + os.fsencode(relative) for relative in owned}
+
+
+def selected_owned_profile_entries(selected):
+    """Exempt the owned profile of a selected checkout; any failure to prove ownership exempts nothing."""
+    try:
+        path = Path(selected)
+        return owned_profile_entries(path) if path.is_absolute() and path.is_dir() else set()
+    except (ws.RunError, ReviewError, OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
 def preflight(root,payload):
     root=Path(root).resolve();ws.unfinished(root)
     current=ws.git(root,'symbolic-ref','--quiet','--short','HEAD')
     params=parameters(current,payload)
     if current!=params['source_branch']:raise ReviewError('Select the source branch worktree before publication')
-    if ws.git(root,'status','--porcelain'):raise ReviewError('Dirty worktree; preserve unrelated changes and make authorized scoped commits first')
+    status=[entry for entry in ws.local_git(root,'status','--porcelain','-z').stdout.split(b'\0') if entry]
+    if status and set(status)-owned_profile_entries(root):raise ReviewError('Dirty worktree; preserve unrelated changes and make authorized scoped commits first')
     remote=payload.get('remote','origin')
     if remote not in ws.git(root,'remote').splitlines():raise ReviewError('Unknown remote')
     url=ws.git(root,'remote','get-url',remote)
@@ -745,7 +771,7 @@ def inspected(record,snapshot,payload):
     return record
 
 
-def existing_source_checkout(store, selected, record, publication_id, snapshot=None):
+def existing_source_checkout(store, selected, record, publication_id, snapshot=None, *, allow_candidate_update=False, allowed_metadata_path=None):
     provider_pr = (record or {}).get('pr')
     if (not isinstance(provider_pr,dict) or record.get('publication_id') != publication_id
             or type(provider_pr.get('number')) is not int or provider_pr['number'] < 1
@@ -756,10 +782,17 @@ def existing_source_checkout(store, selected, record, publication_id, snapshot=N
         raise ReviewError('Continue the merged publication through ordinary delivery reconciliation')
     saved = record['identity']
     if snapshot is not None:
-        if (snapshot.get('state') != 'OPEN' or identity(snapshot) != saved
-                or snapshot.get('pr') != record['pr']):
-            raise ReviewError('Resume requires the original open PR, exact head, base and target')
-    path, checkout = ws.verified_pr_source_worktree(store.root,selected,saved['source_branch'],saved['head'])
+        candidate = identity(snapshot)
+        same_scope = (same_publication_source(saved, candidate)
+                      and saved['target_branch'] == candidate['target_branch'])
+        if (snapshot.get('state') != 'OPEN' or snapshot.get('pr') != provider_pr
+                or not (same_scope if allow_candidate_update else candidate == saved)):
+            raise ReviewError('Resume requires the original open PR, repository, source and target')
+        if allow_candidate_update:
+            saved = candidate
+    path, checkout = ws.verified_pr_source_worktree(store.root, selected, saved['source_branch'],
+                                                    saved['head'], allowed_metadata_path=allowed_metadata_path,
+                                                    owned_entries=selected_owned_profile_entries(selected))
     if ws.repo_id(path) != saved['repo_id']:
         raise ReviewError('The source checkout belongs to a different publication repository')
     remote = saved['remote']
@@ -768,6 +801,11 @@ def existing_source_checkout(store, selected, record, publication_id, snapshot=N
         raise ReviewError('The selected source checkout has a different publication remote')
     if publication_repositories(path,saved,url,remote) != repository_scope(saved):
         raise ReviewError('The selected source checkout has different publication repositories')
+    if allow_candidate_update and saved['base_oid'] != record['identity']['base_oid']:
+        target = ws.branch(path, saved['target_branch'])
+        tracking = 'refs/remotes/' + remote + '/' + target
+        if ws.local_git_text(path, 'rev-parse', '--verify', tracking + '^{commit}') != saved['base_oid']:
+            raise ReviewError('Observe the original open PR against the freshly fetched target base')
     if ws.local_git_text(path,'rev-parse','--verify',saved['base_oid']+'^{commit}') != saved['base_oid']:
         raise ReviewError('The selected source checkout lacks the original target base')
     return {'path':str(path),**checkout}
@@ -807,6 +845,104 @@ def existing_source_preflight(root, payload, publication_id):
             'publication_sha256':hashlib.sha256(raw).hexdigest(),
             'requires_frozen_review_generation':bool(record.get('review_requirements')),
             'candidate_objects_required':True}
+
+
+def requires_current_review_round(root, record, snapshot):
+    if (not record or not (record.get('pr') or snapshot.get('pr'))
+            or snapshot.get('state') in {'CLOSED', 'MERGED'}):
+        return False
+    saved = record['identity']
+    return (snapshot.get('candidate_objects_required') is True
+            or (ws.common_dir(root) is not None and saved['repo_id'] == ws.repo_id(root)))
+
+
+def same_review_remote(root, fetch_url, push_url):
+    if fetch_url == push_url:
+        return True
+    try:
+        return github_remote(fetch_url, root=root) == github_remote(push_url, root=root)
+    except ReviewError:
+        def local_path(url):
+            parsed = urlsplit(url)
+            if parsed.scheme == 'file' and not (parsed.netloc or parsed.query or parsed.fragment):
+                return Path(url2pathname(parsed.path)).resolve()
+            if Path(url).is_absolute():
+                return Path(url).resolve()
+            return None
+
+        fetch_path, push_path = local_path(fetch_url), local_path(push_url)
+        return fetch_path is not None and fetch_path == push_path
+
+
+def prepare_review_round(store, record, publication_id, snapshot, source_checkout):
+    if not record or not record.get('pr') or record.get('status') == 'merged':
+        raise ReviewError('Observe the retained open PR before starting the review round')
+    saved = record['identity']
+    current = identity(snapshot)
+    if (snapshot.get('state') != 'OPEN' or snapshot.get('pr') != record['pr']
+            or not same_publication_source(saved, current)
+            or current['target_branch'] != saved['target_branch']):
+        raise ReviewError('Review round preparation requires the same open PR, source and target')
+    grant = record['authorization']
+    if grant.get('origin') != 'owner' or grant.get('pr') is not True:
+        raise ReviewError('Review round preparation requires the original owner publication grant')
+
+    pending = handoff_pending_operations(record)
+    if pending:
+        raise HandoffHold(publication_id, 'operation-reconciliation-required',
+                          'Reconcile the original publication operation before starting the review round',
+                          operations=pending)
+    metadata_path = _review_path(store, publication_id).relative_to(store.root).as_posix()
+    root, _ = ws.verified_pr_source_worktree(store.root, str(source_checkout), current['source_branch'],
+                                             current['head'], allowed_metadata_path=metadata_path,
+                                             owned_entries=selected_owned_profile_entries(str(source_checkout)))
+    ws.unfinished(root)
+    target = ws.branch(root, saved['target_branch'])
+    source = ws.branch(root, saved['source_branch'])
+    remote = saved['remote']
+    if remote not in ws.local_git_text(root, 'remote').splitlines():
+        raise ReviewError('Review round requires the recorded target remote')
+    url = ws.local_git_text(root, 'remote', 'get-url', '--', remote)
+    if (hashlib.sha256(url.encode()).hexdigest() != saved.get('remote_id')
+            or publication_repositories(root, saved, url, remote) != repository_scope(saved)):
+        raise ReviewError('Review round remotes differ from the original publication')
+    target_ref = 'refs/heads/' + target
+    tracking_ref = 'refs/remotes/' + remote + '/' + target
+    ws.local_git(root, 'check-ref-format', tracking_ref)
+    if ws.local_git(root, 'symbolic-ref', '--quiet', tracking_ref, accepted=(0, 1)).returncode == 0:
+        raise ReviewError('Review round requires a direct target tracking ref')
+    try:
+        fetch_synchronization_ref(root, remote, '+' + target_ref + ':' + tracking_ref)
+    except ws.RunError as error:
+        raise ReviewError('Could not fetch the exact review target ' + target_ref) from error
+    base = ws.local_git_text(root, 'rev-parse', '--verify', tracking_ref + '^{commit}')
+    if base != current['base_oid']:
+        raise HandoffHold(publication_id, 'review-target-changed',
+                          'The remote target changed. Refresh the provider snapshot before reviewing',
+                          target_branch=target, base_oid=base, head=current['head'])
+
+    head_remote = saved.get('head_remote', remote)
+    destinations = ws.local_git_text(root, 'remote', 'get-url', '--push', '--all', '--', head_remote).splitlines()
+    if len(destinations) != 1 or (not repository_scope(saved) and not same_review_remote(root, url, destinations[0])):
+        raise ReviewError('Review round requires one verified source push destination')
+    source_ref = 'refs/heads/' + source
+    try:
+        published = ws.git(root, 'ls-remote', '--exit-code', '--refs', '--', destinations[0], source_ref)
+    except ws.RunError as error:
+        raise ReviewError('Could not verify the published PR source ' + source_ref) from error
+    if published != current['head'] + '\t' + source_ref:
+        raise ReviewError('The published PR head changed. Refresh the provider snapshot before reviewing')
+
+    checkout = existing_source_checkout(store, str(root), record, publication_id, snapshot,
+                                        allow_candidate_update=True, allowed_metadata_path=metadata_path)
+    if set(existing_source_files(checkout, current)) != set(snapshot.get('changed_files', [])):
+        raise ReviewError('Current provider diff differs from the verified source checkout')
+    behind = ws.local_git(root, 'merge-base', '--is-ancestor', base, current['head'],
+                          accepted=(0, 1)).returncode == 1
+    return {'publication_id': publication_id, 'pr': record['pr'], 'head': current['head'],
+            'base_oid': base, 'target_branch': target, 'source_branch': source,
+            'source_ref': source_ref, 'head_remote': head_remote, 'source_checkout': str(root),
+            'action': 'synchronize-source' if behind else 'review'}
 
 
 def handoff_provider_scope(checkout, checked):
@@ -1253,11 +1389,22 @@ def offline_candidate_git():
                 os.environ[name] = value
 
 
+def exact_committed_source(root, head):
+    """Compare checkout bytes with the head tree, allowing only the run-owned admitted profile."""
+    with tempfile.TemporaryDirectory(prefix='skill-tree-final-validation-') as temporary:
+        index = Path(temporary) / 'index'
+        ws.local_git(root, 'read-tree', head, index=index)
+        status = ws.local_git(root, '-c', 'core.filemode=true', 'status', '--porcelain', '-z',
+                              '--untracked-files=all', index=index).stdout
+    entries = {entry for entry in status.split(b'\0') if entry}
+    return not entries or not entries - owned_profile_entries(root)
+
 def final_validation_checkout(store, snapshot):
     if store is None or not snapshot.get('candidate_objects_required'):
         raise ReviewError('Final validation requires the verified source checkout and Git candidate')
     root, checkout = ws.verified_pr_source_worktree(
-        store.root, str(store.source_root), snapshot['source_branch'], snapshot['head'])
+        store.root, str(store.source_root), snapshot['source_branch'], snapshot['head'],
+        owned_entries=selected_owned_profile_entries(str(store.source_root)))
     target_ref = 'refs/remotes/' + snapshot['remote'] + '/' + snapshot['target_branch']
     if (ws.repo_id(root) != snapshot['repo_id']
             or ws.local_git_text(root, 'rev-parse', '--verify', target_ref + '^{commit}') != snapshot['base_oid']):
@@ -1268,12 +1415,8 @@ def final_validation_checkout(store, snapshot):
         raise ReviewError('Final validation remote differs from the reviewed remote')
     if set(existing_source_files({'path': str(root)}, snapshot)) != set(snapshot['changed_files']):
         raise ReviewError('Final validation requires the full reviewed diff')
-    with tempfile.TemporaryDirectory(prefix='skill-tree-final-validation-') as temporary:
-        index = Path(temporary) / 'index'
-        ws.local_git(root, 'read-tree', snapshot['head'], index=index)
-        if ws.local_git(root, '-c', 'core.filemode=true', 'status', '--porcelain', '-z',
-                        '--untracked-files=all', index=index).stdout:
-            raise ReviewError('Final validation requires the exact committed source bytes')
+    if not exact_committed_source(root, snapshot['head']):
+        raise ReviewError('Final validation requires the exact committed source bytes')
     return root, digest({'path': str(root), 'registration': checkout['checkout']})
 
 def final_validation_definition(root, head, path):
@@ -1397,10 +1540,10 @@ def full_cycle_coverage(state, files, coverage):
             or any(not isinstance(paths,list) or not paths or any(not isinstance(path,str) for path in paths)
                    or len(set(paths))!=len(paths) for paths in coverage.values())
             or {path for paths in coverage.values() for path in paths}-touched):
-        raise ReviewError('Map every final check to relevant changed paths and cover the full reviewed diff')
+        raise ReviewError('Map every final check to relevant changed paths in review.final_validation_coverage and cover the full reviewed diff')
     effective={check['id'] for check in effective_final_checks(state)}
     if {path for check in effective for path in coverage[check]}!=touched:
-        raise ReviewError('The remaining final checks must cover the full reviewed diff')
+        raise ReviewError('The remaining final checks must cover the full reviewed diff in review.final_validation_coverage')
     return {check:sorted(paths) for check,paths in coverage.items()}
 
 
@@ -1445,13 +1588,17 @@ def declare_final_validation(store, record, snapshot, request, *, existing, payl
     }
 
 
+class FinalReviewRequired(ReviewError):
+    pass
+
+
 def verified_final_validation(store, record, snapshot, *, require_review=True):
     if snapshot.get('state') != 'OPEN':
         raise ReviewError('Final validation requires a confirmed open provider PR')
     state = record['final_validation']
     candidate = final_validation_candidate(record, snapshot)
     if require_review and (state.get('code_review') != candidate or unresolved_findings(record, snapshot, store)):
-        raise ReviewError('Complete the current code review and resolve findings before final validation')
+        raise FinalReviewRequired('Complete the current code review and resolve findings before final validation')
     root, checkout, definition = final_validation_inputs(store, snapshot, state['path'])
     if any(state.get(key) != value for key, value in definition.items()):
         raise ReviewError('Final validation definition differs from the original publication declaration')
@@ -1523,15 +1670,23 @@ def final_validation_results(root, state, attempt_id, attempt, results):
     return all(row['exit_code'] == 0 for row in results)
 
 
-def require_incomplete_final_results(root, state, attempt_id, attempt):
-    incomplete = False
-    for check in effective_final_checks(state):
+def available_final_results(root, state, attempt_id, attempt, checks, *, superseded=False):
+    partial = []
+    for check in checks:
         try:
-            read_final_validation_result(root,state,attempt_id,attempt,check)
-        except IncompleteFinalValidationArtifact:
-            incomplete = True
-    if not incomplete:
+            partial.append(read_final_validation_result(root,state,attempt_id,attempt,check))
+        except (OSError, ValueError) as error:
+            if not superseded and not isinstance(error, IncompleteFinalValidationArtifact):
+                raise
+    return partial
+
+
+def require_incomplete_final_results(root, state, attempt_id, attempt):
+    checks = effective_final_checks(state)
+    partial = available_final_results(root, state, attempt_id, attempt, checks)
+    if len(partial) == len(checks):
         raise ReviewError('Record the available final validation results before considering another attempt')
+    return partial
 
 
 def current_final_pass(root, state, candidate, checkout):
@@ -1543,6 +1698,46 @@ def current_final_pass(root, state, candidate, checkout):
             except (OSError, ValueError):
                 continue
     return False
+
+
+def unresolved_discussions(snapshot):
+    threads = snapshot.get('threads', [])
+    if not isinstance(threads, list) or any(not isinstance(thread, dict) for thread in threads):
+        raise ReviewError('Inspect current PR discussions and supply a list of discussion records')
+    return any(not thread.get('resolved') and (thread.get('required') or thread.get('actionable'))
+               for thread in threads)
+
+
+def next_final_attempt(root, state, candidate, checkout):
+    for attempt_id, attempt in state['attempts'].items():
+        if attempt['status'] == 'prepared' and attempt['candidate'] == candidate:
+            if attempt['checkout'] != checkout:
+                return {'action': 'blocked', 'reason': 'Reconcile the original prepared final validation attempt from its recorded checkout',
+                        'attempt_id': attempt_id, 'checkout': attempt['checkout']}
+            return {'action': 'reconcile-attempt', 'attempt_id': attempt_id}
+    if current_final_pass(root, state, candidate, checkout):
+        return {'action': 'inspect-readiness'}
+    return {'action': 'prepare'}
+
+
+def final_validation_handoff(store, record, snapshot):
+    if record['status'] == 'blocked':
+        return {'action': 'blocked', 'reason': record['blocked_reason']}
+    if unresolved_discussions(snapshot):
+        return {'action': 'resolve-discussions'}
+    state = record['final_validation']
+    try:
+        root, candidate, checkout = verified_final_validation(store, record, snapshot)
+    except FinalReviewRequired:
+        findings = unresolved_findings(record, snapshot, store)
+        if findings:
+            return {'action': 'resolve-findings', 'finding_ids': [finding['id'] for finding in findings]}
+        next_action = {'action': 'review'}
+        if record.get('final_qualification') or required_target_checks(store, snapshot):
+            next_action.update(coverage_field='review.final_validation_coverage',
+                               check_ids=[check['id'] for check in state['checks']])
+        return next_action
+    return next_final_attempt(root, state, candidate, checkout)
 
 
 def final_validation_transition(store, record, snapshot, request):
@@ -1558,8 +1753,7 @@ def final_validation_transition(store, record, snapshot, request):
     attempt_id = request.get('attempt_id')
     if set(request) != {'action','attempt_id'}|actions[action] or not isinstance(attempt_id,str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}',attempt_id):
         raise ReviewError('Final validation requires an exact attempt ID and action payload')
-    if action == 'prepare' and any(not thread.get('resolved') and (thread.get('required') or thread.get('actionable'))
-                                   for thread in snapshot.get('threads', [])):
+    if action == 'prepare' and unresolved_discussions(snapshot):
         raise ReviewError('Resolve current mandatory or actionable discussions before final validation')
     root, candidate, checkout = verified_final_validation(store,record,snapshot,require_review=action!='cancel')
     state = record['final_validation']
@@ -1580,7 +1774,9 @@ def final_validation_transition(store, record, snapshot, request):
             return record
         if attempt['status']!='prepared':
             raise ReviewError('Only a prepared final validation attempt can be cancelled')
-        require_incomplete_final_results(root,state,attempt_id,attempt)
+        partial = require_incomplete_final_results(root,state,attempt_id,attempt)
+        if partial:
+            attempt['partial_results'] = partial
         attempt.update(status='cancelled',cancellation={
             'executor_state':request['executor_state'],'reason':request['reason'],
             'request_digest':request_digest,'recorded_at':datetime.now(timezone.utc).isoformat(),
@@ -1591,11 +1787,29 @@ def final_validation_transition(store, record, snapshot, request):
     if action == 'prepare':
         if attempt is not None:
             return record
-        if any(row['status'] == 'prepared' and row['candidate'] == candidate for row in attempts.values()):
+        next_action = next_final_attempt(root, state, candidate, checkout)
+        if next_action['action'] == 'blocked':
+            raise ReviewError(next_action['reason'])
+        if next_action['action'] == 'reconcile-attempt':
             raise ReviewError('Reconcile the original prepared final validation attempt')
-        if current_final_pass(root, state, candidate, checkout):
+        if next_action['action'] == 'inspect-readiness':
             raise ReviewError('The current final validation pass remains available')
-        attempts[attempt_id] = {'candidate': candidate, 'checkout': checkout, 'status': 'prepared'}
+        registration = ws.checked_out_branch(root)['checkout']
+        checks = effective_final_checks(state)
+        for previous_id, previous in attempts.items():
+            same_checkout = previous['checkout'] == checkout or previous.get('registration') == registration
+            if (previous['status'] == 'prepared' and previous['candidate'] != candidate
+                    and same_checkout and 'partial_results' not in previous):
+                # Older results remain evidence without qualifying the new candidate.
+                previous['partial_results'] = available_final_results(
+                    root, state, previous_id, previous, checks, superseded=True)
+        for check in checks:
+            path = final_validation_result_path(state, attempt_id, check['id'])
+            if ws.local_git(root, 'check-ignore', '--quiet', '--', path,
+                            accepted=(0, 1), literal_pathspecs=False).returncode:
+                raise ReviewError(f'Git must ignore final validation receipt path {path} before preparation')
+        attempts[attempt_id] = {'candidate': candidate, 'checkout': checkout, 'status': 'prepared',
+                                'registration': registration}
     else:
         if attempt is None:
             raise ReviewError('Prepare the exact final validation attempt before recording results')
@@ -1643,7 +1857,7 @@ def ready(record,snapshot,*,store=None):
             raise ReviewError('Development policy ' + policy['development_policy'] + ' blocked review at ' +
                               policy['path'] + ':' + str(policy['line']) + ': ' + policy['cause'])
         raise ReviewError('Current full review or actionable finding verification remains incomplete')
-    if any(not t.get('resolved') and (t.get('required') or t.get('actionable')) for t in snapshot.get('threads',[])):
+    if unresolved_discussions(snapshot):
         raise ReviewError('Mandatory/actionable PR discussions remain unresolved')
     if snapshot.get('checks_known') is not True:raise ReviewError('Required check policy is unknown')
     checks=snapshot.get('checks',[])
@@ -1771,6 +1985,60 @@ def merge_denial_preview(root, record, payload):
             'prerequisite':prerequisite}
 
 
+def github_response_object(pairs):
+    payload = {}
+    for key, value in pairs:
+        if key in payload:
+            raise ValueError('Duplicate GitHub response key')
+        payload[key] = value
+    return payload
+
+
+def github_merge_http_response(stdout):
+    if len(stdout) > 128 * 1024:
+        return None, None
+    envelope, separator, body = stdout.replace('\r\n', '\n').partition('\n\n')
+    status_line, *headers = envelope.split('\n')
+    status = re.fullmatch(r'HTTP/(?:[123]|[12]\.[01]) ([1-5][0-9]{2})(?: [^\r\n]*)?', status_line)
+    if not separator or not status or any(not re.fullmatch(r'[A-Za-z0-9-]+:.*', line) for line in headers):
+        return None, None
+    try:
+        payload = json.loads(body, object_pairs_hook=github_response_object)
+    except (ValueError, RecursionError):
+        payload = None
+    return int(status[1]), payload if isinstance(payload, dict) else None
+
+
+def github_merge_cli_result(result):
+    try:
+        stdout = result.stdout.decode('utf-8')
+    except UnicodeError:
+        raise ReviewError('GitHub merge response could not be decoded. Observe the original PR before retrying.') from None
+    status, payload = github_merge_http_response(stdout)
+    status_matches = payload is not None and str(payload.get('status', status)) == str(status)
+    if result.returncode == 0 and status == 200 and status_matches:
+        sha = payload.get('sha')
+        if payload.get('merged') is True and isinstance(sha, str) and re.fullmatch(r'[0-9a-f]{40}', sha):
+            return payload
+    message = None
+    if result.returncode and status_matches and payload.get('merged') is not True:
+        message = payload.get('message')
+    elif result.returncode and not stdout.strip():
+        try:
+            stderr = result.stderr.decode('utf-8')
+        except UnicodeError:
+            stderr = ''
+        legacy = re.fullmatch(r'gh: (.{1,2048}) \(HTTP (4[0-9]{2})\)', stderr.strip())
+        if legacy:
+            status, message = int(legacy[2]), legacy[1]
+    if scoped_refusal(status, message):
+        error = ReviewError(f'GitHub refused the merge (HTTP {status}). {message}')
+        error.http_refusal = {'http_status': status, 'message': message}
+        raise error
+    hint = f' (HTTP {status})' if status is not None else ''
+    raise ReviewError(f'GitHub merge could not be confirmed{hint}. Observe the original PR before retrying.')
+
+
 class GitHub:
     """Authorized gh fallback; connectors can supply the same normalized snapshots."""
     def __init__(self, root, repository, head_repository=None, *, host=None):
@@ -1791,18 +2059,23 @@ class GitHub:
             raise ReviewError('Select the reviewed base and head remotes in publication preflight')
         return cls(root, checked['base_repository'], checked['head_repository'], host=host)
     def gh(self,*args):
+        guarded_merge = (len(args) >= 4 and args[:3] == ('api', '--method', 'PUT')
+                         and re.fullmatch(r'repos/[^/]+/[^/]+/pulls/\d+/merge', args[3]))
+        if guarded_merge:
+            args = (*args, '--include')
         if self.host and args[:1] == ('api',):
             args = (*args, '--hostname', self.host)
         if '--paginate' in args and '--slurp' not in args:args=(*args,'--slurp')
-        result=subprocess.run(['gh',*map(str,args)],cwd=self.root,capture_output=True,text=True,timeout=45)
+        try:
+            result = subprocess.run(['gh', *map(str, args)], cwd=self.root, capture_output=True, text=not guarded_merge, timeout=45)
+        except subprocess.TimeoutExpired:
+            if not guarded_merge:
+                raise
+            raise ReviewError('GitHub merge timed out. Observe the original PR before retrying.') from None
+        if guarded_merge:
+            return github_merge_cli_result(result)
         if result.returncode:
-            error = ReviewError('GitHub access or operation failed; preserve the publication checkpoint')
-            if (len(args) >= 4 and args[:3] == ('api','--method','PUT')
-                    and re.fullmatch(r'repos/[^/]+/[^/]+/pulls/\d+/merge', args[3])):
-                response = re.fullmatch(r'gh: (.{1,2048}) \(HTTP (4[0-9]{2})\)', result.stderr.strip())
-                if response and scoped_refusal(int(response[2]), response[1]):
-                    error.http_refusal = {'http_status':int(response[2]),'message':response[1]}
-            raise error
+            raise ReviewError('GitHub access or operation failed; preserve the publication checkpoint')
         data=json.loads(result.stdout) if result.stdout.strip() else None
         if '--slurp' in args and data and isinstance(data[0],list):return [item for page in data for item in page]
         return data
@@ -2269,6 +2542,73 @@ def synchronized_profile_prerequisite(root, ref, expected_head):
     return None
 
 
+NAVIGATION_PATH = '.skill-tree/skill-tree.json'
+
+
+def tracked_navigation(root, head):
+    entry = ws.local_git_text(root, 'ls-tree', '--full-tree', head, '--', NAVIGATION_PATH)
+    if not entry.startswith('100644 blob '):
+        return None
+    content = ws.local_git(root, 'show', head + ':' + NAVIGATION_PATH).stdout
+    try:
+        settings = json.loads(content)
+    except ValueError:
+        return None
+    if isinstance(settings, dict) and settings.get('format') == 'skill-tree-manifest':
+        return content, settings
+    return None
+
+
+@contextmanager
+def navigation_checkout_overlay(store, workflow, preparation):
+    root = store.root
+    before_head, after_head = preparation['target_head'], preparation['source_head']
+    before = tracked_navigation(root, before_head)
+    after = tracked_navigation(root, after_head)
+    current = _profile_input(root, NAVIGATION_PATH)
+    path = store.owned(NAVIGATION_PATH)
+    if (before is None or after is None or current is None or path.stat().st_mode & stat.S_IXUSR
+            or ws.local_git(root, 'diff', '--cached', '--quiet', '--', NAVIGATION_PATH, accepted=(0, 1)).returncode):
+        yield
+        return
+
+    before_bytes, before_settings = before
+    after_bytes, after_settings = after
+    store.verify_future_integrity()
+    if current != before_bytes:
+        # A local overlay is replaceable only when the tracked settings reproduce every byte.
+        if current != workflow.dump(workflow.manifest(store, existing=before_settings)).encode():
+            yield
+            return
+        store.commit({NAVIGATION_PATH: before_bytes.decode()})
+    try:
+        yield
+    finally:
+        observed = ws.local_git_text(root, 'rev-parse', '--verify', preparation['target_ref'])
+        present = _profile_input(root, NAVIGATION_PATH)
+        if observed == before_head and present == before_bytes:
+            if current != before_bytes:
+                store.commit({NAVIGATION_PATH: current.decode()})
+        elif observed == after_head and present == after_bytes:
+            rebuilt = workflow.dump(workflow.manifest(store, existing=after_settings))
+            if rebuilt.encode() != after_bytes:
+                store.replace(path, rebuilt)
+        else:
+            raise ReviewError('Canonical navigation changed during the protected local update; inspect the local target')
+
+
+def apply_checked_out_target(root, worktree, writer, preparation):
+    if (NAVIGATION_PATH not in preparation['incoming'] or ws.canonical(root) != worktree
+            or not (worktree/'.skill-tree/documents/future.md').is_file()):
+        ws.run_local_merge(worktree, writer, preparation, fast_forward=True)
+        return
+    workflow = owned_module('pr_navigation_workflow', Path(__file__).with_name('workflow-state.py'))
+    store = workflow.Store(worktree, allow_unselected=True, route_queue=False, neutral=True)
+    with store.lock():
+        ws.run_local_merge(worktree, writer, preparation, fast_forward=True,
+                           checkout_overlay=lambda: navigation_checkout_overlay(store, workflow, preparation))
+
+
 def fast_forward_checked_out_target(root, worktree, checkout, tracking, remote_head):
     # The protected ref update needs a different Git HEAD from the target.
     preparation = {
@@ -2278,7 +2618,7 @@ def fast_forward_checked_out_target(root, worktree, checkout, tracking, remote_h
         'allow_unrelated_staged': True,
     }
     if root != worktree:
-        ws.run_local_merge(worktree, root, preparation, fast_forward=True)
+        apply_checked_out_target(root, worktree, root, preparation)
         return
     ws.local_git_policy(worktree, signed=True, fast_forward=True)
     with tempfile.TemporaryDirectory(prefix='skill-tree-pr-target-') as temporary:
@@ -2292,7 +2632,7 @@ def fast_forward_checked_out_target(root, worktree, checkout, tracking, remote_h
         try:
             ws.local_git(writer, *no_hooks, 'read-tree', '--reset', '-u', remote_head)
             initialized = True
-            ws.run_local_merge(worktree, writer, preparation, fast_forward=True)
+            apply_checked_out_target(root, worktree, writer, preparation)
         finally:
             # The incomplete checkout exists only inside private scratch space.
             options = () if initialized else ('--force',)
@@ -2372,8 +2712,9 @@ def synchronize_local_target(root, record):
         prerequisite = synchronized_profile_prerequisite(root, ref, receipt['local_head'])
         if prerequisite:
             receipt['profile_prerequisite'] = prerequisite
-    except (ReviewError, ws.RunError) as error:
+    except ValueError as error:
         receipt['reason'] = str(error)
+        receipt.update(ws.lock_error_details(error, 'local-target-sync'))
     except (OSError, UnicodeError, subprocess.TimeoutExpired):
         receipt['reason'] = 'The local target Git operation was unavailable or timed out'
     return receipt
@@ -2555,7 +2896,7 @@ def publication_complete(record):
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command',choices=['parameters','preflight','prepare-handoff','init','observe','review','ready','merge-gate','merge-denial-preview','publication-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
+    parser.add_argument('command',choices=['parameters','preflight','prepare-handoff','prepare-review-round','init','observe','review','ready','merge-gate','merge-denial-preview','publication-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
     parser.add_argument('root',type=Path);parser.add_argument('--input',type=Path,required=True);parser.add_argument('--publication-id')
     args=parser.parse_args(argv)
     if args.command in {'final-validation', 'prepare-handoff'}:
@@ -2565,9 +2906,20 @@ def main(argv=None):
 
 
 def dispatch(args):
+    action = None
     try:
         payload=json.loads(args.input.read_text());root=args.root.resolve()
         if not isinstance(payload,dict):raise ReviewError('Publication requests require an object')
+        if args.command == 'operation' and isinstance(payload.get('request'), dict):
+            operation = payload['request']
+            if operation.get('operation') == 'merge':
+                action = 'merge'
+            elif operation.get('action') in ('create-pr', 'push', 'mark-ready', 'comment'):
+                action = operation['action']
+        elif args.command == 'final-validation' and isinstance(payload.get('final_validation'), dict):
+            candidate_action = payload['final_validation'].get('action')
+            if candidate_action in ('prepare', 'record', 'cancel'):
+                action = candidate_action
         explicit_source = 'source_checkout' in payload
         if explicit_source and args.command != 'prepare-handoff' and (not args.publication_id
                 or args.command in {'parameters','profile-maintenance','init','operation','review-reconcile'}):
@@ -2604,7 +2956,7 @@ def dispatch(args):
             result = restore_delivery_profile(root, wf.Store(root, allow_unselected=True), key,
                                               payload.get('profile_authorization'))
         else:
-            # Metadata-only commands never send provider requests. The agent supplies inspected snapshots.
+            # The coordinator supplies provider snapshots. A review round verifies the current Git refs.
             canonical=ws.canonical(root);snapshot=payload.get('snapshot',{})
             if args.publication_id and not re.fullmatch(r'[a-f0-9]{32}',args.publication_id):raise ReviewError('Invalid publication ID')
             wf=owned_module('pr_workflow',Path(__file__).with_name('workflow-state.py'))
@@ -2612,7 +2964,9 @@ def dispatch(args):
                      else wf.Store(root,allow_unselected=True))
             cleanup_run_id = None
             source_checkout = None
-            with ws.publication_lock(root,snapshot.get('remote','origin'),snapshot.get('target_branch') or args.publication_id or ''):
+            with ws.publication_lock(root, snapshot.get('remote','origin'),
+                                     snapshot.get('target_branch') or args.publication_id or '',
+                                     wait_seconds=ws.METADATA_LOCK_WAIT_SECONDS):
                 key = args.publication_id or select_publication(store, snapshot, args.command, payload)
                 carrier=_review_path(store,key)
                 carrier_hash=hashlib.sha256(carrier.read_bytes()).hexdigest() if carrier.exists() else None
@@ -2622,9 +2976,29 @@ def dispatch(args):
                             or expected != carrier_hash):
                         raise ReviewError('The publication changed after handoff preparation')
                 original=json.loads(carrier.read_text()) if carrier.exists() else None
+                round_gate = args.command in {'inspection', 'review'} and requires_current_review_round(
+                    root, original, snapshot)
+                if args.command == 'prepare-review-round' or round_gate:
+                    if args.command == 'prepare-review-round' and not args.publication_id:
+                        raise ReviewError('Review round preparation requires the exact publication ID')
+                    checked_round = prepare_review_round(
+                        store, original, key, snapshot, payload.get('source_checkout', str(root)))
+                    if (hashlib.sha256(carrier.read_bytes()).hexdigest() if carrier.exists() else None) != carrier_hash:
+                        raise ReviewError('The publication changed during review round preparation')
+                    if args.command == 'prepare-review-round':
+                        print(json.dumps(checked_round, ensure_ascii=True, sort_keys=True))
+                        return 0
+                    if checked_round['action'] != 'review':
+                        raise HandoffHold(key, 'review-source-outdated',
+                                          'Synchronize the PR branch with the exact current target before reviewing',
+                                          **{field: value for field, value in checked_round.items()
+                                             if field != 'publication_id'})
+                allow_candidate_update = args.command == 'observe'
                 if explicit_source:
-                    source_checkout=existing_source_checkout(store,payload['source_checkout'],original,key,snapshot)
-                    verified_files=existing_source_files(source_checkout,original['identity'])
+                    source_checkout=existing_source_checkout(
+                        store,payload['source_checkout'],original,key,snapshot,
+                        allow_candidate_update=allow_candidate_update)
+                    verified_files=existing_source_files(source_checkout,identity(snapshot))
                     if set(snapshot.get('changed_files',[])) != set(verified_files):
                         raise ReviewError('Current provider diff differs from the verified source checkout')
                     store.source_root=Path(source_checkout['path'])
@@ -2649,7 +3023,9 @@ def dispatch(args):
                     record=json.loads(path.read_text()) if path.exists() else None
                     if (hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None)!=carrier_hash:raise ReviewError('The inspected publication carrier changed before the writer')
                     if explicit_source:
-                        if existing_source_checkout(store,payload['source_checkout'],record,key,snapshot)!=source_checkout:
+                        if existing_source_checkout(
+                            store,payload['source_checkout'],record,key,snapshot,
+                            allow_candidate_update=allow_candidate_update)!=source_checkout:
                             raise ReviewError('The selected PR source worktree changed before the review writer')
                         if prepared_review is None:
                             isolated_review_requirements(store,snapshot,record,key,wf)
@@ -2768,7 +3144,9 @@ def dispatch(args):
                     if current_hash != carrier_hash:
                         raise ReviewError('The inspected publication carrier changed before recording the result')
                     if explicit_source:
-                        if existing_source_checkout(store,payload['source_checkout'],record,key,snapshot)!=source_checkout:
+                        if existing_source_checkout(
+                            store,payload['source_checkout'],record,key,snapshot,
+                            allow_candidate_update=allow_candidate_update)!=source_checkout:
                             raise ReviewError('The selected PR source worktree changed before recording the result')
                         if prepared_review is None:
                             isolated_review_requirements(store,snapshot,record,key,wf)
@@ -2785,7 +3163,9 @@ def dispatch(args):
                         previous=record['final_validation']['attempts'][attempt_id]
                         if previous['status']=='prepared':
                             verified_root,_,_ = verified_final_validation(store,result,snapshot,require_review=False)
-                            require_incomplete_final_results(verified_root,result['final_validation'],attempt_id,previous)
+                            partial = require_incomplete_final_results(verified_root,result['final_validation'],attempt_id,previous)
+                            if partial != result['final_validation']['attempts'][attempt_id].get('partial_results', []):
+                                raise ReviewError('Partial final validation receipts changed before cancellation')
                     carrier_write={relative:json.dumps(result,sort_keys=True,indent=2)+'\n'}
                     if not run:
                         store.commit(carrier_write)
@@ -2834,6 +3214,13 @@ def dispatch(args):
                     except (ReviewError, wf.WorkflowError, ws.RunError, OSError, subprocess.TimeoutExpired) as error:
                         result['worktree_cleanup'] = {'status': 'deferred', 'reason': str(error)}
             result={'publication_id':key,**result}
+            if (args.command in {'init', 'observe', 'review', 'inspection'}
+                    and 'final_validation' in result and snapshot.get('state') == 'OPEN' and snapshot.get('pr')):
+                try:
+                    with offline_candidate_git():
+                        result['final_validation_handoff'] = final_validation_handoff(store, result, snapshot)
+                except (ValueError, KeyError, TypeError, OSError, subprocess.TimeoutExpired) as error:
+                    result['final_validation_handoff'] = {'action': 'blocked', 'reason': str(error)}
             if args.command=='final-validation' and payload['final_validation']['action']=='prepare':
                 result['validation_preparation']=final_validation_preparation(result,payload['final_validation']['attempt_id'])
             if args.command=='operation' and (handoff:=creation_observation_handoff(result)):
@@ -2844,6 +3231,7 @@ def dispatch(args):
     except HandoffHold as exc:
         print(json.dumps(exc.result,ensure_ascii=False));return 2
     except (ReviewError,ws.RunError,OSError,ValueError,KeyError,subprocess.TimeoutExpired) as exc:
-        print(json.dumps({'ok':False,'error':str(exc)},ensure_ascii=False));return 2
+        details = ws.lock_error_details(exc,args.command,action=action)
+        print(json.dumps({'ok':False,'error':str(exc),**details},ensure_ascii=False));return 2
 
 if __name__=='__main__':raise SystemExit(main())

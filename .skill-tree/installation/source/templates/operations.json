@@ -457,6 +457,56 @@
       }
     ]
   },
+  "skill-tree-2d": {
+    "title": "Skill Tree 2D",
+    "description": "Coordinate creation, stylization, editing and review of project images.",
+    "sections": [
+      {
+        "id": "operation",
+        "text": "Read the [shared 2D workflow](references/2d-workflow.md). Resolve the selected project, asset and target use. Select `create`, `stylize`, `edit` or `review` as the requested operation. Route the exact request with scripts/2d-workflow.py. Present prerequisites or the selected stage handoff. Reopen an exact saved session when requested. Preserve working, master and donor roles and bind artistic acceptance to an actual owner decision on the reviewed revision and scope."
+      }
+    ]
+  },
+  "skill-tree-2d-create": {
+    "title": "Skill Tree 2D Create",
+    "description": "Route a text-led or reference-led request to 2D image creation.",
+    "sections": [
+      {
+        "id": "operation",
+        "text": "Read the [shared 2D workflow](references/2d-workflow.md). Resolve the selected project, asset and target use. Use `--operation create` to select the focused stage. Route the exact request with scripts/2d-workflow.py. Present prerequisites or the selected stage handoff. Reopen an exact saved session when requested. Preserve working, master and donor roles and bind artistic acceptance to an actual owner decision on the reviewed revision and scope."
+      }
+    ]
+  },
+  "skill-tree-2d-edit": {
+    "title": "Skill Tree 2D Edit",
+    "description": "Route a scoped change to an exact 2D working image.",
+    "sections": [
+      {
+        "id": "operation",
+        "text": "Read the [shared 2D workflow](references/2d-workflow.md). Resolve the selected project, asset and target use. Use `--operation edit` to select the focused stage. Route the exact request with scripts/2d-workflow.py. Present prerequisites or the selected stage handoff. Reopen an exact saved session when requested. Preserve working, master and donor roles and bind artistic acceptance to an actual owner decision on the reviewed revision and scope."
+      }
+    ]
+  },
+  "skill-tree-2d-review": {
+    "title": "Skill Tree 2D Review",
+    "description": "Route a selected image or revision to a scoped review.",
+    "sections": [
+      {
+        "id": "operation",
+        "text": "Read the [shared 2D workflow](references/2d-workflow.md). Resolve the selected project, asset and target use. Use `--operation review` to select the focused stage. Route the exact request with scripts/2d-workflow.py. Present prerequisites or the selected stage handoff. Reopen an exact saved session when requested. Preserve working, master and donor roles and bind artistic acceptance to an actual owner decision on the reviewed revision and scope."
+      }
+    ]
+  },
+  "skill-tree-2d-stylize": {
+    "title": "Skill Tree 2D Stylize",
+    "description": "Route an image and style direction to a controlled stylization stage.",
+    "sections": [
+      {
+        "id": "operation",
+        "text": "Read the [shared 2D workflow](references/2d-workflow.md). Resolve the selected project, asset and target use. Use `--operation stylize` to select the focused stage. Route the exact request with scripts/2d-workflow.py. Present prerequisites or the selected stage handoff. Reopen an exact saved session when requested. Preserve working, master and donor roles and bind artistic acceptance to an actual owner decision on the reviewed revision and scope."
+      }
+    ]
+  },
   "skill-tree-3d": {
     "title": "Skill Tree 3D",
     "description": "Create, review and integrate Unity 3D assets through focused owner questions, reversible drafts, Blender and Unity evidence, and scoped asset delivery.",

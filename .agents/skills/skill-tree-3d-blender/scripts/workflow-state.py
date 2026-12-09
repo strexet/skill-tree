@@ -79,6 +79,15 @@ except (ValueError,OSError) as error:
 class WorkflowError(ValueError):
     pass
 
+
+class WriterLockBusy(WorkflowError):
+    lock_kind = 'queue-writer'
+
+
+class InstallationLockBusy(WorkflowError):
+    lock_kind = 'installation'
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -354,15 +363,19 @@ class Store:
             raise WorkflowError('Metadata path outside owned directory: '+relative)
         return path
     @contextmanager
-    def lock(self, *, local_delivery=None):
+    def lock(self, *, local_delivery=None, wait_seconds=None):
         self.base.mkdir(exist_ok=True)
-        if (self.base/'installation/.install-lock').exists():raise WorkflowError('Installation lock exists; implementation waits for the owned profile transaction')
+        if (self.base/'installation/.install-lock').exists():raise InstallationLockBusy('Installation lock exists; retry the same request after the owned profile transaction')
         path=self.base/'.writer-lock'
-        try: fd=os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
-        except FileExistsError as exc: raise WorkflowError('Writer lock exists; verify owner PID/host before explicit lock removal') from exc
+        try:
+            if wait_seconds is None:
+                wait_seconds = workspaces.METADATA_LOCK_WAIT_SECONDS if local_delivery is None else 0
+            fd = workspaces.acquire_metadata_lock(path, wait_seconds=wait_seconds)
+        except FileExistsError as exc:
+            raise WriterLockBusy('Writer lock exists; verify owner PID/host before explicit lock removal') from exc
         try:
             os.write(fd,dump({'pid':os.getpid(),'host':socket.gethostname()}).encode());os.close(fd)
-            if (self.base/'installation/.install-lock').exists():raise WorkflowError('Installation lock exists; preserve the profile handoff')
+            if (self.base/'installation/.install-lock').exists():raise InstallationLockBusy('Installation lock exists; preserve the profile handoff and retry the same request after release')
             self._local_delivery = local_delivery
             self.recover()
             mutable=[self.future,self.state,self.base/'skill-tree.json',self.base/'history/task-outcomes.jsonl',*list((self.base/'history').rglob('*.json')),*list((self.base/'clarifications').glob('*.json')),*list((self.base/'decisions').glob('*.json')),*list((self.base/'invocations').glob('*.json'))]
@@ -613,6 +626,17 @@ def validate_run(run):
         if initial['status']=='admitted' and (not isinstance(initial.get('profile_sha256'),str)
                 or not re.fullmatch('[a-f0-9]{64}',initial['profile_sha256'])):
             raise WorkflowError('Corrupt initial worktree profile receipt')
+        if 'runtime_receipt_sha256' in initial and (initial['status'] != 'admitted'
+                or not isinstance(initial['runtime_receipt_sha256'], str)
+                or not re.fullmatch('[a-f0-9]{64}', initial['runtime_receipt_sha256'])):
+            raise WorkflowError('Corrupt initial worktree runtime receipt')
+        setup = initial.get('setup_files')
+        if 'setup_files' in initial and (initial['status'] != 'admitted' or 'runtime_receipt_sha256' in initial
+                or not isinstance(setup, dict)
+                or any(not isinstance(relative, str) or not workspaces.repository_relative(relative)
+                       or not isinstance(checksum, str) or not re.fullmatch('[a-f0-9]{64}', checksum)
+                       for relative, checksum in setup.items())):
+            raise WorkflowError('Corrupt initial worktree setup files')
     focus=run.get('maintenance')
     if focus is not None:
         if not isinstance(focus,dict) or not valid_id(focus.get('id'),'MF') or not run.get('stop_reason') or focus.get('execution_restriction')!='static-unit-only' or not focus.get('instruction') or not isinstance(focus.get('admission'),dict):raise WorkflowError('Corrupt maintenance scope')
@@ -1748,12 +1772,16 @@ def _start_selection(store,mode,selector,workspace,text=None):
     scoped='snapshot_ids' in options
     if scoped:
         ids=options['snapshot_ids']
-        if mode!='all' or selector or not isinstance(ids,list) or not ids or any(not valid_id(tid,'T') for tid in ids) or len(set(ids))!=len(ids):
+        if not isinstance(ids,list) or not ids or any(not valid_id(tid,'T') for tid in ids) or len(set(ids))!=len(ids):
             raise WorkflowError('Exact Implement All snapshot requires a nonempty unique list of prioritized T- IDs')
+        if selector is not None:
+            raise WorkflowError('Exact snapshot IDs cannot be combined with a single task selector')
         selected=set(ids)
         roots=sorted([t for t in tasks if t['queue']=='Prioritized Next Changes' and t['id'] in selected],key=lambda t:-t['priority'])
         missing=selected-{t['id'] for t in roots}
         if missing:raise WorkflowError('Snapshot IDs must identify exact prioritized tasks: '+', '.join(sorted(missing)))
+        if mode != 'all':
+            raise WorkflowError('Exact snapshot IDs require --mode all')
         for task in roots:select(tasks,task['id'])
         chosen=roots[0];snapshot=[t['id'] for t in roots]
     else:
@@ -2272,7 +2300,7 @@ def verified_implementation_review(store, review_id, identity, scope):
         raise WorkflowError(str(error)) from error
     if (review['phase']!='ready' or review['identity']!=identity
             or any(review['context'].get(key)!=value for key,value in scope.items())
-            or review['execution_snapshot']!=orchestration_execution_snapshot(store)
+            or review['execution_snapshot']!=orchestration_execution_snapshot(store,review['context'])
             or not review['checks']['passed'] or review['review']['findings']):
         raise WorkflowError('A current clean implementation review must cover the exact scoped Git identity')
     guard_reused_review_checks(store,review)
@@ -3002,7 +3030,124 @@ def cleanup_evidence_records(value):
             yield from cleanup_evidence_records(item)
 
 
-def cleanup_source_evidence(store, run, source_head):
+def retained_evidence_path(run_id, expected, relative):
+    return '.skill-tree/run-evidence/'+run_id.lower()+'/retained/'+expected+'/'+relative
+
+
+def retained_evidence_hash(store, run_id, expected, relative):
+    path = store.owned(retained_evidence_path(run_id, expected, relative))
+    if not path.exists() and not path.is_symlink():
+        return None
+    return file_hash(path) if path.is_file() and not path.is_symlink() else 'invalid'
+
+
+def retain_ignored_evidence(store, run, checkout, relative, expected):
+    """Copy a verified ignored worktree file into the canonical checkout before removal.
+
+    A worktree copy always matches the recorded digest; a missing one requires a retained copy."""
+    source = binding_path(checkout, relative)
+    present = source.exists() or source.is_symlink()
+    if present and (source.is_symlink() or not source.is_file() or file_hash(source) != expected):
+        raise WorkflowError('Ignored evidence in the worktree differs from the recorded digest: '+relative)
+    retained = retained_evidence_hash(store, run['id'], expected, relative)
+    if retained == expected:
+        return
+    if retained is not None:
+        raise WorkflowError('The retained copy of ignored evidence differs from the recorded digest: '+relative)
+    if not present:
+        raise WorkflowError('Ignored evidence is missing from the worktree and has no retained copy: '+relative)
+    target = store.owned(retained_evidence_path(run['id'], expected, relative))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name('.'+target.name+'.'+uuid.uuid4().hex+'.tmp')
+    try:
+        shutil.copyfile(source, temporary)
+        if file_hash(temporary) != expected:
+            raise WorkflowError('Ignored evidence changed while the retained copy was written: '+relative)
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def retained_history_evidence(store, run_id, reference):
+    expected, relative = reference.get('sha256'), reference.get('path')
+    if not valid_id(run_id, 'WR') or not isinstance(expected, str) or not re.fullmatch(r'[a-f0-9]{64}', expected) or not workspaces.repository_relative(relative):
+        return False
+    try:
+        return retained_evidence_hash(store, run_id, expected, relative) == expected
+    except (WorkflowError, OSError):
+        return False
+
+
+# Run checks write runner results only in the canonical checkout; other history evidence follows the source rules.
+CANONICAL_HISTORY_EVIDENCE = '.skill-tree/history/check-runner-results/'
+
+
+def canonical_history_evidence_hash(store, relative):
+    """Hash a canonical runner result that worktree removal cannot change."""
+    if not workspaces.repository_relative(relative) or not relative.startswith(CANONICAL_HISTORY_EVIDENCE):
+        return None
+    store.owned(relative)
+    try:
+        # The runner result reader refuses symlinked components and special files.
+        raw = read_check_artifact(store.root, relative)
+    except FileNotFoundError:
+        return None
+    except (OSError, WorkflowError, NotImplementedError):
+        return 'invalid'
+    return digest(raw) if len(raw) <= 65536 else 'invalid'
+
+
+def cleanup_publication_evidence(store, run, publication):
+    if not publication:
+        return
+    record = json.loads(store.owned(publication).read_text())
+    path = workspaces.runtime(store.root)['worktrees'][run['id']]
+    name = run['workspace']['cleanup_owner']['registration']
+    registration = digest(('worktrees/'+name).encode())
+    identity = digest(json.dumps({'path':path, 'registration':registration},
+                                 sort_keys=True, ensure_ascii=False).encode())
+    state = record.get('final_validation', {})
+    for attempt in state.get('attempts', {}).values():
+        if attempt.get('registration') == registration or attempt.get('checkout') == identity:
+            yield from cleanup_evidence_records(attempt.get('results', attempt.get('partial_results', [])))
+
+
+def cleanup_local_check_evidence(store, run, checkout):
+    if checkout is None:
+        return
+    directory = checkout/'.skill-tree/artifacts/check-executions'
+    if any((checkout/parent).is_symlink() for parent in directory.relative_to(checkout).parents):
+        return
+    if directory.is_symlink() or not directory.is_dir():
+        return
+    for report in directory.iterdir():
+        match = re.fullmatch(r'(c-[a-f0-9-]{36})(?:-cleanup)?\.json', report.name)
+        if not match:
+            continue
+        attempt_id = match[1]
+        try:
+            raw = read_check_artifact(store.root, '.skill-tree/history/check-reconciliations/'+attempt_id+'.json',
+                                      1024*1024)
+        except FileNotFoundError:
+            continue
+        if len(raw) > 1024*1024:
+            raise WorkflowError('The local check reconciliation receipt exceeds its read limit')
+        record = json.loads(raw)
+        if record.get('run_id') != run['id'] or record.get('attempt_id', '').lower() != attempt_id:
+            continue
+        relative = report.relative_to(checkout).as_posix()
+        for item in cleanup_evidence_records(record):
+            if item['path'] == relative:
+                yield item
+
+
+def cleanup_source_evidence(store, run, source_head, checkout=None, publication=None):
+    """Verify committed evidence and account for evidence the project ignores.
+
+    Returns the ignored and canonical evidence records. A check runner result is
+    verified in the canonical checkout. An ignored worktree copy is verified
+    and retained in the canonical checkout. Without a worktree, a matching retained
+    copy is used; otherwise only the recorded digest remains."""
     outcomes = [row for row in store.outcomes() if row.get('run_id') == run['id']]
     if {row['task_id']:row['id'] for row in outcomes} != run.get('completion_refs', {}):
         raise WorkflowError('The controller completion evidence ledger is unavailable or changed')
@@ -3013,9 +3158,37 @@ def cleanup_source_evidence(store, run, source_head):
             raise WorkflowError('The delivered source no longer contains a recorded task commit')
     evidence = list(cleanup_evidence_records([outcomes, run.get('revalidated_checks', {}),
                                              run.get('revalidation_source_reviews', {})]))
-    for relative, expected in {(item['path'], item['sha256']) for item in evidence if item.get('available', True)}:
-        if not expected or workspaces.committed_file_hash(store.root, source_head, relative) != expected:
+    evidence.extend(cleanup_publication_evidence(store, run, publication))
+    evidence.extend(cleanup_local_check_evidence(store, run, checkout))
+    ignored = []
+    recorded = {(item['path'], item['sha256']) for item in evidence if item.get('available', True)}
+    for relative, expected in sorted(recorded, key=lambda item: (str(item[0]), str(item[1]))):
+        if not expected:
             raise WorkflowError('Required evidence is unavailable at the recorded source commit: '+str(relative))
+        committed = workspaces.committed_file_hash(store.root, source_head, relative)
+        if committed == expected:
+            continue
+        canonical = canonical_history_evidence_hash(store, relative) if committed is None else None
+        if canonical == expected:
+            ignored.append({'path':relative, 'sha256':expected, 'status':'canonical'})
+            continue
+        if canonical is not None:
+            raise WorkflowError('Canonical history evidence differs from the recorded digest: '+str(relative))
+        if (committed is not None or not re.fullmatch(r'[a-f0-9]{64}', expected)
+                or not workspaces.ignored_by_checkout(checkout or store.root, relative)):
+            raise WorkflowError('Required evidence is unavailable at the recorded source commit: '+str(relative))
+        if checkout is not None:
+            retain_ignored_evidence(store, run, checkout, relative, expected)
+        retained = retained_evidence_hash(store, run['id'], expected, relative)
+        if retained == expected:
+            ignored.append({'path':relative, 'sha256':expected, 'status':'retained',
+                            'retained_path':retained_evidence_path(run['id'], expected, relative)})
+        elif retained is not None:
+            raise WorkflowError('The retained copy of ignored evidence differs from the recorded digest: '+relative)
+        else:
+            ignored.append({'path':relative, 'sha256':expected, 'status':'unavailable',
+                            'reason':'Git ignores the evidence path and the worktree copy is no longer available'})
+    return ignored
 
 
 def cleanup_target_guard(store, scope):
@@ -3045,7 +3218,7 @@ def cleanup_absence_delivery_guard(store,run,scope):
             or workspaces.local_git_text(store.root,'rev-parse','--verify',source_ref+'^{commit}') != scope['source_head']):
         raise WorkflowError('The original worktree source branch or head changed after delivery')
     cleanup_target_guard(store,scope)
-    cleanup_source_evidence(store,run,scope['source_head'])
+    return cleanup_source_evidence(store,run,scope['source_head'],publication=scope.get('publication'))
 
 
 def replay_worktree_cleanup(record, external_removal):
@@ -3064,14 +3237,24 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         return replay_worktree_cleanup(record,external_removal)
     original = record.get('attempt')
 
-    def persist(status, reason=None, *, removal=None):
+    def persist(status, reason=None, *, removal=None, ignored=None):
+        nonlocal record
+        if ignored is None:
+            ignored = [*record.get('ignored_evidence', []),
+                       *({**item,'status':'canonical'} for item in record.get('canonical_evidence', []))]
         result = {'status':status, **({'attempt':original} if original else {}), **({'reason':reason} if reason else {})}
         if removal is not None:
             result['removal'] = removal
+        for key, rows in (('ignored_evidence', [row for row in ignored or [] if row['status'] != 'canonical']),
+                          ('canonical_evidence', [{'path':row['path'], 'sha256':row['sha256']}
+                                                  for row in ignored or [] if row['status'] == 'canonical'])):
+            if rows:
+                result[key] = rows
         if delivery.get('worktree_cleanup') != result:
             delivery['worktree_cleanup'] = result
             state['run_registry']['runs'][run['id']] = run
             store.save(store.text(), state, update_navigation=False)
+        record = result
         return result
 
     try:
@@ -3089,24 +3272,37 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
             locator_sha = workspaces.verify_external_worktree_removal(store.root,registry,run,external_removal['worktree'],original)
             if original and original['locator_sha256'] != locator_sha:
                 raise WorkflowError('External removal path differs from the original prepared cleanup')
-            cleanup_absence_delivery_guard(store,run,scope)
+            ignored = cleanup_absence_delivery_guard(store,run,scope)
             if workspaces.verify_external_worktree_removal(store.root,registry,run,external_removal['worktree'],original) != locator_sha:
                 raise WorkflowError('The original worktree location changed during external acknowledgement')
             receipt = {'reference':external_removal['reference'],'request_sha256':digest(dump(external_removal).encode())}
             original = {**(original or {'id':str(uuid.uuid4()),'scope':scope,'locator_sha256':locator_sha}),
                         'external_removal':receipt}
-            return persist('removed',removal='external')
+            return persist('removed',removal='external',ignored=ignored)
         path = workspaces.cleanup_checkout(store.root, registry, run, original)
         if path is None:
             if not original or not original.get('staged'):
                 raise WorkflowError('External worktree removal requires a separate acknowledgement')
-            cleanup_absence_delivery_guard(store,run,scope)
+            ignored = cleanup_absence_delivery_guard(store,run,scope)
+            for item in record.get('ignored_evidence', []):
+                if (item['status'] != 'retained' or not retained_history_evidence(store, run['id'], item)):
+                    raise WorkflowError('Prepared retained cleanup evidence is missing or changed')
+                if item not in ignored:
+                    ignored.append(item)
             if workspaces.cleanup_checkout(store.root,registry,run,original) is not None:
                 raise WorkflowError('The original staged worktree reappeared during cleanup reconciliation')
-            return persist('removed')
-        workspaces.cleanup_source_guard(path, scope['source_ref'], scope['source_head'])
+            return persist('removed',ignored=ignored)
+        ignored = cleanup_source_evidence(store, run, scope['source_head'], checkout=path,
+                                          publication=scope.get('publication'))
+        retained = workspaces.cleanup_initial_runtime(path, run)
+        retained.update(workspaces.cleanup_initial_setup(path, run))
+        retained.update(workspaces.cleanup_installed_files(path, run))
+        # The content guard rehashes worktree bytes; evidence copies survive removal.
+        retained.update({item['path']:item['sha256'] for item in ignored})
+        initial = run.get('initial_profile', {})
+        owned_profile = initial.get('profile_sha256') if initial.get('status') == 'admitted' else None
+        workspaces.cleanup_source_guard(path, scope['source_ref'], scope['source_head'], retained, owned_profile)
         cleanup_target_guard(store, scope)
-        cleanup_source_evidence(store, run, scope['source_head'])
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         reason = str(error) if isinstance(error, (WorkflowError, workspaces.RunError)) else 'Cleanup prerequisites could not be verified'
         if original:
@@ -3115,7 +3311,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
 
     if not original:
         original = {'id':str(uuid.uuid4()), 'scope':scope, 'locator_sha256':digest(os.fsencode(path))}
-    persist('prepared')
+    persist('prepared', ignored=ignored)
     try:
         if workspaces.cleanup_checkout(store.root, registry, run, original) != path:
             raise WorkflowError('The original worktree changed after removal preparation')
@@ -3126,12 +3322,15 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         reason = str(error) if isinstance(error, (WorkflowError, workspaces.RunError)) else 'Staging requires recovery'
         return persist('deferred', reason + '. Inspect the original or staged checkout in Git worktree list')
     original = {**original, 'staged':True}
-    persist('prepared')
+    persist('prepared', ignored=ignored)
+    admitted = None
     try:
         if cleanup_delivery_scope(store, run) != scope:
             raise WorkflowError('The confirmed delivery changed during cleanup')
         cleanup_target_guard(store, scope)
-        workspaces.cleanup_source_guard(staged, scope['source_ref'], scope['source_head'])
+        workspaces.cleanup_source_guard(staged, scope['source_ref'], scope['source_head'], retained, owned_profile)
+        admitted = workspaces.restore_owned_profile(staged, scope['source_head'], owned_profile)
+        workspaces.cleanup_source_guard(staged, scope['source_ref'], scope['source_head'], retained)
         workspaces.remove_controller_worktree(store.root, staged)
         if workspaces.cleanup_checkout(store.root, registry, run, original) is not None:
             raise WorkflowError('Git did not confirm removal of the original worktree')
@@ -3139,6 +3338,9 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         reason = str(error) if isinstance(error, (WorkflowError, workspaces.RunError)) else 'Git removal requires reconciliation'
         try:
             workspaces.restore_staged_worktree(store.root, registry, run, original)
+            current = workspaces.cleanup_checkout(store.root, registry, run, original)
+            if current is not None:
+                workspaces.reinstate_owned_profile(current, admitted, owned_profile)
         except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired):
             reason += '; inspect the original or staged checkout in Git worktree list'
         return persist('deferred', reason)
@@ -3146,7 +3348,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         staged.parent.rmdir()
     except OSError:
         pass
-    return persist('removed')
+    return persist('removed', ignored=ignored)
 
 
 def cleanup_controller_worktree(store,payload=None):
@@ -3414,12 +3616,13 @@ def current_target_checked_evidence(store,attempt,inputs):
 
 def current_target_check_counts(lane,report):
     if lane=='static':return None
+    spec_count = node_spec_check_count(report)
     summaries=list(re.finditer(r'(?m)^Ran ([0-9]+) tests? in ([^\r\n]*)\r?$',report))
     verdicts=list(re.finditer(
         r'(?m)^(?:OK|FAILED)( \((?:failures|errors|skipped|expected failures|unexpected successes)=[^\r\n]*\))?[ \t]*\r?$',
         report))
     if summaries or any(verdict[1] for verdict in verdicts):
-        if len(summaries)!=1 or len(verdicts)!=1:return 0
+        if spec_count is not None or len(summaries)!=1 or len(verdicts)!=1:return 0
         summary,verdict=summaries[0],verdicts[0]
         if (not re.fullmatch(r'[0-9]+(?:\.[0-9]+)?s',summary[2])
                 or verdict.group().rstrip()!='OK' or verdict.start()<=summary.end()
@@ -3428,9 +3631,41 @@ def current_target_check_counts(lane,report):
         try:return int(summary[1])
         except ValueError:return 0
     tap={name:int(value) for name,value in re.findall(r'(?m)^# (tests|pass|fail|skipped|todo) (\d+)\s*$',report)}
-    if (set(tap)=={'tests','pass','fail','skipped','todo'} and tap['tests']==tap['pass']
-            and all(tap[name]==0 for name in ('fail','skipped','todo'))):return tap['tests']
-    return 0
+    if tap:
+        if (spec_count is None and set(tap)=={'tests','pass','fail','skipped','todo'} and tap['tests']==tap['pass']
+                and all(tap[name]==0 for name in ('fail','skipped','todo'))):
+            return tap['tests']
+        return 0
+    return spec_count or 0
+
+
+def node_spec_check_count(report):
+    """Distinguish an absent spec footer from an invalid verdict."""
+    report = re.sub(r'\x1b\[[0-9;]*m', '', report)
+    markers = re.compile(r'(?m)^ℹ (?:tests|suites|pass|fail|cancelled|skipped|todo|duration_ms)(?: |\r?$)')
+    marker = markers.search(report)
+    if marker is None:
+        return None
+    footer = re.compile(
+        r'(?m)^ℹ tests ([0-9]+)\r?\n(?:ℹ suites [0-9]+\r?\n)?ℹ pass ([0-9]+)\r?\n'
+        r'ℹ fail ([0-9]+)\r?\nℹ cancelled ([0-9]+)\r?\nℹ skipped ([0-9]+)\r?\n'
+        r'ℹ todo ([0-9]+)\r?\nℹ duration_ms [0-9]+(?:\.[0-9]+)?\r?$'
+    )
+    summaries = list(footer.finditer(report))
+    if (len(summaries) != 1 or marker.start() != summaries[0].start()
+            or markers.search(report, summaries[0].end())):
+        return 0
+    tail = report[summaries[0].end():].strip()
+    if tail and not re.fullmatch(
+            r'ℹ start of coverage report\r?\n'
+            r'(?:ℹ (?!start of coverage report|end of coverage report)[^\r\n]*\r?\n)+'
+            r'ℹ end of coverage report', tail):
+        return 0
+    try:
+        total, passed, failed, cancelled, skipped, todo = map(int, summaries[0].groups())
+    except ValueError:
+        return 0
+    return total if total == passed and not (failed or cancelled or skipped or todo) else 0
 
 
 def current_target_state(store,policy):
@@ -4651,6 +4886,9 @@ def history(store,task_id=None,component=None):
             available = bool(reference.get('sha256')) and fingerprint == reference['sha256']
             if not available and archived_evidence and reference.get('sha256'):
                 return evidence_pointer(proof_store, reference)
+            if not available and outcome.get('run_id') and retained_history_evidence(store, outcome['run_id'], reference):
+                return {**reference, 'available':True,
+                        'retained_path':retained_evidence_path(outcome['run_id'], reference['sha256'], reference['path'])}
             return {**reference, 'available':available, **({'git_commit':committed} if available else {})}
 
         for check in view.get('acceptance',[]):check['evidence']=[history_evidence(e) for e in check.get('evidence',[])]
@@ -4671,8 +4909,57 @@ def installed_catalog(root):
         entrypoints.update(root.glob(pattern))
     return [{'name':p.parent.name,'entrypoint':p.relative_to(root).as_posix(),'resources':[r.relative_to(root).as_posix() for r in sorted(p.parent.rglob('*')) if r.is_file() and '__pycache__' not in r.parts]} for p in sorted(entrypoints) if p.is_file()]
 
-def manifest(store):
-    path=store.base/'skill-tree.json';existing=json.loads(path.read_text()) if path.exists() else {}
+
+def catalog_refresh_file(store, relative, *, optional=False):
+    limit = 16 * 1024 * 1024
+    try:
+        if os.name == 'nt':
+            path = binding_path(store.root, relative)
+            if not stat.S_ISREG(path.lstat().st_mode):
+                raise WorkflowError('Expected a regular file')
+            with path.open('rb') as stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    raise WorkflowError('Expected a regular file')
+                raw = stream.read(limit + 1)
+        else:
+            raw = read_check_artifact(store.root, relative, limit)
+    except FileNotFoundError:
+        if optional:
+            return None
+        raise
+    except (OSError, WorkflowError) as error:
+        raise WorkflowError('Catalog-only refresh requires a regular readable file: '+relative) from error
+    if len(raw) > limit:
+        raise WorkflowError('Catalog-only refresh input exceeds the read limit: '+relative)
+    document = json.loads(raw)
+    if not isinstance(document, dict):
+        raise WorkflowError('Catalog-only refresh requires an object in '+relative)
+    return document
+
+
+def catalog_refresh_inputs(store):
+    repository = catalog_refresh_file(store, '.skill-tree/config/repository.json', optional=True)
+    if repository and repository.get('role') == 'source':
+        raise WorkflowError('Catalog-only refresh cannot replace a source repository catalog')
+    existing = catalog_refresh_file(store, NAVIGATION)
+    if (existing.get('format') != 'skill-tree-manifest' or existing.get('role') != 'target'
+            or not isinstance(existing.get('catalog'), list)):
+        raise WorkflowError('Catalog-only refresh requires an existing target navigation manifest')
+    return existing
+
+
+def installed_catalog_manifest(store):
+    existing = catalog_refresh_inputs(store)
+    previous = {row['entrypoint']: row for row in existing['catalog']
+                if isinstance(row, dict) and isinstance(row.get('entrypoint'), str)}
+    catalog = [{**previous.get(row['entrypoint'], {}), **row} for row in installed_catalog(store.root)]
+    return {**existing, 'catalog': catalog}
+
+
+def manifest(store, *, existing=None):
+    if existing is None:
+        path=store.base/'skill-tree.json'
+        existing=json.loads(path.read_text()) if path.exists() else {}
     role='source' if (store.base/'config/repository.json').is_file() and json.loads((store.base/'config/repository.json').read_text()).get('role')=='source' else 'target';files=[]
     for p in sorted((store.base/'documents').rglob('*')):
         if p.is_file() and not p.is_symlink() and '__pycache__' not in p.parts and p.name!='.DS_Store':files.append({'path':p.relative_to(store.root).as_posix(),'role':'generated-index-and-active-state' if p==store.state else 'canonical','owner':'skill-tree'})
@@ -4944,7 +5231,8 @@ try {
   const result = apply(process.argv[2], request, process.argv[3]);
   process.stdout.write(JSON.stringify(result));
 } catch (error) {
-  process.stderr.write(error.message);
+  process.stderr.write(error.lockKind === 'installation'
+    ? JSON.stringify({lock_kind: error.lockKind, message: error.message}) : error.message);
   process.exitCode = 2;
 }
 """
@@ -4960,20 +5248,36 @@ try {
         operation='Compatible profile refresh' if compatible else 'Initial profile setup'
         raise WorkflowError(operation+' did not finish. Inspect the retained installation journal before retrying the same run') from error
     if process.returncode:
-        raise WorkflowError(process.stderr.strip() or ('The verified installer could not reconcile the compatible refresh'
+        message = process.stderr.strip()
+        # The owned manager reports these exact barriers before activation or journal recovery.
+        if message == 'Workflow writer lock exists; reach a cleanup/handoff boundary before installation':
+            raise WriterLockBusy(message + '. Retry the same profile handoff after release.')
+        try:
+            failure = json.loads(message)
+        except json.JSONDecodeError:
+            failure = None
+        if (isinstance(failure, dict) and set(failure) == {'lock_kind', 'message'}
+                and failure['lock_kind'] == 'installation' and isinstance(failure['message'], str)):
+            raise InstallationLockBusy(failure['message'] + '. Retry the same profile handoff after release.')
+        raise WorkflowError(message or ('The verified installer could not reconcile the compatible refresh'
                             if compatible else 'The verified canonical installer could not complete the worktree profile handoff'))
     return json.loads(process.stdout)
 
 
-def initial_profile_installer(store, request, mode):
-    return owned_profile_installer(store,request,mode)
+def initial_profile_installer(store, request, mode, expected_runtime=None):
+    request = {**request, 'runtime_receipt': True}
+    if expected_runtime is not None:
+        request['expected_runtime_receipt_sha256'] = expected_runtime
+    return owned_profile_installer(store, request, mode)
 
 
 def recorded_initial_admission(store, state, caller, expected=None):
     run = state['active_run']
     request = workspaces.initial_profile_context(store,state,caller,replay=True)
-    receipt = initial_profile_installer(store,request,'replay')
+    receipt = initial_profile_installer(store, request, 'replay', run['initial_profile'].get('runtime_receipt_sha256'))
     original = {'admission':run['admission'],'profile_sha256':run['initial_profile']['profile_sha256']}
+    if 'runtime_receipt_sha256' in run['initial_profile']:
+        original['runtime_receipt_sha256'] = run['initial_profile']['runtime_receipt_sha256']
     if receipt != original or (expected is not None and receipt != expected):
         raise WorkflowError('The recorded initial admission does not match the installed receipt')
     return receipt['admission']
@@ -5000,7 +5304,7 @@ def finalize_initial_profile(store, caller, expected):
         if run and run.get('initial_profile',{}).get('status')=='admitted':
             return recorded_initial_admission(store,state,caller,expected)
         request = workspaces.initial_profile_context(store, state, caller)
-        receipt = initial_profile_installer(store, request, 'verify')
+        receipt = initial_profile_installer(store, request, 'verify', (expected or {}).get('runtime_receipt_sha256'))
         if expected is not None and receipt != expected:
             raise WorkflowError('The verified worktree profile differs from the just-installed receipt')
         if file_hash(store.state) != request['state_sha256']:
@@ -5008,6 +5312,12 @@ def finalize_initial_profile(store, caller, expected):
         admitted = receipt['admission']
         run['admission'] = admitted
         run['initial_profile'].update(status='admitted', profile_sha256=receipt['profile_sha256'])
+        if 'runtime_receipt_sha256' in receipt:
+            run['initial_profile']['runtime_receipt_sha256'] = receipt['runtime_receipt_sha256']
+        else:
+            # An empty record marks an admission that found no setup journal, unlike a run admitted before the record.
+            run['initial_profile']['setup_files'] = workspaces.tracked_profile_setup_files(
+                store.source_root, run['initial_profile']['source_profile_sha256'], receipt['profile_sha256'])
         run.update(phase='implement', stop_reason=None, next_action='Implement selected task')
         store.save(text,state)
         return admitted
@@ -6324,10 +6634,14 @@ def check_reconciliation_target(store,state,payload,run_id):
     attempt=pending_check_attempt(slot)
     if not attempt or attempt['attempt_id']!=payload['attempt_id']:
         raise WorkflowError('Select the exact original pending check attempt')
-    origin={key:payload[key] for key in ('task_id','check_id','attempt_id')}
-    origin.update(run_id=run_id,expected_key=attempt['key'],expected_definition=attempt['definition'],
-                  environment_identity=attempt['environment_identity'])
-    return task,slot,attempt,origin
+    selection={key:payload[key] for key in ('task_id','check_id')}
+    return task,slot,attempt,local_check_origin(run_id,selection,attempt)
+
+
+def local_check_origin(run_id, selection, attempt):
+    return {**selection,'attempt_id':attempt['attempt_id'],'run_id':run_id,
+            'expected_key':attempt['key'],'expected_definition':attempt['definition'],
+            'environment_identity':attempt['environment_identity']}
 
 def local_process_group_identity(pid, pgid):
     """Read the live same-user leader's native process birth identity."""
@@ -6595,6 +6909,8 @@ def reconcile_local_check_result(store,text,state,payload,origin,binding,attempt
     if action=='retain-result':
         if (not hasattr(os,'getsid') or os.getpgrp()!=group or os.getsid(0)!=binding.get('session')):
             raise WorkflowError('Only the original bound runner group may retain its result')
+        if attempt.get('local_launch') and os.getpid()!=group and datetime.now(timezone.utc)>=local_check_execution_deadline(attempt):
+            raise WorkflowError('A group helper cannot retain a result after the original execution deadline')
         try:
             if os.getpgid(group)!=group or os.getsid(group)!=binding['session']:
                 raise WorkflowError('The original runner leader no longer owns the process group')
@@ -6679,6 +6995,9 @@ def reconcile_check(store,payload):
                 result['runner_result']={'path':relative,'sha256':sha}
             except WorkflowError as error:
                 result['runner_result_error']=str(error)
+        diagnostic=retained_local_check_deadline(store,origin,result['runner_binding'],attempt)
+        if diagnostic:
+            result.update(runner_status='timed-out',deadline_diagnostic=diagnostic)
         return result
     with store.lock():
         text=store.text();state=store.load(text);run=state['active_run'];run_id=run['id'] if run else None
@@ -6705,6 +7024,8 @@ def reconcile_check(store,payload):
                 raise WorkflowError('Conflicting replay of the original check reconciliation')
             if action=='recover-result':
                 verify_recovered_check_replay(store,state,receipt,payload)
+            else:
+                verify_reconciled_check_deadline(store,receipt)
             return receipt
         task,slot,attempt,origin=check_reconciliation_target(store,state,payload,run_id)
         if any(payload[key]!=origin[key] for key in ('expected_key','expected_definition')):
@@ -6762,6 +7083,9 @@ def reconcile_check(store,payload):
         if (not group_binding or any(group_binding.get(key)!=value for key,value in origin.items()) or
                 group_binding.get('host')!=socket.gethostname()):
             raise WorkflowError('The original attempt lacks a verified live runner binding on this host')
+        diagnostic=retained_local_check_deadline(store,origin,group_binding,attempt)
+        if action=='recover-result' and diagnostic:
+            raise WorkflowError('A timed-out original attempt cannot recover a retained result; cancel it after its group departs')
         if action in {'retain-result','recover-result'}:
             receipt=reconcile_local_check_result(store,text,state,payload,origin,group_binding,attempt,slot,request_digest)
             if action=='recover-result':
@@ -6777,12 +7101,17 @@ def reconcile_check(store,payload):
         if check_drift(store,state,task,payload['check_id'],attempt)!=(observed,stale):
             raise WorkflowError('Source or check drift changed during cleanup verification')
         require_departed_check_runner(group)
-        if not stale and local_check_result_available(store,slot,attempt['attempt_id']):
+        if not stale and not diagnostic and local_check_result_available(store,slot,attempt['attempt_id']):
             raise WorkflowError('Recover the available original result through reconcile-check')
         receipt={**origin,'status':'cancelled-no-result','original_attempt':deepcopy(attempt),
                  'runner_binding':deepcopy(group_binding),'observed':observed,'cleanup':cleanup,
                  'cancellation_reason':'source-or-check-drift' if stale else 'local-result-unavailable',
                  'request_digest':request_digest,'recorded_at':now()}
+        if diagnostic:
+            store.expect_unchanged(diagnostic['path'],diagnostic['sha256'])
+            receipt['deadline_diagnostic']=diagnostic
+            if not stale:
+                receipt['cancellation_reason']='local-execution-deadline'
         slot.setdefault('receipts',{})[attempt['attempt_id']]=receipt
         store.expect_unchanged(reference,None)
         store.save(text,state,{reference:dump(receipt)},update_navigation=False)
@@ -6841,6 +7170,9 @@ def prepare_check(store,payload, *, local_runner=None):
         store.save(text,state);return {**attempt,'task_id':task['id'],'check_id':check['id'],'assertion':check['assertion']}
 
 LOCAL_CHECK_RUNNER_LANES = {'static', 'unit'}
+LOCAL_CHECK_OUTPUT_LIMIT = 256 * 1024
+# A captured byte may expand to a six-byte JSON escape. Leave room for the original binding.
+LOCAL_CHECK_DEADLINE_LIMIT = 6 * LOCAL_CHECK_OUTPUT_LIMIT + 8192
 
 
 def local_check_handoff(store, state, task, check):
@@ -6880,12 +7212,45 @@ def local_check_selected(store,state,task,check):
         require_completed_dependencies(store,state,done,task['depends_on'])
 
 
+def codex_session_alias_directory(path, codex_home):
+    if (not path.is_absolute() or not codex_home.is_absolute()
+            or path.parent.parent != codex_home / 'tmp' or path.parent.name not in {'arg0', 'arg0-macos'}
+            or not re.fullmatch(r'codex-arg0[A-Za-z0-9]+', path.name)):
+        return False
+    try:
+        for directory in (path.parent, path):
+            info = directory.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
+                return False
+        aliases = {entry.name: entry for entry in path.iterdir()}
+        lock = aliases.pop('.lock', None)
+        if lock is not None and not stat.S_ISREG(lock.lstat().st_mode):
+            return False
+        if not aliases or aliases.keys() - {'apply_patch', 'applypatch'}:
+            return False
+        if not all(alias.is_symlink() for alias in aliases.values()):
+            return False
+        targets = {alias.resolve(strict=True) for alias in aliases.values()}
+        if len(targets) != 1:
+            return False
+        target = targets.pop()
+        return target.name == 'codex' and target.is_file() and os.access(target, os.X_OK)
+    except (OSError, RuntimeError):
+        return False
+
+
 def local_check_runner_environment():
     env = workspaces.local_git_environment()
     for key in tuple(env):
         if key.startswith(('DYLD_', 'LD_', 'PYTHON', 'NODE_')) or key in {'BASH_ENV','ENV'}:
             env.pop(key)
     env['PYTHONDONTWRITEBYTECODE']='1'
+    if 'PATH' in env:
+        codex_home = Path(env.get('CODEX_HOME') or Path.home() / '.codex').expanduser()
+        entries = env['PATH'].split(os.pathsep)
+        runner_entries = [entry for entry in entries if not codex_session_alias_directory(Path(entry), codex_home)]
+        if runner_entries:
+            env['PATH'] = os.pathsep.join(runner_entries)
     return env
 
 
@@ -7001,37 +7366,138 @@ def local_check_output(root, relative, document):
     return {'path':relative,'sha256':digest(encoded)}
 
 
-def local_check_execution(argv,root,deadline):
+def local_check_deadline_path(attempt):
+    return '.skill-tree/artifacts/check-runner-diagnostics/'+attempt['attempt_id'].lower()+'.json'
+
+
+def local_check_execution_deadline(attempt):
+    deadline=check_runner_timestamp(attempt['launch']['deadline_utc'])
+    return deadline-timedelta(seconds=attempt['launch']['cleanup_seconds'])
+
+
+def local_check_deadline_identity(origin, group, attempt):
+    return {'schema':1,'kind':'local-check-deadline','origin':origin,'process_group':group,
+            'execution_deadline_utc':local_check_execution_deadline(attempt).isoformat()}
+
+
+def parse_local_check_deadline(raw, identity):
+    if not raw or len(raw)>LOCAL_CHECK_DEADLINE_LIMIT or not raw.endswith(b'\n'):
+        return None
+    try:
+        result=json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    if (not isinstance(result,dict) or set(result)!=set(identity)|{'output','truncated'}
+            or any(result[key]!=value for key,value in identity.items())
+            or not isinstance(result['output'],str) or type(result['truncated']) is not bool):
+        return None
+    return result
+
+
+def retained_local_check_deadline(store, origin, binding, attempt):
+    if not attempt.get('local_launch') or not binding:
+        return None
+    path=local_check_deadline_path(attempt)
+    try:
+        raw=read_check_artifact(store.root,path,LOCAL_CHECK_DEADLINE_LIMIT)
+    except (OSError,WorkflowError):
+        return None
+    identity=local_check_deadline_identity(origin,binding['process_group'],attempt)
+    if parse_local_check_deadline(raw,identity) is not None:
+        return {'path':path,'sha256':digest(raw)}
+    return None
+
+
+def persist_local_check_deadline(store, selection, attempt, process_group, report):
+    """Retain a delivered deadline diagnostic and return (error, reference)."""
+    if not report:
+        return None,None
+    origin=local_check_origin(store.run_id,selection,attempt)
+    document=parse_local_check_deadline(report,local_check_deadline_identity(origin,process_group,attempt))
+    if document is None:
+        return 'The original runner sent an incomplete or invalid deadline diagnostic.',None
+    try:
+        reference=local_check_output(store.root,local_check_deadline_path(attempt),document)
+    except FileExistsError:
+        reference=retained_local_check_deadline(store,origin,{'process_group':process_group},attempt)
+        return (None,reference) if reference else ('The retained deadline diagnostic differs from the original attempt.',None)
+    except (OSError,WorkflowError) as error:
+        return str(error),None
+    return None,reference
+
+
+def verify_reconciled_check_deadline(store, receipt):
+    reference=receipt.get('deadline_diagnostic')
+    if reference:
+        attempt=receipt['original_attempt']
+        selections={key:receipt[key] for key in ('task_id','check_id')}
+        origin=local_check_origin(receipt['run_id'],selections,attempt)
+        if retained_local_check_deadline(store,origin,receipt['runner_binding'],attempt)!=reference:
+            raise WorkflowError('The original local check deadline diagnostic changed')
+
+
+def send_local_check_deadline(document, cleanup_seconds):
+    import selectors
+    import time
+
+    # The coordinator drains this channel concurrently. Diagnostic I/O never holds group cleanup.
+    ends=time.monotonic()+min(0.5,cleanup_seconds/2)
+    pending=memoryview(dump(document).encode())
+    fd=sys.stdout.fileno()
+    os.set_blocking(fd,False)
+    with selectors.DefaultSelector() as channels:
+        channels.register(fd,selectors.EVENT_WRITE)
+        while pending:
+            remaining=ends-time.monotonic()
+            if remaining<=0 or not channels.select(remaining):
+                return
+            try:
+                pending=pending[os.write(fd,pending):]
+            except BlockingIOError:
+                continue
+            except BrokenPipeError:
+                return
+
+
+def local_check_execution(argv,root,deadline,on_deadline):
     import selectors
     import signal
     import time
 
-    seconds = (deadline-datetime.now(timezone.utc)).total_seconds()
+    seconds=(deadline-datetime.now(timezone.utc)).total_seconds()
+    started=time.monotonic()
+    ends=started+seconds
+    output=bytearray()
+    truncated=False
+
+    def expire():
+        try:
+            on_deadline(output.decode('utf-8',errors='replace'),truncated)
+        finally:
+            os.killpg(os.getpgrp(),signal.SIGKILL)
+
     if seconds<=0:
+        expire()
         raise WorkflowError('The local check execution deadline expired')
-    started = time.monotonic()
-    ends = started+seconds
-    output = bytearray()
-    truncated = False
     with subprocess.Popen(argv,cwd=root,env=local_check_runner_environment(),
                           stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT) as child:
-        with selectors.DefaultSelector() as channels:
-            channels.register(child.stdout,selectors.EVENT_READ)
-            while channels.get_map():
-                remaining=ends-time.monotonic()
-                if remaining<=0 or not channels.select(remaining):
-                    os.killpg(os.getpgrp(),signal.SIGKILL)
-                block=os.read(child.stdout.fileno(),8192)
-                if not block:
-                    channels.unregister(child.stdout)
-                else:
-                    available=256*1024-len(output)
-                    output.extend(block[:available])
-                    truncated|=len(block)>available
         try:
+            with selectors.DefaultSelector() as channels:
+                channels.register(child.stdout,selectors.EVENT_READ)
+                while channels.get_map():
+                    remaining=ends-time.monotonic()
+                    if remaining<=0 or not channels.select(remaining):
+                        raise subprocess.TimeoutExpired(argv,seconds)
+                    block=os.read(child.stdout.fileno(),8192)
+                    if not block:
+                        channels.unregister(child.stdout)
+                    else:
+                        available=LOCAL_CHECK_OUTPUT_LIMIT-len(output)
+                        output.extend(block[:available])
+                        truncated|=len(block)>available
             exit_code=child.wait(timeout=max(0,ends-time.monotonic()))
         except subprocess.TimeoutExpired:
-            os.killpg(os.getpgrp(),signal.SIGKILL)
+            expire()
             raise
     report=output.decode('utf-8',errors='replace')
     return exit_code,report,truncated,max(0,time.monotonic()-started)
@@ -7074,16 +7540,27 @@ def local_check_child():
     task,check,recipe=verify_local_check_launch(store,state,selection,attempt)
     local_check_selected(store,state,task,check)
     deadline=check_runner_timestamp(attempt['launch']['deadline_utc'])
-    execution_deadline=deadline-timedelta(seconds=attempt['launch']['cleanup_seconds'])
+    cleanup_seconds=attempt['launch']['cleanup_seconds']
+    execution_deadline=local_check_execution_deadline(attempt)
+    identity=local_check_deadline_identity(origin,binding['process_group'],attempt)
+
+    def on_deadline(report,truncated):
+        send_local_check_deadline({**identity,'output':report,'truncated':truncated},cleanup_seconds)
+
     exit_code,report,truncated,elapsed=local_check_execution(attempt['local_launch']['argv'],store.source_root,
-                                                            execution_deadline)
-    report_path='.skill-tree/artifacts/check-executions/'+attempt['attempt_id'].lower()+'.json'
+                                                            execution_deadline,on_deadline)
+    filename=attempt['attempt_id'].lower()+'.json'
     count=local_check_count(recipe['lane'],report) if not truncated else None
-    evidence=local_check_output(store.source_root,report_path,{
+    unavailable=exit_code<0 or (exit_code==0 and recipe['lane']=='unit' and not count)
+    if unavailable:
+        report_root,report_path=store.root,local_check_deadline_path(attempt)
+    else:
+        report_root,report_path=store.source_root,'.skill-tree/artifacts/check-executions/'+filename
+    evidence=local_check_output(report_root,report_path,{
         'schema':1,'kind':'local-check-execution','origin':origin,'exit_code':exit_code,
         'output':report,'truncated':truncated,'observed_tests':count,'tool_wall_seconds':elapsed,
         'executable_sha256':attempt['local_launch']['executable_sha256']})
-    if exit_code<0 or (exit_code==0 and recipe['lane']=='unit' and not count):
+    if unavailable:
         return 2
     outcome={'result':'pass' if exit_code==0 else 'fail','classification':'executed-control',
              'actual_lane':recipe['lane'],'environment_identity':attempt['environment_identity'],
@@ -7109,23 +7586,72 @@ def local_check_child():
             time.sleep(0.1)
 
 
+def local_check_deadline_fields(observation, attempt=None):
+    """Top-level report of an original attempt that reached the execution deadline."""
+    diagnostic=(observation or {}).get('deadline_diagnostic')
+    if diagnostic:
+        return {'deadline_expired':True,'deadline_diagnostic':diagnostic}
+    # A failed diagnostic write still leaves the expiry visible from the recorded launch deadline,
+    # unless the runner retained a result before cleanup.
+    if (observation or {}).get('runner_result') or (observation or {}).get('runner_result_error'):
+        return {}
+    launch=(attempt or {}).get('launch') if (attempt or {}).get('local_launch') else None
+    try:expired=bool(launch) and datetime.now(timezone.utc)>=local_check_execution_deadline(attempt)
+    except (KeyError,TypeError,ValueError,WorkflowError):expired=False
+    return {'deadline_expired':True} if expired else {}
+
+def cancelled_check_deadline_fields(receipt):
+    """Report the expiry of a cancelled attempt from the verified receipt diagnostic alone."""
+    diagnostic=(receipt or {}).get('deadline_diagnostic')
+    return {'deadline_expired':True,'deadline_diagnostic':diagnostic} if diagnostic else {}
+
+def local_check_expiry_note(deadline):
+    if deadline.get('deadline_diagnostic'):
+        return 'The original attempt reached its execution deadline without a verdict.'
+    return 'The original attempt passed its execution deadline without a retained verdict.'
+
+def fresh_check_attempt_guidance(store,selection,*,deadline=False):
+    """Name the one run request Core accepts after a local cancellation."""
+    slot=store.load()['task_progress'].get(selection['task_id'],{}).get('checks',{}).get(selection['check_id'],{})
+    pending=pending_check_attempt(slot)
+    if pending:
+        return ('A newer attempt '+pending['attempt_id']+' is pending. Inspect or reconcile it with attempt_id '
+                +pending['attempt_id']+' before any fresh attempt.')
+    prior=slot.get('result')
+    if prior and prior.get('result')!='pass' and prior.get('attempt_id'):
+        guidance=('Launch a fresh attempt with action run and retry_attempt_id '+prior['attempt_id']
+                  +', the latest unsuccessful result; a plain run replays that result while the result is still current.')
+    else:
+        guidance='Launch a fresh attempt with action run without retry_attempt_id.'
+    guidance+=' A cancelled attempt ID is never a valid retry_attempt_id.'
+    if deadline:
+        guidance+=' Choose a deadline_utc that covers the full check duration.'
+    return guidance
+
 def local_check_resume(store,selection,attempt,*,cancel=False):
     request={**selection,'attempt_id':attempt['attempt_id']}
     inspected=reconcile_check(store,{**request,'action':'inspect'})
-    response={'attempt_id':request['attempt_id'],'observation':inspected}
+    deadline=local_check_deadline_fields(inspected,attempt)
+    response={'attempt_id':request['attempt_id'],'observation':inspected,**deadline}
     binding=inspected['runner_binding']
     if not binding or not attempt.get('local_launch'):
         return {**response,'status':'reconciliation-required','next_action':'Use reconcile-check for the original attempt.'}
     try:
         require_departed_check_runner(check_runner_group(binding['process_group']))
     except WorkflowError as error:
-        return {**response,'status':'reconciliation-required','next_action':str(error)}
+        expiry=' '+local_check_expiry_note(deadline) if deadline else ''
+        return {**response,'status':'reconciliation-required','next_action':str(error)+expiry}
     original={**request,**{key:inspected[key] for key in ('expected_key','expected_definition')}}
     evidence=inspected.get('runner_result')
-    if not inspected['stale'] and evidence:
+    if not inspected['stale'] and evidence and not inspected.get('deadline_diagnostic'):
         receipt=reconcile_check(store,{**original,'action':'recover-result','result_sha256':evidence['sha256']})
-        return {**response,'status':'recorded','record':receipt['record']}
-    if not cancel or inspected.get('runner_result_error'):
+        return {'attempt_id':request['attempt_id'],'observation':inspected,'status':'recorded','record':receipt['record']}
+    if deadline and not cancel:
+        return {**response,'status':'reconciliation-required',
+                'next_action':local_check_expiry_note(deadline)+' Reconcile the attempt with action reconcile and attempt_id '
+                              +request['attempt_id']+' before a fresh attempt.'}
+    # A verified deadline diagnostic cancels the attempt even when the retained runner result is unusable.
+    if not cancel or (inspected.get('runner_result_error') and not inspected.get('deadline_diagnostic')):
         return {**response,'status':'reconciliation-required',
                 'next_action':'Repair the retained result or explicitly reconcile the departed original attempt.'}
     origin={key:inspected[key] for key in ('task_id','check_id','attempt_id','run_id','expected_key',
@@ -7138,7 +7664,9 @@ def local_check_resume(store,selection,attempt,*,cancel=False):
         raw=read_check_artifact(store.source_root,report_path)
         evidence={'path':report_path,'sha256':digest(raw)}
     receipt=reconcile_check(store,{**original,'action':'cancel','observed':inspected['observed'],'cleanup':evidence})
-    return {**response,'status':'cancelled-no-result','receipt':receipt,'next_action':'Select a fresh attempt explicitly.'}
+    expiry=cancelled_check_deadline_fields(receipt)
+    return {'attempt_id':request['attempt_id'],'observation':inspected,**expiry,'status':'cancelled-no-result','receipt':receipt,
+            'next_action':fresh_check_attempt_guidance(store,request,deadline=bool(expiry))}
 
 
 def run_check(store,payload):
@@ -7170,9 +7698,12 @@ def run_check(store,payload):
     pending=pending_check_attempt(slot)
     if pending and (action!='reconcile' or payload['attempt_id']==pending['attempt_id']):
         if action=='inspect':
+            observation=reconcile_check(store,{**selection,'attempt_id':pending['attempt_id'],'action':'inspect'})
+            deadline=local_check_deadline_fields(observation,pending)
             return {**handoff,'status':'reconciliation-required','attempt_id':pending['attempt_id'],
-                    'observation':reconcile_check(store,{**selection,'attempt_id':pending['attempt_id'],'action':'inspect'}),
-                    'next_action':'Reconcile the exact original check attempt.'}
+                    'observation':observation,**deadline,
+                    'next_action':(local_check_expiry_note(deadline)+' ' if deadline else '')
+                                  +'Reconcile the exact original check attempt.'}
         return {**handoff,**local_check_resume(store,selection,pending,cancel=action=='reconcile')}
     prior=slot.get('result')
     if task.get('completed_contract') and not entry:
@@ -7185,7 +7716,10 @@ def run_check(store,payload):
         if cancelled.get('status')=='cancelled-no-result' and cancelled.get('original_attempt',{}).get('local_launch'):
             if json.loads(read_check_artifact(store.root,path,1024*1024))!=cancelled:
                 raise WorkflowError('The original local cancellation receipt changed')
-            return {**handoff,'status':'cancelled-no-result','receipt':cancelled,'replayed':True}
+            verify_reconciled_check_deadline(store,cancelled)
+            expiry=cancelled_check_deadline_fields(cancelled)
+            return {**handoff,'status':'cancelled-no-result','receipt':cancelled,'replayed':True,**expiry,
+                    'next_action':fresh_check_attempt_guidance(store,selection,deadline=bool(expiry))}
         raw=read_check_artifact(store.root,path,1024*1024)
         if len(raw)>1024*1024:
             raise WorkflowError('The original check acknowledgement exceeds the receipt size limit')
@@ -7249,7 +7783,7 @@ def run_check(store,payload):
             'deadline_utc':payload['deadline_utc'],'cleanup_seconds':reserve,'execution_profile':'owned-local-check'}
     child=subprocess.Popen([sys.executable,'-B',str(Path(__file__).resolve()),'_local-check-child'],
                            cwd=store.source_root,env=local_check_runner_environment(),start_new_session=True,
-                           stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+                           stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
     try:
         attempt=prepare_check(store,{**selection,'launch':launch},local_runner=(child.pid,launch_plan))
     except BaseException:
@@ -7259,12 +7793,22 @@ def run_check(store,payload):
     message=dump({'root':str(store.source_root),'run_id':store.run_id,'launch':launch_plan,
                   'selection':{**selection,'attempt_id':attempt['attempt_id']}}).encode()
     try:
-        _,diagnostics=child.communicate(message,timeout=max(0,(deadline-datetime.now(timezone.utc)).total_seconds()))
-    except subprocess.TimeoutExpired:
+        deadline_report,diagnostics=child.communicate(message,timeout=max(0,(deadline-datetime.now(timezone.utc)).total_seconds()))
+    except subprocess.TimeoutExpired as expired:
         # The live supervisor enforces the execution deadline in its own process group.
-        return {**handoff,'status':'reconciliation-required','attempt_id':attempt['attempt_id'],
-                'next_action':'Reconcile the exact original local runner after its process group departs.'}
+        response={**handoff,'status':'reconciliation-required','attempt_id':attempt['attempt_id'],'deadline_expired':True,
+                  'next_action':'The original attempt reached its execution deadline without a verdict. '
+                                'Reconcile the exact original local runner after its process group departs.'}
+        deadline_error,reference=persist_local_check_deadline(store,selection,attempt,child.pid,expired.stdout)
+        if deadline_error:
+            response['deadline_diagnostic_error']=deadline_error
+        elif reference:
+            response['deadline_diagnostic']=reference
+        return response
+    deadline_error,_=persist_local_check_deadline(store,selection,attempt,child.pid,deadline_report)
     response={**handoff,**local_check_resume(store,selection,attempt)}
+    if deadline_error:
+        response['deadline_diagnostic_error']=deadline_error
     if response['status']=='reconciliation-required' and child.returncode:
         response['runner_exit_code']=child.returncode
         if diagnostics:response['runner_diagnostic']=diagnostics[:8192].decode('utf-8',errors='replace').strip()
@@ -8489,11 +9033,54 @@ CLARIFICATION_FIELDS={'title','goal','scope','exclusions','dependencies','accept
 DECISION_COMMANDS={'decision-start','decision-read','decision-prepare','decision-record','decision-reconcile','decision-switch','decision-accept','decision-resume'}
 ORCHESTRATION_COMMANDS={'orchestration-'+command for command in ['start','read','next','timeline','check-evidence','question','prepare-actor','record-actor','reconcile-actor','switch-mode','accept-decision','research','plan','accept-plan','implement','checks','review','resolve','fix','resume','observe-failure']}
 
-def orchestration_execution_snapshot(store):
+def claimed_task_run(store, task_ids):
+    """The run that owns every task of a frame without a run ID: the current claim, else the completed outcome, else one admitting run."""
+    root=Path(store.root)
+    try:
+        registry=json.loads((root/'.skill-tree/documents/future.json').read_text())['run_registry']
+        claims,runs=registry['claims'],registry['runs']
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if (not isinstance(claims,dict) or not isinstance(runs,dict) or not isinstance(task_ids,list) or not task_ids
+            or any(not isinstance(task_id,str) for task_id in task_ids)):
+        return None
+    def single(owners):
+        return owners.pop() if len(owners)==1 and None not in owners else None
+    claimed=single({claims.get(task_id) for task_id in task_ids})
+    if claimed:
+        return claimed
+    # A completed task loses the claim; the completed outcome keeps the delivering run.
+    completed={}
+    try:
+        with (root/OUTCOME_LEDGER).open() as ledger:
+            for line in ledger:
+                row=json.loads(line) if line.strip() else {}
+                if isinstance(row,dict) and row.get('disposition')=='completed' and row.get('task_id') in task_ids:
+                    completed.setdefault(row['task_id'],set()).add(row.get('run_id'))
+    except (OSError, ValueError):
+        completed={}
+    delivered=single(set().union(*completed.values())) if set(completed)==set(task_ids) else None
+    if isinstance(delivered,str):
+        return delivered
+    admitting=[run_id for run_id,run in runs.items() if isinstance(run,dict)
+               and isinstance(run.get('admitted_task_ids'),list) and set(task_ids)<=set(run['admitted_task_ids'])]
+    return admitting[0] if len(admitting)==1 else None
+
+def orchestration_profile_root(store, context=None):
+    """The checkout whose installation profile a frame pins: the run worktree in the canonical locator, else the canonical checkout."""
+    context=context if isinstance(context,dict) else {}
+    run_id=context.get('run_id')
+    if not run_id and context.get('kind') in {'task','task-group'}:
+        run_id=claimed_task_run(store,context.get('task_ids'))
+    location=((workspaces.runtime(store.root) or {}).get('worktrees') or {}).get(run_id) if isinstance(run_id,str) else None
+    return Path(location) if isinstance(location,str) else Path(store.root)
+
+def orchestration_execution_snapshot(store, context=None):
     scripts=Path(__file__).parent;references=scripts.parent/'references'
     paths={'common/scripts/'+name:scripts/name for name in ['workflow-state.py','decision-governance.py','decision-orchestration.py','run-workspaces.py','validate-document-rules.py']}
     paths.update({'common/references/'+name:references/name for name in ['decision-governance.md','validation-policy.md']})
-    paths['owned-profile']=store.source_root/'.skill-tree/installation/profile.json'
+    # With a canonical run locator, the invoking root path and run selection never change the pinned profile.
+    paths['owned-profile']=orchestration_profile_root(store,context)/'.skill-tree/installation/profile.json'
     body = globals().get('OWNED_WORKFLOW_SOURCE_PATH')
     if body is not None:
         paths['common/scripts/workflow-state.py'] = body
@@ -8526,13 +9113,13 @@ def orchestration_action(store,command,payload):
                 and frame['context'].get('kind')=='task'
                 and frame['context'].get('run_id',store.run_id)==store.run_id):
             selected_run = store.load()['active_run']
-        current_snapshot=orchestration_execution_snapshot(store)
+        context=payload.get('context') if frame is None else payload.get('context',frame['context']) if command=='orchestration-resume' else frame['context']
+        current_snapshot=orchestration_execution_snapshot(store,context)
         if frame is None or command=='orchestration-resume':
             if 'execution_snapshot' in payload and payload['execution_snapshot']!=current_snapshot:raise WorkflowError('Orchestration execution snapshot differs from the actual current bundle/profile')
             payload={**payload,'execution_snapshot':current_snapshot}
         elif command!='orchestration-reconcile-actor' and frame.get('execution_snapshot')!=current_snapshot:raise WorkflowError('Core bundle/profile changed; reconcile original actors and explicitly resume the same orchestration')
         payload={key:value for key,value in payload.items() if key!='parent_policy_reconciliation'}
-        context=payload.get('context') if frame is None else payload.get('context',frame['context']) if command=='orchestration-resume' else frame['context']
         if frame is not None and command=='orchestration-resume' and frame['context'].get('session_id'):
             parent=clarification_read(store,frame['context']['session_id'])
             current=clarification_decision_context(parent,frame['context'].get('purpose'),frame['context'].get('question_id') if frame['context'].get('purpose')=='answer' else None)
@@ -8577,7 +9164,7 @@ def orchestration_action(store,command,payload):
                             and brief['semantic_fingerprint']==context['semantic_fingerprint']
                             and brief['content_fingerprint']==context['content_fingerprint']
                             and {row['check_id'] for row in brief['checks']}==set(frame['plan']['required_checks'])):
-                        if orchestration_execution_snapshot(store)!=current_snapshot:
+                        if orchestration_execution_snapshot(store,context)!=current_snapshot:
                             raise WorkflowError('The selected worktree snapshot changed during worker handoff')
                         result['worker_brief'] = brief
                     else:
@@ -8605,7 +9192,7 @@ def orchestration_action(store,command,payload):
                     if not payload.get('expected_source_hash'):raise WorkflowError('Orchestration mutation requires the inspected existing queue hash')
                     store.guard(payload['expected_source_hash'])
                 elif payload.get('expected_source_hash') is not None:raise WorkflowError('Orchestration queue context changed; reread before mutation')
-                if not cleanup and orchestration_execution_snapshot(store)!=current_snapshot:raise WorkflowError('Core execution inputs changed during the metadata operation')
+                if not cleanup and orchestration_execution_snapshot(store,context)!=current_snapshot:raise WorkflowError('Core execution inputs changed during the metadata operation')
                 scope_guard()
                 if reuse_requests:
                     current=incorporate_review_checks(store,frame,reuse_requests)
@@ -9771,6 +10358,7 @@ def record_worker(store, state, payload, assignment, request):
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','validation-impact','validation-preflight','runs','export-run','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--standalone',action='store_true',help='Use the canonical queue and selected checkout without attaching to a registered controller.')
     parser.add_argument('--preview',type=Path,help='Retained Force Process Preview JSON')
     parser.add_argument('--receipt',type=Path,help='Original Process Pending receipt JSON')
@@ -9779,6 +10367,8 @@ def main(argv=None):
     args=parser.parse_args(argv)
     try:
         cmd=args.command
+        if args.catalog_only and cmd != 'manifest':
+            raise WorkflowError('Only manifest accepts --catalog-only')
         if cmd != 'force-process-verify' and (args.preview or args.receipt or args.expected_preview_sha256):
             raise WorkflowError('Only Force Process Verify accepts a Preview and receipt input')
         if cmd in FORCE_PROCESS_READS:
@@ -9843,12 +10433,15 @@ def main(argv=None):
             else:result=clarification_mutate(store,cmd,payload)
         elif cmd=='manifest':
             store=Store(args.root,args.run_id,allow_unselected=True,route_queue=False)
+            read_manifest = installed_catalog_manifest if args.catalog_only else manifest
             if args.apply:
+                if args.catalog_only:
+                    catalog_refresh_inputs(store)
                 with store.lock():
                     store.verify_future_integrity()
-                    result=manifest(store)
+                    result=read_manifest(store)
                     store.commit({NAVIGATION:dump(result)})
-            else:result=manifest(store)
+            else:result=read_manifest(store)
         elif cmd=='refresh':
             with store.lock():
                 store.verify_future_integrity()
@@ -9940,7 +10533,7 @@ def main(argv=None):
         else:result={'removed' if args.apply else 'candidates':prune(store,args.apply)}
         print(json.dumps(result,ensure_ascii=True,indent=2,sort_keys=True)+'\n' if cmd in HOOK_COMMANDS else dump(result),end='');return 0
     except (WorkflowError,workspaces.RunError,OSError,json.JSONDecodeError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
-        print(dump({'ok':False,'error':str(exc)}),end='');return 2
+        print(dump({'ok':False,'error':str(exc),**workspaces.lock_error_details(exc,args.command)}),end='');return 2
 if __name__=='__main__':
     if sys.argv[1:]==['_local-check-child']:
         try:
