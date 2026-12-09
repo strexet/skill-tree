@@ -87,6 +87,10 @@ A stopped installed Web run can preview an exact change to the tracked `playwrig
 
 Apply uses the original owned installer and operation journal. The selected worktree, Git checkout, index identity, checkpoint and approval remain bound through activation and replay. A separate discovery change or unresolved attempt holds the original checkpoint. Browser validation uses the verified Playwright discovery fingerprint even for declared Browser recipes that omit the path.
 
+## Target navigation after installation
+
+A verified Core installation can report a navigation refresh prerequisite when owned skills differ from an existing target catalog. The installation result supplies the installed manifest command and target working directory. The catalog-only command refreshes the installed resource inventory through the canonical writer. The catalog refresh preserves other manifest fields and queue bytes. Installation preserves the existing manifest before the explicit refresh.
+
 ## Merged target activation
 
 Local delivery verifies the installed generation against the source inputs in the exact canonical merge tree. Installed bundle verification alone establishes internal ownership and consistency. Target activation additionally checks the expected flavor and provider destinations, including newly admitted core operations.
