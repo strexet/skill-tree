@@ -284,6 +284,35 @@ class ValidationProgressTests(unittest.TestCase):
         self.assertEqual(wf.local_check_count('unit',json.dumps({**report,'numPassedTests':True})),0)
         self.assertEqual(wf.local_check_count('unit',json.dumps({**report,'numTotalTests':0,'numPassedTests':0})),0)
 
+    def test_local_runner_qualifies_only_one_complete_successful_node_spec_footer(self):
+        footer = ('ℹ tests 2\nℹ suites 1\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\n'
+                  'ℹ skipped 0\nℹ todo 0\nℹ duration_ms 72.25\n')
+        report = '✔ fixture passed (1ms)\n'+footer
+        self.assertEqual(wf.local_check_count('unit', report), 2)
+        self.assertEqual(wf.current_target_check_counts('unit', report.replace('\n','\r\n')), 2)
+        self.assertEqual(wf.local_check_count('unit', footer.replace('ℹ suites 1\n','')), 2)
+        colored = ''.join('\x1b[34m'+line+'\x1b[39m\n' for line in footer.splitlines())
+        coverage = 'ℹ start of coverage report\nℹ file | line %\nℹ end of coverage report\n'
+        self.assertEqual(wf.local_check_count('unit', colored+coverage), 2)
+        controls = [footer + footer, footer + 'extra output\n',
+                    footer + coverage + 'extra output\n', footer + coverage + coverage,
+                    footer + coverage.replace('ℹ file | line %','ℹ fail 1'),
+                    footer + coverage.removesuffix('ℹ end of coverage report\n'),
+                    'ℹ tests 3\nℹ pass 2\nℹ fail 1\n'+footer,
+                    footer.replace('ℹ pass 2', 'ℹ pass 1'),
+                    footer.replace('ℹ cancelled 0\n', ''),
+                    footer.replace('ℹ tests 2','ℹ tests 0').replace('ℹ pass 2','ℹ pass 0'),
+                    '# tests 2\n# pass 1\n# fail 1\n# skipped 0\n# todo 0\n'+footer,
+                    '# tests 2\n# pass 2\n# fail 0\n# skipped 0\n# todo 0\n'+
+                    footer.replace('ℹ fail 0','ℹ fail 1'),
+                    'Ran 2 tests in 0.001s\n\nOK\n'+footer,
+                    'Ran 1 test in 0.001s\n\nFAILED (failures=1)\n'+footer]
+        for field in ('fail', 'cancelled', 'skipped', 'todo'):
+            controls.append(footer.replace('ℹ '+field+' 0', 'ℹ '+field+' 1'))
+        for control in controls:
+            with self.subTest(control=control):
+                self.assertEqual(wf.local_check_count('unit', control), 0)
+
     def test_native_runner_keeps_unavailable_verdict_diagnostics_outside_worktree(self):
         recipe=self.local_runner_fixture('unit', program="print('Unqualified fixture output.')\n")
         tid=self.task(recipe=recipe)
