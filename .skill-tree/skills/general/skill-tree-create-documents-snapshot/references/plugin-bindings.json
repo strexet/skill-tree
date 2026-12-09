@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "af0fb7aa615c2a6f9aae668fb308fcf40cc6869f4c97f7bb9b1587ca24f07bf6",
+  "identity": "e816b3b4a2780fba1775a3bad3df765e28ad6603a089e44f5877a79e82716d56",
   "operation": "skill-tree-create-documents-snapshot",
   "operations": {
     "skill-tree-2d": {
@@ -3757,7 +3757,7 @@
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "e52237bf6aa6165320b8502de8cffb57993e3c8445079146550b785e3264619f",
     "references/snapshot-rules.md": "18142120546fcd532e496fbd14aefbe449fa63da40cbcca577db249b91dcd30e",
-    "references/validation-policy.md": "50cd6198825e0cbd7c700f30524243600fbf5d8e6debfeb3d52a064199ca939e",
+    "references/validation-policy.md": "4a411d09f2f1a86591c85a1461de1f8de95596b56c55e922d8097b939a58cbda",
     "scripts/create-documentation-snapshot.py": "612aea11e766621747490ddeb13dd24e980cdd30c499d0756635b1c3cce1df93",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "dd1b6fb5dfb56b93ad531abf87f4f713b5934156133007bb4014b56ec9f285e5",
