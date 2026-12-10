@@ -178,8 +178,10 @@ function resolveProfile(source,root,flavor,options={}) {
  inputs[development.CONFIG]=development_policies.input_digest;
  const environment={flavor,inputs,facts,recipes,execution_bindings,worktree_environment,development_policies};
  if(pluginComposition){
-  const pluginInputs=plugins.resolveInputs(root,requiredJson(source,'templates/operations.json'),hash(pluginComposition));
-  for(const record of Object.values(pluginInputs.packages))for(const relative of Object.keys(record.files))inputs[record.destination+'/'+relative]=inputDigest(root,record.destination+'/'+relative);
+  const pluginRoot=options.pluginRoot??root;
+  const pluginInputs=plugins.resolveInputs(pluginRoot,requiredJson(source,'templates/operations.json'),hash(pluginComposition));
+  inputs['.skill-tree/installation/plugins.json']=inputDigest(pluginRoot,'.skill-tree/installation/plugins.json');
+  for(const record of Object.values(pluginInputs.packages))for(const relative of Object.keys(record.files))inputs[record.destination+'/'+relative]=inputDigest(pluginRoot,record.destination+'/'+relative);
   environment.plugins=pluginInputs;
  }
  // Verify earlier receipts using the format of the owned source bundle.
@@ -311,10 +313,12 @@ _workflow_source, OWNED_WORKFLOW_SOURCE_PATH = _owned_workflow_source()
 exec(compile(_workflow_source, __file__, 'exec'))
 `;
 }
-function compose(source,profile,selected=null,{ownedWorkflow=false}={}) {
+function compose(source,profile,selected=null,{ownedWorkflow=false,pluginRoot=profile.project_root}={}) {
  const registry=requiredJson(source,'config/flavors.json'),recipe=registry.flavors[profile.flavor];if(!recipe)throw Error('Unknown flavor');
  const operations=requiredJson(source,'templates/operations.json'),mapping=requiredJson(source,'config/resource-map.json'),mandatory=requiredJson(source,'templates/invariants.json'),domain=requiredJson(source,recipe.sections),packages={};
  const available=operationNames(source,profile.flavor),names=selected||available;
+ // Initial worktree setup reads verified plugin bytes from their canonical checkout until activation.
+ const pluginProfile=pluginRoot===profile.project_root?profile:{...profile,project_root:pluginRoot};
  const workflowBody=ownedWorkflow?read(source,'common/scripts/workflow-state.py'):null;
  const workflowEntrypoint=workflowBody===null?null:
   sharedWorkflowEntrypoint(workflowBody,hash(readResource(source,'config/providers.json','config/providers.json')));
@@ -332,7 +336,7 @@ function compose(source,profile,selected=null,{ownedWorkflow=false}={}) {
   files['agents/openai.yaml']='interface:\n  display_name: '+JSON.stringify(op.title+' ('+profile.flavor+')')+'\n  short_description: '+JSON.stringify(profile.flavor+' Skill Tree workflow')+'\n';
   if(workflowEntrypoint&&files['scripts/workflow-state.py']===workflowBody)
    files['scripts/workflow-state.py']=workflowEntrypoint;
-  if(profile.plugins){const contribution=plugins.composeOperation(source,profile,name,files);files=mergeResources(files,contribution.files);}
+  if(profile.plugins){const contribution=plugins.composeOperation(source,pluginProfile,name,files);files=mergeResources(files,contribution.files);}
   for(const [rel,content] of Object.entries(files)){if(typeof content!=='string'&&!Buffer.isBuffer(content))throw Error('Missing composition resource: '+rel);safe(source,rel);}
   for(const [rel,content] of Object.entries(files).filter(([rel])=>rel.endsWith('.md')&&!rel.startsWith('plugins/'))){
    for(const match of content.matchAll(/\]\(([^)]+)\)/g)){

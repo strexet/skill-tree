@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "003e97a2b8ff1d0776cdb41f8c44c170aeacad27cfb5ca9fb9e812be52560ba3",
+  "identity": "dcec48fe50403b09e7aa7faf1230e55ebd478d009c970bff6f50f7448a19074c",
   "operation": "skill-tree-repo-documentation",
   "operations": {
     "skill-tree-2d": {
@@ -3760,7 +3760,7 @@
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "6d17eb69afc0043c879d8b676b569c452d2d5c13a0f8a4290c27ceb609b8468b",
     "references/repository-discovery-checklist.md": "a112230c076fea515c437e3e7407c575ee6690d772eaa28e68f80c720c7a621c",
-    "references/run-workspaces.md": "52a08ff6bc3b205223386bf03f7ef01d4e03b91b44c74f5bfd238755510fecb5",
+    "references/run-workspaces.md": "b4ae9404d80b4d68e4d6978fc34db96ab372ee135b8c96d47fa598368f5129ce",
     "references/validation-policy.md": "4a411d09f2f1a86591c85a1461de1f8de95596b56c55e922d8097b939a58cbda",
     "references/workflow-metadata.md": "a5569e35bca5d07625b6333ed8f0a0692aaed35a47d137630641dad980aa3ded",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",

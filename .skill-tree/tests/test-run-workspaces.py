@@ -39,7 +39,29 @@ class RunWorkspaceTests(unittest.TestCase):
     def start(self,tid,**options):
         return wf.start(wf.Store(self.root,allow_unselected=True),'next',tid,workspace=options)
     def location(self,run):return Path(ws.runtime(self.root)['worktrees'][run['id']])
-    def installed_web_profile_fixture(self, interrupt=False, legacy=False, location='explicit', flavor='web'):
+    def install_plugin_generation(self):
+        # Configure plugin generation 1 through the owned lifecycle, as plugin-manager prepare/apply does.
+        program = r"""const fs=require('node:fs'),path=require('node:path');
+const core=process.argv[1],root=process.argv[2],raw=process.argv[3];
+const installation=require(path.join(core,'lib/installation.js'));
+const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
+(async()=>{
+ const definition=JSON.parse(fs.readFileSync(path.join(core,'config/plugins/ponytail.json'),'utf8'));
+ const entry='skills/ponytail/SKILL.md';
+ const acquire=async()=>({revision:'96608e078b2d5ea607c5c3b8b5a54d1c1fba6846',files:{[entry]:fs.readFileSync(path.join(raw,entry)),LICENSE:fs.readFileSync(path.join(raw,'LICENSE'))}});
+ const proposal=await lifecycle.prepareProposal(root,{request_id:'worktree-plugin-generation',operation:'install',sources:[definition],
+  bindings:[{id:'ponytail-review-once',plugin_id:'ponytail',operation:'skill-tree-pr-review-cycle',anchor:'after',enabled:true}]},{acquire});
+ lifecycle.applyProposal(root,proposal,{proposal_digest:proposal.digest});
+ installation.refresh(root,path.join(root,'.skill-tree/installation/source'));
+})().catch(error=>{process.stderr.write(error.stack);process.exitCode=1;});"""
+        result = subprocess.run(['node','-e',program,str(CORE),str(self.root),str(CORE/'tests/fixtures/ponytail')],
+                                capture_output=True,text=True,timeout=60)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        registry = self.root/'.skill-tree/installation/plugins.json'
+        self.assertEqual(json.loads(registry.read_text())['generation'],1)
+        self.call(self.root,'check-ignore',registry.relative_to(self.root))
+
+    def installed_web_profile_fixture(self, interrupt=False, legacy=False, location='explicit', flavor='web', plugins=False):
         self.call(self.root, 'rm', '.skill-tree/config/repository.json')
         (self.root/'package.json').write_text('{"name":"web-profile-fixture","type":"module"}\n')
         (self.root/'.gitignore').write_text('.skill-tree/installation/\n.agents/\n.env.fixture\n')
@@ -60,6 +82,8 @@ class RunWorkspaceTests(unittest.TestCase):
             command.extend(('--source',str(fallback)))
         result = subprocess.run(command, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        if plugins:
+            self.install_plugin_generation()
         profile = self.root/'.skill-tree/installation/profile.json'
         before_profile = profile.read_bytes()
         self.call(self.root, 'check-ignore', profile.relative_to(self.root))
@@ -177,6 +201,64 @@ class RunWorkspaceTests(unittest.TestCase):
         self.assertEqual(canonical_profile.read_bytes(),original)
         self.assertEqual(self.call(self.root,'symbolic-ref','--short','HEAD'),canonical_branch)
         self.assertEqual(wf.begin_task(selected,{'task_id':task})['phase'],'implement')
+
+    def test_initial_profile_carries_the_ignored_configured_plugin_generation(self):
+        run, task, path, canonical_profile, original, _ = self.installed_web_profile_fixture(plugins=True)
+        registry = '.skill-tree/installation/plugins.json'
+        packages = '.skill-tree/installation/plugin-packages'
+        canonical_registry = (self.root/registry).read_bytes()
+        self.assertFalse((path/registry).exists())
+        self.assertFalse((path/packages).exists())
+        selected = wf.Store(path, run['id'])
+        prepared = subprocess.run(run['profile_handoff']['argv'],capture_output=True,text=True,timeout=60)
+        self.assertEqual(prepared.returncode,0,prepared.stdout+prepared.stderr)
+        self.assertEqual(json.loads(prepared.stdout)['status'],'admitted')
+        self.assertEqual((path/registry).read_bytes(),canonical_registry)
+        self.assertEqual(sorted(p.name for p in (path/packages).iterdir()),
+                         sorted(p.name for p in (self.root/packages).iterdir()))
+        worktree_profile = json.loads((path/ws.PROFILE_FILE).read_text())
+        self.assertEqual(worktree_profile['plugins'],json.loads(original)['plugins'])
+        self.assertEqual(canonical_profile.read_bytes(),original)
+        admitted = selected.load()['active_run']
+        self.assertEqual(admitted['phase'],'implement')
+        owned = ws.cleanup_initial_runtime(path, admitted)
+        self.assertEqual(owned[registry], wf.file_hash(path/registry))
+        carried = [relative for relative in owned if relative.startswith(packages+'/')]
+        self.assertTrue(carried)
+        self.assertTrue(all(owned[relative]==wf.file_hash(path/relative) for relative in carried))
+        self.assertEqual(wf.begin_task(selected,{'task_id':task})['phase'],'implement')
+
+    def test_initial_profile_rejects_unowned_worktree_plugin_packages(self):
+        run, _, path, _, _, _ = self.installed_web_profile_fixture(plugins=True)
+        stray = path/'.skill-tree/installation/plugin-packages/unowned/SKILL.md'
+        stray.parent.mkdir(parents=True)
+        stray.write_text('Not part of the configured generation.\n')
+        with self.assertRaisesRegex(wf.WorkflowError,'Unowned plugin packages conflict'):
+            wf.prepare_worktree_profile(wf.Store(path, run['id']))
+        self.assertFalse((path/'.skill-tree/installation/plugins.json').exists())
+
+    def test_initial_profile_conflict_leaves_no_carried_plugin_generation(self):
+        run, _, path, _, _, _ = self.installed_web_profile_fixture(plugins=True)
+        conflict = path/'.agents/skills/skill-tree-work-through-next/owner.txt'
+        conflict.parent.mkdir(parents=True)
+        conflict.write_text('Existing owner file.\n')
+        selected = wf.Store(path, run['id'])
+        with self.assertRaisesRegex(wf.WorkflowError, 'Unowned destination conflict'):
+            wf.prepare_worktree_profile(selected)
+        self.assertEqual(conflict.read_text(), 'Existing owner file.\n')
+        self.assertFalse((path/'.skill-tree/installation/plugins.json').exists())
+        self.assertFalse((path/'.skill-tree/installation/plugin-packages').exists())
+        conflict.unlink()
+        conflict.parent.rmdir()
+        self.assertEqual(wf.prepare_worktree_profile(selected)['status'], 'admitted')
+
+    def test_initial_profile_does_not_carry_git_visible_plugin_files(self):
+        run, _, path, _, _, _ = self.installed_web_profile_fixture(plugins=True)
+        ignore = path/'.gitignore'
+        ignore.write_text(ignore.read_text().replace('.skill-tree/installation/', ''))
+        with self.assertRaisesRegex(wf.WorkflowError, 'Git-ignored plugin path'):
+            wf.prepare_worktree_profile(wf.Store(path, run['id']))
+        self.assertFalse((path/'.skill-tree/installation/plugins.json').exists())
 
     def test_initial_profile_retry_does_not_adopt_unacknowledged_runtime_bytes(self):
         run, _, path, _, _, _ = self.installed_web_profile_fixture()
