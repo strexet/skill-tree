@@ -428,6 +428,8 @@ def provision(store, run, payload):
 
 INITIAL_PROFILE_STOP = 'Initial worktree profile requires verified admission'
 PROFILE_FILE = '.skill-tree/installation/profile.json'
+PLUGIN_REGISTRY_FILE = '.skill-tree/installation/plugins.json'
+PLUGIN_PACKAGES_DIRECTORY = '.skill-tree/installation/plugin-packages'
 
 
 def initial_profile_pending(run):
@@ -714,6 +716,10 @@ def cleanup_installed_files(path, run):
     result = {PROFILE_FILE:expected, **record['bundle_digests']}
     for directory, package in record['destinations'].items():
         result.update({directory+'/'+relative:checksum for relative, checksum in package['files'].items()})
+    # Initial setup carries the configured plugin generation; the profile froze its exact input digests.
+    result.update({relative:checksum for relative, checksum in record.get('inputs', {}).items()
+                   if isinstance(checksum, str) and (relative == PLUGIN_REGISTRY_FILE
+                                                     or relative.startswith(PLUGIN_PACKAGES_DIRECTORY+'/'))})
     return result
 
 

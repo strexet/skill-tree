@@ -75,6 +75,9 @@ class PluginReviewPilotTests(unittest.TestCase):
         subprocess.run(['git','init','-q',str(self.root)],check=True,capture_output=True)
         (self.root/'package.json').write_text(json.dumps({'scripts':{'test':'node --test'}}))
         (self.root/'source.py').write_text('def value():\n    return 1\n')
+        # Review rounds read the repository root commit, so the fixture needs one.
+        subprocess.run(['git','-C',str(self.root),'-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
+                        'commit','-q','--allow-empty','-m','Fixture root'],check=True,capture_output=True)
         options={'selected':selected,'enabled':enabled,'anchor':anchor,'flavor':flavor,
                  'pin':PIN,'entry':ENTRY,'entry_sha':ENTRY_SHA,'license_sha':LICENSE_SHA,
                  'occurrence':OCCURRENCE,'instructions':instructions,'bindings':bindings}
@@ -827,6 +830,63 @@ fs.writeFileSync(file,JSON.stringify(operations,null,2)+'\n');"""
         self.assertEqual({item.relative_to(invocation_root).as_posix():item.read_bytes()
                           for item in invocation_root.rglob('*') if item.is_file()},accepted_files,
                          'Dismissing the accepted pass own false positive cannot require or create a replay when inputs stay current.')
+
+    def test_during_chain_stays_current_while_provider_checks_finish(self):
+        self.install(anchor='during')
+        self.snapshot['checks']=[{'name':'fixture-check','required':True,'status':'in_progress'}]
+        self.cli('observe');self.core_inspection()
+        finding={'id':'CHECKS-MOVE','path':'source.py','line':2,
+            'cause':'The fixture constant is alleged to violate its default contract.',
+            'consequence':'The fixture consumer is alleged to receive a wrong value.','severity':'P1'}
+        chain,_=self.returned(self.start(request_id='checks-in-progress'),'findings',
+                              result_extra={'findings':[finding]})
+        attempt=self.attempt(chain)
+        context=pr.review_findings_context(self.snapshot,self.publication_id,chain['id'],
+                                          attempt['id'],engine().digest(attempt['result']))
+        decision=self.technical_decision(context,answer='incorporate',findings=True)
+        # Only provider check state moves; head, base, target and publication stay the same.
+        self.snapshot['checks'][0]['status']='success'
+        self.cli('observe')
+        contribution=self.cli('plugin-findings',chain_id=chain['id'],attempt_id=attempt['id'],
+            decision_receipt={'decision_id':decision['id'],'acceptance_digest':decision['acceptance']['digest']})
+        chain=self.accept(chain,receipt=contribution['contribution_receipt'])
+        self.assertEqual(chain['state'],'complete')
+        self.cli('hook-attach',chain_id=chain['id'])
+        identity,tracked=next(iter(contribution['findings'].items()))
+        dismissed={**tracked,'status':'dismissed','verified_head':self.snapshot['head'],
+            'dismissal_reason':'The current fixture contract expects one.',
+            'verification_evidence':['Independent current-source fixture value()==1 assertion passed.']}
+        self.core_review([dismissed])
+        # Readiness still inspects provider checks separately from the attached hook pass.
+        self.snapshot['checks'][0]['status']='in_progress'
+        self.cli('observe')
+        self.assertIn('Current full review',self.cli('ready',ok=False)['error'])
+        self.core_review()
+        self.assertIn('Required checks remain pending',self.cli('ready',ok=False)['error'])
+        self.assertEqual(self.read_publication()['hook_chains'],[chain['id']])
+        self.snapshot['checks'][0]['status']='success'
+        self.cli('observe');self.core_review()
+        self.assertEqual(self.cli('ready')['status'],'pr-ready')
+        self.assertEqual(self.read_publication()['hook_chains'],[chain['id']])
+        self.assertEqual(self.read_publication()['findings'][identity]['status'],'dismissed')
+
+    def test_review_hook_context_ignores_only_provider_check_state(self):
+        before=pr.hook_context(self.snapshot_fixture(),'e'*32)
+        moved=self.snapshot_fixture();moved['checks'][0]['status']='success';moved['checks_known']=False
+        moved['required_checks_missing']=['fixture-missing']
+        self.assertEqual(pr.hook_context(moved,'e'*32),before)
+        self.assertNotEqual(pr.review_key(moved),pr.review_key(self.snapshot_fixture()))
+        for field,value in [('head','c'*40),('base_oid','e'*40),('target_branch','release/fixture'),
+                            ('threads',[{'id':'T1','resolved':False}]),('changed_files',['other.py'])]:
+            changed=self.snapshot_fixture();changed[field]=value
+            self.assertNotEqual(pr.hook_context(changed,'e'*32),before,field)
+
+    def snapshot_fixture(self):
+        return {'repo_id':'pilot-fixture-repository','remote':'origin','source_branch':'feature/pilot-fixture',
+            'target_branch':'develop','head':'a'*40,'base_oid':'b'*40,'changed_files':['source.py'],
+            'state':'OPEN','threads':[],'reviews':[],'comments':[],
+            'checks':[{'name':'fixture-check','required':True,'status':'in_progress'}],
+            'checks_known':True,'approvals_known':True,'approvals_required':False,'approved':True,'mergeable':'MERGEABLE'}
 
     def test_actual_plugin_finding_enters_core_ledger_and_needs_fix_checks_review_and_fresh_pilot(self):
         self.install();self.core_review()

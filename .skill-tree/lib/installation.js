@@ -813,6 +813,7 @@ function install(root,source,flavor,selections,options={}){
  return locked(root,(session)=>{
   const sharedRuntime=freezeSetupWorkflow(root,session,options.sharedRuntime);
   const planned={...options,sharedRuntime};
+  options.beforePlan?.();
   if(options.updateDevelopmentPolicy)planned.developmentPolicy=options.updateDevelopmentPolicy();
   const result=plan(root,source,flavor,selections,planned);
   options.guardPlan?.(result);
@@ -919,6 +920,54 @@ function sealInitialWorktreeRuntime(root, registration, owner, journalBytes) {
   fs.linkSync(staged,c.safe(registration,relative));
  }finally{fs.rmSync(staged,{force:true});}
  return c.hash(contents);
+}
+
+// The plugin registry and packages are usually Git-ignored, so a new linked
+// worktree lacks the configured generation that the canonical profile froze.
+function carryPluginGeneration(root, target) {
+ const plugins = require('./plugin-registry.js');
+ const {REGISTRY,PACKAGES} = plugins;
+ if (fs.existsSync(c.safe(root,transactionPaths('plugins').journal)))
+  throw Error('Recover the canonical plugin installation before worktree setup');
+ const canonicalRegistry = c.safe(root,REGISTRY);
+ if (!fs.existsSync(canonicalRegistry)) return false;
+ const registryBytes = fs.readFileSync(canonicalRegistry);
+ const generation = plugins.verifyInstalled(root);
+ const targetRegistry = c.safe(target,REGISTRY);
+ if (fs.existsSync(targetRegistry)) return false;
+ const packagesDirectory = c.safe(target,PACKAGES);
+ if (fs.existsSync(packagesDirectory)) {
+  // Only an earlier interrupted carry of the same generation may remain.
+  const present = fs.readdirSync(packagesDirectory).sort();
+  if (present.some(id=>!Object.hasOwn(generation.packages,id)) ||
+      present.some(id=>c.json(plugins.filesAt(target,generation.packages[id].destination))!==c.json(generation.packages[id].files)))
+   throw Error('Unowned plugin packages conflict with the configured plugin generation in the exact worktree');
+ }
+ const staging = c.safe(target,INSTALL+'/.plugin-generation-'+randomUUID());
+ try {
+  for (const record of Object.values(generation.packages)) {
+   if (fs.existsSync(c.safe(target,record.destination))) continue;
+   for (const [relative,checksum] of Object.entries(record.files)) {
+    const bytes = fs.readFileSync(c.safe(root,record.destination+'/'+relative));
+    if (c.hash(bytes) !== checksum) throw Error('The canonical plugin package changed while it was carried: '+record.id);
+    const file = path.join(staging,record.id,relative);
+    fs.mkdirSync(path.dirname(file),{recursive:true});
+    fs.writeFileSync(file,bytes,{flag:'wx'});
+   }
+   fs.mkdirSync(packagesDirectory,{recursive:true});
+   fs.renameSync(path.join(staging,record.id),c.safe(target,record.destination));
+  }
+  fs.mkdirSync(staging,{recursive:true});
+  const stagedRegistry = path.join(staging,path.posix.basename(REGISTRY));
+  fs.writeFileSync(stagedRegistry,registryBytes,{flag:'wx'});
+  fs.linkSync(stagedRegistry,targetRegistry);
+ } finally {
+  fs.rmSync(staging,{recursive:true,force:true});
+ }
+ const carried = plugins.verifyInstalled(target);
+ if (carried.identity !== generation.identity || !fs.readFileSync(targetRegistry).equals(registryBytes))
+  throw Error('The carried plugin generation differs from the canonical configured generation');
+ return true;
 }
 
 function initialWorktreeProfile(root, request, mode) {
@@ -1035,6 +1084,10 @@ function initialWorktreeProfile(root, request, mode) {
    sealInitialRuntime:request.runtime_receipt&&request.owner&&isolated
     ? journal=>{sealedRuntime=sealInitialWorktreeRuntime(target,registration,request.owner,journal);}
     : undefined,
+   beforePlan(){
+    verifyReservation();
+    carryPluginGeneration(root,target);
+   },
    guardPlan(planned){
     verifyReservation();
     if (isolated && !isolatedDestination()) throw Error('The reserved profile destination now overlaps another checkout');
