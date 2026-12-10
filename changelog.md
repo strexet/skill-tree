@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.1 (2026-12-10)
+
+### Fixed
+
+- Discover Director capability inputs by exact path spelling. Preserve tracked inputs in initialized submodules and honor explicitly selected project flavors.
+- Allow concurrent managed Implement All runs to take eligible remaining tasks and finish after verified merges on the same target.
+- Carry verified plugin generations into linked worktrees and preserve active review hooks across check changes.
+
 ## 0.14.0 (2026-12-10)
 
 ### Added
