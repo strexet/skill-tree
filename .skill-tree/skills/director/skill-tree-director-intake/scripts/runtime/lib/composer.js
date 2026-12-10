@@ -2,6 +2,7 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const crypto=require('node:crypto');
+const {spawnSync}=require('node:child_process');
 const bindings=require('./execution-bindings.js');
 const plugins=require('./plugin-composition.js');
 const development=require('./development-policies.js');
@@ -27,21 +28,85 @@ function read(root,rel) { const p=safe(root,rel);return fs.existsSync(p)?fs.read
 const inputDigest=(root,rel)=>{const file=safe(root,rel);return fs.existsSync(file)?hash(fs.readFileSync(file)):null;};
 const readJson=(root,rel,fallback={})=>{const data=read(root,rel);return data===null?fallback:JSON.parse(data.replace(/^\uFEFF/,''));};
 const requiredJson=(source,relative)=>JSON.parse(readResource(source,relative,relative).replace(/^\uFEFF/,''));
-function inventory(root,rules) {
- const out=[];
- function walk(rel) {
-  const full=safe(root,rel);if(!fs.existsSync(full))return;
-  for(const e of fs.readdirSync(full,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))){
-   if(['node_modules','.git','Library','Temp','artifacts','installation'].includes(e.name))continue;
-   const child=path.posix.join(rel,e.name);
-   if(e.isSymbolicLink())throw Error('Symlink in capability inventory: '+child);
-   if(e.isDirectory())walk(child);
-   else if(rules.extensions.includes(path.extname(e.name))||rules.names.includes(e.name))out.push(child);
+function directoryEntries() {
+ const directories=new Map();
+ return directory=>{
+  if(!directories.has(directory)){
+   const entries=fs.readdirSync(directory,{withFileTypes:true});
+   directories.set(directory,new Map(entries.map(entry=>[entry.name,entry])));
   }
+  return directories.get(directory);
+ };
+}
+function exactEntry(root,relative,entries,{skipLinkedParents=false,precomposed=false}={}) {
+ const parts=relative.split('/');
+ let directory=root;
+ for(const [index,name] of parts.entries()){
+  const children=entries(directory);
+  let entry=children.get(name);
+  if(!entry&&precomposed&&/[^\x00-\x7f]/.test(name)&&fs.lstatSync(path.join(directory,name),{throwIfNoEntry:false})){
+   // Git may precompose Unicode names on macOS. Match one actual spelling.
+   const equivalent=[...children.values()].filter(child=>child.name.normalize()===name.normalize());
+   if(equivalent.length===1)entry=equivalent[0];
+  }
+  if(!entry)return null;
+  const full=path.join(directory,entry.name);
+  if(index===parts.length-1)return {full,entry};
+  if(entry.isSymbolicLink()){
+   if(skipLinkedParents)return null;
+   throw Error('Symlink input is unsupported: '+relative);
+  }
+  if(!entry.isDirectory())return null;
+  directory=full;
  }
- for(const rel of rules.roots)walk(rel);
- for(const name of rules.names)if(fs.existsSync(safe(root,name)))out.push(name);
- return [...new Set(out)].sort();
+ return null;
+}
+function gitInventoryCandidates(root,rules) {
+ const args=['ls-files','--cached','--others','--exclude-standard','-z','--',...rules.roots,...rules.names];
+ const env={...process.env,LC_ALL:'C'};
+ for(const name of ['GIT_DIR','GIT_WORK_TREE','GIT_COMMON_DIR','GIT_INDEX_FILE','GIT_PREFIX'])delete env[name];
+ const result=spawnSync('git',args,{cwd:root,env,encoding:'utf8',maxBuffer:32*1024*1024});
+ if(result.error?.code==='ENOENT'||(result.status===128&&result.stderr.startsWith('fatal: not a git repository')))return null;
+ if(result.error)throw result.error;
+ if(result.status!==0)throw Error('Could not inspect Git capability inputs: '+result.stderr.trim());
+ return new Set(result.stdout.split('\0').filter(Boolean));
+}
+function inventory(root,rules,entries=directoryEntries()) {
+ const out=new Set();
+ const ignored=new Set(['node_modules','.git','Library','Temp','artifacts','installation']);
+ const isCandidate=name=>rules.extensions.includes(path.posix.extname(name))||rules.names.includes(name);
+ function add(relative,entry) {
+  if(entry?.isSymbolicLink())throw Error('Symlink in capability inventory: '+relative);
+  if(entry?.isFile())out.add(relative);
+ }
+ const candidates=gitInventoryCandidates(root,rules);
+ if(candidates){
+  for(const relative of candidates){
+   const parts=relative.split('/'),name=parts.at(-1);
+   if(parts.some(part=>ignored.has(part)))continue;
+   const matches=parts.length===1&&rules.names.includes(name)||
+    rules.roots.some(dir=>relative.startsWith(dir+'/'))&&isCandidate(name);
+   if(matches){
+    const found=exactEntry(root,relative,entries,{skipLinkedParents:true,precomposed:true});
+    if(found)add(path.relative(root,found.full).split(path.sep).join('/'),found.entry);
+   }
+  }
+ }else{
+  function walk(directory,relative) {
+   for(const [name,entry] of entries(directory)){
+    if(ignored.has(name))continue;
+    const child=relative+'/'+name;
+    if(entry.isDirectory())walk(path.join(directory,name),child);
+    else if(isCandidate(name))add(child,entry);
+   }
+  }
+  for(const relative of rules.roots){
+   const found=exactEntry(root,relative,entries,{skipLinkedParents:true});
+   if(found?.entry.isDirectory())walk(found.full,relative);
+  }
+  for(const name of rules.names)add(name,entries(root).get(name));
+ }
+ return [...out].sort();
 }
 function flavorNames(source) {
  return Object.keys(requiredJson(source,'config/flavors.json').flavors||{});
@@ -86,15 +151,28 @@ function resolveProfile(source,root,flavor,options={}) {
  const pluginComposition=read(source,'lib/plugin-composition.js');
  const fixed=['package.json','package-lock.json','npm-shrinkwrap.json','yarn.lock','pnpm-lock.yaml','bun.lock','bun.lockb','.nvmrc','.node-version','pyproject.toml','pytest.ini','Cargo.toml','ProjectSettings/ProjectVersion.txt','ProjectSettings/EditorSettings.asset','ProjectSettings/ProjectSettings.asset','Packages/manifest.json','Packages/packages-lock.json','.skill-tree/validation-recipes.json','.skill-tree/worktree-profile.json'];
  if(pluginRegistry)fixed.push('.skill-tree/config/repository.json','.skill-tree/installation/plugins.json');
- const discovered=inventory(root,rules.inventory),inputs={};
- for(const rel of [...new Set([...fixed,...discovered])].sort()){inputs[rel]=inputDigest(root,rel);}
+ const entries=directoryEntries(),discovered=inventory(root,rules.inventory,entries),inputs={};
+ function readInput(relative,encoding) {
+  const found=exactEntry(root,relative,entries);
+  if(!found)return null;
+  if(found.entry.isSymbolicLink())throw Error('Symlink input is unsupported: '+relative);
+  return fs.readFileSync(safe(root,relative),encoding);
+ }
+ function readInputJson(relative,fallback={}) {
+  const data=readInput(relative,'utf8');
+  return data===null?fallback:JSON.parse(data.replace(/^\uFEFF/,''));
+ }
+ for(const relative of [...new Set([...fixed,...discovered])].sort()){
+  const data=readInput(relative);
+  inputs[relative]=data===null?null:hash(data);
+ }
  const facts={test_assemblies:[],ui:[]},recipes={},gaps=[];
- const pkg=readJson(root,'package.json'),locks=['package-lock.json','npm-shrinkwrap.json','yarn.lock','pnpm-lock.yaml','bun.lock','bun.lockb'].filter(rel=>inputs[rel]!==null);
+ const pkg=readInputJson('package.json'),locks=['package-lock.json','npm-shrinkwrap.json','yarn.lock','pnpm-lock.yaml','bun.lock','bun.lockb'].filter(rel=>inputs[rel]!==null);
  if(locks.length>1)throw Error('Conflicting dependency locks: '+locks.join(', '));
  const manager=pkg.packageManager?.split('@')[0]||(locks[0]?.startsWith('pnpm')?'pnpm':locks[0]?.startsWith('yarn')?'yarn':'npm');
  if(!['npm','pnpm','yarn','bun'].includes(manager))throw Error('Unsupported package manager: '+manager);
- facts.package_manager=manager;facts.node=read(root,'.nvmrc')?.trim()||read(root,'.node-version')?.trim()||pkg.engines?.node||null;
- const lock=locks.some(l=>['package-lock.json','npm-shrinkwrap.json'].includes(l))?readJson(root,locks[0]):null;
+ facts.package_manager=manager;facts.node=readInput('.nvmrc','utf8')?.trim()||readInput('.node-version','utf8')?.trim()||pkg.engines?.node||null;
+ const lock=locks.some(l=>['package-lock.json','npm-shrinkwrap.json'].includes(l))?readInputJson(locks[0]):null;
  if(lock&&!rules.web.lock_versions.includes(lock.lockfileVersion))throw Error('Unsupported dependency lock format');
  const dependencies={...pkg.dependencies,...pkg.devDependencies};facts.packages={};
  for(const [name,declared] of Object.entries(dependencies).sort()) {
@@ -110,12 +188,12 @@ function resolveProfile(source,root,flavor,options={}) {
  }
  const unityLayout=flavor==='unity'||(flavor==='director'&&inputs['ProjectSettings/ProjectVersion.txt']!==null);
  if(unityLayout){
-  const version=read(root,'ProjectSettings/ProjectVersion.txt')?.match(/m_EditorVersion:\s*(\S+)/)?.[1];
+  const version=readInput('ProjectSettings/ProjectVersion.txt','utf8')?.match(/m_EditorVersion:\s*(\S+)/)?.[1];
   if(!version)throw Error('Unity root requires ProjectSettings/ProjectVersion.txt');
   if(!rules.unity.editor_patterns.some(p=>new RegExp(p).test(version)))throw Error('Unsupported Unity version: '+version);
   facts.editor=version;
-  const editorSettings=read(root,'ProjectSettings/EditorSettings.asset');facts.reload={state:editorSettings===null?'absent':'known',enabled:editorSettings?.match(/m_EnterPlayModeOptionsEnabled:\s*(\d+)/)?.[1]||null,options:editorSettings?.match(/m_EnterPlayModeOptions:\s*(\d+)/)?.[1]||null};
-  const manifest=readJson(root,'Packages/manifest.json').dependencies||{},locked=readJson(root,'Packages/packages-lock.json').dependencies||{};
+  const editorSettings=readInput('ProjectSettings/EditorSettings.asset','utf8');facts.reload={state:editorSettings===null?'absent':'known',enabled:editorSettings?.match(/m_EnterPlayModeOptionsEnabled:\s*(\d+)/)?.[1]||null,options:editorSettings?.match(/m_EnterPlayModeOptions:\s*(\d+)/)?.[1]||null};
+  const manifest=readInputJson('Packages/manifest.json').dependencies||{},locked=readInputJson('Packages/packages-lock.json').dependencies||{};
   facts.packages={};
   for(const [name,declared] of Object.entries(manifest).sort()){
    const version=locked[name]?.version||null;
@@ -123,15 +201,15 @@ function resolveProfile(source,root,flavor,options={}) {
   }
   const utf=facts.packages['com.unity.test-framework'];
   if(utf&&(!utf.version||!rules.unity.utf_patterns.some(p=>new RegExp(p).test(utf.version))))throw Error('Unsupported or ambiguous resolved UTF version; provide the project package lock or update the bundled compatibility rules');
-  for(const rel of discovered.filter(p=>p.endsWith('.asmdef'))){const asm=readJson(root,rel);if(asm.optionalUnityReferences?.includes('TestAssemblies')||asm.references?.some(r=>/TestRunner/.test(r)))facts.test_assemblies.push(rel);}
+  for(const rel of discovered.filter(p=>p.endsWith('.asmdef'))){const asm=readInputJson(rel);if(asm.optionalUnityReferences?.includes('TestAssemblies')||asm.references?.some(r=>/TestRunner/.test(r)))facts.test_assemblies.push(rel);}
   if(facts.packages['com.unity.ugui'])facts.ui.push('ugui');
   if(discovered.some(p=>/\.(uxml|uss)$/.test(p)))facts.ui.push('uitk');
   if(utf)for(const lane of ['EditMode','PlayMode'])recipes['unity-'+lane.toLowerCase()]={lane:'unity-'+lane.toLowerCase(),argv:['Unity','-batchmode','-projectPath','{project_root}','-runTests','-testPlatform',lane,'-testFilter','{test_filter}','-testResults','{result_path}','-logFile','{log_path}'],editor_version:version,utf_version:utf.version,input_paths:['ProjectSettings/ProjectVersion.txt','ProjectSettings/EditorSettings.asset','ProjectSettings/ProjectSettings.asset','Packages/manifest.json','Packages/packages-lock.json',...discovered],qualification:'static-recipe; authorized matching Editor and isolated fixture required'};
   if(!utf)gaps.push({key:'test-foundation',reason:'The project lacks the foundational Unity Test Framework.',recommendation:'Research the pinned Editor, configure compatible UTF and a meaningful EditMode smoke test, document focused commands and refresh the profile.'});
   else if(!facts.test_assemblies.length)gaps.push({key:'test-foundation',reason:'UTF exists without a discovered test assembly.',recommendation:'Configure the existing UTF framework and one meaningful EditMode test assembly; preserve package pins.'});
  } else if(!Object.values(recipes).some(r=>['unit','integration','browser'].includes(r.lane)))gaps.push({key:'test-foundation',reason:'No usable foundational test command is declared.',recommendation:'Research existing tools, select or configure a compatible foundational test framework, add one meaningful smoke test, document focused commands and refresh the profile.'});
- const explicit=readJson(root,'.skill-tree/validation-recipes.json',null);
- const sourceRegistry=pluginRegistry?readJson(root,'.skill-tree/config/repository.json',null):null;
+ const explicit=readInputJson('.skill-tree/validation-recipes.json',null);
+ const sourceRegistry=pluginRegistry?readInputJson('.skill-tree/config/repository.json',null):null;
  const sourceRecipes=sourceRegistry?.role==='source'?{schema:sourceRegistry.schema,recipes:sourceRegistry.recipes||{}}:null;
  const execution_bindings=explicit?bindings.resolveBindings(root,explicit):{};
  for(const binding of Object.values(execution_bindings))for(const rel of [binding.locator,binding.review_path])inputs[rel]=inputDigest(root,rel);
@@ -169,11 +247,11 @@ function resolveProfile(source,root,flavor,options={}) {
   facts.capabilities[id]={state,package:rule.package,version:pkg?.version||null};
   if(['ambiguous','unsupported'].includes(state))gaps.push({key:'unavailable-specialization',capability:id,reason:'The bundled version-specific fixture contract is unavailable; declared commands require owned qualification.'});
  }
- const worktree_environment=readJson(root,'.skill-tree/worktree-profile.json',{schema:1,required_files:[],isolated_directories:[],exclusive_resources:[]});
+ const worktree_environment=readInputJson('.skill-tree/worktree-profile.json',{schema:1,required_files:[],isolated_directories:[],exclusive_resources:[]});
  if(worktree_environment.schema!==1)throw Error('Unsupported worktree environment declaration');
  for(const key of ['required_files','isolated_directories'])for(const rel of worktree_environment[key]||[])safe(root,rel);
  if((worktree_environment.exclusive_resources||[]).some(key=>typeof key!=='string'||!key))throw Error('Explicit runtime resource identities required');
- const policy=Object.hasOwn(options,'developmentPolicy')?options.developmentPolicy:read(root,development.CONFIG);
+ const policy=Object.hasOwn(options,'developmentPolicy')?options.developmentPolicy:readInput(development.CONFIG,'utf8');
  const development_policies=development.effective(policy);
  inputs[development.CONFIG]=development_policies.input_digest;
  const environment={flavor,inputs,facts,recipes,execution_bindings,worktree_environment,development_policies};

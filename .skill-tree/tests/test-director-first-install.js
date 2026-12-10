@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {spawnSync} = require('node:child_process');
 const test = require('node:test');
+const {pathToFileURL} = require('node:url');
 const source = path.resolve(__dirname, '../..');
 const receipt = '.skill-tree/installation/profile.json';
 
@@ -97,6 +98,69 @@ test('a nested new workspace can be previewed and created with the public launch
   assert.deepEqual(fs.readdirSync(base),[]);
   assert.match(launch([]),/Director ready/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(root,'.skill-tree/.director',receipt))).flavor,'director');
+});
+
+test('Director connects a pnpm monorepo with a Git-ignored lowercase packages toolchain', t => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'director-pnpm-')));
+  t.after(() => fs.rmSync(base, {recursive:true, force:true}));
+  const workspace = path.join(base, 'workspace');
+  const target = path.join(base, 'monorepo');
+  const seed = path.join(base, 'source-seed');
+  fs.mkdirSync(path.join(seed, '.skill-tree', 'config'), {recursive:true});
+  fs.mkdirSync(path.join(seed, '.skill-tree', 'documents'));
+  fs.writeFileSync(path.join(seed, '.skill-tree', 'config', 'repository.json'), '{"role":"source"}');
+  fs.writeFileSync(path.join(seed, '.skill-tree', 'documents', 'future.md'),
+    '# Future Work\n\n## Pending Task Format\n\n## Pending Queue\n\n## Prioritized Next Changes\n\n## Backlog\n');
+  run('git', ['init', '-q', '-b', 'develop'], seed);
+  run('git', ['add', '.'], seed);
+  run('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@invalid.test', 'commit', '-qm', 'Fixture source'], seed);
+  const composed = path.join(base, 'fixture-source', '.skill-tree');
+  for (const relative of ['common', 'config', 'domains', 'lib', 'src', 'templates', 'tests/fixtures/director']) {
+    fs.cpSync(path.join(source, '.skill-tree', relative), path.join(composed, relative), {recursive:true});
+  }
+  const maintenance = path.join(composed, 'common', 'scripts', 'director-maintenance.py');
+  const original = fs.readFileSync(maintenance, 'utf8');
+  const fixture = original.replace("UPSTREAM = 'https://github.com/strexet/skill-tree.git'",
+    "UPSTREAM = '" + pathToFileURL(seed).href + "'");
+  assert.notEqual(fixture, original);
+  fs.writeFileSync(maintenance, fixture);
+  fs.mkdirSync(workspace);
+  fs.mkdirSync(path.join(target, 'packages', '.venv', 'bin'), {recursive:true});
+  fs.mkdirSync(path.join(target, 'ProjectSettings'));
+  fs.writeFileSync(path.join(target, '.gitignore'), '/packages/.venv/\n');
+  fs.writeFileSync(path.join(target, 'package.json'), '{"packageManager":"pnpm@10.0.0"}');
+  fs.writeFileSync(path.join(target, 'pnpm-workspace.yaml'), 'packages:\n  - packages/*\n');
+  fs.writeFileSync(path.join(target, 'ProjectSettings', 'ProjectVersion.txt'), 'm_EditorVersion: 6000.3.27f2');
+  fs.writeFileSync(path.join(target, 'packages', 'manifest.json'), '{}');
+  fs.symlinkSync(process.execPath, path.join(target, 'packages', '.venv', 'bin', 'python3'));
+  run('git', ['init', '-q', '-b', 'main'], target);
+  run('git', ['add', '.'], target);
+  run('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@invalid.test', 'commit', '-qm', 'Fixture monorepo'], target);
+  run(process.execPath, [path.join(source, '.skill-tree/bin/install.js'), '--target', workspace,
+    '--only', 'codex', '--flavor', 'director', '--source', composed], base);
+  const director = path.join(workspace, '.skill-tree', '.director');
+  const settings = JSON.parse(fs.readFileSync(path.join(director, 'workspace.json')));
+  const request = path.join(base, 'request.json');
+  function invoke(command, name) {
+    fs.writeFileSync(request, JSON.stringify({kind:'existing', name, path:target}));
+    return JSON.parse(run('python3', ['-B', path.join(director, settings.setup_entry), command, director,
+      '--input', request], base));
+  }
+  assert.equal(invoke('project-preview', 'monorepo').flavor, 'general');
+  const unity = path.join(base, 'unity');
+  fs.mkdirSync(path.join(unity, 'ProjectSettings'), {recursive:true});
+  fs.mkdirSync(path.join(unity, 'Packages'));
+  fs.writeFileSync(path.join(unity, 'ProjectSettings', 'ProjectVersion.txt'), 'm_EditorVersion: 6000.3.27f2');
+  fs.writeFileSync(path.join(unity, 'Packages', 'manifest.json'), '{}');
+  run('git', ['init', '-q', '-b', 'main'], unity);
+  fs.writeFileSync(request, JSON.stringify({kind:'existing', name:'unity', path:unity}));
+  const preview = JSON.parse(run('python3', ['-B', path.join(director, settings.setup_entry),
+    'project-preview', director, '--input', request], base));
+  assert.equal(preview.flavor, 'unity');
+  assert.equal(invoke('project-setup', 'monorepo').status, 'registered');
+  const installed = JSON.parse(fs.readFileSync(path.join(target, receipt)));
+  assert.equal(installed.flavor, 'general');
+  assert.equal(installed.facts.package_manager, 'pnpm');
 });
 
 test('explicit low-level installation and repeated legacy Director verification keep the original owner', t => {

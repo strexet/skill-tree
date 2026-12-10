@@ -22,15 +22,26 @@ def descriptor(root):
     return data, profile
 
 
+def exact_project_file(root, relative):
+    directory = root
+    for part in relative.split('/'):
+        if not directory.is_dir() or part not in os.listdir(directory):
+            return False
+        directory /= part
+        D._require(not directory.is_symlink(), f'Symlink in Director path: {relative}')
+    return directory.is_file()
+
+
 def flavor_for(path):
     prior, _ = D._read(path, '.skill-tree/installation/profile.json')
     if prior:
         return prior['flavor']
-    if (path/'ProjectSettings/ProjectVersion.txt').is_file() and (path/'Packages/manifest.json').is_file():
+    if (exact_project_file(path, 'ProjectSettings/ProjectVersion.txt')
+            and exact_project_file(path, 'Packages/manifest.json')):
         return 'unity'
-    package, _ = D._read(path, 'package.json')
+    package, _ = D._read(path, 'package.json') if exact_project_file(path, 'package.json') else (None, None)
     packages = set((package or {}).get('dependencies', {})) | set((package or {}).get('devDependencies', {}))
-    if packages & {'next', 'react', 'vue', 'vite', 'astro', 'svelte', '@angular/core', '@sveltejs/kit'} or (path/'index.html').is_file():
+    if packages & {'next', 'react', 'vue', 'vite', 'astro', 'svelte', '@angular/core', '@sveltejs/kit'} or exact_project_file(path, 'index.html'):
         return 'web'
     return 'general'
 

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const {execFileSync} = require('node:child_process');
 const source = path.resolve(__dirname, '..');
 const c = require('../lib/composer.js');
 const art2dOperations = ['skill-tree-2d', 'skill-tree-2d-create', 'skill-tree-2d-edit', 'skill-tree-2d-review', 'skill-tree-2d-stylize'];
@@ -256,6 +257,81 @@ test('Director profile discovers a shared Unity checkout without asserting runti
   assert.equal(profile.recipes['unity-editmode'].utf_version, '1.6.0');
   assert.match(profile.recipes['unity-playmode'].qualification, /isolated fixture required/);
   assert.equal(c.resolveProfile(source, root, 'general').recipes['unity-editmode'], undefined);
+});
+
+test('capability inventory keeps exact roots and ignores case aliases for fixed Unity inputs', t => {
+  const root = fixture(t);
+  write(root, 'ProjectSettings/ProjectVersion.txt', 'm_EditorVersion: 6000.3.27f2');
+  write(root, 'packages/manifest.json', {dependencies: {'com.unity.ugui': '2.0.0'}});
+  write(root, 'packages/local.asmdef', {name: 'Unrelated'});
+  write(root, 'tests/vitest.config.ts', 'export default {};');
+  const profile = c.resolveProfile(source, root, 'director');
+  assert.equal(profile.facts.editor, '6000.3.27f2');
+  assert.equal(profile.inputs['Packages/manifest.json'], null);
+  assert.deepEqual(profile.inventory, ['tests/vitest.config.ts']);
+  assert.deepEqual(profile.facts.ui, []);
+});
+
+for (const gitProject of [false, true]) {
+  test('capability inventory filters links and candidates ' + (gitProject ? 'using Git ignores' : 'without Git'), t => {
+    const root = fixture(t);
+    write(root, 'tests/playwright.config.js', 'export default {};');
+    write(root, 'outside/injected.asmdef', '{}');
+    fs.symlinkSync(path.join(root, 'outside'), path.join(root, 'tests', 'nested'), 'dir');
+    fs.symlinkSync('missing-interpreter', path.join(root, 'tests', 'python'));
+
+    if (gitProject) {
+      execFileSync('git', ['init', '-q', root]);
+      write(root, '.gitignore', '/tests/playwright.config.js\n/tests/.tool/\n');
+      execFileSync('git', ['-C', root, 'add', '-f', 'tests/playwright.config.js']);
+      write(root, 'tests/.tool/ignored.asmdef', 'not a profile input');
+      fs.symlinkSync('missing-interpreter', path.join(root, 'tests', '.tool', 'vitest.config.ts'));
+    }
+
+    const profile = c.resolveProfile(source, root, 'general');
+    assert.deepEqual(profile.inventory, ['tests/playwright.config.js']);
+    assert.equal(profile.inputs['tests/playwright.config.js'], c.hash('export default {};'));
+    fs.symlinkSync('missing-config', path.join(root, 'tests', 'vitest.config.ts'));
+    assert.throws(() => c.resolveProfile(source, root, 'general'), /Symlink in capability inventory: tests\/vitest.config.ts/);
+  });
+}
+
+test('capability inventory keeps the on-disk spelling of Git Unicode paths', t => {
+  const root = fixture(t);
+  execFileSync('git', ['init', '-q', root]);
+  execFileSync('git', ['-C', root, 'config', 'core.precomposeunicode', 'true']);
+  const spelling = 'cafe\u0301.asmdef';
+  write(root, 'tests/' + spelling, '{"name":"Café"}');
+  execFileSync('git', ['-C', root, 'add', '--', 'tests']);
+  const [literalName] = fs.readdirSync(path.join(root, 'tests'));
+  assert.deepEqual(c.resolveProfile(source, root, 'general').inventory, ['tests/' + literalName]);
+  const distinct = spelling.normalize();
+  if (!fs.existsSync(path.join(root, 'tests', distinct))) {
+    write(root, 'tests/' + distinct, '{}');
+    execFileSync('git', ['-C', root, 'add', '--', 'tests/' + distinct]);
+    execFileSync('git', ['-C', root, 'rm', '--cached', '--', 'tests/' + spelling]);
+    fs.unlinkSync(path.join(root, 'tests', distinct));
+    write(root, '.gitignore', '/tests/' + spelling + '\n');
+    assert.deepEqual(c.resolveProfile(source, root, 'general').inventory, []);
+  }
+});
+
+test('capability inventory uses the selected checkout when Git supplies another repository', t => {
+  const root = fixture(t);
+  const foreign = fixture(t);
+  execFileSync('git', ['init', '-q', root]);
+  execFileSync('git', ['init', '-q', foreign]);
+  write(root, 'tests/local.asmdef', '{}');
+  const overrides = {GIT_DIR:path.join(foreign, '.git'), GIT_WORK_TREE:foreign, GIT_INDEX_FILE:path.join(foreign, '.git', 'index')};
+  for (const [key,value] of Object.entries(overrides)) {
+    const previous = process.env[key];
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+    process.env[key] = value;
+  }
+  assert.deepEqual(c.resolveProfile(source, root, 'general').inventory, ['tests/local.asmdef']);
 });
 
 test('feature folder guidance is reachable from normal composed entry points', t => {
