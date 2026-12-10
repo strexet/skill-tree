@@ -277,7 +277,11 @@ const installation=require(path.join(core,'lib/installation.js'));
             'state':'ended'}
 
     def returned(self,frame,status='passed',*,capture=None,end='matching',result_extra=None):
-        frame=self.prepare(frame);frame,delivery=self.invoke(frame,capture=capture);a=self.attempt(frame)
+        frame=self.prepare(frame);frame,delivery=self.invoke(frame,capture=capture)
+        return self.record_result(frame,delivery,status,end=end,result_extra=result_extra)
+
+    def record_result(self,frame,delivery,status='passed',*,end='matching',result_extra=None):
+        a=self.attempt(frame)
         ended=self.context_end(frame) if end=='matching' else end
         result={'status':status,**(result_extra or {})}
         evidence={'kind':'host-result','provider':'controlled-unit-host','tool':'controlled-result',
@@ -869,6 +873,21 @@ fs.writeFileSync(file,JSON.stringify(operations,null,2)+'\n');"""
         self.assertEqual(self.cli('ready')['status'],'pr-ready')
         self.assertEqual(self.read_publication()['hook_chains'],[chain['id']])
         self.assertEqual(self.read_publication()['findings'][identity]['status'],'dismissed')
+
+    def test_after_hook_records_result_when_provider_checks_finish_during_invocation(self):
+        self.install()
+        self.snapshot['checks']=[{'name':'fixture-check','required':True,'status':'in_progress'}]
+        self.cli('observe');self.core_review()
+        chain,delivery=self.invoke(self.prepare(self.start(request_id='checks-finish-during-after-hook')))
+        self.snapshot['checks'][0]['status']='success'
+        self.cli('observe')
+        chain,_=self.record_result(chain,delivery)
+        chain=self.accept(chain)
+        self.assertEqual(chain['state'],'complete')
+        self.cli('hook-attach',chain_id=chain['id'])
+        self.assertIn('Current full review',self.cli('ready',ok=False)['error'])
+        self.core_review()
+        self.assertEqual(self.cli('ready')['status'],'pr-ready')
 
     def test_review_hook_context_ignores_only_provider_check_state(self):
         before=pr.hook_context(self.snapshot_fixture(),'e'*32)

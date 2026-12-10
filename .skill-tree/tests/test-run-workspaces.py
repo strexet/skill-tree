@@ -216,13 +216,12 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
         self.assertEqual((path/registry).read_bytes(),canonical_registry)
         self.assertEqual(sorted(p.name for p in (path/packages).iterdir()),
                          sorted(p.name for p in (self.root/packages).iterdir()))
-        self.assertEqual([p.name for p in (path/'.skill-tree/installation').iterdir() if p.name.startswith('.plugin-generation-')],[])
         worktree_profile = json.loads((path/ws.PROFILE_FILE).read_text())
         self.assertEqual(worktree_profile['plugins'],json.loads(original)['plugins'])
         self.assertEqual(canonical_profile.read_bytes(),original)
         admitted = selected.load()['active_run']
         self.assertEqual(admitted['phase'],'implement')
-        owned = ws.cleanup_installed_files(path, admitted)
+        owned = ws.cleanup_initial_runtime(path, admitted)
         self.assertEqual(owned[registry], wf.file_hash(path/registry))
         carried = [relative for relative in owned if relative.startswith(packages+'/')]
         self.assertTrue(carried)
@@ -235,6 +234,29 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
         stray.parent.mkdir(parents=True)
         stray.write_text('Not part of the configured generation.\n')
         with self.assertRaisesRegex(wf.WorkflowError,'Unowned plugin packages conflict'):
+            wf.prepare_worktree_profile(wf.Store(path, run['id']))
+        self.assertFalse((path/'.skill-tree/installation/plugins.json').exists())
+
+    def test_initial_profile_conflict_leaves_no_carried_plugin_generation(self):
+        run, _, path, _, _, _ = self.installed_web_profile_fixture(plugins=True)
+        conflict = path/'.agents/skills/skill-tree-work-through-next/owner.txt'
+        conflict.parent.mkdir(parents=True)
+        conflict.write_text('Existing owner file.\n')
+        selected = wf.Store(path, run['id'])
+        with self.assertRaisesRegex(wf.WorkflowError, 'Unowned destination conflict'):
+            wf.prepare_worktree_profile(selected)
+        self.assertEqual(conflict.read_text(), 'Existing owner file.\n')
+        self.assertFalse((path/'.skill-tree/installation/plugins.json').exists())
+        self.assertFalse((path/'.skill-tree/installation/plugin-packages').exists())
+        conflict.unlink()
+        conflict.parent.rmdir()
+        self.assertEqual(wf.prepare_worktree_profile(selected)['status'], 'admitted')
+
+    def test_initial_profile_does_not_carry_git_visible_plugin_files(self):
+        run, _, path, _, _, _ = self.installed_web_profile_fixture(plugins=True)
+        ignore = path/'.gitignore'
+        ignore.write_text(ignore.read_text().replace('.skill-tree/installation/', ''))
+        with self.assertRaisesRegex(wf.WorkflowError, 'Git-ignored plugin path'):
             wf.prepare_worktree_profile(wf.Store(path, run['id']))
         self.assertFalse((path/'.skill-tree/installation/plugins.json').exists())
 

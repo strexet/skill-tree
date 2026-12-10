@@ -311,6 +311,8 @@ def hook_review_key(snapshot):
 
 def current_hook_scope(record, core):
     """Compare the core inspection or review with the publication without provider check state."""
+    if not core:
+        return False
     if 'hook_key' in record and 'hook_key' in core:
         return core['hook_key'] == record['hook_key']
     return core.get('key') == record.get('snapshot_key')
@@ -371,7 +373,9 @@ def reconcile(record,snapshot,*,retarget=None):
                 finding['status']='open'
                 for key in ('verified_head','verification_evidence','dismissal_reason'):
                     finding.pop(key,None)
-    record['identity']=identity(snapshot);record['snapshot_key']=review_key(snapshot);record['hook_key']=hook_review_key(snapshot)
+    hook_key = hook_review_key(snapshot)
+    same_hook_scope = record['identity'] == current_identity and record.get('hook_key') == hook_key
+    record['identity']=current_identity;record['snapshot_key']=review_key(snapshot);record['hook_key']=hook_key
     if snapshot.get('state')=='CLOSED':
         record['status']='blocked';record['blocked_reason']='The selected PR is closed without merge';return record
     if snapshot.get('state')=='MERGED':
@@ -389,7 +393,8 @@ def reconcile(record,snapshot,*,retarget=None):
         record['same_repository'] = snapshot.get('same_repository') is True
         return record
     if changed:
-        record.pop('review',None)
+        if not same_hook_scope or not current_hook_scope(record, record.get('review')):
+            record.pop('review',None)
         record['status']='pr-review-in-progress'
     return record
 
@@ -1098,12 +1103,20 @@ def review_phase_guard(store,context,phase):
     scope={name:record['identity'].get(name) for name in ['repo_id','remote','remote_id','source_branch','target_branch']}
     scope.update(repository_scope(record['identity']))
     if context.get('id')!='review-hook:'+digest(scope) or context.get('semantic_fingerprint')!=digest({'scope':scope,'review_key':record.get('hook_key',record.get('snapshot_key'))}):raise ReviewError('The review context differs from the actual publication review identity')
-    core=record.get('review') if phase=='after' else record.get('inspection') or record.get('review') if phase=='during' else None
-    if phase in {'during','after'} and (not core or not current_hook_scope(record,core)):raise ReviewError('The configured review phase requires current full core review or inspection')
+    core = None
+    if phase == 'after':
+        core = record.get('review')
+    elif phase == 'during':
+        inspection = record.get('inspection')
+        core = inspection if current_hook_scope(record, inspection) else record.get('review')
+    if phase in {'during','after'} and not current_hook_scope(record,core):raise ReviewError('The configured review phase requires current full core review or inspection')
     if phase=='after' and core.get('unresolved')!=0:raise ReviewError('The after phase requires a current core review with zero unresolved findings')
     if record.get('status') in {'blocked','merged'}:raise ReviewError('The publication is not an active review scope')
+    # The full key gates readiness. The invocation frontier binds the underlying review evidence.
+    hook_core = {key: value for key, value in core.items() if key != 'key'} if core else None
     return {'publication_id':publication_id,'publication_hash':hashlib.sha256(path.read_bytes()).hexdigest(),'phase':phase,
-        'core_review_key':core.get('key') if core else None,'core_review_digest':digest(core) if core else None}
+        'core_review_key':core.get('hook_key', core['key']) if core else None,
+        'core_review_digest':digest(hook_core) if core else None}
 
 
 def _review_root(store,record,package_root=None):
