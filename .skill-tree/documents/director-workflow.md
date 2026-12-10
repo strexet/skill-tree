@@ -137,13 +137,13 @@ Probe `director-dispatch-read` in the selected canonical child checkout before a
 
 ### Run managed Implement All
 
-Use the managed project route to identify the canonical queue and initial prioritized scope. Freeze an approved Director plan with one exact assignment per unfinished required task. Retain the Core dependency edges. Add deterministic sequencing edges for overlapping writes in dependency order, using the prioritized order for ties.
+Use the managed project route to preview eligible Ready tasks on the canonical queue and target. The default proposes the remainder outside the frozen scope of running and paused managed runs. The preview lists the proposed IDs, active runs and exclusion reasons. The Director holds the entire exact selection when a selected task is ineligible. Freeze the approved proposal with one assignment per unfinished required task. Preserve Core dependency edges and sequence overlapping writes in dependency and priority order.
 
-Pass `implement_all` to `run-start` with the inspected `expected_source_hash` and positive `workers` limit. An explicit `snapshot_ids` list restricts the roots. The launch also records the original checked-out target branch and head.
+Pass `implement_all` to `run-start` with the inspected `expected_source_hash`, a positive `workers` limit and the approved `snapshot_ids` for an exact subset. Launch rechecks eligibility and records the original target and frozen task reservations. Completion and cancellation release Director reservations. A later invocation can include tasks added after the original launch.
 
-Call `run-advance-all` with the exact Director run ID and current run digest. Execute each returned child in the recorded worktree and record the current reviewed child outcome before integration. Incorporate reviewed results through the existing local delivery commands. Use the checked current-target candidate path for a moved base. Call `run-advance-all` again after accepting and incorporating child results or resolving a recorded hold. After a lost batch response, read `run-status` for the exact recorded assignment. Use `run-dispatch` with that assignment and the original start request to recover the same child run and worktree. Check the existing worker and child progress before handing the recovered checkout to an actor.
+Call `run-advance-all` with the exact Director run ID and current run digest. Execute each returned child in the recorded worktree and acknowledge the reviewed outcome before provider integration. Use the normal PR review and fix cycle, a provider merge commit and verified local target synchronization. The controller checks launch, outcome and merge receipts for every intervening first-parent commit. The receipts can come from managed runs on the same queue and target. A missing receipt holds the original run until the controller verifies the missing evidence. For a lost start response, read `run-status` and replay the recorded assignment's start through `run-dispatch`.
 
-The controller schedules unfinished admitted tasks and preserves concrete task and integration holds. A run completes after every assignment has a checked delivery on the original target. Later unrelated tasks require a new invocation.
+The controller schedules the frozen tasks and preserves task and integration holds. A run completes after all assignments from the frozen scope have checked deliveries on the original target.
 
 ### Supervise workers on one host
 

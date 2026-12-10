@@ -1444,8 +1444,13 @@ raise SystemExit(entry['main'](sys.argv[3:]))
         self.assertIn('outside the checked Implement All child receipts', drift['implement_all']['gate'])
         self.assertEqual(drift['implement_all']['remaining_ids'], second['implement_all']['remaining_ids'])
 
-    def commit_and_incorporate_managed_fixture(self, key, launch, task_id, relative):
+    def commit_and_incorporate_managed_fixture(self, key, launch, task_id, relative, *,
+                                               before_merge_callback=None, after_target_advance=None):
         root = self.parent
+        # A child gets its own owned runtime. Keep that fixture installation
+        # outside the provider candidate, as in an installed project.
+        with (root / '.git/info/exclude').open('a') as excludes:
+            excludes.write('\n/.agents/\n/.skill-tree/installation/\n')
         run_id = launch['result']['id']
         common = Path(self.git(root, 'rev-parse', '--git-common-dir').strip())
         if not common.is_absolute():
@@ -1488,17 +1493,21 @@ raise SystemExit(entry['main'](sys.argv[3:]))
             before_merge = self.director('run-advance-all', {**key, 'expected_run_sha256': waiting['run_sha256']}, family='run')
             self.assertEqual((before_merge['phase'], before_merge['launches']), ('running', []))
             self.assertIn(task_id, before_merge['implement_all']['remaining_ids'])
+        if before_merge_callback:
+            before_merge_callback()
         merged = self.deliver_fixture_pull_request(
-            root,workspace,instruction='Review and merge the disposable fixture PR into develop.',managed=True)
+            root,workspace,instruction='Review and merge the disposable fixture PR into develop.',managed=True,
+            after_target_advance=after_target_advance)
         self.assertEqual(merged['status'], 'merged')
         self.assertEqual(merged['local_target_sync']['status'], 'synchronized')
         self.assertEqual((root / relative).read_text(), content)
         return self.director('run-status', key)
 
-    def deliver_fixture_pull_request(self, root, workspace, *, instruction, managed=False, final_suite=None):
+    def deliver_fixture_pull_request(self, root, workspace, *, instruction, managed=False, final_suite=None,
+                                     after_target_advance=None):
         branch = self.git(workspace, 'branch', '--show-current').strip()
-        head = self.git(workspace, 'rev-parse', 'HEAD').strip()
         base = self.git(root, 'rev-parse', 'HEAD').strip()
+        head = self.git(workspace, 'rev-parse', 'HEAD').strip()
         remote = Path(self.git(root, 'remote', 'get-url', 'origin').strip())
         repository = 'fixture/managed-delivery'
         provider = self.base / ('provider-' + head[:12])
@@ -1531,6 +1540,23 @@ raise SystemExit(entry['main'](sys.argv[3:]))
                 'instruction_origin':'owner','target_branch':'release/example','merge':True,
             },selection,'An attached delivery requires its original target branch')
             self.assertEqual(self.git(root,'rev-parse','HEAD').strip(),base)
+        if self.git(workspace, 'merge-base', head, base).strip() != base:
+            # Attach the original reviewed source, then synchronize the same PR.
+            round_plan = self.invoke(helper, workspace, 'prepare-review-round', {'snapshot': observation}, selection, None)
+            self.assertEqual(round_plan['action'], 'synchronize-source')
+            self.git(workspace, '-c', 'user.name=Director Fixture', '-c', 'user.email=fixture@example.invalid',
+                     'merge', '--no-ff', '--no-edit', base)
+            previous, head = head, self.git(workspace, 'rev-parse', 'HEAD').strip()
+            request = {'snapshot': observation, 'key': 'synchronize-fixture-source',
+                       'request': {'action': 'push', 'previous_head': previous, 'head': head,
+                                   'base_oid': base, 'source_ref': 'refs/heads/' + branch}}
+            self.invoke(helper, workspace, 'operation', request, selection, None)
+            self.git(workspace, 'push', 'origin', branch)
+            observation = {**observation, 'head': head,
+                           'changed_files': self.git(workspace, 'diff', '--name-only', f'{base}...{head}').splitlines()}
+            self.invoke(helper, workspace, 'operation', {**request, 'snapshot': observation, 'result': {'head': head}},
+                        selection, None)
+            self.invoke(helper, workspace, 'observe', {'snapshot': observation}, selection, None)
         review = {
             'head':head,'base_oid':base,'target_branch':'develop','files':observation['changed_files'],
             'context_inspected':True,'discussions_inspected':True,'checks_inspected':True,
@@ -1561,6 +1587,10 @@ raise SystemExit(entry['main'](sys.argv[3:]))
         self.assertEqual(self.git(provider, 'show', '-s', '--format=%P', integrated).split(), [base, head])
         self.git(provider, 'push', 'origin', 'develop')
         self.assertEqual(self.git(root, 'rev-parse', 'HEAD').strip(), base)
+        if after_target_advance:
+            self.git(root, 'fetch', 'origin', 'develop')
+            self.git(root, 'merge', '--ff-only', integrated)
+            after_target_advance()
         self.invoke(helper, workspace, 'operation', {
             **request, 'result': {'merged': True, 'sha': integrated},
         }, selection, None)
@@ -1631,6 +1661,109 @@ raise SystemExit(entry['main'](sys.argv[3:]))
         self.assertEqual(final['phase'], 'completed')
         self.assertEqual(final['implement_all']['remaining_ids'], [])
         self.assertEqual(final['launches'], [])
+
+    def test_managed_implement_all_incorporates_first_run_then_remainder(self):
+        self.concurrent_managed_implement_all(reverse=False)
+
+    def test_managed_implement_all_incorporates_remainder_then_first_run(self):
+        self.concurrent_managed_implement_all(reverse=True)
+
+    def concurrent_managed_implement_all(self, *, reverse):
+        self.declaration['areas'][0]['allowed_effects'].extend(['launch', 'preview'])
+        self.git(self.parent, 'config', 'user.name', 'Director Fixture')
+        self.git(self.parent, 'config', 'user.email', 'fixture@example.invalid')
+        for name in ('second', 'extra', 'dependent'):
+            write(self.parent, f'story/{name}.txt', 'Original concurrent fixture input.\n')
+        self.git(self.parent, 'add', '--', 'story')
+        self.git(self.parent, 'commit', '-m', 'Add independent managed inputs')
+        remote = self.base / 'parent-unused.git'
+        remote.mkdir()
+        self.git(remote, 'init', '--bare')
+        self.git(self.parent, 'push', 'origin', 'develop')
+        self.register()
+
+        def task(name, file, depends_on=()):
+            return self.child_task(self.parent, ['story/' + file], f'Check concurrent {name}', depends_on)
+
+        def launch(name, child, file, *, implicit=False):
+            spec = {'id': name, 'role': 'narrative', 'area_id': 'story', 'workspace': 'recorded-worktree',
+                    'child': child, 'capability': 'core-task', 'write_paths': [file],
+                    'resources': [], 'pins': [], 'depends_on': [], 'check': 'scope-check',
+                    'expected_result': 'Verify the selected concurrent fixture input.',
+                    'authority_ref': 'fixture-owner', 'effects': ['launch'], 'stop_rules': ['Preserve the exact scope.']}
+            key = {'director_run_id': identity('DR')}
+            selection = self.freeze(None, assignments=[spec])
+            options = {'expected_source_hash': sha((self.parent / QUEUE).read_bytes()), 'workers': 1}
+            if not implicit:
+                options['snapshot_ids'] = [child['task_id']]
+            payload = {**selection, **key, 'assignment_ids': [name], 'authority': {name: ['launch']},
+                       'owner': {'actor': 'fixture-owner', 'reference': 'fixture-concurrent', 'kind': 'owner-message'},
+                       'approved_defaults': [], 'implement_all': options}
+            return key, payload, self.director('run-start', payload)
+
+        def advance(key, status):
+            return self.director('run-advance-all', {**key, 'expected_run_sha256': status['run_sha256']}, family='run')
+
+        # Use the installed Setup runtime for the routing and Core reads.
+        runtime = self.parent / AGENTS / 'skill-tree-director-setup/scripts/runtime/common/scripts'
+        module = runpy.run_path(str(runtime / 'director-state.py'))['main'].__globals__
+        helper = module['WF'].owned_module('managed_fixture_routing', runtime / 'director-project-routing.py')
+        from types import SimpleNamespace
+        director = SimpleNamespace(**module)
+        project = {'checkout': str(self.parent), 'queue_id': self.shared_queue, 'allowed_effects': ['preview', 'launch']}
+
+        def preview(*ids):
+            request = {'task_ids': list(ids)} if ids else {}
+            return helper.task_preview(director, self.parent, {'project': project}, request, 'implement-all', 'director')
+
+        first = task('first', 'source.txt')
+        first_key, first_payload, first_run = launch('first', first, 'source.txt', implicit=True)
+        first_wave = advance(first_key, first_run)
+        paused = self.director('run-pause', {**first_key, 'expected_run_sha256': first_wave['run_sha256']}, family='run')
+        self.assertEqual(preview()['status'], 'prerequisite')
+        second = task('second', 'second.txt')
+        extra = task('extra', 'extra.txt')
+        overlap = task('overlap', 'source.txt')
+        dependent = task('dependent', 'dependent.txt', [first['task_id']])
+        report = preview()
+        self.assertEqual(set(report['task_ids']), {second['task_id'], extra['task_id']})
+        managed = report['managed_selection']
+        self.assertEqual(managed['active_runs'][0]['phase'], 'paused')
+        self.assertEqual(managed['active_runs'][0]['director_run_id'], first_key['director_run_id'])
+        self.assertTrue({first['task_id'], overlap['task_id'], dependent['task_id']} <= managed['exclusions'].keys())
+        self.assertEqual(preview(second['task_id'])['task_ids'], [second['task_id']])
+        self.assertEqual(preview(second['task_id'], first['task_id'])['status'], 'prerequisite')
+        self.assertEqual(self.director('run-start', first_payload)['run_sha256'], paused['run_sha256'])
+
+        second_key, _, second_run = launch('second', second, 'second.txt')
+        second_wave = advance(second_key, second_run)
+        self.assertEqual([row['assignment_id'] for row in second_wave['launches']], ['second'])
+        self.director('run-resume', {**first_key, 'expected_run_sha256': paused['run_sha256']}, family='run')
+        contenders = [(first_key, first_wave, first, 'story/source.txt'),
+                      (second_key, second_wave, second, 'story/second.txt')]
+        if reverse:
+            contenders.reverse()
+        for index, (key, wave, child, path) in enumerate(contenders):
+            def waiting_for_receipt():
+                other_key = contenders[1][0]
+                other = self.director('run-status', other_key, family='run')
+                held = advance(other_key, other)
+                self.assertIn('outside the checked Implement All child receipts', held['implement_all']['gate'])
+                self.assertEqual(held['implement_all']['remaining_ids'], other['implement_all']['remaining_ids'])
+                self.assertEqual(held['launches'], [])
+
+            def waiting_for_predecessor():
+                held = preview(dependent['task_id'])['managed_selection']['exclusions'][dependent['task_id']]
+                self.assertIn('managed-prerequisite-reserved', [reason['kind'] for reason in held])
+
+            status = self.commit_and_incorporate_managed_fixture(
+                key, wave['launches'][0], child['task_id'], path,
+                before_merge_callback=waiting_for_predecessor if key == first_key else None,
+                after_target_advance=waiting_for_receipt if index == 0 else None)
+            final = advance(key, status)
+            self.assertEqual(final['phase'], 'completed')
+            self.assertEqual(final['implement_all']['remaining_ids'], [])
+        self.assertEqual(preview()['managed_selection']['active_runs'], [])
 
     def supervised_launches(self, *, progress_timeout=10, heartbeat_timeout=8):
         self.declaration['areas'][0]['allowed_effects'].append('launch')

@@ -24,6 +24,8 @@ SUPERVISED_LIVE = {'assigned', 'running', 'stalled'}
 COHERENT_WORKER_ACTIONS = {'heartbeat', 'progress', 'submit'}
 SUPERVISION_LOCK_WAIT_SECONDS = 5
 SUPERVISION_FRONTIER_LIMIT = 16
+MANAGED_RESERVATION_PHASES = {'running', 'paused'}
+SCOPE_CONFLICTS = {'write-overlap', 'write-input-overlap', 'input-write-overlap', 'exclusive-resource'}
 ATTEMPT_FIELDS = {'unit_id', 'generation', 'actor_id'}
 SUPERVISION_ACTIONS = {
     'assign': (ATTEMPT_FIELDS | {'assignment_id', 'role', 'child_run_id', 'task_id'},
@@ -233,12 +235,18 @@ class DirectorRun:
         self.current_plan(plan)
         for name in chosen:
             self.check_area(assignments[name])
-        managed = self._freeze_managed_scope(payload['implement_all'], assignments, chosen, authority) if 'implement_all' in payload else None
+        managed, admission = (self._freeze_managed_scope(payload['implement_all'], assignments, chosen, authority)
+                              if 'implement_all' in payload else (None, None))
         with self.store.lock(local_delivery=operation):
             old, old_sha = D._read(self.registry.root, relative)
             if old is not None:
                 D._require(old['start_sha256'] == operation['sha256'], 'Director run already owns a different launch')
                 return self._view(old, old_sha, plan)
+            if managed is not None:
+                # Another Director start may have reserved work after the first inspection.
+                child, guard = admission
+                D._require(self._managed_selection_guard(child, managed['queue_id'], managed['target']) == guard,
+                           'Managed Implement All selection changed before launch. Refresh the project preview.')
             # One Director run owns one exact plan and assignment dispatch identity.
             directory = D._safe_path(self.registry.root, DIRECTORY.rstrip('/'))
             for p in directory.glob('dr-*.json'):
@@ -259,26 +267,151 @@ class DirectorRun:
             _event(state, 'run-started', phase=state['phase'])
             return self._view(state, self._write(relative, state, None), plan)
 
+    def _managed_runs(self, queue_id, target, *, active_only=False):
+        directory = D._safe_path(self.registry.root, DIRECTORY.rstrip('/'))
+        for path in sorted(directory.glob('dr-*.json')):
+            _, peer, _ = self._load('DR-' + path.stem[3:])
+            managed = peer.get('implement_all')
+            if not managed or (active_only and peer['phase'] not in MANAGED_RESERVATION_PHASES):
+                continue
+            if any(managed['target'][key] != target[key] for key in ('ref', 'checkout')):
+                continue
+            # Earlier managed runs have no queue_id field. The checked frozen plan
+            # identifies their canonical queue independently of the Git ref name.
+            if managed.get('queue_id', queue_id) != queue_id:
+                continue
+            plan = self._plan_for(peer)
+            specs = {spec['id']: spec for spec in plan['assignments'] if spec['id'] in peer['assignments']}
+            if {spec['area']['queue_id'] for spec in specs.values()} == {queue_id}:
+                yield peer, specs
+
+    def _managed_selection_guard(self, child, queue_id, target):
+        peers = self._managed_runs(queue_id, target, active_only=True)
+        return {
+            'target': D.WS.checked_out_branch(child.root),
+            'queue_sha256': D.WF.file_hash(child.future),
+            'state_sha256': D.WF.file_hash(child.state),
+            'outcomes_sha256': D.WF.file_hash(child.owned(D.WF.OUTCOME_LEDGER)),
+            'reservations': [(peer['director_run_id'], peer['phase'], peer['start_sha256']) for peer, _ in peers],
+        }
+
+    def managed_selection(self, child, queue_id, target, requested=None, *, declared=None):
+        preview = D.WF.owned_module('director_ready_preview', Path(__file__).with_name('parallel-preview.py'))
+        snapshot = preview.snapshot(child)
+        text = child.text()
+        prioritized = {task['id']: task for task in D.WF.parse(text) if task['queue'] == 'Prioritized Next Changes'}
+        roots = list(prioritized) if requested is None else requested
+        D._require(isinstance(roots, list) and all(isinstance(tid, str) for tid in roots)
+                   and len(set(roots)) == len(roots) and set(roots) <= prioritized.keys(),
+                   'Implement All roots must be exact prioritized tasks')
+        roots = sorted(roots, key=lambda tid: (-prioritized[tid]['priority'], prioritized[tid]['line']))
+        peers = list(self._managed_runs(queue_id, target, active_only=True))
+        reserved, peer_assignments, active_runs = {}, {}, []
+        for peer, specs in peers:
+            scope = peer['implement_all']
+            try:
+                _, incorporated, _, _ = self._managed_incorporation(peer, child.root)
+                gate = None
+            except RECOVERABLE_EFFECT_ERRORS as error:
+                incorporated = set()
+                gate = str(error)
+            owned = [tid for tid, name in scope['task_assignments'].items() if name not in incorporated]
+            for tid in owned:
+                reserved[tid] = peer['director_run_id']
+                name = scope['task_assignments'].get(tid)
+                if name:
+                    peer_assignments[tid] = specs[name]
+            active_runs.append({'director_run_id': peer['director_run_id'], 'phase': peer['phase'],
+                                'reserved_task_ids': owned, 'gate': gate})
+        closure = D.WF.dependency_scope(prioritized.values(), {'snapshot': roots})
+        live = closure & prioritized.keys()
+        reasons = {tid: [] for tid in live}
+        if live:
+            peer_resources = {tid: spec['resources'] for tid, spec in peer_assignments.items()}
+            state = child.load()
+            claims = set(state.get('run_registry', {}).get('claims', {})) | set(state['task_progress'])
+            guarded = preview.preview(child, len(live), sorted(live),
+                                      declared_resources={**(declared or {}), **peer_resources})
+            D._require(guarded['snapshot'] == snapshot, 'Managed selection inputs changed. Refresh the project preview.')
+            rows = {row['id']: row for row in guarded['selected'] + guarded['deferred']}
+            outputs = preview.generated_outputs(child.source_root)
+            resources = preview.named_resources(child.source_root)
+            peer_scopes = {tid: rows[tid] if tid in rows else
+                           preview.describe(child, prioritized[tid], outputs, resources, peer_resources.get(tid, ()))
+                           for tid in reserved if tid in prioritized}
+            for tid, row in rows.items():
+                for reason in row['reasons']:
+                    other = reason.get('task_id')
+                    internal_dependency = reason['kind'] == 'dependency-incomplete' and other in live
+                    internal_conflict = (reason['kind'] in SCOPE_CONFLICTS and other in live
+                                         and other not in claims and other not in reserved and 'run_id' not in reason)
+                    if not (internal_dependency or internal_conflict):
+                        reasons[tid].append(reason)
+                reasons[tid].extend({'kind': 'managed-prerequisite-reserved', 'task_id': need,
+                                     'director_run_id': reserved[need]}
+                                    for need in prioritized[tid]['depends_on'] if need in reserved)
+                reasons[tid].extend({'kind': 'managed-target-unverified', 'director_run_id': active['director_run_id'],
+                                     'detail': active['gate']} for active in active_runs if active['gate'])
+                if tid in reserved:
+                    reasons[tid].append({'kind': 'managed-task-reserved', 'director_run_id': reserved[tid]})
+                    continue
+                for other, scope in peer_scopes.items():
+                    spec = peer_assignments.get(other)
+                    frozen = spec and D.WF.digest(prioritized[other]['body'].encode()) == spec['child']['body_sha256']
+                    if not frozen or any(reason['kind'] in {'unknown-touch', 'unverified-checks'} for reason in scope['reasons']):
+                        conflicts = [{'kind': 'managed-scope-unverified', 'task_id': other}]
+                    elif other in claims:
+                        continue  # Core preview already considered the verified active child.
+                    else:
+                        conflicts = preview.conflicts(row, scope)
+                    reasons[tid].extend({**conflict, 'director_run_id': reserved[other]} for conflict in conflicts)
+            # A ready predecessor in this admission can be sequenced within it.
+            # A predecessor held by another run holds its consumers as well.
+            blocked = {tid for tid in live if reasons[tid]}
+            while True:
+                dependent = {tid for tid in live - blocked if set(prioritized[tid]['depends_on']) & blocked}
+                if not dependent:
+                    break
+                for tid in dependent:
+                    reasons[tid].extend({'kind': 'managed-prerequisite-ineligible', 'task_id': need}
+                                        for need in prioritized[tid]['depends_on'] if need in blocked)
+                blocked.update(dependent)
+        D._require(preview.snapshot(child) == snapshot and D.WS.checked_out_branch(child.root) == target,
+                   'Managed queue or target changed. Refresh the project preview.')
+        eligible = [tid for tid in roots if not reasons[tid]]
+        if requested is not None and len(eligible) != len(roots):
+            eligible = []
+        return {'task_ids': eligible, 'requested_ids': roots if requested is not None else None,
+                'active_runs': active_runs, 'exclusions': {tid: reasons[tid] for tid in sorted(reasons) if reasons[tid]},
+                'queue_sha256': snapshot['queue_sha256'], 'target': target}
+
     def _freeze_managed_scope(self, options, assignments, chosen, authority):
         D._object(options, {'expected_source_hash', 'workers'}, {'snapshot_ids'})
         workers = options['workers']
         D._require(type(workers) is int and workers > 0 and D._sha(options['expected_source_hash']),
                    'Implement All requires a positive worker limit and the inspected queue digest')
+        D._require('snapshot_ids' not in options or isinstance(options['snapshot_ids'], list) and options['snapshot_ids'],
+                   'Implement All roots must be exact prioritized tasks')
         selected = {key: assignments[key] for key in chosen}
         owners = {self.check_area(spec) for spec in selected.values()}
-        D._require(len(owners) == 1 and len({spec['area']['queue_id'] for spec in selected.values()}) == 1,
+        queues = {spec['area']['queue_id'] for spec in selected.values()}
+        D._require(len(owners) == 1 and len(queues) == 1,
                    'Managed Implement All requires one canonical project queue')
         root = owners.pop()
+        queue_id = queues.pop()
         child = D.WF.Store(root, neutral=True)
+        target = D.WS.checked_out_branch(root)
+        guard = self._managed_selection_guard(child, queue_id, target)
         text = child.text()
         D._require(D.WF.digest(text.encode()) == options['expected_source_hash'],
                    'The inspected Implement All queue has changed')
         prioritized = {task['id']: task for task in D.WF.parse(text) if task['queue'] == 'Prioritized Next Changes'}
-        roots = options.get('snapshot_ids', list(prioritized))
-        D._require(isinstance(roots, list) and roots and all(isinstance(tid, str) for tid in roots)
-                   and len(set(roots)) == len(roots) and set(roots) <= prioritized.keys(),
-                   'Implement All roots must be exact prioritized tasks')
-        roots = sorted(roots, key=lambda tid: (-prioritized[tid]['priority'], prioritized[tid]['line']))
+        declared = {spec['child'].get('task_id'): spec['resources'] for spec in selected.values()}
+        selection = self.managed_selection(child, queue_id, target, options.get('snapshot_ids'), declared=declared)
+        roots = selection['task_ids']
+        D._require(roots and selection['queue_sha256'] == options['expected_source_hash'],
+                   'Managed Implement All has no eligible exact scope. Refresh the project preview: '
+                   + D.WF.dump(selection['exclusions']))
         closure = D.WF.dependency_scope(prioritized.values(), {'snapshot': roots})
         task_assignments = {spec['child'].get('task_id'): key for key, spec in selected.items()}
         D._require(len(task_assignments) == len(selected) and set(task_assignments) == closure & prioritized.keys(),
@@ -293,12 +426,14 @@ class DirectorRun:
                        and spec['workspace'] == 'recorded-worktree'
                        and spec['child']['body_sha256'] == D.WF.digest(task['body'].encode()),
                        'A managed assignment must authorize the exact task and preserve the Core dependency edges')
-        target = D.WS.checked_out_branch(root)
         D._require(all(spec['area']['qualification']['head'] == target['head'] for spec in selected.values()),
                    'The original managed target moved after plan qualification')
-        return {'snapshot_ids': roots, 'required_ids': sorted(closure), 'task_assignments': task_assignments,
-                'target': target, 'workers': workers,
-                'remaining_ids': sorted(task_assignments), 'frontier': {}}
+        D._require(self._managed_selection_guard(child, queue_id, target) == guard,
+                   'Managed Implement All inputs changed during admission. Refresh the project preview.')
+        managed = {'snapshot_ids': roots, 'required_ids': sorted(closure), 'task_assignments': task_assignments,
+                   'queue_id': queue_id, 'target': target, 'workers': workers,
+                   'remaining_ids': sorted(task_assignments), 'frontier': {}}
+        return managed, (child, guard)
 
     def _managed_incorporation(self, state, root):
         managed = state['implement_all']
@@ -307,37 +442,48 @@ class DirectorRun:
         D._require((current['ref'], current['checkout']) == (original['ref'], original['checkout']),
                    'The managed Implement All target checkout or branch changed')
         child = D.WF.Store(root, neutral=True)
-        runs = child.load()['run_registry']['runs']
+        registry = child.load()['run_registry']
+        runs = registry['runs']
         outcomes = {record['id']: record for record in child.outcomes()}
-        steps = {}
-        for name, entry in state['assignments'].items():
-            accepted = entry.get('completed')
-            if not accepted:
-                continue
-            result = runs.get(accepted['child_run_id'], {})
-            if result.get('delivery', {}).get('status') != 'merged':
-                continue
-            outcome = outcomes.get(accepted['outcome_id'])
-            D._require(outcome and D._digest(outcome) == accepted['outcome_sha256']
-                       and outcome['task_id'] == accepted['task_id'] and outcome['run_id'] == result['id']
-                       and result.get('completion_refs', {}).get(accepted['task_id']) == outcome['id'],
-                       'The exact accepted child outcome has changed')
-            scope = D.WF.cleanup_delivery_scope(child, result)
-            if result['delivery'].get('required_merge_method') == 'merge':
-                D._require(scope.get('publication'), 'Managed incorporation requires confirmed pull request integration')
-            commit = scope['merge_commit']
-            parents = D.WS.local_git_text(root, 'show', '-s', '--format=%P', commit).split()
-            D._require(scope['target_ref'] == original['ref'] and len(parents) == 2
-                       and parents[1] == scope['source_head'] and commit not in steps,
-                       'Managed integration does not match an original checked child result')
-            steps[commit] = (parents[0], name)
-        integrated = set()
+        chain = {}
         cursor = current['head']
         while cursor != original['head']:
-            D._require(cursor in steps, 'Target advanced outside the checked Implement All child receipts')
-            cursor, name = steps[cursor]
-            integrated.add(name)
-        D._require(len(integrated) == len(steps), 'A checked managed child is outside the current target history')
+            parents = D.WS.local_git_text(root, 'show', '-s', '--format=%P', cursor).split()
+            D._require(len(parents) == 2, 'Target advanced outside the checked Implement All child receipts')
+            chain[cursor] = parents
+            cursor = parents[0]
+        steps = {}
+        for peer, _ in self._managed_runs(registry['queue_id'], original):
+            own = peer['director_run_id'] == state['director_run_id']
+            if own:
+                peer = state
+            for name, entry in peer['assignments'].items():
+                accepted = entry.get('completed')
+                if not accepted:
+                    continue
+                result = runs.get(accepted['child_run_id'], {})
+                delivery = result.get('delivery', {})
+                if delivery.get('status') != 'merged' or (not own and delivery.get('merge_commit') not in chain):
+                    continue
+                launch = entry.get('dispatches', {}).get('start', {})
+                outcome = outcomes.get(accepted['outcome_id'])
+                D._require(launch.get('status') == 'recorded' and launch['result']['id'] == result['id']
+                           and peer['implement_all']['task_assignments'].get(accepted['task_id']) == name
+                           and outcome and D._digest(outcome) == accepted['outcome_sha256']
+                           and outcome['task_id'] == accepted['task_id'] and outcome['run_id'] == result['id']
+                           and result.get('completion_refs', {}).get(accepted['task_id']) == outcome['id'],
+                           'The exact accepted child outcome or original managed launch has changed')
+                scope = D.WF.cleanup_delivery_scope(child, result)
+                D._require(scope.get('publication'), 'Managed incorporation requires confirmed pull request integration')
+                commit = scope['merge_commit']
+                D._require(commit in chain, 'A checked managed child is outside the current target history')
+                D._require(scope['target_ref'] == original['ref'] and chain[commit][1] == scope['source_head']
+                           and commit not in steps, 'Managed integration does not match an original checked child result')
+                steps[commit] = name if own else None
+        D._require(steps.keys() == chain.keys(), 'Target advanced outside the checked Implement All child receipts')
+        D._require(D.WS.checked_out_branch(root) == current,
+                   'The managed target changed while checking incorporation receipts. Advance the original run again.')
+        integrated = {name for name in steps.values() if name is not None}
         return current['head'], integrated, child, runs
 
     def _area_for_run(self, state, spec):
@@ -476,6 +622,17 @@ class DirectorRun:
             relative, state, current_sha = self._load(run_id)
             _same_guard(current_sha, sha)
             frontier = state['implement_all']
+            if gate is None and not remaining:
+                # The last peer or an unrelated writer may have moved Git while
+                # the completed frontier was waiting for the Director writer.
+                spec = next(spec for spec in plan['assignments'] if spec['id'] in state['assignments'])
+                try:
+                    root = self.check_area(spec, receipt_only=True)
+                    _, incorporated, _, _ = self._managed_incorporation(state, root)
+                    remaining = [tid for tid, name in frontier['task_assignments'].items() if name not in incorporated]
+                except RECOVERABLE_EFFECT_ERRORS as error:
+                    gate = str(error)
+                    remaining, holds = frontier['remaining_ids'], frontier['frontier']
             updated = {'remaining_ids': remaining, 'frontier': holds, 'gate': gate}
             if any(frontier.get(key) != value for key, value in updated.items()):
                 frontier.update(updated)
@@ -1681,6 +1838,10 @@ def run(registry, planner, command, payload):
         return observed == {'status': 'verified', **expected}
 
     engine = DirectorRun(registry, planner.frozen, check_area, check_current, verify_pin, handoffs.superseded_assignments)
+    if command == 'managed-selection':
+        child = D.WF.Store(Path(payload['checkout']), neutral=True)
+        target = D.WS.checked_out_branch(child.root)
+        return engine.managed_selection(child, payload['queue_id'], target, payload.get('task_ids'))
     methods = {'run-start': engine.start, 'run-status': engine.status, 'run-dispatch': engine.dispatch, 'verify-intake': engine.verify_intake,
                'run-complete-assignment': engine.complete_assignment, 'run-supervise': engine.supervise,
                'run-advance-all': engine.advance_all,

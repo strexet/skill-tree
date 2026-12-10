@@ -20,13 +20,15 @@ Read the [capability pins](director-capabilities.json). Accepted Narrative snaps
 
 ## Run managed Implement All
 
-Use the managed project route to identify the canonical queue and initial prioritized scope. Freeze an approved Director plan with one exact assignment per unfinished required task. Retain the Core dependency edges. Add deterministic sequencing edges for overlapping writes in dependency order, using the prioritized order for ties.
+Use the managed project route to identify the canonical queue, target and eligible Ready tasks. The default preview proposes the remainder outside the frozen scope of running and paused managed runs on that queue and target. The result includes active runs, exact proposed IDs and exclusion reasons. Use an exact selection to inspect a smaller scope. A blocked member holds that entire exact selection. When the proposal is empty, choose an eligible exact subset or resolve the listed hold.
 
-Pass `implement_all` to `run-start` with the inspected `expected_source_hash` and positive `workers` limit. An explicit `snapshot_ids` list restricts the roots. The launch also records the original checked-out target branch and head.
+Freeze an approved Director plan with one exact assignment per unfinished required task. Retain the Core dependency edges. Add deterministic sequencing edges for overlapping writes in dependency order, using the prioritized order for ties.
+
+Pass `implement_all` to `run-start` with the inspected `expected_source_hash`, a positive `workers` limit and the exact approved `snapshot_ids` when choosing a subset. Launch rechecks the proposal, reserves the frozen task scope and records the original checked-out target. An exact replay returns the same run. Completion and cancellation release the run's Director reservations. Tasks prioritized after launch are eligible for a later run.
 
 Call `run-advance-all` with the exact Director run ID and current run digest. Execute each returned child in the recorded worktree and record the current reviewed child outcome before integration. Deliver each reviewed result through the pull request review and fix cycle. Use a provider merge commit with the verified source as the exact second parent. Review the current PR head and base after the target moves. Advance dependent assignments after confirmed provider integration and verified local target synchronization. Call `run-advance-all` again after accepting and incorporating child results or resolving a recorded hold. After a lost batch response, read `run-status` for the exact recorded assignment. Use `run-dispatch` with that assignment and the original start request to recover the same child run and worktree. Check the existing worker and child progress before handing the recovered checkout to an actor.
 
-The controller schedules unfinished admitted tasks and preserves concrete task and integration holds. A run completes after every assignment has a checked delivery on the original target. Later unrelated tasks require a new invocation.
+The controller verifies the target's first-parent history from the recorded launch head. Each intervening merge must match an original child launch, accepted outcome and confirmed pull request delivery from a managed run on the same queue and target. A pending receipt or an unrelated target advance holds the current run. Retry the original advance after verifying the missing receipt. A run completes after all assignments from the frozen scope have checked deliveries on the original target.
 
 ## Shared workspace entry
 
