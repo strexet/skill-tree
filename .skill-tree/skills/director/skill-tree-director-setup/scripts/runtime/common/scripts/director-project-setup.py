@@ -64,7 +64,7 @@ def locations(root, request):
                'Select a canonical project directory outside Git administration')
     D._require(not path.is_relative_to(root) and (not root.is_relative_to(path) or path == workspace),
                'Select a project outside Director storage or select the workspace itself')
-    flavor = request.get('flavor', flavor_for(path))
+    flavor = request['flavor'] if 'flavor' in request else flavor_for(path)
     D._require(flavor in ('general', 'web', 'unity'), 'Choose general, web or unity for the working project')
     prior, _ = D._read(path, '.skill-tree/installation/profile.json')
     D._require(not prior or prior.get('flavor') == flavor, 'Selected flavor differs from the existing project installation')

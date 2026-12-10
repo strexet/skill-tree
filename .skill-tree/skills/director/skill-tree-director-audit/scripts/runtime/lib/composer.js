@@ -62,14 +62,18 @@ function exactEntry(root,relative,entries,{skipLinkedParents=false,precomposed=f
  return null;
 }
 function gitInventoryCandidates(root,rules) {
- const args=['ls-files','--cached','--others','--exclude-standard','-z','--',...rules.roots,...rules.names];
  const env={...process.env,LC_ALL:'C'};
  for(const name of ['GIT_DIR','GIT_WORK_TREE','GIT_COMMON_DIR','GIT_INDEX_FILE','GIT_PREFIX'])delete env[name];
- const result=spawnSync('git',args,{cwd:root,env,encoding:'utf8',maxBuffer:32*1024*1024});
- if(result.error?.code==='ENOENT'||(result.status===128&&result.stderr.startsWith('fatal: not a git repository')))return null;
- if(result.error)throw result.error;
- if(result.status!==0)throw Error('Could not inspect Git capability inputs: '+result.stderr.trim());
- return new Set(result.stdout.split('\0').filter(Boolean));
+ function list(options) {
+  const args=['ls-files',...options,'-z','--',...rules.roots,...rules.names];
+  const result=spawnSync('git',args,{cwd:root,env,encoding:'utf8',maxBuffer:32*1024*1024});
+  if(result.error?.code==='ENOENT'||(result.status===128&&result.stderr.startsWith('fatal: not a git repository')))return null;
+  if(result.error)throw result.error;
+  if(result.status!==0)throw Error('Could not inspect Git capability inputs: '+result.stderr.trim());
+  return result.stdout.split('\0').filter(Boolean);
+ }
+ const tracked=list(['--cached','--recurse-submodules']);
+ return tracked===null?null:new Set([...tracked,...(list(['--others','--exclude-standard'])??[])]);
 }
 function inventory(root,rules,entries=directoryEntries()) {
  const out=new Set();
