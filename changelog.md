@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.16.0 (2026-12-11)
+
+### Added
+
+- Update the Director and selected registered Core installations from a verified release on the official main branch. Preview builds the package from main and compares a supplied archive with an independent build before running package code. A standalone Python bootstrap serves Directors that predate the command.
+- Record each recipient's identities, versions and planned writes in a recoverable journal. Repeating an approved operation finishes a proven interrupted transaction, and rollback restores the original profiles while keeping tasks captured after installation.
+- Keep update failures in a local outbox and deliver each failure once to the verified original Pending queue with a separate-session repair prompt.
+
+### Fixed
+
+- Treat the update's own native setup receipt as part of the operation rather than an owner change.
+- Preserve the previous generation for a recipient that already has the requested version.
+- Give distinct native failures during one update stage separate report identities, and recover failures saved before the Director summary.
+- Resume an interrupted native rollback only from the exact owned journal.
+- Reject an internal original-queue binding from a public caller and hold the update while a standalone task is implementing.
+
 ## 0.15.0 (2026-12-11)
 
 ### Added
