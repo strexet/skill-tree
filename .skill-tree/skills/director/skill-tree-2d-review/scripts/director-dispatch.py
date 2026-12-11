@@ -209,7 +209,7 @@ class ChildDispatch:
             _require(exact and not self.payload.get('delivery_authorization'),
                      'Directed start requires exact task scope and no automatic delivery authority')
 
-    def verify_unbound_intake(self, store):
+    def verify_unbound_intake(self, store, *, register_expectations):
         text = store.text()
         _require(wf.digest(text.encode()) == self.payload['expected_source_hash'],
                  'Canonical child queue changed before batch processing')
@@ -223,17 +223,18 @@ class ChildDispatch:
                          'Original canonical intake batch receipt is unavailable or changed')
                 _require('full_cycle_partition' not in original,
                          'Original canonical intake batch receipt requires exact Director partition authority')
-                store.expect_unchanged(relative, checksum)
-                store._future_receipts.add(relative)
+                if register_expectations:
+                    store.expect_unchanged(relative, checksum)
+                    store._future_receipts.add(relative)
 
-    def verify_batch_intake(self, store):
+    def verify_batch_intake(self, store, *, register_expectations):
         if self.identity['operation'] != 'process':
             return
         identity = {**self.identity, 'operation': 'intake'}
         _, receipt = _receipt(store, identity, _digest(identity))
         partitioned = receipt is not None and 'full_cycle_partition' in receipt['result']
         if self.batch_intake_sha256 is None and not partitioned:
-            self.verify_unbound_intake(store)
+            self.verify_unbound_intake(store, register_expectations=register_expectations)
             return
         _require(receipt and receipt['receipt_sha256'] == self.batch_intake_sha256
                  and receipt['plan_sha256'] == self.plan_sha256,
@@ -258,7 +259,7 @@ class ChildDispatch:
         canonical_owner(store, self.identity['queue_id'])
         _, receipt = _receipt(store, self.identity, self.key)
         if receipt is None:
-            self.verify_batch_intake(store)
+            self.verify_batch_intake(store, register_expectations=True)
             return None
         _require(receipt['semantic_sha256'] == self.semantic_sha256,
                  'Director dispatch key already belongs to a different semantic request')
