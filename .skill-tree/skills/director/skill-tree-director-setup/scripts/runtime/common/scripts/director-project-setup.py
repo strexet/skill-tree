@@ -314,6 +314,9 @@ def run(raw_root, command, request):
     prep = f'.skill-tree/artifacts/director/project-preparation/{name}.json'
     if not previous and D._read(root, prep)[0] is None:
         D._setup_target(str(path), request['kind'])
+    if request['kind'] == 'existing' and D._setup_git_root(path) == path:
+        D.require_existing_project_head(path)
+        B.protect_git_storage(path, B.RECEIVING_TRANSIENTS, preflight=True)
     def verify_choice(prior):
         stable = ('project_id', 'checkout', 'flavor', 'kind')
         D._require(all(prior.get(key) == plan[key] for key in stable),
@@ -321,7 +324,7 @@ def run(raw_root, command, request):
     if previous:
         verify_choice(previous)
     if command == 'project-preview':
-        return {**plan, 'status':'preview'}
+        return {**plan, 'status':'preview', 'excluded_setup_paths': list(B.RECEIVING_TRANSIENTS)}
     operations = D.WF.owned_module('director_setup_operations', Path(__file__).with_name('setup-operation-receipts.py'))
     paths = {'profile_sha256':(path, '.skill-tree/installation/profile.json'),
              'preparation_sha256':(root, prep), 'registration_sha256':(root, record)}
@@ -355,6 +358,7 @@ def run(raw_root, command, request):
                            and bindings['queues'].get(area['queue_id']) == local_owner,
                            'Registered Director area or local binding changed')
             B.protect_coordinator_storage(root, apply=False)
+            B.protect_git_storage(path, B.RECEIVING_TRANSIENTS, apply=False)
             if path == workspace:
                 protect_storage(path, home=root.relative_to(path), apply=False)
             return {**previous,'operation_id':operation_id,'replayed':True}
@@ -367,6 +371,7 @@ def run(raw_root, command, request):
                        'Registered project identity changed')
             # Reuse the verified project and add newly chosen host destinations in
             # one owned installation transaction. Existing host packages stay owned.
+            B.protect_git_storage(path, B.RECEIVING_TRANSIENTS)
             installed = {'flavor':flavor, 'providers':hosts}
             source_bundle = root / '.skill-tree/installation/source'
             baseline = D._setup_file_proofs(path)

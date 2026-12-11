@@ -154,7 +154,18 @@ COORDINATOR_LOCAL_STORAGE = (
 )
 
 
-def protect_git_storage(root, rules, *, apply=True, coordinator=False):
+RECEIVING_REBIND = '.skill-tree/installation/.rebind-*/'
+RECEIVING_TRANSIENTS = (
+    '.skill-tree/.writer-lock', '.skill-tree/.transaction.json', '.skill-tree/artifacts/setup-operations/',
+    '.skill-tree/installation/.install-lock', '.skill-tree/installation/.journal.json',
+    '.skill-tree/installation/.staging/', '.skill-tree/installation/.backups/',
+    '.skill-tree/installation/.last-transaction.json', RECEIVING_REBIND,
+    '.skill-tree/installation/.plugin-journal.json', '.skill-tree/installation/.plugin-staging/',
+    '.skill-tree/installation/.plugin-backups/', '.skill-tree/installation/.last-plugin-transaction.json',
+)
+
+
+def protect_git_storage(root, rules, *, apply=True, coordinator=False, preflight=False):
     common = D.WS.common_dir(root)
     D._require(common is not None and D._setup_git_root(root) == root,
                'Select the exact Git checkout for Director storage protection')
@@ -183,17 +194,31 @@ def protect_git_storage(root, rules, *, apply=True, coordinator=False):
                 relative = unicodedata.normalize('NFC', relative)
             return relative.casefold() if fold_case else relative
 
-        selected = tuple(normalized(relative.removesuffix('/')) for relative in rules)
-        tracked = (normalized(path) for path in os.fsdecode(raw).split('\0')[:-1])
-        conflict = any(D.WS.local_overlap(path, relative) for path in tracked for relative in selected)
-        message = ('Machine-local Director storage overlaps tracked coordinator Git paths' if coordinator
-                   else 'Director storage overlaps tracked product files')
-        D._require(not conflict, message)
+        selected = tuple(normalized(relative.removesuffix('/')) for relative in rules if relative != RECEIVING_REBIND)
+        prefix = normalized(RECEIVING_REBIND[:-2])
+        for path in (normalized(value) for value in os.fsdecode(raw).split('\0')[:-1]):
+            if any(D.WS.local_overlap(path, relative) for relative in selected) or (
+                    RECEIVING_REBIND in rules and path.startswith(prefix) and '/' in path[len(prefix):]):
+                message = ('Machine-local Director storage overlaps tracked coordinator Git paths' if coordinator
+                           else 'Director storage overlaps tracked product files')
+                raise D.DirectorError(f'{message}: {path}. Preserve the file and reconcile the Git index before setup.')
 
-    def missing():
-        return [relative for relative in rules if D.WS.local_git(
-            root, 'check-ignore', '-q', '--no-index', '--', './' + relative,
-            accepted=(0, 1), literal_pathspecs=False).returncode]
+    def exposed(relative):
+        return D.WS.local_git(root, 'check-ignore', '-q', '--no-index', '--', './' + relative,
+                              accepted=(0, 1), literal_pathspecs=False).returncode != 0
+
+    def missing(content):
+        absent = [relative for relative in rules if relative != RECEIVING_REBIND and exposed(relative)]
+        if RECEIVING_REBIND in rules:
+            # A matching project rule for a single probe does not cover future transaction directories.
+            pattern = os.fsencode('/' + RECEIVING_REBIND)
+            installation = D._safe_path(root, '.skill-tree/installation')
+            present = sorted(installation.glob('.rebind-*')) if installation.is_dir() else []
+            candidates = [RECEIVING_REBIND.replace('*', 'probe'),
+                          *(path.relative_to(root).as_posix() + '/' for path in present if path.is_dir())]
+            if pattern not in (content or b'').splitlines() or any(exposed(path) for path in candidates):
+                absent.append(RECEIVING_REBIND)
+        return absent
 
     def replace(content, mode):
         staged = None
@@ -209,26 +234,30 @@ def protect_git_storage(root, rules, *, apply=True, coordinator=False):
 
     current()
     require_untracked()
+    if preflight:
+        return
     if not apply:
-        D._require(not missing(), 'Director storage needs a local Git exclusion. Reapply the Director installation.')
+        D._require(not missing(current()[0]), 'Director storage needs a local Git exclusion. Reapply the Director installation.')
         return
     exclude.parent.mkdir(exist_ok=True)
     with D.WS.local_git_lock(exclude.with_name('exclude.skill-tree.lock')):
         original, mode = current()
         require_untracked()
-        needed = missing()
+        needed = missing(original)
         if not needed:
             return
         raw = original or b''
         separator = b'\n' if raw and not raw.endswith(b'\n') else b''
-        addition = b''.join(os.fsencode('/' + re.sub(r'([\\*?\[\] ])', r'\\\1', path) + '\n') for path in needed)
+        def ignore_pattern(relative):
+            return relative if relative == RECEIVING_REBIND else re.sub(r'([\\*?\[\] ])', r'\\\1', relative)
+        addition = b''.join(os.fsencode('/' + ignore_pattern(relative) + '\n') for relative in needed)
         candidate = raw + separator + addition
         replace(candidate, mode)
         try:
             require_untracked()
             message = ('Coordinator Git ignore rules expose Director storage' if coordinator
                        else 'Product Git ignore rules expose Director storage')
-            D._require(not missing(), message)
+            D._require(not missing(candidate), message)
         except (ValueError, OSError, subprocess.TimeoutExpired):
             D._require(current() == (candidate, mode), 'The Git local exclude file changed during storage verification')
             if original is None:
@@ -388,6 +417,8 @@ class Bootstrap:
             D._require(item['queue_owner_proof'] is not None, 'A separate canonical owner needs prior Core identity')
         proof = step.setdefault('proof', expected_project(item))
         for stage in ('git', 'installation', 'documents', 'core', 'manifest'):
+            if stage == 'installation' and item['flavor'] != 'director':
+                protect_git_storage(root, RECEIVING_TRANSIENTS)
             actual = project_proof(item)
             if stage in step['completed']:
                 continue

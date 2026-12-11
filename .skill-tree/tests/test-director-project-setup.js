@@ -97,6 +97,16 @@ test('installed Setup registers existing, default and custom projects with selec
   } finally {
     fs.writeFileSync(descriptorPath,descriptorBytes);
   }
+  const unborn = path.join(base, 'existing-without-commit');
+  init(unborn, 'develop');
+  const existingChoice = {kind: 'existing', name: 'empty-project', path: unborn};
+  for (const command of ['project-preview', 'project-setup']) {
+    assert.throws(() => invoke(command, existingChoice), /Create the first commit/);
+    assert.deepEqual(fs.readdirSync(unborn), ['.git']);
+  }
+  fs.writeFileSync(path.join(unborn, 'source.txt'), 'Initial project.\n');
+  commit(unborn);
+  assert.equal(invoke('project-preview', existingChoice).checkout, unborn);
   const custom=path.join(base,'custom-location');
   let guardPreTool;
   for (const [choice,target,flavor] of [
