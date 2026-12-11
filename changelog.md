@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.16.1 (2026-12-11)
+
+### Fixed
+
+- Allow Director update rollback after a recipient commits further work on the same branch. Rollback still requires the same checkout, owner binding and queue, a HEAD that descends from the recorded HEAD, unchanged installation-owned files and business data, and a queue that only gained Pending entries. Apply and resume keep exact equality.
+- Block a Director update only on an applying or rolling-back journal whose recipients overlap the selection, from any Director location. Settled and preparing journals never block, and an unreadable journal blocks until inspected.
+- Keep the verified default original queue when a supplied original is rejected, show the rejection with the reason in the preview summary, and retry failure reports with an explicit original, then the verified default, then a verified prepared binding.
+- Pass a valueless boolean Git credential key to the release transport as true, skip a valueless string key and keep an explicit empty value.
+- Keep finished and cancelled runs unchanged when new Pending work is captured or processed.
+- State the network, offline, checksum and rollback boundaries of the Director update in the installation guide.
+
 ## 0.16.0 (2026-12-11)
 
 ### Added
