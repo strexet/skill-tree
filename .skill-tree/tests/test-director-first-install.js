@@ -141,8 +141,8 @@ test('Director connects a pnpm monorepo with a Git-ignored lowercase packages to
   const director = path.join(workspace, '.skill-tree', '.director');
   const settings = JSON.parse(fs.readFileSync(path.join(director, 'workspace.json')));
   const request = path.join(base, 'request.json');
-  function invoke(command, name) {
-    fs.writeFileSync(request, JSON.stringify({kind:'existing', name, path:target}));
+  function invoke(command, name, checkout = target) {
+    fs.writeFileSync(request, JSON.stringify({kind:'existing', name, path:checkout}));
     return JSON.parse(run('python3', ['-B', path.join(director, settings.setup_entry), command, director,
       '--input', request], base));
   }
@@ -153,9 +153,12 @@ test('Director connects a pnpm monorepo with a Git-ignored lowercase packages to
   fs.writeFileSync(path.join(unity, 'ProjectSettings', 'ProjectVersion.txt'), 'm_EditorVersion: 6000.3.27f2');
   fs.writeFileSync(path.join(unity, 'Packages', 'manifest.json'), '{}');
   run('git', ['init', '-q', '-b', 'main'], unity);
-  fs.writeFileSync(request, JSON.stringify({kind:'existing', name:'unity', path:unity}));
-  const preview = JSON.parse(run('python3', ['-B', path.join(director, settings.setup_entry),
-    'project-preview', director, '--input', request], base));
+  assert.throws(() => invoke('project-preview', 'unity', unity), /Create the first commit/);
+  assert.equal(fs.existsSync(path.join(unity, '.skill-tree')), false);
+  run('git', ['add', '--', 'ProjectSettings/ProjectVersion.txt', 'Packages/manifest.json'], unity);
+  run('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@invalid.test', 'commit', '-qm', 'Fixture Unity project'], unity);
+  const preview = invoke('project-preview', 'unity', unity);
+  assert.equal(preview.checkout, unity);
   assert.equal(preview.flavor, 'unity');
   assert.equal(invoke('project-setup', 'monorepo').status, 'registered');
   const installed = JSON.parse(fs.readFileSync(path.join(target, receipt)));
