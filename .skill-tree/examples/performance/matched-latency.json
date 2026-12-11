@@ -1,0 +1,1057 @@
+{
+  "actor_coverage": [
+    {
+      "actors": 6,
+      "context_id": "pending-scope:P-dedb8493-3e3b-419b-aa25-6de81c8bcc8e,P-7427ca83-e85b-4374-8257-58e57d726529,P-073a306d-8fe7-4036-a9c6-7bb666bc1dee",
+      "missing_actor_pickup": 6,
+      "orchestration_id": "DO-554843b8-5f65-5c54-9622-53e74d77b79f",
+      "run_id": null
+    },
+    {
+      "actors": 2,
+      "context_id": "controller-scope:WR-8c97c22a-1e66-4ca3-b6e7-5bbc31fe9544",
+      "missing_actor_pickup": 2,
+      "orchestration_id": "DO-074cde8f-fe42-592f-8a5b-066ade498929",
+      "run_id": "WR-8c97c22a-1e66-4ca3-b6e7-5bbc31fe9544"
+    },
+    {
+      "actors": 2,
+      "context_id": "task-scope:T-8e1fc1a5-231b-473a-aee8-fafcd6eedef1",
+      "missing_actor_pickup": 2,
+      "orchestration_id": "DO-2890e3c7-190e-5baf-9c57-b9cd634fa8f5",
+      "run_id": "WR-8c97c22a-1e66-4ca3-b6e7-5bbc31fe9544"
+    },
+    {
+      "actors": 2,
+      "context_id": "task-scope:T-73984290-fd35-42f5-8cc4-f7fe479eb4d8",
+      "missing_actor_pickup": 2,
+      "orchestration_id": "DO-32980e67-7a91-509b-adf2-7a80191475b3",
+      "run_id": "WR-8c97c22a-1e66-4ca3-b6e7-5bbc31fe9544"
+    },
+    {
+      "actors": 2,
+      "context_id": "task-scope:T-0d1f346e-8947-4fcd-9ba8-c039bceb0b87",
+      "missing_actor_pickup": 2,
+      "orchestration_id": "DO-8130f2a0-e7c9-5a85-9e6b-74049a4fc23a",
+      "run_id": "WR-8c97c22a-1e66-4ca3-b6e7-5bbc31fe9544"
+    },
+    {
+      "actors": 2,
+      "context_id": "task-scope:T-cb502ee0-d58a-4338-b2bd-de513739b2a8",
+      "missing_actor_pickup": 2,
+      "orchestration_id": "DO-b4251e28-4433-5ccd-bbe5-efc8babf03a0",
+      "run_id": "WR-8c97c22a-1e66-4ca3-b6e7-5bbc31fe9544"
+    },
+    {
+      "actors": 2,
+      "context_id": "task-scope:T-a2a3d3c4-18f8-4a65-a3e2-c7ddc89f6218",
+      "missing_actor_pickup": 2,
+      "orchestration_id": "DO-ea52db5d-9295-5c30-9e29-8fb6b287806c",
+      "run_id": "WR-8c97c22a-1e66-4ca3-b6e7-5bbc31fe9544"
+    }
+  ],
+  "control_run": {
+    "event_coverage": {
+      "applied_with_sequence": 41,
+      "missing_recorded_at": 0,
+      "missing_sequences": 0,
+      "unsequenced": 0
+    },
+    "latency_clocks": {
+      "acceptance": {
+        "finished_at": "2026-12-10T17:02:41.626129+00:00",
+        "seconds": 2178.50939,
+        "source": "completed-controller",
+        "started_at": "2026-12-10T16:26:23.116739+00:00"
+      },
+      "feedback": {
+        "attempt_id": "C-aa57ac38-75d6-4e2c-b096-925139984da3",
+        "finished_at": "2026-12-10T16:29:38.464763+00:00",
+        "seconds": 195.348024,
+        "source": "first-executed-check",
+        "started_at": "2026-12-10T16:26:23.116739+00:00"
+      },
+      "provider_delivery": {
+        "finished_at": null,
+        "observation": null,
+        "seconds": null,
+        "source": "provider-snapshot",
+        "started_at": "2026-12-10T16:26:23.116739+00:00"
+      }
+    },
+    "run_id": "WR-d1f53a55-7764-4c96-a676-c87bb548bb08"
+  },
+  "environment": {
+    "cache": "Operating system caches uncontrolled",
+    "machine": "arm64",
+    "python": "3.11.5",
+    "system": "Darwin"
+  },
+  "group_experiment": {
+    "accepted_output": {
+      "range": {
+        "assertion": "Compute the difference between the maximum and minimum.",
+        "control": "executed-control",
+        "depends_on": [
+          "samples"
+        ],
+        "evidence_sha256": "2e6d31a5983a91251bfae5aefa1c0a19d8ba3cf601d0e8a706b4cfa9661a6b8a",
+        "recipe": "static-inspection",
+        "result": "pass",
+        "title": "Measure the sample range",
+        "value": 9
+      },
+      "samples": {
+        "assertion": "Sort the four observations in increasing order.",
+        "control": "executed-control",
+        "depends_on": [],
+        "evidence_sha256": "de9f941324f5c886994b8ccf8ad35b969d85e1c6fbdb639f280b913edb523ae9",
+        "recipe": "static-inspection",
+        "result": "pass",
+        "title": "Sort the observations",
+        "value": [
+          2,
+          5,
+          8,
+          11
+        ]
+      },
+      "summary": {
+        "assertion": "Combine the verified total and range in one summary.",
+        "control": "executed-control",
+        "depends_on": [
+          "total",
+          "range"
+        ],
+        "evidence_sha256": "1202f9486416eeee17bbcffe554c2fe0501d58de85179d1ed62d9fe47e77f0df",
+        "recipe": "static-inspection",
+        "result": "pass",
+        "title": "Assemble the summary",
+        "value": {
+          "range": 9,
+          "total": 26
+        }
+      },
+      "total": {
+        "assertion": "Sum the sorted observations.",
+        "control": "executed-control",
+        "depends_on": [
+          "samples"
+        ],
+        "evidence_sha256": "20d2add851bf39edcc6b5e830930f962db7e19dffa2cab8610eed551eda6c302",
+        "recipe": "static-inspection",
+        "result": "pass",
+        "title": "Sum the observations",
+        "value": 26
+      }
+    },
+    "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+    "comparison": {
+      "cold": {
+        "matched_pairs": 5,
+        "max_paired_ratio": 1.3036920326261454,
+        "median_paired_partition_over_group": 1.2269543571745032,
+        "median_seconds": {
+          "group": 4.716670665999118,
+          "partition": 5.791677082997921
+        },
+        "min_paired_ratio": 1.2020677638585417
+      },
+      "warm": {
+        "matched_pairs": 5,
+        "max_paired_ratio": 1.2555076867378734,
+        "median_paired_partition_over_group": 1.2091580275070846,
+        "median_seconds": {
+          "group": 1.456676707995939,
+          "partition": 1.7959248339975602
+        },
+        "min_paired_ratio": 1.1999681500978996
+      }
+    },
+    "source_sha256": {
+      ".skill-tree/common/scripts/plugin-processing.py": "f46978ef585e6c9901e96da9b5ba63d7d42fcbdcad3aefe82ec0f788939d7c59",
+      ".skill-tree/common/scripts/workflow-state.py": "4a1a66ded5130356868ec69f84a62e3e08322362247d4337c7be5d5d7956ef70",
+      ".skill-tree/scripts/measure-group-latency.py": "6ce5dffefbd04414824df226c70229323bdca099864c81c4af6d9ff2b4cf0820"
+    },
+    "trials": [
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 22,
+        "mode": "warm",
+        "pair": 0,
+        "processing_seconds": 0.1928740840012324,
+        "seconds": 1.439529584000411,
+        "strategy": "group"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 26,
+        "mode": "warm",
+        "pair": 0,
+        "processing_seconds": 0.5176336250078748,
+        "seconds": 1.8073404579990893,
+        "strategy": "partition"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 26,
+        "mode": "warm",
+        "pair": 1,
+        "processing_seconds": 0.5030254999946919,
+        "seconds": 1.7959248339975602,
+        "strategy": "partition"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 22,
+        "mode": "warm",
+        "pair": 1,
+        "processing_seconds": 0.1902266250035609,
+        "seconds": 1.4852689170002122,
+        "strategy": "group"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 22,
+        "mode": "warm",
+        "pair": 2,
+        "processing_seconds": 0.20076820800022688,
+        "seconds": 1.4673785420018248,
+        "strategy": "group"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 26,
+        "mode": "warm",
+        "pair": 2,
+        "processing_seconds": 0.4933752500000992,
+        "seconds": 1.7712401669996325,
+        "strategy": "partition"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 26,
+        "mode": "warm",
+        "pair": 3,
+        "processing_seconds": 0.505785625995486,
+        "seconds": 1.8087602080049692,
+        "strategy": "partition"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 22,
+        "mode": "warm",
+        "pair": 3,
+        "processing_seconds": 0.18700966599863023,
+        "seconds": 1.456676707995939,
+        "strategy": "group"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 22,
+        "mode": "warm",
+        "pair": 4,
+        "processing_seconds": 0.18117529199662386,
+        "seconds": 1.3762614589941222,
+        "strategy": "group"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 26,
+        "mode": "warm",
+        "pair": 4,
+        "processing_seconds": 0.4674798749911133,
+        "seconds": 1.6514699170002132,
+        "strategy": "partition"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 22,
+        "mode": "cold",
+        "pair": 0,
+        "processing_seconds": 0.4666937500005588,
+        "seconds": 4.716670665999118,
+        "strategy": "group"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 26,
+        "mode": "cold",
+        "pair": 0,
+        "processing_seconds": 1.4550191660018754,
+        "seconds": 5.787139625004784,
+        "strategy": "partition"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 26,
+        "mode": "cold",
+        "pair": 1,
+        "processing_seconds": 1.400309709002613,
+        "seconds": 5.680852625002444,
+        "strategy": "partition"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 22,
+        "mode": "cold",
+        "pair": 1,
+        "processing_seconds": 0.488012499998149,
+        "seconds": 4.50206283400621,
+        "strategy": "group"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 22,
+        "mode": "cold",
+        "pair": 2,
+        "processing_seconds": 0.4822439579947968,
+        "seconds": 4.5015807500021765,
+        "strategy": "group"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 26,
+        "mode": "cold",
+        "pair": 2,
+        "processing_seconds": 1.4377740420022747,
+        "seconds": 5.8686749580010655,
+        "strategy": "partition"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 26,
+        "mode": "cold",
+        "pair": 3,
+        "processing_seconds": 1.4282969999912893,
+        "seconds": 5.791677082997921,
+        "strategy": "partition"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 22,
+        "mode": "cold",
+        "pair": 3,
+        "processing_seconds": 0.49488637499598553,
+        "seconds": 4.818095333001111,
+        "strategy": "group"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 22,
+        "mode": "cold",
+        "pair": 4,
+        "processing_seconds": 0.4980292920008651,
+        "seconds": 4.866992208000738,
+        "strategy": "group"
+      },
+      {
+        "accepted_sha256": "7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1",
+        "core_calls": 26,
+        "mode": "cold",
+        "pair": 4,
+        "processing_seconds": 1.443402666998736,
+        "seconds": 5.850663292003446,
+        "strategy": "partition"
+      }
+    ]
+  },
+  "input_sha256": {
+    "cohort.json": "b362cb1409ac7db7cdec2b0f1542478fcd0f966b696df510470aa4d1cc47dd09",
+    "github-merged.json": "b81b283016d8e0d924b166e4bd2964348d01980bddccf311fb35f5b87c023dfe",
+    "run-pr-bindings.json": "f276e371a65f3d4dbab66a94bac2865ea4e1bd26d070a49582afe18f44a3c1d0"
+  },
+  "production_selection": {
+    "orchestration_ids": [
+      "DO-554843b8-5f65-5c54-9622-53e74d77b79f",
+      "DO-074cde8f-fe42-592f-8a5b-066ade498929",
+      "DO-2890e3c7-190e-5baf-9c57-b9cd634fa8f5",
+      "DO-32980e67-7a91-509b-adf2-7a80191475b3",
+      "DO-8130f2a0-e7c9-5a85-9e6b-74049a4fc23a",
+      "DO-b4251e28-4433-5ccd-bbe5-efc8babf03a0",
+      "DO-ea52db5d-9295-5c30-9e29-8fb6b287806c"
+    ],
+    "run_ids": [
+      "WR-028cd286-592f-4982-b323-4cffc4a12d49",
+      "WR-0304315b-587e-489c-ac51-861258b13eb0",
+      "WR-09b509e1-ddcc-495d-80c5-589c42d651bd",
+      "WR-0ed394d9-6c79-452d-9dcf-b76b57d04353",
+      "WR-13926e68-e579-4e91-ab74-5c845f27aea5",
+      "WR-141caef1-f423-4aa0-9b4a-17582eec8a9a",
+      "WR-157cbcf5-0007-4462-9757-0a578f768fc6",
+      "WR-1b30003f-5586-4374-9d6a-a1c88b18abb0",
+      "WR-1be26142-9edf-4e3c-aa55-a2faa2ba5a50",
+      "WR-1d5dbc78-b3e3-498a-948e-6ade4248ce75",
+      "WR-1e1301a8-5850-4291-abb7-a3f03c3470b6",
+      "WR-22f97e55-a64b-492b-9b8f-8097f43e75e8",
+      "WR-2504c911-5ffa-492a-85bd-bb805e4aa692",
+      "WR-2671bc94-e1bd-46b0-b93b-b31f4c4a1b0b",
+      "WR-283a66cc-96b0-4ea8-827b-1c3d60f8aa80",
+      "WR-28d88ea1-1f9e-4f2b-8463-6901e9801c63",
+      "WR-2c021e40-c23e-4031-af6d-948ca7a2887b",
+      "WR-2ef7dcac-4c43-4b6f-9ad5-cca043423a41",
+      "WR-31e38c05-08bc-4568-a66c-a6960a03eaa3",
+      "WR-326ca240-b5f7-4c34-b313-c1d36648a1fc",
+      "WR-356e9339-bb91-43a0-8325-d46418087911",
+      "WR-35e90dbf-6b44-47dc-b7bc-3a0430f37419",
+      "WR-3944a7e4-93e6-4fb7-b509-efb0132ae3c5",
+      "WR-3fd26293-3a6b-441d-a19d-6a703a76004e",
+      "WR-3ffdfb48-093e-48b4-bda0-8a76894a5c7b",
+      "WR-41173da5-cf50-4b2a-8be6-e7e306979f7e",
+      "WR-4279c5b9-955e-435c-b9b4-a77dbd2ff992",
+      "WR-439f07f3-3f41-4a31-bf30-32b8ad005076",
+      "WR-449ffda7-cde2-4b51-a98d-c93de79d6f8c",
+      "WR-4e6a3d00-f768-428e-b735-bd9f4d12814d",
+      "WR-4ed408dd-a538-4c5b-9e92-89f99fb7fd39",
+      "WR-50802bd0-4baf-4c8d-9c67-64213cfb37d6",
+      "WR-57bd0a92-f0c4-48e1-8ae3-311e797194b9",
+      "WR-5bb81b5f-9c86-4a16-a8d1-dcd5e64ddfa5",
+      "WR-6054eea2-6848-4495-99db-9adeac7edb52",
+      "WR-61111f87-2f59-4586-aca5-fa8019e4f56a",
+      "WR-61de4b34-471d-4fe5-a2c1-619885d1f8c7",
+      "WR-637cd5e8-a8b6-4162-9051-7a7f4903c5ff",
+      "WR-643c9f2c-4756-4a6d-a58f-fa6b81bca946",
+      "WR-64e0b310-4c48-4b29-87f4-380e4cd2f36d",
+      "WR-65fa951d-0b83-4af9-9dd7-9e90560b5e55",
+      "WR-66374e00-f374-412a-a848-cdd982c59269",
+      "WR-6a8a089b-20cc-4cf2-be67-aa589fbdc732",
+      "WR-6b17f346-0ffd-48d4-9faa-ff68dd4c40eb",
+      "WR-6c7f3dbb-32cc-4b47-935d-7a2b1a5a4da0",
+      "WR-72cc2252-577a-428c-a78e-13019617ff71",
+      "WR-76e3d1c1-d9f0-409a-8f75-64960250331f",
+      "WR-798ad1ac-9554-4604-83a7-0ceb7333aeeb",
+      "WR-7bf442b1-2caa-4031-adbe-8a2af6fcf94f",
+      "WR-7dc59abb-165d-4f72-b915-346dabd3f5f7",
+      "WR-81b553c8-fefd-4682-ba35-c14b7bc4b32a",
+      "WR-880eef8f-a707-4fb8-9bda-b0b8dddd6a65",
+      "WR-8b8e4fc3-b024-4e50-b598-aec6ca62eb5e",
+      "WR-8c97c22a-1e66-4ca3-b6e7-5bbc31fe9544",
+      "WR-8e9acfd6-525d-4a70-98d9-0c502e352d09",
+      "WR-91470cb3-3090-4358-a413-9575bb153b76",
+      "WR-939f8342-375e-4e3a-96c3-26900bdaa98e",
+      "WR-9a20951b-30eb-48b0-b6a6-330688867e5a",
+      "WR-9b07b666-3931-4328-9662-955086622435",
+      "WR-9e1820b0-9562-42a7-8686-c3e9e3f4b8e4",
+      "WR-9ea7f528-f530-4304-a6d8-851c9ee9339c",
+      "WR-a0a34005-903b-4e75-9290-2a59997d5ca2",
+      "WR-a0cfda6c-497e-455e-9988-317d42228637",
+      "WR-a1cb18ea-e435-4991-ae0a-d1de2e294dd0",
+      "WR-a2c7c7c8-b73c-45be-b306-396404ebd28f",
+      "WR-a48c4b8d-ad59-4269-bf4c-ab47bc2d7d8f",
+      "WR-acc2606d-9665-458b-81dc-d02e4a6b12db",
+      "WR-c0502fcd-0a22-4506-8cee-ea6f309cdf91",
+      "WR-c58a990a-14e3-4d05-b613-43309cad1d91",
+      "WR-cf528df8-0d40-4575-88a1-49a46d172852",
+      "WR-d012806e-bb0e-4570-97f4-e1b447247d1f",
+      "WR-d1f53a55-7764-4c96-a676-c87bb548bb08",
+      "WR-d4e3f8f1-a6d7-4e3e-baf6-e0de6b0cd3a4",
+      "WR-d79e1606-7f9b-4263-9007-40c61285dd97",
+      "WR-de2eb229-27cc-45ec-9c39-02643307a0a1",
+      "WR-dff93205-9665-49d5-bba6-aed8df360cf1",
+      "WR-e22aaaa6-321f-4acb-92f9-4d0302a8b47d",
+      "WR-e4220553-0b41-4d29-b84d-4491b968297a",
+      "WR-e58e2dbf-5d73-4093-942b-98acfe71b9f4",
+      "WR-e7806513-38db-4832-b147-bf00c7d39f34",
+      "WR-e8106251-3b38-4c23-9563-7b2e66fcbd2d",
+      "WR-e9372b98-3695-4e98-9971-a5e309954e14",
+      "WR-ebcb6bc8-07ae-464a-a7c0-f398067240e5",
+      "WR-f3c4bfd9-88db-4161-a041-e6a496773f3d",
+      "WR-f44732c5-be65-4fed-ae0f-dfd0ab6a6188",
+      "WR-f44a1e3c-34a2-4f69-94a3-2cae753bb65f",
+      "WR-f69ff2ee-5a97-4468-8a7a-b534bc7922eb",
+      "WR-faf9d8d7-db29-4f4c-9513-97919a0a5b1a",
+      "WR-fcc381f7-8f2c-463c-9b97-29cea1740371",
+      "WR-ff5e5556-98ca-464d-9bf3-16487c18a8ec"
+    ]
+  },
+  "production_summary": {
+    "check_attempt_envelopes": {
+      "distinct_intervals": 1185,
+      "measured": 1180,
+      "missing": 5,
+      "observed_union_seconds": 105754.52209300002,
+      "p50_seconds": 22.052093499999998,
+      "p95_seconds": 695.0275702
+    },
+    "clocks_per_run": {
+      "acceptance": {
+        "distinct_intervals": 90,
+        "measured": 90,
+        "missing": 0,
+        "observed_union_seconds": 1121142.6329980004,
+        "p50_seconds": 1689.1143245,
+        "p95_seconds": 21160.303742899974
+      },
+      "feedback": {
+        "distinct_intervals": 90,
+        "measured": 89,
+        "missing": 1,
+        "observed_union_seconds": 164153.172287,
+        "p50_seconds": 671.973804,
+        "p95_seconds": 2389.8116495999984
+      },
+      "provider_delivery": {
+        "distinct_intervals": 90,
+        "measured": 0,
+        "missing": 90,
+        "observed_union_seconds": null,
+        "p50_seconds": null,
+        "p95_seconds": null
+      }
+    },
+    "distinct_runs": 90
+  },
+  "provider_crosscheck": {
+    "comparison": {
+      "distinct_intervals": 90,
+      "measured": 45,
+      "missing": 45,
+      "observed_union_seconds": 429866.5977060002,
+      "p50_seconds": 2066.012621,
+      "p95_seconds": 32896.488327799976
+    },
+    "matches": [
+      {
+        "finished_at": "2026-11-30T03:30:16+00:00",
+        "merge_commit": "104bd826ac3f2d32839b144d57adda184efc6c68",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABS07piw",
+          "number": 25,
+          "url": "https://github.com/strexet/skill-tree/pull/25"
+        },
+        "run_id": "WR-028cd286-592f-4982-b323-4cffc4a12d49",
+        "seconds": 2063.964411,
+        "started_at": "2026-11-30T02:55:52.035589+00:00"
+      },
+      {
+        "finished_at": "2026-12-02T18:30:11+00:00",
+        "merge_commit": "9294ca4e1a9de53741bb2a73f46ce8e5e743ba6e",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABTkZ2Kw",
+          "number": 31,
+          "url": "https://github.com/strexet/skill-tree/pull/31"
+        },
+        "run_id": "WR-0ed394d9-6c79-452d-9dcf-b76b57d04353",
+        "seconds": 17720.625425,
+        "started_at": "2026-12-02T13:34:50.374575+00:00"
+      },
+      {
+        "finished_at": "2026-12-08T09:52:40+00:00",
+        "merge_commit": "d8747f652091c95a3028ccae889e9ed70aebfb2a",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVEA91w",
+          "number": 39,
+          "url": "https://github.com/strexet/skill-tree/pull/39"
+        },
+        "run_id": "WR-13926e68-e579-4e91-ab74-5c845f27aea5",
+        "seconds": 8097.399627,
+        "started_at": "2026-12-08T07:37:42.600373+00:00"
+      },
+      {
+        "finished_at": "2026-11-30T17:11:34+00:00",
+        "merge_commit": "b2c9cfe0617415a30854ebf77bc25f005d48362c",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABS8yJ5Q",
+          "number": 29,
+          "url": "https://github.com/strexet/skill-tree/pull/29"
+        },
+        "run_id": "WR-157cbcf5-0007-4462-9757-0a578f768fc6",
+        "seconds": 18151.24285,
+        "started_at": "2026-11-30T12:09:02.757150+00:00"
+      },
+      {
+        "finished_at": "2026-12-08T09:21:44+00:00",
+        "merge_commit": "cffcbe9963fec00456668ea68c26be577f5621c7",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVE9leg",
+          "number": 42,
+          "url": "https://github.com/strexet/skill-tree/pull/42"
+        },
+        "run_id": "WR-1d5dbc78-b3e3-498a-948e-6ade4248ce75",
+        "seconds": 671.705921,
+        "started_at": "2026-12-08T09:10:32.294079+00:00"
+      },
+      {
+        "finished_at": "2026-11-30T05:42:47+00:00",
+        "merge_commit": "048816f938deaffd94b957a54a316194f162f680",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABS2Ixmw",
+          "number": 28,
+          "url": "https://github.com/strexet/skill-tree/pull/28"
+        },
+        "run_id": "WR-283a66cc-96b0-4ea8-827b-1c3d60f8aa80",
+        "seconds": 1485.584609,
+        "started_at": "2026-11-30T05:18:01.415391+00:00"
+      },
+      {
+        "finished_at": "2026-12-08T10:32:35+00:00",
+        "merge_commit": "10272462fdc3f7b9dadaa38b5a3b58d6ea1df73d",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVGC6yw",
+          "number": 45,
+          "url": "https://github.com/strexet/skill-tree/pull/45"
+        },
+        "run_id": "WR-2c021e40-c23e-4031-af6d-948ca7a2887b",
+        "seconds": 533.672766,
+        "started_at": "2026-12-08T10:23:41.327234+00:00"
+      },
+      {
+        "finished_at": "2026-12-08T16:05:19+00:00",
+        "merge_commit": "4e84372d9524612dfb73e95b737038984e089763",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVLbfpg",
+          "number": 49,
+          "url": "https://github.com/strexet/skill-tree/pull/49"
+        },
+        "run_id": "WR-2ef7dcac-4c43-4b6f-9ad5-cca043423a41",
+        "seconds": 15675.027025,
+        "started_at": "2026-12-08T11:44:03.972975+00:00"
+      },
+      {
+        "finished_at": "2026-11-23T09:43:55+00:00",
+        "merge_commit": "6638200f1f1446455004a1392a3d39860cdcf787",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABRN7QEQ",
+          "number": 14,
+          "url": "https://github.com/strexet/skill-tree/pull/14"
+        },
+        "run_id": "WR-31e38c05-08bc-4568-a66c-a6960a03eaa3",
+        "seconds": 7113.450806,
+        "started_at": "2026-11-23T07:45:21.549194+00:00"
+      },
+      {
+        "finished_at": "2026-12-09T16:53:35+00:00",
+        "merge_commit": "4fffde44e1aa1ae9c0a56d45a52ce470dd0cfca4",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVgTRsQ",
+          "number": 55,
+          "url": "https://github.com/strexet/skill-tree/pull/55"
+        },
+        "run_id": "WR-326ca240-b5f7-4c34-b313-c1d36648a1fc",
+        "seconds": 1798.012915,
+        "started_at": "2026-12-09T16:23:36.987085+00:00"
+      },
+      {
+        "finished_at": "2026-12-09T05:37:27+00:00",
+        "merge_commit": "80e6536b70c1ef5192cf574a8de4120be687b157",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVWA5zw",
+          "number": 52,
+          "url": "https://github.com/strexet/skill-tree/pull/52"
+        },
+        "run_id": "WR-356e9339-bb91-43a0-8325-d46418087911",
+        "seconds": 1479.642023,
+        "started_at": "2026-12-09T05:12:47.357977+00:00"
+      },
+      {
+        "finished_at": "2026-12-03T02:52:34+00:00",
+        "merge_commit": "01c81025555ce2bdb437398ec8e3835582f9748c",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABTukLtw",
+          "number": 34,
+          "url": "https://github.com/strexet/skill-tree/pull/34"
+        },
+        "run_id": "WR-35e90dbf-6b44-47dc-b7bc-3a0430f37419",
+        "seconds": 866.365792,
+        "started_at": "2026-12-03T02:38:07.634208+00:00"
+      },
+      {
+        "finished_at": "2026-11-25T10:33:27+00:00",
+        "merge_commit": "b9543c0a7f1b006a9dc7fa8b53226181a495df6e",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABRzRv-Q",
+          "number": 20,
+          "url": "https://github.com/strexet/skill-tree/pull/20"
+        },
+        "run_id": "WR-3944a7e4-93e6-4fb7-b509-efb0132ae3c5",
+        "seconds": 1332.250521,
+        "started_at": "2026-11-25T10:11:14.749479+00:00"
+      },
+      {
+        "finished_at": "2026-12-08T08:47:38+00:00",
+        "merge_commit": "69615e15036617a07f393ae10e9fab5607dc5158",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVEfUew",
+          "number": 41,
+          "url": "https://github.com/strexet/skill-tree/pull/41"
+        },
+        "run_id": "WR-3fd26293-3a6b-441d-a19d-6a703a76004e",
+        "seconds": 1294.784652,
+        "started_at": "2026-12-08T08:26:03.215348+00:00"
+      },
+      {
+        "finished_at": "2026-12-08T08:16:37+00:00",
+        "merge_commit": "8d9e4fce18745f81b5393267b9082c793e95444e",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVEATrQ",
+          "number": 38,
+          "url": "https://github.com/strexet/skill-tree/pull/38"
+        },
+        "run_id": "WR-3ffdfb48-093e-48b4-bda0-8a76894a5c7b",
+        "seconds": 847.656134,
+        "started_at": "2026-12-08T08:02:29.343866+00:00"
+      },
+      {
+        "finished_at": "2026-11-26T11:55:32+00:00",
+        "merge_commit": "222bf95e6c75a93275f95065a0fe2781b8efffda",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABSGUprA",
+          "number": 22,
+          "url": "https://github.com/strexet/skill-tree/pull/22"
+        },
+        "run_id": "WR-449ffda7-cde2-4b51-a98d-c93de79d6f8c",
+        "seconds": 1034.122922,
+        "started_at": "2026-11-26T11:38:17.877078+00:00"
+      },
+      {
+        "finished_at": "2026-11-26T12:34:45+00:00",
+        "merge_commit": "5cc0beddadf82cac46465a0dfa3da70f56c1c607",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABSG1aHA",
+          "number": 23,
+          "url": "https://github.com/strexet/skill-tree/pull/23"
+        },
+        "run_id": "WR-4ed408dd-a538-4c5b-9e92-89f99fb7fd39",
+        "seconds": 1759.603395,
+        "started_at": "2026-11-26T12:05:25.396605+00:00"
+      },
+      {
+        "finished_at": "2026-11-19T06:58:07+00:00",
+        "merge_commit": "451b2a6bdf47c2ffcf43125ce44fb7c69f61b18d",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABQT69Bw",
+          "number": 8,
+          "url": "https://github.com/strexet/skill-tree/pull/8"
+        },
+        "run_id": "WR-50802bd0-4baf-4c8d-9c67-64213cfb37d6",
+        "seconds": 17018.677423,
+        "started_at": "2026-11-19T02:14:28.322577+00:00"
+      },
+      {
+        "finished_at": "2026-11-17T12:05:10+00:00",
+        "merge_commit": "b0e42848e5e5aeeadb0eb9a23523cc903d1f467b",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABP0H1Cg",
+          "number": 4,
+          "url": "https://github.com/strexet/skill-tree/pull/4"
+        },
+        "run_id": "WR-5bb81b5f-9c86-4a16-a8d1-dcd5e64ddfa5",
+        "seconds": 6569.641785,
+        "started_at": "2026-11-17T10:15:40.358215+00:00"
+      },
+      {
+        "finished_at": "2026-12-10T16:10:01+00:00",
+        "merge_commit": "954fa4da14ac92a5774e5bf8b71f367714547a34",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVzeGbQ",
+          "number": 58,
+          "url": "https://github.com/strexet/skill-tree/pull/58"
+        },
+        "run_id": "WR-637cd5e8-a8b6-4162-9051-7a7f4903c5ff",
+        "seconds": 8875.389653,
+        "started_at": "2026-12-10T13:42:05.610347+00:00"
+      },
+      {
+        "finished_at": "2026-11-20T07:53:34+00:00",
+        "merge_commit": "b772549210b0e9dd5705ea80a04c63b564c1547f",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABQmoFWA",
+          "number": 10,
+          "url": "https://github.com/strexet/skill-tree/pull/10"
+        },
+        "run_id": "WR-64e0b310-4c48-4b29-87f4-380e4cd2f36d",
+        "seconds": 10024.321534,
+        "started_at": "2026-11-20T05:06:29.678466+00:00"
+      },
+      {
+        "finished_at": "2026-11-18T10:44:58+00:00",
+        "merge_commit": "0ab621863b90c44bcc0cdb2544d2e29d3d713a10",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABQFTZvQ",
+          "number": 6,
+          "url": "https://github.com/strexet/skill-tree/pull/6"
+        },
+        "run_id": "WR-65fa951d-0b83-4af9-9dd7-9e90560b5e55",
+        "seconds": 1681.540434,
+        "started_at": "2026-11-18T10:16:56.459566+00:00"
+      },
+      {
+        "finished_at": "2026-12-02T10:52:27+00:00",
+        "merge_commit": "a639633e5d9281568f10b565c700d3cfef347036",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABTBOZgw",
+          "number": 30,
+          "url": "https://github.com/strexet/skill-tree/pull/30"
+        },
+        "run_id": "WR-6a8a089b-20cc-4cf2-be67-aa589fbdc732",
+        "seconds": 149653.36263,
+        "started_at": "2026-11-30T17:18:13.637370+00:00"
+      },
+      {
+        "finished_at": "2026-12-08T09:38:37+00:00",
+        "merge_commit": "f7eab1b44180f249d867111de89688ab1f03789f",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVFNW-g",
+          "number": 43,
+          "url": "https://github.com/strexet/skill-tree/pull/43"
+        },
+        "run_id": "WR-6b17f346-0ffd-48d4-9faa-ff68dd4c40eb",
+        "seconds": 2277.094456,
+        "started_at": "2026-12-08T09:00:39.905544+00:00"
+      },
+      {
+        "finished_at": "2026-12-08T11:04:58+00:00",
+        "merge_commit": "85d59988eed01d245294ee814bb12ac896213ee3",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVGg1nQ",
+          "number": 47,
+          "url": "https://github.com/strexet/skill-tree/pull/47"
+        },
+        "run_id": "WR-6c7f3dbb-32cc-4b47-935d-7a2b1a5a4da0",
+        "seconds": 2066.012621,
+        "started_at": "2026-12-08T10:30:31.987379+00:00"
+      },
+      {
+        "finished_at": "2026-11-27T07:34:14+00:00",
+        "merge_commit": "92ce2147656900735dc7ba0f47b83331ceebeeab",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABSTEyLA",
+          "number": 24,
+          "url": "https://github.com/strexet/skill-tree/pull/24"
+        },
+        "run_id": "WR-72cc2252-577a-428c-a78e-13019617ff71",
+        "seconds": 2219.914926,
+        "started_at": "2026-11-27T06:57:14.085074+00:00"
+      },
+      {
+        "finished_at": "2026-11-20T08:59:25+00:00",
+        "merge_commit": "21f07d4cf8d75f8095a01612944efa043d456b07",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABQn8fhA",
+          "number": 11,
+          "url": "https://github.com/strexet/skill-tree/pull/11"
+        },
+        "run_id": "WR-76e3d1c1-d9f0-409a-8f75-64960250331f",
+        "seconds": 3665.900028,
+        "started_at": "2026-11-20T07:58:19.099972+00:00"
+      },
+      {
+        "finished_at": "2026-11-17T09:11:54+00:00",
+        "merge_commit": "650a139216b5903ddaffef41bf16f452f724ba7f",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABPxLnOQ",
+          "number": 3,
+          "url": "https://github.com/strexet/skill-tree/pull/3"
+        },
+        "run_id": "WR-81b553c8-fefd-4682-ba35-c14b7bc4b32a",
+        "seconds": 14176.705987,
+        "started_at": "2026-11-17T05:15:37.294013+00:00"
+      },
+      {
+        "finished_at": "2026-11-23T16:28:14+00:00",
+        "merge_commit": "1ac1b5d59b5bd813aa75492f7eab37898f35aa41",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABRUJITg",
+          "number": 17,
+          "url": "https://github.com/strexet/skill-tree/pull/17"
+        },
+        "run_id": "WR-8b8e4fc3-b024-4e50-b598-aec6ca62eb5e",
+        "seconds": 1962.979048,
+        "started_at": "2026-11-23T15:55:31.020952+00:00"
+      },
+      {
+        "finished_at": "2026-12-08T07:41:41+00:00",
+        "merge_commit": "0f96598f1a5bbba143a4b30218531e010c59f29f",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVDew3w",
+          "number": 37,
+          "url": "https://github.com/strexet/skill-tree/pull/37"
+        },
+        "run_id": "WR-91470cb3-3090-4358-a413-9575bb153b76",
+        "seconds": 2049.509737,
+        "started_at": "2026-12-08T07:07:31.490263+00:00"
+      },
+      {
+        "finished_at": "2026-11-20T06:35:27+00:00",
+        "merge_commit": "1b6c10c3dde89698e0f0341e413fd8372a700084",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABQmXKVg",
+          "number": 9,
+          "url": "https://github.com/strexet/skill-tree/pull/9"
+        },
+        "run_id": "WR-939f8342-375e-4e3a-96c3-26900bdaa98e",
+        "seconds": 52844.802964,
+        "started_at": "2026-11-19T15:54:42.197036+00:00"
+      },
+      {
+        "finished_at": "2026-12-02T18:49:05+00:00",
+        "merge_commit": "0e188ae6e48ab276d2b6763a9645048bdec96231",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABTopIyQ",
+          "number": 33,
+          "url": "https://github.com/strexet/skill-tree/pull/33"
+        },
+        "run_id": "WR-9b07b666-3931-4328-9662-955086622435",
+        "seconds": 1006.000291,
+        "started_at": "2026-12-02T18:32:18.999709+00:00"
+      },
+      {
+        "finished_at": "2026-12-09T15:37:25+00:00",
+        "merge_commit": "6a644fc378e7304e38c2047c540708a3f8feca8e",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVe5TLg",
+          "number": 54,
+          "url": "https://github.com/strexet/skill-tree/pull/54"
+        },
+        "run_id": "WR-a0cfda6c-497e-455e-9988-317d42228637",
+        "seconds": 5587.402997,
+        "started_at": "2026-12-09T14:04:17.597003+00:00"
+      },
+      {
+        "finished_at": "2026-11-11T02:21:24+00:00",
+        "merge_commit": "d2ddd0a7837329f11bde03e31f4fef65549f432c",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABORFZWQ",
+          "number": 2,
+          "url": "https://github.com/strexet/skill-tree/pull/2"
+        },
+        "run_id": "WR-a1cb18ea-e435-4991-ae0a-d1de2e294dd0",
+        "seconds": 34661.11241,
+        "started_at": "2026-11-10T16:43:42.887590+00:00"
+      },
+      {
+        "finished_at": "2026-12-08T11:30:21+00:00",
+        "merge_commit": "6f3e5eb84c1a2f68ce96846c9d326e0cbce372cb",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVGfaww",
+          "number": 46,
+          "url": "https://github.com/strexet/skill-tree/pull/46"
+        },
+        "run_id": "WR-a2c7c7c8-b73c-45be-b306-396404ebd28f",
+        "seconds": 4261.638518,
+        "started_at": "2026-12-08T10:19:19.361482+00:00"
+      },
+      {
+        "finished_at": "2026-12-03T04:04:20+00:00",
+        "merge_commit": "ea951f0eda2e8c9a119af69c49cf5b96740bad1c",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABTu5oCw",
+          "number": 35,
+          "url": "https://github.com/strexet/skill-tree/pull/35"
+        },
+        "run_id": "WR-a48c4b8d-ad59-4269-bf4c-ab47bc2d7d8f",
+        "seconds": 4902.898622,
+        "started_at": "2026-12-03T02:42:37.101378+00:00"
+      },
+      {
+        "finished_at": "2026-11-30T04:02:08+00:00",
+        "merge_commit": "935968302df512a1dab534549fb8d3cdff7df49f",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABS1MSQA",
+          "number": 26,
+          "url": "https://github.com/strexet/skill-tree/pull/26"
+        },
+        "run_id": "WR-d012806e-bb0e-4570-97f4-e1b447247d1f",
+        "seconds": 1163.846733,
+        "started_at": "2026-11-30T03:42:44.153267+00:00"
+      },
+      {
+        "finished_at": "2026-12-09T04:17:01+00:00",
+        "merge_commit": "291be1b9a0d94e1912d20ee36349e8cc8e4ebb1c",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVVNXBQ",
+          "number": 50,
+          "url": "https://github.com/strexet/skill-tree/pull/50"
+        },
+        "run_id": "WR-d79e1606-7f9b-4263-9007-40c61285dd97",
+        "seconds": 1015.221286,
+        "started_at": "2026-12-09T04:00:05.778714+00:00"
+      },
+      {
+        "finished_at": "2026-12-09T13:51:30+00:00",
+        "merge_commit": "ffcdd05be48da2fcd080627553e3217c6ee4515d",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVc7PwA",
+          "number": 53,
+          "url": "https://github.com/strexet/skill-tree/pull/53"
+        },
+        "run_id": "WR-de2eb229-27cc-45ec-9c39-02643307a0a1",
+        "seconds": 25837.991999,
+        "started_at": "2026-12-09T06:40:52.008001+00:00"
+      },
+      {
+        "finished_at": "2026-12-08T08:58:36+00:00",
+        "merge_commit": "f78c435bab84e0ec3565a99e0a2ebb7bf4119b49",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVEcqtA",
+          "number": 40,
+          "url": "https://github.com/strexet/skill-tree/pull/40"
+        },
+        "run_id": "WR-e4220553-0b41-4d29-b84d-4491b968297a",
+        "seconds": 2011.992234,
+        "started_at": "2026-12-08T08:25:04.007766+00:00"
+      },
+      {
+        "finished_at": "2026-11-30T04:45:43+00:00",
+        "merge_commit": "d0aa68ccaa7ef0947cd6d35be829ce1d8da7b54a",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABS1mSDg",
+          "number": 27,
+          "url": "https://github.com/strexet/skill-tree/pull/27"
+        },
+        "run_id": "WR-e9372b98-3695-4e98-9971-a5e309954e14",
+        "seconds": 1109.6269,
+        "started_at": "2026-11-30T04:27:13.373100+00:00"
+      },
+      {
+        "finished_at": "2026-12-09T04:51:27+00:00",
+        "merge_commit": "55113a3ca461f55bbef2d540eaadf324ba5a9423",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVVjRPA",
+          "number": 51,
+          "url": "https://github.com/strexet/skill-tree/pull/51"
+        },
+        "run_id": "WR-ebcb6bc8-07ae-464a-a7c0-f398067240e5",
+        "seconds": 1652.513624,
+        "started_at": "2026-12-09T04:23:54.486376+00:00"
+      },
+      {
+        "finished_at": "2026-12-09T17:43:42+00:00",
+        "merge_commit": "ed9106653afb0bfd9788b40b5fb2450d7190697d",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABVhHvrQ",
+          "number": 56,
+          "url": "https://github.com/strexet/skill-tree/pull/56"
+        },
+        "run_id": "WR-f69ff2ee-5a97-4468-8a7a-b534bc7922eb",
+        "seconds": 2956.960237,
+        "started_at": "2026-12-09T16:54:25.039763+00:00"
+      },
+      {
+        "finished_at": "2026-11-23T17:58:03+00:00",
+        "merge_commit": "c6e6000b696a94937b474f3a8b19720e9ed57b6b",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABRViT0w",
+          "number": 18,
+          "url": "https://github.com/strexet/skill-tree/pull/18"
+        },
+        "run_id": "WR-fcc381f7-8f2c-463c-9b97-29cea1740371",
+        "seconds": 2563.965402,
+        "started_at": "2026-11-23T17:15:19.034598+00:00"
+      },
+      {
+        "finished_at": "2026-12-02T14:47:53+00:00",
+        "merge_commit": "d94ce59eb901071375fc9ef73073aed2b893107b",
+        "pr": {
+          "id": "PR_kwDOS2ZAq88AAAABTk7BRg",
+          "number": 32,
+          "url": "https://github.com/strexet/skill-tree/pull/32"
+        },
+        "run_id": "WR-ff5e5556-98ca-464d-9bf3-16487c18a8ec",
+        "seconds": 1717.169687,
+        "started_at": "2026-12-02T14:19:15.830313+00:00"
+      }
+    ]
+  },
+  "schema": 1
+}
