@@ -7453,7 +7453,7 @@
     ".skill-tree/scripts/agent-conformance.py": "e14b387f60d200fea4484c4a40d359c5a8d1339e26abf2addb82d5c8ab5a1e16",
     ".skill-tree/scripts/measure-group-latency.py": "6ce5dffefbd04414824df226c70229323bdca099864c81c4af6d9ff2b4cf0820",
     ".skill-tree/scripts/run-node-tests.js": "d23debc93ad03bcdfe5871dd298bef3d75732df80fcc6147b58586b2da1e3e08",
-    ".skill-tree/scripts/run-tests.py": "211040509018c9fc253b7026e8d708cc1f80eeac63d198e3fb7b4adf1c46ff41",
+    ".skill-tree/scripts/run-tests.py": "5b2230eaabd99dd35b61c8c34faa716ca931e50eaff93580fa353418efad6ade",
     ".skill-tree/scripts/sync-skill-references.py": "eafdc147fd80e69bbf7dfa3ecb3cb0004890dc02ebd5af07286228017298a9f4",
     ".skill-tree/scripts/validate-skill-repository.py": "3340f15ba373a402cdb41418c78c79dc421b62950ef26abac443a8adb5458660",
     ".skill-tree/src/init-rules/skill-tree-skills.md": "602dee0d8859904922a76a338e3452a1dc86e597dba0d00b006bf31ff9e795c6",
