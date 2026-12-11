@@ -2,7 +2,7 @@
 """Run the repository's unittest modules in bounded processes."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass
 import importlib.util
 import io
@@ -138,8 +138,18 @@ def run_parallel(files, jobs):
         with tempfile.TemporaryDirectory(prefix='skill-tree-unittest-results-') as scratch:
             with ThreadPoolExecutor(max_workers=min(jobs, len(files))) as executor:
                 try:
-                    pending = {path: executor.submit(run_worker, path, Path(scratch), pool) for path in largest}
-                    results = [pending[path].result() for path in files]
+                    pending = {executor.submit(run_worker, path, Path(scratch), pool): path for path in largest}
+                    completed = {}
+                    for future in as_completed(pending):
+                        path = pending[future]
+                        result = future.result()
+                        completed[path] = result
+                        if result.failures or result.errors or result.unexpected_successes:
+                            print(f'Python module {path.name} failed '
+                                  f'(failures={result.failures}, errors={result.errors}, '
+                                  f'unexpected_successes={result.unexpected_successes})',
+                                  file=sys.stderr, flush=True)
+                    results = [completed[path] for path in files]
                 except BaseException:
                     pool.stop()
                     executor.shutdown(wait=True, cancel_futures=True)
