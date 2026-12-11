@@ -7297,7 +7297,7 @@
     ".skill-tree/common/scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     ".skill-tree/common/scripts/decision-orchestration.py": "dd1b6fb5dfb56b93ad531abf87f4f713b5934156133007bb4014b56ec9f285e5",
     ".skill-tree/common/scripts/director-audit.py": "90212e94933f299b55dd115967621be026be8aa2390a913b65380af18a48fbee",
-    ".skill-tree/common/scripts/director-bootstrap.py": "8b14541689dd54ec93790d1bbbbcd4bea82650170db11fc6873f6299ea4081f2",
+    ".skill-tree/common/scripts/director-bootstrap.py": "e3beaf6c713c7bd9730d7f48425838b8b0cd4ddc9d0b76f2c09f9d030d467918",
     ".skill-tree/common/scripts/director-dispatch.py": "98b3a349f78a0ef51a7eee0b4b65ae6eea4bd71b612700e7b4f3813f512e3869",
     ".skill-tree/common/scripts/director-entry.py": "3e5d323676571842ed0cf88d08957a29f766406523888ebfb833ef03ba03327d",
     ".skill-tree/common/scripts/director-evidence.py": "10aa47af295a75cbd83e596e7181c38868e28e16fa27e77be5bbbad67ea4cd5e",

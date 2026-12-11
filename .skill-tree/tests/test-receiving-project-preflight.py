@@ -112,6 +112,27 @@ class ReceivingProject(unittest.TestCase):
         self.assertEqual(exclude.read_bytes(), before)
         self.assertEqual(retained.read_text(), 'retained\n')
 
+    def test_rebind_wildcard_requires_managed_pattern_and_ignores_actual_directory(self):
+        root = self.repo()
+        self.git(root, 'init', '-b', 'develop')
+        owner = root/'.gitignore'
+        owner.write_text('/.skill-tree/installation/.rebind-probe/\n')
+        actual = root/'.skill-tree/installation/.rebind-actual/receiving-data'
+        actual.parent.mkdir(parents=True)
+        actual.write_text('preserved')
+        exclude = root/'.git/info/exclude'
+        original = exclude.read_bytes()
+        B.protect_git_storage(root, B.RECEIVING_TRANSIENTS)
+        self.assertIn(b'/.skill-tree/installation/.rebind-*/', exclude.read_bytes().splitlines())
+        self.assertFalse(D.WS.local_git(root, 'check-ignore', '-q', '--', actual.relative_to(root),
+                                        literal_pathspecs=False).returncode)
+        owner.write_text('!/.skill-tree/installation/.rebind-actual/\n')
+        exclude.write_bytes(original)
+        with self.assertRaisesRegex(ValueError, 'ignore rules expose'):
+            B.protect_git_storage(root, B.RECEIVING_TRANSIENTS)
+        self.assertEqual(exclude.read_bytes(), original)
+        self.assertEqual(actual.read_text(), 'preserved')
+
     def test_bad_single_and_batch_prose_fail_before_plan_freeze(self):
         fixture = PLANS.DirectorPlansTests()
         fixture.setUp()

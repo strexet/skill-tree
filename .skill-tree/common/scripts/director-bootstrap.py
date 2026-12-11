@@ -203,11 +203,22 @@ def protect_git_storage(root, rules, *, apply=True, coordinator=False, preflight
                            else 'Director storage overlaps tracked product files')
                 raise D.DirectorError(f'{message}: {path}. Preserve the file and reconcile the Git index before setup.')
 
-    def missing():
-        return [relative for relative in rules if D.WS.local_git(
-            root, 'check-ignore', '-q', '--no-index', '--', './' + (
-                relative.replace('*', 'probe') if relative == RECEIVING_REBIND else relative),
-            accepted=(0, 1), literal_pathspecs=False).returncode]
+    def exposed(relative):
+        return D.WS.local_git(root, 'check-ignore', '-q', '--no-index', '--', './' + relative,
+                              accepted=(0, 1), literal_pathspecs=False).returncode != 0
+
+    def missing(content):
+        absent = [relative for relative in rules if relative != RECEIVING_REBIND and exposed(relative)]
+        if RECEIVING_REBIND in rules:
+            # A matching project rule for a single probe does not cover future transaction directories.
+            pattern = os.fsencode('/' + RECEIVING_REBIND)
+            installation = D._safe_path(root, '.skill-tree/installation')
+            present = sorted(installation.glob('.rebind-*')) if installation.is_dir() else []
+            candidates = [RECEIVING_REBIND.replace('*', 'probe'),
+                          *(path.relative_to(root).as_posix() + '/' for path in present if path.is_dir())]
+            if pattern not in (content or b'').splitlines() or any(exposed(path) for path in candidates):
+                absent.append(RECEIVING_REBIND)
+        return absent
 
     def replace(content, mode):
         staged = None
@@ -226,13 +237,13 @@ def protect_git_storage(root, rules, *, apply=True, coordinator=False, preflight
     if preflight:
         return
     if not apply:
-        D._require(not missing(), 'Director storage needs a local Git exclusion. Reapply the Director installation.')
+        D._require(not missing(current()[0]), 'Director storage needs a local Git exclusion. Reapply the Director installation.')
         return
     exclude.parent.mkdir(exist_ok=True)
     with D.WS.local_git_lock(exclude.with_name('exclude.skill-tree.lock')):
         original, mode = current()
         require_untracked()
-        needed = missing()
+        needed = missing(original)
         if not needed:
             return
         raw = original or b''
@@ -246,7 +257,7 @@ def protect_git_storage(root, rules, *, apply=True, coordinator=False, preflight
             require_untracked()
             message = ('Coordinator Git ignore rules expose Director storage' if coordinator
                        else 'Product Git ignore rules expose Director storage')
-            D._require(not missing(), message)
+            D._require(not missing(candidate), message)
         except (ValueError, OSError, subprocess.TimeoutExpired):
             D._require(current() == (candidate, mode), 'The Git local exclude file changed during storage verification')
             if original is None:
