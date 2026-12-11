@@ -42,6 +42,16 @@ Pass an exact `project_id` when selection is ambiguous. Optional `task_ids` limi
 
 A Director queue assignment can freeze `child.intake_batch_id` and ordered `child.items` with distinct `key` values. Each item carries a title, description and acceptance list. Optional Core metadata includes numeric priority, topic, source, context, priority rationale and Pending prerequisites. Use exact P-IDs or `@key` references for Pending prerequisites. Freeze intake and process authority for the assignment through `run-start`.
 
+A single assignment can process an existing Pending item from an earlier Core intake. Pin the P-ID and the digest of the Pending body in `child`. For promotion, `process_spec_sha256` covers the new task specification with `parent_pending_ids` omitted. To close a superseded Pending item, freeze a process-only assignment and hash the complete proposal shown below with the actual P-ID and reason. Use Core's canonical JSON digest (UTF-8, sorted keys, two-space indentation and a final newline). Supply the current queue digest as `expected_source_hash` at dispatch. The processing receipt identifies the resolved Pending item and creates zero prioritized tasks. Partitioned intakes require the original Director partition authority.
+
+```json
+{
+  "selectors": ["P-<uuid>"],
+  "dispositions": {"P-<uuid>": {"status": "resolved", "reason": "The corrected request supersedes this copy."}},
+  "tasks": []
+}
+```
+
 For batch processing, compute `process_spec_sha256` from the complete Core processing proposal with the frozen intake item keys in `selectors`, disposition keys and `parent_pending_ids`. Omit `expected_source_hash` from the approved proposal. Keep new Ready task keys and `depends_on` values verbatim. Send the actual P-IDs from the canonical intake receipt to `run-dispatch`, in original batch order, with the inspected queue digest. Core validates the resulting dependency graph and derives exact T-ID edges from Pending provenance. The same dispatch can be repeated after acknowledgement loss with the original request.
 
 The Director records canonical intake and processing receipts as completion of the authorized queue effects. The processed Ready tasks require separate implementation authority. Existing child check requirements and any Core clarification holds remain visible on the resulting tasks.
