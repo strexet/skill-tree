@@ -117,6 +117,7 @@ class ProcessingPlanTests(unittest.TestCase):
         fail = transition('orchestration-plan', frame, 2, **draft, processing_proposal=bad,
                           plan_digest=WF.digest(WF.dump(bad).encode()))
         self.assertTrue(fail['diagnostics'])
+        self.assertEqual(fail['producer_observation']['error_sha256'], WF.digest(fail['error'].encode()))
         self.assertEqual(self.cli('orchestration-read', {'orchestration_id':frame['id']}), frame)
         preview = self.cli('process', self.proposal, '--preflight', '--standalone')
         plan = transition('orchestration-plan', frame, **draft, plan_digest=preview['proposal_sha256'],

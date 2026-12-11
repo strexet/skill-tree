@@ -83,7 +83,7 @@ Compatible worktree admission covers `package.json` description and keywords cha
 
 ## Approved Playwright discovery refresh
 
-A stopped installed Web run can preview an exact change to the tracked `playwright.config.ts` discovery file through `admit`. Preview compares the original admitted Git bytes with the current regular worktree file, profile and other discovery inputs. Executable Playwright configuration requires exact owner authorization for the inspected preview digest.
+A stopped installed Web run can preview an exact change to the tracked `playwright.config.ts` discovery file through `admit`. Preview compares the admitted bytes with the current worktree file, profile and other discovery inputs. Each successful admission retains the approved configuration bytes under the canonical queue’s local artifacts. A later edit can use the matching Git revision or the verified bytes from the earlier approval. Executable Playwright configuration requires exact owner authorization for the inspected preview digest.
 
 Apply uses the original owned installer and operation journal. The selected worktree, Git checkout, index identity, checkpoint and approval remain bound through activation and replay. A separate discovery change or unresolved attempt holds the original checkpoint. Browser validation uses the verified Playwright discovery fingerprint even for declared Browser recipes that omit the path.
 
