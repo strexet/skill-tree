@@ -13,3 +13,14 @@ Version changes, commits, publication, push, tags and external PR operations req
 For the Skill Tree source repository, synchronize the accepted release on `main` into `develop` under the repository's delivery policy. Verify that the exact release commit is present on the intended `develop` branch before qualifying the source repository's installation. An unpublished local release remains a local input until the owner authorizes publication.
 
 Activate the full source-repository profile from the accepted release, verify the installed package set and commit the tracked installation on `develop`. Record the release commit and the separate installation commit. Preserve the live queue, derive navigation from the current queue when needed, and keep unrelated local changes outside the installation commit. Check the launch prerequisites from the branch and worktree that own the next run. [Installation closeout](install.md#deliver-and-verify-an-installation) applies to each additional receiving repository under that repository's branch policy.
+
+## Publish the installation package
+
+Build the release archive from the exact published `refs/heads/main` of `https://github.com/strexet/skill-tree.git`. Run the bootstrap from the release source. Store the JSON receipt and compare two independent builds byte for byte. Extract a build in an empty directory and qualify the previous supported Director, registered Core, interrupted update and rollback using disposable installations. Record the approved source OID, tested archive SHA-256, bootstrap SHA-256, release version and supported migrations.
+
+```sh
+python3 -B .skill-tree/common/scripts/director-release-package.py discover
+python3 -B .skill-tree/common/scripts/director-release-package.py build --revision "$main_oid" --output "$package"
+```
+
+Publish the archive, standalone `director-release-package.py` and checksum receipt with the versioned release pointing to that exact main commit. Verify the downloadable bytes against the approved digests. A later main revision requires a new online selection. A stored receipt and archive allow offline recovery of the approved version. The [installation protocol](install.md#update-from-a-verified-main-release) includes the old-Director bootstrap and per-recipient verification.

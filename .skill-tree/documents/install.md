@@ -140,3 +140,34 @@ printf '%s\n' '{"action":"prepare","request":{"action":"uninstall","request_id":
 ```
 
 Pass the returned `proposal` and `confirmation` containing the reviewed `proposal_digest` to the manager with `action: "apply"`. The installed registry is `.skill-tree/installation/plugins.json`. The owned manager applies the confirmed change and preserves frozen run requirements for explicit reconciliation.
+
+## Update from a verified main release
+
+Open the Director workspace menu and choose `package-update`. For the standard online update, run the returned Setup entry with `update-preview` and `{"projects":["example"]}`. Director resolves and builds the package from the published main branch, even when the original checkout is unavailable. A release is identified by the official repository `https://github.com/strexet/skill-tree.git`, the full commit on `refs/heads/main`, the installation archive SHA-256 and the bootstrap SHA-256. The release includes the archive, the standard-library Python bootstrap and a release receipt. Keep the approved receipt with the archive for offline use. The workspace's source-maintenance branch serves development separately.
+
+For an older Director or a missing original checkout, obtain the bootstrap and archive for the selected release. Compare the bootstrap SHA-256 with the approved receipt before running the script. Online, the bootstrap can check the current canonical main and build a package directly from that revision. Offline, verify and unpack the saved package into a new directory using the previously approved SHA-256 and OID.
+
+```sh
+python3 -B director-release-package.py discover
+python3 -B director-release-package.py unpack --archive "$package" --sha256 "$package_sha" --revision "$revision" --destination "$staging"
+python3 -B "$staging/.skill-tree/common/scripts/director-package-update.py" update-preview "$director" --input preview.json
+```
+
+For an installed Director that includes the update command, use the `entry` returned by `project-route` for `package-update`. When selecting an existing archive, the online preview independently rebuilds the official revision and compares both digests before running the installer. The request names the absolute archive path, seal inputs and the exact registered projects. An empty list updates only the Director. To deliver future errors immediately, configure the authoritative original source checkout and queue once in the optional `original` field. A source acquisition cache and a maintenance clone serve different roles from the original writable checkout.
+
+```json
+{
+  "package": "/absolute/releases/skill-tree.tar.gz",
+  "sha256": "<approved archive SHA-256>",
+  "revision": "<approved 40-character main OID>",
+  "projects": ["example"],
+  "original": {
+    "path": "/absolute/original/skill-tree",
+    "queue_id": "Q-baca17ff-3f03-44a0-afaf-96bad724e123"
+  }
+}
+```
+
+Review the returned recipient paths, versions and protected state. Use `update-apply` with `{"operation_id":"DU-…","seal":"…"}`. For a previously prepared offline operation also supply `"offline":true`. Inspect `update-status` with the operation ID. After an interruption use the saved operation and seal to reconcile each recipient. To restore the verified preceding generation, run `update-rollback` with the same operation ID and seal. Check the per-recipient result before resuming project work.
+
+On failure, inspect the reported stage and occurrence. An unreachable original leaves the occurrence in the local Director outbox. Call `update-report` with the same operation ID and occurrence ID when the original returns. If the operation had no original binding, supply the verified `original` object with that request. After explicitly restoring the original Git and queue ownership from a backup, supply the returned `original_binding_sha256` as `original.previous_binding_sha256` with the restored path and queue. Director verifies the replacement and records the recovery before resending. A delivered result includes the original Pending ID, a repair offer and a prompt for a separate session.

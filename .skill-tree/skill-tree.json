@@ -1246,13 +1246,16 @@
         ".skill-tree/skills/director/skill-tree-director-setup/scripts/runtime/common/scripts/director-handoff.py",
         ".skill-tree/skills/director/skill-tree-director-setup/scripts/runtime/common/scripts/director-maintenance.py",
         ".skill-tree/skills/director/skill-tree-director-setup/scripts/runtime/common/scripts/director-objectives.py",
+        ".skill-tree/skills/director/skill-tree-director-setup/scripts/runtime/common/scripts/director-package-update.py",
         ".skill-tree/skills/director/skill-tree-director-setup/scripts/runtime/common/scripts/director-plan-adapters.py",
         ".skill-tree/skills/director/skill-tree-director-setup/scripts/runtime/common/scripts/director-plans.py",
         ".skill-tree/skills/director/skill-tree-director-setup/scripts/runtime/common/scripts/director-project-routing.py",
         ".skill-tree/skills/director/skill-tree-director-setup/scripts/runtime/common/scripts/director-project-setup.py",
         ".skill-tree/skills/director/skill-tree-director-setup/scripts/runtime/common/scripts/director-questions.py",
+        ".skill-tree/skills/director/skill-tree-director-setup/scripts/runtime/common/scripts/director-release-package.py",
         ".skill-tree/skills/director/skill-tree-director-setup/scripts/runtime/common/scripts/director-run.py",
         ".skill-tree/skills/director/skill-tree-director-setup/scripts/runtime/common/scripts/director-state.py",
+        ".skill-tree/skills/director/skill-tree-director-setup/scripts/runtime/common/scripts/director-update-report.py",
         ".skill-tree/skills/director/skill-tree-director-setup/scripts/runtime/common/scripts/narrative-state.py",
         ".skill-tree/skills/director/skill-tree-director-setup/scripts/runtime/common/scripts/parallel-preview.py",
         ".skill-tree/skills/director/skill-tree-director-setup/scripts/runtime/common/scripts/plugin-invocation.py",
@@ -6754,6 +6757,11 @@
     },
     {
       "owner": "skill-tree",
+      "path": ".skill-tree/common/scripts/director-package-update.py",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
       "path": ".skill-tree/common/scripts/director-plan-adapters.py",
       "role": "canonical"
     },
@@ -6779,6 +6787,11 @@
     },
     {
       "owner": "skill-tree",
+      "path": ".skill-tree/common/scripts/director-release-package.py",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
       "path": ".skill-tree/common/scripts/director-run.py",
       "role": "canonical"
     },
@@ -6790,6 +6803,11 @@
     {
       "owner": "skill-tree",
       "path": ".skill-tree/common/scripts/director-state.py",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
+      "path": ".skill-tree/common/scripts/director-update-report.py",
       "role": "canonical"
     },
     {
@@ -7154,6 +7172,11 @@
     },
     {
       "owner": "skill-tree",
+      "path": ".skill-tree/config/release-migrations.json",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
       "path": ".skill-tree/config/repository.json",
       "role": "canonical"
     },
@@ -7217,7 +7240,7 @@
     ".skill-tree/common/references/3d-workshop-roles.md": "ed3cd2f786a61bb9a76ff4dfa2141ded4d43852c11ab8dfe6d11afe95bb8c8af",
     ".skill-tree/common/references/decision-governance.md": "fb19b51337b01f335f572d635b8f0ce9f41abff047fb4f52634fc041e10d3d69",
     ".skill-tree/common/references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
-    ".skill-tree/common/references/director-workflow.md": "a11e3b66e8f39b07f3d8b1a12eba80e0034b4378b081c38d1437351bef88664a",
+    ".skill-tree/common/references/director-workflow.md": "4f42dc98a4243815d0eb7a5d8a00fe081261509963455e0eaae741c9e0014da8",
     ".skill-tree/common/references/document-rules.md": "6a8500da7426257490a1c7f1234f4f4f4cb705e02e5271b947fb961b38872b69",
     ".skill-tree/common/references/documentation-output-contract.md": "2aca95b856ba3813171cc64c80f9f1d88cbfa9788703df7cd4497032adbfbfab",
     ".skill-tree/common/references/force-process.md": "271c570df092e8289e58b193a6a117e464dcecf56d2870e0fdc3c72f008ed602",
@@ -7334,19 +7357,22 @@
     ".skill-tree/common/scripts/director-audit.py": "00803815ff94acbe919b80d3c9dac516df49f49e0131bb694c458bdc833724c4",
     ".skill-tree/common/scripts/director-bootstrap.py": "e3beaf6c713c7bd9730d7f48425838b8b0cd4ddc9d0b76f2c09f9d030d467918",
     ".skill-tree/common/scripts/director-dispatch.py": "3d017019f8d24af7a71774d471a25a092c3cbd968b374ab8a6346e446cfefb74",
-    ".skill-tree/common/scripts/director-entry.py": "3e5d323676571842ed0cf88d08957a29f766406523888ebfb833ef03ba03327d",
+    ".skill-tree/common/scripts/director-entry.py": "89e6325b98bc02e206b82ddb3ab6820d18464a3fe3757b9583f6cb86bf16f59d",
     ".skill-tree/common/scripts/director-evidence.py": "10aa47af295a75cbd83e596e7181c38868e28e16fa27e77be5bbbad67ea4cd5e",
     ".skill-tree/common/scripts/director-handoff.py": "19a5ffc7f21d1199954e4953b6d9e704c880cb69d533004ae2c918ba6eb2116b",
     ".skill-tree/common/scripts/director-maintenance.py": "301b6a375921d2c18aa58b0534f96bf2a2b76285d955d6e8d8a054b75bff6f18",
     ".skill-tree/common/scripts/director-objectives.py": "18a0e664d1eb9074983a22abf27ecb4076d2bd1b3d24ed6cac5ace41f459f373",
+    ".skill-tree/common/scripts/director-package-update.py": "835282240ea6067e6557f296988b100e0647b0c5d1bbe6f317cd8c6e9966c543",
     ".skill-tree/common/scripts/director-plan-adapters.py": "7408f8d58663dc9b4c9e4078af56127ccf648ccf4a092a0b637e52b290b424d1",
     ".skill-tree/common/scripts/director-plans.py": "345c607e333d82f33e666388c402d015d7df6172f4435e7b743ec6fbea227cda",
-    ".skill-tree/common/scripts/director-project-routing.py": "312fd820f6727ac0802054e90c1ce2edc14e78c11dd924ca060a1d46a9736109",
-    ".skill-tree/common/scripts/director-project-setup.py": "ed7194bdb423b4675ab90050783f8b4807307ca67de2d9b430bc9f50c76f0305",
+    ".skill-tree/common/scripts/director-project-routing.py": "b64542f515ce489aab66368d92c862f91d70e84ca9f43b5edb60d598ef59f620",
+    ".skill-tree/common/scripts/director-project-setup.py": "321b6da6992a919f8bd48869d122e98f6e5d1da70a292a2347c347dd50579c67",
     ".skill-tree/common/scripts/director-questions.py": "f10e8d3fb1830bb5a3289148aa94067574e257676a77fc349eafa9a2f8696b34",
+    ".skill-tree/common/scripts/director-release-package.py": "8245f77c2ec453650b92ce339545afdb8bfa6476c22448fe53fa256fbe88f60a",
     ".skill-tree/common/scripts/director-run.py": "a63bb884413665c60ab56a344beeee493112e453912ea1c7fd7c1c19aa3a013b",
     ".skill-tree/common/scripts/director-source-repair.py": "d9f53a58cd06cd837d7758d118a029cc5db15a36c5574d02bb91bf873b208d35",
     ".skill-tree/common/scripts/director-state.py": "c3238f2f79dc8b662562ab62d54b6e8bec500ad2428a6626c1ee107cdde72fc3",
+    ".skill-tree/common/scripts/director-update-report.py": "8c7f41e4d874401cd0400599e0f9803d7f435d593e8efb467392b53e96ed2cfa",
     ".skill-tree/common/scripts/director-workspace-audit.py": "0e44fa17efe543e98f2f729e721488d9449b1cd65964c313572e4156d05f7ba2",
     ".skill-tree/common/scripts/director-workspace-migration.py": "62f69b6e0d9850fa0a9b7d9952e6f93f5263534a8fd124fc5c7d30712ea0a54b",
     ".skill-tree/common/scripts/inspect-unity-repository.py": "794230aca0f338a9d5a6ce7dd62df2016c9d13fb9622174429f9188225fb78e9",
@@ -7379,19 +7405,20 @@
     ".skill-tree/config/plugins/task-editorial.json": "55abff9aeba98b670afce9d7a783c7d0b497a657cc32e8fea974a1eeb648aa2e",
     ".skill-tree/config/plugins/task-interview.json": "77b654102b28e33161c4cce8e1aec76c33ece2a93468203e5a2b5c9affc0a8a1",
     ".skill-tree/config/providers.json": "a436dd2deb2a81dbf8ed2817754697921233c41de76e393a841166765a16e32b",
+    ".skill-tree/config/release-migrations.json": "06ab8b697b8c82b4d108d2efd6e5aa4f878ead8e3925e3006c8bd0796f28f33c",
     ".skill-tree/config/repository.json": "c9c8106a799778fae6fedbca29ea9aa12a14acad7c6d8072988aca08988f8297",
-    ".skill-tree/config/resource-map.json": "ee83137fdd0121e1f9dd8c521478e16417e9fe4e52b04a97409142379e41b89f",
+    ".skill-tree/config/resource-map.json": "a4bc5cbee3cd86f43e6fe6204aa0ad27297c24ee714593993b1a6ec7e8e9e299",
     ".skill-tree/config/source-delivery-suite.json": "ad75dc9bf07c4f1c867c54764b30ef84c7d646ea240cbb20fe0c71d3788663c0",
     ".skill-tree/documents/agent-compatibility.md": "e7b051efe37f0e528ff82db666e60ee6b05bb214dabbdc73e1eaac85daa8b5d6",
-    ".skill-tree/documents/build-and-release.md": "8da108d693911eda74cea14ccb2c2bd7651f523881b501c7879b2c9901256818",
+    ".skill-tree/documents/build-and-release.md": "0c02502ce69d538605c10129b5ea67dde138b591b471602551c974ba82b1721d",
     ".skill-tree/documents/dependencies.md": "e524d1d314d8c443e000260860e71fca6db4bd6938e86cb7443379a6fb2db4f3",
-    ".skill-tree/documents/director-workflow.md": "284f82ad42dd0d11d24bed099178c3a3cf6a07be7df25ad22afc967d00a1a66d",
+    ".skill-tree/documents/director-workflow.md": "2f9f222e35040431c45a7c708015e51b16dda60e25e3b3be8f9e2c62ad9fd367",
     ".skill-tree/documents/early-review-pilot-report.md": "5b97f04b32fd4376894716a6e0fbbac79762a074a86e92e3e8befa2b98db7197",
     ".skill-tree/documents/early-review-policy-study.md": "02484cd40cdd1463cb5a415f1bbcff0cee7536c62e9e40c559e472856fe900b8",
     ".skill-tree/documents/features.md": "f6fcab1b248f9cada31199949a70f233845f03ae852aa98a4962640ff39c30bf",
     ".skill-tree/documents/future.md": "05a1f55b7a7202ce1a56bb01919c016110a355ca8de0fe746183d6e62853e634",
     ".skill-tree/documents/implementation-plan.md": "4a5f573aed129e25d7596c82168778a378fac6a90c5762b98a6646c537bba02e",
-    ".skill-tree/documents/install.md": "51204d8f42598b56f65935f6cf5b903c11f18ebd8cbca7a25dcacfd04bc5b329",
+    ".skill-tree/documents/install.md": "32cb3198208e51a7969d55ca002d91c7713223fd531ae9eebce6d5b7c042c671",
     ".skill-tree/documents/installation-architecture.md": "e9d4d44c27100e84b39924bcfd532eda8b64dd10e6e4afe969912effb87a0cb1",
     ".skill-tree/documents/manual-target-update.md": "d519eb7d0b4593bb820a5a79fa4025c3a663439baf3f018638da8069f03ffa2a",
     ".skill-tree/documents/matched-workflow-latency.md": "3fb6eb1e5bac83aa28e578c7103b820189cde586c94ab31ec2581bfaca8ec1da",
@@ -7438,7 +7465,7 @@
     ".skill-tree/lib/director-routing-bridge.js": "b69599f2b9d8623d4966ab6e73a4c80b075975d6ef2d5858f00d9cfa1d19ed71",
     ".skill-tree/lib/director-workspace.js": "f17754ec8c03708b7283957cbb0aebbfb5207dd4358f7566d2eea88dab1e3509",
     ".skill-tree/lib/execution-bindings.js": "4087f0855eac260dc7ec4008be24015b3645ac7f53e11b3f7f7eccab5434a852",
-    ".skill-tree/lib/installation.js": "038654e23bf9602d4c0f3696ed4bf5cda3f41b138295fde7911e8ffccbbf172e",
+    ".skill-tree/lib/installation.js": "adf99f43aed1c86ebea4d23cad8ee2c4c4de68217515244b7b01bb54527e940b",
     ".skill-tree/lib/plugin-acquisition.js": "2958d2d00fbbcd7b0876a790c87374eb91bb072bde34878554b13258b5411aab",
     ".skill-tree/lib/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
     ".skill-tree/lib/plugin-catalog.js": "b1af4b99b6b9b1fa1afe6a78a6d1dc5101307ebff6b2533cb7ce4ac267bb761d",
@@ -7458,7 +7485,7 @@
     ".skill-tree/scripts/validate-skill-repository.py": "2be432e4edf7fedf66d6f1c0c68db2c655f13367a03f0b38511cc03be2c1d19e",
     ".skill-tree/src/init-rules/skill-tree-skills.md": "602dee0d8859904922a76a338e3452a1dc86e597dba0d00b006bf31ff9e795c6",
     ".skill-tree/templates/invariants.json": "9737608452893d5b3a75833489e38d34ed5e9fae8c5df8774113038f040950c2",
-    ".skill-tree/templates/operations.json": "adf8a4841335dc3f1e24c73b034e8a55a86a1f77ca37759cb87309ebc01813dc"
+    ".skill-tree/templates/operations.json": "d04f290fe1c1dc3284b8d2efce52138f347a4dd9bcde8c53ab0740d3b33da08d"
   },
   "state": ".skill-tree/documents/future.json",
   "validation_commands": [

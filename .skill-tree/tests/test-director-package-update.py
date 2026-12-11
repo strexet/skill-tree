@@ -1,0 +1,343 @@
+"""Exercise the guarded transaction with real installers, registered owners and durable task data."""
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+CORE = Path(__file__).resolve().parents[1]
+
+
+def load(path):
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    result = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(result)
+    return result
+
+
+U = load(CORE / 'common/scripts/director-package-update.py')
+fixture = load(CORE / 'tests/test-director-area-bindings.py')
+qualification = load(CORE / 'tests/test-director-upgrade-qualification.py')
+
+
+def native_install(source, root, flavor, picks):
+    js = """const [s,r,f,input]=process.argv.slice(1);
+    const i=require(s+'/lib/installation.js');i.install(r,s,f,JSON.parse(input));"""
+    rows = [{'rel': ('.agents/skills/' if p == 'codex' else '.claude/skills/') + name,
+             'provider': p, 'name': name} for p,name in picks]
+    subprocess.run(['node','-e',js,str(source),str(root),flavor,json.dumps(rows)],check=True,capture_output=True)
+
+
+class UpdateTransactionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.shared = Path(temp.name).resolve()
+        cls.pin, cls.candidate = qualification.build_candidate(cls.shared, cls.shared/'candidate', CORE, '0.16.0')
+        cls.old = qualification.extract_released_fixture(cls.shared/'published')
+        cls.release = load(CORE/'common/scripts/director-release-package.py')
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name).resolve()
+        self.service = self.base/'director'
+        self.service.mkdir()
+        self.child = self.base/'product'
+        source = self.base/'maintenance'
+        self.fixture = fixture.DirectorAreaBindingTests()
+        self.fixture.init_repo(self.child)
+        self.fixture.init_repo(source, 'source')
+        native_install(self.old,self.service,'director',[('codex','skill-tree-director-setup')])
+        native_install(self.old,self.child,'general',[('codex','skill-tree-add-pending-task'),
+                                                     ('claude-code','skill-tree-clarify-tasks')])
+        self.registry = U.D.DirectorRegistry(self.service)
+        self.area = self.fixture.area('child','general',self.child,'.')
+        self.area.update(capabilities=['core-task'],allowed_effects=['status','intake','process','launch'])
+        self.maintenance = self.fixture.area('maintenance','source-maintenance',source,'.')
+        self.register()
+        self.transport = patch.object(self.release,'_transport', side_effect=self.local_transport).start()
+        self.addCleanup(patch.stopall)
+        actual_sibling = U.sibling
+        patch.object(U,'sibling',side_effect=lambda name: self.release if name=='director-release-package'
+                     else actual_sibling(name)).start()
+        self.inputs = {**self.pin,'projects':['child']}
+
+    def register(self):
+        body = {'director_id':'owned-fixture','areas':[self.maintenance, self.area]}
+        approved = self.registry.preview(body)
+        self.registry.apply({**body,'expected_preview_sha256':approved['preview_sha256']})
+
+    def local_transport(self, args, cwd):
+        self.assertIn(self.release.REPOSITORY, args)
+        args = [(self.shared / 'candidate-remote.git').as_uri() if arg == self.release.REPOSITORY else arg for arg in args]
+        return qualification.run(['git',*args],cwd=cwd).stdout.encode()
+
+    def run_update(self, verb, data):
+        return U.execute('update-'+verb, self.service, data)
+
+    def prepare(self, inputs=None):
+        value = self.run_update('preview',self.inputs if inputs is None else inputs)
+        self.assertTrue(value['ok'],value)
+        self.assertEqual(value['status'],'prepared')
+        return {key:value[key] for key in ('operation_id','seal')}
+
+    def profile(self, root):
+        return (root/U.PROFILE).read_bytes()
+
+    def add_pending(self, title, *, group=False):
+        item = {'title':title,'description':title+'.','expected_behavior':title+'.'}
+        payload = {'intake_batch_id':U.D.WF.identity('IB'),'expected_source_hash':U.fingerprint(self.child/U.FUTURE),'items':[item]} if group else item
+        return U.D.WF.intake(U.D.WF.Store(self.child,route_queue=False,neutral=True),payload)
+
+    def test_native_interruption_after_effect_offline_resume_late_pending_and_rollback(self):
+        self.add_pending('Initial real captured task')
+        old = {root:self.profile(root) for root in (self.service,self.child)}
+        approved = self.prepare()
+        actual = U.native
+        def crash(source, mode, rec, *args, **kwargs):
+            result = actual(source,mode,rec,*args,**kwargs)
+            if mode == 'apply' and rec['id'] == 'child':
+                raise SystemExit('lost native acknowledgement')
+            return result
+        with patch.object(U,'native',side_effect=crash), self.assertRaises(SystemExit):
+            self.run_update('apply',{**approved,'offline':True})
+        status = self.run_update('status',{'operation_id':approved['operation_id']})
+        self.assertEqual([r['status'] for r in status['recipients']], ['applied','applying'])
+        self.transport.side_effect = AssertionError('offline resume contacted the repository')
+        self.add_pending('Second native Pending', group=True)
+        result = self.run_update('apply',{**approved,'offline':True})
+        self.assertTrue(result['ok'],result)
+        self.assertEqual(result['status'],'applied')
+        child = json.loads(self.profile(self.child))
+        self.assertEqual(child['source_version'],'0.16.0')
+        self.assertEqual(set(child['destinations']),set(json.loads(old[self.child])['destinations']))
+        self.add_pending('Late single native Pending')
+        business = qualification.snapshot_business(self.child)
+        restored = self.run_update('rollback',approved)
+        self.assertTrue(restored['ok'],restored)
+        self.assertEqual(restored['status'],'rolled-back')
+        self.assertEqual(qualification.snapshot_business(self.child),business)
+        self.assertEqual({root:self.profile(root) for root in old},old)
+        self.assertEqual(self.run_update('rollback',approved)['status'],'rolled-back')
+
+    def test_projects_only_builds_official_release_and_partial_approval_holds(self):
+        before = self.profile(self.service)
+        order = self.prepare({'projects':['child']})
+        job = U.journal(self.service,order['operation_id'])
+        self.assertEqual(job['revision'],self.pin['revision'])
+        self.assertEqual(job['plan']['sha256'],self.pin['sha256'])
+        self.assertEqual(U.fingerprint(U.job_dir(self.service,order['operation_id'])/'package.tar'),self.pin['sha256'])
+        for fields in ({'package':self.pin['package']},{'revision':self.pin['revision'],'sha256':self.pin['sha256']}):
+            result = self.run_update('preview',{'projects':['child'],**fields})
+            self.assertFalse(result['ok'])
+            self.assertIn('all three',result['error'])
+        self.assertEqual(self.profile(self.service),before)
+
+    def test_read_only_area_and_second_director_checkout_are_held_before_any_recipient_writes(self):
+        raw = self.profile(self.child)
+        # Bind a different area under the ordinary registry API; place its read scope in a distinct repository.
+        other = self.base/'read'
+        self.fixture.init_repo(other,'read')
+        native_install(self.old,other,'general',[('codex','skill-tree-add-pending-task')])
+        area = self.fixture.area('read','general',other,'.')
+        area.update(capabilities=['core-task'],allowed_effects=['status','preview'])
+        body = {'director_id':'owned-fixture','areas':[self.maintenance, self.area, area]}
+        approval = self.registry.preview(body)
+        self.registry.apply({**body,'expected_preview_sha256':approval['preview_sha256']})
+        result = self.run_update('preview',{**self.inputs,'projects':['read']})
+        self.assertFalse(result['ok'])
+        self.assertIn('authority',result['error'])
+        self.fixture.git(self.service,'init','-b','main')
+        (self.service/'host.txt').write_text('Original host data')
+        self.fixture.git(self.service,'add','host.txt')
+        self.fixture.git(self.service,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
+                         '-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null','commit','-m','Initial Director')
+        self.fixture.git(self.service,'worktree','add','--detach',str(self.base/'other-director'))
+        held = self.run_update('preview',self.inputs)
+        self.assertFalse(held['ok'])
+        self.assertIn('worktree',held['error'])
+        self.assertEqual(self.profile(self.child),raw)
+
+    def test_already_current_core_preserves_prior_native_rollback_generation(self):
+        native_install(self.candidate,self.child,'general',[])
+        before = self.profile(self.child)
+        last = U.fingerprint(self.child/U.LAST)
+        receipts = U.file_map(self.child,['.skill-tree/artifacts/setup-operations'])
+        order = self.prepare()
+        result = self.run_update('apply',{**order,'offline':True})
+        self.assertTrue(result['ok'],result)
+        child = result['recipients'][1]
+        self.assertEqual(child['status'],'applied')
+        self.assertIsNone(child['native_receipt_sha256'])
+        restored = self.run_update('rollback',order)
+        self.assertTrue(restored['ok'],restored)
+        self.assertEqual(self.profile(self.child),before)
+        self.assertEqual(U.fingerprint(self.child/U.LAST),last)
+        self.assertEqual(U.file_map(self.child,['.skill-tree/artifacts/setup-operations']),receipts)
+
+    def test_self_consistent_archive_cannot_impersonate_the_current_main_commit(self):
+        real = Path(self.pin['package']).read_bytes()
+        revision = self.pin['revision']
+        manifest, records = self.release._verified_archive(real,revision)
+        name = '.skill-tree/lib/installation.js'
+        mode, code = records[name]
+        records[name] = (mode,code+b'\n// different installer at the same revision label\n')
+        forged = self.release._archive(self.release._manifest(revision,records),records)
+        self.assertEqual(self.release._verified_archive(forged,revision)[0]['revision'],manifest['revision'])
+        archive = self.base/'self-sealed.tar.gz'
+        archive.write_bytes(forged)
+        prior = (self.profile(self.service),self.profile(self.child))
+        with patch.object(self.release,'unpack_package',side_effect=AssertionError('unverified archive extracted')) as unpacked, \
+                patch.object(U,'native',side_effect=AssertionError('unverified installer executed')) as native:
+            result = self.run_update('preview',{**self.inputs,'package':str(archive),'sha256':U.digest(forged)})
+        self.assertFalse(result['ok'])
+        self.assertIn('official main',result['error'])
+        unpacked.assert_not_called()
+        native.assert_not_called()
+        self.assertEqual((self.profile(self.service),self.profile(self.child)),prior)
+
+    def test_killed_native_rollback_with_missing_director_profile_resumes_only_its_sealed_journal(self):
+        order = self.prepare()
+        self.assertTrue(self.run_update('apply',{**order,'offline':True})['ok'])
+        self.add_pending('Preserve new work during an interrupted rollback')
+        before = qualification.snapshot_business(self.child)
+        # First die as soon as the child's native journal is public, before renaming any destination.
+        first = """
+        const write=fs.writeFileSync;
+        fs.writeFileSync=function(file,...args){
+          const result=write.apply(this,[file,...args]);
+          if(mode==='rollback' && root!==request.observation.coordinator &&
+             file===path.join(root,'.skill-tree/installation/.journal.json'))process.kill(process.pid,'SIGKILL');
+          return result;
+        };
+        """
+        start = 'try {process.stdout.write(JSON.stringify(run()));}'
+        with patch.object(U,'NATIVE',U.NATIVE.replace(start,first+start)):
+            first_hold = self.run_update('rollback',order)
+        self.assertFalse(first_hold['ok'],first_hold)
+        child_journal = self.child/'.skill-tree/installation/.journal.json'
+        child_lock = self.child/'.skill-tree/installation/.install-lock'
+        recorded, lock = child_journal.read_bytes(),child_lock.read_bytes()
+        self.assertEqual(json.loads(self.profile(self.child))['source_version'],'0.16.0')
+        child_journal.write_bytes(recorded+b' ')
+        foreign = self.run_update('rollback',order)
+        self.assertFalse(foreign['ok'],foreign)
+        self.assertEqual(child_lock.read_bytes(),lock)
+        self.assertEqual(child_journal.read_bytes(),recorded+b' ')
+        child_journal.write_bytes(recorded)
+        # Simulate hard process death between both native renames. Its OS-stale .install-lock also survives.
+        seam = """
+        const rename=fs.renameSync;
+        fs.renameSync=function(from,to){
+          const result=rename.apply(this,arguments);
+          if(mode==='rollback' && root===request.observation.coordinator && from===profilePath)
+            process.kill(process.pid,'SIGKILL');
+          return result;
+        };
+        """
+        instrumented = U.NATIVE.replace('try {process.stdout.write(JSON.stringify(run()));}',seam+
+                                        'try {process.stdout.write(JSON.stringify(run()));}')
+        with patch.object(U,'NATIVE',instrumented):
+            interrupted = self.run_update('rollback',order)
+        self.assertFalse(interrupted['ok'],interrupted)
+        self.assertFalse((self.service/U.PROFILE).exists())
+        native_journal = self.service/'.skill-tree/installation/.journal.json'
+        sealed = native_journal.read_bytes()
+        self.assertTrue((self.service/'.skill-tree/installation/.install-lock').is_file())
+        self.assertEqual(self.run_update('status',{'operation_id':order['operation_id']})['status'],'rolling-back')
+        native_journal.write_bytes(sealed+b' ')
+        with self.assertRaisesRegex(ValueError,'different rollback journal'):
+            self.run_update('rollback',order)
+        self.assertEqual(native_journal.read_bytes(),sealed+b' ')
+        native_journal.write_bytes(sealed)
+        repaired = self.run_update('rollback',order)
+        self.assertTrue(repaired['ok'],repaired)
+        self.assertEqual(repaired['status'],'rolled-back')
+        self.assertEqual(qualification.snapshot_business(self.child),before)
+        self.assertEqual(json.loads(self.profile(self.service))['source_version'],'0.15.0')
+        self.assertFalse((self.service/'.skill-tree/installation/.install-lock').exists())
+
+    def test_standalone_implementing_stage_is_an_active_claim(self):
+        store = U.D.WF.Store(self.child,route_queue=False,neutral=True)
+        pending = self.add_pending('Preserve an active standalone operation')
+        title = 'Implement the registered project task'
+        assertion = 'Preserve the active standalone operation.'
+        check = {'recipe_id':'static-inspection','id':'ownership','criteria':[assertion],'sources':['story/source.txt'],
+                 'parameters':{},'assertion':assertion,'timing':'immediate'}
+        body = ('Goal:\n- '+assertion+'\n\nTouch:\n- story/source.txt\n\nValidation:\n```json\n'+
+                json.dumps({'checks':[check]})+'\n```\n\nAcceptance:\n- '+assertion+'\n')
+        selected = U.D.WF.process(store,{'selectors':[pending['id']], 'dispositions':{pending['id']:{
+            'status':'promoted','reason':'Receiving changes have defined scope.'}},
+            'tasks':[{'title':title,'body':body,'parent_pending_ids':[pending['id']]}]})['created_ids'][0]
+        U.D.WF.begin_task(store,{'task_id':selected})
+        actual = json.loads((self.child/U.STATE).read_bytes())
+        self.assertIsNone(actual['active_run'])
+        self.assertFalse(actual['run_registry']['claims'])
+        self.assertEqual(actual['task_progress'][selected]['stage'],'implementing')
+        profile, state = self.profile(self.service), (self.child/U.STATE).read_bytes()
+        held = self.run_update('preview',self.inputs)
+        self.assertFalse(held['ok'])
+        self.assertIn('active work',held['error'])
+        self.assertEqual(self.profile(self.service),profile)
+        self.assertEqual((self.child/U.STATE).read_bytes(),state)
+
+    def test_report_recovers_an_occurrence_persisted_after_the_previous_job_write(self):
+        persist = U.persist
+        job_id = []
+        def lost(root,job):
+            if job.get('failures'):
+                job_id.append(job['operation_id'])
+                raise SystemExit('lost outbox acknowledgement')
+            persist(root,job)
+        with patch.object(U,'persist',side_effect=lost), self.assertRaises(SystemExit):
+            self.run_update('preview',{**self.inputs,'projects':['unregistered']})
+        status = self.run_update('status',{'operation_id':job_id[0]})
+        self.assertEqual(status['status'],'failed')
+        self.assertEqual(len(status['failures']),1)
+        occurrence = status['failures'][0]['occurrence_id']
+        result = self.run_update('report',{'operation_id':job_id[0],'occurrence_id':occurrence})
+        self.assertEqual((result['status'],result['occurrence_id']),('queued',occurrence))
+
+    def test_preflight_guards_dirty_ownership_unsupported_migration_and_wrong_seal(self):
+        before = self.profile(self.service)
+        foreign = self.run_update('preview',{**self.inputs,'projects':['maintenance']})
+        self.assertFalse(foreign['ok'])
+        delta = self.child/'.agents/skills/skill-tree-add-pending-task/SKILL.md'
+        raw = delta.read_bytes()
+        delta.write_bytes(raw+b'\nlocal owner edit\n')
+        conflict = self.run_update('preview',self.inputs)
+        self.assertFalse(conflict['ok'])
+        self.assertIn('modified',conflict['error'])
+        self.assertEqual(delta.read_bytes(),raw+b'\nlocal owner edit\n')
+        delta.write_bytes(raw)
+        lock = self.child/'.skill-tree/installation/.install-lock'
+        lock.write_text('{"host":"foreign-owner","pid":1414141}')
+        blocked = self.run_update('preview',self.inputs)
+        self.assertFalse(blocked['ok'])
+        self.assertIn('lock',blocked['error'])
+        self.assertEqual(lock.read_text(),'{"host":"foreign-owner","pid":1414141}')
+        lock.unlink()
+        allowed = self.prepare()
+        with self.assertRaisesRegex(ValueError,'seal'):
+            self.run_update('apply',{**allowed,'offline':True,'seal':'9'*64})
+        journal = U.journal(self.service,allowed['operation_id'])
+        cached = U.job_dir(self.service,allowed['operation_id'])/'package.tar'
+        cached.write_bytes(cached.read_bytes()+b'integrity error')
+        held = self.run_update('apply',{**allowed,'offline':True})
+        self.assertFalse(held['ok'])
+        self.assertEqual(held['failures'][-1]['status'],'queued')
+        self.assertEqual(self.profile(self.service),before)
+        plan = journal['plan']['native']['child']
+        for manifest in ({'version':'0.12.0','migrations':{'schema':1,'routes':{}}},
+                         {'version':'0.16.0','migrations':{'schema':1,'routes':{}}}):
+            with self.assertRaises(ValueError):
+                U.migration(manifest,plan)
+
+
+if __name__ == '__main__':
+    unittest.main()
