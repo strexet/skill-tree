@@ -2110,6 +2110,7 @@ def validation_impact(store, payload, *, state=None, tasks=None):
             lane = recipe.get('lane','static' if check['recipe_id']=='static-inspection' else 'unavailable')
             binding = profile.get('execution_bindings',{}).get(recipe.get('execution_binding'),{})
             inputs = set(check['sources']) | set(recipe.get('input_paths',[]))
+            inputs.update(recipe.get('runtime_inputs', {}).get('paths', []))
             inputs.update(binding.get('source_paths',[]))
             inputs.update(binding.get('queue_paths',[]))
             inputs.update(binding[key] for key in ('locator','review_path') if key in binding)
@@ -5814,6 +5815,38 @@ def verified_recipe_profile(store, state, *, require_pin=False):
     return json.loads(raw) if raw is not None else {}, path, profile_hash
 
 
+def effective_check_inputs(root, recipe, command):
+    """Fingerprint current runtime inputs without publishing Git values or pinning them as installation files."""
+    declaration = recipe.get('runtime_inputs')
+    if declaration is None:
+        return None
+    if not isinstance(declaration, dict) or set(declaration) != {'paths', 'git'} or declaration['git'] not in ('effective', 'unused'):
+        raise WorkflowError('Runtime inputs require exact paths and an effective or unused Git policy')
+    paths = declaration['paths']
+    if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
+        raise WorkflowError('Runtime input paths require a list of repository-relative files or directories')
+    files = {}
+    argv_files = [arg for arg in command[1:] if isinstance(arg, str) and not Path(arg).is_absolute()
+                  and not arg.startswith('-') and (root / arg).is_file()]
+    for rel in dict.fromkeys(paths + argv_files):
+        path = binding_path(root, rel)
+        if path.is_file():
+            files[rel] = file_hash(path)
+        elif path.is_dir():
+            files[rel] = binding_snapshot(root, [rel], prune_directory=lambda p: p.name == '__pycache__')
+        else:
+            raise WorkflowError('Declared check runtime input is unavailable: '+rel)
+    context = {'paths': files}
+    if declaration['git'] == 'effective':
+        read = subprocess.run(['git', 'config', '--null', '--list', '--includes'], cwd=root,
+                              capture_output=True, timeout=15)
+        if read.returncode:
+            raise WorkflowError('Effective Git settings are unavailable for this check')
+        overrides = {k: v for k, v in os.environ.items() if k.startswith('GIT_')}
+        context['git_sha256'] = digest(read.stdout + b'\0' + dump(overrides).encode())
+    return context
+
+
 def recipe_for(store,check,*,profile=None):
     profile_path=store.source_root/'.skill-tree/installation/profile.json'
     if profile is None:
@@ -5862,7 +5895,11 @@ def recipe_for(store,check,*,profile=None):
             return parameters[key]
         arguments.append(re.sub(r'\{([a-z][a-z0-9_]*)\}',parameter,argument))
     if 'argv' in recipe:recipe['argv']=arguments
-    environment=digest(dump({'recipe':recipe,'inputs':inputs}).encode())
+    basis = {'recipe': recipe, 'inputs': inputs}
+    live_inputs = effective_check_inputs(store.source_root, recipe, arguments)
+    if live_inputs is not None:
+        basis['runtime_inputs'] = live_inputs
+    environment=digest(dump(basis).encode())
     return recipe,environment
 
 def group_fingerprint(store,task,state):

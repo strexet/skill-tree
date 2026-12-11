@@ -16,7 +16,18 @@ from unittest.mock import patch
 CORE=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('pr_cycle',CORE/'common/scripts/pr-review-state.py');pr=importlib.util.module_from_spec(spec);spec.loader.exec_module(pr)
 
-class ReviewCycleTests(unittest.TestCase):
+class IsolatedGitFixture(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        environment = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+        environment.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT='0')
+        guard = patch.dict(os.environ, environment, clear=True)
+        guard.start()
+        cls.addClassCleanup(guard.stop)
+
+
+class ReviewCycleTests(IsolatedGitFixture):
     def setUp(self):
         self.snapshot={'repo_id':'fixture-repository','remote':'origin','source_branch':'feature/example','target_branch':'develop','head':'a'*40,'base_oid':'b'*40,'changed_files':['src/main.py'],'pr':{'id':'PR_fixture','number':1,'url':'https://example.invalid/pr/1'},'state':'OPEN','threads':[],'reviews':[],'comments':[],'checks':[{'name':'tests','status':'success','required':True}],'checks_known':True,'approvals_known':True,'approvals_required':True,'approved':False,'mergeable':'MERGEABLE'}
         self.params=pr.parameters('feature/example',{});self.record=pr.new_record(self.snapshot,self.params)
@@ -561,7 +572,7 @@ class ReviewCycleTests(unittest.TestCase):
             result=provider.ensure('feature/example','develop','Title','Body')
         self.assertEqual(result['number'],3);self.assertEqual(len(writes),1)
 
-class ReviewRoundTargetTests(unittest.TestCase):
+class ReviewRoundTargetTests(IsolatedGitFixture):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix='pr-review-round-')
         self.addCleanup(temporary.cleanup)
@@ -795,7 +806,7 @@ class ReviewRoundTargetTests(unittest.TestCase):
         self.review(status=2)
 
 
-class SuccessivePublicationTests(unittest.TestCase):
+class SuccessivePublicationTests(IsolatedGitFixture):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -1029,7 +1040,7 @@ class SuccessivePublicationTests(unittest.TestCase):
         self.assertEqual(carrier.read_bytes(), raw)
 
 
-class LocalTargetSyncTests(unittest.TestCase):
+class LocalTargetSyncTests(IsolatedGitFixture):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -2094,7 +2105,7 @@ if args[0] == 'api':
         self.assertEqual(self.git(self.root, 'rev-parse', 'release/main'), self.source)
 
 
-class FullCycleQualificationTests(unittest.TestCase):
+class FullCycleQualificationTests(IsolatedGitFixture):
     def setUp(self):
         spec=importlib.util.spec_from_file_location('full_cycle_fixture',CORE/'tests/test-local-delivery.py')
         fixture=importlib.util.module_from_spec(spec)
@@ -2370,7 +2381,7 @@ class FullCycleQualificationTests(unittest.TestCase):
         self.invoke('merge-gate',error='no verified passing final validation')
 
 
-class ProviderCleanupTests(unittest.TestCase):
+class ProviderCleanupTests(IsolatedGitFixture):
     def test_cleanup_follows_exact_provider_merge_to_the_live_target(self):
         self.check_provider_cleanup(carry_after_local_review=False)
 

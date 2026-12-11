@@ -2,6 +2,8 @@
 
 Web source directory checks can include packages with materialized pnpm dependencies. With matching owned Web pnpm profile files and the ordinary pnpm store, source traversal skips wholly Git-ignored, unversioned `node_modules` directories in the selected checkout. Nested packages require the same package name and path in pnpm's materialized workspace state and a match in the current workspace declaration. The source checker recognizes block lists of literal paths, simple wildcards and recursive directory wildcards. Unsupported declarations and explicitly named dependency inputs retain the normal source checks.
 
+A repository can declare mutable runtime inputs for an executable recipe with `runtime_inputs`. List the repository-relative files or directories under `paths`. Set `git` to `effective` for tests affected by Git configuration and to `unused` for a test independent of Git. The check environment binds the current file bytes, command input files, Git settings and Git environment overrides when selected. The state records a digest of Git values. Installation-owned `input_paths` continue to qualify the installation. A changed runtime input requires a new check result.
+
 ## Check ownership
 
 The task Validation section owns required check IDs, criterion mapping and task parameters. A fenced JSON object contains `checks`, with entries containing `id`, `recipe_id`, `criteria`, `sources`, `parameters` and `timing`. Timing is `immediate`, `group-end` or `before-dependent-work`. The profile owns concrete recipes and environment facts. Task headers own optional `validation_group_id` and `boundary_validation`; group membership never expands controller scope.
