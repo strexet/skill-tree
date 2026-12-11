@@ -15,3 +15,11 @@ Terminal outcomes retain optional topic and intake batch IDs from the completed 
 Comparative design reviews retain the scoped cohort, eligibility, numerator, denominator, unit and decision before aggregation. Record missing and excluded observations and known wait reasons alongside the supporting evidence pins. An identical delivery preserves request and handoff counts. Retain a new attempt under the original identity and keep unverifiable or expired sources visible. Retain only evidence needed to reproduce a reported measure.
 
 Retain comparable handoff IDs, both instruction revisions, the discriminating evidence and controls, observed disagreements, and the scoped disposition. An unresolved source gap stays visible with the responsible owner. Keep the original failed or incomplete observation under the original revision when a later authorized fix produces a new attempt.
+
+## Event storage and restoration
+
+The canonical event reader reconstructs the original UTF-8 bytes before checking event identity, sequence or evidence digests. The writer compresses events of at least 16 KiB when the compressed representation is smaller. Smaller events and existing JSON records remain readable. Portable exports retain the original semantic event order.
+
+Run `workflow-state.py archive-events ROOT --run-id WR-ID` to pack an exact run into immutable chunks. Each transaction covers at most 64 events and 64 MiB of original data. Repeating the operation verifies existing references and picks up remaining events. `workflow-state.py restore-events ROOT --run-id WR-ID` restores the original event files byte for byte. Shared chunks remain available for other references. A missing chunk or mismatched digest stops the operation.
+
+The outcome ledger remains authoritative. The completed-task index is scoped to the current process. The reader hashes current ledger bytes on every lookup, rebuilds a changed content generation and returns independent copies from the full outcome API. Each archive read verifies the complete chunk and checks the decoded event ID and run ID against the logical path.

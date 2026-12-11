@@ -277,7 +277,7 @@ class ParallelReadyPreviewTests(unittest.TestCase):
 
         events = neutral.owned('.skill-tree/history/run-events/' + run['id'].lower())
         event = next(path for path in events.glob('e-*.json')
-                     if any(row['id'] == outcome['id'] for row in json.loads(path.read_text())['outcomes']))
+                     if any(row['id'] == outcome['id'] for row in json.loads(workflow.event_bytes(neutral,path))['outcomes']))
         event_bytes = event.read_bytes()
         ref = outcome['task_git_commit']['ref']
         commit = outcome['task_git_commit']['commit']
