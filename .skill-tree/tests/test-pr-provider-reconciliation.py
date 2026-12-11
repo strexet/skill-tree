@@ -35,6 +35,9 @@ class ProviderRecoveryTests(unittest.TestCase):
     def test_failed_or_empty_read_and_lost_create_do_not_mutate_provider(self):
         self.assertEqual(self.view(pr.ReviewError('HTTP 500'))['status'], 'provider-unavailable')
         self.assertEqual(self.view([])['status'], 'no-match')
+        for merged in (None, '2018-01-02T00:00:00Z'):
+            old = dict(self.pull, state='closed', merged_at=merged)
+            self.assertEqual(self.view([old])['status'], 'reconciliation-required')
         self.assertEqual(self.view([self.pull])['number'], 5)
         self.assertEqual(self.view([self.pull, self.pull])['status'], 'reconciliation-required')
         self.assertEqual(self.record['operations'][self.key]['state'], 'prepared')

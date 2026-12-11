@@ -763,7 +763,8 @@ def creation_recovery_view(provider, record, key):
             exact.append(pull)
         else:
             moved.append(pull)
-    if len(exact) == 1 and (confirmed or not any(p.get('state') == 'open' for p in moved)):
+    if (len(exact) == 1 and (confirmed or exact[0].get('state') == 'open')
+            and (confirmed or not any(p.get('state') == 'open' for p in moved))):
         pull = exact[0]
         return {**view, 'status': 'matched', 'number': pull['number'], 'url': pull['html_url'],
                 'provider_state': pull.get('state'), 'merged': bool(pull.get('merged_at'))}
