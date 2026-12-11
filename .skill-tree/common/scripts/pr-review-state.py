@@ -799,12 +799,11 @@ def focused_feedback(root, payload):
     if (ws.local_git_text(root, 'rev-parse', 'HEAD') != head
             or ws.local_git(root, 'merge-base', '--is-ancestor', base, head, accepted=(0, 1)).returncode):
         raise ReviewError('The selected checkout differs from the feedback candidate')
-    config_path = '.skill-tree/config/repository.json'
-    config = json.loads(ws.local_git(root, 'show', head + ':' + config_path).stdout)
-    policy = config.get('focused_feedback', {})
+    config_path = '.skill-tree/config/check-selection.json'
+    policy = json.loads(ws.local_git(root, 'show', head + ':' + config_path).stdout)
     checks, fallback = policy.get('checks'), policy.get('fallback')
     if not isinstance(checks, list) or not isinstance(fallback, list) or not fallback:
-        raise ReviewError('Declare the applicable focused tests and full fallback in repository.json')
+        raise ReviewError('Declare the applicable focused tests and full fallback in check-selection.json')
     paths = ws.local_git_paths(root, 'diff', '--name-only', '--no-renames', '-z', base, head)
     requested = set(payload['assertions'])
     applicable = [item for item in checks if item.get('assertion') in requested]
@@ -3372,7 +3371,8 @@ def dispatch(args):
                 result['creation_observation']=handoff
             if explicit_source:
                 result['source_checkout']=source_checkout
-        print(json.dumps(result,indent=2,ensure_ascii=False));return 0
+        print(json.dumps(result,indent=2,ensure_ascii=False))
+        return 1 if args.command=='focused-feedback' and result.get('status') in {'failed','stale'} else 0
     except HandoffHold as exc:
         print(json.dumps(exc.result,ensure_ascii=False));return 2
     except (ReviewError,ws.RunError,OSError,ValueError,KeyError,subprocess.TimeoutExpired) as exc:

@@ -7074,6 +7074,11 @@
     },
     {
       "owner": "skill-tree",
+      "path": ".skill-tree/config/check-selection.json",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
       "path": ".skill-tree/config/delivery-validation.json",
       "role": "canonical"
     },
@@ -7269,12 +7274,12 @@
     ".skill-tree/common/references/pending-task-format.md": "4c0c1ff62c07fbbd3c2e85320e5f74ef73ced158a0ff347c3cef22d1cd67cfa9",
     ".skill-tree/common/references/pending-task-intake.md": "02ba0908361c8d60a843018e1fd00c00c08ef51dd40d33221b280b8cb6c4e3a2",
     ".skill-tree/common/references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    ".skill-tree/common/references/pr-review-cycle.md": "8793157e6bfc129c3d20797a052367e1cdb5f79c9c43921e8dd92d961e23dc44",
+    ".skill-tree/common/references/pr-review-cycle.md": "b6c8f06e05e75fc7f35a40a87616132595badb7c3b7f80e829c4e272e791565c",
     ".skill-tree/common/references/repository-discovery-checklist.md": "a112230c076fea515c437e3e7407c575ee6690d772eaa28e68f80c720c7a621c",
     ".skill-tree/common/references/run-workspaces.md": "b4ae9404d80b4d68e4d6978fc34db96ab372ee135b8c96d47fa598368f5129ce",
     ".skill-tree/common/references/snapshot-rules.md": "18142120546fcd532e496fbd14aefbe449fa63da40cbcca577db249b91dcd30e",
     ".skill-tree/common/references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
-    ".skill-tree/common/references/validation-policy.md": "4a411d09f2f1a86591c85a1461de1f8de95596b56c55e922d8097b939a58cbda",
+    ".skill-tree/common/references/validation-policy.md": "976ed9ce1538c44c63f7eebd2ef3c3b46adc708cc98b347b1b58fcc866c1175a",
     ".skill-tree/common/references/whats-next.md": "f588ec1563e6b577837b166df089c7f3c9b7d8503935467597da18ce95be5ec0",
     ".skill-tree/common/references/workflow-metadata.md": "a5569e35bca5d07625b6333ed8f0a0692aaed35a47d137630641dad980aa3ded",
     ".skill-tree/common/scripts/2d-canon.py": "3e6f19f9adc5fe1b89152bbcb5e119dc7d35370a0b585a9585f3ed5d5c6b3d36",
@@ -7322,7 +7327,7 @@
     ".skill-tree/common/scripts/plugin-invocation.py": "aca65cd589ec6bb989be0a9d2227daec115349d45b4a06f98731b11d416d7c29",
     ".skill-tree/common/scripts/plugin-manager.js": "7cf2b375d959be40b7bfbff038ae69d87440817b7af5c1d7a44f9ba95aefb337",
     ".skill-tree/common/scripts/plugin-processing.py": "71e6ee8f1c9b7015d031872bd6fc63a3875e41807bf81eb4133f2c69fe7f3ee4",
-    ".skill-tree/common/scripts/pr-review-state.py": "ad58b2385271a1f8a9a244e6c7d72fd83cefe33f868cdcf50b3aef42fa148bae",
+    ".skill-tree/common/scripts/pr-review-state.py": "4f4aef2efcedb7ff1b7a398c476baaa19180818dbaada143308eee1a53b96196",
     ".skill-tree/common/scripts/run-workspaces.py": "445320e3a3353c9f470a71043d4accdfe22fdf0d386ac73dbcdcf666e50455e5",
     ".skill-tree/common/scripts/select-prioritized-task.py": "93f12ac5a333fb072bf8d9d849d08e3b422af856d582d492902647efe35c896f",
     ".skill-tree/common/scripts/setup-operation-receipts.py": "82225c0da2a672774fb1cd8e1ecba4f91afbdcbf61a2157fa10385a27d73032e",
@@ -7331,8 +7336,9 @@
     ".skill-tree/common/scripts/validate-future-document.py": "54647bb7dc7b7ec670d29a2f395b3bee53b90ff37bc646ce5d3aa98d562518d5",
     ".skill-tree/common/scripts/validate-repository-documentation.py": "99a7cf90c80f2e6fa5c2b2641e63de281076ec952b74b20807ade38576f10fb4",
     ".skill-tree/common/scripts/whats-next.py": "eb1e4f5bc5c5f5c3d70fb312edec043cb57408f84263f3308c00aed8bb0ff502",
-    ".skill-tree/common/scripts/workflow-state.py": "da411d4d62893dd118ca9754b0832935aee59feb4e5195652e0688959f5b7431",
+    ".skill-tree/common/scripts/workflow-state.py": "7f2a41b7f69f9264dc8a47e2683f8b011c73965c352d390622c3973ca56eb9e4",
     ".skill-tree/config/capabilities.json": "7213710d95b954beb121c20e177edec9c7deab27f509154b8fb61f3c03f01a04",
+    ".skill-tree/config/check-selection.json": "b590fae7de69fb5f3d27c7e038e22d9b715e0632f7db3ab25bf392465c3e113b",
     ".skill-tree/config/delivery-validation.json": "a3fd39b629e0c1aa8df6b584f0a4e28f4baa100c2c087fb3c25557223fa58314",
     ".skill-tree/config/flavors.json": "1cd66cc281aab065322747fb70ed83937dd301c5fe6b9683c4a14d38c1bfebba",
     ".skill-tree/config/pending-defects-final-suite.json": "9abb2939c91d6d438a70b20ab1d1f7366cd69c2cfb464cc90a512b499762b5d3",
@@ -7417,7 +7423,7 @@
     ".skill-tree/scripts/validate-skill-repository.py": "3340f15ba373a402cdb41418c78c79dc421b62950ef26abac443a8adb5458660",
     ".skill-tree/src/init-rules/skill-tree-skills.md": "602dee0d8859904922a76a338e3452a1dc86e597dba0d00b006bf31ff9e795c6",
     ".skill-tree/templates/invariants.json": "9737608452893d5b3a75833489e38d34ed5e9fae8c5df8774113038f040950c2",
-    ".skill-tree/templates/operations.json": "3f86f4ce5353c8441b336ba35f9d2a9e14636da51faa72078327047eb7c2f7b2"
+    ".skill-tree/templates/operations.json": "24e1065ed7ac005abdcb3b0d7df2857ef42895d3ec8d3f1a2d382316678eb13c"
   },
   "state": ".skill-tree/documents/future.json",
   "validation_commands": [

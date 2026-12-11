@@ -2093,6 +2093,7 @@ def validation_impact(store, payload, *, state=None, tasks=None):
     profile = json.loads(profile_path.read_text()) if profile_path.is_file() else {}
     local = json.loads(local_config.read_text()) if local_config.is_file() else {}
     recipes = profile.get('recipes',local.get('recipes',{}))
+    runtime = repository_recipe_inputs(store.source_root)
 
     def matches(inputs):
         return sorted({path for path in paths for source in inputs
@@ -2110,7 +2111,9 @@ def validation_impact(store, payload, *, state=None, tasks=None):
             lane = recipe.get('lane','static' if check['recipe_id']=='static-inspection' else 'unavailable')
             binding = profile.get('execution_bindings',{}).get(recipe.get('execution_binding'),{})
             inputs = set(check['sources']) | set(recipe.get('input_paths',[]))
-            inputs.update(recipe.get('runtime_inputs', {}).get('paths', []))
+            if check['recipe_id'] in runtime:
+                inputs.add(CHECK_SELECTION_POLICY)
+            inputs.update(recipe.get('runtime_inputs', runtime.get(check['recipe_id'], {})).get('paths', []))
             inputs.update(binding.get('source_paths',[]))
             inputs.update(binding.get('queue_paths',[]))
             inputs.update(binding[key] for key in ('locator','review_path') if key in binding)
@@ -5815,6 +5818,20 @@ def verified_recipe_profile(store, state, *, require_pin=False):
     return json.loads(raw) if raw is not None else {}, path, profile_hash
 
 
+CHECK_SELECTION_POLICY = '.skill-tree/config/check-selection.json'
+
+
+def repository_recipe_inputs(root):
+    path = binding_path(root, CHECK_SELECTION_POLICY)
+    if not path.is_file():
+        return {}
+    policy = json.loads(path.read_bytes())
+    inputs = policy.get('recipe_inputs', {})
+    if not isinstance(inputs, dict):
+        raise WorkflowError('Check selection requires a map from recipe IDs to runtime inputs')
+    return inputs
+
+
 def effective_check_inputs(root, recipe, command):
     """Fingerprint current runtime inputs without publishing Git values or pinning them as installation files."""
     declaration = recipe.get('runtime_inputs')
@@ -5838,11 +5855,12 @@ def effective_check_inputs(root, recipe, command):
             raise WorkflowError('Declared check runtime input is unavailable: '+rel)
     context = {'paths': files}
     if declaration['git'] == 'effective':
+        environment = local_check_runner_environment()
         read = subprocess.run(['git', 'config', '--null', '--list', '--includes'], cwd=root,
-                              capture_output=True, timeout=15)
+                              env=environment, capture_output=True, timeout=15)
         if read.returncode:
             raise WorkflowError('Effective Git settings are unavailable for this check')
-        overrides = {k: v for k, v in os.environ.items() if k.startswith('GIT_')}
+        overrides = {k: v for k, v in environment.items() if k.startswith('GIT_')}
         context['git_sha256'] = digest(read.stdout + b'\0' + dump(overrides).encode())
     return context
 
@@ -5879,6 +5897,10 @@ def recipe_for(store,check,*,profile=None):
             if 'delivery_validation' in authored:
                 raise DeliveryOnlyRecipe(check['recipe_id'], authored['delivery_validation'])
     recipe=deepcopy(recipe);recipe.pop('execution_context',None)
+    if 'runtime_inputs' not in recipe and recipe.get('argv'):
+        runtime = repository_recipe_inputs(store.source_root)
+        if check['recipe_id'] in runtime:
+            recipe['runtime_inputs'] = runtime[check['recipe_id']]
     binding=binding_context(store,recipe)
     parameters={**check['parameters'],'project_root':str(store.source_root),'queue_root':str(store.root)}
     if binding:
@@ -8124,6 +8146,8 @@ def reuse_check(store,payload):
         if pending_check_attempt(target_entry.get('checks',{}).get(target_check['id'],{})):
             raise WorkflowError('Reconcile the pending target check attempt before sharing evidence')
         recipe,environment=recipe_for(store,target_check)
+        if recipe.get('argv') and not (recipe.get('runtime_inputs') or recipe.get('execution_binding')):
+            raise WorkflowError('Cross-task check reuse requires declared runtime inputs or a verified execution binding')
         source_sessions = (record['execution_sessions'] if record.get('prepared_browser_session')
                            else state['task_progress'][source['id']].get('execution_sessions',{}))
         source_session = source_sessions.get(environment)

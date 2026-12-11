@@ -1,0 +1,73 @@
+{
+  "checks": [
+    {
+      "assertion": "pr-authorization",
+      "paths": [
+        ".skill-tree/common/scripts/pr-review-state.py",
+        ".skill-tree/tests/test-pr-review-cycle.py"
+      ],
+      "argv": [
+        "python3",
+        ".skill-tree/tests/test-pr-review-cycle.py",
+        "ReviewCycleTests.test_defaults_and_explicit_branch_parameters_are_independent_of_base",
+        "ReviewCycleTests.test_explicit_conflicts_require_clarification",
+        "ReviewCycleTests.test_full_cycle_forwards_the_original_owner_instruction_to_the_pr_gate"
+      ]
+    }
+  ],
+  "generated": {
+    "directories": [
+      ".skill-tree/skills/"
+    ],
+    "files": [
+      ".skill-tree/skill-tree.json"
+    ],
+    "checks": [
+      {
+        "argv": [
+          "npm",
+          "run",
+          "sync:check"
+        ]
+      },
+      {
+        "argv": [
+          "npm",
+          "run",
+          "validate"
+        ]
+      }
+    ]
+  },
+  "fallback": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "test:py"
+      ]
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "test:node"
+      ]
+    }
+  ],
+  "recipe_inputs": {
+    "quality-python": {
+      "paths": [
+        ".skill-tree/common/scripts"
+      ],
+      "git": "effective"
+    },
+    "quality-node": {
+      "paths": [
+        ".skill-tree/common/scripts",
+        ".skill-tree/lib"
+      ],
+      "git": "effective"
+    }
+  }
+}
