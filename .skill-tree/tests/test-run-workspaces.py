@@ -129,8 +129,15 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
             self.assertEqual(run['phase'],'refresh-profile')
             self.assertEqual(state['run_registry']['claims'],{task:run['id']})
             selected = wf.Store(self.root,run['id'])
-            with self.assertRaisesRegex(ws.RunError,'original exact worktree'):
-                ws.recover_workspace(selected,{'worktree':str(self.base/'wrong-profile-target'),'resolution':'Fixture checks rejected path.'})
+            wrong = self.base/'wrong-profile-target'
+            checkpoint,locator = self.store.state.read_bytes(), ws.runtime_file(self.root).read_bytes()
+            registered = self.call(self.root, 'worktree', 'list', '--porcelain')
+            with self.assertRaisesRegex(ws.RunError,'Initial profile recovery requires the original exact worktree path'):
+                ws.recover_workspace(selected,{'worktree':str(wrong),'resolution':'Fixture checks rejected path.'})
+            self.assertFalse(wrong.exists())
+            self.assertEqual(self.call(self.root, 'worktree', 'list', '--porcelain'), registered)
+            self.assertEqual(self.store.state.read_bytes(), checkpoint)
+            self.assertEqual(ws.runtime_file(self.root).read_bytes(), locator)
             if interrupt in {'before-locator','lost-locator'}:
                 local = ws.runtime(self.root)
                 self.assertNotIn(run['id'],local['worktrees'])
@@ -378,6 +385,43 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
         with self.assertRaisesRegex(wf.WorkflowError,'overlaps'):
             wf.initial_profile_installer(store, request, 'install')
         self.assertFalse((path/ws.PROFILE_FILE).exists())
+
+    def test_isolated_initial_profile_rechecks_new_peers_before_acknowledgement_and_retry(self):
+        run, _, path, _, _, _ = self.installed_web_profile_fixture(flavor='general')
+        selected = wf.Store(path, run['id'])
+        peer = path/'new-peer'
+        installed = {}
+        acknowledge = wf.resume_admission
+
+        def add_native_peer(store, **kwargs):
+            installed.update(kwargs['expected_initial'])
+            self.call(self.root, 'worktree', 'add', '--detach', peer, 'HEAD')
+            return acknowledge(store, **kwargs)
+
+        with patch.object(wf, 'resume_admission', side_effect=add_native_peer):
+            with self.assertRaisesRegex(wf.WorkflowError, 'overlaps another checkout'):
+                wf.prepare_worktree_profile(selected)
+        self.assertEqual(selected.load()['active_run']['initial_profile']['status'], 'pending')
+        with self.assertRaisesRegex(wf.WorkflowError, 'overlaps another checkout'):
+            wf.prepare_worktree_profile(selected)
+        self.call(self.root, 'worktree', 'remove', peer)
+
+        locator = ws.runtime_file(self.root)
+        prior = locator.read_bytes()
+        pending = {**json.loads(prior),'pending_worktrees':{wf.identity('WR'):str(peer)}}
+        ws.atomic(locator, pending)
+        with self.assertRaisesRegex(wf.WorkflowError, 'overlaps another checkout'):
+            wf.finalize_initial_profile(selected,path,installed)
+        with self.assertRaisesRegex(wf.WorkflowError, 'overlaps another checkout'):
+            wf.prepare_worktree_profile(selected)
+        self.assertFalse(peer.exists())
+        self.assertEqual(selected.load()['active_run']['initial_profile']['status'], 'pending')
+        locator.write_bytes(prior)
+        self.assertEqual(wf.finalize_initial_profile(selected,path,installed), installed['admission'])
+        admitted = selected.load()['active_run']['initial_profile']
+        self.assertEqual(admitted['runtime_receipt_sha256'], installed['runtime_receipt_sha256'])
+        ws.atomic(locator, pending)
+        self.assertEqual(wf.prepare_worktree_profile(selected)['status'], 'admitted')
 
     def test_initial_profile_keeps_the_selected_reservation_through_acknowledgement(self):
         run, _, path, _, _, _ = self.installed_web_profile_fixture()

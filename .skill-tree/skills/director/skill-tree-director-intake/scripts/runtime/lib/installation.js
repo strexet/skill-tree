@@ -988,6 +988,8 @@ function initialWorktreeProfile(root, request, mode) {
   const visible=files.find(relative=>!ignored.has(relative));
   if(visible)throw Error('Initial worktree setup requires a Git-ignored plugin path: '+visible);
  }
+ let requireIsolation = mode === 'verify' &&
+  (request.require_isolation === true || request.expected_runtime_receipt_sha256 !== undefined);
  function verifyReservation() {
   const state = c.read(root,WORKFLOW);
   const stateChanged = state === null || c.hash(state) !== request.state_sha256;
@@ -1032,9 +1034,14 @@ function initialWorktreeProfile(root, request, mode) {
    if (!same(request.reservation, {run,resources,locator:location,pending:pending_worktrees[run.id]??null,
                                   unverified:unverified_worktrees.includes(run.id)}))
     throw Error('The original run reservation or selected worktree locator changed');
-   // A concurrent queue operation can publish a new checkout. Read the current
-   // physical registrations and reserved peers before using an older handoff.
-   if ((stateChanged || locatorChanged) && !isolatedDestination(common,local))
+  }
+  if (mode !== 'replay') {
+   // Only an isolated initial installation seals this file. Its presence can
+   // require a stricter placement check on retry, without adopting its bytes.
+   if (request.owner && fs.existsSync(c.safe(registration,'skill-tree-initial-runtime.json')))
+    requireIsolation = true;
+   if ((requireIsolation || (request.reservation && (stateChanged || locatorChanged))) &&
+       !isolatedDestination(common,local))
     throw Error('The reserved profile destination now overlaps another checkout');
   }
   if (request.owner) {
@@ -1096,6 +1103,7 @@ function initialWorktreeProfile(root, request, mode) {
  if (mode === 'install' && (!current || current.project_root !== target)) {
   const selections = Object.entries(expected).flatMap(([rel,row])=>row.providers.map(provider=>({rel,provider,name:row.name})));
   const isolated = isolatedDestination();
+  requireIsolation = isolated;
   if (current && !isolated) throw Error('A tracked foreign profile requires an isolated initial worktree');
   const {stage,backups,last}=transactionPaths();
   if ([stage,backups,last].some(relative=>fs.existsSync(c.safe(target,relative))))
@@ -1116,7 +1124,6 @@ function initialWorktreeProfile(root, request, mode) {
    },
    guardPlan(planned){
     verifyReservation();
-    if (isolated && !isolatedDestination()) throw Error('The reserved profile destination now overlaps another checkout');
     if (current) inheritedWorktreeProfile(target,expected,git,baseline);
     const pluginPaths=Object.entries(planned.changes).filter(([relative])=>isInitialPluginFile(relative))
      .flatMap(([relative,change])=>Buffer.isBuffer(change)?[relative]:Object.keys(change).map(file=>relative+'/'+file));
@@ -1139,6 +1146,7 @@ function initialWorktreeProfile(root, request, mode) {
   response.runtime_receipt_sha256=expectedRuntime;
  }
  verifyReservation();
+ if (mode === 'install' && request.report_isolation === true) response.isolated_install = requireIsolation;
  return response;
 }
 
