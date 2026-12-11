@@ -5987,8 +5987,13 @@ def effective_check_inputs(root, recipe, command):
     if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
         raise WorkflowError('Runtime input paths require a list of repository-relative files or directories')
     files = {}
-    argv_files = [arg for arg in command[1:] if isinstance(arg, str) and not Path(arg).is_absolute()
-                  and not arg.startswith('-') and (root / arg).is_file()]
+    argv_files = []
+    for arg in command[1:]:
+        if not isinstance(arg, str) or arg.startswith('-'):
+            continue
+        path = root / arg
+        if path.is_relative_to(root) and path.is_file():
+            argv_files.append(path.relative_to(root).as_posix())
     for rel in dict.fromkeys(paths + argv_files):
         path = binding_path(root, rel)
         if path.is_file():

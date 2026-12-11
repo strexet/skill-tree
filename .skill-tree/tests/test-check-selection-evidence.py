@@ -108,6 +108,21 @@ class SelectionEvidenceTests(unittest.TestCase):
         self.assertEqual(run()['attempt_id'], failed['attempt_id'])
         self.assertEqual((root/'observed-runs').read_text().splitlines(), ['run']*3)
 
+    def test_positional_absolute_and_relative_files_bind_the_same_repository_input(self):
+        module = load_fixture('test-validation-progress.py')
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            program = root/'verify.py'
+            program.write_text('assert True')
+            recipe = {'runtime_inputs':{'paths':[], 'git':'unused'}}
+            def read(arg):
+                return module.wf.effective_check_inputs(root, recipe, [sys.executable,arg])
+            before = read(str(program))
+            self.assertIn('verify.py', before['paths'])
+            self.assertEqual(before, read('verify.py'))
+            program.write_text('assert False')
+            self.assertNotEqual(before, read(str(program)))
+
     def test_source_recipes_invalidate_indirect_python_and_node_test_helpers(self):
         fx = load_fixture('test-validation-progress.py')
         fixture = fx.ValidationProgressTests()
