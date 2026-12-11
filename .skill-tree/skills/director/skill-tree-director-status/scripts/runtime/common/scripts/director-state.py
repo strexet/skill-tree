@@ -1478,8 +1478,7 @@ class DirectorRegistry:
                 ]
                 row['total_tasks'] = len(tasks)
             for run in selected:
-                owned_dispatch = bool(run.get('dispatch_workspace_sha256') or
-                                      (run.get('workspace') or {}).get('dispatch_owner_token'))
+                owned_dispatch = WS.director_dispatched(run)
                 outcomes = [{'task_id':task, 'outcome_id':receipt['id'], 'disposition':receipt['disposition']}
                             for task, receipt in sorted(queue['outcomes'].items())
                             if receipt.get('run_id') == run['id']
@@ -1984,7 +1983,7 @@ def _claude_guard_task_path(checkout, linked, path, queue_id):
     _require(registry.get('queue_id') == queue_id and run and not WS.delivery_finished(run)
              and run.get('workspace_state') == 'ready', 'The linked checkout requires a current Core admission')
     WS.linked_registration(checkout, linked)
-    if run['workspace'].get('dispatch_owner_token'):
+    if WS.workspace_owner_token(run):
         WS.directed_owner(checkout, linked, run, queue_id)
     active = WF.execution_run(run)
     task_id = active.get('current_task_id')
