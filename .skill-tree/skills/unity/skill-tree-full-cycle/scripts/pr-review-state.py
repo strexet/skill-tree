@@ -385,11 +385,22 @@ def reconcile(record,snapshot,*,retarget=None):
             raise ReviewError('Merged provider result lacks merge commit evidence')
         if target_changed or record.get('merge_commit') != integration:
             record.pop('local_target_sync', None)
+            record.pop('provider_merge', None)
             maintenance = record.pop('profile_maintenance', None)
             if maintenance:
                 record.setdefault('profile_maintenance_history', []).append(maintenance)
         record['status'] = 'merged'
         record['merge_commit'] = integration
+        if snapshot.get('provider_merged_at') is not None:
+            stamp = snapshot['provider_merged_at']
+            try:
+                instant = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
+            except (AttributeError, ValueError):
+                raise ReviewError('Provider merge time requires an explicit UTC timestamp') from None
+            if instant.utcoffset() != timezone.utc.utcoffset(None):
+                raise ReviewError('Provider merge time requires an explicit UTC timestamp')
+            record['provider_merge'] = {'pr': deepcopy(record['pr']), 'merge_commit': integration,
+                                        'merged_at': instant.isoformat(), 'source': 'provider-snapshot'}
         record['same_repository'] = snapshot.get('same_repository') is True
         return record
     if changed:
@@ -2161,7 +2172,7 @@ class GitHub:
     def pull_view(self, number):
         repo = self.host + '/' + self.repository if self.host else self.repository
         return self.gh('pr','view',number,'--repo',repo,'--json',
-                       'id,number,url,state,headRefOid,headRefName,baseRefOid,baseRefName,mergeable,reviewDecision,mergeCommit,statusCheckRollup,changedFiles,isCrossRepository,headRepository,headRepositoryOwner')
+                       'id,number,url,state,headRefOid,headRefName,baseRefOid,baseRefName,mergeable,mergedAt,reviewDecision,mergeCommit,statusCheckRollup,changedFiles,isCrossRepository,headRepository,headRepositoryOwner')
 
     def require_handoff_pull(self, raw, context, expected_pr, same_repository_required):
         if not isinstance(raw, dict):
@@ -2248,7 +2259,8 @@ class GitHub:
             if expected_pr is not None and (not isinstance(name, str) or not isinstance(status, str)):
                 raise ReviewError('Provider check identity or status is unavailable')
             checks.append({'name':name,'status':'success' if status=='SUCCESS' else status.lower(),'required':name in required})
-        return {**context,'head':raw['headRefOid'],'base_oid':raw['baseRefOid'],'candidate_objects_required':True,'changed_files':[f['filename'] for f in files],'pr':{'id':raw['id'],'number':raw['number'],'url':raw['url']},'state':raw['state'],'merge_commit':(raw.get('mergeCommit') or {}).get('oid'),'mergeable':raw['mergeable'],'reviews':reviews,'comments':comments+inline,'threads':threads,'checks':checks,'checks_known':policy.get('checks_known') is True,'required_checks_missing':sorted(required-{c['name'] for c in checks}),'approvals_known':policy.get('approvals_known') is True,'approvals_required':policy.get('approvals_required',True),'approved':raw.get('reviewDecision')=='APPROVED','same_repository':raw.get('isCrossRepository') is False}
+        return {**context, **({'provider_merged_at': raw['mergedAt']} if raw['state'] == 'MERGED' and raw.get('mergedAt') else {}),
+                'head':raw['headRefOid'],'base_oid':raw['baseRefOid'],'candidate_objects_required':True,'changed_files':[f['filename'] for f in files],'pr':{'id':raw['id'],'number':raw['number'],'url':raw['url']},'state':raw['state'],'merge_commit':(raw.get('mergeCommit') or {}).get('oid'),'mergeable':raw['mergeable'],'reviews':reviews,'comments':comments+inline,'threads':threads,'checks':checks,'checks_known':policy.get('checks_known') is True,'required_checks_missing':sorted(required-{c['name'] for c in checks}),'approvals_known':policy.get('approvals_known') is True,'approvals_required':policy.get('approvals_required',True),'approved':raw.get('reviewDecision')=='APPROVED','same_repository':raw.get('isCrossRepository') is False}
     def merge(self,number,head,method):
         if method not in {'merge','squash','rebase'}:raise ReviewError('Repository-approved merge method required')
         try:
@@ -3219,6 +3231,8 @@ def dispatch(args):
                         if result['status'] != 'merged' or 'local_target_sync' in result:
                             delivery['order_completed'] = publication_complete(result)
                         run['delivery']['pr']=result.get('pr');run['delivery']['merge_commit']=result.get('merge_commit')
+                        if 'provider_merge' in result:
+                            delivery['provider_merge'] = deepcopy(result['provider_merge'])
                         store.save(store.text(),state,extras=carrier_write,update_navigation=not explicit_source)
                         if observed_integration:
                             if result['order_completed']:
