@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "c558ff722305dce863c2a3263db57eb6182a14bf4be2a0ac11164ac2cf893e29",
+  "identity": "c5e6324964e1e80c5e7b041054b3f0a8a7a07a7ff4eb29078f940d5bfc54b68c",
   "operation": "skill-tree-narative",
   "operations": {
     "skill-tree-2d": {
@@ -3831,7 +3831,7 @@
     "references/workflow-metadata.md": "a5569e35bca5d07625b6333ed8f0a0692aaed35a47d137630641dad980aa3ded",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "dd1b6fb5dfb56b93ad531abf87f4f713b5934156133007bb4014b56ec9f285e5",
-    "scripts/director-dispatch.py": "41438736aeed0da210bd7f65971193f25c84a68c2536be66f52b7f7cf3a040cf",
+    "scripts/director-dispatch.py": "98b3a349f78a0ef51a7eee0b4b65ae6eea4bd71b612700e7b4f3813f512e3869",
     "scripts/inspect-unity-repository.py": "794230aca0f338a9d5a6ce7dd62df2016c9d13fb9622174429f9188225fb78e9",
     "scripts/narrative-route-check.py": "88bdd66fbaa9829a7b69843f8004516de28bbb30340c380bc5a3be64c0faa01d",
     "scripts/narrative-state.py": "ad6618d06fc1b2cac79694a64ff5733bdd03a330e0714851e04e185d108c1388",

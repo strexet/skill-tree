@@ -1312,8 +1312,21 @@ class DirectorRun:
             D._require(D.WF.digest(candidate['body'].encode()) == expected_task, 'The exact child task definition changed')
         if operation == 'process':
             D._object(requested, {'expected_source_hash', 'selectors', 'dispositions', 'tasks'})
-            D._require(requested['selectors'] == [child_id] and set(requested['dispositions']) == {child_id}
-                       and requested['dispositions'][child_id].get('status') == 'promoted'
+            dispositions = requested['dispositions']
+            D._require(requested['selectors'] == [child_id] and isinstance(dispositions, dict)
+                       and set(dispositions) == {child_id} and isinstance(dispositions[child_id], dict),
+                       'Director processes exactly one selected child task')
+            disposition = dispositions[child_id]
+            if disposition.get('status') == 'resolved':
+                D._require(spec['child'].get('task_id') == child_id and set(spec['effects']) == {'process'}
+                           and requested['tasks'] == [], 'Resolution requires a frozen process-only Pending assignment')
+                D._object(disposition, {'status', 'reason'})
+                D._require(isinstance(disposition['reason'], str) and disposition['reason'].strip(),
+                           'Resolution requires a reason')
+                proposal = {key: requested[key] for key in ('selectors', 'dispositions', 'tasks')}
+                D._require(D._digest(proposal) == process_sha, 'Resolution differs from the owner-approved proposal')
+                return requested, None
+            D._require(disposition.get('status') == 'promoted'
                        and isinstance(requested['tasks'], list) and len(requested['tasks']) == 1,
                        'Director processes exactly one selected child task')
             item = requested['tasks'][0]
@@ -1414,7 +1427,7 @@ class DirectorRun:
             request = {**request, 'director_dispatch': envelope}
             directed = helper.ChildDispatch(operation, request, start)
             if not recovering:
-                directed.verify_batch_intake(child)
+                directed.verify_batch_intake(child, register_expectations=False)
             if existing is None:
                 current['assignments'][name]['dispatches'][operation] = {'status': 'prepared', 'request_sha256': effect_sha,
                                                                         'semantic_sha256': directed.semantic_sha256,
@@ -1463,7 +1476,12 @@ class DirectorRun:
             batch = 'items' in spec['child']
             if batch:
                 result_ids.update(self._batch_dispatched_result(operation, request, result, observed['receipt']))
-            elif operation in {'intake', 'process'}:
+            elif operation == 'process':
+                D._require(result['selected_ids'] == request['selectors'] and not result['reused_ids']
+                           and result['dispositions'] == request['dispositions']
+                           and len(result['created_ids']) == len(request['tasks']),
+                           'Canonical processing acknowledgement differs from the approved proposal')
+            if not batch and (operation == 'intake' or (operation == 'process' and result['created_ids'])):
                 created = result['id'] if operation == 'intake' else result['created_ids'][0]
                 current_child = D.WF.Store(child.root, neutral=True)
                 task = next((candidate for candidate in D.WF.parse(current_child.text()) if candidate['id'] == created), None)
@@ -1497,20 +1515,24 @@ class DirectorRun:
                 elif operation == 'intake':
                     child_ids = {'pending_id': result['id']}
                 elif operation == 'process':
-                    child_ids = {'pending_id': request['selectors'][0], 'processing_run_id': result['id'],
-                                 'task_id': result['created_ids'][0]}
+                    child_ids = {'pending_id': request['selectors'][0], 'processing_run_id': result['id']}
+                    if result['created_ids']:
+                        child_ids['task_id'] = result['created_ids'][0]
+                    else:
+                        child_ids['disposition'] = 'resolved'
                 else:
                     child_ids = {'task_id': start['selector'], 'child_run_id': result['id']}
                 _event(current, 'dispatch-recorded', assignment_id=name, operation=operation, receipt_sha256=receipt,
                        stage='recover-child-receipt' if recovering else 'acknowledge-child', **child_ids)
-                if batch:
+                if batch or (operation == 'process' and set(spec['effects']) <= {'intake', 'process'}):
                     assignment = current['assignments'][name]
                     allowed = current['authority'][name]
                     receipts = {key: assignment['dispatches'][key]['receipt_sha256'] for key in allowed
                                 if assignment['dispatches'].get(key, {}).get('status') == 'recorded'}
                     if set(receipts) == set(allowed):
                         assignment['completed'] = {'kind': 'canonical-queue-receipts', **child_ids, 'receipts': receipts}
-                        _event(current, 'batch-queue-effects-completed', assignment_id=name, **child_ids)
+                        _event(current, 'batch-queue-effects-completed' if batch else 'queue-effects-completed',
+                               assignment_id=name, **child_ids)
                         if current['phase'] == 'running' and _batch_run_complete(current):
                             current['phase'] = 'completed'
                             _event(current, 'batch-run-completed', phase='completed')
@@ -1534,8 +1556,9 @@ class DirectorRun:
         observed = D.WF.director_dispatch_helper().observe(child, {'operation': 'start', 'director_dispatch': self._envelope(state, spec)})
         recorded = assignment['dispatches'].get('start', {})
         actual = observed['observed_result']
+        D._require(recorded.get('status') == 'recorded', 'Completion requires a recorded child run')
         task_id = self._child_task(spec, assignment, 'start')
-        D._require(recorded.get('status') == 'recorded' and observed['receipt'] is not None
+        D._require(observed['receipt'] is not None
                    and recorded['receipt_sha256'] == observed['receipt']['receipt_sha256']
                    and actual['id'] == recorded['result']['id'] and actual['phase'] == 'completed'
                    and actual.get('completion_refs', {}).get(task_id) == payload['outcome_id'],
