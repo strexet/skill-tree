@@ -1381,6 +1381,7 @@ class DirectorRun:
         child = D.WF.Store(root, neutral=True)
         helper = D.WF.director_dispatch_helper()
         envelope = self._envelope(before, spec)
+        helper.require_available_plan_claim(self.store, child, operation, envelope)
         observed = helper.observe(child, {'operation': operation, 'director_dispatch': envelope})
         recovering = observed['receipt'] is not None
         if existing and existing['status'] == 'recorded':
@@ -1539,8 +1540,56 @@ class DirectorRun:
                 current_sha = self._write(rel, current, current_sha)
             return {'status': 'recorded', 'result': result, 'run_sha256': current_sha}
 
+    def _integrated_completion(self, child, spec, run, outcome, check, publication_id):
+        workspace = run['workspace']
+        target = D.WS.checked_out_branch(child.root)
+        base = spec['area']['qualification']['head']
+        D._require(workspace['base_commit'] == base and workspace['repo_id'] == D.WS.repo_id(child.root)
+                   and target['ref'] == 'refs/heads/' + workspace['base_branch'],
+                   'The child launch and frozen target branch must match the delivery')
+        if publication_id is None:
+            D._require(run['delivery'].get('status') == 'merged',
+                       'The frozen target advanced. Supply the exact merged publication_id for this child.')
+            scope = D.WF.cleanup_delivery_scope(child, run)
+            D._require(scope['target_ref'] == target['ref'], 'The child was delivered to another target')
+            merged, source = scope['merge_commit'], scope['source_head']
+            parents = D.WS.local_git_text(child.root, 'show', '-s', '--format=%P', merged).split()
+        else:
+            D._require(isinstance(publication_id, str) and re.fullmatch('[a-f0-9]{32}', publication_id),
+                       'Completion requires an exact publication_id')
+            relative = f'.skill-tree/history/publications/pub-{publication_id}.json'
+            record, _ = D._read(child.root, relative)
+            D._require(record and record.get('publication_id') == publication_id and record.get('status') == 'merged'
+                       and record.get('same_repository') is True and record.get('pr', {}).get('id'),
+                       'The original confirmed publication is unavailable')
+            identity, authority = record['identity'], record['authorization']
+            D._require(all(identity.get(key) == value for key, value in {
+                'repo_id': workspace['repo_id'], 'remote': workspace['remote'], 'remote_id': workspace.get('remote_id'),
+                'source_branch': workspace['branch'], 'target_branch': workspace['base_branch']}.items())
+                and authority.get('origin') == 'owner' and authority.get('pr') is True
+                and authority.get('merge') is True and authority.get('target_branch') == workspace['base_branch'],
+                'The publication does not belong to the exact child source and authorized target')
+            merged, source = record.get('merge_commit'), identity.get('head')
+            D._require(merged == target['head'] and any(key.startswith('merge-') and op.get('state') == 'confirmed'
+                       and op.get('result', {}).get('merged') is True and op['result'].get('sha') == merged
+                       for key, op in record.get('operations', {}).items()), 'The exact provider merge is unconfirmed')
+            parents = D.WS.local_git_text(child.root, 'show', '-s', '--format=%P', merged).split()
+            D._require(parents == [identity.get('base_oid'), source], 'The publication merge parents changed')
+        D._require(merged == target['head'] and len(parents) == 2 and parents[1] == source
+                   and not D.WS.local_git(child.root, 'merge-base', '--is-ancestor', base, parents[0], accepted=(0, 1)).returncode,
+                   'Target drift exceeds the exact child integration')
+        commits = outcome.get('commits') or []
+        D._require(commits and all(isinstance(commit, str) and re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', commit)
+                   and not D.WS.local_git(child.root, 'merge-base', '--is-ancestor', base, commit, accepted=(0, 1)).returncode
+                   and not D.WS.local_git(child.root, 'merge-base', '--is-ancestor', commit, source, accepted=(0, 1)).returncode
+                   for commit in commits), 'The integrated source does not contain the accepted child commits')
+        inputs = set(check['sources']) | set(outcome.get('source_fingerprints', {}))
+        D._require(inputs and not D.WS.local_git(child.root, 'diff', '--quiet', commits[-1], merged, '--',
+                   *sorted(inputs), accepted=(0, 1)).returncode, 'The integration changed the accepted child inputs')
+        return merged
+
     def complete_assignment(self, payload):
-        D._object(payload, GUARD | {'assignment_id', 'outcome_id'})
+        D._object(payload, GUARD | {'assignment_id', 'outcome_id'}, {'publication_id'})
         run_id, name = payload['director_run_id'], payload['assignment_id']
         _, state, sha = self._load(run_id)
         _same_guard(sha, payload['expected_run_sha256'])
@@ -1551,7 +1600,16 @@ class DirectorRun:
         D._require(state['phase'] == 'running' and not any(q['phase'] != 'delivered' for q in assignment['questions'].values()),
                    'Resolve the assignment before recording completion')
         D._require(D.WF.valid_id(payload['outcome_id'], 'O'), 'Completion requires an exact child outcome ID')
-        root = self._area_for_run(state, spec)
+        integration_required = 'publication_id' in payload
+        if 'implement_all' in state:
+            D._require(not integration_required, 'Managed completion uses the existing checked incorporation frontier')
+            root = self._area_for_run(state, spec)
+        else:
+            try:
+                root = self.check_area(spec)
+            except D.DirectorError:
+                integration_required = True
+                root = self.check_area(spec, receipt_only=True)
         child = D.WF.Store(root, neutral=True)
         observed = D.WF.director_dispatch_helper().observe(child, {'operation': 'start', 'director_dispatch': self._envelope(state, spec)})
         recorded = assignment['dispatches'].get('start', {})
@@ -1574,6 +1632,13 @@ class DirectorRun:
         D._require(all(D.WF.evidence_pointer(evidence_store, item)['available'] for item in check[0]['evidence'])
                    and check[0].get('sources') and D.WF.fingerprints(evidence_store, list(check[0]['sources'])) == check[0]['sources'],
                    'The matching child check evidence is no longer current')
+        if integration_required:
+            frozen = (spec['child'].get('body_sha256') if spec['child'].get('task_id') == task_id
+                      else assignment['dispatches'].get('process', {}).get('result', {}).get('task_sha256'))
+            D._require(D._sha(frozen) and matches[0].get('task_context', {}).get('content_fingerprint') == frozen,
+                       'The terminal child outcome differs from the frozen assignment definition')
+            merged = self._integrated_completion(child, spec, actual, matches[0], check[0], payload.get('publication_id'))
+            self.check_area(spec, approved_head=lambda _: merged)
         if 'implement_all' in state:
             reviewed = actual['delivery'].get('reviewed_source')
             D._require(reviewed, 'Managed assignment requires the exact reviewed child source')
@@ -1590,6 +1655,9 @@ class DirectorRun:
         with self.store.lock(local_delivery={'kind': 'director-run-assignment-complete', 'sha256': D._digest(payload)}):
             rel, state, sha = self._load(run_id)
             _same_guard(sha, payload['expected_run_sha256'])
+            if integration_required:
+                self.check_area(spec, approved_head=lambda _: self._integrated_completion(
+                    child, spec, actual, matches[0], check[0], payload.get('publication_id')))
             target = state['assignments'][name]
             previous = target.get('completed')
             D._require(previous is None or previous == completed, 'Child completion identity changed')
