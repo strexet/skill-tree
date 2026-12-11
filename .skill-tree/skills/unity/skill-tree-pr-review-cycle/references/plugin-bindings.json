@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "996ce94f22bb8bda8f6146b7f79290ae362e765f327e3dfacdbd37c0caeaa356",
+  "identity": "b269c61a34d410f2b10b4138690e7caac709f8310ef01428c5d6fe1000b1064c",
   "operation": "skill-tree-pr-review-cycle",
   "operations": {
     "skill-tree-2d": {
@@ -3755,9 +3755,9 @@
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    "references/pr-review-cycle.md": "7b6d833792dbf0330456999b92a8503e182226129d801a579e69102fabcc3bb5",
+    "references/pr-review-cycle.md": "75bebb5027f51c7bb122259495837781f642b17e57ceb70966f5776a8ba96853",
     "references/project-profile.md": "1715ddfdc9c97fc1e4fe413c71a2683f76f688bf954e1fff74d4050a41ee1760",
-    "references/run-workspaces.md": "8dc70fc265773fa28644ae53f516bd3c368b819966f9ce8ff9d8bc30f1eb9305",
+    "references/run-workspaces.md": "2e65b97c902c4ed7ca674f6cca62313d42e377d3257bc715e0fc18612828ab2e",
     "references/ugui-testing.md": "873c236f793ff3c9ece8f0d0346c5c48513e8220406fce216751571c58b79073",
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
@@ -3779,11 +3779,11 @@
     "scripts/plugin-registry.js": "7aefa14eab27e35d9687842e1d2ed0b2b5fc52c8dad4ccb1c0c6fa71ecdf7005",
     "scripts/plugin-runtime.js": "62caaa416cb4f375fef45edb71c1cbe3b2f9c0acb734a95e0b9099470cf6c8a5",
     "scripts/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
-    "scripts/pr-review-state.py": "02e1acd0a3eac4901b705629eebc08f7c32fed1705562e91020dddb2be4f0e8e",
-    "scripts/run-workspaces.py": "eecb80f7077be654feff7f5147735b18e90fc2d1f69274398a22ad7225a48c69",
+    "scripts/pr-review-state.py": "d7c8250a1a2bc074408aefc8fe50481ba675b348f11d6e6f4ace476925cdadc9",
+    "scripts/run-workspaces.py": "6eba4cb5aefb53666fa90694a0e8ecc3a8fd2f5939d1ebc7b31aa601221204d7",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
-    "scripts/workflow-state.py": "f6d4fd4a190f1aaada677e6d94c8e877286347d789f29bb2770889d2b3d0bd89"
+    "scripts/workflow-state.py": "ca766715ffd517b1f0d392f9329f56b374d6ce657a41ffb0ae80d287df10129b"
   },
   "packages": {},
   "parameter_defaults": {},

@@ -3,6 +3,7 @@
 from copy import deepcopy
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -18,10 +19,22 @@ class FinalValidationRecoveryTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name).resolve()
+        git_config = patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'})
+        git_config.start()
+        self.addCleanup(git_config.stop)
+        directory = Path(temporary.name).resolve()
+        source = directory / 'source'
+        self.root = directory / 'review'
+        git = pr.ws.local_git_text
+        git(directory, 'init', '-b', 'develop', source)
+        (source / '.gitignore').write_text('/.skill-tree/local/final/\n')
+        git(source, 'add', '--', '.gitignore')
+        git(source, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+            'commit', '-m', 'Define the local validation receipt directory')
+        git(source, 'worktree', 'add', '-b', 'topic', self.root, 'HEAD')
         self.snapshot = {
             'repo_id':'fixture','remote':'origin','source_branch':'topic','target_branch':'develop',
-            'head':'a'*40,'base_oid':'b'*40,'state':'OPEN',
+            'head':git(self.root, 'rev-parse', '--verify', 'HEAD^{commit}'),'base_oid':'b'*40,'state':'OPEN',
             'pr':{'id':'PR_fixture','number':1,'url':'https://github.com/fixture/repo/pull/1'},
         }
         self.record = pr.new_record(self.snapshot,{'authorization':{'pr':True}})
@@ -111,6 +124,8 @@ class FinalValidationRecoveryTests(unittest.TestCase):
 
     def test_preparation_exposes_exact_receipt_path_and_fixed_fields(self):
         self.act('prepare')
+        attempt = self.record['final_validation']['attempts']['interrupted']
+        self.assertEqual(attempt['registration'], pr.ws.checked_out_branch(self.root)['checkout'])
         plan=pr.final_validation_preparation(self.record,'interrupted')
         self.assertEqual(plan['candidate'],'candidate-digest')
         self.assertEqual(plan['checkout'],'checkout-digest')
@@ -119,6 +134,19 @@ class FinalValidationRecoveryTests(unittest.TestCase):
             'receipt_template':{'candidate':'candidate-digest','attempt_id':'interrupted',
                                 'check_id':'suite','argv':['python3','check.py']},
         })
+
+    def test_detached_head_cannot_prepare_an_attempt(self):
+        pr.ws.local_git_text(self.root, 'checkout', '--detach', self.snapshot['head'])
+        with self.assertRaisesRegex(pr.ws.RunError, 'Select a checked-out local branch'):
+            self.act('prepare')
+        self.assertEqual(self.record['final_validation']['attempts'], {})
+
+    def test_unignored_receipt_cannot_prepare_an_attempt(self):
+        self.record['final_validation']['evidence_root'] = 'receipts'
+        with self.assertRaisesRegex(pr.ReviewError,
+                                    r'Git must ignore final validation receipt path receipts/interrupted/suite\.json before preparation'):
+            self.act('prepare')
+        self.assertEqual(self.record['final_validation']['attempts'], {})
 
 
 if __name__ == '__main__':

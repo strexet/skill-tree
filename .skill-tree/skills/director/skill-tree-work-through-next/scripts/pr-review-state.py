@@ -14,7 +14,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-from types import SimpleNamespace
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 import uuid
@@ -390,7 +389,7 @@ def decision_acceptance(store,record,snapshot,reference,expected):
     if accepted not in receipts:receipts.append(deepcopy(accepted))
     return result
 
-def reconcile(record,snapshot,*,retarget=None):
+def reconcile(record,snapshot,*,retarget=None,verified_unpublished_head=None):
     record=deepcopy(record)
     if not same_publication_source(record['identity'], snapshot):
         raise ReviewError('Publication repository/source identity conflict')
@@ -414,7 +413,7 @@ def reconcile(record,snapshot,*,retarget=None):
     if record['identity']['head'] != snapshot['head']:
         if bool(pr) != bool(record.get('pr')):
             raise ReviewError('A changed source head requires the exact current PR association')
-        if not pr and not record.get('pr') and record.get('operations'):
+        if not pr and record.get('operations') and verified_unpublished_head != snapshot['head']:
             raise ReviewError('Reconcile the retained provider operations before changing an unpublished head')
     if pr:record['pr']=pr
     current_identity=identity(snapshot)
@@ -632,9 +631,9 @@ REVIEW_OPERATION='skill-tree-pr-review-cycle'
 REVIEW_PHASES={'before':'before','during':'during','after':'after','before-review':'before','after-core-inspection':'during','before-pr-ready':'after'}
 
 
-def _review_path(store,publication_id):
+def _review_path(resolve,publication_id):
     if not isinstance(publication_id,str) or not re.fullmatch(r'[a-f0-9]{32}',publication_id):raise ReviewError('An exact owned publication identity is required')
-    path=store.owned('.skill-tree/history/publications/pub-'+publication_id+'.json')
+    path=resolve('.skill-tree/history/publications/pub-'+publication_id+'.json')
     if any(part.is_symlink() for part in [path,*path.parents]):raise ReviewError('Publication metadata cannot use symlinks')
     return path
 
@@ -659,7 +658,7 @@ def select_publication(store, snapshot, command, payload):
     matches = []
     merged_heads = set()
     active = None
-    while (carrier := _review_path(store, key)).exists():
+    while (carrier := _review_path(store.owned, key)).exists():
         record = json.loads(carrier.read_text())
         saved = record['identity']
         if (record.get('publication_id') != key or not same_publication_source(saved, snapshot)
@@ -697,7 +696,7 @@ def select_publication(store, snapshot, command, payload):
 def requires_director_merge_commit(run):
     delivery = run.get('delivery', {})
     return (delivery.get('required_merge_method') == 'merge'
-            or bool(run.get('reviewed_local_delivery') and run.get('workspace', {}).get('dispatch_owner_token')))
+            or bool(run.get('reviewed_local_delivery') and ws.director_dispatched(run)))
 
 
 def bound_delivery_target(run):
@@ -902,10 +901,188 @@ def creation_recovery_view(provider, record, key):
     return {**view, 'status': 'reconciliation-required', 'next_action': 'Inspect the original branch pair and receipt'}
 
 
+def unpublished_push_chain(record, pushes):
+    """Match every retained effect to the exact original request supplied by its caller."""
+    scope = record['identity']
+    grant = record['authorization']
+    if (record.get('status') != 'pr-review-in-progress' or record.get('pr') is not None
+            or 'pr_creation' in record or record.get('merge_commit') or record.get('rounds')
+            or any(prior.get('target_branch') != scope['target_branch'] for prior in record.get('authorization_history', []))
+            or grant.get('origin') != 'owner' or grant.get('pr') is not True
+            or grant.get('target_branch', scope['target_branch']) != scope['target_branch']):
+        raise ReviewError('Candidate recovery requires the original owner grant before the first PR creation')
+    operations = record['operations']
+    if not isinstance(pushes, list) or len(pushes) < 2 or len(pushes) != len(operations):
+        raise ReviewError('Supply the complete sequence of original confirmed push requests')
+    history = record.get('unpublished_candidates', [])
+    prefix = history[-1]['pushes'] if history else []
+    if pushes[:len(prefix)] != prefix:
+        raise ReviewError('Candidate recovery requires the original confirmed push sequence')
+    seen = set()
+    heads = []
+    bases = []
+    for row in pushes:
+        if not isinstance(row, dict) or set(row) != {'key', 'request'} or not isinstance(row['key'], str):
+            raise ReviewError('Each push requires the original operation key and request')
+        key, request = row['key'], row['request']
+        slot = operations.get(key)
+        if (key in seen or not isinstance(slot, dict) or slot.get('state') != 'confirmed'
+                or not isinstance(request, dict) or slot.get('request_digest') != digest(request)
+                or slot.get('request', request) != request or set(request) != {'action', 'head', 'base_oid', 'source_ref'} or request['action'] != 'push'
+                or request['source_ref'] != 'refs/heads/' + scope['source_branch']
+                or any(not isinstance(oid, str) or not re.fullmatch('[a-f0-9]{40}|[a-f0-9]{64}', oid)
+                       for oid in (request['head'], request['base_oid']))
+                or slot.get('result') != {'head': request['head']}):
+            raise ReviewError('The retained operation is not an exact confirmed push to this publication source')
+        seen.add(key)
+        heads.append(request['head'])
+        bases.append(request['base_oid'])
+    origin = history[0]['from']['head'] if history else scope['head']
+    if heads[0] != origin or heads[-1] == origin or (prefix and prefix[-1]['request']['head'] != scope['head']):
+        raise ReviewError('The push sequence must start at the retained candidate and identify its correction')
+    return heads, bases
+
+
+def unpublished_source_binding(store, selected, record, relative, head):
+    scope = record['identity']
+    path, _ = ws.verified_pr_source_worktree(store.root, selected, scope['source_branch'], head,
+                                           allowed_metadata_path=relative,
+                                           owned_entries=selected_owned_profile_entries(selected))
+    ws.unfinished(path)
+    source_ref = 'refs/heads/' + scope['source_branch']
+    if registered_target(store.root, source_ref) != path or ws.repo_id(path) != scope['repo_id']:
+        raise ReviewError('Candidate recovery requires the original physical checkout, source branch and commit')
+    state = store.load() if store.state.is_file() and store.future.is_file() else {}
+    run = matching_publication_run(state.get('run_registry', {}), store.root, path, record, relative)
+    qualified = record.get('final_qualification', {}).get('run_id')
+    if qualified is not None and (not run or run['id'] != qualified):
+        raise ReviewError('Candidate recovery requires the original registered publication run')
+    if run:
+        workspace = run['workspace']
+        location = (ws.runtime(store.root) or {}).get('worktrees', {}).get(run['id'])
+        if (location != str(path) or workspace.get('branch') != scope['source_branch']
+                or workspace.get('repo_id') != scope['repo_id']
+                or workspace.get('remote', scope['remote']) != scope['remote']
+                or workspace.get('remote_id', scope['remote_id']) != scope['remote_id']):
+            raise ReviewError('Candidate recovery requires the source checkout bound to the original run')
+    remote = scope['remote']
+    url = ws.local_git_text(path, 'remote', 'get-url', '--', remote)
+    if hashlib.sha256(url.encode()).hexdigest() != scope.get('remote_id'):
+        raise ReviewError('The candidate source has a different publication remote')
+    destinations = ws.local_git_text(path, 'remote', 'get-url', '--push', '--all', '--',
+                                      scope.get('head_remote', remote)).splitlines()
+    if len(destinations) != 1:
+        raise ReviewError('Candidate recovery requires one original source push destination')
+    return url, destinations[0]
+
+
+def unpublished_remote_refs(root, remotes, scope):
+    source, target = ('refs/heads/' + ws.branch(root, scope[field]) for field in ('source_branch', 'target_branch'))
+    base_url, destination = remotes
+    queries = [(destination, [source]), (base_url, [target])] if destination != base_url else [(base_url, [source, target])]
+    observed = {}
+    for url, refs in queries:
+        raw = ws.git(root, 'ls-remote', '--exit-code', '--refs', '--', url, *refs)
+        found = {}
+        for line in raw.splitlines():
+            oid, _, ref = line.partition('\t')
+            if ref in found or ref not in refs or not re.fullmatch('[a-f0-9]{40}|[a-f0-9]{64}', oid):
+                raise ReviewError('Candidate recovery requires the exact live remote branch commits')
+            found[ref] = oid
+        if set(found) != set(refs):
+            raise ReviewError('Candidate recovery requires both published branch refs')
+        observed.update(found)
+    return observed[source], observed[target]
+
+
+def unpublished_snapshot(store, path, record, relative, heads, bases):
+    saved = record['identity']
+    url, destination = unpublished_source_binding(store, path, record, relative, heads[-1])
+    path = Path(path)
+    host, base_repository = github_remote(url, root=path)
+    selected = publication_repositories(path, saved, url, saved['remote'])
+    head_repository = selected.get('head_repository', base_repository)
+    if selected != repository_scope(saved) or github_remote(destination, root=path) != (host, head_repository):
+        raise ReviewError('The source push destination differs from the original publication repositories')
+    for previous, current in zip(heads, heads[1:]):
+        if ws.local_git(path, 'merge-base', '--is-ancestor', previous, current, accepted=(0, 1)).returncode:
+            raise ReviewError('Candidate recovery requires fast-forward ancestry for every confirmed push')
+    remotes = (url, destination)
+    source, base = unpublished_remote_refs(path, remotes, saved)
+    if source != heads[-1]:
+        raise ReviewError('The live source ref differs from the confirmed correction')
+    def precedes(older, newer):
+        return older == newer or ws.local_git(path, 'merge-base', '--is-ancestor', older, newer,
+                                              accepted=(0, 1, 128)).returncode == 0
+    # Push confirmation does not update the publication base. A separate observe can do so at any point.
+    history = [*bases, base]
+    retained_base = saved['base_oid']
+    if (any(not precedes(previous, current) for previous, current in zip(history, history[1:]))
+            or not precedes(retained_base, base)
+            or (retained_base not in history and any(
+                not precedes(oid, retained_base) and not precedes(retained_base, oid) for oid in set(bases)))):
+        raise ReviewError('The recorded push bases and retained base must share one forward history to the live target')
+    snapshot = {**saved, 'head': heads[-1], 'base_oid': base, 'candidate_objects_required': True}
+    snapshot['changed_files'] = existing_source_files({'path': str(path)}, snapshot)
+    provider = GitHub(path, base_repository, head_repository, host=host)
+    if provider.pair_history(saved['source_branch'], saved['target_branch'], require_complete=True):
+        raise ReviewError('The provider already retains a PR for this source and target; reconcile its identity')
+    if unpublished_remote_refs(path, remotes, saved) != (source, base):
+        raise ReviewError('The live branch refs changed during the provider history read')
+    return snapshot, remotes
+
+
+def observe_unpublished_candidate(store, publication_id, payload):
+    if (set(payload) != {'expected_publication_sha256', 'source_checkout', 'unpublished_candidate'}
+            or not isinstance(payload['unpublished_candidate'], dict)
+            or set(payload['unpublished_candidate']) != {'pushes'}):
+        raise ReviewError('Select the publication hash, physical source checkout and original push sequence')
+    carrier = _review_path(store.owned, publication_id)
+    relative = carrier.relative_to(store.root).as_posix()
+    raw = _regular_input(carrier, 'Publication receipts', 16*1024*1024)
+    if raw is None:
+        raise ReviewError('Select the original unpublished publication receipt')
+    record = json.loads(raw)
+    if record.get('publication_id') != publication_id:
+        raise ReviewError('The retained publication identity differs')
+    expected = payload['expected_publication_sha256']
+    current = hashlib.sha256(raw).hexdigest()
+    history = record.get('unpublished_candidates', [])
+    previous = history[-1] if history else {}
+    pushes = payload['unpublished_candidate']['pushes']
+    replay = (expected == previous.get('prior_publication_sha256') and expected is not None
+              and previous.get('pushes') == pushes and previous.get('to') == record['identity']
+              and previous.get('record_digest') == digest({k: v for k, v in record.items() if k != 'unpublished_candidates'}))
+    if expected != current and not replay:
+        raise ReviewError('The unpublished candidate receipt changed; inspect its current state')
+    heads, bases = unpublished_push_chain(record, pushes)
+    path = payload['source_checkout']
+    snapshot, remotes = unpublished_snapshot(store, path, record, relative, heads, bases)
+    if heads[-1] == record['identity']['head'] and not replay:
+        raise ReviewError('The selected publication already records this source candidate')
+    saved = record['identity']
+    # A busy writer requires a fresh external observation on retry.
+    with ws.publication_lock(store.root, saved['remote'], saved['target_branch'], wait_seconds=0):
+        with store.lock(wait_seconds=0):
+            store.expect_unchanged(relative, current)
+            if _regular_input(carrier, 'Publication receipts', 16*1024*1024) != raw:
+                raise ReviewError('The selected publication changed during candidate recovery')
+            if unpublished_source_binding(store, path, record, relative, heads[-1]) != remotes:
+                raise ReviewError('The publication remotes changed during candidate recovery')
+            if replay:
+                return record
+            updated = reconcile(record, snapshot, verified_unpublished_head=heads[-1])
+            proof = {'from': saved, 'to': updated['identity'], 'prior_publication_sha256': current, 'pushes': pushes,
+                     'record_digest': digest({k: v for k, v in updated.items() if k != 'unpublished_candidates'})}
+            updated.setdefault('unpublished_candidates', []).append(proof)
+            store.commit({relative: json.dumps(updated, sort_keys=True, indent=2) + '\n'})
+            return updated
+
+
 def creation_recovery_preview(root, publication_id, payload):
     if not publication_id or not re.fullmatch(r'[a-f0-9]{32}', publication_id):
         raise ReviewError('Select an exact retained PR publication')
-    path = _review_path(SimpleNamespace(root=ws.canonical(root)), publication_id)
+    path = _review_path(ws.canonical(root).joinpath, publication_id)
     raw = _regular_input(path, 'Publication receipts', 16*1024*1024)
     if raw is None or hashlib.sha256(raw).hexdigest() != payload.get('expected_publication_sha256'):
         raise ReviewError('PR creation recovery requires the exact current publication receipt hash')
@@ -928,7 +1105,7 @@ def creation_recovery_preview(root, publication_id, payload):
 
 
 def publication_recovery_preview(root, publication_id, payload):
-    carrier = _review_path(SimpleNamespace(root=ws.canonical(root)), publication_id)
+    carrier = _review_path(ws.canonical(root).joinpath, publication_id)
     raw = _regular_input(carrier, 'Publication receipts', 16*1024*1024)
     if raw is None or hashlib.sha256(raw).hexdigest() != payload.get('expected_publication_sha256'):
         raise ReviewError('Recovery preview requires the exact current publication receipt hash')
@@ -1040,7 +1217,7 @@ def existing_source_preflight(root, payload, publication_id):
         raise ReviewError('A source checkout selection requires the existing publication ID')
     wf=owned_module('pr_source_preflight_workflow',Path(__file__).with_name('workflow-state.py'))
     store=wf.Store(ws.canonical(root),allow_unselected=True,neutral=True)
-    carrier=_review_path(store,publication_id)
+    carrier=_review_path(store.owned,publication_id)
     raw = _regular_input(carrier, 'Publication receipts', 16 * 1024 * 1024)
     if raw is None:
         raise ReviewError('Select the existing exact publication and provider PR identity')
@@ -1166,7 +1343,7 @@ def prepare_review_round(store, record, publication_id, snapshot, source_checkou
         raise HandoffHold(publication_id, 'operation-reconciliation-required',
                           'Reconcile the original publication operation before starting the review round',
                           operations=pending)
-    metadata_path = _review_path(store, publication_id).relative_to(store.root).as_posix()
+    metadata_path = _review_path(store.owned, publication_id).relative_to(store.root).as_posix()
     root, _ = ws.verified_pr_source_worktree(store.root, str(source_checkout), current['source_branch'],
                                              current['head'], allowed_metadata_path=metadata_path,
                                              owned_entries=selected_owned_profile_entries(str(source_checkout)))
@@ -1276,7 +1453,7 @@ def prepare_handoff(root, payload, publication_id):
     try:
         checked = existing_source_preflight(root, source, publication_id)
         canonical = ws.canonical(root)
-        carrier = _review_path(SimpleNamespace(root=canonical), publication_id)
+        carrier = _review_path(canonical.joinpath, publication_id)
         raw = _regular_input(carrier, 'Publication receipts', 16 * 1024 * 1024)
         if raw is None or hashlib.sha256(raw).hexdigest() != checked['publication_sha256']:
             raise ReviewError('The original publication record changed during preflight')
@@ -1347,7 +1524,7 @@ def prepare_handoff(root, payload, publication_id):
 
 
 def review_phase_guard(store,context,phase):
-    publication_id=context.get('publication_id');path=_review_path(store,publication_id)
+    publication_id=context.get('publication_id');path=_review_path(store.owned,publication_id)
     if not path.is_file():raise ReviewError('The review invocation requires its existing owned publication')
     record=json.loads(path.read_text());phase=REVIEW_PHASES.get(phase,phase)
     if phase not in {'before','during','after'}:raise ReviewError('The review phase is unavailable')
@@ -1544,7 +1721,7 @@ def incorporate_review_findings(store,record,snapshot,publication_id,payload):
 def verify_review_contribution(store,chain,attempt,receipt,after):
     publication_id=receipt.get('publication_id')
     if publication_id!=chain['context'].get('publication_id') or after!=chain['context']:raise ReviewError('Review incorporation cannot substitute another publication context')
-    record=json.loads(_review_path(store,publication_id).read_text());contribution=record.get('review_plugin_contributions',{}).get(receipt.get('contribution_id'))
+    record=json.loads(_review_path(store.owned,publication_id).read_text());contribution=record.get('review_plugin_contributions',{}).get(receipt.get('contribution_id'))
     engine=owned_module('review_contribution_engine',Path(__file__).with_name('plugin-invocation.py'))
     if not contribution or contribution['chain_id']!=chain['id'] or contribution['attempt_id']!=attempt['id'] or contribution['result_digest']!=engine.digest(attempt['result']) or contribution['head']!=after['head'] or contribution['base_oid']!=after['base_oid']:raise ReviewError('The actual review contribution differs from the original returned result')
     if not contribution['findings'] or any(record.get('findings',{}).get(item['id'])!=item for item in contribution['findings']):raise ReviewError('The actual accepted review findings are missing or changed')
@@ -2375,10 +2552,23 @@ class GitHub:
         return (head_repo == self.head_repository and head.get('ref') == source and base.get('ref') == target
                 and (base_repo == self.repository or (not self.explicit_head and not base_repo)))
 
-    def pair_history(self, source, target):
+    def pair_history(self, source, target, *, require_complete=False):
         owner = self.head_repository.split('/')[0]
         prs = self.gh('api', '--method', 'GET', 'repos/' + self.repository + '/pulls',
                       '-f', 'state=all', '-f', 'head=' + owner + ':' + source, '-f', 'base=' + target, '--paginate')
+        if require_complete:
+            if not isinstance(prs, list):
+                raise ReviewError('The provider did not return complete branch history')
+            for pull in prs:
+                for side in ('head', 'base'):
+                    branch = pull.get(side) if isinstance(pull, dict) else None
+                    repo = branch.get('repo') if isinstance(branch, dict) else None
+                    if (not isinstance(repo, dict) or not isinstance(repo.get('full_name'), str)
+                            or not repo['full_name'] or not isinstance(branch.get('ref'), str) or not branch['ref']):
+                        raise ReviewError('The provider returned an unidentified PR in the selected branch history')
+                if (pull['head']['ref'] != source or pull['base']['ref'] != target
+                        or pull['base']['repo']['full_name'].lower() != self.repository):
+                    raise ReviewError('The provider history differs from the selected branch query')
         return [pull for pull in prs if self._matches(pull, source, target)]
 
     def find(self, source, target, expected_head=None):
@@ -3256,12 +3446,16 @@ def dispatch(args):
             result=prepare_handoff(root,payload,args.publication_id)
         elif args.command=='focused-feedback':
             result=focused_feedback(root,payload)
+        elif args.command=='observe' and 'unpublished_candidate' in payload:
+            wf = owned_module('pr_workflow', Path(__file__).with_name('workflow-state.py'))
+            store = wf.Store(ws.canonical(root), allow_unselected=True, neutral=True)
+            result = observe_unpublished_candidate(store, args.publication_id, payload)
         elif args.command=='creation-recovery-preview':
             result=creation_recovery_preview(root,args.publication_id,payload)
         elif args.command=='publication-recovery-preview':
             result=publication_recovery_preview(root,args.publication_id,payload)
         elif args.command=='merge-denial-preview':
-            carrier = _review_path(SimpleNamespace(root=ws.canonical(root)),args.publication_id)
+            carrier = _review_path(ws.canonical(root).joinpath,args.publication_id)
             raw = _regular_input(carrier,'Publication receipts',16*1024*1024)
             if raw is None:
                 raise ReviewError('Merge denial preview requires the exact retained publication')
@@ -3297,7 +3491,7 @@ def dispatch(args):
                                      snapshot.get('target_branch') or args.publication_id or '',
                                      wait_seconds=ws.METADATA_LOCK_WAIT_SECONDS):
                 key = args.publication_id or select_publication(store, snapshot, args.command, payload)
-                carrier=_review_path(store,key)
+                carrier=_review_path(store.owned,key)
                 carrier_hash=hashlib.sha256(carrier.read_bytes()).hexdigest() if carrier.exists() else None
                 if args.command == 'observe' and explicit_source and 'expected_publication_sha256' in payload:
                     expected = payload['expected_publication_sha256']

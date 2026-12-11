@@ -248,6 +248,36 @@ test('initial profile admission replaces the exact tracked foreign baseline in a
  fs.writeFileSync(bridge,instructions);
  write(target,'unrelated.txt','Keep the unrelated worktree file.\n');
 
+ // Schedule a real unrelated intake after activation releases the installation
+ // lock and before the owned manager's final reservation check.
+ const driver=`import importlib.util,json,sys
+from pathlib import Path
+spec=importlib.util.spec_from_file_location('workflow',sys.argv[1])
+wf=importlib.util.module_from_spec(spec);spec.loader.exec_module(wf)
+target=Path(sys.argv[2]); store=wf.Store(target,sys.argv[3])
+if len(sys.argv)==4: print(json.dumps(wf.workspaces.initial_profile_context(store,store.load(),target)))
+else: print(json.dumps(wf.finalize_initial_profile(store,target,json.loads(sys.argv[4]))))`;
+ const driverArgs=['-B','-c',driver,helper,target,started.id];
+ const captured=JSON.parse(run(program,driverArgs));
+ const manager=require(path.join(root,'.skill-tree/installation/source/lib/installation.js'));
+ const read=fs.readFileSync;
+ let interleaved=false,installed;
+ try {
+  fs.readFileSync=function(file,...options){
+   if(file===checkpoint && !interleaved && !fs.existsSync(installLock) &&
+      JSON.parse(read(targetProfile)).project_root===target){
+    interleaved=true;
+    command('intake',{title:'Record a separate queue change',description:'Append an independent fixture task.',
+     expected_behavior:'Retain the selected worktree profile.'},['--standalone']);
+   }
+   return read.call(fs,file,...options);
+  };
+  installed=manager.initialWorktreeProfile(root,{...captured,runtime_receipt:true},'install');
+ } finally { fs.readFileSync=read; }
+ assert.equal(interleaved,true);
+ const runtime=path.join(git(target,'rev-parse','--absolute-git-dir').trim(),'skill-tree-initial-runtime.json');
+ assert.equal(installed.runtime_receipt_sha256,require('node:crypto').createHash('sha256').update(read(runtime)).digest('hex'));
+ assert.deepEqual(JSON.parse(run(program,[...driverArgs,JSON.stringify(installed)])),installed.admission);
  const admitted=JSON.parse(run(program,args,{timeout:45000}));
  assert.equal(admitted.status,'admitted');
  assert.equal(admitted.run_id,started.id);

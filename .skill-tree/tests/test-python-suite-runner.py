@@ -57,6 +57,7 @@ class Conditional(unittest.TestCase):
             self.assertEqual(re.findall(r'^Ran (\d+) tests in .+$', run.stdout, re.M), ['2'])
             self.assertEqual(re.findall(r'^OK(?: .*)?$', run.stdout, re.M), ['OK (skipped=1)'])
             self.assertIn('Optional native fixture', run.stdout)
+            self.assertNotIn('Python module ', run.stdout)
             observed.append(re.findall(r'^(test_\w+) \(([^)]+)\)', run.stdout, re.M))
         self.assertEqual(observed[0], observed[1])
         self.assertEqual(len(observed[0]), 2)
@@ -73,9 +74,66 @@ class Failure(unittest.TestCase):
         run = self.run_suite(4)
         self.assertNotEqual(run.returncode, 0)
         self.assertIn('ERROR in test-crash.py', run.stdout)
+        self.assertIn('Python module test-crash.py failed (failures=0, errors=1, unexpected_successes=0)', run.stdout)
         self.assertIn('deliberate subtest failure', run.stdout)
         self.assertIn('FAILED (failures=1, errors=1)', run.stdout)
         self.assertEqual(len(re.findall(r'^Ran \d+ tests? in .+$', run.stdout, re.M)), 1)
+
+    def test_failure_is_visible_before_an_independent_worker_finishes(self):
+        release = self.directory / 'release'
+        (self.tests / 'test-a-wait.py').write_text(f"""
+from pathlib import Path
+import time, unittest
+class Waiting(unittest.TestCase):
+    def test_wait(self):
+        while not Path({str(release)!r}).exists():
+            time.sleep(0.02)
+""", encoding='utf-8')
+        (self.tests / 'test-z-fast.py').write_text("""
+import unittest
+class Fast(unittest.TestCase):
+    def test_failure(self):
+        self.fail('expected diagnostic control')
+""", encoding='utf-8')
+        output = self.directory / 'output.log'
+        with output.open('wb') as stream:
+            process = subprocess.Popen([sys.executable, str(self.runner), '--jobs', '2'],
+                                       cwd=self.directory, stdout=stream, stderr=subprocess.STDOUT)
+            try:
+                notice = 'Python module test-z-fast.py failed (failures=1, errors=0, unexpected_successes=0)'
+                deadline = time.monotonic() + 10
+                while notice not in output.read_text() and time.monotonic() < deadline and process.poll() is None:
+                    time.sleep(0.02)
+                self.assertEqual(output.read_text().splitlines(), [notice])
+                self.assertIsNone(process.poll())
+            finally:
+                release.touch()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+        log = output.read_text()
+        self.assertEqual(process.returncode, 1)
+        self.assertEqual(log.count(notice), 1)
+        self.assertLess(log.index('test_wait ('), log.index('test_failure ('))
+        self.assertEqual(log.count('FAILED (failures=1)'), 1)
+
+    def test_only_the_unexpected_success_needs_an_early_diagnostic(self):
+        for name, succeeds in [('expected', False), ('unexpected', True)]:
+            (self.tests / f'test-{name}.py').write_text(f"""
+import unittest
+class Expected(unittest.TestCase):
+    @unittest.expectedFailure
+    def test_case(self):
+        self.assertTrue({succeeds})
+""", encoding='utf-8')
+        run = self.run_suite(2)
+        notices = [line for line in run.stdout.splitlines() if line.startswith('Python module ')]
+        self.assertEqual(notices, ['Python module test-unexpected.py failed '
+                                   '(failures=0, errors=0, unexpected_successes=1)'])
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn('expected failures=1, unexpected successes=1', run.stdout)
 
     def test_empty_collection_fails(self):
         run = self.run_suite(4)
