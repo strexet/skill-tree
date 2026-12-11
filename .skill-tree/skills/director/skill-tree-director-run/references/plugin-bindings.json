@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "335a3ece9e12e6de0a697658e27bc7035e2222e6b241b665b0cdae532802044c",
+  "identity": "d1ffb5082ccc537786067b0857471f091df323c281a712181289fd2ad7044a66",
   "operation": "skill-tree-director-run",
   "operations": {
     "skill-tree-2d": {
@@ -3753,7 +3753,7 @@
     "references/decision-governance.md": "fb19b51337b01f335f572d635b8f0ce9f41abff047fb4f52634fc041e10d3d69",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/director-capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
-    "references/director-workflow.md": "4f42dc98a4243815d0eb7a5d8a00fe081261509963455e0eaae741c9e0014da8",
+    "references/director-workflow.md": "9fac62e8982b979335f447c2281f9e1442f8087e706c883bcf0ab6631eda29e0",
     "references/document-rules.md": "6a8500da7426257490a1c7f1234f4f4f4cb705e02e5271b947fb961b38872b69",
     "references/future-workflow.md": "5c83e0d99ab402946225279ddb35f072cbf4e4a49872daf6dc74361d752a2a91",
     "references/history-retention.md": "e1d3c3f0a876441b6fbfecaf4394ae6216cf735905205ee5549a0846fb72aedb",
@@ -3795,7 +3795,7 @@
     "scripts/runtime/common/scripts/run-workspaces.py": "6eba4cb5aefb53666fa90694a0e8ecc3a8fd2f5939d1ebc7b31aa601221204d7",
     "scripts/runtime/common/scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/runtime/common/scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
-    "scripts/runtime/common/scripts/workflow-state.py": "ca766715ffd517b1f0d392f9329f56b374d6ce657a41ffb0ae80d287df10129b",
+    "scripts/runtime/common/scripts/workflow-state.py": "e4beddb503da20a2ece53d03795478a0a8de75b20ec7b6631a98a2585024ae6f",
     "scripts/runtime/lib/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
     "scripts/runtime/lib/composer.js": "b2fc106dc9f6cc5999238321c2437222e7ad76cdffd6bb4b312a0300f532ed03",
     "scripts/runtime/lib/development-policies.js": "9d3036e0dd2b2aaf070f3ec92f9e1d6d6830fe35cd8ebb1a78135c3ad792a2fd",

@@ -1,11 +1,13 @@
 """Exercise the guarded transaction with real installers, registered owners and durable task data."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+import uuid
 
 
 CORE = Path(__file__).resolve().parents[1]
@@ -42,6 +44,10 @@ class UpdateTransactionTests(unittest.TestCase):
         cls.release = load(CORE/'common/scripts/director-release-package.py')
 
     def setUp(self):
+        # The updater's hardened local Git helper inherits the process environment; keep user config out.
+        hermetic = patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'})
+        hermetic.start()
+        self.addCleanup(hermetic.stop)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name).resolve()
@@ -63,8 +69,9 @@ class UpdateTransactionTests(unittest.TestCase):
         self.transport = patch.object(self.release,'_transport', side_effect=self.local_transport).start()
         self.addCleanup(patch.stopall)
         actual_sibling = U.sibling
+        self.report = actual_sibling('director-update-report')
         patch.object(U,'sibling',side_effect=lambda name: self.release if name=='director-release-package'
-                     else actual_sibling(name)).start()
+                     else self.report if name=='director-update-report' else actual_sibling(name)).start()
         self.inputs = {**self.pin,'projects':['child']}
 
     def register(self):
@@ -337,6 +344,164 @@ class UpdateTransactionTests(unittest.TestCase):
                          {'version':'0.16.0','migrations':{'schema':1,'routes':{}}}):
             with self.assertRaises(ValueError):
                 U.migration(manifest,plan)
+
+    def commit_child(self, text):
+        story = self.child/'story/source.txt'
+        story.write_text(story.read_text()+text+'\n')
+        qualification.git(self.child,'add','story/source.txt')
+        qualification.git(self.child,'commit','-q','-m',text)
+        return qualification.git(self.child,'rev-parse','HEAD')
+
+    def rewrite_child_root(self, recorded):
+        # Replace the recorded non-root commit itself, so the live HEAD no longer descends from it.
+        qualification.git(self.child,'reset','-q','--soft',recorded)
+        qualification.git(self.child,'commit','-q','--amend','-m','Rewritten history')
+
+    def assert_held(self, verb, order, text):
+        result = self.run_update(verb,{**order,'offline':True} if verb == 'apply' else order)
+        self.assertFalse(result['ok'],result)
+        self.assertIn(text,result['error'])
+        return result
+
+    def test_rollback_accepts_a_descendant_head_on_the_same_branch_and_refuses_other_drift(self):
+        old = {root:self.profile(root) for root in (self.service,self.child)}
+        recorded = self.commit_child('Recipient work before the update')
+        order = self.prepare()
+        self.assertTrue(self.run_update('apply',{**order,'offline':True})['ok'])
+        self.add_pending('Captured after the update')
+        advanced = self.commit_child('Recipient work after the update')
+        business = qualification.snapshot_business(self.child)
+        applied = (self.profile(self.service),self.profile(self.child))
+        qualification.git(self.child,'checkout','-q','-b','other-branch')
+        self.assert_held('rollback',order,'Git owners or task queues changed')
+        qualification.git(self.child,'checkout','-q','develop')
+        self.rewrite_child_root(recorded)
+        self.assert_held('rollback',order,'Git owners or task queues changed')
+        qualification.git(self.child,'reset','-q','--soft',advanced)
+        config = self.child/'.skill-tree/config/repository.json'
+        original = config.read_bytes()
+        config.write_bytes(original+b'\n')
+        self.assert_held('rollback',order,'Protected project data changed')
+        config.write_bytes(original)
+        owned = self.child/'.agents/skills/skill-tree-add-pending-task/SKILL.md'
+        installed = owned.read_bytes()
+        owned.write_bytes(installed+b'\nlocal owner edit\n')
+        held = self.run_update('rollback',order)
+        self.assertFalse(held['ok'],held)
+        owned.write_bytes(installed)
+        self.assertEqual((self.profile(self.service),self.profile(self.child)),applied)
+        restored = self.run_update('rollback',order)
+        self.assertTrue(restored['ok'],restored)
+        self.assertEqual(restored['status'],'rolled-back')
+        self.assertEqual({root:self.profile(root) for root in old},old)
+        self.assertEqual(qualification.snapshot_business(self.child),business)
+        self.assertEqual(qualification.git(self.child,'rev-parse','HEAD'),advanced)
+        self.assertEqual(qualification.git(self.child,'symbolic-ref','HEAD'),'refs/heads/develop')
+
+    def test_apply_refuses_a_recipient_commit_and_a_missing_recorded_head_fails_closed(self):
+        before = (self.profile(self.service),self.profile(self.child))
+        stale = self.prepare()
+        self.commit_child('Recipient commit after preview')
+        self.assert_held('apply',stale,'Git owners or task queues changed')
+        self.assertEqual((self.profile(self.service),self.profile(self.child)),before)
+        recorded = qualification.git(self.child,'rev-parse','HEAD')
+        order = self.prepare()
+        self.assertTrue(self.run_update('apply',{**order,'offline':True})['ok'])
+        applied = (self.profile(self.service),self.profile(self.child))
+        self.rewrite_child_root(recorded)
+        qualification.git(self.child,'reflog','expire','--expire=now','--all')
+        qualification.git(self.child,'gc','-q','--prune=now')
+        missing = qualification.run(['git','-C',self.child,'cat-file','-e',recorded+'^{commit}'],check=False)
+        self.assertNotEqual(missing.returncode,0)
+        self.assert_held('rollback',order,'recorded recipient HEAD object is unavailable')
+        self.assertEqual((self.profile(self.service),self.profile(self.child)),applied)
+        self.assertEqual(U.journal(self.service,order['operation_id'])['status'],'applied')
+
+    def other_journal(self, status, recipients, raw=None):
+        operation = 'DU-'+str(uuid.uuid4())
+        directory = U.job_dir(self.service,operation)
+        directory.mkdir(parents=True)
+        previous = {'root':str(self.base/'previous-director'),'device':1,'inode':2}
+        body = {'schema':1,'operation_id':operation,'owner':previous,'status':status,
+                'steps':{row['id']:{'status':'applied'} for row in recipients}}
+        if recipients:
+            body['plan'] = {'operation_id':operation,'owner':previous,'recipients':recipients}
+        if status == 'applying' and 'director' in body['steps']:
+            body['steps']['director'] = {'status':'applying'}
+        (directory/'journal.json').write_bytes(raw if raw is not None else json.dumps(body).encode())
+        return directory/'journal.json'
+
+    def test_only_active_overlapping_or_unreadable_journals_block_apply_and_rollback(self):
+        previous = str(self.base/'previous-director')
+        director = {'id':'director','kind':'director','root':previous,'device':1,'inode':2}
+        moved_child = {'id':'child','kind':'core','root':str(self.base/'previous-product'),'device':3,'inode':4}
+        for status in ('preparing','prepared','applied','rolled-back','failed'):
+            self.other_journal(status,[director,{**moved_child,'root':str(self.child)}])
+        self.other_journal('applying',[{**moved_child,'id':'elsewhere'}])
+        self.other_journal('rolling-back',[{**moved_child,'id':'elsewhere'}])
+        order = self.prepare()
+        node = U.anchors(self.child)
+        blockers = [(self.other_journal('applying',[director]),'already owns a selected recipient'),
+                    (self.other_journal('applying',[{**moved_child,'root':str(self.child)}]),'already owns'),
+                    (self.other_journal('rolling-back',[{**moved_child,'device':node['device'],
+                                                         'inode':node['inode']}]),'already owns'),
+                    (self.other_journal('applying',[]),'without a readable plan'),
+                    (self.other_journal('applied',[],raw=b'{"status":'),'unreadable update journal')]
+        for path,text in blockers:
+            path.rename(path.with_name('held.json'))
+        before = (self.profile(self.service),self.profile(self.child))
+        for path,text in blockers:
+            path.with_name('held.json').rename(path)
+            self.assert_held('apply',order,text)
+            self.assertEqual((self.profile(self.service),self.profile(self.child)),before)
+            path.rename(path.with_name('held.json'))
+        applied = self.run_update('apply',{**order,'offline':True})
+        self.assertTrue(applied['ok'],applied)
+        for path,text in blockers:
+            path.with_name('held.json').rename(path)
+            self.assert_held('rollback',order,text)
+            path.rename(path.with_name('held.json'))
+        restored = self.run_update('rollback',order)
+        self.assertTrue(restored['ok'],restored)
+        self.assertEqual((self.profile(self.service),self.profile(self.child)),before)
+
+    def test_rejected_original_is_shown_while_failures_reach_the_verified_default(self):
+        source = self.base/'original'
+        queue = self.fixture.init_repo(source,'original')
+        for name,value in (('SOURCE_QUEUE',queue),('SOURCE_GENESIS',qualification.git(source,'rev-parse','HEAD'))):
+            identity = patch.object(self.report,name,value)
+            identity.start()
+            self.addCleanup(identity.stop)
+        default = self.report.configure_original(self.service,source,queue)
+        rejected = {'path':str(self.child),'queue_id':queue}
+        value = self.run_update('preview',{**self.inputs,'original':rejected})
+        self.assertTrue(value['ok'],value)
+        self.assertEqual(value['original_rejected']['original'],rejected)
+        self.assertIn('canonical owning checkout',value['original_rejected']['reason'])
+        order = {key:value[key] for key in ('operation_id','seal')}
+        job = U.journal(self.service,order['operation_id'])
+        self.assertEqual(job['plan']['original'],default)
+        self.assertEqual(set(job['plan']['original']),{'path','queue_id','repository_id','owner'})
+        status = self.run_update('status',{'operation_id':order['operation_id']})
+        self.assertEqual(status['original_rejected']['original'],rejected)
+        cached = U.job_dir(self.service,order['operation_id'])/'package.tar'
+        package = cached.read_bytes()
+        cached.write_bytes(package+b'integrity error')
+        held = self.run_update('apply',{**order,'offline':True})
+        self.assertFalse(held['ok'])
+        delivered = held['failures'][-1]
+        self.assertEqual((delivered['status'],delivered['queue_id']),('delivered',queue),delivered)
+        self.assertIn(delivered['pending_id'],(source/U.FUTURE).read_text())
+        self.assertNotIn(delivered['pending_id'],(self.child/U.FUTURE).read_text())
+        # A failure while the default is unavailable stays queued and is retried against the prepared default.
+        away = self.base/'original-away'
+        source.rename(away)
+        queued = self.run_update('rollback',order)['failures'][-1]
+        self.assertEqual(queued['status'],'queued',queued)
+        away.rename(source)
+        retried = self.run_update('report',{'operation_id':order['operation_id'],'occurrence_id':queued['occurrence_id']})
+        self.assertEqual((retried['status'],retried['queue_id']),('delivered',queue),retried)
+        self.assertIn(retried['pending_id'],(source/U.FUTURE).read_text())
 
 
 if __name__ == '__main__':

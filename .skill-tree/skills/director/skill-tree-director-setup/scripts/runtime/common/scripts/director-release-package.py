@@ -38,6 +38,8 @@ MAX_MEMBERS = 4096
 VERSION = r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)'
 DIGEST = r'[0-9a-f]{64}'
 OID = r'[0-9a-f]{40}'
+# Boolean credential options (Git lowercases option names); other valueless keys carry no value.
+VALUELESS_TRUE = frozenset({'usehttppath','interactive','sanitizeprompt','protectprotocol'})
 
 
 class PackageError(ValueError):
@@ -92,9 +94,14 @@ def _authentication(cwd):
     for row in query.stdout.split(b'\0'):
         if not row:
             continue
-        key,_,value = os.fsdecode(row).partition('\n')
+        key,valued,value = os.fsdecode(row).partition('\n')
         section,_,field = key.partition('.')
         scope,_,option = field.rpartition('.')
+        # A valueless key (no separator) is an implicit boolean true; an explicit `helper =` keeps ''.
+        if not valued:
+            if section != 'credential' or option not in VALUELESS_TRUE:
+                continue
+            value = 'true'
         if scope:
             url = urlsplit(scope)
             if (url.scheme != 'https' or url.hostname != 'github.com' or url.port not in (443,None)

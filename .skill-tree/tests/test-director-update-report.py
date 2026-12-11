@@ -99,9 +99,90 @@ class UpdateReportTests(unittest.TestCase):
         queued = self.failure(self.binding)
         self.assertEqual(queued['status'], 'queued')
         self.assertNotIn('pending_id', queued)
+        _, held, _ = report._paths(self.director, self.operation, queued['occurrence_id'])
+        self.assertFalse(held.exists())  # An unverifiable prepared binding is never stored.
         parked.rename(self.original)
-        delivered = report.retry(self.director, self.operation, queued['occurrence_id'])
+        delivered = report.retry(self.director, self.operation, queued['occurrence_id'],
+                                 prepared_original=self.binding)
         self.assertEqual(delivered['status'], 'delivered', delivered)
+
+    def mirror(self):
+        """A second verifiable original checkout of the same queue and lineage."""
+        mirror = self.original.with_name('mirror')
+        shutil.copytree(self.original, mirror)
+        locator = mirror / '.git/skill-tree-runtime.json'
+        locator.write_text(json.dumps({**json.loads(locator.read_text()), 'canonical_root': str(mirror)}))
+        binding = report.bind_original(mirror, self.queue)
+        self.assertNotEqual(binding, self.binding)
+        return mirror, binding
+
+    def pending_ids(self, root):
+        return [task['id'] for task in report.D.WF.parse((root / '.skill-tree/documents/future.md').read_text())]
+
+    def test_retry_original_precedence_and_single_delivery(self):
+        mirror, mirror_binding = self.mirror()
+        mirror_before = self.protected(mirror)
+        default_file = self.director / report.OUTBOX / 'original-source.json'
+        # A 0.16.0 sealed plan may carry the unverified original_request pair instead of a binding.
+        sealed_plan = {'original': {'path': str(self.original), 'queue_id': self.queue}}
+        unverified_full = dict(mirror_binding, path=str(self.original))
+        for prepared in (sealed_plan['original'], unverified_full):
+            queued = self.failure(prepared)
+            self.assertEqual(queued['status'], 'queued', queued)
+            _, held, _ = report._paths(self.director, self.operation, queued['occurrence_id'])
+            self.assertFalse(held.exists())
+            self.assertFalse(default_file.exists())
+        self.assertEqual(self.pending_ids(self.original), [])
+        # The explicit caller original outranks a verified prepared binding.
+        sent = report.retry(self.director, self.operation, queued['occurrence_id'],
+                            original={'path': str(self.original), 'queue_id': self.queue},
+                            prepared_original=mirror_binding)
+        self.assertEqual(sent['status'], 'delivered', sent)
+        self.assertEqual(self.pending_ids(self.original), [sent['pending_id']])
+        self.assertEqual(self.protected(mirror), mirror_before)
+        # The explicit choice became the verified default, which outranks a verified prepared binding.
+        self.operation = 'DU-' + str(uuid.uuid4())
+        later = self.failure(mirror_binding)
+        self.assertEqual(later['status'], 'delivered', later)
+        self.assertEqual(later['pending_id'], sent['pending_id'])
+        self.assertEqual(self.protected(mirror), mirror_before)
+        # Every retry path returns the one receipt without another Pending entry.
+        _, _, ack = report._paths(self.director, self.operation, later['occurrence_id'])
+        ack.unlink()
+        for prepared in (None, mirror_binding, sealed_plan['original']):
+            self.assertEqual(report.retry(self.director, self.operation, later['occurrence_id'],
+                                          prepared_original=prepared), later)
+        self.assertEqual(self.failure(mirror_binding), later)
+        self.assertEqual(self.pending_ids(self.original), [sent['pending_id']])
+
+    def test_verified_prepared_binding_is_the_last_choice(self):
+        mirror, mirror_binding = self.mirror()
+        first = self.failure(mirror_binding)
+        self.assertEqual(first['status'], 'delivered', first)
+        self.assertEqual(self.pending_ids(mirror), [first['pending_id']])
+        self.assertFalse((self.director / report.OUTBOX / 'original-source.json').exists())
+        self.assertEqual(self.failure(mirror_binding), first)
+        self.assertEqual(self.pending_ids(mirror), [first['pending_id']])
+
+    def test_original_request_for_another_queue_never_replaces_the_default(self):
+        report.configure_original(self.director, self.original, self.queue)
+        original_request = {'path': str(self.product), 'queue_id': self.product_queue}
+        sent = self.failure(original_request)
+        self.assertEqual(sent['status'], 'delivered', sent)
+        self.assertEqual(sent['queue_id'], self.queue)
+        self.assertEqual(self.pending_ids(self.original), [sent['pending_id']])
+        self.assertEqual(report.retry(self.director, self.operation, sent['occurrence_id'],
+                                      prepared_original=original_request), sent)
+        # Without a default, the other queue's request stays unbound instead of becoming the original.
+        default_file = self.director / report.OUTBOX / 'original-source.json'
+        default_file.unlink()
+        self.operation = 'DU-' + str(uuid.uuid4())
+        queued = self.failure(original_request)
+        self.assertEqual(queued['status'], 'queued', queued)
+        _, held, _ = report._paths(self.director, self.operation, queued['occurrence_id'])
+        self.assertFalse(held.exists())
+        self.assertFalse(default_file.exists())
+        self.assertEqual(self.pending_ids(self.original), [sent['pending_id']])
 
     def test_first_explicit_binding_and_refusal_of_product_or_another_worktree(self):
         original_state = self.protected(self.original)
