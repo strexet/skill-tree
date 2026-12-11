@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 from copy import deepcopy
 import hashlib
 import importlib.util
@@ -1007,8 +1008,10 @@ class DirectorRegistry:
                   'added_areas': sorted(added), 'profile_proofs': profile_proofs}
         return public, next_registry, next_bindings, expected
 
-    def _rebind_plan(self, payload):
-        _object(payload, {'director_id', 'area_id', 'checkout'})
+    def _rebind_plan(self, payload, *, recovery_writer=None):
+        _object(payload, {'director_id', 'area_id', 'checkout'}, {'recover_device'})
+        recover = payload.get('recover_device', False)
+        _require(type(recover) is bool, 'Select same-path device recovery explicitly')
         registry, bindings, expected = self._load()
         _require(registry is not None and _token(payload['area_id']) and payload['director_id'] == registry['director_id'],
                  'Choose an exact registered Director area for rebind')
@@ -1024,12 +1027,28 @@ class DirectorRegistry:
             bindings = {'schema': 1, 'director_id': registry['director_id'], 'queues': {}}
         queues = deepcopy(bindings['queues'])
         previous = queues.get(queue_id)
-        if previous is not None and previous != owner:
+        if recover:
+            _require(previous is not None and all(previous.get(field) == owner[field]
+                     for field in ('root', 'git_common_dir', 'inode')),
+                     'Device recovery requires the original checkout, Git directory and inode')
+            _require(previous['device'] != owner['device'], 'The original device binding is already current')
+            _require(not any(other != queue_id and (
+                binding['root'] == owner['root'] or binding['git_common_dir'] == owner['git_common_dir']
+                or (binding['device'], binding['inode']) == (owner['device'], owner['inode']))
+                for other, binding in queues.items()), 'Another Director queue claims the observed Git directory')
+            checkout = Path(owner['root'])
+            _require(_root(payload['checkout']) == checkout and WS.canonical(checkout) == checkout,
+                     'Recover only the exact canonical child checkout')
+            _require(not os.path.lexists(checkout/'.skill-tree/.transaction.json')
+                     and (recovery_writer == checkout or not os.path.lexists(checkout/'.skill-tree/.writer-lock')),
+                     'Reconcile the current canonical queue writer before device recovery')
+        elif previous is not None and previous != owner:
             paths_moved = (previous['root'], previous['git_common_dir']) != (owner['root'], owner['git_common_dir'])
             common_moved = previous['git_common_dir'] != owner['git_common_dir']
             _require(paths_moved and not Path(previous['root']).exists()
                      and (not common_moved or not Path(previous['git_common_dir']).exists()),
-                     'The previous canonical writer still exists or has changed identity')
+                     'The previous canonical writer still exists or has changed identity. For a device change '
+                     'at the same path, inspect rebind-preview with recover_device set to true.')
             _require((previous['device'], previous['inode']) == (owner['device'], owner['inode']),
                      'Rebind requires proof of the same moved Git common directory')
         _require(all(existing_id == queue_id or value['git_common_dir'] != owner['git_common_dir']
@@ -1040,9 +1059,12 @@ class DirectorRegistry:
         public = {'schema': 1, 'operation': 'rebind', 'director_id': registry['director_id'], 'queue_id': queue_id,
                   'areas': sorted(sibling['id'] for sibling in area_siblings), 'changed': previous != owner,
                   'profile_proof': profile_proof}
+        if recover:
+            public['device_recovery'] = {'previous_device': previous['device'], 'observed_device': owner['device'],
+                                         'inode': owner['inode'], 'repo_id': repo_id}
         return public, registry, {**bindings, 'queues': queues}, expected
 
-    def _plan(self, payload, rebind):
+    def _plan(self, payload, rebind, *, recovery_writer=None):
         if not rebind and isinstance(payload, dict) and 'prepared_preview_sha256' in payload:
             _object(payload, {'director_id', 'prepared_preview_sha256'})
             prepared = payload['prepared_preview_sha256']
@@ -1053,7 +1075,7 @@ class DirectorRegistry:
                      'Prepared queue or installation changed during registration')
             public['prepared_preview_sha256'] = prepared
         else:
-            public, registry, bindings, expected = self._rebind_plan(payload) if rebind else self._setup_plan(payload)
+            public, registry, bindings, expected = self._rebind_plan(payload, recovery_writer=recovery_writer) if rebind else self._setup_plan(payload)
         preview = {**public, 'preview_sha256': _digest({'report': public, 'bindings': bindings, 'baseline': expected})}
         return preview, registry, bindings, expected
 
@@ -1078,8 +1100,17 @@ class DirectorRegistry:
                 and _safe_path(self.root, '.skill-tree/.transaction.json').exists()):
             _bootstrap_helper().registration_inputs(self.root, request.get('director_id'),
                                                     request['prepared_preview_sha256'])
-        with self.store.lock():
-            preview, registry, bindings, expected = self._plan(request, rebind)
+        recovery_writer = None
+        child_lock = nullcontext()
+        if rebind and request.get('recover_device') is True:
+            # Preview first so an uncertain child transaction is never adopted under a rebind.
+            self._rebind_plan(request)
+            recovery_writer = _root(request['checkout'])
+            if recovery_writer != self.root:
+                child = WF.Store(recovery_writer, route_queue=False, neutral=True)
+                child_lock = child.lock(local_delivery={'kind': 'director-device-recovery', 'preview': review_sha})
+        with child_lock, self.store.lock():
+            preview, registry, bindings, expected = self._plan(request, rebind, recovery_writer=recovery_writer)
             _require(preview['preview_sha256'] == review_sha, 'Director registry or canonical binding changed since preview')
             for path, digest in expected.items():
                 self.store.expect_unchanged(path, digest)

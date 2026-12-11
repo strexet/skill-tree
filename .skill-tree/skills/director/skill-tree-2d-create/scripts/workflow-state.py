@@ -2,6 +2,7 @@
 """Manage current Skill Tree task metadata, checkpoints and bounded evidence."""
 from __future__ import annotations
 import argparse
+import base64
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
@@ -5554,7 +5555,7 @@ def compatible_admission_context(store,state,caller):
     }
 
 
-def compatible_baseline(store,state,context,expected_package_sha,*,relative='package.json'):
+def compatible_baseline(store,state,context,expected_package_sha,*,relative='package.json', allow_missing=False):
     run=state['active_run']
     entry=state['task_progress'].get(run['current_task_id'],{})
     roots=[context['head'],entry.get('task_git_baseline',{}).get('head'),run['workspace']['base_commit']]
@@ -5567,6 +5568,8 @@ def compatible_baseline(store,state,context,expected_package_sha,*,relative='pac
             env=environment,capture_output=True,timeout=5)
         if not committed.returncode and digest(committed.stdout)==expected_package_sha:
             return revision
+    if allow_missing:
+        return None
     raise WorkflowError('Compatible refresh cannot verify the original admitted input: '+relative)
 
 
@@ -5588,9 +5591,17 @@ def playwright_refresh_view(store, state, context):
     if (profile.get('identity')!=run['admission']['identity'] or profile.get('project_root')!=str(caller)
             or not profile.get('inputs',{}).get(PLAYWRIGHT_DISCOVERY)):
         raise WorkflowError('The original owned Web profile must bind Playwright discovery')
-    request={**context,'worktree':str(caller),'state_sha256':file_hash(store.state),'kind':'playwright-discovery',
-             'profile_sha256':digest(prior),'before_revision':compatible_baseline(
-                 store,state,context,profile['inputs'][PLAYWRIGHT_DISCOVERY],relative=PLAYWRIGHT_DISCOVERY)}
+    previous = next((entry for entry in reversed(run.get('compatible_profile_readmissions', []))
+                     if entry.get('kind') == 'playwright-discovery'
+                     and entry['plan']['playwright_input']['after'] == profile['inputs'][PLAYWRIGHT_DISCOVERY]), None)
+    revision = compatible_baseline(store, state, context, profile['inputs'][PLAYWRIGHT_DISCOVERY],
+                                   relative=PLAYWRIGHT_DISCOVERY, allow_missing=previous is not None)
+    if revision:
+        baseline = {'before_revision': revision}
+    else:
+        baseline = {'before_revision': previous['before_revision'], 'before_admission': previous['operation_id']}
+    request={**context,**baseline,'worktree':str(caller),'state_sha256':file_hash(store.state),'kind':'playwright-discovery',
+             'profile_sha256':digest(prior)}
     plan=owned_profile_installer(store,request,'preview',compatible=True)
     affected=[]
     outcomes={row['task_id']:row for row in store.outcomes() if row['disposition']=='completed'}
@@ -5611,7 +5622,7 @@ def playwright_refresh_view(store, state, context):
                 affected.append({'task_id':selected,'check_id':check['id'],'lane':recipe.get('lane'),
                                  'completed_contract':selected in outcomes,'previous_attempt_id':previous.get('attempt_id')})
     return {'kind':'playwright-discovery','task_id':task_id,'run_id':run['id'],'context':context,
-            'profile_sha256':request['profile_sha256'],'before_revision':request['before_revision'],
+            'profile_sha256':request['profile_sha256'], **baseline,
             'queue_sha256':file_hash(store.future),'state_sha256':request['state_sha256'],
             'plan':plan,'affected_checks':affected}
 
@@ -5705,8 +5716,19 @@ def playwright_profile_admission(store,payload):
         if profile_stop:
             phase='validate' if progress['stage']=='awaiting-validation' else 'implement'
             run.update(phase=phase,stop_reason=None,next_action='Reconcile affected check evidence before acceptance')
-        run.setdefault('compatible_profile_readmissions',[]).append({**retained,'admission':admitted})
-        store.save(text,state,update_navigation=False)
+        input_bytes = binding_path(caller, PLAYWRIGHT_DISCOVERY).read_bytes()
+        if digest(input_bytes) != retained['plan']['playwright_input']['after']:
+            raise WorkflowError('Approved Playwright bytes changed before retention')
+        ref = f".skill-tree/artifacts/profile-readmissions/{run['id'].lower()}/{retained['operation_id'].lower()}.json"
+        data = dump({'schema': 1, 'run_id': run['id'], 'operation_id': retained['operation_id'],
+                     'input': PLAYWRIGHT_DISCOVERY, 'base64': base64.b64encode(input_bytes).decode('ascii')})
+        existing = file_hash(store.owned(ref))
+        if existing is not None and existing != digest(data.encode()):
+            raise WorkflowError('Existing Playwright input evidence differs from the original operation')
+        store.expect_unchanged(ref, existing)
+        run.setdefault('compatible_profile_readmissions',[]).append({
+            **retained,'admission':admitted,'input_evidence':{'path':ref,'sha256':digest(data.encode())}})
+        store.save(text,state,{ref: data},update_navigation=False)
     return {'status':'admitted','run_id':run['id'],'task_id':retained['task_id'],'operation_id':retained['operation_id'],
             'admission':admitted,'affected_checks':retained['affected_checks'],
             'stop_reason':run.get('stop_reason'),'replayed':False}
