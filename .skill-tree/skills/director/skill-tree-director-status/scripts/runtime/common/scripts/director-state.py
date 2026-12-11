@@ -570,6 +570,11 @@ def _setup_file_proofs(root):
     return proofs
 
 
+def require_existing_project_head(path):
+    head = WS.local_git(path, 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}', accepted=(0, 1))
+    _require(not head.returncode, 'Create the first commit in the existing repository and retry the same Director project setup: ' + str(path))
+
+
 def _setup_project(path, kind, flavor, source, *, checkout_required=False):
     actions = ['create-directory'] if not path.exists() else []
     root, queue_id, repo_id = path, None, None
@@ -577,6 +582,8 @@ def _setup_project(path, kind, flavor, source, *, checkout_required=False):
     _require(not marker.is_symlink(), 'Restore the existing Git checkout identity before setup')
     git_root = _setup_git_root(path) if kind == 'existing' else None
     _require(not marker.exists() or git_root == path, 'Restore the existing Git checkout identity before setup')
+    if kind == 'existing' and git_root == path:
+        require_existing_project_head(path)
     if kind == 'existing' and not git_root:
         bare = WS.local_git(path, 'rev-parse', '--is-bare-repository', accepted=(0, 128))
         _require(bare.stdout.strip() != b'true', 'Director setup requires a worktree for an existing bare Git repository')

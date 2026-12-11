@@ -738,6 +738,31 @@ def prepared_pending_items(tasks, items, *, batched):
     return accepted
 
 
+def director_intake_request(work):
+    if 'items' in work:
+        request = {'intake_batch_id': work['intake_batch_id'], 'items': [director_intake_request(item) for item in work['items']]}
+        if 'full_cycle_partition' in work:
+            request['full_cycle_partition'] = work['full_cycle_partition']
+        return request
+    return {**{key: value for key, value in work.items() if key != 'acceptance'},
+            'expected_behavior': '\n'.join(work['acceptance'])}
+
+
+def intake_prose(payload, *, automatic_defect=False):
+    classification = payload.get('classification')
+    for field in ['description','expected_behavior']:
+        if not isinstance(payload.get(field),str) or not payload[field].strip(): raise WorkflowError('Intake requires understood '+field)
+    body='Description:\n- '+payload['description']+'\n\nExpected behavior:\n- '+payload['expected_behavior']
+    if classification is not None:
+        body+='\n\nRequest classification:\n- '+classification['kind']+': '+classification['reason']
+    for field,label in [('context','Current context'),('source','Source'),('priority_reason','Priority rationale')]:
+        if payload.get(field): body+='\n\n'+label+':\n- '+payload[field]
+    if automatic_defect and not payload.get('priority_reason'):
+        body+='\n\nPriority rationale:\n- Defect intake receives the highest open Pending, Prioritized or Backlog priority plus one; an empty queue uses the default-100 baseline.'
+    assert_prose(payload['title']+'\n'+body)
+    return body
+
+
 def intake_item(text,state,payload,batch_id,task_id,*,attach_to_run=True):
     tasks=parse(text)
     if not isinstance(payload,dict) or not isinstance(payload.get('title'),str) or not payload['title'].strip():
@@ -778,16 +803,7 @@ def intake_item(text,state,payload,batch_id,task_id,*,attach_to_run=True):
     if 'topic' in payload:meta['topic']=payload['topic']
     if batch_id is not None:meta['intake_batch_ids']=[batch_id]
     validate_metadata(meta,'Pending Queue')
-    for field in ['description','expected_behavior']:
-        if not isinstance(payload.get(field),str) or not payload[field].strip(): raise WorkflowError('Intake requires understood '+field)
-    body='Description:\n- '+payload['description']+'\n\nExpected behavior:\n- '+payload['expected_behavior']
-    if classification is not None:
-        body+='\n\nRequest classification:\n- '+classification['kind']+': '+classification['reason']
-    for field,label in [('context','Current context'),('source','Source'),('priority_reason','Priority rationale')]:
-        if payload.get(field): body+='\n\n'+label+':\n- '+payload[field]
-    if automatic_defect and not payload.get('priority_reason'):
-        body+='\n\nPriority rationale:\n- Defect intake receives the highest open Pending, Prioritized or Backlog priority plus one; an empty queue uses the default-100 baseline.'
-    assert_prose(payload['title']+'\n'+body)
+    body = intake_prose(payload, automatic_defect=automatic_defect)
     text=insert(text,'Pending Queue',render(payload['title'],meta,body))
     run=state['active_run'] if attach_to_run else None
     if run:
@@ -907,8 +923,10 @@ def workflow_error_request(payload):
     if ('task_id' in payload and not any(valid_id(payload['task_id'], prefix) for prefix in ('T', 'P', 'B'))
             or 'run_id' in payload and not valid_id(payload['run_id'], 'WR')):
         raise WorkflowError('Workflow error origin requires an exact task or run ID')
-    for key in fields - {'steps', 'evidence'}:
-        if not isinstance(payload[key], str) or not payload[key].strip():
+    for key in sorted(fields - {'steps', 'evidence'}):
+        if not isinstance(payload[key], str):
+            raise WorkflowError('Workflow error field ' + key + ' requires a string, received ' + type(payload[key]).__name__)
+        if not payload[key].strip():
             raise WorkflowError('Workflow error evidence requires a nonempty ' + key)
     for key in ('component', 'signature', 'title'):
         if len(payload[key].splitlines()) != 1 or len(payload[key]) > 512:

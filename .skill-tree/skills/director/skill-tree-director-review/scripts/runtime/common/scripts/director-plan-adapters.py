@@ -259,7 +259,7 @@ class DirectorPlans:
         objective = {'director_id': ledger['director_id'], 'objective_id': ledger['objective_id'],
                      'revision': ledger['revisions'][revision - 1]}
         sources = PlanSources(self.D, self.O, self.C, registry, bindings)
-        compiled = self.C.compile_plan(registry, objective, request, sources.qualify, sources.pin, sources.child_task)
+        compiled = self.C.compile_plan(registry, objective, request, sources.qualify, sources.pin, sources.child_task, self.D.WF)
         sources.validate_write_paths(self.registry.root, compiled['plan'])
         preview = {**compiled, 'objective_current': objective['revision']['sha256'] == ledger['current']['sha256']}
         return {**preview, 'preview_sha256': self.C.digest({'preview': preview, 'basis': basis})}
