@@ -184,7 +184,7 @@ if 'processing_recheck_id' in context:
  proof['processing_recheck']=processing_recheck()
 if operation=='skill-tree-pr-review-cycle' and 'publication_id' in context:
  review=w.owned_module('owned_plugin_review',Path(sys.argv[1]).with_name('pr-review-state.py'))
- publication=review._review_path(s,context['publication_id']);original=capture(publication)
+ publication=review._review_path(s.owned,context['publication_id']);original=capture(publication)
  frontier=review.review_phase_guard(s,context,phase)
  if original is None or frontier.get('publication_hash')!=hashlib.sha256(original).hexdigest():raise ValueError('The actual publication changed during review phase preparation')
  proof.update(frontier)
