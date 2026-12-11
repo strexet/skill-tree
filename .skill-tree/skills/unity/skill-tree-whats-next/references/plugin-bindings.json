@@ -6,7 +6,7 @@
     "references/decision-governance.md": "9c8e67477e2fb76a78b5e87df8d59f458688d45f889886f986e9513c45c30c92",
     "references/document-rules.md": "6a8500da7426257490a1c7f1234f4f4f4cb705e02e5271b947fb961b38872b69",
     "references/future-workflow.md": "dba55d636c5c495b39794c6bb9062b07bffa5346b32448f80850b21da696764c",
-    "references/installation-profile.md": "8555279ab73c745d7964fcc1c0ed7c6d0381c94811ef6e53a151951a914fb664",
+    "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "02ba0908361c8d60a843018e1fd00c00c08ef51dd40d33221b280b8cb6c4e3a2",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "1715ddfdc9c97fc1e4fe413c71a2683f76f688bf954e1fff74d4050a41ee1760",
@@ -23,7 +23,7 @@
     "scripts/run-workspaces.py": "445320e3a3353c9f470a71043d4accdfe22fdf0d386ac73dbcdcf666e50455e5",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
     "scripts/whats-next.py": "eb1e4f5bc5c5f5c3d70fb312edec043cb57408f84263f3308c00aed8bb0ff502",
-    "scripts/workflow-state.py": "0c8f9e3f8f0e99258beb262e1bf61e8699780c049e7b7f43329f748160974403"
+    "scripts/workflow-state.py": "1b33a55ce6d68873fbf13222399969667a557529424e7058d9fed01113bc7bf7"
   },
   "schema": 1
 }

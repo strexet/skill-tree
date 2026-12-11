@@ -1245,8 +1245,28 @@ function verifyCompatibleWorktree(root,request){
      (request.task_id!==undefined&&request.task_id!==run.current_task_id))
    throw Error('Select the exact stopped Web task and queue for Playwright discovery refresh');
  }
+ let admittedBytes;
+ let admitted;
+ if(request.before_admission!==undefined){
+  if(!playwright||typeof request.before_admission!=='string'||!/^OP-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(request.before_admission))
+   throw Error('Select the exact original Playwright admission');
+  const matches=(run.compatible_profile_readmissions||[]).filter(row=>row.kind==='playwright-discovery'&&row.operation_id===request.before_admission);
+  admitted=matches.length===1?matches[0]:null;
+  const relative='.skill-tree/artifacts/profile-readmissions/'+run.id.toLowerCase()+'/'+request.before_admission.toLowerCase()+'.json';
+  if(!admitted||admitted.before_revision!==request.before_revision||admitted.input_evidence?.path!==relative)
+   throw Error('The previous Playwright admission or evidence identity changed');
+  const carrier=setupProofBytes(root,relative,24*1024*1024);
+  if(!Buffer.isBuffer(carrier)||c.hash(carrier)!==admitted.input_evidence.sha256)
+   throw Error('The previous Playwright byte evidence is unavailable or changed');
+  const data=JSON.parse(carrier.toString('utf8'));
+  if(data.schema!==1||data.run_id!==run.id||data.operation_id!==admitted.operation_id||data.input!==inputName||typeof data.base64!=='string')
+   throw Error('The previous Playwright byte evidence belongs to another operation');
+  admittedBytes=Buffer.from(data.base64,'base64');
+  if(admittedBytes.toString('base64')!==data.base64||c.hash(admittedBytes)!==admitted.plan.playwright_input.after)
+   throw Error('The retained bytes differ from the previously admitted Playwright input');
+ }
  const baseline=state.task_progress?.[run.current_task_id]?.task_git_baseline?.head;
- if(![request.head,baseline,run.workspace.base_commit].includes(request.before_revision))
+ if(!admitted&&![request.head,baseline,run.workspace.base_commit].includes(request.before_revision))
   throw Error('Select an exact retained discovery input baseline');
  git(worktree,'merge-base','--is-ancestor',request.before_revision,request.head);
  const [beforeEntry,beforePath]=query(worktree,'ls-tree',request.before_revision,'--',inputName).split('\t');
@@ -1257,7 +1277,9 @@ function verifyCompatibleWorktree(root,request){
  if(!before||!index||beforePath!==inputName||indexPath!==inputName||before[1]!==index[1]||!Buffer.isBuffer(after)||
     Boolean(fs.lstatSync(c.safe(worktree,inputName)).mode&0o100)!==(before[1]==='100755'))
   throw Error('Compatibility requires exact regular discovery input with the original Git mode');
- const original=git(worktree,'cat-file','blob',before[2]);
+ if(admitted&&admitted.plan.playwright_input.mode!==before[1])
+  throw Error('The original Playwright mode differs from the admitted evidence');
+ const original=admittedBytes||git(worktree,'cat-file','blob',before[2]);
  const input=playwright?{before:c.hash(original),after:c.hash(after),mode:before[1],index_oid:index[2],
   fields:[inputName]}:comparePackageMetadata(original,after);
  if(playwright&&input.before===input.after)
@@ -1276,7 +1298,7 @@ function maintainCompatibleWorktreeProfile(root,request,mode){
   const state=c.readJson(root,WORKFLOW);
   const original=state.run_registry?.runs?.[request.run_id]?.compatible_profile_refresh;
   if(!original||original.operation_id!==request.operation_id||original.profile_sha256!==request.profile_sha256||
-     original.before_revision!==request.before_revision||request.plan.input!==inputName||c.json(original.plan)!==c.json(request.plan)||
+     original.before_revision!==request.before_revision||original.before_admission!==request.before_admission||request.plan.input!==inputName||c.json(original.plan)!==c.json(request.plan)||
      c.json(input)!==c.json(request.plan[inputProof])||
      (playwright&&(original.kind!==request.kind||original.queue_sha256!==request.queue_sha256||
         original.task_id!==request.task_id||!original.approval?.owner_instruction||

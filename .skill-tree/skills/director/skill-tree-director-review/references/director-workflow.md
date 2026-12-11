@@ -18,6 +18,10 @@ Use the shared root profile for areas in the same repository. External areas ret
 
 Read the [capability pins](director-capabilities.json). Accepted Narrative snapshots and representative fixture adapters retain separate identities. Unintegrated ArtWorkshop and logs adapters remain visible prerequisites. A source or fixture observation does not admit an unverified adapter.
 
+## Recover a device change
+
+When the device number changes at the same canonical checkout path, run `rebind-preview` with the exact Director ID, area ID, checkout and `recover_device` set to true. Inspect the repository, queue, inode and device numbers. Confirm through `rebind` with the same request and the reviewed `expected_preview_sha256`. A changed Git directory inode or an active queue writer requires reconciliation before recovery.
+
 ## Run managed Implement All
 
 Use the managed project route to identify the canonical queue, target and eligible Ready tasks. The default preview proposes the remainder outside the frozen scope of running and paused managed runs on that queue and target. The result includes active runs, exact proposed IDs and exclusion reasons. Use an exact selection to inspect a smaller scope. A blocked member holds that entire exact selection. When the proposal is empty, choose an eligible exact subset or resolve the listed hold.
