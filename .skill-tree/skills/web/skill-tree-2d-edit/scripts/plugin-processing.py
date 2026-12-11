@@ -961,8 +961,10 @@ def archived_or_controller(store, run_id):
     try:
         return wf._hook_controller(store, run_id)
     except wf.WorkflowError:
-        archived = store.root/'.skill-tree/history/runs'/('run-'+run_id.lower()+'.json')
-        receipt = json.loads(archived.read_text()) if wf.valid_id(run_id, 'WR') and archived.is_file() else {}
+        if not wf.valid_id(run_id, 'WR'):
+            raise
+        archived = wf._hook_safe(store.root, '.skill-tree/history/runs/run-'+run_id.lower()+'.json')
+        receipt = json.loads(archived.read_text()) if archived.is_file() else {}
         if receipt.get('id') == run_id and isinstance(receipt.get('finished_at'), str):
             return receipt
         raise
