@@ -165,12 +165,15 @@ class DirectedRecovery(unittest.TestCase):
         pub_id = 'e' * 32
         directory = self.root / '.skill-tree/history/publications'
         directory.mkdir(exist_ok=True)
-        publication = {'publication_id': pub_id, 'same_repository': True, 'status': 'merged', 'pr': {'id': 'PR-fixture'},
+        pr_helper = WF.owned_module('fixture_pr_receipts', Path(WF.__file__).with_name('pr-review-state.py'))
+        merge_request = {'operation': 'merge', 'head': source_head, 'target_branch': 'develop', 'number': 1,
+                         'method': 'merge', 'repository': 'fixture/recovery'}
+        publication = {'publication_id': pub_id, 'same_repository': True, 'status': 'merged', 'pr': {'id': 'PR-fixture', 'number': 1, 'url': 'https://github.com/fixture/recovery/pull/1'},
             'identity': {'repo_id': run['workspace']['repo_id'], 'remote': run['workspace']['remote'],
                          'remote_id': run['workspace']['remote_id'], 'source_branch': run['workspace']['branch'],
                          'target_branch': 'develop', 'base_oid': target, 'head': source_head},
             'authorization': {'origin': 'owner', 'pr': True, 'merge': True, 'target_branch': 'develop'},
-            'merge_commit': merged, 'operations': {'merge-1': {'state': 'confirmed', 'result': {'merged': True, 'sha': merged}}}}
+            'merge_commit': merged, 'operations': {'merge': {'request_digest': pr_helper.digest(merge_request), 'state': 'confirmed', 'result': {'merged': True, 'sha': merged}}}}
         record = directory / ('pub-' + pub_id + '.json')
         record.write_text(json.dumps(publication))
         key = {'director_run_id': case.parent_id}
@@ -184,13 +187,24 @@ class DirectedRecovery(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'provider merge is unconfirmed'):
             case.run.complete_assignment({**request, 'publication_id': pub_id})
         self.git(self.root, 'reset', '--soft', merged)
-        publication['operations']['merge-1']['state'] = 'prepared'
+        publication['operations']['merge']['state'] = 'prepared'
         record.write_text(json.dumps(publication))
         with self.assertRaisesRegex(ValueError, 'provider merge is unconfirmed'):
             case.run.complete_assignment({**request, 'publication_id': pub_id})
-        publication['operations']['merge-1']['state'] = 'confirmed'
+        publication['operations']['merge']['state'] = 'confirmed'
+        for wrong in ({'operation': 'publish'}, {'target_branch': 'elsewhere'}, {'number': 2},
+                      {'head': target}, {'method': 'squash'}, {'repository': 'other/fork'}):
+            publication['operations']['merge']['request_digest'] = pr_helper.digest({**merge_request, **wrong})
+            record.write_text(json.dumps(publication))
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, 'provider merge is unconfirmed'):
+                case.run.complete_assignment({**request, 'publication_id': pub_id})
+        publication['operations']['merge']['request_digest'] = pr_helper.digest(merge_request)
         record.write_text(json.dumps(publication))
         closed = case.run.complete_assignment({**request, 'publication_id': pub_id})
+        publication['operations']['arbitrary-original-key'] = publication['operations'].pop('merge')
+        record.write_text(json.dumps(publication))
+        replay = case.run.complete_assignment({**request, 'expected_run_sha256': closed['run_sha256'], 'publication_id': pub_id})
+        self.assertEqual(closed, replay)
         self.assertEqual(closed['receipt']['outcome_id'], outcome['id'])
         self.assertEqual(closed['receipt']['child_run_id'], run['id'])
 

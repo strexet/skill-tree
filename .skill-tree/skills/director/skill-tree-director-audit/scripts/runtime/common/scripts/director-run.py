@@ -1540,7 +1540,7 @@ class DirectorRun:
                 current_sha = self._write(rel, current, current_sha)
             return {'status': 'recorded', 'result': result, 'run_sha256': current_sha}
 
-    def _integrated_completion(self, child, spec, run, outcome, check, publication_id):
+    def _integrated_completion(self, child, spec, run, outcome, check, publication_id, merge_request=None):
         workspace = run['workspace']
         target = D.WS.checked_out_branch(child.root)
         base = spec['area']['qualification']['head']
@@ -1570,9 +1570,19 @@ class DirectorRun:
                 and authority.get('merge') is True and authority.get('target_branch') == workspace['base_branch'],
                 'The publication does not belong to the exact child source and authorized target')
             merged, source = record.get('merge_commit'), identity.get('head')
-            D._require(merged == target['head'] and any(key.startswith('merge-') and op.get('state') == 'confirmed'
-                       and op.get('result', {}).get('merged') is True and op['result'].get('sha') == merged
-                       for key, op in record.get('operations', {}).items()), 'The exact provider merge is unconfirmed')
+            pr = D.WF.owned_module('director_pr_receipts', Path(__file__).with_name('pr-review-state.py'))
+            repository = pr.merge_repository(child.root, record, {'pr': record['pr']})
+            required = {'operation': 'merge', 'head': source, 'target_branch': workspace['base_branch'],
+                        'number': record['pr']['number'], 'method': 'merge'}
+            request = merge_request if merge_request is not None else {**required, 'repository': repository}
+            D._require(isinstance(request, dict) and all(request.get(key) == value for key, value in required.items())
+                       and isinstance(request.get('repository'), str) and request['repository'].lower() == repository.lower(),
+                       'Completion requires a merge commit with the exact PR target and original child source')
+            signature = pr.digest(request)
+            D._require(merged == target['head'] and any(op.get('request_digest') == signature
+                       and op.get('state') == 'confirmed' and op.get('result', {}).get('merged') is True
+                       and op['result'].get('sha') == merged for op in record.get('operations', {}).values()),
+                       'The exact provider merge is unconfirmed')
             parents = D.WS.local_git_text(child.root, 'show', '-s', '--format=%P', merged).split()
             D._require(parents == [identity.get('base_oid'), source], 'The publication merge parents changed')
         D._require(merged == target['head'] and len(parents) == 2 and parents[1] == source
@@ -1589,7 +1599,8 @@ class DirectorRun:
         return merged
 
     def complete_assignment(self, payload):
-        D._object(payload, GUARD | {'assignment_id', 'outcome_id'}, {'publication_id'})
+        D._object(payload, GUARD | {'assignment_id', 'outcome_id'}, {'publication_id', 'merge_request'})
+        D._require('merge_request' not in payload or 'publication_id' in payload, 'Select the original publication for the merge request')
         run_id, name = payload['director_run_id'], payload['assignment_id']
         _, state, sha = self._load(run_id)
         _same_guard(sha, payload['expected_run_sha256'])
@@ -1637,7 +1648,7 @@ class DirectorRun:
                       else assignment['dispatches'].get('process', {}).get('result', {}).get('task_sha256'))
             D._require(D._sha(frozen) and matches[0].get('task_context', {}).get('content_fingerprint') == frozen,
                        'The terminal child outcome differs from the frozen assignment definition')
-            merged = self._integrated_completion(child, spec, actual, matches[0], check[0], payload.get('publication_id'))
+            merged = self._integrated_completion(child, spec, actual, matches[0], check[0], payload.get('publication_id'), payload.get('merge_request'))
             self.check_area(spec, approved_head=lambda _: merged)
         if 'implement_all' in state:
             reviewed = actual['delivery'].get('reviewed_source')
@@ -1657,7 +1668,7 @@ class DirectorRun:
             _same_guard(sha, payload['expected_run_sha256'])
             if integration_required:
                 self.check_area(spec, approved_head=lambda _: self._integrated_completion(
-                    child, spec, actual, matches[0], check[0], payload.get('publication_id')))
+                    child, spec, actual, matches[0], check[0], payload.get('publication_id'), payload.get('merge_request')))
             target = state['assignments'][name]
             previous = target.get('completed')
             D._require(previous is None or previous == completed, 'Child completion identity changed')

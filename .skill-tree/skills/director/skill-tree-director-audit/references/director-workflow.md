@@ -24,7 +24,7 @@ Run the child Core `advance` and `begin` commands in the selected checkout befor
 
 A corrected intake can encounter an assignment ID reserved by an earlier plan. A recorded child receipt identifies the original operation to replay. An uncertain receipt requires reconciliation of the original invocation. After cancellation and confirmed absence of a child receipt, use a fresh assignment ID for corrected work.
 
-For an ordinary assignment delivered through a separately recorded PR, pass the exact `publication_id` to `run-complete-assignment` alongside the outcome ID. The canonical target must be at the confirmed merge and the checked task inputs must still match. Core records a terminal cancellation when the sole directed task is cancelled. Use `finish` with the original child run ID to recover an older checkpoint that still holds the cancelled task claim.
+For an ordinary assignment delivered through a separately recorded PR, pass the exact `publication_id` to `run-complete-assignment` alongside the outcome ID. The canonical target must be at the confirmed two-parent merge, with the reviewed child head as second parent and unchanged checked task inputs. Squash and rebase delivery need separate evidence of the original checked commits and remain held. If the confirmed request used additional fields, supply its original JSON in `merge_request`. Core records a terminal cancellation when the sole directed task is cancelled. Use `finish` with the original child run ID to recover an older checkpoint that still holds the cancelled task claim.
 
 ## Run managed Implement All
 
