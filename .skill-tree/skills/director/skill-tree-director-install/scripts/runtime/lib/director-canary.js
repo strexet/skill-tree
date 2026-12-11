@@ -275,6 +275,7 @@ function reviewed(root, view, expected, {admitted = false} = {}) {
       event = JSON.parse(raw);
     }
     requireCanary(event?.schema === 1 && identity(event.id, 'E') && event.run_id === view.scope.run_id &&
+      additions[0] === 'run-events/' + event.run_id.toLowerCase() + '/' + event.id.toLowerCase() + '.json' &&
       event.queue_id === view.scope.queue_id && event.sequence === view.run_event_sequence + 1 &&
       now.state.run_registry.event_sequences?.[event.run_id] === event.sequence &&
       now.state.run_registry.applied_events?.at(-1) === event.id && same(event.checkpoint_before, view.original_run) &&

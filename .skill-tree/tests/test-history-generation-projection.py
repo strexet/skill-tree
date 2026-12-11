@@ -62,6 +62,40 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual({p:p.read_bytes() for p in self.original},self.original)
         self.assertEqual(wf.archive_events(self.store,self.rid,restore=True)['changed'],0)
 
+    def test_correct_digests_cannot_rebind_an_event_to_another_id_or_run(self):
+        wf.archive_events(self.store,self.rid)
+        first,second=sorted(self.original)[:2]
+        saved=second.read_bytes()
+        second.write_bytes(first.read_bytes())
+        for operation in (lambda:wf.event_bytes(self.store,second),lambda:wf.archive_events(self.store,self.rid),
+                          lambda:wf.archive_events(self.store,self.rid,restore=True)):
+            with self.assertRaisesRegex(wf.WorkflowError,'identity'):
+                operation()
+        second.write_bytes(saved)
+        peer=wf.identity('WR')
+        foreign=first.parent.parent/peer.lower()/first.name
+        foreign.parent.mkdir()
+        foreign.write_bytes(first.read_bytes())
+        for operation in (lambda:wf.event_bytes(self.store,foreign),lambda:wf.archive_events(self.store,peer)):
+            with self.assertRaisesRegex(wf.WorkflowError,'identity'):
+                operation()
+
+    def test_cached_chunk_rechecks_content_after_an_equal_size_in_place_write(self):
+        wf.archive_events(self.store,self.rid)
+        event=next(iter(self.original))
+        pointer=json.loads(event.read_bytes())
+        chunk=self.store.owned(wf.EVENT_CHUNKS+pointer['chunk']+'.z64')
+        self.assertEqual(wf.event_bytes(self.store,event),self.original[event])
+        original=chunk.read_bytes()
+        changed=bytearray(original)
+        # Another member can change while the selected member remains byte-identical.
+        changed[-2]=ord('A') if changed[-2]!=ord('A') else ord('B')
+        retained=(17,4321,len(original),1700000000123000000,1700000000123000000)
+        with patch.object(wf,'ledger_generation',return_value=retained):
+            chunk.write_bytes(changed)
+            with self.assertRaisesRegex(wf.WorkflowError,'Corrupt run event chunk'):
+                wf.event_bytes(self.store,event)
+
 
 class CanonicalHistoryTests(unittest.TestCase):
     setUp=fixture.RunWorkspaceTests.setUp
@@ -82,6 +116,14 @@ class CanonicalHistoryTests(unittest.TestCase):
         originals={p:wf.event_bytes(store,p) for p in folder.glob('e-*.json')}
         self.assertGreater(wf.archive_events(store,run['id'])['changed'],0)
         self.assertEqual(exported(),before)
+        files=sorted(originals)
+        first,second=files[:2]
+        original_pointer=second.read_bytes()
+        second.write_bytes(first.read_bytes())
+        with self.assertRaisesRegex(wf.WorkflowError,'identity'):
+            exported()
+        self.assertEqual((store.source_root/'.skill-tree/run-evidence'/run['id'].lower()/'events.json').read_bytes(),before)
+        second.write_bytes(original_pointer)
         package=json.loads(before)
         order=[ev['sequence'] for ev in package['events']]
         self.assertEqual(order,sorted(set(order)))
@@ -108,6 +150,10 @@ class CanonicalHistoryTests(unittest.TestCase):
             self.assertEqual(store.outcomes(),ordinary)
             self.assertEqual(store.completed_outcome_ids(),ids)
         ledger.write_text(first);compare()
+        retained=(17,4321,len(first),1700000000123000000,1700000000123000000)
+        with patch.object(wf,'ledger_generation',return_value=retained):
+            ledger.write_text(first); self.assertEqual(store.completed_outcome_ids(),{a})
+            ledger.write_text(second); self.assertEqual(store.completed_outcome_ids(),{b})
         save=ledger.stat()
         ledger.write_text(second);os.utime(ledger,ns=(save.st_atime_ns,save.st_mtime_ns));compare()
         with ledger.open('a') as stream:

@@ -78,6 +78,21 @@ class TransactionTests(unittest.TestCase):
                 self.assertEqual((self.store.root/self.first).read_text(),'one')
                 self.assertEqual((self.store.root/self.second).read_text(),'two')
 
+    def test_independent_file_edit_while_the_replacement_is_staged(self):
+        self.put(self.first,'before')
+        real_fsync=wf.os.fsync
+        def edit_during_flush(fd):
+            result=real_fsync(fd)
+            if getattr(self.store,'_replay_write',None):
+                self.put(self.first,'independent edit')
+            return result
+        with self.store.lock():
+            self.store.owned(self.first)
+            with patch.object(wf.os,'fsync',side_effect=edit_during_flush), self.assertRaises(wf.WorkflowError):
+                self.store.commit({self.first:'planned'})
+        self.assertEqual((self.store.root/self.first).read_text(),'independent edit')
+        self.assertTrue((self.store.base/'.transaction.json').is_file())
+
     def test_writer_hashes_only_exact_dependencies_across_unrelated_histories(self):
         def touched():
             with patch.object(wf,'file_hash',wraps=wf.file_hash) as hashes:

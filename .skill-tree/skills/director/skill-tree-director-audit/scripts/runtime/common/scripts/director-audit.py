@@ -358,9 +358,9 @@ def _events(root, worktree, selection, queue_id, run_id, registry):
         event_id = 'E-' + path.stem[2:]
         if selected and event_id not in selected:
             continue
-        content = D.WF.event_bytes(D.WF.Store(root, route_queue=False, neutral=True), path)
+        content, entry = D.WF.read_run_event(D.WF.Store(root, route_queue=False, neutral=True), path)
         D._require(0 < len(content) <= 16 * 1024 * 1024, 'Selected audit event has invalid size')
-        entry, digest = json.loads(content), D.WF.digest(content)
+        digest = D.WF.digest(content)
         D._require(entry is not None and entry['id'] == event_id, 'Canonical event identity and filename differ')
         result[event_id] = _event(entry, digest, 'canonical', queue_id, run_id, registry)
     reviewed = selection.get('journal_export_sha256')

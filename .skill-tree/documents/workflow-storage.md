@@ -8,29 +8,33 @@ The same transaction increments a local receipt under the canonical writer. Each
 
 | Unrelated events | Baseline | Scoped writer |
 | ---: | ---: | ---: |
-| 0 | 6.92 | 7.20 |
-| 64 | 13.87 | 7.44 |
-| 512 | 58.48 | 7.25 |
-| 6,229 | 685.76 | 7.94 |
+| 0 | 7.09 | 7.26 |
+| 64 | 13.97 | 7.28 |
+| 512 | 60.73 | 7.34 |
+| 6,229 | 610.43 | 7.07 |
 
-The full journal produced an 86.4-fold reduction in writer duration. The empty journal incurred a 0.28 ms increase. Independent edits to an observed input, an expected-absent file or a destination prevent a conflicting commit or recovery. Controlled failures before each replacement preserved edits made by a second operator.
+The full journal produced an 86.4-fold reduction in receipt write duration. With an empty journal the baseline and candidate took 7.09 ms and 7.26 ms. Five separate trials per generation ran the production Pending intake, restoring identical queue bytes before every invocation. With no added events, intake took 177.26 ms and 215.74 ms. With 6,229 events, intake took 766.08 ms and 209.98 ms, a 3.65-fold reduction.
 
-An integration test paused the remote fetch after the durable run, task claims and remote revision existed. Another canonical writer admitted an unrelated task during the pause. The regression also covers overlapping path and branch claims, transport failure, changed remote identity or branch, lost Git response and a foreign owner marker.
+Independent edits to an observed input, an expected-absent file or a destination prevent a conflicting commit or recovery. Controlled failures before each replacement preserved edits made by a second operator. An edit during staged-file flush also stopped replacement.
+
+An integration test paused the remote fetch after the durable run, task claims and remote revision existed. Another canonical writer admitted an unrelated task during the pause. The regression covers overlapping path and branch claims, transport failure, changed remote identity or branch, lost Git response and a foreign owner marker.
 
 ## Archive
 
-Archive size was 150,031,926 bytes including 148 chunks and 1,435,929 bytes of event references. The original size was 595,384,189 bytes. All 6,229 original byte strings passed SHA-256 verification. Building the archive took 17.52 seconds on the measured host. Each event has an independently compressed member and a bounded offset lookup.
+Archive size was 150,031,926 bytes including 148 chunks and 1,435,929 bytes of event references. The original size was 595,384,189 bytes. All 6,229 original byte strings passed SHA-256 verification. Building the archive took 15.26 seconds on the measured host. Each event has an independently compressed member and a bounded offset lookup. The reader verifies the complete chunk from current bytes on every access. The decoded event ID and run ID must match the logical path, including during archive replay, restoration and portable export.
 
 | Identical sample of 64 scattered events | Legacy JSON | Archive |
 | --- | ---: | ---: |
-| Fresh process, verified reads | 12.39 ms | 71.91 ms |
-| Fresh process, including interpreter startup | 175.80 ms | 248.43 ms |
-| Repeated verified sample | 13.54 ms | 32.80 ms |
+| Fresh process, verified reads | 19.47 ms | 82.75 ms |
+| Fresh process, including interpreter startup | 181.26 ms | 245.26 ms |
+| Repeated verified sample | 20.24 ms | 86.19 ms |
 
-Five fresh Python processes started with empty application caches. The in-process medians cover seven measurements. The operating system retained the file cache. A repeated archive lookup for one event took 0.273 ms, compared with 0.594 ms after clearing the application caches. Whole-chunk validation for the sampled 195,820-byte file took 0.215 ms. The reader retains up to 256 checked file generations and two decoded members. The 3.97-fold storage reduction benefits retained history. On the measured scattered sample, verified historical reads cost 2.42 times as much after warmup and 5.81 times as much on the first read in a fresh process. The archive and restore commands select an exact run so operators can retain hot histories in the current event format.
+Five fresh Python processes started with empty application caches. The in-process medians cover seven measurements. The operating system retained the file cache. A repeated archive lookup for one event took 0.379 ms, compared with 0.402 ms after clearing the application cache. Whole-chunk validation for the sampled 195,820-byte file took 0.122 ms. The reader retains up to two decoded members keyed by the exact compressed bytes.
+
+The 3.97-fold storage reduction benefits retained history. On the measured scattered sample, verified historical reads cost 4.26 times as much after warmup and 4.25 times as much on the first read in a fresh process. The archive and restore commands select an exact run so operators can retain hot histories in the current event format.
 
 ## Outcome ledger
 
-The measured queue contained 423 outcomes and 421 completed task IDs. Both readers produced equal full state and completed identities. Seven-trial medians were 36.97 ms and 16.87 ms for baseline and candidate full-state loads. Parsing the ordinary ledger took 20.63 ms. Building the index took 21.75 ms, a generation hit took 0.109 ms, validating a byte-identical file replacement including the replacement took 4.72 ms, and the full-content fallback took 3.09 ms. Regression cases cover replay, append, replacement, truncation, independent result mutation and an equal-length rewrite with restored mtime.
+The measured queue contained 424 outcomes and 422 completed task IDs. Both readers produced equal full state and completed identities. Seven-trial medians were 35.10 ms and 18.29 ms for baseline and candidate full-state loads. Parsing the ordinary ledger took 19.71 ms. Building the index took 21.70 ms. A generation hit including SHA-256 over current bytes took 2.98 ms. Hash validation alone took 2.87 ms, validating a byte-identical file replacement including replacement took 4.84 ms, and returning independent full rows from an empty index took 55.98 ms. Regression cases cover replay, append, replacement, truncation, independent result mutation and different bytes under the same observed device, inode, size, mtime and ctime.
 
 The executable comparison is `.skill-tree/tests/benchmark-store-history.py PROJECT COHORT --baseline-scripts BASE_SCRIPTS --output RESULT`. The measured values and generation digests are recorded in `.skill-tree/tests/fixtures/store-history/measured.json`.

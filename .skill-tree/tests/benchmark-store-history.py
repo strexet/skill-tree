@@ -75,6 +75,23 @@ def main():
             report['core_input_sha256'][relative] = wf.file_hash(dest)
         store = wf.Store(root, route_queue=False, neutral=True)
         before = old.Store(root, route_queue=False, neutral=True)
+        snapshots={relative:(target/relative).read_bytes() for relative in report['core_input_sha256']}
+        def reset_queue():
+            for relative, content in snapshots.items():
+                (target/relative).write_bytes(content)
+        def intake_time(module):
+            samples=[]
+            for _ in range(5):
+                reset_queue()
+                view=module.Store(root, route_queue=False, neutral=True)
+                start=time.perf_counter_ns()
+                receipt=module.intake(view,{'title':'Measured Pending receipt','description':'Measure an isolated queue write.',
+                                           'expected_behavior':'Preserve the other task definitions.'})
+                samples.append((time.perf_counter_ns()-start)/1e6)
+                assert receipt['id'] in view.text()
+            reset_queue()
+            return {'samples':len(samples), 'median_ms':statistics.median(samples)}
+        report['pending_intake']=[]
         count = raw_size = 0
         for goal in sorted(set([0, min(64,len(paths)), min(512,len(paths)),len(paths)])):
             for relative in paths[count:goal]:
@@ -98,6 +115,8 @@ def main():
             report['writer'].append({'events':goal, 'raw_bytes':raw_size,
                                      'baseline':durations(lambda:transaction(before)),
                                      'candidate':durations(lambda:transaction(store))})
+            if goal in {0,len(paths)}:
+                report['pending_intake'].append({'events':goal,'baseline':intake_time(old),'candidate':intake_time(wf)})
         sample=paths[:min(64,len(paths))]
         selection=root/'sample.json'
         selection.write_text(json.dumps({rel:frozen[rel] for rel in sample}))
@@ -120,13 +139,13 @@ def main():
         def lookup():
             return verified_lookup()
         def cold():
-            wf.inflate_events.cache_clear(); wf.verify_event_chunk.cache_clear()
+            wf.inflate_events.cache_clear()
             return lookup()
         report['archive_lookup_cold']=durations(cold)
         report['archive_lookup_repeated_sample']=durations(lookup)
         hot=target/sample[0]
         def one_cold():
-            wf.inflate_events.cache_clear(); wf.verify_event_chunk.cache_clear()
+            wf.inflate_events.cache_clear()
             return wf.event_bytes(store,hot)
         report['one_event_cold']=durations(one_cold)
         report['one_event_warm']=durations(lambda:wf.event_bytes(store,hot))
@@ -134,9 +153,9 @@ def main():
         pointer=json.loads(hot.read_bytes())
         chunk=store.owned(wf.EVENT_CHUNKS+pointer['chunk']+'.z64')
         report['full_chunk_validation']={'bytes':chunk.stat().st_size,
-              **durations(lambda:wf.verify_event_chunk.__wrapped__(chunk,pointer['chunk'],wf.ledger_generation(chunk)))}
+              **durations(lambda:wf.verified_event_chunk(chunk,pointer['chunk']))}
         report['lookup_sample']=len(sample)
-        report['cache_conditions']={'max_chunk_fingerprints':256,'max_inflated_members':2,'os_file_cache':'not reset',
+        report['cache_conditions']={'max_chunk_fingerprints':0,'max_inflated_members':2,'os_file_cache':'not reset',
                                     'fresh_process':'New interpreter and empty application caches on each repetition'}
         report['reconstructed_events']=sum(wf.digest(wf.event_bytes(store,target/rel))==frozen[rel] for rel in paths)
         assert report['reconstructed_events']==len(paths)
@@ -159,9 +178,13 @@ def main():
                           'generation_validation_with_replace':durations(validate),
                           'hit':durations(store.completed_outcome_ids),
                           'fallback_full_content_validation':None}
-        from unittest.mock import patch
-        with patch.object(wf,'precise_generation',return_value=False):
-            report['ledger']['fallback_full_content_validation']=durations(store.completed_outcome_ids)
+        # Mutable files acquire a content generation on every lookup, including hits.
+        report['ledger']['full_content_validation']=durations(lambda:wf.file_hash(ledger))
+        def fallback():
+            del store._outcome_projection
+            assert store.outcomes()==rows
+        report['ledger']['fallback_full_read_without_index']=durations(fallback)
+        del report['ledger']['fallback_full_content_validation']
     args.output.write_text(json.dumps(report,indent=2)+'\n')
 
 
