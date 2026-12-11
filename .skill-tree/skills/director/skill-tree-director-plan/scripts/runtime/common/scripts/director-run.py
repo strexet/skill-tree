@@ -725,11 +725,77 @@ class DirectorRun:
                     assignment['profile_setup_prerequisite'] = 'Recover the original child Git workspace before profile setup'
         return view
 
-    def status(self, payload):
-        D._object(payload, {'director_run_id'})
+    def _status_receipt(self, state, spec, operation, entry, children, helper):
+        area = spec['area']
+        binding = tuple(area[key] for key in ('id', 'repo_id', 'queue_id', 'scope'))
+        if binding not in children:
+            root = self.check_area(spec, receipt_only=True)
+            child = D.WF.Store(root, route_queue=False, neutral=True)
+            helper._require_read_handoff(child)
+            helper.canonical_owner(child, area['queue_id'])
+            children[binding] = child
+        child = children[binding]
+        helper._require_read_handoff(child)
+        identity, key = helper.envelope(operation, self._envelope(state, spec))
+        _, receipt = helper._receipt(child, identity, key)
+        helper._require_read_handoff(child)
+        D._require(receipt and receipt['receipt_sha256'] == entry.get('receipt_sha256')
+                   and receipt['semantic_sha256'] == entry.get('semantic_sha256')
+                   and receipt['plan_sha256'] == state['plan_sha256'],
+                   f"Original dispatch receipt changed for {spec['id']}/{operation}")
+        return receipt
+
+    def status(self, payload, *, compact_receipts=None):
+        D._object(payload, {'director_run_id'}, {'expected_run_sha256', 'assignment_id', 'dispatch_receipt_sha256'})
         _, state, sha = self._load(payload['director_run_id'])
+        if 'expected_run_sha256' in payload:
+            _same_guard(sha, payload['expected_run_sha256'])
         plan = self._plan_for(state)
-        return self._profile_setup_view(state, self._view(state, sha, plan), plan)
+        view = self._profile_setup_view(state, self._view(state, sha, plan), plan)
+        fields = {key: view[key] for key in ('director_run_id', 'plan_sha256', 'phase', 'run_sha256')}
+        if 'assignment_id' in payload or 'dispatch_receipt_sha256' in payload:
+            name = payload.get('assignment_id')
+            D._require(compact_receipts is None and D._token(name) and name in view['assignments'],
+                       'Select one exact assignment for Director status detail')
+            detail = view['assignments'][name]
+            if 'dispatch_receipt_sha256' not in payload:
+                return {**fields, 'assignment_id': name, 'assignment': detail}
+            requested = payload['dispatch_receipt_sha256']
+            D._require(D._sha(requested), 'Select the original recorded dispatch receipt SHA-256')
+            matches = [(op, entry) for op, entry in detail['dispatches'].items()
+                       if entry['status'] == 'recorded' and entry.get('receipt_sha256') == requested]
+            D._require(len(matches) == 1, 'Recorded dispatch receipt does not match the selected assignment')
+            spec = next(spec for spec in plan['assignments'] if spec['id'] == name)
+            op, entry = matches[0]
+            receipt = self._status_receipt(state, spec, op, entry, {}, D.WF.director_dispatch_helper())
+            _same_guard(self._load(payload['director_run_id'])[2], sha)
+            return {**fields, 'assignment_id': name, 'operation': op, 'dispatch_receipt': receipt}
+        if compact_receipts is None:
+            return view
+        children, counts, pending_dispositions = {}, {}, {}
+        helper = D.WF.director_dispatch_helper()
+        for spec in plan['assignments']:
+            assignment = view['assignments'].get(spec['id'])
+            if assignment is None:
+                continue
+            for operation, entry in assignment['dispatches'].items():
+                disposition = entry['status']
+                if disposition == 'recorded':
+                    receipt = self._status_receipt(state, spec, operation, entry, children, helper)
+                    if operation == 'process':
+                        for decision in receipt['result'].get('dispositions', {}).values():
+                            status = decision['status']
+                            pending_dispositions[status] = pending_dispositions.get(status, 0) + 1
+                dispositions = counts.setdefault(operation, {})
+                dispositions[disposition] = dispositions.get(disposition, 0) + 1
+        _same_guard(self._load(payload['director_run_id'])[2], sha)
+        assignments = view['assignments'].values()
+        return {**fields, 'assignment_count': len(assignments), 'dispatch_counts': counts,
+                'pending_disposition_counts': pending_dispositions,
+                'waiting_count': sum(bool(row['waiting']) for row in assignments),
+                'blocked_count': sum(bool(row['blocker'] or row.get('profile_setup_prerequisite'))
+                                     for row in assignments),
+                'receipt': D.WF.retain_output_receipt(compact_receipts, D.WF.dump(view))}
 
     def _supervise_now(self):
         return datetime.now(timezone.utc)
@@ -1813,7 +1879,7 @@ class DirectorRun:
             return {'status': 'delivered', 'question': question, 'delivery': delivery, 'run_sha256': sha}
 
 
-def run(registry, planner, command, payload):
+def run(registry, planner, command, payload, *, compact_receipts=None):
     """Production bindings reuse registered plan and canonical owner sources."""
     source_adapter = D.WF.owned_module('director_plan_runtime', Path(__file__).with_name('director-plan-adapters.py'))
     handoff_adapter = D.WF.owned_module('director_handoff_runtime', Path(__file__).with_name('director-handoff.py'))
@@ -1865,7 +1931,9 @@ def run(registry, planner, command, payload):
         child = D.WF.Store(Path(payload['checkout']), neutral=True)
         target = D.WS.checked_out_branch(child.root)
         return engine.managed_selection(child, payload['queue_id'], target, payload.get('task_ids'))
-    methods = {'run-start': engine.start, 'run-status': engine.status, 'run-dispatch': engine.dispatch, 'verify-intake': engine.verify_intake,
+    if command == 'run-status':
+        return engine.status(payload, compact_receipts=compact_receipts)
+    methods = {'run-start': engine.start, 'run-dispatch': engine.dispatch, 'verify-intake': engine.verify_intake,
                'run-complete-assignment': engine.complete_assignment, 'run-supervise': engine.supervise,
                'run-advance-all': engine.advance_all,
                'decide-open': engine.open_question, 'decide-answer': engine.answer}

@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "b1dda2390928eaeb632c74e37d2343e06a15535bde5e1b7710a75483e3c95409",
+  "identity": "33b16e3dedd4e0ba376211d4099d4dd7c689a508dc258d30bff3876246f065b4",
   "operation": "skill-tree-pr-review-cycle",
   "operations": {
     "skill-tree-2d": {
@@ -3755,11 +3755,11 @@
     "references/installation-profile.md": "8555279ab73c745d7964fcc1c0ed7c6d0381c94811ef6e53a151951a914fb664",
     "references/pending-task-intake.md": "02ba0908361c8d60a843018e1fd00c00c08ef51dd40d33221b280b8cb6c4e3a2",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    "references/pr-review-cycle.md": "8793157e6bfc129c3d20797a052367e1cdb5f79c9c43921e8dd92d961e23dc44",
+    "references/pr-review-cycle.md": "f47b8434806d043f3fba86e88a4eea7d7589261487db821469798865043b4cd6",
     "references/project-profile.md": "7c778898e245dfbf6e43e69bd446005255c1dfb363a264d440024e8ffc316f41",
     "references/run-workspaces.md": "b4ae9404d80b4d68e4d6978fc34db96ab372ee135b8c96d47fa598368f5129ce",
     "references/validation-policy.md": "4a411d09f2f1a86591c85a1461de1f8de95596b56c55e922d8097b939a58cbda",
-    "references/workflow-metadata.md": "9b393039010e5e98f637b3adcff9672f5d635a67fbe5fcc1e93a0c27a8dc424d",
+    "references/workflow-metadata.md": "9a0032ab8c79fbfb81a0a790cf4cc56b702482860915369a3fbe7a8aad2a07d6",
     "scripts/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "950447a46b4f67c29df681c25423d8c7064f5b3cffed2ed6382782211e656286",
@@ -3775,11 +3775,11 @@
     "scripts/plugin-registry.js": "7aefa14eab27e35d9687842e1d2ed0b2b5fc52c8dad4ccb1c0c6fa71ecdf7005",
     "scripts/plugin-runtime.js": "62caaa416cb4f375fef45edb71c1cbe3b2f9c0acb734a95e0b9099470cf6c8a5",
     "scripts/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
-    "scripts/pr-review-state.py": "dfc065490905f32dc3b03946501005ced3c577abad51e97d3fcf20fe2851c5dc",
+    "scripts/pr-review-state.py": "16a200e2a4272c9383fe01759cd542c60c311abca1c54f4d174fe7403e83cee1",
     "scripts/run-workspaces.py": "445320e3a3353c9f470a71043d4accdfe22fdf0d386ac73dbcdcf666e50455e5",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
-    "scripts/workflow-state.py": "75056ce9b2ff21878595522d5af96c950320134dd1ab7bd1047b197860efaa51"
+    "scripts/workflow-state.py": "876d1c554f1810d6167ac9e2c228226910f7307a2b4eca22947a30ef328b6660"
   },
   "packages": {},
   "parameter_defaults": {},

@@ -2,6 +2,10 @@
 
 ## Ownership and locations
 
+For an ordinary refresh handoff, run `workflow-state.py refresh <repository> --compact-receipts <directory>` with the usual source guard and run selection. Choose an existing local directory for the complete receipts. The compact result carries the queue ID, source hash, selected run ID, phase and stop reason. A legacy queue can have a null queue ID. An idle queue has a null run ID and phase.
+
+The `receipt` reference names a private file containing the exact UTF-8 bytes of the complete command output and the SHA-256 of the file. Save the compact JSON and use `workflow-state.py receipt-read <repository> --input <compact.json>` to verify and print the original bytes, including after the queue changes. Keep the receipt directory for as long as a consumer needs the referenced bytes. Callers that need the complete JSON immediately can use the existing command without the compact option.
+
 `.skill-tree/skill-tree.json` indexes current repository paths, ownership, catalog, generation relationships, validation commands, policy references and audit freshness. Portable paths are repository-relative. Policy references never grant authorization.
 
 `.skill-tree/documents/future.md` owns task definitions. Queue order: Pending Queue, Prioritized Next Changes, Backlog. Each task uses a level-three heading followed immediately by a fenced yaml block containing the fixed fields below. JSON-compatible scalar/list values keep parsing deterministic.

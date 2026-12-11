@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "795c7c456d7a99f8d9cd8b9b0dcfb41cb510d475e2ea5ae5a46b4a284ab6400b",
+  "identity": "a9f5e98077ade6a421e0d5e3825631438ccf3837305a8cb345fb639970a61106",
   "operation": "skill-tree-implement-next-future-task",
   "operations": {
     "skill-tree-2d": {
@@ -3765,7 +3765,7 @@
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
     "references/validation-policy.md": "4a411d09f2f1a86591c85a1461de1f8de95596b56c55e922d8097b939a58cbda",
-    "references/workflow-metadata.md": "9b393039010e5e98f637b3adcff9672f5d635a67fbe5fcc1e93a0c27a8dc424d",
+    "references/workflow-metadata.md": "9a0032ab8c79fbfb81a0a790cf4cc56b702482860915369a3fbe7a8aad2a07d6",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "950447a46b4f67c29df681c25423d8c7064f5b3cffed2ed6382782211e656286",
     "scripts/director-dispatch.py": "98b3a349f78a0ef51a7eee0b4b65ae6eea4bd71b612700e7b4f3813f512e3869",
@@ -3784,7 +3784,7 @@
     "scripts/select-prioritized-task.py": "93f12ac5a333fb072bf8d9d849d08e3b422af856d582d492902647efe35c896f",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
-    "scripts/workflow-state.py": "75056ce9b2ff21878595522d5af96c950320134dd1ab7bd1047b197860efaa51"
+    "scripts/workflow-state.py": "876d1c554f1810d6167ac9e2c228226910f7307a2b4eca22947a30ef328b6660"
   },
   "packages": {},
   "parameter_defaults": {},

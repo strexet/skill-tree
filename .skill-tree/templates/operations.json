@@ -423,7 +423,7 @@
     "sections": [
       {
         "id": "operation",
-        "text": "Use scripts/director-entry.py status and plan-context with exact read-only selectors. Report prerequisites, dirty scope, resource conflicts, link availability and unsupported coverage. Read run-status for the exact Director run. Status never continues or repairs work. Read the [Director contract](references/director-workflow.md). The project_work view shows a bounded task list, total task count, and queue-level run and outcome identities. Use project_work with area_id and optional exact run_id to focus on one whole project. Show whether each run has verified Director assignment coverage and offer adopt-preview when a completed direct run is eligible for an exact adoption check."
+        "text": "Use scripts/director-entry.py status and plan-context with exact read-only selectors. Report prerequisites, dirty scope, resource conflicts, link availability and unsupported coverage. For routine counts, read run-status for the exact Director run with --compact-receipts and an existing local receipt directory. Use the returned digest for assignment detail. Status never continues or repairs work. Read the [Director contract](references/director-workflow.md). The project_work view shows a bounded task list, total task count, and queue-level run and outcome identities. Use project_work with area_id and optional exact run_id to focus on one whole project. Show whether each run has verified Director assignment coverage and offer adopt-preview when a completed direct run is eligible for an exact adoption check."
       }
     ]
   },
