@@ -114,6 +114,64 @@ def file_hash(path):
 def dump(value):
     return json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True)+'\n'
 
+
+def compact_receipt_directory(directory):
+    directory = Path(directory).resolve(strict=True)
+    if not directory.is_dir():
+        raise WorkflowError('Select an existing directory for complete receipts')
+    return directory
+
+
+def read_output_receipt(reference):
+    if not isinstance(reference, dict) or set(reference) != {'path', 'sha256'}:
+        raise WorkflowError('Select the complete output receipt path and SHA-256')
+    sha, location = reference['sha256'], reference['path']
+    if (not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{64}', sha)
+            or not isinstance(location, str)):
+        raise WorkflowError('Invalid complete output receipt reference')
+    path = Path(location)
+    if not path.is_absolute() or path.name != sha + '.json':
+        raise WorkflowError('The complete output receipt path must match its SHA-256')
+    expected = path.lstat()
+    if not stat.S_ISREG(expected.st_mode):
+        raise WorkflowError('The complete output receipt must be a regular file')
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
+    with os.fdopen(os.open(path, flags), 'rb') as stream:
+        if not os.path.samestat(expected, os.fstat(stream.fileno())):
+            raise WorkflowError('The complete output receipt changed before opening')
+        data = stream.read()
+    if digest(data) != sha:
+        raise WorkflowError('The complete output receipt bytes changed')
+    return data.decode('utf-8')
+
+
+def retain_output_receipt(directory, output):
+    data = output.encode('utf-8')
+    sha = digest(data)
+    path = directory / (sha + '.json')
+    reference = {'path': str(path), 'sha256': sha}
+    # Publish only complete bytes. Concurrent equivalent outputs share one immutable name.
+    descriptor, temporary = tempfile.mkstemp(dir=directory, prefix='.receipt-')
+    try:
+        with os.fdopen(descriptor, 'wb') as pending:
+            pending.write(data)
+        try:
+            os.link(temporary, path)
+        except FileExistsError:
+            pass
+        read_output_receipt(reference)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    return reference
+
+
+def refresh_summary(result):
+    active = result.get('active_run') or {}
+    return {'queue_id': result.get('run_registry', {}).get('queue_id'),
+            'source_hash': result['source_hash'], 'run_id': active.get('id'),
+            'phase': active.get('phase'), 'stop_reason': active.get('stop_reason')}
+
+
 def prose_diagnostics(text):
     path=Path(__file__).with_name('validate-document-rules.py')
     rules=owned_module('skill_tree_document_rules',path)
@@ -10391,8 +10449,10 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','validation-impact','validation-preflight','runs','export-run','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','validation-impact','validation-preflight','runs','export-run','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
+    parser.add_argument('--compact-receipts',type=Path,metavar='DIR',
+                        help='Return the compact refresh result and retain its complete output in DIR.')
     parser.add_argument('--standalone',action='store_true',help='Use the canonical queue and selected checkout without attaching to a registered controller.')
     parser.add_argument('--preview',type=Path,help='Retained Force Process Preview JSON')
     parser.add_argument('--receipt',type=Path,help='Original Process Pending receipt JSON')
@@ -10401,6 +10461,15 @@ def main(argv=None):
     args=parser.parse_args(argv)
     try:
         cmd=args.command
+        if args.compact_receipts is not None:
+            if cmd != 'refresh':
+                raise WorkflowError('Only refresh accepts --compact-receipts')
+            directory = compact_receipt_directory(args.compact_receipts)
+        if cmd == 'receipt-read':
+            if args.input is None:
+                raise WorkflowError('Receipt reading requires the original compact result')
+            print(read_output_receipt(json.loads(args.input.read_text())['receipt']), end='')
+            return 0
         if args.catalog_only and cmd != 'manifest':
             raise WorkflowError('Only manifest accepts --catalog-only')
         if cmd != 'force-process-verify' and (args.preview or args.receipt or args.expected_preview_sha256):
@@ -10565,6 +10634,8 @@ def main(argv=None):
         elif cmd=='history':result=history(store,args.id,args.component)
         elif cmd=='cycle':result=record_cycle(store)
         else:result={'removed' if args.apply else 'candidates':prune(store,args.apply)}
+        if args.compact_receipts is not None:
+            result = {**refresh_summary(result), 'receipt': retain_output_receipt(directory, dump(result))}
         print(json.dumps(result,ensure_ascii=True,indent=2,sort_keys=True)+'\n' if cmd in HOOK_COMMANDS else dump(result),end='');return 0
     except (WorkflowError,workspaces.RunError,OSError,json.JSONDecodeError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
         print(dump({'ok':False,'error':str(exc),**workspaces.lock_error_details(exc,args.command)}),end='');return 2
