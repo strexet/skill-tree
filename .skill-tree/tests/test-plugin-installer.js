@@ -13,6 +13,8 @@ const installer = path.join(source, 'bin/install.js');
 const core = require(path.join(source, 'lib/installation.js'));
 const registry = require(path.join(source, 'lib/plugin-registry.js'));
 const manager = require(path.join(source, 'lib/plugin-management.js'));
+const {roots, names} = require('../config/capabilities.json').inventory;
+const inventoryPaths = [...roots, ...names];
 const op = 'skill-tree-process-future-pending';
 const managerName = 'skill-tree-plugins';
 const bindings = [
@@ -46,7 +48,18 @@ function setup(t) {
     "'use strict';",
     "const deny = () => { throw Error('unexpected network acquisition or skill dispatch'); };",
     "const cp = require('node:child_process'), git = cp.spawnSync;",
-    "cp.spawnSync = (file,args,options) => file === 'git' && args.includes('rev-parse') ? git(file,args,options) : deny();",
+    "const {isDeepStrictEqual} = require('node:util');",
+    'const root = ' + JSON.stringify(root) + ';',
+    'const paths = ' + JSON.stringify(inventoryPaths) + ';',
+    "const worktree = ['-C', root, 'rev-parse', '--git-common-dir'];",
+    "const tracked = ['ls-files', '--cached', '--recurse-submodules', '-z', '--', ...paths];",
+    "const untracked = ['ls-files', '--others', '--exclude-standard', '-z', '--', ...paths];",
+    'cp.spawnSync = (file, args, options) => {',
+    "  if (file !== 'git' || options?.shell) return deny();",
+    '  if (isDeepStrictEqual(args, worktree) || (options?.cwd === root &&',
+    '      (isDeepStrictEqual(args, tracked) || isDeepStrictEqual(args, untracked)))) return git(file, args, options);',
+    '  return deny();',
+    '};',
     "for (const key of ['exec','execFile','execFileSync','execSync','fork','spawn']) cp[key] = deny;",
     "global.fetch = deny;",
     "for (const key of ['node:http','node:https']) { const client = require(key); client.get = client.request = deny; }",
@@ -72,6 +85,40 @@ function run(f, flags = [], {only = ['codex'], guard = f.guard, file = installer
   }
   return result;
 }
+
+test('offline installer permits exact local Git reads and rejects acquisition and plugin dispatch', t => {
+  const f = setup(t);
+  assert.equal(spawnSync('git', ['init', '-q', f.root]).status, 0);
+  write(f.root, '.gitignore', '/src/ignored.asmdef\n');
+  for (const name of ['tracked', 'untracked', 'ignored']) write(f.root, 'src/' + name + '.asmdef', '{}');
+  assert.equal(spawnSync('git', ['-C', f.root, 'add', '--', 'src/tracked.asmdef']).status, 0);
+
+  function probe(root, helper, ...paths) {
+    const assert = require('node:assert/strict');
+    const {spawnSync} = require('node:child_process');
+    const options = {cwd: root, encoding: 'utf8'};
+    const read = (...args) => {
+      const result = spawnSync('git', args, options);
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout;
+    };
+    assert.equal(read('-C', root, 'rev-parse', '--git-common-dir').trim(), '.git');
+    assert.equal(read('ls-files', '--cached', '--recurse-submodules', '-z', '--', ...paths), 'src/tracked.asmdef\0');
+    assert.equal(read('ls-files', '--others', '--exclude-standard', '-z', '--', ...paths), 'src/untracked.asmdef\0');
+    const denied = /unexpected network acquisition or skill dispatch/;
+    assert.throws(() => read('fetch', 'rev-parse'), denied);
+    assert.throws(() => read('-C', root, 'rev-parse', '--show-toplevel'), denied);
+    assert.throws(() => read('ls-files', '--others', '-z', '--', ...paths), denied);
+    assert.throws(() => read('ls-files', '--cached', '--recurse-submodules', '-z', '--', ...paths, 'extra'), denied);
+    assert.throws(() => spawnSync(process.execPath, [helper], options), denied);
+    assert.throws(() => fetch('data:,offline'), denied);
+    assert.throws(() => require('node:https').get('file:///offline'), denied);
+  }
+  const helper = path.join(f.sources[0].path, 'helper.js');
+  const checked = run(f, ['(' + probe.toString() + ')(...process.argv.slice(1))', '--', f.root, helper, ...inventoryPaths], {file: '--eval'});
+  assert.equal(checked.status, 0, checked.stderr);
+  assert.equal(fs.existsSync(f.marker), false);
+});
 
 test('installer child timeouts fail with transport diagnostics while nonzero exits remain inspectable', t => {
   const f = setup(t);
