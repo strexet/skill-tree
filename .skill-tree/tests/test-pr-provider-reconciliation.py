@@ -258,6 +258,56 @@ class UnpublishedCandidateTests(unittest.TestCase):
         self.api.side_effect = advanced_checkout
         self.held(self.payload, 'branch or head')
 
+    def test_target_can_advance_between_pushes_and_divergent_or_reversed_bases_hold(self):
+        def confirm(record, step, scope):
+            request, key = step['request'], step['key']
+            prepared = pr.publication_operation(self.repo, record, scope, key, request)
+            return pr.publication_operation(self.repo, prepared, scope, key, request, {'head': request['head']})
+        for first, last, expected in ((self.base, self.tip, True), (self.new, self.tip, False),
+                                      (self.tip, self.base, False)):
+            with self.subTest(first=first, last=last):
+                rows = [self.push('initial', self.old, base=first), self.push('fix', self.new, base=last)]
+                initial = {**self.scope, 'base_oid': first}
+                fresh = pr.new_record(initial, {'authorization': self.grant})
+                fresh['publication_id'] = self.key
+                first_push = confirm(fresh, rows[0], initial)
+                latest = {**initial, 'base_oid': last}
+                at_new_target = pr.reconcile(first_push, latest)
+                record = confirm(at_new_target, rows[1], latest)
+                self.write(record)
+                payload = {**self.payload, 'unpublished_candidate': {'pushes': rows}}
+                if expected:
+                    result = self.observe(payload)
+                    self.assertEqual((result['identity']['head'], result['identity']['base_oid']), (self.new, self.tip))
+                    self.assertEqual(result['operations'], record['operations'])
+                else:
+                    self.held(payload, 'push bases')
+
+    def test_native_source_or_target_push_during_provider_read_keeps_original_carrier(self):
+        other = self.repo.parent/'independent'
+        self.git(self.repo, 'worktree', 'add', '--detach', str(other), self.new)
+        third_source = self.commit(other, 'work', 'independent fast-forward')
+        self.git(other, 'checkout', '--detach', self.tip)
+        third_target = self.commit(other, 'base', 'independent target advance')
+        for branch, next_head, old_head in (('topic', third_source, self.new), ('develop', third_target, self.tip)):
+            def push_while_reading(*args):
+                self.git(other, 'push', 'origin', next_head + ':refs/heads/' + branch)
+                self.assertEqual(self.git(self.source, 'rev-parse', 'HEAD'), self.new)
+                return []
+            with self.subTest(branch=branch):
+                self.api.side_effect = push_while_reading
+                self.held(self.payload, 'changed during the provider history read')
+                self.assertEqual(self.git(self.remote, 'rev-parse', 'refs/heads/' + branch), next_head)
+                self.git(self.remote, 'update-ref', 'refs/heads/' + branch, old_head, next_head)
+
+    def test_busy_publication_or_queue_writer_requires_fresh_observation(self):
+        for lock in (pr.ws.publication_lock(self.repo, 'origin', 'develop'), self.store.lock(wait_seconds=0)):
+            with lock:
+                self.held(self.payload)
+        self.assertEqual(self.api.call_count, 2)
+        self.assertEqual(self.observe()['identity']['head'], self.new)
+        self.assertEqual(self.api.call_count, 3)
+
     def test_second_correction_extends_original_receipts_and_stale_retries_hold(self):
         first = self.observe()
         original_input = deepcopy(self.payload)

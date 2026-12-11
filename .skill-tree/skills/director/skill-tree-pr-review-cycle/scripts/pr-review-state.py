@@ -920,7 +920,8 @@ def unpublished_push_chain(record, pushes):
         raise ReviewError('Candidate recovery requires the original confirmed push sequence')
     seen = set()
     heads = []
-    for index, row in enumerate(pushes):
+    bases = []
+    for row in pushes:
         if not isinstance(row, dict) or set(row) != {'key', 'request'} or not isinstance(row['key'], str):
             raise ReviewError('Each push requires the original operation key and request')
         key, request = row['key'], row['request']
@@ -929,16 +930,17 @@ def unpublished_push_chain(record, pushes):
                 or not isinstance(request, dict) or slot.get('request_digest') != digest(request)
                 or slot.get('request', request) != request or set(request) != {'action', 'head', 'base_oid', 'source_ref'} or request['action'] != 'push'
                 or request['source_ref'] != 'refs/heads/' + scope['source_branch']
-                or (index >= len(prefix) and request['base_oid'] != scope['base_oid'])
-                or not isinstance(request['head'], str) or not re.fullmatch('[a-f0-9]{40}|[a-f0-9]{64}', request['head'])
+                or any(not isinstance(oid, str) or not re.fullmatch('[a-f0-9]{40}|[a-f0-9]{64}', oid)
+                       for oid in (request['head'], request['base_oid']))
                 or slot.get('result') != {'head': request['head']}):
             raise ReviewError('The retained operation is not an exact confirmed push to this publication source')
         seen.add(key)
         heads.append(request['head'])
+        bases.append(request['base_oid'])
     origin = history[0]['from']['head'] if history else scope['head']
     if heads[0] != origin or heads[-1] == origin or (prefix and prefix[-1]['request']['head'] != scope['head']):
         raise ReviewError('The push sequence must start at the retained candidate and identify its correction')
-    return heads
+    return heads, bases
 
 
 def unpublished_source_binding(store, selected, record, relative, head):
@@ -974,16 +976,26 @@ def unpublished_source_binding(store, selected, record, relative, head):
     return url, destinations[0]
 
 
-def unpublished_remote_ref(root, url, branch):
-    ref = 'refs/heads/' + ws.branch(root, branch)
-    raw = ws.git(root, 'ls-remote', '--exit-code', '--refs', '--', url, ref)
-    oid, _, observed = raw.partition('\t')
-    if observed != ref or not re.fullmatch('[a-f0-9]{40}|[a-f0-9]{64}', oid):
-        raise ReviewError('Candidate recovery requires the exact live remote branch commit')
-    return oid
+def unpublished_remote_refs(root, remotes, scope):
+    source, target = ('refs/heads/' + ws.branch(root, scope[field]) for field in ('source_branch', 'target_branch'))
+    base_url, destination = remotes
+    queries = [(destination, [source]), (base_url, [target])] if destination != base_url else [(base_url, [source, target])]
+    observed = {}
+    for url, refs in queries:
+        raw = ws.git(root, 'ls-remote', '--exit-code', '--refs', '--', url, *refs)
+        found = {}
+        for line in raw.splitlines():
+            oid, _, ref = line.partition('\t')
+            if ref in found or ref not in refs or not re.fullmatch('[a-f0-9]{40}|[a-f0-9]{64}', oid):
+                raise ReviewError('Candidate recovery requires the exact live remote branch commits')
+            found[ref] = oid
+        if set(found) != set(refs):
+            raise ReviewError('Candidate recovery requires both published branch refs')
+        observed.update(found)
+    return observed[source], observed[target]
 
 
-def unpublished_snapshot(store, path, record, relative, heads):
+def unpublished_snapshot(store, path, record, relative, heads, bases):
     saved = record['identity']
     url, destination = unpublished_source_binding(store, path, record, relative, heads[-1])
     path = Path(path)
@@ -995,17 +1007,24 @@ def unpublished_snapshot(store, path, record, relative, heads):
     for previous, current in zip(heads, heads[1:]):
         if ws.local_git(path, 'merge-base', '--is-ancestor', previous, current, accepted=(0, 1)).returncode:
             raise ReviewError('Candidate recovery requires fast-forward ancestry for every confirmed push')
-    if unpublished_remote_ref(path, destination, saved['source_branch']) != heads[-1]:
+    remotes = (url, destination)
+    source, base = unpublished_remote_refs(path, remotes, saved)
+    if source != heads[-1]:
         raise ReviewError('The live source ref differs from the confirmed correction')
-    base = unpublished_remote_ref(path, url, saved['target_branch'])
-    if ws.local_git(path, 'merge-base', '--is-ancestor', saved['base_oid'], base, accepted=(0, 1)).returncode:
-        raise ReviewError('The live target no longer descends from the recorded publication base')
+    # A same-source observe can advance the recorded target between confirmed pushes.
+    target_history = [*bases, saved['base_oid'], base]
+    for previous, current in zip(target_history, target_history[1:]):
+        if previous != current and ws.local_git(path, 'merge-base', '--is-ancestor', previous, current,
+                                               accepted=(0, 1, 128)).returncode:
+            raise ReviewError('The recorded push bases must advance in order through the retained and live target')
     snapshot = {**saved, 'head': heads[-1], 'base_oid': base, 'candidate_objects_required': True}
     snapshot['changed_files'] = existing_source_files({'path': str(path)}, snapshot)
     provider = GitHub(path, base_repository, head_repository, host=host)
     if provider.pair_history(saved['source_branch'], saved['target_branch'], require_complete=True):
         raise ReviewError('The provider already retains a PR for this source and target; reconcile its identity')
-    return snapshot, (url, destination)
+    if unpublished_remote_refs(path, remotes, saved) != (source, base):
+        raise ReviewError('The live branch refs changed during the provider history read')
+    return snapshot, remotes
 
 
 def observe_unpublished_candidate(store, publication_id, payload):
@@ -1031,14 +1050,15 @@ def observe_unpublished_candidate(store, publication_id, payload):
               and previous.get('record_digest') == digest({k: v for k, v in record.items() if k != 'unpublished_candidates'}))
     if expected != current and not replay:
         raise ReviewError('The unpublished candidate receipt changed; inspect its current state')
-    heads = unpublished_push_chain(record, pushes)
+    heads, bases = unpublished_push_chain(record, pushes)
     path = payload['source_checkout']
-    snapshot, remotes = unpublished_snapshot(store, path, record, relative, heads)
+    snapshot, remotes = unpublished_snapshot(store, path, record, relative, heads, bases)
     if heads[-1] == record['identity']['head'] and not replay:
         raise ReviewError('The selected publication already records this source candidate')
     saved = record['identity']
-    with ws.publication_lock(store.root, saved['remote'], saved['target_branch'], wait_seconds=ws.METADATA_LOCK_WAIT_SECONDS):
-        with store.lock():
+    # A busy writer requires a fresh external observation on retry.
+    with ws.publication_lock(store.root, saved['remote'], saved['target_branch'], wait_seconds=0):
+        with store.lock(wait_seconds=0):
             store.expect_unchanged(relative, current)
             if _regular_input(carrier, 'Publication receipts', 16*1024*1024) != raw:
                 raise ReviewError('The selected publication changed during candidate recovery')

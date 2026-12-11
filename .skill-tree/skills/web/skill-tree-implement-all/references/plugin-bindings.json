@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "9c11455776d13a374c0729d8c6adc421e6b54bbfb6366deddd6558a6ac9313f5",
+  "identity": "af4d986d615d237e0f4745c668e6371841b9bcfe1df0e337f2b7147acba814e5",
   "operation": "skill-tree-implement-all",
   "operations": {
     "skill-tree-2d": {
@@ -3761,7 +3761,7 @@
     "references/pending-task-format.md": "4c0c1ff62c07fbbd3c2e85320e5f74ef73ced158a0ff347c3cef22d1cd67cfa9",
     "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    "references/pr-review-cycle.md": "36b726e471cc642f15fe18ff7e3aa82185a0d541e426f9c151e52d7fb4ad6f77",
+    "references/pr-review-cycle.md": "6fa0b444e1d03385e694762b9d534c92d6f8d5b1d1eeecf4c9de3422eb13241a",
     "references/project-profile.md": "cacd51b08939aef2724ca05cedaf7dc195f2bf2b050119d016e5afa0f41c5e69",
     "references/run-workspaces.md": "8dc70fc265773fa28644ae53f516bd3c368b819966f9ce8ff9d8bc30f1eb9305",
     "references/validation-policy.md": "976ed9ce1538c44c63f7eebd2ef3c3b46adc708cc98b347b1b58fcc866c1175a",
@@ -3783,7 +3783,7 @@
     "scripts/plugin-registry.js": "7aefa14eab27e35d9687842e1d2ed0b2b5fc52c8dad4ccb1c0c6fa71ecdf7005",
     "scripts/plugin-runtime.js": "62caaa416cb4f375fef45edb71c1cbe3b2f9c0acb734a95e0b9099470cf6c8a5",
     "scripts/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
-    "scripts/pr-review-state.py": "655c3989ee903c66f7f087b64ad3c8b21ff8ceedca6723d5062bfd06e338fbd6",
+    "scripts/pr-review-state.py": "7068ab5e23dbe09ce604b63a70de85d5e4e99374baf5ce3a59e6e554f79c415f",
     "scripts/run-workspaces.py": "6d79d6fba6e1862aacfe06915e67eba146f92041a0158f698e57d89a190fb0e6",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
