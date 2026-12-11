@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.2 (2026-12-11)
+
+### Fixed
+
+- Let a Director installed at 0.16.0 or 0.16.1 update to the current release. The 0.16.1 package declared no migration route from 0.16.0, so the Director update rejected that version.
+
 ## 0.16.1 (2026-12-11)
 
 ### Fixed

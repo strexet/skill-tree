@@ -1,6 +1,6 @@
 # Build and Release
 
-The source package is private and declares version 0.16.1. `package.json` and `.skill-tree/config/flavors.json` carry matching release versions. The composer records the source release in representative packages. An installed project profile records the release activated by the owned installer for that project. The [changelog](../../changelog.md) records release changes.
+The source package is private and declares version 0.16.2. `package.json` and `.skill-tree/config/flavors.json` carry matching release versions. The composer records the source release in representative packages. An installed project profile records the release activated by the owned installer for that project. The [changelog](../../changelog.md) records release changes.
 
 `python3 .skill-tree/scripts/sync-skill-references.py` regenerates representative packages from canonical inputs. The [testing policy](testing.md) owns local qualification boundaries. [Installation](install.md) owns project-scoped installation and local-manager commands.
 
@@ -16,7 +16,7 @@ Activate the full source-repository profile from the accepted release, verify th
 
 ## Publish the installation package
 
-Build the release archive from the exact published `refs/heads/main` of `https://github.com/strexet/skill-tree.git`. Run the bootstrap from the release source. Store the JSON receipt and compare two independent builds byte for byte. Extract a build in an empty directory and qualify the previous supported Director, registered Core, interrupted update and rollback using disposable installations. Record the approved source OID, tested archive SHA-256, bootstrap SHA-256, release version and supported migrations.
+Build the release archive from the exact published `refs/heads/main` of `https://github.com/strexet/skill-tree.git`. Run the bootstrap from the release source. Store the JSON receipt and compare two independent builds byte for byte. Extract a build in an empty directory and qualify the previous supported Director, registered Core, interrupted update and rollback using disposable installations. Before building, add every previously published release version to the `routes` of `.skill-tree/config/release-migrations.json`, so that a Director installed at the preceding release can update. Record the approved source OID, tested archive SHA-256, bootstrap SHA-256, release version and supported migrations.
 
 ```sh
 python3 -B .skill-tree/common/scripts/director-release-package.py discover
