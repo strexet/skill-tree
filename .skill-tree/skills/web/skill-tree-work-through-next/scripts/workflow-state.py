@@ -695,6 +695,17 @@ def validate_run(run):
                        or not isinstance(checksum, str) or not re.fullmatch('[a-f0-9]{64}', checksum)
                        for relative, checksum in setup.items())):
             raise WorkflowError('Corrupt initial worktree setup files')
+    cancellation = run.get('cancellation')
+    if cancellation is not None:
+        tid = run['root_task_id']
+        if (not sole_directed_root(run) or not isinstance(cancellation, dict) or run['phase'] != 'cancelled'
+                or cancellation.get('run_id') != run['id'] or cancellation.get('task_id') != tid
+                or not valid_id(cancellation.get('outcome_id'), 'O')
+                or run.get('completion_refs') != {tid: cancellation['outcome_id']}
+                or not re.fullmatch('[a-f0-9]{64}', str(cancellation.get('outcome_sha256')))
+                or run.get('delivery', {}).get('implementation') != 'cancelled'
+                or run['delivery'].get('status') != 'cancelled' or run['delivery'].get('order_completed') is not False):
+            raise WorkflowError('The terminal directed cancellation checkpoint changed')
     focus=run.get('maintenance')
     if focus is not None:
         if not isinstance(focus,dict) or not valid_id(focus.get('id'),'MF') or not run.get('stop_reason') or focus.get('execution_restriction')!='static-unit-only' or not focus.get('instruction') or not isinstance(focus.get('admission'),dict):raise WorkflowError('Corrupt maintenance scope')
@@ -1997,6 +2008,20 @@ def focus_maintenance(store,payload):
         run['maintenance']={'id':identity('MF'),'root_task_id':selected['id'],'snapshot':[selected['id']],'required_ids':sorted(scope),'admitted_task_ids':sorted(scope),'admitted_groups':{},'current_task_id':selected['id'],'completed_ids':[],'deferred_ids':[],'pending_ids':[],'phase':'implement','limits':{},'stop_reason':None,'admission':admission,'instruction':payload['instruction'],'next_action':'Implement the bounded infrastructure task','execution_restriction':'static-unit-only'}
         store.save(text,state);return run['maintenance']
 
+def declared_task_paths(task):
+    paths = []
+    for line in section_body(task['body'], 'Touch').splitlines():
+        if line.startswith('- '):
+            declared = line[2:].strip().strip('`')
+            if declared != '.':
+                try:
+                    declared = workspaces.worker_path(declared)
+                except workspaces.RunError:
+                    continue
+            paths.append(declared)
+    return paths
+
+
 def next_task(store):
     state=store.load();run=state['active_run']
     if not run:raise WorkflowError('No active run')
@@ -2104,17 +2129,14 @@ def next_task(store):
     if result['phase'] == 'implement':
         if state['active_run'].get('delivery', {}).get('authorization', {}).get('pr') is True:
             result['worker_brief'] = focused_worker_brief(store, state, task, result['checks'])
-        paths = []
-        for line in section_body(task['body'],'Touch').splitlines():
-            if not line.startswith('- '):
-                continue
-            declared = line[2:].strip().strip('`')
-            if declared != '.':
-                try:
-                    declared = workspaces.worker_path(declared)
-                except workspaces.RunError:
-                    continue
-            paths.append(declared)
+        if (state['active_run'].get('implementation_operation') or state['active_run'].get('full_cycle_wave')):
+            progress = state['task_progress'].get(task['id'], {})
+            result['implementation_handoff'] = {
+                'baseline': 'recorded' if 'task_git_baseline' in progress else 'begin-required',
+                'command': 'begin', 'input': {'task_id': task['id']}, 'run_id': state['active_run']['id'],
+                'checkout': str(store.source_root),
+                'instruction': 'Run begin for this task and verify its acknowledgement before writing task files.'}
+        paths = declared_task_paths(task)
         if paths:
             result['validation_impact'] = validation_impact(store,{'paths':paths},state=state,tasks=tasks)
     return result
@@ -2484,6 +2506,8 @@ def complete(store,payload):
             target=execution_run(run)
             if target is not run and disposition=='completed':target['completed_ids'].append(task['id'])
             target['current_task_id']=None;target['phase']='resume-parent';target['next_action']='Select required task or finish root'
+            if disposition == 'cancelled' and sole_directed_root(run):
+                finish_cancelled_child(store, state, run, record)
         state['task_progress'].pop(task['id'],None)
         text=remove(text,{task['id']});store.save(text,state,{'.skill-tree/history/task-outcomes.jsonl':ledger});return record
 
@@ -4568,8 +4592,52 @@ def partial_delivery(store, command, payload):
         raise WorkflowError(PR_INTEGRATION_REQUIRED)
 
 
+def sole_directed_root(run):
+    tid = run.get('root_task_id')
+    return (run.get('dispatch_workspace_sha256') and run.get('mode') == 'next' and tid
+            and run['snapshot'] == [tid] and run['admitted_task_ids'] == [tid]
+            and set(run['required_ids']) <= {tid} and not run['completed_ids']
+            and not run.get('maintenance') and not run['pending_ids'] and not run['deferred_ids'])
+
+
+def finish_cancelled_child(store, state, run, outcome):
+    tid, rid = run['root_task_id'], run['id']
+    if (outcome.get('task_id') != tid or outcome.get('run_id') != rid or outcome.get('disposition') != 'cancelled'
+            or run.get('completion_refs') != {tid: outcome.get('id')} or not valid_id(outcome.get('id'), 'O')):
+        raise WorkflowError('The sole directed task lacks its exact cancellation outcome')
+    receipt = {'run_id': rid, 'task_id': tid, 'outcome_id': outcome['id'], 'outcome_sha256': digest(dump(outcome).encode())}
+    if run.get('cancellation') is not None:
+        if run['cancellation'] != receipt or run['phase'] != 'cancelled':
+            raise WorkflowError('The original directed cancellation changed')
+        return
+    if (run.get('director_question_hold') or run['delivery'].get('implementation') != 'in-progress'
+            or run['delivery'].get('publication') != 'not-requested'
+            or any(owner['run_id'] == rid for owner in state['run_registry']['resources'].values())):
+        raise WorkflowError('Reconcile the original child handoff or resource lease before cancellation')
+    progress = state['task_progress'].get(tid, {})
+    if progress.get('task_git_attempt') or any(pending_check_attempt(slot) for slot in progress.get('checks', {}).values()):
+        raise WorkflowError('Reconcile the original task check or commit before cancellation')
+    run.update(phase='cancelled', current_task_id=None, next_action='Report the cancelled child task',
+               finished_at=now(), cancellation=receipt)
+    run['delivery'].update(implementation='cancelled', status='cancelled', order_completed=False)
+
+
 def finish(store,payload=None):
     inspected = store.load().get('active_run')
+    if inspected and sole_directed_root(inspected) and inspected.get('completion_refs'):
+        if store.run_id != inspected['id']:
+            raise WorkflowError('Finishing a cancelled child requires its exact --run-id')
+        with store.lock():
+            text = store.text()
+            state = store.load(text)
+            run = state['active_run']
+            results = [row for row in store.outcomes() if row.get('run_id') == run['id']]
+            if len(results) == 1 and results[0].get('disposition') == 'cancelled' and sole_directed_root(run):
+                was_cancelled = run.get('cancellation') is not None
+                finish_cancelled_child(store, state, run, results[0])
+                if not was_cancelled:
+                    store.save(text, state)
+                return run
     if inspected and inspected.get('reviewed_local_delivery') and not inspected.get('maintenance'):
         if not valid_id(store.run_id,'WR'):
             raise WorkflowError('Reviewed controller completion requires the exact --run-id')
@@ -6571,7 +6639,15 @@ def begin_task(store,payload):
         if scoped_commit:
             assert_scope(store,state,parse(text),task['id'])
             if previous is None:
-                entry['task_git_baseline']=workspaces.task_commit_baseline(store.source_root)
+                baseline = workspaces.task_commit_baseline(store.source_root)
+                if run and run.get('dispatch_workspace_sha256'):
+                    touched = declared_task_paths(task)
+                    conflicts = [path for path in baseline['dirty'] if any(
+                        scope == '.' or workspaces.local_overlap(scope, path) for scope in touched)]
+                    if conflicts:
+                        raise WorkflowError('Begin must precede directed task writes. Preserve and reconcile '
+                                            'the existing changes before retrying begin: ' + ', '.join(conflicts))
+                entry['task_git_baseline'] = baseline
             elif 'task_git_baseline' not in previous:
                 raise WorkflowError('Resume the existing task under its original completion policy')
         if state['active_run']:entry['run_id']=state['active_run']['id']

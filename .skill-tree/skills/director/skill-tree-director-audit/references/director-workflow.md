@@ -22,6 +22,14 @@ Use the shared root profile for areas in the same repository. External areas ret
 
 Read the [capability pins](director-capabilities.json). Accepted Narrative snapshots and representative fixture adapters retain separate identities. Unintegrated ArtWorkshop and logs adapters remain visible prerequisites. A source or fixture observation does not admit an unverified adapter.
 
+## Reconcile a child assignment
+
+Run the child Core `advance` and `begin` commands in the selected checkout before assigning edits to a worker. Verify the task ID and the successful `begin` acknowledgement. If declared task paths already contain edits, preserve the files and reconcile file ownership before retrying.
+
+A corrected intake can encounter an assignment ID reserved by an earlier plan. A recorded child receipt identifies the original operation to replay. An uncertain receipt requires reconciliation of the original invocation. After cancellation and confirmed absence of a child receipt, use a fresh assignment ID for corrected work.
+
+For an ordinary assignment delivered through a separately recorded PR, pass the exact `publication_id` to `run-complete-assignment` alongside the outcome ID. The canonical target must be at the confirmed two-parent merge, with the reviewed child head as second parent and unchanged checked task inputs. Squash and rebase delivery need separate evidence of the original checked commits and remain held. If the confirmed request used additional fields, supply the original request JSON in `merge_request`. Core records a terminal cancellation when the sole directed task is cancelled. Use `finish` with the original child run ID to recover an older checkpoint that still holds the cancelled task claim.
+
 ## Run managed Implement All
 
 Use the managed project route to identify the canonical queue, target and eligible Ready tasks. The default preview proposes the remainder outside the frozen scope of running and paused managed runs on that queue and target. The result includes active runs, exact proposed IDs and exclusion reasons. Use an exact selection to inspect a smaller scope. A blocked member holds that entire exact selection. When the proposal is empty, choose an eligible exact subset or resolve the listed hold.
