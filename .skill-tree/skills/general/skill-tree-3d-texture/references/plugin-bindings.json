@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "4e4a3e001291582280ae3aea45e2d4432188ac4fa5eb1d2336ccbd8a4d54f14a",
+  "identity": "c4100065b83180d73a14916c0c9f87506ef25477368730183fc3a11fabff033f",
   "operation": "skill-tree-3d-texture",
   "operations": {
     "skill-tree-2d": {
@@ -3760,7 +3760,7 @@
     "references/future-workflow.md": "dba55d636c5c495b39794c6bb9062b07bffa5346b32448f80850b21da696764c",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-format.md": "4c0c1ff62c07fbbd3c2e85320e5f74ef73ced158a0ff347c3cef22d1cd67cfa9",
-    "references/pending-task-intake.md": "573838afb208ff3249693c13e75407e3a1c2312a3eb85ab3e84f2169fbd28622",
+    "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "7c778898e245dfbf6e43e69bd446005255c1dfb363a264d440024e8ffc316f41",
     "references/run-workspaces.md": "b4ae9404d80b4d68e4d6978fc34db96ab372ee135b8c96d47fa598368f5129ce",
@@ -3791,7 +3791,7 @@
     "scripts/run-workspaces.py": "0ec298fefaab4d032f18c871041e19276a90925a08f27861c65421310a18a255",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
-    "scripts/workflow-state.py": "e86ed8a37edc36b24fc11cf96c6c074297164fa2daa2086dc3795424169b43e2"
+    "scripts/workflow-state.py": "5799aa0d0cd84f4dc0a641916ab695c042a36cd5cb4e479a65848e1e04f697c2"
   },
   "packages": {},
   "parameter_defaults": {},
