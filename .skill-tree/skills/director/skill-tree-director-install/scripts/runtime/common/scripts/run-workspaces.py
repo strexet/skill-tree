@@ -516,14 +516,30 @@ def provision_storage_id(root):
     return hashlib.sha256(os.fsencode(str(common))+b'\0'+f'{status.st_dev}:{status.st_ino}'.encode()).hexdigest()
 
 
-def creation_owner(store, run, path):
+def workspace_owner_token(run):
+    return run.get('provisioning', {}).get('owner_token') or run['workspace'].get('dispatch_owner_token')
+
+
+def director_dispatched(run):
+    # Before off-lock provisioning, a token was issued exclusively to Director starts.
+    return bool(run.get('dispatch_workspace_sha256') or
+                ('provisioning' not in run and (run.get('workspace') or {}).get('dispatch_owner_token')))
+
+
+def creation_owner(store, run, path, *, just_created=False):
     registration = linked_registration(store.root, path)
     spec = run['workspace']
     if (git(path, 'symbolic-ref', '--short', 'HEAD') != spec['branch']
             or git(path, 'rev-parse', '--verify', 'HEAD') != spec['base_commit']):
         raise RunError('The reserved worktree branch or base changed')
     reason = registration / 'locked'
-    claimed = reason.is_file() and not reason.is_symlink() and reason.read_text().strip() == spec['dispatch_owner_token']
+    claimed = reason.is_file() and not reason.is_symlink() and reason.read_text().strip() == workspace_owner_token(run)
+    marker = registration / 'skill-tree-owner.json'
+    if claimed and not just_created and not marker.exists() and not marker.is_symlink():
+        try:
+            cleanup_source_guard(path, 'refs/heads/'+spec['branch'], spec['base_commit'])
+        except RunError as error:
+            raise RunError('Reserved worktree without an ownership marker contains local work: '+str(error)) from error
     owner = directed_owner(store.root, path, run, run['provisioning']['queue_id'], created=claimed)
     if claimed:
         git(store.root, 'worktree', 'unlock', path)
@@ -538,10 +554,11 @@ def create_reserved(store, run, path):
     if path.resolve() != path:
         raise RunError('The original worktree path changed before Git creation')
     spec = run['workspace']
-    if not path.exists():
-        git(store.root, 'worktree', 'add', '--lock', '--reason', spec['dispatch_owner_token'],
+    just_created = not path.exists()
+    if just_created:
+        git(store.root, 'worktree', 'add', '--lock', '--reason', workspace_owner_token(run),
             '-b', spec['branch'], path, spec['base_commit'])
-    return creation_owner(store, run, path)
+    return creation_owner(store, run, path, just_created=just_created)
 
 
 class MissingWorkspaceTarget(RunError):
@@ -1117,7 +1134,7 @@ def directed_owner(root, path, run, queue_id, *, created=False):
     registration = linked_registration(root, path)
     spec = run['workspace']
     retained = spec.get('cleanup_owner')
-    token = spec.get('dispatch_owner_token')
+    token = workspace_owner_token(run)
     if retained is not None:
         if not isinstance(retained, dict) or not retained.get('token'):
             raise RunError('Invalid recorded Director workspace ownership')
@@ -1158,7 +1175,7 @@ def inspect_directed_reservation(store, run, requested=None):
             raise RunError('Recorded Director worktree is not the exact Git checkout root')
         return
     locator = runtime(store.root)
-    recorded = locator['worktrees'].get(run['id']) if locator else None
+    recorded = (locator.get('pending_worktrees', {}).get(run['id']) or locator['worktrees'].get(run['id'])) if locator else None
     spec = run['workspace']
     ref = 'refs/heads/' + spec['branch']
     branch_tip = local_git(store.root, 'rev-parse', '--verify', '--quiet', ref, accepted=(0, 1)).stdout.decode().strip()
@@ -1306,7 +1323,7 @@ def publication_lock(root, remote, target, *, wait_seconds=0):
 
 def requires_worktree_locator(run):
     delivery = run.get('delivery', {})
-    director_handoff = (run.get('reviewed_local_delivery') and run.get('workspace', {}).get('dispatch_owner_token')
+    director_handoff = (run.get('reviewed_local_delivery') and director_dispatched(run)
                         and delivery.get('status') == 'review-ready' and delivery.get('publication') == 'not-requested')
     return not delivery_finished(run) or bool(director_handoff)
 

@@ -317,6 +317,11 @@ class DispatchTests(unittest.TestCase):
                 self.assertEqual(self.child().state.read_bytes(), frozen)
                 self.assertEqual(marker.read_text() if marker.exists() else None, contents)
                 self.assertEqual((path/'keep.txt').read_text(), 'Local work')
+        marker.unlink()
+        (path/'keep.txt').unlink()
+        recovered = WS.recover_workspace(WF.Store(self.root, rid), {'resolution':'The reserved checkout is pristine'})
+        self.assertEqual(recovered['id'],rid)
+        self.assertEqual(json.loads(marker.read_bytes())['token'],state['runs'][rid]['workspace']['dispatch_owner_token'])
 
     def test_ready_directed_checkout_recreation_keeps_original_owner_and_refuses_conflicts(self):
         WS.git(self.root, 'config', 'worktree.useRelativePaths', 'true')
@@ -388,6 +393,11 @@ class DispatchTests(unittest.TestCase):
         current.pop('cleanup_owner')
         child.state.write_text(WF.dump(registry))
         self.assertEqual(self.observe('start')['observed_result']['workspace_state'], 'ready')
+        with self.assertRaisesRegex(WS.RunError, 'ownership token'):
+            WS.recover_workspace(WF.Store(self.root, run['id']), {'resolution': 'Inspect a damaged modern checkpoint'})
+        # A genuine pre-token checkpoint also predates the durable off-lock provisioning proof.
+        registry['run_registry']['runs'][run['id']].pop('provisioning')
+        child.state.write_text(WF.dump(registry))
         recovered = WS.recover_workspace(WF.Store(self.root, run['id']), {'resolution': 'Verify legacy workspace'})
         self.assertNotIn('cleanup_owner', recovered['workspace'])
         self.assertFalse(marker.exists())

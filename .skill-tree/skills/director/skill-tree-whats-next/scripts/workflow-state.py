@@ -712,6 +712,22 @@ class Store:
                 self._write_hashes[relative] = digest(write['content'].encode())
                 if relative in self._future_baseline:
                     self._future_baseline[relative] = self._write_hashes[relative]
+    def publish_retained_file(self, relative, temporary, expected_hash):
+        target = self.owned(relative)
+        if target != target.resolve() or file_hash(temporary) != expected_hash:
+            raise WorkflowError('The retained evidence path or staged bytes changed: '+relative)
+        active = getattr(self, '_writer_active', False)
+        if active and self._write_hashes[relative] is not None:
+            raise WorkflowError('The retained evidence destination changed before publication: '+relative)
+        try:
+            os.link(temporary, target)
+        except FileExistsError as error:
+            raise WorkflowError('The retained evidence destination appeared during publication: '+relative) from error
+        if active:
+            # Our exclusive creation advances only this file's observed absence.
+            self._write_hashes[relative] = expected_hash
+            self.expect_unchanged(relative, expected_hash)
+
     def expect_unchanged(self,relative,expected_hash):
         if not getattr(self,'_writer_active',False):raise WorkflowError('Metadata expectations require the owned writer lock')
         path=self.owned(relative)
@@ -2427,12 +2443,14 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
             if managed_queue_guard is not None:
                 run['delivery']['required_merge_method']='merge'
             workspaces.reserve_initial_profile(store,run,path,done)
-            run['workspace']['dispatch_owner_token'] = str(uuid.uuid4())
             run['provisioning'] = {'queue_id': registry['queue_id'], 'git_storage':workspaces.provision_storage_id(store.root),
                                    'sources':store.provision_sources(text, run),
                                    'claims':sorted(set(run['admitted_task_ids']) - done)}
             if dispatch:
                 run['dispatch_workspace_sha256']=digest(str(path).encode())
+                run['workspace']['dispatch_owner_token'] = str(uuid.uuid4())
+            else:
+                run['provisioning']['owner_token'] = str(uuid.uuid4())
             registry['runs'][run['id']]=run;store.selected_run_id=run['id'];store.run_id=run['id']
         validate_run(run);state['active_run']=run
         store.save(text,state,dispatch.extras(store,run) if dispatch else None)
@@ -3608,14 +3626,13 @@ def retain_ignored_evidence(store, run, checkout, relative, expected):
         raise WorkflowError('The retained copy of ignored evidence differs from the recorded digest: '+relative)
     if not present:
         raise WorkflowError('Ignored evidence is missing from the worktree and has no retained copy: '+relative)
-    target = store.owned(retained_evidence_path(run['id'], expected, relative))
+    destination = retained_evidence_path(run['id'], expected, relative)
+    target = store.owned(destination)
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name('.'+target.name+'.'+uuid.uuid4().hex+'.tmp')
     try:
         shutil.copyfile(source, temporary)
-        if file_hash(temporary) != expected:
-            raise WorkflowError('Ignored evidence changed while the retained copy was written: '+relative)
-        os.replace(temporary, target)
+        store.publish_retained_file(destination, temporary, expected)
     finally:
         temporary.unlink(missing_ok=True)
 
