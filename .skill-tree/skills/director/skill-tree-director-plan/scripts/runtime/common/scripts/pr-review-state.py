@@ -1011,12 +1011,17 @@ def unpublished_snapshot(store, path, record, relative, heads, bases):
     source, base = unpublished_remote_refs(path, remotes, saved)
     if source != heads[-1]:
         raise ReviewError('The live source ref differs from the confirmed correction')
-    # A same-source observe can advance the recorded target between confirmed pushes.
-    target_history = [*bases, saved['base_oid'], base]
-    for previous, current in zip(target_history, target_history[1:]):
-        if previous != current and ws.local_git(path, 'merge-base', '--is-ancestor', previous, current,
-                                               accepted=(0, 1, 128)).returncode:
-            raise ReviewError('The recorded push bases must advance in order through the retained and live target')
+    def precedes(older, newer):
+        return older == newer or ws.local_git(path, 'merge-base', '--is-ancestor', older, newer,
+                                              accepted=(0, 1, 128)).returncode == 0
+    # Push confirmation does not update the publication base. A separate observe can do so at any point.
+    history = [*bases, base]
+    retained_base = saved['base_oid']
+    if (any(not precedes(previous, current) for previous, current in zip(history, history[1:]))
+            or not precedes(retained_base, base)
+            or (retained_base not in history and any(
+                not precedes(oid, retained_base) and not precedes(retained_base, oid) for oid in set(bases)))):
+        raise ReviewError('The recorded push bases and retained base must share one forward history to the live target')
     snapshot = {**saved, 'head': heads[-1], 'base_oid': base, 'candidate_objects_required': True}
     snapshot['changed_files'] = existing_source_files({'path': str(path)}, snapshot)
     provider = GitHub(path, base_repository, head_repository, host=host)

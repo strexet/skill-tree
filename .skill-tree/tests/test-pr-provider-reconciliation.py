@@ -164,7 +164,7 @@ class UnpublishedCandidateTests(unittest.TestCase):
             with self.subTest(label=label):
                 self.held({**self.payload, 'unpublished_candidate': {'pushes': rows}})
         for field, value in (('action', 'comment'), ('source_ref', 'refs/heads/foreign'),
-                             ('base_oid', self.tip), ('head', self.old), ('force', True)):
+                             ('base_oid', self.new), ('head', self.old), ('force', True)):
             with self.subTest(field=field):
                 rows = deepcopy(self.pushes)
                 rows[-1]['request'][field] = value
@@ -282,6 +282,32 @@ class UnpublishedCandidateTests(unittest.TestCase):
                     self.assertEqual(result['operations'], record['operations'])
                 else:
                     self.held(payload, 'push bases')
+
+    def test_new_target_observed_by_push_alone_and_incomparable_merge_parents(self):
+        def confirm_both(second_base, saved_base):
+            snapshot = {**self.scope, 'base_oid': saved_base}
+            record = pr.new_record(snapshot, {'authorization': self.grant})
+            record['publication_id'] = self.key
+            rows = [self.push('initial', self.old), self.push('fix', self.new, base=second_base)]
+            for row in rows:
+                push_snapshot = {**snapshot, 'base_oid': row['request']['base_oid']}
+                record = pr.publication_operation(self.repo, record, push_snapshot, row['key'], row['request'])
+                record = pr.publication_operation(self.repo, record, push_snapshot, row['key'], row['request'],
+                                                  {'head': row['request']['head']})
+            self.write(record)
+            self.assertEqual(record['identity']['base_oid'], saved_base)
+            return {**self.payload, 'unpublished_candidate': {'pushes': rows}}
+
+        confirmed = confirm_both(self.tip, self.base)
+        self.assertEqual(self.observe(confirmed)['identity']['base_oid'], self.tip)
+        later = self.commit(self.repo, 'base', 'target advances again')
+        self.git(self.repo, 'push', 'origin', 'develop')
+        self.assertEqual(self.observe(confirm_both(later, self.tip))['identity']['base_oid'], later)
+
+        self.git(self.repo, 'merge', '--no-ff', '-m', 'merge two target histories', self.new)
+        self.git(self.repo, 'push', 'origin', 'develop')
+        # Both parents reach current develop. They could not have been successive target tips.
+        self.held(confirm_both(self.new, self.tip), 'share one forward history')
 
     def test_native_source_or_target_push_during_provider_read_keeps_original_carrier(self):
         other = self.repo.parent/'independent'
