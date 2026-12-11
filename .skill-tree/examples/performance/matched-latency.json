@@ -149,24 +149,29 @@
     "comparison": {
       "cold": {
         "matched_pairs": 5,
-        "max_paired_ratio": 1.2266514953683565,
-        "median_paired_partition_over_group": 1.1717024632274202,
+        "max_paired_ratio": 1.3036920326261454,
+        "median_paired_partition_over_group": 1.2269543571745032,
         "median_seconds": {
-          "group": 4.590991458004282,
-          "partition": 5.379275999999663
+          "group": 4.716670665999118,
+          "partition": 5.791677082997921
         },
-        "min_paired_ratio": 1.116949731197814
+        "min_paired_ratio": 1.2020677638585417
       },
       "warm": {
         "matched_pairs": 5,
-        "max_paired_ratio": 1.1931275638795884,
-        "median_paired_partition_over_group": 1.1895167285077817,
+        "max_paired_ratio": 1.2555076867378734,
+        "median_paired_partition_over_group": 1.2091580275070846,
         "median_seconds": {
-          "group": 1.3455115000033402,
-          "partition": 1.592470791998494
+          "group": 1.456676707995939,
+          "partition": 1.7959248339975602
         },
-        "min_paired_ratio": 1.1809931888288299
+        "min_paired_ratio": 1.1999681500978996
       }
+    },
+    "source_sha256": {
+      ".skill-tree/common/scripts/plugin-processing.py": "f46978ef585e6c9901e96da9b5ba63d7d42fcbdcad3aefe82ec0f788939d7c59",
+      ".skill-tree/common/scripts/workflow-state.py": "4a1a66ded5130356868ec69f84a62e3e08322362247d4337c7be5d5d7956ef70",
+      ".skill-tree/scripts/measure-group-latency.py": "6ce5dffefbd04414824df226c70229323bdca099864c81c4af6d9ff2b4cf0820"
     },
     "trials": [
       {
@@ -174,8 +179,8 @@
         "core_calls": 22,
         "mode": "warm",
         "pair": 0,
-        "processing_seconds": 0.16213124999922002,
-        "seconds": 1.3523224999953527,
+        "processing_seconds": 0.1928740840012324,
+        "seconds": 1.439529584000411,
         "strategy": "group"
       },
       {
@@ -183,8 +188,8 @@
         "core_calls": 26,
         "mode": "warm",
         "pair": 0,
-        "processing_seconds": 0.40657591699709883,
-        "seconds": 1.61349324999901,
+        "processing_seconds": 0.5176336250078748,
+        "seconds": 1.8073404579990893,
         "strategy": "partition"
       },
       {
@@ -192,8 +197,8 @@
         "core_calls": 26,
         "mode": "warm",
         "pair": 1,
-        "processing_seconds": 0.4168272499955492,
-        "seconds": 1.6086364160000812,
+        "processing_seconds": 0.5030254999946919,
+        "seconds": 1.7959248339975602,
         "strategy": "partition"
       },
       {
@@ -201,8 +206,8 @@
         "core_calls": 22,
         "mode": "warm",
         "pair": 1,
-        "processing_seconds": 0.1565686670001014,
-        "seconds": 1.3588574169989442,
+        "processing_seconds": 0.1902266250035609,
+        "seconds": 1.4852689170002122,
         "strategy": "group"
       },
       {
@@ -210,8 +215,8 @@
         "core_calls": 22,
         "mode": "warm",
         "pair": 2,
-        "processing_seconds": 0.1577177919971291,
-        "seconds": 1.3455115000033402,
+        "processing_seconds": 0.20076820800022688,
+        "seconds": 1.4673785420018248,
         "strategy": "group"
       },
       {
@@ -219,8 +224,8 @@
         "core_calls": 26,
         "mode": "warm",
         "pair": 2,
-        "processing_seconds": 0.4090995410006144,
-        "seconds": 1.5890399169948068,
+        "processing_seconds": 0.4933752500000992,
+        "seconds": 1.7712401669996325,
         "strategy": "partition"
       },
       {
@@ -228,8 +233,8 @@
         "core_calls": 26,
         "mode": "warm",
         "pair": 3,
-        "processing_seconds": 0.4035854989924701,
-        "seconds": 1.592470791998494,
+        "processing_seconds": 0.505785625995486,
+        "seconds": 1.8087602080049692,
         "strategy": "partition"
       },
       {
@@ -237,8 +242,8 @@
         "core_calls": 22,
         "mode": "warm",
         "pair": 3,
-        "processing_seconds": 0.1631490420040791,
-        "seconds": 1.3362025840033311,
+        "processing_seconds": 0.18700966599863023,
+        "seconds": 1.456676707995939,
         "strategy": "group"
       },
       {
@@ -246,8 +251,8 @@
         "core_calls": 22,
         "mode": "warm",
         "pair": 4,
-        "processing_seconds": 0.15811620900058188,
-        "seconds": 1.3353425419991254,
+        "processing_seconds": 0.18117529199662386,
+        "seconds": 1.3762614589941222,
         "strategy": "group"
       },
       {
@@ -255,8 +260,8 @@
         "core_calls": 26,
         "mode": "warm",
         "pair": 4,
-        "processing_seconds": 0.41499816599389305,
-        "seconds": 1.5884122919960646,
+        "processing_seconds": 0.4674798749911133,
+        "seconds": 1.6514699170002132,
         "strategy": "partition"
       },
       {
@@ -264,8 +269,8 @@
         "core_calls": 22,
         "mode": "cold",
         "pair": 0,
-        "processing_seconds": 0.4548314589992515,
-        "seconds": 4.590991458004282,
+        "processing_seconds": 0.4666937500005588,
+        "seconds": 4.716670665999118,
         "strategy": "group"
       },
       {
@@ -273,8 +278,8 @@
         "core_calls": 26,
         "mode": "cold",
         "pair": 0,
-        "processing_seconds": 1.2959739179932512,
-        "seconds": 5.379275999999663,
+        "processing_seconds": 1.4550191660018754,
+        "seconds": 5.787139625004784,
         "strategy": "partition"
       },
       {
@@ -282,8 +287,8 @@
         "core_calls": 26,
         "mode": "cold",
         "pair": 1,
-        "processing_seconds": 1.3019378320022952,
-        "seconds": 5.374806959000125,
+        "processing_seconds": 1.400309709002613,
+        "seconds": 5.680852625002444,
         "strategy": "partition"
       },
       {
@@ -291,8 +296,8 @@
         "core_calls": 22,
         "mode": "cold",
         "pair": 1,
-        "processing_seconds": 0.4515024169959361,
-        "seconds": 4.610719208998489,
+        "processing_seconds": 0.488012499998149,
+        "seconds": 4.50206283400621,
         "strategy": "group"
       },
       {
@@ -300,8 +305,8 @@
         "core_calls": 22,
         "mode": "cold",
         "pair": 2,
-        "processing_seconds": 0.4591814999948838,
-        "seconds": 4.641675250000844,
+        "processing_seconds": 0.4822439579947968,
+        "seconds": 4.5015807500021765,
         "strategy": "group"
       },
       {
@@ -309,8 +314,8 @@
         "core_calls": 26,
         "mode": "cold",
         "pair": 2,
-        "processing_seconds": 1.364908875002584,
-        "seconds": 5.587375125003746,
+        "processing_seconds": 1.4377740420022747,
+        "seconds": 5.8686749580010655,
         "strategy": "partition"
       },
       {
@@ -318,8 +323,8 @@
         "core_calls": 26,
         "mode": "cold",
         "pair": 3,
-        "processing_seconds": 1.364710499998182,
-        "seconds": 5.573323166994669,
+        "processing_seconds": 1.4282969999912893,
+        "seconds": 5.791677082997921,
         "strategy": "partition"
       },
       {
@@ -327,8 +332,8 @@
         "core_calls": 22,
         "mode": "cold",
         "pair": 3,
-        "processing_seconds": 0.452070499995898,
-        "seconds": 4.543526166999072,
+        "processing_seconds": 0.49488637499598553,
+        "seconds": 4.818095333001111,
         "strategy": "group"
       },
       {
@@ -336,8 +341,8 @@
         "core_calls": 22,
         "mode": "cold",
         "pair": 4,
-        "processing_seconds": 0.4495164170002681,
-        "seconds": 4.566480500005127,
+        "processing_seconds": 0.4980292920008651,
+        "seconds": 4.866992208000738,
         "strategy": "group"
       },
       {
@@ -345,8 +350,8 @@
         "core_calls": 26,
         "mode": "cold",
         "pair": 4,
-        "processing_seconds": 1.2419754160000593,
-        "seconds": 5.100529167000786,
+        "processing_seconds": 1.443402666998736,
+        "seconds": 5.850663292003446,
         "strategy": "partition"
       }
     ]

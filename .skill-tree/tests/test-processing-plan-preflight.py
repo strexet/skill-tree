@@ -77,6 +77,27 @@ class ProcessingPlanTests(unittest.TestCase):
         self.assertIn('recipe unavailable', denied['error'])
         self.assertEqual(before, (self.store.future.read_bytes(), self.store.state.read_bytes()))
 
+    def test_installed_application_hold_matches_the_guarded_writer_without_starting_a_session(self):
+        module = runpy.run_path(str(CORE / 'tests/test-plugin-processing.py'))
+        installed = module['PluginProcessingTests']()
+        installed.setUp()
+        self.addCleanup(installed.doCleanups)
+        installed.install()
+        proposal = installed.process_payload(installed.pending())
+        before = installed.snapshot()
+        preview = installed.wf.processing_preflight(installed.store, proposal)
+        self.assertEqual(preview, installed.wf.processing_preflight(installed.store, proposal))
+        self.assertEqual(installed.snapshot(), before)
+        planned, = preview['contracts']
+        self.assertEqual(planned['metadata']['status'], 'Blocked pending answers')
+        receipt = installed.wf.process(installed.store, proposal, reviewed_proposal=preview['proposal_sha256'])
+        tid, = receipt['created_ids']
+        actual = installed.wf.force_process_contract(installed.task(tid))
+        self.assertEqual(actual['metadata']['status'], planned['metadata']['status'])
+        self.assertEqual(actual['content_sha256'], planned['content_sha256'])
+        session = installed.session(receipt['clarification_sessions'][tid])
+        self.assertEqual(session['task_ids'], [tid])
+
     def test_pending_plan_rejects_before_review_actor(self):
         ctx = WF.actual_hook_context(self.store, {'kind':'pending','purpose':'processing',
             'id':'pending-scope:' + self.pid,'pending_ids':[self.pid]})

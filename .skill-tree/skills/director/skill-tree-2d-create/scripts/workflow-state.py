@@ -1368,7 +1368,8 @@ def process(store,payload,*,reviewed_proposal=None):
     assigned=[spec.get('reuse_id') or identity('T') for spec in specs]
     pr=identity('PR')
     application=processing_helper() if specs else None
-    prepared=application.prepare_publication(store,payload,assigned,pr) if application else None
+    prepared=(application.prepare_publication(store, payload, assigned, pr, reviewed_proposal=reviewed_proposal)
+              if application else None)
     with store.lock():
         if dispatch:
             replay=dispatch.observed(store)
@@ -1382,20 +1383,28 @@ def process(store,payload,*,reviewed_proposal=None):
         if due:hook_admission(store,scope={'kind':'pending','pending_ids':due})
         if application:application.guard_publication(store,payload,prepared)
         before_text=text;text,receipt=_processing_proposal(store,payload,text,state,assigned,pr)
-        extras={};sessions={}
-        if prepared and prepared['sessions']:
-            text,sessions=application.publish(store,text,state,receipt,prepared)
-            receipt['clarification_sessions']={tid:record['id'] for tid,record in sessions.items()}
+        extras = {}
         if application:
-            text,reopened=application.attach_existing_changes(store,before_text,text,receipt,state)
+            text, sessions, reopened = processing_application_projection(
+                store, application, before_text, text, state, receipt, prepared)
             extras=application.publication_writes(store,text,sessions,reopened)
-            if reopened:receipt['reopened_clarification_sessions']={tid:record['id'] for tid,record in reopened.items()}
             run=state['active_run']
             if run and any(tid in run['admitted_task_ids'] for tid in sessions.keys()|reopened.keys()):
                 run['next_action']='Complete the held post-processing clarification before implementation'
         if dispatch:extras.update(dispatch.extras(store,receipt))
         store.save(text,state,extras)
         return receipt
+
+
+def processing_application_projection(store, application, before, text, state, receipt, prepared):
+    sessions = {}
+    if prepared['sessions']:
+        text, sessions = application.publish(store, text, state, receipt, prepared)
+        receipt['clarification_sessions'] = {tid: record['id'] for tid, record in sessions.items()}
+    text, reopened = application.attach_existing_changes(store, before, text, receipt, state)
+    if reopened:
+        receipt['reopened_clarification_sessions'] = {tid: record['id'] for tid, record in reopened.items()}
+    return text, sessions, reopened
 
 
 def pending_promotion_proof(tasks, outcomes):
@@ -1658,10 +1667,22 @@ def processing_preflight(store, proposal):
         planned = [spec.get('reuse_id') or 'T-' + str(uuid.uuid5(uuid.NAMESPACE_URL, proposal_hash + '/' + str(i)))
                    for i, spec in enumerate(specs)]
         processing_id = 'PR-' + str(uuid.uuid5(uuid.NAMESPACE_URL, proposal_hash))
-        projected, receipt = _processing_proposal(store, proposal, text, store.load(text), planned, processing_id)
-        selected = set(receipt['created_ids'] + receipt['reused_ids'])
+        state = store.load(text)
+        projected, receipt = _processing_proposal(store, proposal, text, state, planned, processing_id)
         if not diagnostics:
-            result['contracts'] = [force_process_contract(row) for row in parse(projected) if row['id'] in selected]
+            if specs:
+                application = processing_helper()
+                prepared = application.prepare_publication(store, proposal, planned, processing_id,
+                                                           reviewed_proposal=proposal_hash)
+                projected, _, _ = processing_application_projection(
+                    store, application, text, projected, state, receipt, prepared)
+                application.guard_publication(store, proposal, prepared)
+            selected = set(receipt['created_ids'] + receipt['reused_ids'])
+            previous = {row['id']: row for row in parse(text) if row['queue'] == 'Prioritized Next Changes'}
+            rows = parse(projected)
+            result['contracts'] = [force_process_contract(row) for row in rows if row['id'] in selected]
+            result['affected_contracts'] = [force_process_contract(row) for row in rows
+                if row['id'] in previous and row['id'] not in selected and row['body'] != previous[row['id']]['body']]
     except (WorkflowError, KeyError, TypeError, ValueError) as error:
         diagnostics.append({'field': 'proposal', 'category': 'contract', 'message': str(error)})
     if store.text() != text or file_hash(store.state) != state_hash:

@@ -8,7 +8,7 @@ Add Pending preserves imperatives and conditional branches in the future task de
 
 ## Process Pending
 
-Before requesting plan review, run `workflow-state.py process <repository> --standalone --preflight --input <proposal.json>`. Use the same exact selection and source guard intended for the writer. Resolve all reported wording, dependency, validation and recipe issues and repeat the preview. The returned contracts use provisional task and processing IDs.
+Before requesting plan review, run `workflow-state.py process <repository> --standalone --preflight --input <proposal.json>`. Use the same exact selection and source guard intended for the writer. Resolve all reported wording, dependency, validation and recipe issues and repeat the preview. The returned contracts use provisional task and processing IDs. The projection includes required post-processing holds and lists changes to existing parent contracts. A configured clarification uses the same marker for the preview and guarded publication.
 
 Use a Pending orchestration context with `purpose: processing`. Submit the complete proposal as `processing_proposal` to `orchestration-plan` with the returned `proposal_sha256` as `plan_digest`. The plan admission verifies the proposal before a review actor can receive work. After acceptance, run the ordinary `process` command with the same input and `--proposal-sha256 <reviewed digest>`. The writer checks the live source, dependencies, recipes and task contracts under the canonical writer. Existing plugin, clarification and authority requirements still apply.
 

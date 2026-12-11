@@ -19,8 +19,8 @@ Four disposable tasks sorted four observations, summed the values, computed the 
 
 | Runtime | Matched pairs | One group, median seconds | Three partitions, median seconds | Paired speed ratio, median (range) |
 | --- | ---: | ---: | ---: | ---: |
-| Reused interpreter | 5 | 1.346 | 1.592 | 1.190 (1.181–1.193) |
-| Fresh interpreter per Core command | 5 | 4.591 | 5.379 | 1.172 (1.117–1.227) |
+| Reused interpreter | 5 | 1.457 | 1.796 | 1.209 (1.200–1.256) |
+| Fresh interpreter per Core command | 5 | 4.717 | 5.792 | 1.227 (1.202–1.304) |
 
 Each timed trial began with a fresh queue after identical untimed intake. Strategy order alternated within each runtime. OS caches and competing host activity were uncontrolled. The grouped workload used 22 Core calls and the partitions used 26. All twenty trials accepted the same digest, `7b0661c519bcec905b6903edeba9c2cd8d36c30d78835cdb94efadea153e28f1`, with total 26 and range 9. On the four-task workload the median gains were about 1.2×. The five pairs per mode bound the observed range and provide limited evidence for other graphs. A thousandfold improvement remains unmeasured.
 
