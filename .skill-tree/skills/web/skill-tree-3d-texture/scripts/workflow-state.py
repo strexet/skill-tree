@@ -8801,7 +8801,7 @@ def _hook_watch_guard(watch,package_root):
 HOOK_MUTABLE_SOURCE_PATHS=(
     '.skill-tree/documents/future.md','.skill-tree/documents/future.json','.skill-tree/skill-tree.json',
     '.skill-tree/invocations','.skill-tree/clarifications','.skill-tree/decisions','.skill-tree/local',
-    '.skill-tree/history/checkpoints','.skill-tree/history/runs','.skill-tree/history/run-events',
+    '.skill-tree/history/checkpoints','.skill-tree/history/runs','.skill-tree/history/run-events','.skill-tree/history/event-chunks',
     '.skill-tree/history/task-outcomes.jsonl','.skill-tree/run-evidence','.skill-tree/artifacts',
     '.skill-tree/.writer-lock','.skill-tree/.transaction.json',
 )

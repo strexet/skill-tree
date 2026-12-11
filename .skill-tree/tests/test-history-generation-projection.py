@@ -76,6 +76,16 @@ class HistoryTests(unittest.TestCase):
         chunk.write_bytes(original)
         wf._delivery_assert_preserved(self.store,state,run,observed)
 
+    def test_hook_source_scope_survives_archival_and_detects_a_changed_owner_file(self):
+        owner_file=self.store.base/'history/owner-guide.txt'
+        owner_file.write_text('reviewed input')
+        scope=wf._hook_scope_sources(self.store,{'kind':'workflow','source_paths':['.skill-tree/history']})
+        wf.archive_events(self.store,self.rid)
+        wf._hook_scope_source_guard(self.store,scope)
+        owner_file.write_text('changed input')
+        with self.assertRaisesRegex(wf.WorkflowError,'source bytes changed'):
+            wf._hook_scope_source_guard(self.store,scope)
+
     def test_correct_digests_cannot_rebind_an_event_to_another_id_or_run(self):
         wf.archive_events(self.store,self.rid)
         first,second=sorted(self.original)[:2]
