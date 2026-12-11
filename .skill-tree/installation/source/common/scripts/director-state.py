@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 from copy import deepcopy
 import hashlib
 import importlib.util
@@ -183,19 +184,26 @@ def _area_path(root, scope):
     return path
 
 
-def _inspect_git_owner(checkout):
-    _require(WS.local_git_text(checkout, 'rev-parse', '--show-toplevel') == str(checkout),
+def _checkout_common(checkout):
+    layout = WS.local_git_text(checkout, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir').splitlines()
+    _require(len(layout) == 2 and layout[0] == str(checkout) and Path(layout[1]).is_absolute(),
              'Select the exact Git checkout root')
-    locator_file = WS.runtime_file(checkout)
-    _require(locator_file is not None and locator_file.is_file() and not locator_file.is_symlink(),
+    return Path(layout[1]).resolve(strict=True)
+
+
+def _inspect_git_owner(checkout):
+    common = _checkout_common(checkout)
+    locator_file = common / 'skill-tree-runtime.json'
+    _require(locator_file.is_file() and not locator_file.is_symlink(),
              'A stable canonical queue ID requires explicit Core workspace setup')
-    canonical = WS.canonical(checkout).resolve()
-    common = WS.common_dir(checkout)
-    _require(common is not None and WS.common_dir(canonical) == common,
-             'Canonical Git ownership could not be verified')
-    _require(WS.local_git_text(canonical, 'rev-parse', '--show-toplevel') == str(canonical),
-             'The canonical locator must name an exact Git checkout root')
-    locator = WS.runtime(checkout)
+    locator = WS.read_runtime(locator_file)
+    _require(locator is not None, 'The canonical Core queue locator changed during discovery')
+    try:
+        canonical = Path(locator['canonical_root']).resolve(strict=True)
+    except (FileNotFoundError, NotADirectoryError) as error:
+        raise WS.RunError('Canonical queue locator recovery required. Run recover-locator from the moved canonical checkout.') from error
+    if canonical != checkout:
+        _require(_checkout_common(canonical) == common, 'Canonical Git ownership could not be verified')
     repo_id = WS.repo_id(canonical)
     root_stat = common.stat()
     return locator, repo_id, {
@@ -570,6 +578,11 @@ def _setup_file_proofs(root):
     return proofs
 
 
+def require_existing_project_head(path):
+    head = WS.local_git(path, 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}', accepted=(0, 1))
+    _require(not head.returncode, 'Create the first commit in the existing repository and retry the same Director project setup: ' + str(path))
+
+
 def _setup_project(path, kind, flavor, source, *, checkout_required=False):
     actions = ['create-directory'] if not path.exists() else []
     root, queue_id, repo_id = path, None, None
@@ -577,6 +590,8 @@ def _setup_project(path, kind, flavor, source, *, checkout_required=False):
     _require(not marker.is_symlink(), 'Restore the existing Git checkout identity before setup')
     git_root = _setup_git_root(path) if kind == 'existing' else None
     _require(not marker.exists() or git_root == path, 'Restore the existing Git checkout identity before setup')
+    if kind == 'existing' and git_root == path:
+        require_existing_project_head(path)
     if kind == 'existing' and not git_root:
         bare = WS.local_git(path, 'rev-parse', '--is-bare-repository', accepted=(0, 128))
         _require(bare.stdout.strip() != b'true', 'Director setup requires a worktree for an existing bare Git repository')
@@ -1000,8 +1015,10 @@ class DirectorRegistry:
                   'added_areas': sorted(added), 'profile_proofs': profile_proofs}
         return public, next_registry, next_bindings, expected
 
-    def _rebind_plan(self, payload):
-        _object(payload, {'director_id', 'area_id', 'checkout'})
+    def _rebind_plan(self, payload, *, recovery_writer=None):
+        _object(payload, {'director_id', 'area_id', 'checkout'}, {'recover_device'})
+        recover = payload.get('recover_device', False)
+        _require(type(recover) is bool, 'Select same-path device recovery explicitly')
         registry, bindings, expected = self._load()
         _require(registry is not None and _token(payload['area_id']) and payload['director_id'] == registry['director_id'],
                  'Choose an exact registered Director area for rebind')
@@ -1017,12 +1034,28 @@ class DirectorRegistry:
             bindings = {'schema': 1, 'director_id': registry['director_id'], 'queues': {}}
         queues = deepcopy(bindings['queues'])
         previous = queues.get(queue_id)
-        if previous is not None and previous != owner:
+        if recover:
+            _require(previous is not None and all(previous.get(field) == owner[field]
+                     for field in ('root', 'git_common_dir', 'inode')),
+                     'Device recovery requires the original checkout, Git directory and inode')
+            _require(previous['device'] != owner['device'], 'The original device binding is already current')
+            _require(not any(other != queue_id and (
+                binding['root'] == owner['root'] or binding['git_common_dir'] == owner['git_common_dir']
+                or (binding['device'], binding['inode']) == (owner['device'], owner['inode']))
+                for other, binding in queues.items()), 'Another Director queue claims the observed Git directory')
+            checkout = Path(owner['root'])
+            _require(_root(payload['checkout']) == checkout and WS.canonical(checkout) == checkout,
+                     'Recover only the exact canonical child checkout')
+            _require(not os.path.lexists(checkout/'.skill-tree/.transaction.json')
+                     and (recovery_writer == checkout or not os.path.lexists(checkout/'.skill-tree/.writer-lock')),
+                     'Reconcile the current canonical queue writer before device recovery')
+        elif previous is not None and previous != owner:
             paths_moved = (previous['root'], previous['git_common_dir']) != (owner['root'], owner['git_common_dir'])
             common_moved = previous['git_common_dir'] != owner['git_common_dir']
             _require(paths_moved and not Path(previous['root']).exists()
                      and (not common_moved or not Path(previous['git_common_dir']).exists()),
-                     'The previous canonical writer still exists or has changed identity')
+                     'The previous canonical writer still exists or has changed identity. For a device change '
+                     'at the same path, inspect rebind-preview with recover_device set to true.')
             _require((previous['device'], previous['inode']) == (owner['device'], owner['inode']),
                      'Rebind requires proof of the same moved Git common directory')
         _require(all(existing_id == queue_id or value['git_common_dir'] != owner['git_common_dir']
@@ -1033,9 +1066,12 @@ class DirectorRegistry:
         public = {'schema': 1, 'operation': 'rebind', 'director_id': registry['director_id'], 'queue_id': queue_id,
                   'areas': sorted(sibling['id'] for sibling in area_siblings), 'changed': previous != owner,
                   'profile_proof': profile_proof}
+        if recover:
+            public['device_recovery'] = {'previous_device': previous['device'], 'observed_device': owner['device'],
+                                         'inode': owner['inode'], 'repo_id': repo_id}
         return public, registry, {**bindings, 'queues': queues}, expected
 
-    def _plan(self, payload, rebind):
+    def _plan(self, payload, rebind, *, recovery_writer=None):
         if not rebind and isinstance(payload, dict) and 'prepared_preview_sha256' in payload:
             _object(payload, {'director_id', 'prepared_preview_sha256'})
             prepared = payload['prepared_preview_sha256']
@@ -1046,7 +1082,7 @@ class DirectorRegistry:
                      'Prepared queue or installation changed during registration')
             public['prepared_preview_sha256'] = prepared
         else:
-            public, registry, bindings, expected = self._rebind_plan(payload) if rebind else self._setup_plan(payload)
+            public, registry, bindings, expected = self._rebind_plan(payload, recovery_writer=recovery_writer) if rebind else self._setup_plan(payload)
         preview = {**public, 'preview_sha256': _digest({'report': public, 'bindings': bindings, 'baseline': expected})}
         return preview, registry, bindings, expected
 
@@ -1071,8 +1107,17 @@ class DirectorRegistry:
                 and _safe_path(self.root, '.skill-tree/.transaction.json').exists()):
             _bootstrap_helper().registration_inputs(self.root, request.get('director_id'),
                                                     request['prepared_preview_sha256'])
-        with self.store.lock():
-            preview, registry, bindings, expected = self._plan(request, rebind)
+        recovery_writer = None
+        child_lock = nullcontext()
+        if rebind and request.get('recover_device') is True:
+            # Preview first so an uncertain child transaction is never adopted under a rebind.
+            self._rebind_plan(request)
+            recovery_writer = _root(request['checkout'])
+            if recovery_writer != self.root:
+                child = WF.Store(recovery_writer, route_queue=False, neutral=True)
+                child_lock = child.lock(local_delivery={'kind': 'director-device-recovery', 'preview': review_sha})
+        with child_lock, self.store.lock():
+            preview, registry, bindings, expected = self._plan(request, rebind, recovery_writer=recovery_writer)
             _require(preview['preview_sha256'] == review_sha, 'Director registry or canonical binding changed since preview')
             for path, digest in expected.items():
                 self.store.expect_unchanged(path, digest)
@@ -1436,8 +1481,7 @@ class DirectorRegistry:
                 ]
                 row['total_tasks'] = len(tasks)
             for run in selected:
-                owned_dispatch = bool(run.get('dispatch_workspace_sha256') or
-                                      (run.get('workspace') or {}).get('dispatch_owner_token'))
+                owned_dispatch = WS.director_dispatched(run)
                 outcomes = [{'task_id':task, 'outcome_id':receipt['id'], 'disposition':receipt['disposition']}
                             for task, receipt in sorted(queue['outcomes'].items())
                             if receipt.get('run_id') == run['id']
@@ -1758,7 +1802,7 @@ def _project_setup_helper():
     return helper
 
 
-def _run_helper(director, command, payload):
+def _run_helper(director, command, payload, *, compact_receipts=None):
     from types import SimpleNamespace
     path = Path(__file__)
     questions = WF.owned_module('director_questions', path.with_name('director-questions.py'))
@@ -1766,7 +1810,7 @@ def _run_helper(director, command, payload):
     runner = WF.owned_module('director_run', path.with_name('director-run.py'))
     runner.D = SimpleNamespace(**globals())
     runner.QUESTIONS = questions
-    return runner.run(director, _plan_helper(director), command, payload)
+    return runner.run(director, _plan_helper(director), command, payload, compact_receipts=compact_receipts)
 
 
 # This is a local host guard for the qualified Claude Code tool interface.
@@ -1942,7 +1986,7 @@ def _claude_guard_task_path(checkout, linked, path, queue_id):
     _require(registry.get('queue_id') == queue_id and run and not WS.delivery_finished(run)
              and run.get('workspace_state') == 'ready', 'The linked checkout requires a current Core admission')
     WS.linked_registration(checkout, linked)
-    if run['workspace'].get('dispatch_owner_token'):
+    if WS.workspace_owner_token(run):
         WS.directed_owner(checkout, linked, run, queue_id)
     active = WF.execution_run(run)
     task_id = active.get('current_task_id')
@@ -2023,12 +2067,17 @@ def _claude_guard_decision(service, project_id, guard_binding):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=sorted({'claude-guard-settings', 'claude-guard-pretool', 'project-menu', 'project-route', 'project-capture-error', 'project-storage-prepare', 'project-storage-verify', 'project-init', 'project-preview', 'project-setup', 'setup-preview', 'setup-apply', 'setup-bootstrap', 'setup-status', 'rebind-preview', 'rebind', 'status', 'dispatch-intent'} | OBJECTIVE_COMMANDS | PLAN_COMMANDS | RUN_COMMANDS
-        | {'profile-refresh-preview','profile-refresh-apply'}))
+        | {'profile-refresh-preview','profile-refresh-apply','receipt-read'}))
     parser.add_argument('root', type=Path)
     parser.add_argument('--input', type=Path)
     parser.add_argument('--project-id')
     parser.add_argument('--guard-binding')
+    parser.add_argument('--compact-receipts', type=Path, metavar='DIR',
+                        help='Return compact run status and retain the complete status output in DIR.')
     args = parser.parse_args(argv)
+    if args.compact_receipts is not None and args.command != 'run-status':
+        print(WF.dump({'ok': False, 'error': 'Only run-status accepts --compact-receipts'}), end='')
+        return 2
     if args.command == 'claude-guard-pretool':
         print(WF.dump(_claude_guard_decision(args.root, args.project_id, args.guard_binding)), end='')
         return 0
@@ -2038,6 +2087,10 @@ def main(argv=None):
             return 0
         _require(args.project_id is None and args.guard_binding is None, 'Use project-id and guard-binding only for the Claude Code guard')
         payload = json.loads(args.input.read_text()) if args.input else None
+        if args.command == 'receipt-read':
+            _require(isinstance(payload, dict) and 'receipt' in payload, 'Select the original compact result')
+            print(WF.read_output_receipt(payload['receipt']), end='')
+            return 0
         if args.command.startswith('project-'):
             result = _project_setup_helper().run(args.root, args.command, payload)
             print(WF.dump(result), end='')
@@ -2058,7 +2111,11 @@ def main(argv=None):
             result = _plan_helper(director).run(args.command, payload)
         elif args.command in RUN_COMMANDS:
             _require(args.input is not None, '--input is required for Director run and decision operations')
-            result = _run_helper(director, args.command, payload)
+            if args.compact_receipts is None:
+                result = _run_helper(director, args.command, payload)
+            else:
+                directory = WF.compact_receipt_directory(args.compact_receipts)
+                result = _run_helper(director, args.command, payload, compact_receipts=directory)
         elif args.command == 'profile-refresh-preview':
             result = director.profile_refresh_preview(payload)
         elif args.command == 'profile-refresh-apply':
@@ -2084,12 +2141,18 @@ def main(argv=None):
         result = {'ok': False, 'error': str(error), 'prerequisite': error.prerequisite}
         if hasattr(error, 'operation_id'):
             result['operation_id'] = error.operation_id
+        observation = WF.error_observation(error, args.command)
+        if observation:
+            result['producer_observation'] = observation
         print(WF.dump(result), end='')
         return 2
     except (ValueError, OSError, subprocess.TimeoutExpired) as error:
         result = {'ok': False, 'error': str(error)}
         if hasattr(error, 'operation_id'):
             result['operation_id'] = error.operation_id
+        observation = WF.error_observation(error, args.command)
+        if observation:
+            result['producer_observation'] = observation
         print(WF.dump(result), end='')
         return 2
     print(WF.dump(result), end='')

@@ -32,6 +32,8 @@ TERMINAL = {'local-result', 'merged'}
 
 def delivery_finished(run):
     delivery=run.get('delivery',{})
+    if delivery.get('implementation') == 'cancelled' and run.get('phase') == 'cancelled' and run.get('cancellation'):
+        return True
     if run.get('reviewed_local_delivery') and delivery.get('publication')=='not-requested':
         return (delivery.get('implementation')=='completed'
                 and delivery.get('order_completed') is True and delivery.get('status') in {'review-ready','merged'})
@@ -79,7 +81,10 @@ def runtime_file(root):
     return common/'skill-tree-runtime.json' if common else None
 
 def runtime(root):
-    path = runtime_file(root)
+    return read_runtime(runtime_file(root))
+
+
+def read_runtime(path):
     if not path or not path.exists():
         return None
     data = json.loads(path.read_text())
@@ -108,11 +113,12 @@ def atomic(path, data, *, exclusive=False):
 
 def canonical(root):
     root = Path(root).resolve()
-    data = runtime(root)
+    common = common_dir(root)
+    data = read_runtime(common/'skill-tree-runtime.json' if common else None)
     if not data:
         return root
     owner = Path(data['canonical_root'])
-    if not owner.is_dir() or common_dir(owner) != common_dir(root):
+    if not owner.is_dir() or owner != root and common_dir(owner) != common:
         raise RunError('Canonical queue identity is unavailable; explicit locator recovery required')
     if git(root, 'rev-parse', '--show-toplevel') != str(root):
         raise RunError('Select the exact repository/worktree root')
@@ -228,10 +234,11 @@ def persist(store, state):
     if selected:
         registry['runs'][selected['id']] = selected
     result['active_run'] = None
-    done = {o['task_id'] for o in store.outcomes() if o['disposition'] == 'completed'}
+    done = store.completed_outcome_ids()
     claims = {}
     for rid, run in registry['runs'].items():
-        if run.get('delivery', {}).get('implementation') == 'completed':
+        if run.get('delivery', {}).get('implementation') == 'completed' or (
+                run.get('cancellation') and delivery_finished(run)):
             continue
         for tid in run['admitted_task_ids']:
             if tid in done:
@@ -287,7 +294,7 @@ def working_branch(root, run_id, payload):
     name = payload.get('branch', payload.get('branch_prefix', 'skill-tree/') + run_id.lower())
     return branch(root, name)
 
-def workspace_identity(store, rid, payload, existing=False, launch=None):
+def workspace_identity(store, rid, payload, existing=False, launch=None, defer_fetch=False):
     if launch is not None:
         base = launch['ref'].removeprefix('refs/heads/')
         if payload.get('base_branch', base) != base:
@@ -310,9 +317,10 @@ def workspace_identity(store, rid, payload, existing=False, launch=None):
             raise RunError('A local-only base requires explicit owner scope')
         ref = 'refs/heads/'+base
     else:
-        git(store.root, 'fetch', '--no-tags', remote)
+        if not defer_fetch:
+            git(store.root, 'fetch', '--no-tags', remote)
         ref = 'refs/remotes/'+remote+'/'+base
-    commit = git(store.root, 'rev-parse', '--verify', ref+'^{commit}')
+    commit = None if defer_fetch and not payload.get('local_base') else git(store.root, 'rev-parse', '--verify', ref+'^{commit}')
     working = working_branch(store.root, rid, payload)
     if working == base:
         raise RunError('Working branch differs from base_branch')
@@ -371,19 +379,36 @@ def worktree_paths_overlap(left, right):
             and accepts_case_aliases(left_parent) and accepts_case_aliases(right_parent))
 
 
-def guard_web_destination(data, recorded, run_id, path):
-    for rid, location in {**data.get('pending_worktrees',{}),**data['worktrees']}.items():
-        if rid==run_id or rid not in recorded or delivery_finished(recorded[rid]):
+def guard_worktree_destination(data, recorded, run_id, path, *, flavor='web'):
+    pending = data.get('pending_worktrees', {})
+    for rid, location in {**pending, **data['worktrees']}.items():
+        peer = recorded.get(rid)
+        if rid == run_id or peer is None or delivery_finished(peer):
             continue
         other = Path(location).resolve()
-        if worktree_paths_overlap(path,other):
-            raise RunError('The selected Web path overlaps another retained run worktree: '+str(other))
+        if not worktree_paths_overlap(path, other):
+            continue
+        # A registered general checkout can host a new child checkout. The installer
+        # independently guards both the checkout and its Git directory during setup.
+        if (flavor == 'general' and peer.get('admission', {}).get('flavor') == 'general'
+                and peer.get('workspace_state') == 'ready' and rid not in pending
+                and other.is_dir() and not path.exists() and within_directory(path, other)):
+            root, workspace = Path(data['canonical_root']), peer['workspace']
+            if peer.get('provisioning') or workspace.get('cleanup_owner') or workspace.get('dispatch_owner_token'):
+                directed_owner(root, other, peer, data['queue_id'])
+            else:
+                linked_registration(root, other)
+            if local_git_text(other, 'symbolic-ref', '--quiet', '--short', 'HEAD') != workspace['branch']:
+                raise RunError('The retained general worktree branch changed; recover the original workspace')
+            continue
+        label = 'Web' if flavor == 'web' else 'workspace'
+        raise RunError('The selected '+label+' path overlaps another retained run worktree: '+str(other))
 
 
 def retain_web_destination(store, run, path):
     data = runtime(store.root)
     recorded = json.loads(store.state.read_bytes())['run_registry']['runs']
-    guard_web_destination(data,recorded,run['id'],path)
+    guard_worktree_destination(data,recorded,run['id'],path)
     data.setdefault('pending_worktrees',{})[run['id']] = str(path)
     atomic(runtime_file(store.root),data)
 
@@ -404,12 +429,18 @@ def provision(store, run, payload):
     # Linked registration requires a supported environment. Check before remote lookup or fetch.
     local_git_environment()
     policy = run.get('reviewed_local_delivery')
-    spec = workspace_identity(store, run['id'], payload, launch=policy['launch'] if policy else None)
+    spec = workspace_identity(store, run['id'], payload, launch=policy['launch'] if policy else None, defer_fetch=True)
     common = common_dir(store.root)
     if 'worktree' not in payload and run['admission']['flavor']=='web':
         path = default_web_checkout(store.root,common,runtime(store.root)['queue_id'],run['id'])
     else:
         path = Path(payload.get('worktree', str(common/'skill-tree-worktrees'/run['id'].lower()))).resolve()
+    state = json.loads(store.state.read_bytes())['run_registry']
+    guard_worktree_destination(runtime(store.root), state['runs'], run['id'], path,
+                               flavor=run['admission']['flavor'])
+    if any(other.get('workspace_state') == 'reserved' and other['workspace']['branch'] == spec['branch']
+           for other in state['runs'].values()):
+        raise RunError('Another reserved run claims the selected working branch')
     if path.exists():
         raise RunError('Worktree destination exists; explicit recovery required')
     if git(store.root,'for-each-ref','--format=%(refname)','refs/heads/'+spec['branch']):raise RunError('Working branch already exists; select the retained run or explicit recovery')
@@ -487,24 +518,200 @@ def initial_profile_context(store, state, caller, *, replay=False):
     claimed = sorted(tid for tid, rid in state['run_registry']['claims'].items() if rid == run['id'])
     if claimed != run['initial_profile']['claimed_task_ids']:
         raise RunError('Initial profile setup requires the original reserved task claims')
+    locator_bytes = runtime_file(store.root).read_bytes()
+    locator = json.loads(locator_bytes)
+    location = {key: value for key, value in locator.items()
+                if key not in ('worktrees', 'pending_worktrees', 'unverified_worktrees')}
     return {
         'run_id': run['id'], 'queue_id': state['run_registry']['queue_id'], 'worktree': str(target),
-        'locator_sha256': hashlib.sha256(runtime_file(store.root).read_bytes()).hexdigest(),
+        'reservation': {'run': run, 'locator': location,
+                        'resources': {key: value for key, value in state['run_registry']['resources'].items()
+                                      if isinstance(value, dict) and value.get('run_id') == run['id']},
+                        'pending': locator.get('pending_worktrees', {}).get(run['id']),
+                        'unverified': run['id'] in locator.get('unverified_worktrees', [])},
+        'locator_sha256': hashlib.sha256(locator_bytes).hexdigest(),
         'state_sha256': hashlib.sha256(store.state.read_bytes()).hexdigest(),
         'registration': registration.name, 'owner': owner,
         'source_profile_sha256': run['initial_profile']['source_profile_sha256'],
     }
 
 
+def provision_storage_id(root):
+    common = common_dir(root)
+    status = common.stat()
+    return hashlib.sha256(os.fsencode(str(common))+b'\0'+f'{status.st_dev}:{status.st_ino}'.encode()).hexdigest()
+
+
+def workspace_owner_token(run, *, required=False):
+    token = run.get('provisioning', {}).get('owner_token') or run['workspace'].get('dispatch_owner_token')
+    if required and (not isinstance(token, str) or re.fullmatch(
+            r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}', token) is None):
+        raise RunError('The reserved workspace lacks a verifiable ownership token')
+    return token
+
+
+def director_dispatched(run):
+    # Before off-lock provisioning, a token was issued exclusively to Director starts.
+    return bool(run.get('dispatch_workspace_sha256') or
+                ('provisioning' not in run and (run.get('workspace') or {}).get('dispatch_owner_token')))
+
+
+def creation_owner(store, run, path, *, just_created=False):
+    registration = linked_registration(store.root, path)
+    spec = run['workspace']
+    if (git(path, 'symbolic-ref', '--short', 'HEAD') != spec['branch']
+            or git(path, 'rev-parse', '--verify', 'HEAD') != spec['base_commit']):
+        raise RunError('The reserved worktree branch or base changed')
+    reason = registration / 'locked'
+    claimed = reason.is_file() and not reason.is_symlink() and reason.read_text().strip() == workspace_owner_token(run)
+    marker = registration / 'skill-tree-owner.json'
+    if claimed and not just_created and not marker.exists() and not marker.is_symlink():
+        try:
+            cleanup_source_guard(path, 'refs/heads/'+spec['branch'], spec['base_commit'])
+        except RunError as error:
+            raise RunError('Reserved worktree without an ownership marker contains local work: '+str(error)) from error
+    owner = directed_owner(store.root, path, run, run['provisioning']['queue_id'], created=claimed)
+    if claimed:
+        git(store.root, 'worktree', 'unlock', path)
+    elif reason.exists():
+        raise RunError('Another operator locked the reserved worktree')
+    return owner
+
+
 def create_reserved(store, run, path):
-    if run['admission']['flavor']=='web' and path.resolve()!=path:
-        raise RunError('The original Web worktree path changed before Git creation')
-    data = runtime(store.root)
-    activate_worktree_locator(store.root,data,run['id'],path)
-    git(store.root, 'worktree', 'add', '-b', run['workspace']['branch'], path, run['workspace']['base_commit'])
-    run['workspace']['cleanup_owner'] = directed_owner(store.root, path, run, data['queue_id'], created=True)
-    run['workspace_state'] = 'ready'
-    store.source_root = path
+    # The native lock reason identifies our worktree even after a crash between Git
+    # creation and the durable owner marker. Never adopt an unmarked foreign worktree.
+    if path.resolve() != path:
+        raise RunError('The original worktree path changed before Git creation')
+    spec = run['workspace']
+    token = workspace_owner_token(run, required=True)
+    just_created = not path.exists()
+    if just_created:
+        git(store.root, 'worktree', 'add', '--lock', '--reason', token,
+            '-b', spec['branch'], path, spec['base_commit'])
+    return creation_owner(store, run, path, just_created=just_created)
+
+
+class MissingWorkspaceTarget(RunError):
+    pass
+
+
+def remote_target(root, spec):
+    ref = 'refs/heads/' + spec['base_branch']
+    rows = git(root, 'ls-remote', '--refs', spec['remote'], ref).splitlines()
+    if not rows:
+        raise MissingWorkspaceTarget('The exact remote target branch does not exist')
+    if len(rows) != 1:
+        raise RunError('The remote target is missing or ambiguous')
+    match = re.fullmatch(r'([a-f0-9]{40}|[a-f0-9]{64})\s+' + re.escape(ref), rows[0])
+    if not match:
+        raise RunError('The exact reserved remote branch is unavailable')
+    return match[1]
+
+
+def finish_provisioning(store, rid, path):
+    path = Path(path).resolve()
+    store.run_id = rid
+    def current():
+        text = store.text()
+        state = store.load(text)
+        registry = state['run_registry']
+        run = registry['runs'].get(rid)
+        locator = runtime(store.root)
+        if not run or not locator:
+            raise RunError('The reserved workspace owner is unavailable')
+        workspace_owner_token(run, required=True)
+        proof = run.get('provisioning', {})
+        spec = run['workspace']
+        location = locator.get('pending_worktrees', {}).get(rid, locator['worktrees'].get(rid))
+        if locator_path_sha256(path) != run['cleanup_origin_sha256'] or (location and location != str(path)):
+            if run.get('dispatch_workspace_sha256'):
+                raise RunError('Director reservation requires the original exact worktree path')
+            if initial_profile_pending(run) and locator_path_sha256(path) != run['initial_profile']['worktree_path_sha256']:
+                raise RunError('Initial profile recovery requires the original exact worktree path')
+            raise RunError('Recovery requires the original exact reserved worktree path')
+        if (proof.get('queue_id') != registry['queue_id'] or locator['queue_id'] != registry['queue_id']
+                or proof.get('git_storage') != provision_storage_id(store.root)
+                or Path(locator['canonical_root']).resolve() != store.root or spec['repo_id'] != repo_id(store.root)
+                or sorted(tid for tid, owner in registry['claims'].items() if owner == rid) != proof['claims']
+                or store.provision_sources(text, run) != proof['sources']
+                or (spec['remote'] is not None and hashlib.sha256(
+                    git(store.root,'remote','get-url',spec['remote']).encode()).hexdigest() != spec['remote_id'])):
+            raise RunError('Reserved workspace ownership, source or target changed')
+        if run.get('reviewed_local_delivery'):
+            # The selected launch checkout can be a sibling of the canonical queue.
+            _, launch_head = reviewed_launch_target(store, run, provisioning=True)
+            if launch_head != run['reviewed_local_delivery']['launch']['head']:
+                raise RunError('The reviewed local launch branch or revision changed')
+        if 'initial_profile' in run and hashlib.sha256((store.root/PROFILE_FILE).read_bytes()).hexdigest() != run['initial_profile']['source_profile_sha256']:
+            raise RunError('The canonical initial profile changed after reservation')
+        if spec['local_base'] and spec['remote'] is not None and git(store.root, 'rev-parse', '--verify',
+                'refs/heads/'+spec['base_branch']+'^{commit}') != spec['base_commit']:
+            raise RunError('The reserved local base changed')
+        return text, state, run, locator
+
+    with store.lock():
+        text, state, run, locator = current()
+        if run['workspace_state'] == 'ready':
+            ensure_workspace(store, run)
+            return run
+        if run['workspace_state'] != 'reserved':
+            raise RunError('The workspace reservation changed')
+        original = deepcopy(run)
+    spec = original['workspace']
+    if not spec['local_base']:
+        try:
+            target = remote_target(store.root, spec)
+        except MissingWorkspaceTarget:
+            if spec['base_commit'] is None:
+                # A successful query with zero matches cannot start this controller.
+                # Preserve the event history and release only this untouched reservation.
+                with store.lock():
+                    text, state, run, locator = current()
+                    if run == original and not path.exists():
+                        del state['run_registry']['runs'][rid]
+                        state['active_run'] = None
+                        store.save(text, state)
+                        locator.get('pending_worktrees', {}).pop(rid, None)
+                        atomic(runtime_file(store.root), locator)
+            raise
+        with store.lock():
+            text, state, run, _ = current()
+            if run != original:
+                raise RunError('The original workspace reservation changed; resume the same run')
+            if spec['base_commit'] is None:
+                run['workspace']['base_commit'] = target
+                state['active_run'] = run
+                store.save(text, state)
+                original = deepcopy(run)
+                spec = original['workspace']
+            elif spec['base_commit'] != target:
+                raise RunError('The remote target changed after workspace reservation')
+        private_ref = 'refs/skill-tree/provision/' + rid.lower()
+        git(store.root, 'fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', spec['remote'],
+            'refs/heads/' + spec['base_branch'] + ':' + private_ref)
+        if git(store.root,'rev-parse','--verify',private_ref+'^{commit}') != target:
+            raise RunError('The fetched target changed during workspace provisioning')
+    with store.lock():
+        _, _, run, _ = current()
+        if run != original:
+            raise RunError('The original workspace reservation changed before Git creation')
+    owner = create_reserved(store, original, path)
+    if not spec['local_base'] and remote_target(store.root, spec) != spec['base_commit']:
+        raise RunError('The remote target changed before workspace activation')
+    with store.lock():
+        text, state, run, locator = current()
+        if run != original or creation_owner(store, run, path) != owner:
+            raise RunError('The workspace reservation or creation proof changed before activation')
+        activate_worktree_locator(store.root, locator, rid, path)
+        run['workspace']['cleanup_owner'] = owner
+        run['workspace_state'] = 'ready'
+        state['active_run'] = run
+        store.save(text, state)
+        store.source_root = path
+    if not spec['local_base']:
+        git(store.root, 'update-ref', '-d', private_ref, spec['base_commit'])
+    return run
 
 
 def linked_registration(root, path):
@@ -963,7 +1170,7 @@ def directed_owner(root, path, run, queue_id, *, created=False):
     registration = linked_registration(root, path)
     spec = run['workspace']
     retained = spec.get('cleanup_owner')
-    token = spec.get('dispatch_owner_token')
+    token = workspace_owner_token(run)
     if retained is not None:
         if not isinstance(retained, dict) or not retained.get('token'):
             raise RunError('Invalid recorded Director workspace ownership')
@@ -1004,7 +1211,7 @@ def inspect_directed_reservation(store, run, requested=None):
             raise RunError('Recorded Director worktree is not the exact Git checkout root')
         return
     locator = runtime(store.root)
-    recorded = locator['worktrees'].get(run['id']) if locator else None
+    recorded = (locator.get('pending_worktrees', {}).get(run['id']) or locator['worktrees'].get(run['id'])) if locator else None
     spec = run['workspace']
     ref = 'refs/heads/' + spec['branch']
     branch_tip = local_git(store.root, 'rev-parse', '--verify', '--quiet', ref, accepted=(0, 1)).stdout.decode().strip()
@@ -1152,7 +1359,7 @@ def publication_lock(root, remote, target, *, wait_seconds=0):
 
 def requires_worktree_locator(run):
     delivery = run.get('delivery', {})
-    director_handoff = (run.get('reviewed_local_delivery') and run.get('workspace', {}).get('dispatch_owner_token')
+    director_handoff = (run.get('reviewed_local_delivery') and director_dispatched(run)
                         and delivery.get('status') == 'review-ready' and delivery.get('publication') == 'not-requested')
     return not delivery_finished(run) or bool(director_handoff)
 
@@ -1700,14 +1907,14 @@ def local_target_head(store, run):
     return ref, head
 
 
-def reviewed_launch_target(store, run):
+def reviewed_launch_target(store, run, *, provisioning=False):
     launch = run['reviewed_local_delivery']['launch']
     raw = local_git(store.root, 'worktree', 'list', '--porcelain', '-z').stdout.decode()
     for record in raw.split('\0\0'):
         first, *fields = record.split('\0')
         if first.startswith('worktree ') and 'branch ' + launch['ref'] in fields:
             target = Path(first.removeprefix('worktree ')).resolve()
-            if target != store.source_root and common_dir(target) == common_dir(store.root):
+            if (provisioning or target != store.source_root) and common_dir(target) == common_dir(store.root):
                 actual = checked_out_branch(target)
                 if (actual['ref'], actual['checkout']) == (launch['ref'], launch['checkout']):
                     return target, actual['head']
@@ -2197,6 +2404,20 @@ def recover_verified_move(store, text, state, run, path, resolution, previous_wo
 def recover_workspace(store,payload):
     if not payload.get('resolution'):
         raise RunError('Explicit recovery requires preserved-work evidence and the resolved condition')
+    observed = store.load().get('active_run') or {}
+    if observed.get('provisioning') and observed.get('workspace_state') == 'ready' and 'previous_worktree' not in payload:
+        located = runtime(store.root)['worktrees'].get(observed['id'])
+        if located and (not payload.get('worktree') or Path(payload['worktree']).resolve() == Path(located)) and Path(located).exists() and not pending_verified_move(observed,located):
+            ensure_workspace(store, observed)
+            directed_owner(store.root, Path(located), observed, observed['provisioning']['queue_id'])
+            return observed
+    if observed.get('provisioning') and observed.get('workspace_state') == 'reserved':
+        locator = runtime(store.root)
+        rid = observed['id']
+        requested = payload.get('worktree') or locator.get('pending_worktrees', {}).get(rid) or locator['worktrees'].get(rid)
+        if not requested:
+            raise RunError('Recovery requires the original exact reserved worktree path')
+        return finish_provisioning(store, rid, requested)
     with store.lock():
         text=store.text();state=store.load(text);run=state['active_run']
         if not run or not run.get('workspace'):raise RunError('Select the retained run before workspace recovery')
@@ -2219,7 +2440,7 @@ def recover_workspace(store,payload):
                     raise RunError('Director reservation requires the original exact worktree path')
                 raise RunError('Recovery requires the original exact reserved worktree path')
         if reserved and run['admission']['flavor']=='web':
-            guard_web_destination(data,state['run_registry']['runs'],rid,path)
+            guard_worktree_destination(data,state['run_registry']['runs'],rid,path)
             tip = git(store.root,'for-each-ref','--format=%(objectname)','refs/heads/'+spec['branch'])
             if tip and tip != spec['base_commit']:
                 raise RunError('The reserved Web branch no longer points to the original Git base')

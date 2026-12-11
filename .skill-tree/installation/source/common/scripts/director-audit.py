@@ -358,7 +358,9 @@ def _events(root, worktree, selection, queue_id, run_id, registry):
         event_id = 'E-' + path.stem[2:]
         if selected and event_id not in selected:
             continue
-        entry, digest = _json(root, directory + '/' + path.name)
+        content, entry = D.WF.read_run_event(D.WF.Store(root, route_queue=False, neutral=True), path)
+        D._require(0 < len(content) <= 16 * 1024 * 1024, 'Selected audit event has invalid size')
+        digest = D.WF.digest(content)
         D._require(entry is not None and entry['id'] == event_id, 'Canonical event identity and filename differ')
         result[event_id] = _event(entry, digest, 'canonical', queue_id, run_id, registry)
     reviewed = selection.get('journal_export_sha256')
@@ -400,9 +402,11 @@ def _pending_attempts(state, run_id, task_ids):
 def _parent_timeline(director):
     events = {'run-started', 'run-paused', 'run-resumed', 'run-cancelled', 'dispatch-prepared', 'dispatch-invoking',
               'dispatch-recorded', 'dispatch-failed', 'question-prepared', 'question-held', 'answer-recorded',
-              'answer-delivered', 'question-failed', 'assignment-completed'}
+              'answer-delivered', 'question-failed', 'assignment-completed', 'queue-effects-completed',
+              'batch-queue-effects-completed', 'batch-run-completed'}
     codes = {'operation': {'intake', 'process', 'start'}, 'origin': {'owner', 'approved-default'},
-             'phase': {'running', 'paused', 'cancelled', 'preparing', 'waiting', 'answer-recorded', 'delivered'},
+             'phase': {'running', 'paused', 'cancelled', 'preparing', 'waiting', 'answer-recorded', 'delivered', 'completed'},
+             'disposition': {'resolved'},
              'reason': {'guard-rejected', 'transport-error', 'io-error', 'process-timeout'},
              'stage': {'retain-intent', 'invoke-child', 'observe-child', 'reconcile-child-task', 'acknowledge-child',
                        'recover-child-receipt', 'hold-child', 'release-child'}}
@@ -835,7 +839,7 @@ class DirectorAudit:
         registry, bindings, basis = self.registry._load()
         D._require(director is not None and registry is not None and director['schema'] == 1
                    and director['director_run_id'] == run_id and director['director_id'] == registry['director_id']
-                   and director['phase'] in {'running', 'paused', 'cancelled'},
+                   and director['phase'] in {'running', 'paused', 'cancelled', 'completed'},
                    'Exact Director run or registry is unavailable')
         plan, plan_sha = self.plans.frozen({key: director[key] for key in ('objective_id', 'plan_id', 'plan_revision')})
         D._require(plan_sha == director['plan_sha256'], 'Exact Director audit plan changed')

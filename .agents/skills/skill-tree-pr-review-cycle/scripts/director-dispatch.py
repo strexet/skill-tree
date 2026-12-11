@@ -117,6 +117,26 @@ def conflicting_plan_claim(parent, child, operation, candidate):
     return None
 
 
+def require_available_plan_claim(parent, child, operation, candidate):
+    """Diagnose a retained key without changing the original intent or dispatch."""
+    identity, key = envelope(operation, candidate)
+    _, intent, _ = _intent(parent, identity, key)
+    if intent is None or intent['plan_sha256'] == candidate['plan_sha256']:
+        return
+    original = {**candidate, 'plan_sha256': intent['plan_sha256']}
+    try:
+        observation = observe(child, {'operation': operation, 'director_dispatch': original})
+    except (ValueError, OSError) as error:
+        raise ValueError(f'Original dispatch {key} has an uncertain child result. Reconcile the original '
+                         f'{operation} under plan {original["plan_sha256"]} before dispatching again: {error}') from error
+    if observation['status'] == 'recorded':
+        raise ValueError(f'Original dispatch {key} has a recorded child receipt. Replay the original '
+                         f'{operation} under plan {original["plan_sha256"]} to recover its acknowledgement.')
+    raise ValueError(f'Original dispatch {key} has a retained intent and no canonical child receipt at inspection. '
+                     f'After the original invocation has stopped and its run is cancelled, freeze the corrected '
+                     f'plan with a fresh assignment_id in place of {identity["assignment_id"]}.')
+
+
 def canonical_owner(store, queue_id):
     _require(store.neutral and store.source_root == store.root and not store.run_id and not store.selected_run_id,
              'Directed dispatch requires the exact canonical child root without implicit run selection')
@@ -209,7 +229,7 @@ class ChildDispatch:
             _require(exact and not self.payload.get('delivery_authorization'),
                      'Directed start requires exact task scope and no automatic delivery authority')
 
-    def verify_unbound_intake(self, store):
+    def verify_unbound_intake(self, store, *, register_expectations):
         text = store.text()
         _require(wf.digest(text.encode()) == self.payload['expected_source_hash'],
                  'Canonical child queue changed before batch processing')
@@ -223,17 +243,18 @@ class ChildDispatch:
                          'Original canonical intake batch receipt is unavailable or changed')
                 _require('full_cycle_partition' not in original,
                          'Original canonical intake batch receipt requires exact Director partition authority')
-                store.expect_unchanged(relative, checksum)
-                store._future_receipts.add(relative)
+                if register_expectations:
+                    store.expect_unchanged(relative, checksum)
+                    store._future_receipts.add(relative)
 
-    def verify_batch_intake(self, store):
+    def verify_batch_intake(self, store, *, register_expectations):
         if self.identity['operation'] != 'process':
             return
         identity = {**self.identity, 'operation': 'intake'}
         _, receipt = _receipt(store, identity, _digest(identity))
         partitioned = receipt is not None and 'full_cycle_partition' in receipt['result']
         if self.batch_intake_sha256 is None and not partitioned:
-            self.verify_unbound_intake(store)
+            self.verify_unbound_intake(store, register_expectations=register_expectations)
             return
         _require(receipt and receipt['receipt_sha256'] == self.batch_intake_sha256
                  and receipt['plan_sha256'] == self.plan_sha256,
@@ -258,7 +279,7 @@ class ChildDispatch:
         canonical_owner(store, self.identity['queue_id'])
         _, receipt = _receipt(store, self.identity, self.key)
         if receipt is None:
-            self.verify_batch_intake(store)
+            self.verify_batch_intake(store, register_expectations=True)
             return None
         _require(receipt['semantic_sha256'] == self.semantic_sha256,
                  'Director dispatch key already belongs to a different semantic request')

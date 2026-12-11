@@ -5,9 +5,11 @@ const c=require('./composer.js');
 const development=require('./development-policies.js');
 const BEGIN='<!-- BEGIN skill-tree-skills -->',END='<!-- END skill-tree-skills -->';
 const INSTALL='.skill-tree/installation',PROFILE=INSTALL+'/profile.json';
+const PLUGIN_REGISTRY=INSTALL+'/plugins.json',PLUGIN_PACKAGES=INSTALL+'/plugin-packages';
 const AGENTS_PATH='AGENTS.md',REGENERATE_AGENTS=Symbol('regenerate-agents');
 const INITIAL_WORKTREE_PROFILE=Symbol('initial-worktree-profile');
 const INITIAL_TRACKED_PROFILE=Symbol('initial-tracked-profile');
+const INITIAL_PLUGIN_GENERATION=Symbol('initial-plugin-generation');
 const SETUP_OPERATIONS='.skill-tree/artifacts/setup-operations';
 const setupOperationId=/^OP-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const isCodexBridge=record=>Array.isArray(record?.providers)&&record.providers.includes('codex');
@@ -282,12 +284,12 @@ function recover(root,channel='core',observed){
   if(raw!==null){journal=JSON.parse(raw.toString('utf8').replace(/^\uFEFF/,''));if(!journal)throw Error('Unsupported installation journal');}
  }
  if(!journal)return;
- const tree=rel=>treeHash(root,rel,channel==='plugins');
+ const tree=(rel,dest=rel)=>treeHash(root,rel,channel==='plugins'||isInitialPluginFile(dest));
  if(journal.schema!==1||!Array.isArray(journal.entries)||Object.hasOwn(journal,'channel')&&journal.channel!==channel||channel==='plugins'&&journal.channel!=='plugins')throw Error('Unsupported installation journal');
  for(const e of journal.entries){
   const belongs=(rel,base)=>typeof rel==='string'&&path.posix.normalize(rel)===rel&&!rel.includes('\\')&&rel.startsWith(base+'/');
   if(!belongs(e.backup,paths.backups)||e.staged!==null&&!belongs(e.staged,paths.stage))throw Error('Installation journal mixes transaction channels');
-  const actual=tree(e.dest),backup=tree(e.backup),stage=e.staged?tree(e.staged):null;
+  const actual=tree(e.dest),backup=tree(e.backup,e.dest),stage=e.staged?tree(e.staged,e.dest):null;
   if(actual!==e.old&&actual!==e.next&&!(actual===null&&backup===e.old))throw Error('Interrupted installation conflicts: '+e.dest);
   if(e.next!==null&&actual!==e.next&&stage!==e.next)throw Error('Missing or modified staged generation: '+e.dest);
  }
@@ -323,7 +325,7 @@ function recover(root,channel='core',observed){
 }
 function transaction(root,changes,expected={},beforeActivate=null,channel='core',sealJournal,guardedOperation){
  const {stage,backups,journal}=transactionPaths(channel);
- const plugin=channel==='plugins',tree=rel=>treeHash(root,rel,plugin);
+ const plugin=channel==='plugins',tree=(rel,dest=rel)=>treeHash(root,rel,plugin||isInitialPluginFile(dest));
  const staging=c.safe(root,stage),journalPath=c.safe(root,journal);
  let sealed;
  if(fs.existsSync(staging)){
@@ -337,7 +339,7 @@ function transaction(root,changes,expected={},beforeActivate=null,channel='core'
   for(const [dest,change] of Object.entries(changes)){
    const old=Object.hasOwn(expected,dest)?expected[dest]:tree(dest),backup=backups+'/'+n,staged=change===null?null:stage+'/'+n;
    if(change!==null){if(typeof change==='string'||Buffer.isBuffer(change)||change instanceof Uint8Array){const p=c.safe(root,staged);fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,change);}else materialize(root,staged,change);}
-   const next=staged?tree(staged):null;
+   const next=staged?tree(staged,dest):null;
    if(old!==next)entries.push({dest,old,next,backup,staged});n++;
   }
   for(const [dest,hash] of Object.entries(expected))if(tree(dest)!==hash)throw Error('Destination changed during staging: '+dest);
@@ -572,7 +574,7 @@ function plan(root,source,flavor,selections,options={}){
  const ownedWorkflow=options.sharedRuntime??previousLayout;
  if(typeof ownedWorkflow!=='boolean')throw Error('Select an explicit supported workflow runtime layout');
  const profile=c.resolveProfile(source,root,flavor,options);
- const built=c.compose(source,profile,names,{ownedWorkflow}),changes={},destinations={...(old?.destinations||{})};
+ const built=c.compose(source,profile,names,{ownedWorkflow,pluginRoot:options.pluginRoot}),changes={},destinations={...(old?.destinations||{})};
  const policyBefore=treeHash(root,development.CONFIG);
  if(Object.hasOwn(options,'developmentPolicy'))changes[development.CONFIG]=options.developmentPolicy;
  for(const item of unique){
@@ -813,8 +815,15 @@ function install(root,source,flavor,selections,options={}){
  return locked(root,(session)=>{
   const sharedRuntime=freezeSetupWorkflow(root,session,options.sharedRuntime);
   const planned={...options,sharedRuntime};
+  const plugins=options[INITIAL_PLUGIN_GENERATION]?.();
+  if(plugins)planned.pluginRoot=plugins.root;
   if(options.updateDevelopmentPolicy)planned.developmentPolicy=options.updateDevelopmentPolicy();
   const result=plan(root,source,flavor,selections,planned);
+  for(const [relative,bytes] of Object.entries(plugins?.files??{})){
+   result.changes[relative]=bytes;
+   result.expected[relative]=null;
+   result.delta.push(relative);
+  }
   options.guardPlan?.(result);
   transaction(root,result.changes,result.expected,()=>{
    const current=c.resolveProfile(source,root,flavor,planned);
@@ -902,11 +911,19 @@ function sealInitialWorktreeRuntime(root, registration, owner, journalBytes) {
   throw Error('Retained installation data changed before initial worktree activation');
  const files={[last]:c.hash(journalBytes)};
  for(const entry of JSON.parse(journalBytes).entries){
-  const before=filesAt(root,entry.dest);
+  const pluginChange=isInitialPluginFile(entry.dest);
+  const before=filesAt(root,entry.dest,pluginChange);
   if((before===null?null:c.hash(c.json(before)))!==entry.old)
    throw Error('Initial worktree backup bytes changed before journal activation');
   for(const [relative,checksum] of Object.entries(before||{}))
    files[relative?entry.backup+'/'+relative:entry.backup]=checksum;
+  if(entry.old===null && pluginChange){
+   const installed=filesAt(root,entry.staged,true);
+   if(!installed || c.hash(c.json(installed))!==entry.next)
+    throw Error('Initial worktree plugin bytes changed before journal activation');
+   for(const [relative,checksum] of Object.entries(installed))
+    files[relative?entry.dest+'/'+relative:entry.dest]=checksum;
+  }
  }
  const relative='skill-tree-initial-runtime.json';
  const contents=c.json({owner,files});
@@ -921,24 +938,66 @@ function sealInitialWorktreeRuntime(root, registration, owner, journalBytes) {
  return c.hash(contents);
 }
 
+function isInitialPluginFile(relative) {
+ return relative===PLUGIN_REGISTRY || relative.startsWith(PLUGIN_PACKAGES+'/');
+}
+
+function initialPluginGeneration(root,target) {
+ const plugins=require('./plugin-registry.js');
+ const {REGISTRY,PACKAGES}=plugins;
+ if(!fs.existsSync(c.safe(root,REGISTRY)) || fs.existsSync(c.safe(target,REGISTRY)))return null;
+ const directory=c.safe(target,PACKAGES);
+ if(fs.existsSync(directory) && fs.readdirSync(directory).length)
+  throw Error('Unowned plugin packages conflict with the configured plugin generation in the exact worktree');
+ const generation=plugins.verifyInstalled(root);
+ const files={};
+ for(const item of Object.values(generation.packages)){
+  const resources={};
+  for(const [relative,checksum] of Object.entries(item.files)){
+   const bytes=fs.readFileSync(c.safe(root,item.destination+'/'+relative));
+   if(c.hash(bytes)!==checksum)throw Error('The canonical plugin package changed while staging: '+item.id);
+   resources[relative]=bytes;
+  }
+  files[item.destination]=resources;
+ }
+ files[REGISTRY]=fs.readFileSync(c.safe(root,REGISTRY));
+ return {root,files};
+}
+
 function initialWorktreeProfile(root, request, mode) {
  if (!['install','verify','replay'].includes(mode) || typeof request.worktree !== 'string' || !path.isAbsolute(request.worktree)) {
   throw Error('Select the exact run worktree profile action');
  }
  const target = fs.realpathSync(request.worktree);
  const source = c.safe(root,INSTALL+'/source');
- const {execFileSync} = require('node:child_process');
+ const {execFileSync,spawnSync} = require('node:child_process');
+ const gitEnvironment={...process.env,GIT_NO_LAZY_FETCH:'1',GIT_ALLOW_PROTOCOL:''};
  const git = (checkout,...args) => execFileSync('git',
   ['--no-replace-objects','--no-optional-locks','--literal-pathspecs','-C',checkout,'-c','core.fsmonitor=false',...args],
-  {encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:5000,
-   env:{...process.env,GIT_NO_LAZY_FETCH:'1',GIT_ALLOW_PROTOCOL:''}}).trim();
+  {encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:5000,env:gitEnvironment}).trim();
  const same = (left,right) => c.json(left) === c.json(right);
+ function verifyIgnoredPluginFiles(files) {
+  if(!files.length)return;
+  // check-ignore does not accept literal pathspec magic. These validated paths
+  // all start with the fixed repository-relative plugin directory.
+  const checked=spawnSync('git',['--no-replace-objects','--no-optional-locks','-C',target,
+   '-c','core.fsmonitor=false','check-ignore','--stdin','-z'],
+   {input:files.join('\0')+'\0',encoding:'utf8',timeout:5000,env:gitEnvironment});
+  if(checked.error || ![0,1].includes(checked.status))throw Error('Could not verify Git ignore rules for the initial plugin generation');
+  const ignored=new Set(checked.stdout.split('\0'));
+  const visible=files.find(relative=>!ignored.has(relative));
+  if(visible)throw Error('Initial worktree setup requires a Git-ignored plugin path: '+visible);
+ }
+ let requireIsolation = mode === 'verify' &&
+  (request.require_isolation === true || request.expected_runtime_receipt_sha256 !== undefined);
  function verifyReservation() {
   const state = c.read(root,WORKFLOW);
-  if (state === null || c.hash(state) !== request.state_sha256 || target !== request.worktree || target === root) {
+  const stateChanged = state === null || c.hash(state) !== request.state_sha256;
+  if (state === null || target !== request.worktree || target === root || (stateChanged && !request.reservation)) {
    throw Error('The original profile handoff or exact checkout changed');
   }
-  const registry = JSON.parse(state).run_registry;
+  const checkpoint = JSON.parse(state);
+  const registry = checkpoint.run_registry;
   const run = registry?.runs?.[request.run_id];
   const hold = run?.initial_profile;
   const expectedStatus = mode === 'replay' ? 'admitted' : 'pending';
@@ -952,7 +1011,8 @@ function initialWorktreeProfile(root, request, mode) {
   const locator = fs.readFileSync(path.join(common,'skill-tree-runtime.json'));
   const local = JSON.parse(locator);
   const registration = git(target,'rev-parse','--absolute-git-dir');
-  if (c.hash(locator) !== request.locator_sha256 || local.queue_id !== request.queue_id ||
+  const locatorChanged = c.hash(locator) !== request.locator_sha256;
+  if ((locatorChanged && !request.reservation) || local.queue_id !== request.queue_id ||
       local.canonical_root !== root || local.worktrees?.[run.id] !== target ||
       git(target,'rev-parse','--show-toplevel') !== target ||
       registration !== path.join(common,'worktrees',request.registration) ||
@@ -960,6 +1020,29 @@ function initialWorktreeProfile(root, request, mode) {
       git(target,'rev-parse','--verify','HEAD') !== run.workspace.base_commit ||
       !same(run.workspace.cleanup_owner??null,request.owner)) {
    throw Error('The checkout or Git registration no longer matches the exact recorded worktree');
+  }
+  if (request.reservation) {
+   const {worktrees,pending_worktrees={},unverified_worktrees=[],...location} = local;
+   const map = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+   if (checkpoint.format !== 'skill-tree-future' || checkpoint.schema !== 3 || registry.schema !== 1 ||
+       !map(registry.resources) || !map(worktrees) || !map(pending_worktrees) || !Array.isArray(unverified_worktrees) ||
+       new Set(unverified_worktrees).size !== unverified_worktrees.length ||
+       unverified_worktrees.some(id=>typeof id !== 'string' || !Object.hasOwn(worktrees,id)) ||
+       Object.entries(pending_worktrees).some(([id,p])=>!/^WR-[a-f0-9-]{36}$/.test(id) || typeof p !== 'string' || !path.isAbsolute(p)))
+    throw Error('Unsupported worktree reservation or machine-local run locator');
+   const resources = Object.fromEntries(Object.entries(registry.resources).filter(([,row])=>row?.run_id===run.id));
+   if (!same(request.reservation, {run,resources,locator:location,pending:pending_worktrees[run.id]??null,
+                                  unverified:unverified_worktrees.includes(run.id)}))
+    throw Error('The original run reservation or selected worktree locator changed');
+  }
+  if (mode !== 'replay') {
+   // Only an isolated initial installation seals this file. Its presence can
+   // require a stricter placement check on retry, without adopting its bytes.
+   if (request.owner && fs.existsSync(c.safe(registration,'skill-tree-initial-runtime.json')))
+    requireIsolation = true;
+   if ((requireIsolation || (request.reservation && (stateChanged || locatorChanged))) &&
+       !isolatedDestination(common,local))
+    throw Error('The reserved profile destination now overlaps another checkout');
   }
   if (request.owner) {
    const owner = c.readJson(registration,'skill-tree-owner.json');
@@ -976,9 +1059,8 @@ function initialWorktreeProfile(root, request, mode) {
   return {profile:verified,baseline:run.workspace.base_commit,registration};
  }
  const {profile:original,baseline,registration} = verifyReservation();
- function isolatedDestination() {
-  const common = path.resolve(root,git(root,'rev-parse','--git-common-dir'));
-  const locator = c.readJson(common,'skill-tree-runtime.json');
+ function isolatedDestination(common=path.resolve(root,git(root,'rev-parse','--git-common-dir')),
+                              locator=c.readJson(common,'skill-tree-runtime.json')) {
   const native = git(root,'worktree','list','--porcelain','-z').split('\0')
    .filter(field=>field.startsWith('worktree ')).map(field=>field.slice('worktree '.length));
   const peers = native.filter(checkout=>checkout!==root&&checkout!==target);
@@ -1021,6 +1103,7 @@ function initialWorktreeProfile(root, request, mode) {
  if (mode === 'install' && (!current || current.project_root !== target)) {
   const selections = Object.entries(expected).flatMap(([rel,row])=>row.providers.map(provider=>({rel,provider,name:row.name})));
   const isolated = isolatedDestination();
+  requireIsolation = isolated;
   if (current && !isolated) throw Error('A tracked foreign profile requires an isolated initial worktree');
   const {stage,backups,last}=transactionPaths();
   if ([stage,backups,last].some(relative=>fs.existsSync(c.safe(target,relative))))
@@ -1035,10 +1118,16 @@ function initialWorktreeProfile(root, request, mode) {
    sealInitialRuntime:request.runtime_receipt&&request.owner&&isolated
     ? journal=>{sealedRuntime=sealInitialWorktreeRuntime(target,registration,request.owner,journal);}
     : undefined,
+   [INITIAL_PLUGIN_GENERATION](){
+    verifyReservation();
+    return initialPluginGeneration(root,target);
+   },
    guardPlan(planned){
     verifyReservation();
-    if (isolated && !isolatedDestination()) throw Error('The reserved profile destination now overlaps another checkout');
     if (current) inheritedWorktreeProfile(target,expected,git,baseline);
+    const pluginPaths=Object.entries(planned.changes).filter(([relative])=>isInitialPluginFile(relative))
+     .flatMap(([relative,change])=>Buffer.isBuffer(change)?[relative]:Object.keys(change).map(file=>relative+'/'+file));
+    verifyIgnoredPluginFiles(pluginPaths);
     validate(planned.profile);
     if (Object.keys(planned.changes).some(relative=>!relative.startsWith(INSTALL+'/') && !Object.hasOwn(expected,relative))) {
      throw Error('Initial profile setup cannot change product files, bridges or workflow metadata');
@@ -1057,6 +1146,7 @@ function initialWorktreeProfile(root, request, mode) {
   response.runtime_receipt_sha256=expectedRuntime;
  }
  verifyReservation();
+ if (mode === 'install' && request.report_isolation === true) response.isolated_install = requireIsolation;
  return response;
 }
 
@@ -1183,8 +1273,33 @@ function verifyCompatibleWorktree(root,request){
      (request.task_id!==undefined&&request.task_id!==run.current_task_id))
    throw Error('Select the exact stopped Web task and queue for Playwright discovery refresh');
  }
+ let admittedBytes;
+ let admitted;
+ if(request.before_admission!==undefined){
+  if(!playwright||typeof request.before_admission!=='string'||!/^OP-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(request.before_admission))
+   throw Error('Select the exact original Playwright admission');
+  const matches=(run.compatible_profile_readmissions||[]).filter(row=>row.kind==='playwright-discovery'&&row.operation_id===request.before_admission);
+  admitted=matches.length===1?matches[0]:null;
+  const relative='.skill-tree/artifacts/profile-readmissions/'+run.id.toLowerCase()+'/'+request.before_admission.toLowerCase()+'.json';
+  if(!admitted||admitted.before_revision!==request.before_revision||admitted.plan?.after?.identity!==run.admission.identity||
+     admitted.plan.after.profile_sha256!==request.profile_sha256||!admitted.approval?.owner_instruction||
+     !/^[a-f0-9]{64}$/.test(admitted.approval.expected_preview_sha256))
+   throw Error('The previous Playwright admission or evidence identity changed');
+  if(Object.hasOwn(admitted,'input_evidence')){
+   if(admitted.input_evidence?.path!==relative)throw Error('The previous Playwright evidence identity changed');
+   const carrier=setupProofBytes(root,relative,24*1024*1024);
+   if(!Buffer.isBuffer(carrier)||c.hash(carrier)!==admitted.input_evidence.sha256)
+    throw Error('The previous Playwright byte evidence is unavailable or changed');
+   const data=JSON.parse(carrier.toString('utf8'));
+   if(data.schema!==1||data.run_id!==run.id||data.operation_id!==admitted.operation_id||data.input!==inputName||typeof data.base64!=='string')
+    throw Error('The previous Playwright byte evidence belongs to another operation');
+   admittedBytes=Buffer.from(data.base64,'base64');
+   if(admittedBytes.toString('base64')!==data.base64||c.hash(admittedBytes)!==admitted.plan.playwright_input.after)
+    throw Error('The retained bytes differ from the previously admitted Playwright input');
+  }
+ }
  const baseline=state.task_progress?.[run.current_task_id]?.task_git_baseline?.head;
- if(![request.head,baseline,run.workspace.base_commit].includes(request.before_revision))
+ if(!admitted&&![request.head,baseline,run.workspace.base_commit].includes(request.before_revision))
   throw Error('Select an exact retained discovery input baseline');
  git(worktree,'merge-base','--is-ancestor',request.before_revision,request.head);
  const [beforeEntry,beforePath]=query(worktree,'ls-tree',request.before_revision,'--',inputName).split('\t');
@@ -1195,7 +1310,15 @@ function verifyCompatibleWorktree(root,request){
  if(!before||!index||beforePath!==inputName||indexPath!==inputName||before[1]!==index[1]||!Buffer.isBuffer(after)||
     Boolean(fs.lstatSync(c.safe(worktree,inputName)).mode&0o100)!==(before[1]==='100755'))
   throw Error('Compatibility requires exact regular discovery input with the original Git mode');
- const original=git(worktree,'cat-file','blob',before[2]);
+ if(admitted&&admitted.plan.playwright_input.mode!==before[1])
+  throw Error('The original Playwright mode differs from the admitted evidence');
+ if(admitted&&!Object.hasOwn(admitted,'input_evidence')){
+  // Older admissions retained the accepted content hash. Recover only the exact stage-zero blob.
+  admittedBytes=git(worktree,'cat-file','blob',index[2]);
+  if(c.hash(admittedBytes)!==admitted.plan.playwright_input.after)
+   throw Error('The stage-zero Git blob differs from the original admitted Playwright input');
+ }
+ const original=admittedBytes||git(worktree,'cat-file','blob',before[2]);
  const input=playwright?{before:c.hash(original),after:c.hash(after),mode:before[1],index_oid:index[2],
   fields:[inputName]}:comparePackageMetadata(original,after);
  if(playwright&&input.before===input.after)
@@ -1214,7 +1337,7 @@ function maintainCompatibleWorktreeProfile(root,request,mode){
   const state=c.readJson(root,WORKFLOW);
   const original=state.run_registry?.runs?.[request.run_id]?.compatible_profile_refresh;
   if(!original||original.operation_id!==request.operation_id||original.profile_sha256!==request.profile_sha256||
-     original.before_revision!==request.before_revision||request.plan.input!==inputName||c.json(original.plan)!==c.json(request.plan)||
+     original.before_revision!==request.before_revision||original.before_admission!==request.before_admission||request.plan.input!==inputName||c.json(original.plan)!==c.json(request.plan)||
      c.json(input)!==c.json(request.plan[inputProof])||
      (playwright&&(original.kind!==request.kind||original.queue_sha256!==request.queue_sha256||
         original.task_id!==request.task_id||!original.approval?.owner_instruction||
@@ -1331,8 +1454,9 @@ function restoreGeneration(root){
  const changes={},expected={};
  for(const e of last.entries){
   if(e.dest===WORKFLOW)continue;
-  const current=treeHash(root,e.dest),full=e.old===null?null:c.safe(root,e.backup);
-  if(full&&treeHash(root,e.backup)!==e.old)throw Error('Rollback backup is unavailable: '+e.dest);
+  const plugin=isInitialPluginFile(e.dest);
+  const current=treeHash(root,e.dest,plugin),full=e.old===null?null:c.safe(root,e.backup);
+  if(full&&treeHash(root,e.backup,plugin)!==e.old)throw Error('Rollback backup is unavailable: '+e.dest);
   const previous=e.dest===PROFILE&&full?JSON.parse(fs.readFileSync(full)):null;
   if(current!==e.next){
    const project_root=last.project_root||previous?.project_root;
@@ -1347,7 +1471,7 @@ function restoreGeneration(root){
     changes[e.dest]=rebound;
    }else changes[e.dest]=fs.readFileSync(full);
   }
-  else changes[e.dest]=Object.fromEntries(Object.keys(filesAt(root,e.backup)).map(rel=>[rel,fs.readFileSync(c.safe(root,e.backup+'/'+rel))]));
+  else changes[e.dest]=Object.fromEntries(Object.keys(filesAt(root,e.backup,plugin)).map(rel=>[rel,fs.readFileSync(c.safe(root,e.backup+'/'+rel))]));
  }
  const nextProfile=Object.hasOwn(changes,PROFILE)?changes[PROFILE]:c.json(p);
  requireGroupedQueueCompatibility(root,nextProfile===null?null:JSON.parse(nextProfile),groupingFileReader(root,changes));

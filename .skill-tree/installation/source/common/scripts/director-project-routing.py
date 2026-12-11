@@ -142,7 +142,7 @@ def inventory(core, director):
             + [{'operation': name, 'route': 'director'} for name in director])
 
 
-def task_preview(D, summary, request, operation, mode):
+def task_preview(D, director_root, summary, request, operation, mode):
     project = summary['project']
     queue, required_effect = TASK_ROUTES[operation]
     summary['queue'] = queue or 'Pending Queue'
@@ -180,12 +180,26 @@ def task_preview(D, summary, request, operation, mode):
             limitations.append('director-batch-processing-requires-frozen-intake-receipt')
         elif operation != 'intake':
             limitations.append('director-dispatch-requires-one-exact-task-per-assignment')
+    if operation == 'implement-all' and mode == 'director' and required_effect in project['allowed_effects']:
+        selection = D._run_helper(D.DirectorRegistry(director_root), 'managed-selection',
+                                  {'checkout': project['checkout'], 'queue_id': project['queue_id'],
+                                   'task_ids': requested})
+        D._require(selection['queue_sha256'] == D.WF.digest(text.encode()),
+                   'Managed queue changed during route preview. Refresh the project preview.')
+        summary['managed_selection'] = selection
+        selected_ids = set(selection['task_ids'])
+        tasks = [task for task in tasks if task['id'] in selected_ids]
+        if not tasks:
+            limitations.append('managed-implement-all-no-eligible-scope')
+            summary['next_actions'] = (['select-an-eligible-exact-subset', 'wait-for-active-managed-runs']
+                                       if selection['active_runs'] else ['resolve-listed-prerequisites'])
     task_ids = [task['id'] for task in tasks]
     required = D.WF.dependency_scope(all_tasks, {'snapshot':task_ids}) if operation.startswith('implement-') else set()
     fields = ['id', 'title', 'status', 'priority', 'depends_on']
     if operation == 'process':
         fields.extend(['topic', 'intake_batch_ids', 'pending_depends_on'])
-    return {**summary, 'status':'preview', 'queue_sha256':D.WF.digest(text.encode()),
+    status = 'prerequisite' if 'managed-implement-all-no-eligible-scope' in limitations else 'preview'
+    return {**summary, 'status':status, 'queue_sha256':D.WF.digest(text.encode()),
             'task_ids':task_ids, 'required_dependency_ids':sorted(required - set(task_ids)),
             'tasks':[{key: task[key] for key in fields if key in task} for task in tasks],
             'limitations':limitations}
@@ -362,7 +376,7 @@ def preview(D, root, workspace, settings, profile, products, request):
             summary['command'] = {'intake': 'objective-preview', 'implement-all': 'run-start'}.get(op, 'run-dispatch')
             if op == 'implement-all':
                 summary['advance_command'] = 'run-advance-all'
-        return task_preview(D, summary, request, op, mode)
+        return task_preview(D, root, summary, request, op, mode)
     D._require('task_ids' not in request, 'Task identity selections belong to an exact queue operation')
 
     skill = ALIASES.get(operation, operation)
@@ -421,7 +435,7 @@ def preview(D, root, workspace, settings, profile, products, request):
                 return {**result, 'status':'prerequisite', 'required_effects':missing,
                         'limitations':['project-operation-effects-unavailable']}
             compiler = D.WF.owned_module('director_full_cycle_plan', Path(__file__).with_name('director-plans.py'))
-            child = compiler.compile_child_batch(request['full_cycle'], ['intake', 'process'])
+            child = compiler.compile_child_batch(request['full_cycle'], ['intake', 'process'], D.WF)
             result['full_cycle'] = {'child':child, 'scope_sha256':D._digest(child)}
         return result
     checkout = Path(project.get('workspace_checkout', project['checkout']))

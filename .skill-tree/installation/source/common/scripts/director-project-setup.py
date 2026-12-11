@@ -22,15 +22,26 @@ def descriptor(root):
     return data, profile
 
 
+def exact_project_file(root, relative):
+    directory = root
+    for part in relative.split('/'):
+        if not directory.is_dir() or part not in os.listdir(directory):
+            return False
+        directory /= part
+        D._require(not directory.is_symlink(), f'Symlink in Director path: {relative}')
+    return directory.is_file()
+
+
 def flavor_for(path):
     prior, _ = D._read(path, '.skill-tree/installation/profile.json')
     if prior:
         return prior['flavor']
-    if (path/'ProjectSettings/ProjectVersion.txt').is_file() and (path/'Packages/manifest.json').is_file():
+    if (exact_project_file(path, 'ProjectSettings/ProjectVersion.txt')
+            and exact_project_file(path, 'Packages/manifest.json')):
         return 'unity'
-    package, _ = D._read(path, 'package.json')
+    package, _ = D._read(path, 'package.json') if exact_project_file(path, 'package.json') else (None, None)
     packages = set((package or {}).get('dependencies', {})) | set((package or {}).get('devDependencies', {}))
-    if packages & {'next', 'react', 'vue', 'vite', 'astro', 'svelte', '@angular/core', '@sveltejs/kit'} or (path/'index.html').is_file():
+    if packages & {'next', 'react', 'vue', 'vite', 'astro', 'svelte', '@angular/core', '@sveltejs/kit'} or exact_project_file(path, 'index.html'):
         return 'web'
     return 'general'
 
@@ -53,7 +64,7 @@ def locations(root, request):
                'Select a canonical project directory outside Git administration')
     D._require(not path.is_relative_to(root) and (not root.is_relative_to(path) or path == workspace),
                'Select a project outside Director storage or select the workspace itself')
-    flavor = request.get('flavor', flavor_for(path))
+    flavor = request['flavor'] if 'flavor' in request else flavor_for(path)
     D._require(flavor in ('general', 'web', 'unity'), 'Choose general, web or unity for the working project')
     prior, _ = D._read(path, '.skill-tree/installation/profile.json')
     D._require(not prior or prior.get('flavor') == flavor, 'Selected flavor differs from the existing project installation')
@@ -261,7 +272,8 @@ def run(raw_root, command, request):
             raise D.DirectorError('Select an available registered Director area')
         D._require(request['queue_id'] == queue_id, 'Workflow error queue ownership changed')
         store = D.WF.Store(checkout, allow_unselected=True, neutral=True)
-        receipt = D.WF.capture_error(store, request['report'], expected_queue_id=queue_id)
+        receipt = D.WF.capture_error(store, request['report'], expected_queue_id=queue_id,
+                                     recording_route='director-project-capture-error')
         return {**receipt, 'project_id': project_id, 'queue_id': queue_id}
     if command == 'project-init':
         if request is not None:
@@ -302,6 +314,9 @@ def run(raw_root, command, request):
     prep = f'.skill-tree/artifacts/director/project-preparation/{name}.json'
     if not previous and D._read(root, prep)[0] is None:
         D._setup_target(str(path), request['kind'])
+    if request['kind'] == 'existing' and D._setup_git_root(path) == path:
+        D.require_existing_project_head(path)
+        B.protect_git_storage(path, B.RECEIVING_TRANSIENTS, preflight=True)
     def verify_choice(prior):
         stable = ('project_id', 'checkout', 'flavor', 'kind')
         D._require(all(prior.get(key) == plan[key] for key in stable),
@@ -309,7 +324,7 @@ def run(raw_root, command, request):
     if previous:
         verify_choice(previous)
     if command == 'project-preview':
-        return {**plan, 'status':'preview'}
+        return {**plan, 'status':'preview', 'excluded_setup_paths': list(B.RECEIVING_TRANSIENTS)}
     operations = D.WF.owned_module('director_setup_operations', Path(__file__).with_name('setup-operation-receipts.py'))
     paths = {'profile_sha256':(path, '.skill-tree/installation/profile.json'),
              'preparation_sha256':(root, prep), 'registration_sha256':(root, record)}
@@ -343,6 +358,7 @@ def run(raw_root, command, request):
                            and bindings['queues'].get(area['queue_id']) == local_owner,
                            'Registered Director area or local binding changed')
             B.protect_coordinator_storage(root, apply=False)
+            B.protect_git_storage(path, B.RECEIVING_TRANSIENTS, apply=False)
             if path == workspace:
                 protect_storage(path, home=root.relative_to(path), apply=False)
             return {**previous,'operation_id':operation_id,'replayed':True}
@@ -355,6 +371,7 @@ def run(raw_root, command, request):
                        'Registered project identity changed')
             # Reuse the verified project and add newly chosen host destinations in
             # one owned installation transaction. Existing host packages stay owned.
+            B.protect_git_storage(path, B.RECEIVING_TRANSIENTS)
             installed = {'flavor':flavor, 'providers':hosts}
             source_bundle = root / '.skill-tree/installation/source'
             baseline = D._setup_file_proofs(path)
