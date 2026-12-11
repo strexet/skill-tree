@@ -81,14 +81,6 @@ def _host_owner(evidence):
     return evidence
 
 
-def _body(work):
-    if 'items' in work:
-        return {'intake_batch_id': work['intake_batch_id'], 'items': [_body(item) for item in work['items']],
-                **({'full_cycle_partition': work['full_cycle_partition']} if 'full_cycle_partition' in work else {})}
-    return {**{key: value for key, value in work.items() if key != 'acceptance'},
-            'expected_behavior': '\n'.join(work['acceptance'])}
-
-
 def _same_guard(record, expected):
     D._require(D._sha(expected) and record == expected, 'Director run changed since inspection')
 
@@ -1361,7 +1353,7 @@ class DirectorRun:
         if operation == 'intake':
             D._object(requested, {'expected_source_hash'})
             D._require('task_id' not in spec['child'], 'The frozen assignment already owns an existing child task')
-            return {**requested, **_body(spec['child'])}, None
+            return {**requested, **D.WF.director_intake_request(spec['child'])}, None
         if 'items' in spec['child']:
             D._require(operation == 'process', 'Batch queue effects require separate implementation authority')
             return self._batch_process_request(requested, spec, record, process_sha)
