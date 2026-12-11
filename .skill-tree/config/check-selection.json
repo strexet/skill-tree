@@ -58,14 +58,21 @@
   "recipe_inputs": {
     "quality-python": {
       "paths": [
-        ".skill-tree/common/scripts"
+        ".skill-tree/common/scripts",
+        ".skill-tree/tests",
+        ".skill-tree/scripts",
+        ".skill-tree/lib",
+        ".skill-tree/bin"
       ],
       "git": "effective"
     },
     "quality-node": {
       "paths": [
         ".skill-tree/common/scripts",
-        ".skill-tree/lib"
+        ".skill-tree/tests",
+        ".skill-tree/scripts",
+        ".skill-tree/lib",
+        ".skill-tree/bin"
       ],
       "git": "effective"
     }

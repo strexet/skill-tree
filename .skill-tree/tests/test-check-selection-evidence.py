@@ -108,6 +108,46 @@ class SelectionEvidenceTests(unittest.TestCase):
         self.assertEqual(run()['attempt_id'], failed['attempt_id'])
         self.assertEqual((root/'observed-runs').read_text().splitlines(), ['run']*3)
 
+    def test_source_recipes_invalidate_indirect_python_and_node_test_helpers(self):
+        fx = load_fixture('test-validation-progress.py')
+        fixture = fx.ValidationProgressTests()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        store = fixture.store
+        config = store.base / 'config'
+        policy = json.loads((HERE.parent/'config/check-selection.json').read_bytes())
+        (config/'check-selection.json').write_text(json.dumps(policy))
+        source_recipes = json.loads((HERE.parent/'config/repository.json').read_bytes())['recipes']
+        (config/'repository.json').write_text(json.dumps({'schema':1, 'role':'source', 'recipes':source_recipes}))
+        cases = [
+            ('quality-python', 'py', 'from support import ready\nassert ready\n',
+             'ready = True\n', 'ready = False\n'),
+            ('quality-node', 'cjs', "require('node:assert').ok(require('./support.cjs'));\n",
+             'module.exports = true;\n', 'module.exports = false;\n'),
+        ]
+        for recipe_id, extension, program, passing, failing in cases:
+            with self.subTest(recipe=recipe_id):
+                for folder in policy['recipe_inputs'][recipe_id]['paths']:
+                    directory = store.source_root / folder
+                    directory.mkdir(parents=True, exist_ok=True)
+                    (directory/'fixture-marker').touch()
+                path = '.skill-tree/tests/consumer.' + extension
+                consumer = store.source_root / path
+                dependency = consumer.with_name('support.'+extension)
+                consumer.write_text(program)
+                dependency.write_text(passing)
+                check = {'recipe_id': recipe_id, 'parameters': {'test_path':path}}
+                recipe, good = fx.wf.recipe_for(store, check)
+                env = {**os.environ, 'PYTHONDONTWRITEBYTECODE':'1'}
+                def status():
+                    return subprocess.run(recipe['argv'], cwd=store.source_root, env=env, capture_output=True).returncode
+                self.assertEqual(status(), 0)
+                (store.source_root/'unrelated.txt').write_text('outside declared inputs')
+                self.assertEqual(fx.wf.recipe_for(store, check)[1], good)
+                dependency.write_text(failing)
+                self.assertNotEqual(status(), 0)
+                self.assertNotEqual(fx.wf.recipe_for(store, check)[1], good)
+
     def test_pending_expensive_child_reconciles_against_the_original_attempt(self):
         suite = load_fixture('test-validation-progress.py')
         test = suite.ValidationProgressTests('test_native_runner_reconciles_retained_result_after_launch_only_drift')
