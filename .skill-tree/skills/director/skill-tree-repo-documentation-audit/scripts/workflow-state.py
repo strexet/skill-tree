@@ -5903,12 +5903,14 @@ def prepare_worktree_profile(store):
         admitted = recorded_initial_admission(store,state,caller)
     else:
         request = workspaces.initial_profile_context(store,state,caller)
-        installed = initial_profile_installer(store,request,'install')
-        admitted = resume_admission(store,expected_initial=installed)
+        installed = initial_profile_installer(store,{**request,'report_isolation':True},'install')
+        isolated = installed.pop('isolated_install', False)
+        admitted = resume_admission(store,expected_initial=installed,expected_reservation=request['reservation'],
+                                    require_isolation=isolated)
     return {'status':'admitted','run_id':run['id'],'worktree':str(store.source_root),'admission':admitted}
 
 
-def finalize_initial_profile(store, caller, expected):
+def finalize_initial_profile(store, caller, expected, expected_reservation=None, *, require_isolation=False):
     with store.lock():
         text = store.text()
         state = store.load(text)
@@ -5916,7 +5918,10 @@ def finalize_initial_profile(store, caller, expected):
         if run and run.get('initial_profile',{}).get('status')=='admitted':
             return recorded_initial_admission(store,state,caller,expected)
         request = workspaces.initial_profile_context(store, state, caller)
-        receipt = initial_profile_installer(store, request, 'verify', (expected or {}).get('runtime_receipt_sha256'))
+        if expected_reservation is not None and request['reservation'] != expected_reservation:
+            raise WorkflowError('The original run reservation or selected worktree locator changed before acknowledgement')
+        receipt = initial_profile_installer(store, {**request,'require_isolation':require_isolation},
+                                            'verify', (expected or {}).get('runtime_receipt_sha256'))
         if expected is not None and receipt != expected:
             raise WorkflowError('The verified worktree profile differs from the just-installed receipt')
         if file_hash(store.state) != request['state_sha256']:
@@ -5935,11 +5940,11 @@ def finalize_initial_profile(store, caller, expected):
         return admitted
 
 
-def resume_admission(store, *, expected_initial=None):
+def resume_admission(store, *, expected_initial=None, expected_reservation=None, require_isolation=False):
     caller = store.source_root
     state = store.load()
     if workspaces.initial_profile_pending(state['active_run']):
-        return finalize_initial_profile(store,caller,expected_initial)
+        return finalize_initial_profile(store,caller,expected_initial,expected_reservation,require_isolation=require_isolation)
     if expected_initial is not None:
         run = state['active_run']
         if run and run.get('initial_profile',{}).get('status')=='admitted':
