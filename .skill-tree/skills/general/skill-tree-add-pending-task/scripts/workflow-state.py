@@ -114,6 +114,64 @@ def file_hash(path):
 def dump(value):
     return json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True)+'\n'
 
+
+def compact_receipt_directory(directory):
+    directory = Path(directory).resolve(strict=True)
+    if not directory.is_dir():
+        raise WorkflowError('Select an existing directory for complete receipts')
+    return directory
+
+
+def read_output_receipt(reference):
+    if not isinstance(reference, dict) or set(reference) != {'path', 'sha256'}:
+        raise WorkflowError('Select the complete output receipt path and SHA-256')
+    sha, location = reference['sha256'], reference['path']
+    if (not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{64}', sha)
+            or not isinstance(location, str)):
+        raise WorkflowError('Invalid complete output receipt reference')
+    path = Path(location)
+    if not path.is_absolute() or path.name != sha + '.json':
+        raise WorkflowError('The complete output receipt path must match its SHA-256')
+    expected = path.lstat()
+    if not stat.S_ISREG(expected.st_mode):
+        raise WorkflowError('The complete output receipt must be a regular file')
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
+    with os.fdopen(os.open(path, flags), 'rb') as stream:
+        if not os.path.samestat(expected, os.fstat(stream.fileno())):
+            raise WorkflowError('The complete output receipt changed before opening')
+        data = stream.read()
+    if digest(data) != sha:
+        raise WorkflowError('The complete output receipt bytes changed')
+    return data.decode('utf-8')
+
+
+def retain_output_receipt(directory, output):
+    data = output.encode('utf-8')
+    sha = digest(data)
+    path = directory / (sha + '.json')
+    reference = {'path': str(path), 'sha256': sha}
+    # Publish only complete bytes. Concurrent equivalent outputs share one immutable name.
+    descriptor, temporary = tempfile.mkstemp(dir=directory, prefix='.receipt-')
+    try:
+        with os.fdopen(descriptor, 'wb') as pending:
+            pending.write(data)
+        try:
+            os.link(temporary, path)
+        except FileExistsError:
+            pass
+        read_output_receipt(reference)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    return reference
+
+
+def refresh_summary(result):
+    active = result.get('active_run') or {}
+    return {'queue_id': result.get('run_registry', {}).get('queue_id'),
+            'source_hash': result['source_hash'], 'run_id': active.get('id'),
+            'phase': active.get('phase'), 'stop_reason': active.get('stop_reason')}
+
+
 def prose_diagnostics(text):
     path=Path(__file__).with_name('validate-document-rules.py')
     rules=owned_module('skill_tree_document_rules',path)
@@ -637,6 +695,17 @@ def validate_run(run):
                        or not isinstance(checksum, str) or not re.fullmatch('[a-f0-9]{64}', checksum)
                        for relative, checksum in setup.items())):
             raise WorkflowError('Corrupt initial worktree setup files')
+    cancellation = run.get('cancellation')
+    if cancellation is not None:
+        tid = run['root_task_id']
+        if (not sole_directed_root(run) or not isinstance(cancellation, dict) or run['phase'] != 'cancelled'
+                or cancellation.get('run_id') != run['id'] or cancellation.get('task_id') != tid
+                or not valid_id(cancellation.get('outcome_id'), 'O')
+                or run.get('completion_refs') != {tid: cancellation['outcome_id']}
+                or not re.fullmatch('[a-f0-9]{64}', str(cancellation.get('outcome_sha256')))
+                or run.get('delivery', {}).get('implementation') != 'cancelled'
+                or run['delivery'].get('status') != 'cancelled' or run['delivery'].get('order_completed') is not False):
+            raise WorkflowError('The terminal directed cancellation checkpoint changed')
     focus=run.get('maintenance')
     if focus is not None:
         if not isinstance(focus,dict) or not valid_id(focus.get('id'),'MF') or not run.get('stop_reason') or focus.get('execution_restriction')!='static-unit-only' or not focus.get('instruction') or not isinstance(focus.get('admission'),dict):raise WorkflowError('Corrupt maintenance scope')
@@ -738,6 +807,31 @@ def prepared_pending_items(tasks, items, *, batched):
     return accepted
 
 
+def director_intake_request(work):
+    if 'items' in work:
+        request = {'intake_batch_id': work['intake_batch_id'], 'items': [director_intake_request(item) for item in work['items']]}
+        if 'full_cycle_partition' in work:
+            request['full_cycle_partition'] = work['full_cycle_partition']
+        return request
+    return {**{key: value for key, value in work.items() if key != 'acceptance'},
+            'expected_behavior': '\n'.join(work['acceptance'])}
+
+
+def intake_prose(payload, *, automatic_defect=False):
+    classification = payload.get('classification')
+    for field in ['description','expected_behavior']:
+        if not isinstance(payload.get(field),str) or not payload[field].strip(): raise WorkflowError('Intake requires understood '+field)
+    body='Description:\n- '+payload['description']+'\n\nExpected behavior:\n- '+payload['expected_behavior']
+    if classification is not None:
+        body+='\n\nRequest classification:\n- '+classification['kind']+': '+classification['reason']
+    for field,label in [('context','Current context'),('source','Source'),('priority_reason','Priority rationale')]:
+        if payload.get(field): body+='\n\n'+label+':\n- '+payload[field]
+    if automatic_defect and not payload.get('priority_reason'):
+        body+='\n\nPriority rationale:\n- Defect intake receives the highest open Pending, Prioritized or Backlog priority plus one; an empty queue uses the default-100 baseline.'
+    assert_prose(payload['title']+'\n'+body)
+    return body
+
+
 def intake_item(text,state,payload,batch_id,task_id,*,attach_to_run=True):
     tasks=parse(text)
     if not isinstance(payload,dict) or not isinstance(payload.get('title'),str) or not payload['title'].strip():
@@ -778,16 +872,7 @@ def intake_item(text,state,payload,batch_id,task_id,*,attach_to_run=True):
     if 'topic' in payload:meta['topic']=payload['topic']
     if batch_id is not None:meta['intake_batch_ids']=[batch_id]
     validate_metadata(meta,'Pending Queue')
-    for field in ['description','expected_behavior']:
-        if not isinstance(payload.get(field),str) or not payload[field].strip(): raise WorkflowError('Intake requires understood '+field)
-    body='Description:\n- '+payload['description']+'\n\nExpected behavior:\n- '+payload['expected_behavior']
-    if classification is not None:
-        body+='\n\nRequest classification:\n- '+classification['kind']+': '+classification['reason']
-    for field,label in [('context','Current context'),('source','Source'),('priority_reason','Priority rationale')]:
-        if payload.get(field): body+='\n\n'+label+':\n- '+payload[field]
-    if automatic_defect and not payload.get('priority_reason'):
-        body+='\n\nPriority rationale:\n- Defect intake receives the highest open Pending, Prioritized or Backlog priority plus one; an empty queue uses the default-100 baseline.'
-    assert_prose(payload['title']+'\n'+body)
+    body = intake_prose(payload, automatic_defect=automatic_defect)
     text=insert(text,'Pending Queue',render(payload['title'],meta,body))
     run=state['active_run'] if attach_to_run else None
     if run:
@@ -907,8 +992,10 @@ def workflow_error_request(payload):
     if ('task_id' in payload and not any(valid_id(payload['task_id'], prefix) for prefix in ('T', 'P', 'B'))
             or 'run_id' in payload and not valid_id(payload['run_id'], 'WR')):
         raise WorkflowError('Workflow error origin requires an exact task or run ID')
-    for key in fields - {'steps', 'evidence'}:
-        if not isinstance(payload[key], str) or not payload[key].strip():
+    for key in sorted(fields - {'steps', 'evidence'}):
+        if not isinstance(payload[key], str):
+            raise WorkflowError('Workflow error field ' + key + ' requires a string, received ' + type(payload[key]).__name__)
+        if not payload[key].strip():
             raise WorkflowError('Workflow error evidence requires a nonempty ' + key)
     for key in ('component', 'signature', 'title'):
         if len(payload[key].splitlines()) != 1 or len(payload[key]) > 512:
@@ -1939,6 +2026,20 @@ def focus_maintenance(store,payload):
         run['maintenance']={'id':identity('MF'),'root_task_id':selected['id'],'snapshot':[selected['id']],'required_ids':sorted(scope),'admitted_task_ids':sorted(scope),'admitted_groups':{},'current_task_id':selected['id'],'completed_ids':[],'deferred_ids':[],'pending_ids':[],'phase':'implement','limits':{},'stop_reason':None,'admission':admission,'instruction':payload['instruction'],'next_action':'Implement the bounded infrastructure task','execution_restriction':'static-unit-only'}
         store.save(text,state);return run['maintenance']
 
+def declared_task_paths(task):
+    paths = []
+    for line in section_body(task['body'], 'Touch').splitlines():
+        if line.startswith('- '):
+            declared = line[2:].strip().strip('`')
+            if declared != '.':
+                try:
+                    declared = workspaces.worker_path(declared)
+                except workspaces.RunError:
+                    continue
+            paths.append(declared)
+    return paths
+
+
 def next_task(store):
     state=store.load();run=state['active_run']
     if not run:raise WorkflowError('No active run')
@@ -2046,17 +2147,14 @@ def next_task(store):
     if result['phase'] == 'implement':
         if state['active_run'].get('delivery', {}).get('authorization', {}).get('pr') is True:
             result['worker_brief'] = focused_worker_brief(store, state, task, result['checks'])
-        paths = []
-        for line in section_body(task['body'],'Touch').splitlines():
-            if not line.startswith('- '):
-                continue
-            declared = line[2:].strip().strip('`')
-            if declared != '.':
-                try:
-                    declared = workspaces.worker_path(declared)
-                except workspaces.RunError:
-                    continue
-            paths.append(declared)
+        if (state['active_run'].get('implementation_operation') or state['active_run'].get('full_cycle_wave')):
+            progress = state['task_progress'].get(task['id'], {})
+            result['implementation_handoff'] = {
+                'baseline': 'recorded' if 'task_git_baseline' in progress else 'begin-required',
+                'command': 'begin', 'input': {'task_id': task['id']}, 'run_id': state['active_run']['id'],
+                'checkout': str(store.source_root),
+                'instruction': 'Run begin for this task and verify its acknowledgement before writing task files.'}
+        paths = declared_task_paths(task)
         if paths:
             result['validation_impact'] = validation_impact(store,{'paths':paths},state=state,tasks=tasks)
     return result
@@ -2430,6 +2528,8 @@ def complete(store,payload):
             target=execution_run(run)
             if target is not run and disposition=='completed':target['completed_ids'].append(task['id'])
             target['current_task_id']=None;target['phase']='resume-parent';target['next_action']='Select required task or finish root'
+            if disposition == 'cancelled' and sole_directed_root(run):
+                finish_cancelled_child(store, state, run, record)
         state['task_progress'].pop(task['id'],None)
         text=remove(text,{task['id']});store.save(text,state,{'.skill-tree/history/task-outcomes.jsonl':ledger});return record
 
@@ -4514,8 +4614,52 @@ def partial_delivery(store, command, payload):
         raise WorkflowError(PR_INTEGRATION_REQUIRED)
 
 
+def sole_directed_root(run):
+    tid = run.get('root_task_id')
+    return (run.get('dispatch_workspace_sha256') and run.get('mode') == 'next' and tid
+            and run['snapshot'] == [tid] and run['admitted_task_ids'] == [tid]
+            and set(run['required_ids']) <= {tid} and not run['completed_ids']
+            and not run.get('maintenance') and not run['pending_ids'] and not run['deferred_ids'])
+
+
+def finish_cancelled_child(store, state, run, outcome):
+    tid, rid = run['root_task_id'], run['id']
+    if (outcome.get('task_id') != tid or outcome.get('run_id') != rid or outcome.get('disposition') != 'cancelled'
+            or run.get('completion_refs') != {tid: outcome.get('id')} or not valid_id(outcome.get('id'), 'O')):
+        raise WorkflowError('The sole directed task lacks its exact cancellation outcome')
+    receipt = {'run_id': rid, 'task_id': tid, 'outcome_id': outcome['id'], 'outcome_sha256': digest(dump(outcome).encode())}
+    if run.get('cancellation') is not None:
+        if run['cancellation'] != receipt or run['phase'] != 'cancelled':
+            raise WorkflowError('The original directed cancellation changed')
+        return
+    if (run.get('director_question_hold') or run['delivery'].get('implementation') != 'in-progress'
+            or run['delivery'].get('publication') != 'not-requested'
+            or any(owner['run_id'] == rid for owner in state['run_registry']['resources'].values())):
+        raise WorkflowError('Reconcile the original child handoff or resource lease before cancellation')
+    progress = state['task_progress'].get(tid, {})
+    if progress.get('task_git_attempt') or any(pending_check_attempt(slot) for slot in progress.get('checks', {}).values()):
+        raise WorkflowError('Reconcile the original task check or commit before cancellation')
+    run.update(phase='cancelled', current_task_id=None, next_action='Report the cancelled child task',
+               finished_at=now(), cancellation=receipt)
+    run['delivery'].update(implementation='cancelled', status='cancelled', order_completed=False)
+
+
 def finish(store,payload=None):
     inspected = store.load().get('active_run')
+    if inspected and sole_directed_root(inspected) and inspected.get('completion_refs'):
+        if store.run_id != inspected['id']:
+            raise WorkflowError('Finishing a cancelled child requires its exact --run-id')
+        with store.lock():
+            text = store.text()
+            state = store.load(text)
+            run = state['active_run']
+            results = [row for row in store.outcomes() if row.get('run_id') == run['id']]
+            if len(results) == 1 and results[0].get('disposition') == 'cancelled' and sole_directed_root(run):
+                was_cancelled = run.get('cancellation') is not None
+                finish_cancelled_child(store, state, run, results[0])
+                if not was_cancelled:
+                    store.save(text, state)
+                return run
     if inspected and inspected.get('reviewed_local_delivery') and not inspected.get('maintenance'):
         if not valid_id(store.run_id,'WR'):
             raise WorkflowError('Reviewed controller completion requires the exact --run-id')
@@ -6572,7 +6716,15 @@ def begin_task(store,payload):
         if scoped_commit:
             assert_scope(store,state,parse(text),task['id'])
             if previous is None:
-                entry['task_git_baseline']=workspaces.task_commit_baseline(store.source_root)
+                baseline = workspaces.task_commit_baseline(store.source_root)
+                if run and run.get('dispatch_workspace_sha256'):
+                    touched = declared_task_paths(task)
+                    conflicts = [path for path in baseline['dirty'] if any(
+                        scope == '.' or workspaces.local_overlap(scope, path) for scope in touched)]
+                    if conflicts:
+                        raise WorkflowError('Begin must precede directed task writes. Preserve and reconcile '
+                                            'the existing changes before retrying begin: ' + ', '.join(conflicts))
+                entry['task_git_baseline'] = baseline
             elif 'task_git_baseline' not in previous:
                 raise WorkflowError('Resume the existing task under its original completion policy')
         if state['active_run']:entry['run_id']=state['active_run']['id']
@@ -10452,8 +10604,10 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','validation-impact','validation-preflight','runs','export-run','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','validation-impact','validation-preflight','runs','export-run','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
+    parser.add_argument('--compact-receipts',type=Path,metavar='DIR',
+                        help='Return the compact refresh result and retain its complete output in DIR.')
     parser.add_argument('--standalone',action='store_true',help='Use the canonical queue and selected checkout without attaching to a registered controller.')
     parser.add_argument('--preview',type=Path,help='Retained Force Process Preview JSON')
     parser.add_argument('--receipt',type=Path,help='Original Process Pending receipt JSON')
@@ -10462,6 +10616,15 @@ def main(argv=None):
     args=parser.parse_args(argv)
     try:
         cmd=args.command
+        if args.compact_receipts is not None:
+            if cmd != 'refresh':
+                raise WorkflowError('Only refresh accepts --compact-receipts')
+            directory = compact_receipt_directory(args.compact_receipts)
+        if cmd == 'receipt-read':
+            if args.input is None:
+                raise WorkflowError('Receipt reading requires the original compact result')
+            print(read_output_receipt(json.loads(args.input.read_text())['receipt']), end='')
+            return 0
         if args.catalog_only and cmd != 'manifest':
             raise WorkflowError('Only manifest accepts --catalog-only')
         if cmd != 'force-process-verify' and (args.preview or args.receipt or args.expected_preview_sha256):
@@ -10626,6 +10789,8 @@ def main(argv=None):
         elif cmd=='history':result=history(store,args.id,args.component)
         elif cmd=='cycle':result=record_cycle(store)
         else:result={'removed' if args.apply else 'candidates':prune(store,args.apply)}
+        if args.compact_receipts is not None:
+            result = {**refresh_summary(result), 'receipt': retain_output_receipt(directory, dump(result))}
         print(json.dumps(result,ensure_ascii=True,indent=2,sort_keys=True)+'\n' if cmd in HOOK_COMMANDS else dump(result),end='');return 0
     except (WorkflowError,workspaces.RunError,OSError,json.JSONDecodeError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
         print(dump({'ok':False,'error':str(exc),**workspaces.lock_error_details(exc,args.command)}),end='');return 2

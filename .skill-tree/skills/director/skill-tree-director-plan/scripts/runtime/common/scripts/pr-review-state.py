@@ -3038,8 +3038,10 @@ def publication_complete(record):
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command',choices=['parameters','preflight','focused-feedback','prepare-handoff','prepare-review-round','init','observe','review','ready','merge-gate','merge-denial-preview','publication-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
+    parser.add_argument('command',choices=['parameters','preflight','focused-feedback','prepare-handoff','prepare-review-round','init','observe','review','ready','receipt-read','merge-gate','merge-denial-preview','publication-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
     parser.add_argument('root',type=Path);parser.add_argument('--input',type=Path,required=True);parser.add_argument('--publication-id')
+    parser.add_argument('--compact-receipts',type=Path,metavar='DIR',
+                        help='Return compact readiness and retain the complete readiness output in DIR.')
     args=parser.parse_args(argv)
     if args.command in {'final-validation', 'prepare-handoff'}:
         with offline_candidate_git():
@@ -3052,6 +3054,12 @@ def dispatch(args):
     try:
         payload=json.loads(args.input.read_text());root=args.root.resolve()
         if not isinstance(payload,dict):raise ReviewError('Publication requests require an object')
+        if args.compact_receipts is not None and args.command != 'ready':
+            raise ReviewError('Only ready accepts --compact-receipts')
+        if args.command == 'receipt-read':
+            wf = owned_module('pr_workflow', Path(__file__).with_name('workflow-state.py'))
+            print(wf.read_output_receipt(payload['receipt']), end='')
+            return 0
         if args.command == 'operation' and isinstance(payload.get('request'), dict):
             operation = payload['request']
             if operation.get('operation') == 'merge':
@@ -3104,6 +3112,8 @@ def dispatch(args):
             canonical=ws.canonical(root);snapshot=payload.get('snapshot',{})
             if args.publication_id and not re.fullmatch(r'[a-f0-9]{32}',args.publication_id):raise ReviewError('Invalid publication ID')
             wf=owned_module('pr_workflow',Path(__file__).with_name('workflow-state.py'))
+            if args.compact_receipts is not None:
+                directory = wf.compact_receipt_directory(args.compact_receipts)
             store = (wf.Store(canonical,allow_unselected=True,neutral=True) if explicit_source
                      else wf.Store(root,allow_unselected=True))
             cleanup_run_id = None
@@ -3371,6 +3381,15 @@ def dispatch(args):
                 result['creation_observation']=handoff
             if explicit_source:
                 result['source_checkout']=source_checkout
+        if args.compact_receipts is not None:
+            output = json.dumps(result, indent=2, ensure_ascii=False) + '\n'
+            summary = {'publication_id': key, 'status': result['status'],
+                       'head': result['identity']['head'], 'target_branch': result['identity']['target_branch'],
+                       'pr': result.get('pr'), 'receipt': wf.retain_output_receipt(directory, output)}
+            for name in ('order_completed', 'local_target_sync', 'worktree_cleanup', 'profile_maintenance_error'):
+                if name in result:
+                    summary[name] = result[name]
+            result = summary
         print(json.dumps(result,indent=2,ensure_ascii=False))
         return 1 if args.command=='focused-feedback' and result.get('status') in {'failed','stale'} else 0
     except HandoffHold as exc:

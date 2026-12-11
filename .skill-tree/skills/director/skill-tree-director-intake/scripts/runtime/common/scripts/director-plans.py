@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from copy import deepcopy
 import hashlib
+import importlib.util
 import json
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 import re
 
 
@@ -115,7 +116,23 @@ def compile_pin(areas, value, resolve_pin):
     return {**value, 'status': state}
 
 
-def compile_child_batch(child, effects):
+def validate_child_intake(child, core=None):
+    if core is None:
+        # Standalone compilation uses the same Core parser as installed Director planning.
+        path = Path(__file__).with_name('workflow-state.py')
+        spec = importlib.util.spec_from_file_location('director_intake_core', path)
+        core = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(core)
+    request = core.director_intake_request(child)
+    for item in request.get('items', [request]):
+        try:
+            core.intake_prose(item)
+        except core.WorkflowError as error:
+            label = item.get('key', 'child')
+            raise PlanError(f'Intake prose for {label}: {error}') from error
+
+
+def compile_child_batch(child, effects, core=None):
     fields(child, {'intake_batch_id', 'items'}, {'full_cycle_partition'})
     require(task_id(child['intake_batch_id'], {'IB'}) and 'intake' in effects
             and set(effects) <= {'intake', 'process'}, 'Batch requires exact intake identity and bounded queue effects')
@@ -150,10 +167,11 @@ def compile_child_batch(child, effects):
         require(not any(ref.startswith('@') and ref[1:] in deferred for item in items if item['key'] in primary
                         for ref in item.get('pending_depends_on', [])),
                 'Primary Full Cycle work cannot require a deferred intake item')
+    validate_child_intake(child, core)
     return deepcopy(child)
 
 
-def compile_child(candidate, child, effects, resolve_child):
+def compile_child(candidate, child, effects, resolve_child, core=None):
     require(isinstance(child, dict), 'Child selection requires existing task or bounded intake')
     if 'task_id' in child:
         fields(child, {'task_id', 'body_sha256'})
@@ -163,15 +181,16 @@ def compile_child(candidate, child, effects, resolve_child):
         require(observed == child, 'Existing child task is missing or its exact body changed')
         return deepcopy(child)
     if 'items' in child:
-        return compile_child_batch(child, effects)
+        return compile_child_batch(child, effects, core)
     fields(child, {'title', 'description', 'acceptance'})
     require('intake' in effects and text(child['title']) and text(child['description'])
             and isinstance(child['acceptance'], list) and child['acceptance'] and all(map(text, child['acceptance'])),
             'New child task requires a bounded authorized intake')
+    validate_child_intake(child, core)
     return deepcopy(child)
 
 
-def compile_assignment(areas, request, resolve_area, resolve_pin, resolve_child):
+def compile_assignment(areas, request, resolve_area, resolve_pin, resolve_child, core=None):
     fields(request, {'id', 'role', 'capability', 'workspace', 'write_paths', 'resources', 'child', 'pins',
                      'depends_on', 'expected_result', 'check', 'authority_ref', 'effects', 'stop_rules'}, {'area_id'})
     require(all(matches(request[k], TOKEN) for k in ('id', 'role', 'capability', 'check', 'authority_ref'))
@@ -191,7 +210,7 @@ def compile_assignment(areas, request, resolve_area, resolve_pin, resolve_child)
         area=area,
         write_paths=distinct(request['write_paths'], 'write paths', path),
         resources=distinct(request['resources'], 'resource keys', token),
-        child=compile_child(candidate, request['child'], effects, resolve_child),
+        child=compile_child(candidate, request['child'], effects, resolve_child, core),
         pins=[pin for _, pin in sorted(zip(pin_ids, pins), key=lambda pair: pair[0])],
         depends_on=distinct(request['depends_on'], 'dependencies', token),
         effects=effects,
@@ -235,7 +254,7 @@ def overlap(left, right):
     return left == right or left in right.parents or right in left.parents
 
 
-def compile_plan(registry, objective, request, resolve_area, resolve_pin, resolve_child):
+def compile_plan(registry, objective, request, resolve_area, resolve_pin, resolve_child, core=None):
     """Project portable scope without persistence or any child mutation."""
     fields(request, {'plan_id', 'plan_revision', 'objective_id', 'objective_revision', 'objective_sha256',
                      'assignments'})
@@ -250,7 +269,7 @@ def compile_plan(registry, objective, request, resolve_area, resolve_pin, resolv
             'Objective record differs from the exact requested revision')
     require(isinstance(request['assignments'], list) and request['assignments'], 'Plan requires assignments')
     assignments = ordered_assignments([
-        compile_assignment(registry['areas'], selection, resolve_area, resolve_pin, resolve_child)
+        compile_assignment(registry['areas'], selection, resolve_area, resolve_pin, resolve_child, core)
         for selection in request['assignments']
     ])
     plan = {
