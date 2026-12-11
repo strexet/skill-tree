@@ -115,13 +115,13 @@ class ProvisioningTests(unittest.TestCase):
 
     def test_only_a_new_child_of_a_registered_general_peer_defers_to_the_installer(self):
         parent = self.base/'existing-general'
-        parent.mkdir()
+        peer = self.start(self.task(), worktree=str(parent))
+        peer_id = peer['id']
         child = parent/'new-child'
-        peer = {'admission': {'flavor': 'general'}, 'workspace_state': 'ready'}
-        locator = {'worktrees': {'peer': str(parent)}}
+        locator = ws.runtime(self.root)
 
         def reserve(path, flavor='general'):
-            ws.guard_worktree_destination(locator, {'peer': peer}, 'new', path, flavor=flavor)
+            ws.guard_worktree_destination(locator, {peer_id: peer}, 'new', path, flavor=flavor)
 
         reserve(child)
         reserve(self.base/'sibling')
@@ -132,9 +132,24 @@ class ProvisioningTests(unittest.TestCase):
         with self.assertRaisesRegex(ws.RunError, 'overlaps'):
             reserve(child)
         peer['admission']['flavor'] = 'general'
-        parent.rmdir()
+        self.call(parent, 'switch', '-c', 'replacement-branch')
+        with self.assertRaisesRegex(ws.RunError, 'branch changed'):
+            reserve(child)
+        self.call(parent, 'switch', peer['workspace']['branch'])
+        self.call(self.root, 'worktree', 'move', parent, self.base/'moved-general')
         with self.assertRaisesRegex(ws.RunError, 'overlaps'):
             reserve(child)
+        parent.mkdir()
+        sentinel = parent/'foreign-contents.txt'
+        sentinel.write_text('Unrelated directory at the retained path.')
+        task = self.task('Check the moved general sibling')
+        state_before = self.store.state.read_bytes()
+        locator_before = ws.runtime_file(self.root).read_bytes()
+        with self.assertRaises(ws.RunError):
+            self.start(task, worktree=str(child))
+        self.assertEqual(list(parent.iterdir()), [sentinel])
+        self.assertEqual(self.store.state.read_bytes(), state_before)
+        self.assertEqual(ws.runtime_file(self.root).read_bytes(), locator_before)
 
     def test_remote_wait_owns_no_queue_writer_and_the_same_run_recovers(self):
         tid=self.task()

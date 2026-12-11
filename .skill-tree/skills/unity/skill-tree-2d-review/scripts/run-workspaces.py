@@ -393,6 +393,13 @@ def guard_worktree_destination(data, recorded, run_id, path, *, flavor='web'):
         if (flavor == 'general' and peer.get('admission', {}).get('flavor') == 'general'
                 and peer.get('workspace_state') == 'ready' and rid not in pending
                 and other.is_dir() and not path.exists() and within_directory(path, other)):
+            root, workspace = Path(data['canonical_root']), peer['workspace']
+            if peer.get('provisioning') or workspace.get('cleanup_owner') or workspace.get('dispatch_owner_token'):
+                directed_owner(root, other, peer, data['queue_id'])
+            else:
+                linked_registration(root, other)
+            if local_git_text(other, 'symbolic-ref', '--quiet', '--short', 'HEAD') != workspace['branch']:
+                raise RunError('The retained general worktree branch changed; recover the original workspace')
             continue
         label = 'Web' if flavor == 'web' else 'workspace'
         raise RunError('The selected '+label+' path overlaps another retained run worktree: '+str(other))
