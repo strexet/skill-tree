@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "2e15d109b46faaaa3c7c57ecf861f1b3e6d79cf99d816d2e74bc8701dff51eaa",
+  "identity": "e8f0249678b04dfb0c006ae3f5998db09660ef6685e2d43af7b55b1678c8fe69",
   "operation": "skill-tree-director-setup",
   "operations": {
     "skill-tree-2d": {
@@ -3800,12 +3800,12 @@
     "scripts/runtime/common/scripts/setup-operation-receipts.py": "82225c0da2a672774fb1cd8e1ecba4f91afbdcbf61a2157fa10385a27d73032e",
     "scripts/runtime/common/scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/runtime/common/scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
-    "scripts/runtime/common/scripts/workflow-state.py": "1b33a55ce6d68873fbf13222399969667a557529424e7058d9fed01113bc7bf7",
+    "scripts/runtime/common/scripts/workflow-state.py": "9e3091683f5eb250322312fd135429a1182ac433c1e60a84c5283d632d2e6a9a",
     "scripts/runtime/lib/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
     "scripts/runtime/lib/composer.js": "b2fc106dc9f6cc5999238321c2437222e7ad76cdffd6bb4b312a0300f532ed03",
     "scripts/runtime/lib/development-policies.js": "9d3036e0dd2b2aaf070f3ec92f9e1d6d6830fe35cd8ebb1a78135c3ad792a2fd",
     "scripts/runtime/lib/execution-bindings.js": "4087f0855eac260dc7ec4008be24015b3645ac7f53e11b3f7f7eccab5434a852",
-    "scripts/runtime/lib/installation.js": "8580b0f53f032e883b3823128aa2d39a6ae140016f040ff4201afb2d7892ea7e",
+    "scripts/runtime/lib/installation.js": "b73edb2f7c702a7aba4c911a394d90c4e8026693b1472aa3350caf38e2b57827",
     "scripts/runtime/lib/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
     "scripts/runtime/lib/plugin-composition.js": "0d3c2a68d8514eb4dae8511e4146afc8c40c67362260a99bd16d78a6472e9f46",
     "scripts/runtime/lib/plugin-parameters.js": "8567e45a1fa6dd764579ac5b2abf23f88154a985907c001c3670d8b11f826915",

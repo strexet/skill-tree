@@ -1253,17 +1253,22 @@ function verifyCompatibleWorktree(root,request){
   const matches=(run.compatible_profile_readmissions||[]).filter(row=>row.kind==='playwright-discovery'&&row.operation_id===request.before_admission);
   admitted=matches.length===1?matches[0]:null;
   const relative='.skill-tree/artifacts/profile-readmissions/'+run.id.toLowerCase()+'/'+request.before_admission.toLowerCase()+'.json';
-  if(!admitted||admitted.before_revision!==request.before_revision||admitted.input_evidence?.path!==relative)
+  if(!admitted||admitted.before_revision!==request.before_revision||admitted.plan?.after?.identity!==run.admission.identity||
+     admitted.plan.after.profile_sha256!==request.profile_sha256||!admitted.approval?.owner_instruction||
+     !/^[a-f0-9]{64}$/.test(admitted.approval.expected_preview_sha256))
    throw Error('The previous Playwright admission or evidence identity changed');
-  const carrier=setupProofBytes(root,relative,24*1024*1024);
-  if(!Buffer.isBuffer(carrier)||c.hash(carrier)!==admitted.input_evidence.sha256)
-   throw Error('The previous Playwright byte evidence is unavailable or changed');
-  const data=JSON.parse(carrier.toString('utf8'));
-  if(data.schema!==1||data.run_id!==run.id||data.operation_id!==admitted.operation_id||data.input!==inputName||typeof data.base64!=='string')
-   throw Error('The previous Playwright byte evidence belongs to another operation');
-  admittedBytes=Buffer.from(data.base64,'base64');
-  if(admittedBytes.toString('base64')!==data.base64||c.hash(admittedBytes)!==admitted.plan.playwright_input.after)
-   throw Error('The retained bytes differ from the previously admitted Playwright input');
+  if(Object.hasOwn(admitted,'input_evidence')){
+   if(admitted.input_evidence?.path!==relative)throw Error('The previous Playwright evidence identity changed');
+   const carrier=setupProofBytes(root,relative,24*1024*1024);
+   if(!Buffer.isBuffer(carrier)||c.hash(carrier)!==admitted.input_evidence.sha256)
+    throw Error('The previous Playwright byte evidence is unavailable or changed');
+   const data=JSON.parse(carrier.toString('utf8'));
+   if(data.schema!==1||data.run_id!==run.id||data.operation_id!==admitted.operation_id||data.input!==inputName||typeof data.base64!=='string')
+    throw Error('The previous Playwright byte evidence belongs to another operation');
+   admittedBytes=Buffer.from(data.base64,'base64');
+   if(admittedBytes.toString('base64')!==data.base64||c.hash(admittedBytes)!==admitted.plan.playwright_input.after)
+    throw Error('The retained bytes differ from the previously admitted Playwright input');
+  }
  }
  const baseline=state.task_progress?.[run.current_task_id]?.task_git_baseline?.head;
  if(!admitted&&![request.head,baseline,run.workspace.base_commit].includes(request.before_revision))
@@ -1279,6 +1284,12 @@ function verifyCompatibleWorktree(root,request){
   throw Error('Compatibility requires exact regular discovery input with the original Git mode');
  if(admitted&&admitted.plan.playwright_input.mode!==before[1])
   throw Error('The original Playwright mode differs from the admitted evidence');
+ if(admitted&&!Object.hasOwn(admitted,'input_evidence')){
+  // Older admissions retained the accepted content hash. Recover only the exact stage-zero blob.
+  admittedBytes=git(worktree,'cat-file','blob',index[2]);
+  if(c.hash(admittedBytes)!==admitted.plan.playwright_input.after)
+   throw Error('The stage-zero Git blob differs from the original admitted Playwright input');
+ }
  const original=admittedBytes||git(worktree,'cat-file','blob',before[2]);
  const input=playwright?{before:c.hash(original),after:c.hash(after),mode:before[1],index_oid:index[2],
   fields:[inputName]}:comparePackageMetadata(original,after);

@@ -5448,7 +5448,7 @@ def playwright_refresh_view(store, state, context):
             or not profile.get('inputs',{}).get(PLAYWRIGHT_DISCOVERY)):
         raise WorkflowError('The original owned Web profile must bind Playwright discovery')
     previous = next((entry for entry in reversed(run.get('compatible_profile_readmissions', []))
-                     if entry.get('kind') == 'playwright-discovery' and entry.get('input_evidence')
+                     if entry.get('kind') == 'playwright-discovery'
                      and entry['plan']['playwright_input']['after'] == profile['inputs'][PLAYWRIGHT_DISCOVERY]), None)
     revision = compatible_baseline(store, state, context, profile['inputs'][PLAYWRIGHT_DISCOVERY],
                                    relative=PLAYWRIGHT_DISCOVERY, allow_missing=previous is not None)
