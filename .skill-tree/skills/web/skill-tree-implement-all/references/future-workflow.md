@@ -8,6 +8,10 @@ Add Pending preserves imperatives and conditional branches in the future task de
 
 ## Process Pending
 
+Before requesting plan review, run `workflow-state.py process <repository> --standalone --preflight --input <proposal.json>`. Use the same exact selection and source guard intended for the writer. Resolve all reported wording, dependency, validation and recipe issues and repeat the preview. The returned contracts use provisional task and processing IDs. The projection includes required post-processing holds and lists changes to existing parent contracts. A configured clarification uses the same marker for the preview and guarded publication.
+
+Use a Pending orchestration context with `purpose: processing`. Submit the complete proposal as `processing_proposal` to `orchestration-plan` with the returned `proposal_sha256` as `plan_digest`. The plan admission verifies the proposal before a review actor can receive work. After acceptance, run the ordinary `process` command with the same input and `--proposal-sha256 <reviewed digest>`. The writer checks the live source, dependencies, recipes and task contracts under the canonical writer. Existing plugin, clarification and authority requirements still apply.
+
 Inspect `pending_depends_on` before choosing a processing scope. Include an open prerequisite only within an approved selection. Processing derives Ready dependency edges from all known promotion members. A dependent remains in Pending when a prerequisite lacks promotion evidence or a promoted member has a terminal outcome other than completion. A proposal that would publish a Ready task with an unresolved Pending prerequisite fails before queue or receipt changes.
 
 Resolve optional Pending IDs or exact normalized names before mutation; no input selects the Pending Queue. Absent/ambiguous selections stop without fallback. Read repository rules, document map, relevant current documentation, implementation, configuration, assets/data, tests and source history when needed. Never process from future.md alone.

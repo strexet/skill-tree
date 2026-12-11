@@ -1443,8 +1443,10 @@ def processing_helper():
     return module
 
 
-def process(store,payload):
+def process(store,payload,*,reviewed_proposal=None):
     """Apply researched dispositions and publish optional holds atomically."""
+    if reviewed_proposal is not None and digest(dump(payload).encode()) != reviewed_proposal:
+        raise WorkflowError('The reviewed Processing proposal changed')
     dispatch,payload=child_dispatch('process',payload)
     if dispatch:
         with store.lock():
@@ -1462,30 +1464,43 @@ def process(store,payload):
     assigned=[spec.get('reuse_id') or identity('T') for spec in specs]
     pr=identity('PR')
     application=processing_helper() if specs else None
-    prepared=application.prepare_publication(store,payload,assigned,pr) if application else None
+    prepared=(application.prepare_publication(store, payload, assigned, pr, reviewed_proposal=reviewed_proposal)
+              if application else None)
     with store.lock():
         if dispatch:
             replay=dispatch.observed(store)
             if replay is not None:return replay
         store.guard(payload.get('expected_source_hash'))
         text=store.text();state=store.load(text)
+        if reviewed_proposal is not None:
+            diagnostics = processing_diagnostics(store, payload, text)
+            if diagnostics:
+                raise WorkflowError('The reviewed Processing proposal requires repair: ' + diagnostics[0]['message'])
         if due:hook_admission(store,scope={'kind':'pending','pending_ids':due})
         if application:application.guard_publication(store,payload,prepared)
         before_text=text;text,receipt=_processing_proposal(store,payload,text,state,assigned,pr)
-        extras={};sessions={}
-        if prepared and prepared['sessions']:
-            text,sessions=application.publish(store,text,state,receipt,prepared)
-            receipt['clarification_sessions']={tid:record['id'] for tid,record in sessions.items()}
+        extras = {}
         if application:
-            text,reopened=application.attach_existing_changes(store,before_text,text,receipt,state)
+            text, sessions, reopened = processing_application_projection(
+                store, application, before_text, text, state, receipt, prepared)
             extras=application.publication_writes(store,text,sessions,reopened)
-            if reopened:receipt['reopened_clarification_sessions']={tid:record['id'] for tid,record in reopened.items()}
             run=state['active_run']
             if run and any(tid in run['admitted_task_ids'] for tid in sessions.keys()|reopened.keys()):
                 run['next_action']='Complete the held post-processing clarification before implementation'
         if dispatch:extras.update(dispatch.extras(store,receipt))
         store.save(text,state,extras)
         return receipt
+
+
+def processing_application_projection(store, application, before, text, state, receipt, prepared):
+    sessions = {}
+    if prepared['sessions']:
+        text, sessions = application.publish(store, text, state, receipt, prepared)
+        receipt['clarification_sessions'] = {tid: record['id'] for tid, record in sessions.items()}
+    text, reopened = application.attach_existing_changes(store, before, text, receipt, state)
+    if reopened:
+        receipt['reopened_clarification_sessions'] = {tid: record['id'] for tid, record in reopened.items()}
+    return text, sessions, reopened
 
 
 def pending_promotion_proof(tasks, outcomes):
@@ -1655,6 +1670,120 @@ def _processing_proposal(store,payload,text,state,assigned,pr):
                 if task['id'] in focused and any(recipe_for(store,check)[0]['lane'] not in {'static','unit'} for check in check_specs(task)):raise WorkflowError('Maintenance descendants require non-product validation')
             focus['admitted_task_ids']=sorted(focused);focus['required_ids']=sorted(focused)
     return text,receipt
+
+
+def processing_diagnostics(store, proposal, text):
+    """Collect independently checkable proposal problems without allocating or publishing tasks."""
+    diagnostics = []
+    def problem(field, category, message):
+        diagnostics.append({'field': field, 'category': category, 'message': str(message)})
+
+    def check_prose(field, value):
+        if not isinstance(value, str) or not value.strip():
+            problem(field, 'wording', 'Expected nonempty text')
+            return
+        for issue in prose_diagnostics(value):
+            if issue['severity'] == 'error':
+                diagnostics.append({'field': field, 'category': 'wording', **issue})
+
+    tasks = proposal.get('tasks', [])
+    dispositions = proposal.get('dispositions', {})
+    if not isinstance(tasks, list) or not isinstance(dispositions, dict):
+        problem('proposal', 'structure', 'Processing requires a list of tasks and a disposition map')
+        return diagnostics
+    for pid, row in dispositions.items():
+        check_prose('dispositions.' + pid + '.reason', row.get('reason') if isinstance(row, dict) else None)
+    keys = {row['key'] for row in tasks if isinstance(row, dict) and isinstance(row.get('key'), str)}
+    by_id = {row['id']: row for row in parse(text) if row['queue'] == 'Prioritized Next Changes'}
+    known = set(by_id) | {row['task_id'] for row in store.outcomes() if row['disposition'] == 'completed'}
+    for index, row in enumerate(tasks):
+        field = f'tasks[{index}]'
+        if not isinstance(row, dict):
+            problem(field, 'structure', 'Expected a task object')
+            continue
+        deps = row.get('depends_on', [])
+        if not isinstance(deps, list):
+            problem(field + '.depends_on', 'dependency', 'Expected a dependency list')
+        else:
+            for value in deps:
+                if not isinstance(value, str) or not (value in known or value.startswith('@') and value[1:] in keys):
+                    problem(field + '.depends_on', 'dependency', 'Unknown task dependency: ' + str(value))
+        if row.get('reuse_id'):
+            task = by_id.get(row['reuse_id']) if isinstance(row['reuse_id'], str) else None
+            if task is None:
+                problem(field + '.reuse_id', 'dependency', 'Missing exact prioritized task for reuse')
+                continue
+        else:
+            for name in ('title', 'body'):
+                check_prose(field + '.' + name, row.get(name))
+            if not isinstance(row.get('body'), str):
+                continue
+            task = row
+        try:
+            check_specs(task)
+        except (WorkflowError, TypeError, KeyError) as error:
+            problem(field + '.body', 'validation', error)
+        try:
+            checks = task_validation_plan(task).get('checks')
+        except WorkflowError:
+            continue
+        for n, check in enumerate(checks if isinstance(checks, list) else []):
+            if not isinstance(check, dict) or not isinstance(check.get('recipe_id'), str):
+                continue
+            try:
+                recipe_for(store, check)
+            except DeliveryOnlyRecipe:
+                pass  # The declared delivery suite owns this recipe.
+            except (WorkflowError, KeyError, TypeError, ValueError, OSError) as error:
+                problem(f'{field}.checks[{n}].recipe_id', 'recipe', error)
+    return diagnostics
+
+
+def processing_preflight(store, proposal):
+    if not isinstance(proposal, dict) or 'director_dispatch' in proposal:
+        raise WorkflowError('Processing preflight requires an ordinary exact Pending proposal')
+    selectors = proposal.get('selectors')
+    if (not isinstance(selectors, list) or not selectors or not all(valid_id(value, 'P') for value in selectors)
+            or len(set(selectors)) != len(selectors)):
+        raise WorkflowError('Processing preflight requires distinct exact Pending IDs')
+    text = store.text()
+    source = digest(text.encode())
+    if proposal.get('expected_source_hash') != source:
+        raise WorkflowError('Processing preflight requires the current canonical queue hash')
+    state_hash = file_hash(store.state)
+    diagnostics = processing_diagnostics(store, proposal, text)
+    proposal_hash = digest(dump(proposal).encode())
+    result = {'proposal_sha256': proposal_hash, 'source_hash': source, 'selected_ids': selectors,
+              'diagnostics': diagnostics}
+    try:
+        specs = proposal.get('tasks', [])
+        if not isinstance(specs, list) or any(not isinstance(spec, dict) for spec in specs):
+            raise WorkflowError('Processing tasks require a list of objects')
+        # Stable illustrative identities keep repeated reads comparable. The writer owns actual allocations.
+        planned = [spec.get('reuse_id') or 'T-' + str(uuid.uuid5(uuid.NAMESPACE_URL, proposal_hash + '/' + str(i)))
+                   for i, spec in enumerate(specs)]
+        processing_id = 'PR-' + str(uuid.uuid5(uuid.NAMESPACE_URL, proposal_hash))
+        state = store.load(text)
+        projected, receipt = _processing_proposal(store, proposal, text, state, planned, processing_id)
+        if not diagnostics:
+            if specs:
+                application = processing_helper()
+                prepared = application.prepare_publication(store, proposal, planned, processing_id,
+                                                           reviewed_proposal=proposal_hash)
+                projected, _, _ = processing_application_projection(
+                    store, application, text, projected, state, receipt, prepared)
+                application.guard_publication(store, proposal, prepared)
+            selected = set(receipt['created_ids'] + receipt['reused_ids'])
+            previous = {row['id']: row for row in parse(text) if row['queue'] == 'Prioritized Next Changes'}
+            rows = parse(projected)
+            result['contracts'] = [force_process_contract(row) for row in rows if row['id'] in selected]
+            result['affected_contracts'] = [force_process_contract(row) for row in rows
+                if row['id'] in previous and row['id'] not in selected and row['body'] != previous[row['id']]['body']]
+    except (WorkflowError, KeyError, TypeError, ValueError) as error:
+        diagnostics.append({'field': 'proposal', 'category': 'contract', 'message': str(error)})
+    if store.text() != text or file_hash(store.state) != state_hash:
+        raise WorkflowError('Canonical Future changed during Processing preflight')
+    return {**result, 'status': 'invalid' if diagnostics else 'ready'}
 
 FORCE_PROCESS_READS = {'force-process-preview', 'force-process-verify'}
 
@@ -8404,6 +8533,47 @@ def timeline_interval(started_at,finished_at):
     return {'started_at':started_at,'finished_at':finished_at,'seconds':seconds}
 
 
+def interval_statistics(intervals):
+    observed = [row for row in intervals if row['seconds'] is not None]
+    samples = sorted(row['seconds'] for row in observed)
+    def percentile(fraction):
+        if not samples:
+            return None
+        i = fraction * (len(samples) - 1)
+        lower = int(i)
+        return samples[lower] + (i - lower) * (samples[min(lower + 1, len(samples) - 1)] - samples[lower])
+    total, end = 0.0, None
+    for row in sorted(observed, key=lambda row: row['started_at']):
+        start = datetime.fromisoformat(row['started_at'])
+        finish = datetime.fromisoformat(row['finished_at'])
+        if end is None or finish > end:
+            total += (finish - max(start, end) if end else finish - start).total_seconds()
+            end = finish
+    return {'distinct_intervals': len(intervals), 'measured': len(observed), 'missing': len(intervals)-len(observed),
+            'p50_seconds': percentile(.50), 'p95_seconds': percentile(.95),
+            'observed_union_seconds': total if observed else None}
+
+
+def run_latency_clocks(run, check_intervals):
+    start = run.get('started_at')
+    executed = [row for row in check_intervals if row['classification'] == 'executed-control'
+                and row['status'] in {'pass','red','fail'}]
+    # A missing receipt timestamp can precede every known result.
+    first = (min(executed, key=lambda row: row['finished_at']) if executed
+             and all(row['finished_at'] for row in executed) else None)
+    delivery = run.get('delivery', {})
+    accepted = run.get('finished_at') if delivery.get('implementation') == 'completed' else None
+    provider = delivery.get('provider_merge') or {}
+    matched = (delivery.get('status') in {'merged', 'local-target-sync-pending'} and provider.get('source') == 'provider-snapshot'
+               and isinstance(delivery.get('pr'), dict) and provider.get('pr') == delivery['pr']
+               and delivery.get('merge_commit') and provider.get('merge_commit') == delivery['merge_commit'])
+    return {'feedback': {**timeline_interval(start, first['finished_at'] if first else None),
+                         'source': 'first-executed-check', 'attempt_id': first['attempt_id'] if first else None},
+            'acceptance': {**timeline_interval(start, accepted), 'source': 'completed-controller'},
+            'provider_delivery': {**timeline_interval(start, provider.get('merged_at') if matched else None),
+                                  'source': 'provider-snapshot', 'observation': provider if matched else None}}
+
+
 def run_timing_timeline(store,run_ids):
     state=_hook_source_store(store,store.source_root).load()
     registry=state.get('run_registry',{});runs=historical_runs(registry)
@@ -8421,15 +8591,20 @@ def run_timing_timeline(store,run_ids):
         if any(path.is_symlink() for path in (directory,directory.parent,directory.parent.parent)):
             raise WorkflowError('Run timing requires owned event metadata')
         last_sequence=registry.get('event_sequences',{}).get(rid,0)
-        events=[]
+        events=[]; unsequenced=[]; sequences=set()
         for path in directory.glob('e-*.json'):
             eid='E-'+path.stem[2:]
             if eid not in applied:continue
             if path.is_symlink():raise WorkflowError('Run timing requires owned event metadata')
             event=json.loads(path.read_text());sequence=event.get('sequence')
-            if (event.get('id')!=eid or event.get('queue_id')!=registry.get('queue_id') or event.get('run_id')!=rid
-                    or type(sequence) is not int or not 1<=sequence<=last_sequence):
+            if event.get('id')!=eid or event.get('queue_id')!=registry.get('queue_id') or event.get('run_id')!=rid:
                 raise WorkflowError('Run timing event differs from its applied identity')
+            if 'sequence' not in event:
+                unsequenced.append(event)
+                continue
+            if type(sequence) is not int or not 1<=sequence<=last_sequence or sequence in sequences:
+                raise WorkflowError('Run timing event differs from its applied sequence')
+            sequences.add(sequence)
             events.append(event)
         attempts={};merged_event=None
         def slot(tid,cid,attempt_id):
@@ -8462,7 +8637,16 @@ def run_timing_timeline(store,run_ids):
                 'classification':receipt.get('classification'),'observed_timing':receipt.get('timing',{}),
                 **timeline_interval(value.get('prepared_at'),receipt.get('recorded_at'))})
         delivery=run.get('delivery',{});review=delivery.get('reviewed_source') or {}
-        result.append({'run_id':rid,'check_intervals':check_intervals,'delivery_interval':{
+        clocks = run_latency_clocks(run, check_intervals)
+        if unsequenced or len(sequences) != last_sequence:
+            # Missing history can conceal an earlier control.
+            clocks['feedback'] = {**timeline_interval(run.get('started_at'), None),
+                                  'source': 'incomplete-event-order', 'attempt_id': None}
+        result.append({'run_id':rid,'phase':run.get('phase'),'stop_reason':run.get('stop_reason'),
+            'event_coverage':{'applied_with_sequence':len(events),'missing_sequences':last_sequence-len(sequences),
+                              'unsequenced':len(unsequenced),
+                              'missing_recorded_at':sum(not event.get('recorded_at') for event in events + unsequenced)},
+            'latency_clocks':clocks,'check_intervals':check_intervals,'delivery_interval':{
             'status':delivery.get('status'),'review_id':review.get('review_id'),
             'verified_delivery_event_id':merged_event['id'] if merged_event else None,
             **timeline_interval(run.get('finished_at') if review else None,
@@ -9392,11 +9576,39 @@ def orchestration_action(store,command,payload):
                 result=helper.timing_timeline(store,payload['orchestration_ids'])
             else:
                 result={'orchestrations':[],'actor_overlaps':[]}
-            if 'run_ids' in payload:result['runs']=run_timing_timeline(store,payload['run_ids'])
+            if 'run_ids' in payload:
+                runs = result['runs'] = run_timing_timeline(store,payload['run_ids'])
+                clocks = {key: interval_statistics([row['latency_clocks'][key] for row in runs])
+                          for key in ('feedback', 'acceptance', 'provider_delivery')}
+                checks = {(row['run_id'], check['task_id'], check['check_id'], check['attempt_id']): check
+                          for row in runs for check in row['check_intervals']}
+                result['latency_summary'] = {'distinct_runs': len(runs), 'clocks_per_run': clocks,
+                    'check_attempt_envelopes': interval_statistics(list(checks.values()))}
             return result
         if command=='orchestration-read':return helper.read(store,payload.get('orchestration_id'))
         frame=None if command=='orchestration-start' else helper.read(store,payload.get('orchestration_id'))
         selected_run = None
+        context = frame['context'] if frame else payload.get('context', {})
+        processing_plan = (context.get('kind') == 'pending' and
+                           (context.get('purpose') == 'processing' or 'processing_proposal' in payload
+                            or Path(__file__).parents[1].name == 'skill-tree-process-future-pending'))
+        if processing_plan and command == 'orchestration-plan':
+            proposal = payload.get('processing_proposal')
+            preview = processing_preflight(store, proposal)
+            if preview['diagnostics']:
+                error = WorkflowError('Resolve the Processing proposal diagnostics before plan review')
+                error.diagnostics = preview['diagnostics']
+                raise error
+            if (preview['selected_ids'] != context.get('pending_ids')
+                    or preview['proposal_sha256'] != payload.get('plan_digest')):
+                raise WorkflowError('Processing plan review requires the exact selected proposal and digest')
+            payload = {**payload, 'processing_preflight': {
+                key: preview[key] for key in ('proposal_sha256', 'source_hash', 'selected_ids')}}
+        elif 'processing_preflight' in payload:
+            raise WorkflowError('Processing plan preflight must be derived from the exact proposal')
+        if (processing_plan and command == 'orchestration-prepare-actor'
+                and frame.get('question_purpose') == 'plan' and not (frame.get('plan') or {}).get('processing_preflight')):
+            raise WorkflowError('Resubmit the exact Processing proposal for preflight before dispatching plan review')
         if (command=='orchestration-next' and store.run_id and frame['phase']=='implement'
                 and frame['context'].get('kind')=='task'
                 and frame['context'].get('run_id',store.run_id)==store.run_id):
@@ -10716,6 +10928,8 @@ def record_worker(store, state, payload, assignment, request):
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
+    parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
+    parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
     parser.add_argument('--compact-receipts',type=Path,metavar='DIR',
                         help='Return the compact refresh result and retain its complete output in DIR.')
     parser.add_argument('--standalone',action='store_true',help='Use the canonical queue and selected checkout without attaching to a registered controller.')
@@ -10726,6 +10940,10 @@ def main(argv=None):
     args=parser.parse_args(argv)
     try:
         cmd=args.command
+        if args.preflight and args.proposal_sha256 is not None:
+            raise WorkflowError('Select the Processing preview or the guarded writer')
+        if (args.preflight or args.proposal_sha256 is not None) and (cmd != 'process' or args.input is None):
+            raise WorkflowError('Processing preflight and reviewed proposal guards require process with an input file')
         if args.compact_receipts is not None:
             if cmd != 'refresh':
                 raise WorkflowError('Only refresh accepts --compact-receipts')
@@ -10870,7 +11088,12 @@ def main(argv=None):
         elif cmd=='focus-maintenance':result=focus_maintenance(store,payload)
         elif cmd=='resume-task':result=resume_task(store,payload)
         elif cmd=='accept-revalidation':result=accept_revalidation(store,payload)
-        elif cmd=='process':result=process(store,payload)
+        elif cmd=='process':
+            if args.preflight:
+                result = processing_preflight(store, payload)
+                print(dump(result), end='')
+                return 2 if result['diagnostics'] else 0
+            result=process(store,payload,reviewed_proposal=args.proposal_sha256)
         elif cmd=='workspace-setup':result=workspaces.setup(store,payload)
         elif cmd=='recover-locator':result=workspaces.recover_locator(store,payload)
         elif cmd=='recover-workspace':result=workspaces.recover_workspace(store,payload)
@@ -10909,6 +11132,8 @@ def main(argv=None):
         print(json.dumps(result,ensure_ascii=True,indent=2,sort_keys=True)+'\n' if cmd in HOOK_COMMANDS else dump(result),end='');return 0
     except (WorkflowError,workspaces.RunError,OSError,json.JSONDecodeError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
         result = {'ok': False, 'error': str(exc), **workspaces.lock_error_details(exc, args.command)}
+        if hasattr(exc, 'diagnostics'):
+            result['diagnostics'] = exc.diagnostics
         observation = error_observation(exc, args.command)
         if observation:
             result['producer_observation'] = observation
