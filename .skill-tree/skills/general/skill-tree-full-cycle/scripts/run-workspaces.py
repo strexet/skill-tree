@@ -599,7 +599,9 @@ def finish_provisioning(store, rid, path):
         spec = run['workspace']
         location = locator.get('pending_worktrees', {}).get(rid, locator['worktrees'].get(rid))
         if locator_path_sha256(path) != run['cleanup_origin_sha256'] or (location and location != str(path)):
-            raise RunError('Recovery requires the original exact worktree path')
+            if run.get('dispatch_workspace_sha256'):
+                raise RunError('Director reservation requires the original exact worktree path')
+            raise RunError('Recovery requires the original exact reserved worktree path')
         if (proof.get('queue_id') != registry['queue_id'] or locator['queue_id'] != registry['queue_id']
                 or proof.get('git_storage') != provision_storage_id(store.root)
                 or Path(locator['canonical_root']).resolve() != store.root or spec['repo_id'] != repo_id(store.root)
