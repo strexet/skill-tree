@@ -570,6 +570,11 @@ def _setup_file_proofs(root):
     return proofs
 
 
+def require_existing_project_head(path):
+    head = WS.local_git(path, 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}', accepted=(0, 1))
+    _require(not head.returncode, 'Create the first commit in the existing repository and retry the same Director project setup: ' + str(path))
+
+
 def _setup_project(path, kind, flavor, source, *, checkout_required=False):
     actions = ['create-directory'] if not path.exists() else []
     root, queue_id, repo_id = path, None, None
@@ -577,6 +582,8 @@ def _setup_project(path, kind, flavor, source, *, checkout_required=False):
     _require(not marker.is_symlink(), 'Restore the existing Git checkout identity before setup')
     git_root = _setup_git_root(path) if kind == 'existing' else None
     _require(not marker.exists() or git_root == path, 'Restore the existing Git checkout identity before setup')
+    if kind == 'existing' and git_root == path:
+        require_existing_project_head(path)
     if kind == 'existing' and not git_root:
         bare = WS.local_git(path, 'rev-parse', '--is-bare-repository', accepted=(0, 128))
         _require(bare.stdout.strip() != b'true', 'Director setup requires a worktree for an existing bare Git repository')
@@ -1758,7 +1765,7 @@ def _project_setup_helper():
     return helper
 
 
-def _run_helper(director, command, payload):
+def _run_helper(director, command, payload, *, compact_receipts=None):
     from types import SimpleNamespace
     path = Path(__file__)
     questions = WF.owned_module('director_questions', path.with_name('director-questions.py'))
@@ -1766,7 +1773,7 @@ def _run_helper(director, command, payload):
     runner = WF.owned_module('director_run', path.with_name('director-run.py'))
     runner.D = SimpleNamespace(**globals())
     runner.QUESTIONS = questions
-    return runner.run(director, _plan_helper(director), command, payload)
+    return runner.run(director, _plan_helper(director), command, payload, compact_receipts=compact_receipts)
 
 
 # This is a local host guard for the qualified Claude Code tool interface.
@@ -2023,12 +2030,17 @@ def _claude_guard_decision(service, project_id, guard_binding):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=sorted({'claude-guard-settings', 'claude-guard-pretool', 'project-menu', 'project-route', 'project-capture-error', 'project-storage-prepare', 'project-storage-verify', 'project-init', 'project-preview', 'project-setup', 'setup-preview', 'setup-apply', 'setup-bootstrap', 'setup-status', 'rebind-preview', 'rebind', 'status', 'dispatch-intent'} | OBJECTIVE_COMMANDS | PLAN_COMMANDS | RUN_COMMANDS
-        | {'profile-refresh-preview','profile-refresh-apply'}))
+        | {'profile-refresh-preview','profile-refresh-apply','receipt-read'}))
     parser.add_argument('root', type=Path)
     parser.add_argument('--input', type=Path)
     parser.add_argument('--project-id')
     parser.add_argument('--guard-binding')
+    parser.add_argument('--compact-receipts', type=Path, metavar='DIR',
+                        help='Return compact run status and retain the complete status output in DIR.')
     args = parser.parse_args(argv)
+    if args.compact_receipts is not None and args.command != 'run-status':
+        print(WF.dump({'ok': False, 'error': 'Only run-status accepts --compact-receipts'}), end='')
+        return 2
     if args.command == 'claude-guard-pretool':
         print(WF.dump(_claude_guard_decision(args.root, args.project_id, args.guard_binding)), end='')
         return 0
@@ -2038,6 +2050,10 @@ def main(argv=None):
             return 0
         _require(args.project_id is None and args.guard_binding is None, 'Use project-id and guard-binding only for the Claude Code guard')
         payload = json.loads(args.input.read_text()) if args.input else None
+        if args.command == 'receipt-read':
+            _require(isinstance(payload, dict) and 'receipt' in payload, 'Select the original compact result')
+            print(WF.read_output_receipt(payload['receipt']), end='')
+            return 0
         if args.command.startswith('project-'):
             result = _project_setup_helper().run(args.root, args.command, payload)
             print(WF.dump(result), end='')
@@ -2058,7 +2074,11 @@ def main(argv=None):
             result = _plan_helper(director).run(args.command, payload)
         elif args.command in RUN_COMMANDS:
             _require(args.input is not None, '--input is required for Director run and decision operations')
-            result = _run_helper(director, args.command, payload)
+            if args.compact_receipts is None:
+                result = _run_helper(director, args.command, payload)
+            else:
+                directory = WF.compact_receipt_directory(args.compact_receipts)
+                result = _run_helper(director, args.command, payload, compact_receipts=directory)
         elif args.command == 'profile-refresh-preview':
             result = director.profile_refresh_preview(payload)
         elif args.command == 'profile-refresh-apply':

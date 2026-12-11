@@ -81,14 +81,6 @@ def _host_owner(evidence):
     return evidence
 
 
-def _body(work):
-    if 'items' in work:
-        return {'intake_batch_id': work['intake_batch_id'], 'items': [_body(item) for item in work['items']],
-                **({'full_cycle_partition': work['full_cycle_partition']} if 'full_cycle_partition' in work else {})}
-    return {**{key: value for key, value in work.items() if key != 'acceptance'},
-            'expected_behavior': '\n'.join(work['acceptance'])}
-
-
 def _same_guard(record, expected):
     D._require(D._sha(expected) and record == expected, 'Director run changed since inspection')
 
@@ -725,11 +717,77 @@ class DirectorRun:
                     assignment['profile_setup_prerequisite'] = 'Recover the original child Git workspace before profile setup'
         return view
 
-    def status(self, payload):
-        D._object(payload, {'director_run_id'})
+    def _status_receipt(self, state, spec, operation, entry, children, helper):
+        area = spec['area']
+        binding = tuple(area[key] for key in ('id', 'repo_id', 'queue_id', 'scope'))
+        if binding not in children:
+            root = self.check_area(spec, receipt_only=True)
+            child = D.WF.Store(root, route_queue=False, neutral=True)
+            helper._require_read_handoff(child)
+            helper.canonical_owner(child, area['queue_id'])
+            children[binding] = child
+        child = children[binding]
+        helper._require_read_handoff(child)
+        identity, key = helper.envelope(operation, self._envelope(state, spec))
+        _, receipt = helper._receipt(child, identity, key)
+        helper._require_read_handoff(child)
+        D._require(receipt and receipt['receipt_sha256'] == entry.get('receipt_sha256')
+                   and receipt['semantic_sha256'] == entry.get('semantic_sha256')
+                   and receipt['plan_sha256'] == state['plan_sha256'],
+                   f"Original dispatch receipt changed for {spec['id']}/{operation}")
+        return receipt
+
+    def status(self, payload, *, compact_receipts=None):
+        D._object(payload, {'director_run_id'}, {'expected_run_sha256', 'assignment_id', 'dispatch_receipt_sha256'})
         _, state, sha = self._load(payload['director_run_id'])
+        if 'expected_run_sha256' in payload:
+            _same_guard(sha, payload['expected_run_sha256'])
         plan = self._plan_for(state)
-        return self._profile_setup_view(state, self._view(state, sha, plan), plan)
+        view = self._profile_setup_view(state, self._view(state, sha, plan), plan)
+        fields = {key: view[key] for key in ('director_run_id', 'plan_sha256', 'phase', 'run_sha256')}
+        if 'assignment_id' in payload or 'dispatch_receipt_sha256' in payload:
+            name = payload.get('assignment_id')
+            D._require(compact_receipts is None and D._token(name) and name in view['assignments'],
+                       'Select one exact assignment for Director status detail')
+            detail = view['assignments'][name]
+            if 'dispatch_receipt_sha256' not in payload:
+                return {**fields, 'assignment_id': name, 'assignment': detail}
+            requested = payload['dispatch_receipt_sha256']
+            D._require(D._sha(requested), 'Select the original recorded dispatch receipt SHA-256')
+            matches = [(op, entry) for op, entry in detail['dispatches'].items()
+                       if entry['status'] == 'recorded' and entry.get('receipt_sha256') == requested]
+            D._require(len(matches) == 1, 'Recorded dispatch receipt does not match the selected assignment')
+            spec = next(spec for spec in plan['assignments'] if spec['id'] == name)
+            op, entry = matches[0]
+            receipt = self._status_receipt(state, spec, op, entry, {}, D.WF.director_dispatch_helper())
+            _same_guard(self._load(payload['director_run_id'])[2], sha)
+            return {**fields, 'assignment_id': name, 'operation': op, 'dispatch_receipt': receipt}
+        if compact_receipts is None:
+            return view
+        children, counts, pending_dispositions = {}, {}, {}
+        helper = D.WF.director_dispatch_helper()
+        for spec in plan['assignments']:
+            assignment = view['assignments'].get(spec['id'])
+            if assignment is None:
+                continue
+            for operation, entry in assignment['dispatches'].items():
+                disposition = entry['status']
+                if disposition == 'recorded':
+                    receipt = self._status_receipt(state, spec, operation, entry, children, helper)
+                    if operation == 'process':
+                        for decision in receipt['result'].get('dispositions', {}).values():
+                            status = decision['status']
+                            pending_dispositions[status] = pending_dispositions.get(status, 0) + 1
+                dispositions = counts.setdefault(operation, {})
+                dispositions[disposition] = dispositions.get(disposition, 0) + 1
+        _same_guard(self._load(payload['director_run_id'])[2], sha)
+        assignments = view['assignments'].values()
+        return {**fields, 'assignment_count': len(assignments), 'dispatch_counts': counts,
+                'pending_disposition_counts': pending_dispositions,
+                'waiting_count': sum(bool(row['waiting']) for row in assignments),
+                'blocked_count': sum(bool(row['blocker'] or row.get('profile_setup_prerequisite'))
+                                     for row in assignments),
+                'receipt': D.WF.retain_output_receipt(compact_receipts, D.WF.dump(view))}
 
     def _supervise_now(self):
         return datetime.now(timezone.utc)
@@ -1305,7 +1363,7 @@ class DirectorRun:
         if operation == 'intake':
             D._object(requested, {'expected_source_hash'})
             D._require('task_id' not in spec['child'], 'The frozen assignment already owns an existing child task')
-            return {**requested, **_body(spec['child'])}, None
+            return {**requested, **D.WF.director_intake_request(spec['child'])}, None
         if 'items' in spec['child']:
             D._require(operation == 'process', 'Batch queue effects require separate implementation authority')
             return self._batch_process_request(requested, spec, record, process_sha)
@@ -1391,6 +1449,7 @@ class DirectorRun:
         child = D.WF.Store(root, neutral=True)
         helper = D.WF.director_dispatch_helper()
         envelope = self._envelope(before, spec)
+        helper.require_available_plan_claim(self.store, child, operation, envelope)
         observed = helper.observe(child, {'operation': operation, 'director_dispatch': envelope})
         recovering = observed['receipt'] is not None
         if existing and existing['status'] == 'recorded':
@@ -1549,8 +1608,67 @@ class DirectorRun:
                 current_sha = self._write(rel, current, current_sha)
             return {'status': 'recorded', 'result': result, 'run_sha256': current_sha}
 
+    def _integrated_completion(self, child, spec, run, outcome, check, publication_id, merge_request=None):
+        workspace = run['workspace']
+        target = D.WS.checked_out_branch(child.root)
+        base = spec['area']['qualification']['head']
+        D._require(workspace['base_commit'] == base and workspace['repo_id'] == D.WS.repo_id(child.root)
+                   and target['ref'] == 'refs/heads/' + workspace['base_branch'],
+                   'The child launch and frozen target branch must match the delivery')
+        if publication_id is None:
+            D._require(run['delivery'].get('status') == 'merged',
+                       'The frozen target advanced. Supply the exact merged publication_id for this child.')
+            scope = D.WF.cleanup_delivery_scope(child, run)
+            D._require(scope['target_ref'] == target['ref'], 'The child was delivered to another target')
+            merged, source = scope['merge_commit'], scope['source_head']
+            parents = D.WS.local_git_text(child.root, 'show', '-s', '--format=%P', merged).split()
+        else:
+            D._require(isinstance(publication_id, str) and re.fullmatch('[a-f0-9]{32}', publication_id),
+                       'Completion requires an exact publication_id')
+            relative = f'.skill-tree/history/publications/pub-{publication_id}.json'
+            record, _ = D._read(child.root, relative)
+            D._require(record and record.get('publication_id') == publication_id and record.get('status') == 'merged'
+                       and record.get('same_repository') is True and record.get('pr', {}).get('id'),
+                       'The original confirmed publication is unavailable')
+            identity, authority = record['identity'], record['authorization']
+            D._require(all(identity.get(key) == value for key, value in {
+                'repo_id': workspace['repo_id'], 'remote': workspace['remote'], 'remote_id': workspace.get('remote_id'),
+                'source_branch': workspace['branch'], 'target_branch': workspace['base_branch']}.items())
+                and authority.get('origin') == 'owner' and authority.get('pr') is True
+                and authority.get('merge') is True and authority.get('target_branch') == workspace['base_branch'],
+                'The publication does not belong to the exact child source and authorized target')
+            merged, source = record.get('merge_commit'), identity.get('head')
+            pr = D.WF.owned_module('director_pr_receipts', Path(__file__).with_name('pr-review-state.py'))
+            repository = pr.merge_repository(child.root, record, {'pr': record['pr']})
+            required = {'operation': 'merge', 'head': source, 'target_branch': workspace['base_branch'],
+                        'number': record['pr']['number'], 'method': 'merge'}
+            request = merge_request if merge_request is not None else {**required, 'repository': repository}
+            D._require(isinstance(request, dict) and all(request.get(key) == value for key, value in required.items())
+                       and isinstance(request.get('repository'), str) and request['repository'].lower() == repository.lower(),
+                       'Completion requires a merge commit with the exact PR target and original child source')
+            signature = pr.digest(request)
+            D._require(merged == target['head'] and any(op.get('request_digest') == signature
+                       and op.get('state') == 'confirmed' and op.get('result', {}).get('merged') is True
+                       and op['result'].get('sha') == merged for op in record.get('operations', {}).values()),
+                       'The exact provider merge is unconfirmed')
+            parents = D.WS.local_git_text(child.root, 'show', '-s', '--format=%P', merged).split()
+            D._require(parents == [identity.get('base_oid'), source], 'The publication merge parents changed')
+        D._require(merged == target['head'] and len(parents) == 2 and parents[1] == source
+                   and not D.WS.local_git(child.root, 'merge-base', '--is-ancestor', base, parents[0], accepted=(0, 1)).returncode,
+                   'Target drift exceeds the exact child integration')
+        commits = outcome.get('commits') or []
+        D._require(commits and all(isinstance(commit, str) and re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', commit)
+                   and not D.WS.local_git(child.root, 'merge-base', '--is-ancestor', base, commit, accepted=(0, 1)).returncode
+                   and not D.WS.local_git(child.root, 'merge-base', '--is-ancestor', commit, source, accepted=(0, 1)).returncode
+                   for commit in commits), 'The integrated source does not contain the accepted child commits')
+        inputs = set(check['sources']) | set(outcome.get('source_fingerprints', {}))
+        D._require(inputs and not D.WS.local_git(child.root, 'diff', '--quiet', commits[-1], merged, '--',
+                   *sorted(inputs), accepted=(0, 1)).returncode, 'The integration changed the accepted child inputs')
+        return merged
+
     def complete_assignment(self, payload):
-        D._object(payload, GUARD | {'assignment_id', 'outcome_id'})
+        D._object(payload, GUARD | {'assignment_id', 'outcome_id'}, {'publication_id', 'merge_request'})
+        D._require('merge_request' not in payload or 'publication_id' in payload, 'Select the original publication for the merge request')
         run_id, name = payload['director_run_id'], payload['assignment_id']
         _, state, sha = self._load(run_id)
         _same_guard(sha, payload['expected_run_sha256'])
@@ -1561,7 +1679,16 @@ class DirectorRun:
         D._require(state['phase'] == 'running' and not any(q['phase'] != 'delivered' for q in assignment['questions'].values()),
                    'Resolve the assignment before recording completion')
         D._require(D.WF.valid_id(payload['outcome_id'], 'O'), 'Completion requires an exact child outcome ID')
-        root = self._area_for_run(state, spec)
+        integration_required = 'publication_id' in payload
+        if 'implement_all' in state:
+            D._require(not integration_required, 'Managed completion uses the existing checked incorporation frontier')
+            root = self._area_for_run(state, spec)
+        else:
+            try:
+                root = self.check_area(spec)
+            except D.DirectorError:
+                integration_required = True
+                root = self.check_area(spec, receipt_only=True)
         child = D.WF.Store(root, neutral=True)
         observed = D.WF.director_dispatch_helper().observe(child, {'operation': 'start', 'director_dispatch': self._envelope(state, spec)})
         recorded = assignment['dispatches'].get('start', {})
@@ -1584,6 +1711,13 @@ class DirectorRun:
         D._require(all(D.WF.evidence_pointer(evidence_store, item)['available'] for item in check[0]['evidence'])
                    and check[0].get('sources') and D.WF.fingerprints(evidence_store, list(check[0]['sources'])) == check[0]['sources'],
                    'The matching child check evidence is no longer current')
+        if integration_required:
+            frozen = (spec['child'].get('body_sha256') if spec['child'].get('task_id') == task_id
+                      else assignment['dispatches'].get('process', {}).get('result', {}).get('task_sha256'))
+            D._require(D._sha(frozen) and matches[0].get('task_context', {}).get('content_fingerprint') == frozen,
+                       'The terminal child outcome differs from the frozen assignment definition')
+            merged = self._integrated_completion(child, spec, actual, matches[0], check[0], payload.get('publication_id'), payload.get('merge_request'))
+            self.check_area(spec, approved_head=lambda _: merged)
         if 'implement_all' in state:
             reviewed = actual['delivery'].get('reviewed_source')
             D._require(reviewed, 'Managed assignment requires the exact reviewed child source')
@@ -1600,6 +1734,9 @@ class DirectorRun:
         with self.store.lock(local_delivery={'kind': 'director-run-assignment-complete', 'sha256': D._digest(payload)}):
             rel, state, sha = self._load(run_id)
             _same_guard(sha, payload['expected_run_sha256'])
+            if integration_required:
+                self.check_area(spec, approved_head=lambda _: self._integrated_completion(
+                    child, spec, actual, matches[0], check[0], payload.get('publication_id'), payload.get('merge_request')))
             target = state['assignments'][name]
             previous = target.get('completed')
             D._require(previous is None or previous == completed, 'Child completion identity changed')
@@ -1823,7 +1960,7 @@ class DirectorRun:
             return {'status': 'delivered', 'question': question, 'delivery': delivery, 'run_sha256': sha}
 
 
-def run(registry, planner, command, payload):
+def run(registry, planner, command, payload, *, compact_receipts=None):
     """Production bindings reuse registered plan and canonical owner sources."""
     source_adapter = D.WF.owned_module('director_plan_runtime', Path(__file__).with_name('director-plan-adapters.py'))
     handoff_adapter = D.WF.owned_module('director_handoff_runtime', Path(__file__).with_name('director-handoff.py'))
@@ -1875,7 +2012,9 @@ def run(registry, planner, command, payload):
         child = D.WF.Store(Path(payload['checkout']), neutral=True)
         target = D.WS.checked_out_branch(child.root)
         return engine.managed_selection(child, payload['queue_id'], target, payload.get('task_ids'))
-    methods = {'run-start': engine.start, 'run-status': engine.status, 'run-dispatch': engine.dispatch, 'verify-intake': engine.verify_intake,
+    if command == 'run-status':
+        return engine.status(payload, compact_receipts=compact_receipts)
+    methods = {'run-start': engine.start, 'run-dispatch': engine.dispatch, 'verify-intake': engine.verify_intake,
                'run-complete-assignment': engine.complete_assignment, 'run-supervise': engine.supervise,
                'run-advance-all': engine.advance_all,
                'decide-open': engine.open_question, 'decide-answer': engine.answer}

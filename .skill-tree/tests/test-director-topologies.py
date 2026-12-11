@@ -1248,7 +1248,9 @@ raise SystemExit(entry['main'](sys.argv[3:]))
         director = SimpleNamespace(**runpy.run_path(str(runtime/'director-state.py')))
         routing = runpy.run_path(str(runtime/'director-project-routing.py'))
         project = {'checkout':str(self.parent),'allowed_effects':['preview','process']}
-        route = routing['task_preview'](director,{'project':project},{'task_ids':pending_ids},'process','director')
+        route = routing['task_preview'](
+            director, self.parent, {'project': project}, {'task_ids': pending_ids}, 'process', 'director',
+        )
         self.assertEqual(route['task_ids'],pending_ids)
         self.assertIn('director-batch-processing-requires-frozen-intake-receipt',route['limitations'])
         self.assertEqual(route['tasks'][1]['pending_depends_on'],[pending_ids[2]])
@@ -1476,7 +1478,10 @@ raise SystemExit(entry['main'](sys.argv[3:]))
             'evidence': [proof], 'assertions': [{'assertion': check['assertion'], 'result': 'pass'}]})
         # Isolate review policy for the regression. All Core receipts, commits and Git merges are real fixture effects.
         review = identity('DO')
-        with patch.dict(wf, {'verified_implementation_review': lambda *args: {'orchestration_hash': 'a' * 64}}):
+        with (
+            patch.dict(os.environ, GIT_ENV, clear=True),
+            patch.dict(wf, {'verified_implementation_review': lambda *args: {'orchestration_hash': 'a' * 64}}),
+        ):
             outcome = wf['complete'](store, {'task_id': task_id, 'review_id': review,
                 'outcome': 'The fixture source contains the accepted change.',
                 'source_fingerprints': wf['fingerprints'](store, [relative]),
