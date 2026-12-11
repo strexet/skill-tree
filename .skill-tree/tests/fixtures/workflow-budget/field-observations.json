@@ -1,0 +1,119 @@
+{
+  "project-a": {
+    "accepted_operations": null,
+    "cache_regimes": {
+      "observed_cold": {
+        "requests": 32,
+        "usage": {
+          "cache_read": 0,
+          "cache_write": 15705080,
+          "fresh_input": 78,
+          "output": 12882
+        }
+      },
+      "observed_warm": {
+        "requests": 3286,
+        "usage": {
+          "cache_read": 1680947003,
+          "cache_write": 8458180,
+          "fresh_input": 7046,
+          "output": 2039991
+        }
+      },
+      "unknown": {
+        "requests": 0,
+        "usage": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "fresh_input": 0,
+          "output": 0
+        }
+      }
+    },
+    "issues": [],
+    "roles": {
+      "child": {
+        "requests": 652,
+        "usage": {
+          "cache_read": 206703355,
+          "cache_write": 7172289,
+          "fresh_input": 1346,
+          "output": 454771
+        }
+      },
+      "coordinator": {
+        "requests": 2666,
+        "usage": {
+          "cache_read": 1474243648,
+          "cache_write": 16990971,
+          "fresh_input": 5778,
+          "output": 1598102
+        }
+      }
+    },
+    "unattributed_requests": 3318,
+    "window": [
+      "2026-12-04T17:00:00Z",
+      "2026-12-11T01:16:00Z"
+    ]
+  },
+  "project-b": {
+    "accepted_operations": null,
+    "cache_regimes": {
+      "observed_cold": {
+        "requests": 18,
+        "usage": {
+          "cache_read": 0,
+          "cache_write": 3081634,
+          "fresh_input": 38,
+          "output": 7194
+        }
+      },
+      "observed_warm": {
+        "requests": 7634,
+        "usage": {
+          "cache_read": 1447555535,
+          "cache_write": 53738273,
+          "fresh_input": 16120,
+          "output": 6102258
+        }
+      },
+      "unknown": {
+        "requests": 0,
+        "usage": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "fresh_input": 0,
+          "output": 0
+        }
+      }
+    },
+    "issues": [],
+    "roles": {
+      "child": {
+        "requests": 6176,
+        "usage": {
+          "cache_read": 1083516702,
+          "cache_write": 50962105,
+          "fresh_input": 12778,
+          "output": 5234102
+        }
+      },
+      "coordinator": {
+        "requests": 1476,
+        "usage": {
+          "cache_read": 364038833,
+          "cache_write": 5857802,
+          "fresh_input": 3380,
+          "output": 875350
+        }
+      }
+    },
+    "unattributed_requests": 7652,
+    "window": [
+      "2026-12-04T17:00:00Z",
+      "2026-12-11T01:16:00Z"
+    ]
+  },
+  "independent_census_sha256": "0d376cf5e58fb5eefbd6b29e30be65da28e5c690b581063602819061e1d744bf"
+}

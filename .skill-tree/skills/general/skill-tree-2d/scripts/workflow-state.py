@@ -9183,7 +9183,7 @@ def _hook_admission(store,scope=None,chain_ids=None,*,register=True,navigation_f
 CLARIFICATION_STATES={'researching','awaiting-answers','revising','awaiting-confirmation','complete','blocked','cancelled'}
 CLARIFICATION_FIELDS={'title','goal','scope','exclusions','dependencies','acceptance','validation','required_plugin_policy','content'}
 DECISION_COMMANDS={'decision-start','decision-read','decision-prepare','decision-record','decision-reconcile','decision-switch','decision-accept','decision-resume'}
-ORCHESTRATION_COMMANDS={'orchestration-'+command for command in ['start','read','next','timeline','check-evidence','question','prepare-actor','record-actor','reconcile-actor','switch-mode','accept-decision','research','plan','accept-plan','implement','checks','review','resolve','fix','resume','observe-failure']}
+ORCHESTRATION_COMMANDS={'orchestration-'+command for command in ['start','read','next','drive','handoff','usage-scope','timeline','check-evidence','question','prepare-actor','record-actor','reconcile-actor','switch-mode','accept-decision','research','plan','accept-plan','implement','checks','review','resolve','fix','resume','observe-failure']}
 
 def claimed_task_run(store, task_ids):
     """The run that owns every task of a frame without a run ID: the current claim, else the completed outcome, else one admitting run."""
@@ -9242,9 +9242,57 @@ def orchestration_execution_snapshot(store, context=None):
         raise WorkflowError('The verified shared workflow implementation changed during execution')
     return current
 
+def orchestration_plan_file(store, context, plan):
+    """The sha256-file convention binds locally readable plan bytes through review and use."""
+    prefix = 'sha256-file:'
+    if not plan or not isinstance(plan.get('reference'), str) or not plan['reference'].startswith(prefix):
+        return
+    relative = plan['reference'][len(prefix):]
+    root = orchestration_profile_root(store, context).resolve()
+    selected = root / relative
+    if not decision_helper()._relative_path(relative) or selected.resolve() != selected or not selected.is_file():
+        raise WorkflowError('Referenced plan bytes changed or are unavailable. Reconcile any pending actor and resubmit the current plan')
+    data = selected.read_bytes()
+    if digest(data) != plan.get('digest'):
+        raise WorkflowError('Referenced plan bytes changed or are unavailable. Reconcile any pending actor and resubmit the current plan')
+    return data
+
+
+def orchestration_drive(store, payload):
+    """Commit only consequences of an already observed decision, using ordinary writers."""
+    allowed = {'orchestration_id', 'expected_source_hash'}
+    if set(payload) - allowed:
+        raise WorkflowError('Drive requires the selected orchestration and its current queue guard')
+    helper = owned_module('skill_tree_decision_orchestration', Path(__file__).with_name('decision-orchestration.py'))
+    query = {'orchestration_id': payload.get('orchestration_id')}
+    transitions = []
+    while True:
+        action = orchestration_action(store, 'orchestration-next', query)
+        frame = action['frame']
+        receipt = frame.get('acceptance')
+        change = None
+        if (action['action'] == 'accept-decision'
+                or action['action'] == 'accepted' and action['acceptance'] != receipt):
+            change = 'accept-decision'
+        elif (action['action'] == 'accepted' and frame['phase'] == 'plan-review'
+              and frame['question_purpose'] == 'plan' and receipt and receipt['answer'] == 'accept'):
+            change = 'accept-plan'
+        if change is None:
+            return {**helper.scoped_frontier(action), 'transitions': transitions}
+        if change in transitions:
+            raise WorkflowError('The deterministic decision frontier failed to advance')
+        guard = {**payload, 'expected_orchestration_hash': frame['orchestration_hash'],
+                 'expected_orchestration_revision': frame['revision']}
+        if change == 'accept-plan':
+            guard['decision_receipt'] = helper.reference(receipt)
+        orchestration_action(store, 'orchestration-' + change, guard)
+        transitions.append(change)
+
+
 def orchestration_action(store,command,payload):
     helper=owned_module('skill_tree_decision_orchestration',Path(__file__).with_name('decision-orchestration.py'))
     try:
+        if command=='orchestration-drive':return orchestration_drive(store,payload)
         if command=='orchestration-timeline':
             kinds={'orchestration_ids':'DO','run_ids':'WR'}
             if not payload or set(payload)-kinds.keys():raise WorkflowError('Timeline requires exact orchestration or run IDs')
@@ -9290,6 +9338,10 @@ def orchestration_action(store,command,payload):
         def scope_guard():
             decision_context_guard(store,context,allow_stale=cleanup)
             if cleanup:return
+            if command=='orchestration-plan':
+                orchestration_plan_file(store,context,{'reference':payload.get('reference') or '', 'digest':payload.get('plan_digest')})
+            elif frame and command not in {'orchestration-resume','orchestration-switch-mode','orchestration-usage-scope'}:
+                orchestration_plan_file(store,context,frame.get('plan'))
             if context.get('session_id'):
                 parent=clarification_read(store,context['session_id'])
                 if parent['state']=='cancelled':raise WorkflowError('Cancelled clarification permits only original actor cleanup')
@@ -9299,6 +9351,28 @@ def orchestration_action(store,command,payload):
                 executor=adopted['executor'] if adopted else payload.get('executor') if frame is None else frame['executor']
                 if mode!=clarification_decision_mode(parent) or authority!=parent.get('decision_authority') or mode=='auto' and executor!=parent.get('decision_executor'):raise WorkflowError('Orchestration mode, authority or executor differs from the current clarification')
                 if command=='orchestration-switch-mode' and payload.get('mode')!=mode:raise WorkflowError('Change the parent clarification mode through the guarded session')
+        if command=='orchestration-usage-scope':
+            if set(payload)!={'orchestration_id'}:raise WorkflowError('Usage scope requires one exact orchestration')
+            scope_guard()
+            return helper.actor_scope(frame)
+        if command=='orchestration-handoff':
+            if set(payload)-{'orchestration_id','input_digest','material'} or not payload.get('input_digest'):
+                raise WorkflowError('Handoff requires the current sealed input digest')
+            scope_guard()
+            action=helper.next_action(store,frame['id'])
+            if (action['action'] not in {'wait-actor','wait-owner'}
+                    or action['input_digest']!=payload['input_digest']):
+                raise WorkflowError('The original actor input changed. Read the current frontier before delivery')
+            if 'material' in payload:
+                if payload['material']!='plan' or action['frame'].get('question_purpose')!='plan':
+                    raise WorkflowError('Only the current plan role may request its referenced plan text')
+                plan = action['frame']['plan']
+                content = orchestration_plan_file(store,context,plan)
+                if content is None:raise WorkflowError('This plan has no hash-bound local file')
+                try:text_value = content.decode('utf-8')
+                except UnicodeDecodeError as error:raise WorkflowError('Referenced plan text requires UTF-8 bytes') from error
+                return {'input_digest':action['input_digest'],'plan_digest':plan['digest'],'text':text_value}
+            return {'input':action['input'],'input_digest':action['input_digest'],'attempt_id':action['attempt_id']}
         if command=='orchestration-next':
             scope_guard()
             result = helper.next_action(store,payload['orchestration_id'])
@@ -9339,6 +9413,15 @@ def orchestration_action(store,command,payload):
         class BoundStore:
             verified_reuse=None
             def __getattr__(self,key):return getattr(store,key)
+            def replaces_stale_plan(self, current, proposed):
+                old = current.get('plan')
+                if not old or old['digest'] == proposed.get('plan_digest'):
+                    return False
+                try:
+                    orchestration_plan_file(store, context, old)
+                except WorkflowError:
+                    return True
+                return False
             def guard(self):
                 if store.future.exists():
                     if not payload.get('expected_source_hash'):raise WorkflowError('Orchestration mutation requires the inspected existing queue hash')
@@ -10614,7 +10697,7 @@ def main(argv=None):
             if args.id:payload['chain_id']=args.id
             result=hook_action(store,cmd,payload)
         elif cmd in ORCHESTRATION_COMMANDS:
-            run_id=args.run_id if cmd=='orchestration-next' else None
+            run_id=args.run_id if cmd in {'orchestration-next','orchestration-drive'} else None
             store=Store(args.root,run_id,allow_unselected=True,neutral=run_id is None)
             if args.id:payload['orchestration_id']=args.id
             result=orchestration_action(store,cmd,payload)
