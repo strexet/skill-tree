@@ -379,19 +379,29 @@ def worktree_paths_overlap(left, right):
             and accepts_case_aliases(left_parent) and accepts_case_aliases(right_parent))
 
 
-def guard_web_destination(data, recorded, run_id, path, *, label='Web'):
-    for rid, location in {**data.get('pending_worktrees',{}),**data['worktrees']}.items():
-        if rid==run_id or rid not in recorded or delivery_finished(recorded[rid]):
+def guard_worktree_destination(data, recorded, run_id, path, *, flavor='web'):
+    pending = data.get('pending_worktrees', {})
+    for rid, location in {**pending, **data['worktrees']}.items():
+        peer = recorded.get(rid)
+        if rid == run_id or peer is None or delivery_finished(peer):
             continue
         other = Path(location).resolve()
-        if worktree_paths_overlap(path,other):
-            raise RunError('The selected '+label+' path overlaps another retained run worktree: '+str(other))
+        if not worktree_paths_overlap(path, other):
+            continue
+        # A registered general checkout can host a new child checkout. The installer
+        # independently guards both the checkout and its Git directory during setup.
+        if (flavor == 'general' and peer.get('admission', {}).get('flavor') == 'general'
+                and peer.get('workspace_state') == 'ready' and rid not in pending
+                and other.is_dir() and not path.exists() and within_directory(path, other)):
+            continue
+        label = 'Web' if flavor == 'web' else 'workspace'
+        raise RunError('The selected '+label+' path overlaps another retained run worktree: '+str(other))
 
 
 def retain_web_destination(store, run, path):
     data = runtime(store.root)
     recorded = json.loads(store.state.read_bytes())['run_registry']['runs']
-    guard_web_destination(data,recorded,run['id'],path)
+    guard_worktree_destination(data,recorded,run['id'],path)
     data.setdefault('pending_worktrees',{})[run['id']] = str(path)
     atomic(runtime_file(store.root),data)
 
@@ -419,8 +429,8 @@ def provision(store, run, payload):
     else:
         path = Path(payload.get('worktree', str(common/'skill-tree-worktrees'/run['id'].lower()))).resolve()
     state = json.loads(store.state.read_bytes())['run_registry']
-    guard_web_destination(runtime(store.root), state['runs'], run['id'], path,
-                          label='Web' if run['admission']['flavor']=='web' else 'workspace')
+    guard_worktree_destination(runtime(store.root), state['runs'], run['id'], path,
+                               flavor=run['admission']['flavor'])
     if any(other.get('workspace_state') == 'reserved' and other['workspace']['branch'] == spec['branch']
            for other in state['runs'].values()):
         raise RunError('Another reserved run claims the selected working branch')
@@ -2387,7 +2397,7 @@ def recover_workspace(store,payload):
                     raise RunError('Director reservation requires the original exact worktree path')
                 raise RunError('Recovery requires the original exact reserved worktree path')
         if reserved and run['admission']['flavor']=='web':
-            guard_web_destination(data,state['run_registry']['runs'],rid,path)
+            guard_worktree_destination(data,state['run_registry']['runs'],rid,path)
             tip = git(store.root,'for-each-ref','--format=%(objectname)','refs/heads/'+spec['branch'])
             if tip and tip != spec['base_commit']:
                 raise RunError('The reserved Web branch no longer points to the original Git base')

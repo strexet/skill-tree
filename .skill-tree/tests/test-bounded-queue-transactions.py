@@ -113,6 +113,29 @@ class ProvisioningTests(unittest.TestCase):
     task = fixture.RunWorkspaceTests.task
     start = fixture.RunWorkspaceTests.start
 
+    def test_only_a_new_child_of_a_registered_general_peer_defers_to_the_installer(self):
+        parent = self.base/'existing-general'
+        parent.mkdir()
+        child = parent/'new-child'
+        peer = {'admission': {'flavor': 'general'}, 'workspace_state': 'ready'}
+        locator = {'worktrees': {'peer': str(parent)}}
+
+        def reserve(path, flavor='general'):
+            ws.guard_worktree_destination(locator, {'peer': peer}, 'new', path, flavor=flavor)
+
+        reserve(child)
+        reserve(self.base/'sibling')
+        for path, flavor in [(parent, 'general'), (parent.parent, 'general'), (child, 'web')]:
+            with self.subTest(path=path, flavor=flavor), self.assertRaisesRegex(ws.RunError, 'overlaps'):
+                reserve(path, flavor)
+        peer['admission']['flavor'] = 'web'
+        with self.assertRaisesRegex(ws.RunError, 'overlaps'):
+            reserve(child)
+        peer['admission']['flavor'] = 'general'
+        parent.rmdir()
+        with self.assertRaisesRegex(ws.RunError, 'overlaps'):
+            reserve(child)
+
     def test_remote_wait_owns_no_queue_writer_and_the_same_run_recovers(self):
         tid=self.task()
         peer=self.task('Peer')
@@ -140,8 +163,14 @@ class ProvisioningTests(unittest.TestCase):
                 self.assertEqual(retained['workspace_state'],'reserved')
                 self.assertIsNotNone(retained['workspace']['base_commit'])
                 self.assertFalse((self.root/'.skill-tree/.writer-lock').exists())
-                with self.assertRaisesRegex(ws.RunError,'overlaps'):
-                    self.start(peer, worktree=str(dest))
+                before = self.store.state.read_bytes()
+                locator = ws.runtime_file(self.root).read_bytes()
+                for collision in (dest, dest/'nested'):
+                    with self.subTest(collision=collision), self.assertRaisesRegex(ws.RunError,'overlaps'):
+                        self.start(peer, worktree=str(collision))
+                    self.assertFalse(collision.exists())
+                self.assertEqual(self.store.state.read_bytes(), before)
+                self.assertEqual(ws.runtime_file(self.root).read_bytes(), locator)
                 with self.assertRaisesRegex(ws.RunError,'reserved run claims'):
                     self.start(peer, worktree=str(self.base/'different'), branch=retained['workspace']['branch'])
                 other=wf.Store(self.root,allow_unselected=True,neutral=True)
