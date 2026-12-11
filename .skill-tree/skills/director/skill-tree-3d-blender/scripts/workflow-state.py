@@ -905,6 +905,8 @@ class Store:
         if receipts:event['intake_receipts']=receipts
         state['run_registry'].setdefault('applied_events',[]).append(event['id'])
         writes['.skill-tree/history/run-events/'+rid.lower()+'/'+event['id'].lower()+'.json']=stored_event(dump(event))
+    def base_profile_preflight(self, admission, commit):
+        return base_profile_preflight(self, admission, commit)
     def provision_sources(self, text, run):
         ids = set(run['admitted_task_ids'])
         return {task['id']:digest(task['body'].encode()) for task in parse(text) if task['id'] in ids}
@@ -958,6 +960,19 @@ def validate_run(run):
                        or not isinstance(checksum, str) or not re.fullmatch('[a-f0-9]{64}', checksum)
                        for relative, checksum in setup.items())):
             raise WorkflowError('Corrupt initial worktree setup files')
+    rebinds = run.get('initial_profile_rebinds')
+    if rebinds is not None:
+        sha = re.compile('[a-f0-9]{64}')
+        fields = {'from_profile_sha256', 'to_profile_sha256', 'from_identity', 'to_identity', 'rebound_at'}
+        if (not isinstance(rebinds, list) or not rebinds or 'initial_profile' not in run
+                or any(not isinstance(row, dict) or set(row) != fields
+                       or any(not isinstance(row[key], str) or not sha.fullmatch(row[key])
+                              for key in ('from_profile_sha256', 'to_profile_sha256'))
+                       or any(not isinstance(row[key], str) or not row[key] for key in ('from_identity', 'to_identity', 'rebound_at'))
+                       for row in rebinds)
+                or any(left['to_profile_sha256'] != right['from_profile_sha256'] for left, right in zip(rebinds, rebinds[1:]))
+                or rebinds[-1]['to_profile_sha256'] != run['initial_profile']['source_profile_sha256']):
+            raise WorkflowError('Corrupt initial worktree profile rebind record')
     cancellation = run.get('cancellation')
     if cancellation is not None:
         tid = run['root_task_id']
@@ -2404,6 +2419,14 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
             raise WorkflowError('Start source guard requires the inspected queue SHA-256')
         if not dispatch:store.guard(expected_hash)
     admission=admit_profile(store)
+    if not review_policy:
+        try:workspaces.preflight_remote_base(store,admission,options)
+        except workspaces.BaseProfileConflict:
+            if dispatch:
+                with store.lock():
+                    replay=dispatch.observed(store)
+                    if replay is not None:return replay
+            raise
     pre_tasks,pre_chosen,pre_snapshot=_start_selection(store,mode,selector,options)
     for tid in dependency_scope(pre_tasks,{'snapshot':pre_snapshot}):prepare_hook_admission(store,scope=tid)
     with store.lock():
@@ -2445,6 +2468,8 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
             conflicts={tid:registry['claims'][tid] for tid in run['admitted_task_ids'] if tid not in done and tid in registry['claims']}
             if conflicts:raise WorkflowError('Required task claims conflict: '+dump(conflicts))
             path=workspaces.provision(store,run,options)
+            if run['workspace']['base_commit'] is not None:
+                store.base_profile_preflight(admission,run['workspace']['base_commit'])
             if managed_queue_guard is not None:
                 run['delivery']['required_merge_method']='merge'
             workspaces.reserve_initial_profile(store,run,path,done)
@@ -5801,13 +5826,14 @@ def validate_progress(state,tasks,completed=()):
         revalidating=isinstance(entry,dict) and entry.get('revalidation') is True and tid in completed and any(tid in run['required_ids'] for run in (list(state.get('run_registry',{}).get('runs',{}).values()) or [state['active_run']]) if run)
         if (tid not in open_ids and not revalidating) or not isinstance(entry,dict) or entry.get('stage') not in {'implementing','awaiting-validation','blocked'} or not isinstance(entry.get('checks'),dict):raise WorkflowError('Corrupt task progress: '+tid)
 
-def admit_profile(store):
-    path=store.source_root/'.skill-tree/installation/profile.json'
+def admit_profile(store,root=None):
+    root=store.source_root if root is None else root
+    path=root/'.skill-tree/installation/profile.json'
     if not path.is_file():
-        source=store.source_root/'.skill-tree/config/repository.json'
+        source=root/'.skill-tree/config/repository.json'
         if source.is_file() and json.loads(source.read_text()).get('role')=='source':return {'identity':'repository-local','flavor':'general'}
         raise WorkflowError('Missing installation profile; install a project-scoped flavor before implementation')
-    manager=store.source_root/'.skill-tree/installation/manager.js'
+    manager=root/'.skill-tree/installation/manager.js'
     if not manager.is_file():raise WorkflowError('Missing local profile manager; repair the owned installation')
     import subprocess
     try:result=subprocess.run(['node',str(manager),'--verify'],capture_output=True,text=True,timeout=30)
@@ -5825,13 +5851,15 @@ def initial_profile_handoff(store, run):
             'argv': [sys.executable, '-B', str(Path(__file__).resolve()), 'prepare-worktree-profile', path, '--run-id', run['id']]}
 
 
-def owned_profile_installer(store, request, mode, *, compatible=False):
+def owned_profile_installer(store, request, mode, *, compatible=False, preflight=False):
     """Use canonical installer code for both install and read-only receipt checks."""
     path = binding_path(store.root, workspaces.PROFILE_FILE)
     raw = path.read_bytes()
     if digest(raw) != request['source_profile_sha256']:
-        raise WorkflowError('Restore the original canonical profile generation before '
-                            + ('compatible refresh' if compatible else 'worktree setup'))
+        if compatible:
+            raise WorkflowError('Restore the original canonical profile generation before compatible refresh')
+        raise WorkflowError('Restore the original canonical profile generation before worktree setup, or move a pending '
+                            'initial profile without progress to the current generation with rebind-initial-profile')
     owned = json.loads(raw)['bundle_digests']
     module_relative = '.skill-tree/installation/source/lib/installation.js'
     if module_relative not in owned or any(
@@ -5843,8 +5871,11 @@ def owned_profile_installer(store, request, mode, *, compatible=False):
 const manager = require(process.argv[1]);
 try {
   const request = JSON.parse(fs.readFileSync(0, 'utf8'));
-  const apply = process.argv[4] === 'compatible' ? manager.maintainCompatibleWorktreeProfile : manager.initialWorktreeProfile;
-  if (typeof apply !== 'function') throw Error('The canonical installation lacks the selected worktree profile operation');
+  const apply = {compatible: manager.maintainCompatibleWorktreeProfile, preflight: manager.inheritedProfilePreflight,
+    initial: manager.initialWorktreeProfile}[process.argv[4]];
+  if (typeof apply !== 'function') throw Error(process.argv[4] === 'preflight'
+    ? 'Update the verified canonical installation from current source before the base profile preflight'
+    : 'The canonical installation lacks the selected worktree profile operation');
   const result = apply(process.argv[2], request, process.argv[3]);
   process.stdout.write(JSON.stringify(result));
 } catch (error) {
@@ -5858,7 +5889,7 @@ try {
         environment.pop(name, None)
     try:
         process = subprocess.run(['node', '-e', program, str(module), str(store.root), mode,
-                                  'compatible' if compatible else 'initial'],
+                                  'preflight' if preflight else 'compatible' if compatible else 'initial'],
                                  input=dump(request), capture_output=True, text=True, timeout=40,
                                  env=environment)
     except (OSError, subprocess.TimeoutExpired) as error:
@@ -5879,6 +5910,31 @@ try {
         raise WorkflowError(message or ('The verified installer could not reconcile the compatible refresh'
                             if compatible else 'The verified canonical installer could not complete the worktree profile handoff'))
     return json.loads(process.stdout)
+
+
+def base_profile_preflight(store, admission, commit):
+    """Apply the owned inherited-profile rule to the committed base profile before claims."""
+    if admission.get('identity') == 'repository-local':
+        return None
+    listed = workspaces.local_git_text(store.root, 'ls-tree', commit, '--', workspaces.PROFILE_FILE)
+    if not listed:
+        return None
+    entry = re.fullmatch(r'100(?:644|755) blob ([0-9a-f]{40}|[0-9a-f]{64})\t' + re.escape(workspaces.PROFILE_FILE), listed)
+    conflict = None if entry else 'The base installation profile is not a regular tracked file'
+    if entry:
+        try:
+            profile = json.loads(workspaces.local_git(store.root, 'cat-file', 'blob', entry[1]).stdout)
+        except (UnicodeError, ValueError):
+            conflict = 'The base installation profile is not valid JSON'
+    if conflict is None:
+        canonical = binding_path(store.root, workspaces.PROFILE_FILE).read_bytes()
+        conflict = owned_profile_installer(store, {'source_profile_sha256': digest(canonical), 'profile': profile},
+                                           'preflight', preflight=True)['conflict']
+    if conflict:
+        raise workspaces.BaseProfileConflict(
+            conflict + '. The base commit installation profile selects destinations outside the canonical provider '
+            'scope; update the canonical installation to that provider scope or select another base before start')
+    return None
 
 
 def initial_profile_installer(store, request, mode, expected_runtime=None):
@@ -5943,6 +5999,273 @@ def finalize_initial_profile(store, caller, expected, expected_reservation=None,
         run.update(phase='implement', stop_reason=None, next_action='Implement selected task')
         store.save(text,state)
         return admitted
+
+
+REBIND_INPUT = ('expected_original_profile_sha256', 'expected_source_profile_sha256')
+INITIAL_SETUP_PATHS = tuple('.skill-tree/installation/'+name for name in (
+    '.journal.json', '.last-transaction.json', '.backups', '.staging', '.plugin-journal.json',
+    '.last-plugin-transaction.json', '.plugin-backups', '.plugin-staging')) + ('.skill-tree/artifacts/setup-operations',)
+
+
+def run_plugin_operations(run):
+    operations = ({'skill-tree-implement-all'} if run['mode'] == 'all'
+                  else {'skill-tree-implement-next-future-task', 'skill-tree-work-through-next'})
+    if run.get('implementation_operation'):
+        operations.add('skill-tree-'+run['implementation_operation'])
+    delivery = run.get('delivery', {})
+    if delivery.get('authorization', {}).get('pr') is True:
+        operations.add('skill-tree-pr-review-cycle')
+    if delivery.get('final_qualification') or run.get('full_cycle_wave'):
+        operations.add('skill-tree-full-cycle')
+    return operations
+
+
+def run_plugin_bindings(profile, run):
+    """Return the plugin bindings and package closure that apply to the operations of one run."""
+    plugins = profile.get('plugins') or {}
+    operations = run_plugin_operations(run)
+    definitions = sorted((row for row in plugins.get('definitions', []) if row.get('operation') in operations),
+                         key=lambda row: dump(row))
+    packages, selected = {}, [row.get('plugin_id') for row in definitions]
+    while selected:
+        identity = selected.pop()
+        if identity in packages:
+            continue
+        packages[identity] = (plugins.get('packages') or {}).get(identity)
+        selected.extend((packages[identity] or {}).get('package_dependencies', []))
+    return {'definitions': definitions, 'packages': packages}
+
+
+def retained_profile_generation(store, sha):
+    """Read the original canonical profile bytes from the retained rollback backup."""
+    last = binding_path(store.root, '.skill-tree/installation/.last-transaction.json')
+    journal = json.loads(last.read_text()) if last.is_file() else {}
+    for entry in journal.get('entries', []) if isinstance(journal, dict) else []:
+        if not isinstance(entry, dict) or entry.get('dest') != workspaces.PROFILE_FILE:
+            continue
+        if not isinstance(entry.get('backup'), str):
+            continue
+        backup = binding_path(store.root, entry['backup'])
+        if backup.is_file() and file_hash(backup) == sha:
+            return backup.read_bytes()
+    raise WorkflowError('The original canonical profile generation is not retained; the plugin binding comparison '
+                        'requires the rollback backup of the last canonical installation transaction')
+
+
+def rebind_initial_profile(store, payload):
+    """Move a pending initial profile without progress to the current verified canonical generation."""
+    caller = store.source_root
+    if (not valid_id(store.run_id, 'WR') or not isinstance(payload, dict) or set(payload) != set(REBIND_INPUT)
+            or any(not isinstance(payload[key], str) or not re.fullmatch('[a-f0-9]{64}', payload[key]) for key in REBIND_INPUT)):
+        raise WorkflowError('Initial profile rebind requires the exact --run-id and the expected original and current '
+                            'canonical profile SHA-256')
+    if caller != store.root:
+        raise WorkflowError('Run rebind-initial-profile from the canonical checkout')
+    admitted = admit_profile(store, store.root)
+    if admitted['identity'] == 'repository-local':
+        raise WorkflowError('A repository-local admission has no initial profile to rebind')
+    with store.lock():
+        text = store.text()
+        state = store.load(text)
+        run = state['active_run']
+        if not run or run['id'] != store.run_id or 'initial_profile' not in run:
+            raise WorkflowError('Select the exact run with a reserved initial worktree profile')
+        hold = run['initial_profile']
+        current = digest(workspaces.verified_initial_profile(store, admitted['identity']))
+        if current != payload['expected_source_profile_sha256']:
+            raise WorkflowError('The canonical profile differs from the expected current generation')
+        rebinds = run.get('initial_profile_rebinds', [])
+        if hold['source_profile_sha256'] == current:
+            if payload['expected_original_profile_sha256'] in {current, *(row['from_profile_sha256'] for row in rebinds[-1:])}:
+                return {'status': 'unchanged', 'run_id': run['id'], 'source_profile_sha256': current}
+            raise WorkflowError('The recorded initial profile differs from the expected original generation')
+        if hold['source_profile_sha256'] != payload['expected_original_profile_sha256']:
+            raise WorkflowError('The recorded initial profile differs from the expected original generation')
+        if workspaces.director_dispatched(run):
+            raise WorkflowError('A Director-dispatched run keeps the original initial profile reservation')
+        if not workspaces.initial_profile_pending(run):
+            raise WorkflowError('Only a pending initial worktree profile can be rebound')
+        registry = state['run_registry']
+        if (any(tid in (state.get('task_progress') or {}) for tid in run['admitted_task_ids'])
+                or any(row.get('run_id') == run['id'] for row in store.outcomes())
+                or any(isinstance(row, dict) and row.get('run_id') == run['id'] for row in registry['resources'].values())
+                or run['completed_ids'] or run['pending_ids'] or run['processing_results'] or run.get('completion_refs')
+                or run.get('partial_work') or run.get('maintenance') or run.get('hook_chains')):
+            raise WorkflowError('Initial profile rebind requires a run without task progress, outcomes, resources, '
+                                'completed, pending or processing entries')
+        workspaces.initial_profile_context(store, state, caller)
+        target = store.source_root
+        registration = workspaces.linked_registration(store.root, target)
+        if ((registration/'skill-tree-initial-runtime.json').exists()
+                or any((target/relative).exists() or (target/relative).is_symlink() for relative in INITIAL_SETUP_PATHS)):
+            raise WorkflowError('Initial profile rebind requires a worktree without a setup journal or runtime receipt')
+        if workspaces.local_git(target, 'status', '--porcelain=v1', '-z', '--ignored=matching',
+                                '--untracked-files=all').stdout:
+            raise WorkflowError('Initial profile rebind requires a worktree without tracked changes or untracked or ignored content')
+        if admitted['flavor'] != run['admission']['flavor']:
+            raise WorkflowError('Initial profile rebind requires the original installed flavor')
+        original = json.loads(retained_profile_generation(store, hold['source_profile_sha256']))
+        canonical = json.loads(binding_path(store.root, workspaces.PROFILE_FILE).read_bytes())
+        if run_plugin_bindings(original, run) != run_plugin_bindings(canonical, run):
+            raise WorkflowError('Initial profile rebind requires unchanged plugin bindings for the operations of the run')
+        base_profile_preflight(store, admitted, run['workspace']['base_commit'])
+        record = {'from_profile_sha256': hold['source_profile_sha256'], 'to_profile_sha256': current,
+                  'from_identity': run['admission']['identity'], 'to_identity': admitted['identity'],
+                  'rebound_at': now()}
+        run['admission'] = admitted
+        hold['source_profile_sha256'] = current
+        run['initial_profile_rebinds'] = [*rebinds, record]
+        validate_run(run)
+        store.save(text, state)
+    handoff = initial_profile_handoff(store, run)
+    return {'status': 'rebound', 'run_id': run['id'], 'rebind': record,
+            **({'profile_handoff': handoff} if handoff else {})}
+
+
+FINISHED_REPAIR_FIELDS = ('processing_results', 'required_ids', 'deferred_ids', 'admitted_task_ids', 'admitted_groups',
+                          'completed_ids', 'completion_refs', 'completed_contract_sha256s')
+
+
+def finished_run_repair_plan(registry, rid, events):
+    """Verify the whole run event chain and select the Pending IDs appended by post-finish intake."""
+    run = registry['runs'].get(rid)
+    if not run or not run.get('finished_at') or run.get('delivery', {}).get('implementation') != 'completed':
+        raise WorkflowError('Finished run repair requires a finished run')
+    expected = registry.get('event_sequences', {}).get(rid)
+    if type(expected) is not int or any(type(event.get('sequence')) is not int for event in events):
+        raise WorkflowError('The run event chain has no recorded sequence')
+    events = sorted(events, key=lambda event: event['sequence'])
+    if [event['sequence'] for event in events] != list(range(1, expected+1)):
+        raise WorkflowError('The run event chain has a missing, duplicate or reordered event')
+    applied = set(registry.get('applied_events', []))
+    previous = None
+    for event in events:
+        if event.get('id') not in applied or event.get('run_id') != rid or event.get('queue_id') != registry['queue_id']:
+            raise WorkflowError('Run event '+str(event['sequence'])+' is not an applied event of the selected run')
+        if event.get('checkpoint_before') != previous:
+            raise WorkflowError('The run event chain breaks at sequence '+str(event['sequence']))
+        previous = event.get('checkpoint_after')
+    if previous != run:
+        raise WorkflowError('The run event chain does not end at the registry run')
+    finish = next((index for index, event in enumerate(events) if (event['checkpoint_after'] or {}).get('finished_at')
+                   and event['checkpoint_after'].get('phase') == 'completed'), None)
+    if finish is None:
+        raise WorkflowError('Finished run repair requires a recorded finish event')
+    finished = events[finish]['checkpoint_after']
+    contaminating, detached = [], []
+    for event in events[finish+1:]:
+        before, after = event['checkpoint_before'], event['checkpoint_after']
+        if after is None:
+            raise WorkflowError('A post-finish event removes the run checkpoint')
+        focus_before, focus_after = before.get('maintenance') or {}, after.get('maintenance') or {}
+        if (before['phase'] == after['phase'] and before['pending_ids'] == after['pending_ids']
+                and focus_before.get('pending_ids') == focus_after.get('pending_ids')):
+            continue
+        sequence = str(event['sequence'])
+        appended = after['pending_ids'][len(before['pending_ids']):]
+        unchanged = {key for key in {*before, *after} - {'phase', 'pending_ids', 'maintenance'}
+                     if before.get(key) != after.get(key)}
+        focus_appended = (focus_after.get('pending_ids') or [])[len(focus_before.get('pending_ids') or []):]
+        if (unchanged or not appended or after['pending_ids'][:len(before['pending_ids'])] != before['pending_ids']
+                or len(set(appended)) != len(appended)
+                or {key: value for key, value in focus_before.items() if key != 'pending_ids'}
+                != {key: value for key, value in focus_after.items() if key != 'pending_ids'}
+                or (focus_after.get('pending_ids') or [])[:len(focus_before.get('pending_ids') or [])]
+                != (focus_before.get('pending_ids') or [])
+                or not set(focus_appended) <= set(appended)
+                or (before['phase'] != after['phase'] and (contaminating or before['phase'] != 'completed'))
+                or event.get('outcomes') or event.get('progress_changes')):
+            raise WorkflowError('Post-finish event '+sequence+' changes the phase or Pending IDs outside an intake append')
+        if set(appended) & set(finished['pending_ids']) or set(appended) & set(detached):
+            raise WorkflowError('Post-finish event '+sequence+' appends a Pending ID already present at finish')
+        created = sorted(change['task_id'] for change in event.get('changes', [])
+                         if change.get('before') is None and (change.get('after') or {}).get('queue') == 'Pending Queue')
+        if created != sorted(appended) or len(event.get('changes', [])) != len(created):
+            raise WorkflowError('Post-finish event '+sequence+' appends Pending IDs without the matching intake')
+        contaminating.append(event)
+        detached.extend(appended)
+    for key in FINISHED_REPAIR_FIELDS:
+        if run.get(key) != finished.get(key):
+            raise WorkflowError('The finished run '+key+' changed after finish; inspect the processing drift')
+    restored = {'phase': contaminating[0]['checkpoint_before']['phase'] if contaminating else run['phase'],
+                'pending_ids': list(finished['pending_ids'])}
+    if 'pending_ids' in (finished.get('maintenance') or {}):
+        restored['maintenance_pending_ids'] = list((finished.get('maintenance') or {}).get('pending_ids', []))
+    return {'run_id': rid, 'finish_event_id': events[finish]['id'],
+            'contaminating_event_ids': [event['id'] for event in contaminating], 'detach_ids': detached,
+            'current': {'phase': run['phase'], 'pending_ids': list(run['pending_ids'])}, 'restored': restored}
+
+
+def run_event_history(store, rid):
+    directory = store.owned('.skill-tree/history/run-events/'+rid.lower())
+    if directory != directory.resolve() or not directory.is_dir():
+        raise WorkflowError('The selected run event directory is missing or unsafe')
+    events = []
+    for path in sorted(directory.iterdir()):
+        if path.is_symlink() or not path.is_file() or path.suffix != '.json':
+            raise WorkflowError('The run event directory contains an unsupported entry: '+path.name)
+        events.append(read_run_event(store, path)[1])
+    return events
+
+
+def repair_finished_run(store, payload, *, apply=False):
+    """Detach Pending IDs that post-finish intake appended to a finished run and restore the completed phase."""
+    caller = store.source_root
+    if not valid_id(store.run_id, 'WR') or caller != store.root:
+        raise WorkflowError('Finished run repair requires the canonical checkout and the exact --run-id')
+    if apply:
+        if (not isinstance(payload, dict) or set(payload) != {'expected_detach_ids', 'expected_state_sha256'}
+                or not isinstance(payload['expected_detach_ids'], list)
+                or not isinstance(payload['expected_state_sha256'], str)):
+            raise WorkflowError('Finished run repair apply requires the previewed expected_detach_ids and expected_state_sha256')
+    elif payload:
+        raise WorkflowError('Finished run repair preview accepts no input')
+    rid = store.run_id
+    receipt_path = _delivery_receipt_path({'id': rid}, '-finished-repair')
+
+    def plan(state):
+        registry = state.get('run_registry') or {}
+        run = registry.get('runs', {}).get(rid)
+        receipt = store.owned(receipt_path)
+        if run and receipt.is_file():
+            recorded = json.loads(receipt.read_text())
+            if (run['phase'] == recorded['restored']['phase'] and run['pending_ids'] == recorded['restored']['pending_ids']
+                    and (not apply or payload['expected_detach_ids'] == recorded['detach_ids'])):
+                return {'status': 'replayed', 'receipt': recorded}
+            raise WorkflowError('The recorded finished run repair differs from the registry run')
+        if not registry or not run:
+            raise WorkflowError('Select an exact run of the canonical registry')
+        return finished_run_repair_plan(registry, rid, run_event_history(store, rid))
+
+    if not apply:
+        result = plan(store.load())
+        if result.get('status') == 'replayed':
+            return result
+        return {'status': 'preview', **result, 'expected_state_sha256': file_hash(store.state)}
+    with store.lock():
+        text = store.text()
+        state = store.load(text)
+        result = plan(state)
+        if result.get('status') == 'replayed':
+            return result
+        if not result['detach_ids']:
+            raise WorkflowError('The finished run has no post-finish intake to detach')
+        if (payload['expected_detach_ids'] != result['detach_ids']
+                or payload['expected_state_sha256'] != file_hash(store.state)):
+            raise WorkflowError('The finished run repair differs from the reviewed preview')
+        run = state['active_run']
+        if not run or run['id'] != rid:
+            raise WorkflowError('Select the exact finished run for repair')
+        restored = result['restored']
+        run['phase'] = restored['phase']
+        run['pending_ids'] = list(restored['pending_ids'])
+        if 'maintenance_pending_ids' in restored:
+            run['maintenance']['pending_ids'] = list(restored['maintenance_pending_ids'])
+        validate_run(run)
+        receipt = {'schema': 1, 'run_id': rid, 'repaired_at': now(), 'state_sha256': payload['expected_state_sha256'],
+                   **{key: result[key] for key in ('finish_event_id', 'contaminating_event_ids', 'detach_ids', 'restored')}}
+        store.save(text, state, {receipt_path: dump(receipt)})
+        return {'status': 'repaired', 'receipt': receipt}
 
 
 def resume_admission(store, *, expected_initial=None, expected_reservation=None, require_isolation=False):
@@ -11269,7 +11592,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
@@ -11428,6 +11751,14 @@ def main(argv=None):
                 result=compatible_profile_admission(store)
             else:result=resume_admission(store)
         elif cmd=='prepare-worktree-profile':result=prepare_worktree_profile(store)
+        elif cmd=='rebind-initial-profile':
+            if args.apply or args.id or args.names is not None or args.standalone or args.direct_project:
+                raise WorkflowError('Initial profile rebind accepts only the exact run ID and expected digests')
+            result=rebind_initial_profile(store,payload)
+        elif cmd=='repair-finished-run':
+            if args.id or args.names is not None or args.standalone or args.direct_project:
+                raise WorkflowError('Finished run repair accepts only the exact run ID and the reviewed preview values')
+            result=repair_finished_run(store,payload,apply=args.apply)
         elif cmd=='focus-maintenance':result=focus_maintenance(store,payload)
         elif cmd=='resume-task':result=resume_task(store,payload)
         elif cmd=='accept-revalidation':result=accept_revalidation(store,payload)

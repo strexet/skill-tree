@@ -7,6 +7,7 @@ from pathlib import Path
 import shlex
 import shutil
 import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -290,6 +291,204 @@ class LocalDeliveryTests(unittest.TestCase):
         self.assertEqual(result['delivery']['status'], 'merged')
         self.assertEqual(result['delivery']['worktree_cleanup']['status'], 'removed')
         self.assertFalse(self.source.exists())
+
+    def reopen_after_finish(self, title):
+        # Reproduce the earlier intake that attached a Pending ID to the finished run.
+        with patch.object(wf, 'open_run', side_effect=lambda state: state.get('active_run')):
+            return wf.intake(self.selected, {'title': title, 'description': 'Capture later scope.',
+                                             'expected_behavior': 'Capture later scope.'})
+
+    def repair(self, payload=None):
+        return wf.repair_finished_run(wf.Store(self.root, self.run['id']), payload or {}, apply=payload is not None)
+
+    def run_events(self):
+        directory = self.root/'.skill-tree/history/run-events'/self.run['id'].lower()
+        store = wf.Store(self.root, neutral=True)
+        return {path: wf.read_run_event(store, path)[1] for path in directory.iterdir()}
+
+    def snapshot_metadata(self):
+        saved = self.base/('metadata-'+wf.identity('S'))
+        shutil.copytree(self.root/'.skill-tree', saved)
+        return saved
+
+    def restore_metadata(self, saved):
+        shutil.rmtree(self.root/'.skill-tree')
+        shutil.copytree(saved, self.root/'.skill-tree')
+
+    def assert_repair_refused(self, pattern, saved):
+        before = (self.root/'.skill-tree/documents/future.json').read_bytes()
+        try:
+            with self.assertRaisesRegex(wf.WorkflowError, pattern):
+                self.repair()
+            self.assertEqual((self.root/'.skill-tree/documents/future.json').read_bytes(), before)
+        finally:
+            self.restore_metadata(saved)
+
+    def test_repair_finished_run_detaches_post_finish_intake_before_a_later_merge(self):
+        """repair-finished-run previews and applies a repair of a finished run reopened by intake before a later
+        merge confirmation: the whole run event chain is verified, only Pending IDs appended after finish are
+        detached, the completed phase returns, next action, stop reason, delivery and queue entries remain, a run
+        event and repair receipt are written, cleanup-worktree removes the worktree and a replay writes nothing."""
+        self.start_reviewed_controller('all')
+        self.accept_scoped_source(self.tid, commit_evidence=True)
+        with self.assertRaisesRegex(wf.WorkflowError, 'requires a finished run'):
+            self.repair()
+        self.finish_reviewed_fixture()
+        finished = self.registry_run()
+        first = self.reopen_after_finish('Reopening review finding')
+        second = self.reopen_after_finish('Second reopening finding')
+        self.assertEqual(self.registry_run()['phase'], 'capture-findings')
+        self.assertEqual(self.registry_run()['pending_ids'], finished['pending_ids']+[first['id'], second['id']])
+        merged = apply_historical_reviewed_merge(self.selected)
+        self.assertEqual(merged['delivery']['status'], 'merged')
+        self.assertEqual(merged['delivery']['worktree_cleanup']['status'], 'deferred')
+        self.assertTrue(self.source.exists())
+        contaminated = self.registry_run()
+        self.assertIsNone(contaminated['next_action'])
+        checkpoint = self.root/'.skill-tree/documents/future.json'
+        before = checkpoint.read_bytes()
+        preview = self.repair()
+        self.assertEqual(checkpoint.read_bytes(), before)
+        self.assertEqual(preview['status'], 'preview')
+        self.assertEqual(preview['detach_ids'], [first['id'], second['id']])
+        self.assertEqual(len(preview['contaminating_event_ids']), 2)
+        self.assertEqual(preview['restored'], {'phase': 'completed', 'pending_ids': finished['pending_ids']})
+        self.assertEqual(preview['expected_state_sha256'], wf.file_hash(checkpoint))
+        for payload, pattern in (({'expected_detach_ids': [first['id']], 'expected_state_sha256': preview['expected_state_sha256']},
+                                  'differs from the reviewed preview'),
+                                 ({'expected_detach_ids': preview['detach_ids'], 'expected_state_sha256': '0'*64},
+                                  'differs from the reviewed preview'),
+                                 ({'expected_detach_ids': preview['detach_ids']}, 'previewed expected_detach_ids')):
+            with self.subTest(payload=sorted(payload)):
+                with self.assertRaisesRegex(wf.WorkflowError, pattern):
+                    self.repair(payload)
+                self.assertEqual(checkpoint.read_bytes(), before)
+        events = len(self.run_events())
+        request = self.base/'repair.json'
+        request.write_text(json.dumps({'expected_detach_ids': preview['detach_ids'],
+                                       'expected_state_sha256': preview['expected_state_sha256']}))
+        applied = subprocess.run([sys.executable, '-B', str(CORE/'common/scripts/workflow-state.py'), 'repair-finished-run',
+                                  str(self.root), '--run-id', self.run['id'], '--apply', '--input', str(request)],
+                                 capture_output=True, text=True, timeout=60)
+        self.assertEqual(applied.returncode, 0, applied.stdout+applied.stderr)
+        result = json.loads(applied.stdout)
+        self.assertEqual(result['status'], 'repaired')
+        repaired = self.registry_run()
+        self.assertEqual(repaired['phase'], 'completed')
+        self.assertEqual(repaired['pending_ids'], finished['pending_ids'])
+        for key in ('next_action', 'stop_reason', 'delivery', 'finished_at', 'processing_results', 'completed_ids'):
+            self.assertEqual(repaired.get(key), contaminated.get(key))
+        queued = {task['id'] for task in wf.parse(wf.Store(self.root, neutral=True).text()) if task['queue'] == 'Pending Queue'}
+        self.assertTrue({first['id'], second['id']} <= queued)
+        receipt = self.root/'.skill-tree/history/runs'/('run-'+self.run['id'].lower()+'-finished-repair.json')
+        self.assertEqual(json.loads(receipt.read_text()), result['receipt'])
+        self.assertEqual(result['receipt']['detach_ids'], preview['detach_ids'])
+        recorded = self.run_events()
+        self.assertEqual(len(recorded), events+1)
+        latest = max(recorded.values(), key=lambda event: event['sequence'])
+        self.assertEqual(latest['checkpoint_after'], repaired)
+        self.assertEqual(latest['checkpoint_before'], contaminated)
+        repaired_state = checkpoint.read_bytes()
+        self.assertEqual(self.repair()['status'], 'replayed')
+        self.assertEqual(self.repair({'expected_detach_ids': preview['detach_ids'],
+                                      'expected_state_sha256': preview['expected_state_sha256']})['status'], 'replayed')
+        self.assertEqual(checkpoint.read_bytes(), repaired_state)
+        cleaned = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(cleaned['status'], 'removed')
+        self.assertFalse(self.source.exists())
+
+    def test_repair_finished_run_refuses_an_unverified_or_unrelated_history(self):
+        """repair-finished-run refuses a forged, removed or reordered event, a chain that does not end at the
+        registry run, a post-finish non-intake event that changes phase or Pending IDs and processing drift."""
+        self.start_reviewed_controller('all')
+        self.accept_scoped_source(self.tid, commit_evidence=True)
+        self.finish_reviewed_fixture()
+        self.reopen_after_finish('Reopening finding')
+        saved = self.snapshot_metadata()
+        self.assertEqual(self.repair()['status'], 'preview')
+
+        def ordered():
+            return sorted(self.run_events().items(), key=lambda item: item[1]['sequence'])
+
+        (path, event), = [item for item in ordered() if item[1]['sequence'] == 2]
+        forged = {**event, 'id': wf.identity('E')}
+        (path.parent/(forged['id'].lower()+'.json')).write_text(wf.dump(forged))
+        self.assert_repair_refused('missing, duplicate or reordered', saved)
+        (path, event), = [item for item in ordered() if item[1]['sequence'] == 2]
+        event['checkpoint_after'] = {**event['checkpoint_after'], 'next_action': 'Forged next action'}
+        path.write_text(wf.dump(event))
+        self.assert_repair_refused('breaks at sequence', saved)
+        path, _ = ordered()[1]
+        path.unlink()
+        self.assert_repair_refused('missing, duplicate or reordered', saved)
+        (left_path, left), (right_path, right) = ordered()[1:3]
+        left['sequence'], right['sequence'] = right['sequence'], left['sequence']
+        left_path.write_text(wf.dump(left))
+        right_path.write_text(wf.dump(right))
+        self.assert_repair_refused('breaks at sequence', saved)
+        state_path = self.root/'.skill-tree/documents/future.json'
+        state = json.loads(state_path.read_text())
+        state['run_registry']['runs'][self.run['id']]['next_action'] = 'Changed outside the event chain'
+        state_path.write_text(json.dumps(state))
+        self.assert_repair_refused('does not end at the registry run', saved)
+        with self.selected.lock():
+            text = self.selected.text()
+            state = self.selected.load(text)
+            state['active_run']['pending_ids'] = state['active_run']['pending_ids'][:-1]
+            self.selected.save(text, state)
+        self.assert_repair_refused('outside an intake append', saved)
+        self.set_finished_run(phase='validate')
+        self.assert_repair_refused('outside an intake append', saved)
+        self.set_finished_run(processing_results=[{'pending_id': 'P-'+wf.identity('X')[2:], 'disposition': 'retained'}])
+        self.assert_repair_refused('processing_results changed after finish', saved)
+
+    def test_repair_plan_detaches_only_ids_appended_after_finish(self):
+        rid, queue = wf.identity('WR'), wf.identity('Q')
+        present, appended = wf.identity('P'), wf.identity('P')
+        open_run = {'id': rid, 'phase': 'implement', 'pending_ids': [present], 'processing_results': [],
+                    'delivery': {'implementation': 'in-progress'}}
+        finished = {**open_run, 'phase': 'completed', 'finished_at': wf.now(), 'delivery': {'implementation': 'completed'}}
+
+        def chain(after, created, finish=finished):
+            events = [{'sequence': 1, 'id': wf.identity('E'), 'run_id': rid, 'queue_id': queue, 'changes': [],
+                       'checkpoint_before': None, 'checkpoint_after': open_run},
+                      {'sequence': 2, 'id': wf.identity('E'), 'run_id': rid, 'queue_id': queue, 'changes': [],
+                       'checkpoint_before': open_run, 'checkpoint_after': finish},
+                      {'sequence': 3, 'id': wf.identity('E'), 'run_id': rid, 'queue_id': queue,
+                       'changes': [{'task_id': created, 'before': None, 'after': {'queue': 'Pending Queue', 'body': ''}}],
+                       'checkpoint_before': finish, 'checkpoint_after': after}]
+            registry = {'queue_id': queue, 'runs': {rid: after}, 'event_sequences': {rid: 3},
+                        'applied_events': [event['id'] for event in events]}
+            return registry, events
+
+        reopened = {**finished, 'phase': 'capture-findings', 'pending_ids': [present, appended]}
+        registry, events = chain(reopened, appended)
+        plan = wf.finished_run_repair_plan(registry, rid, events)
+        self.assertEqual(plan['detach_ids'], [appended])
+        self.assertEqual(plan['restored'], {'phase': 'completed', 'pending_ids': [present]})
+        duplicate = {**finished, 'phase': 'capture-findings', 'pending_ids': [present, present]}
+        registry, events = chain(duplicate, present)
+        with self.assertRaisesRegex(wf.WorkflowError, 'already present at finish'):
+            wf.finished_run_repair_plan(registry, rid, events)
+        unmatched = {**finished, 'phase': 'capture-findings', 'pending_ids': [present, appended]}
+        registry, events = chain(unmatched, wf.identity('P'))
+        with self.assertRaisesRegex(wf.WorkflowError, 'without the matching intake'):
+            wf.finished_run_repair_plan(registry, rid, events)
+        # A finish maintenance without pending_ids keeps that shape; recorded maintenance pending_ids are restored.
+        focus = {'id': wf.identity('MF'), 'phase': 'completed'}
+        shaped = {**finished, 'maintenance': focus}
+        registry, events = chain({**shaped, 'phase': 'capture-findings', 'pending_ids': [present, appended]},
+                                 appended, shaped)
+        plan = wf.finished_run_repair_plan(registry, rid, events)
+        self.assertEqual(plan['detach_ids'], [appended])
+        self.assertEqual(plan['restored'], {'phase': 'completed', 'pending_ids': [present]})
+        tracked = {**finished, 'maintenance': {**focus, 'pending_ids': [present]}}
+        registry, events = chain({**tracked, 'phase': 'capture-findings', 'pending_ids': [present, appended],
+                                  'maintenance': {**focus, 'pending_ids': [present, appended]}}, appended, tracked)
+        plan = wf.finished_run_repair_plan(registry, rid, events)
+        self.assertEqual(plan['detach_ids'], [appended])
+        self.assertEqual(plan['restored'], {'phase': 'completed', 'pending_ids': [present],
+                                            'maintenance_pending_ids': [present]})
 
     def test_cleanup_removes_only_owned_clean_worktree_and_preserves_evidence(self):
         self.start_reviewed_controller('all')

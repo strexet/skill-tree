@@ -3,6 +3,7 @@ import importlib.util
 import json
 from datetime import datetime, timedelta
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -61,14 +62,31 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
         self.assertEqual(json.loads(registry.read_text())['generation'],1)
         self.call(self.root,'check-ignore',registry.relative_to(self.root))
 
-    def installed_web_profile_fixture(self, interrupt=False, legacy=False, location='explicit', flavor='web', plugins=False):
+    def installed_web_profile_fixture(self, interrupt=False, legacy=False, location='explicit', flavor='web', plugins=False,
+                                      options=None):
+        self.install_web_project(legacy, flavor)
+        if plugins:
+            self.install_plugin_generation()
+        profile = self.root/'.skill-tree/installation/profile.json'
+        before_profile = profile.read_bytes()
+        self.call(self.root, 'check-ignore', profile.relative_to(self.root))
+        task = self.task('Prepare exact linked profile')
+        branch = self.call(self.root, 'symbolic-ref', '--short', 'HEAD')
+        path = ws.common_dir(self.root)/'explicit-web' if location=='administrative' else self.base/'profile-target'
+        options = {'implementation_operation':'work-through-next', **(options or {})}
+        if location not in {'default','aliased-default'}:
+            options['worktree']=str(path)
+        return self.start_web_profile_fixture(task, branch, path, options, profile, before_profile, interrupt, legacy, location)
+
+    def install_web_project(self, legacy=False, flavor='web', providers=('codex',)):
         self.call(self.root, 'rm', '.skill-tree/config/repository.json')
         (self.root/'package.json').write_text('{"name":"web-profile-fixture","type":"module"}\n')
         (self.root/'.gitignore').write_text('.skill-tree/installation/\n.agents/\n.env.fixture\n')
         self.call(self.root, 'add', '--', 'package.json', '.gitignore')
         self.call(self.root, 'commit', '-m', 'Use an ignored project installation')
         (self.root/'.env.fixture').write_text('FIXTURE_ONLY=unchanged\n')
-        command = ['node', str(CORE/'bin/install.js'), '--target', str(self.root), '--only', 'codex',
+        command = ['node', str(CORE/'bin/install.js'), '--target', str(self.root),
+                   *(item for provider in providers for item in ('--only', provider)),
                    '--project', '--flavor', flavor, '--skills', 'skill-tree-work-through-next']
         if legacy:
             fallback = self.base/'retained-profile-source'
@@ -82,17 +100,8 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
             command.extend(('--source',str(fallback)))
         result = subprocess.run(command, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-        if plugins:
-            self.install_plugin_generation()
-        profile = self.root/'.skill-tree/installation/profile.json'
-        before_profile = profile.read_bytes()
-        self.call(self.root, 'check-ignore', profile.relative_to(self.root))
-        task = self.task('Prepare exact linked profile')
-        branch = self.call(self.root, 'symbolic-ref', '--short', 'HEAD')
-        path = ws.common_dir(self.root)/'explicit-web' if location=='administrative' else self.base/'profile-target'
-        options = {'implementation_operation':'work-through-next'}
-        if location not in {'default','aliased-default'}:
-            options['worktree']=str(path)
+
+    def start_web_profile_fixture(self, task, branch, path, options, profile, before_profile, interrupt, legacy, location):
         start = lambda: wf.start(wf.Store(self.root, neutral=True), 'next', task, workspace=options)
         if location=='aliased-default':
             before = self.store.state.read_bytes()
@@ -501,6 +510,250 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
 
     def test_legacy_installer_update_is_required_before_reservation(self):
         self.installed_web_profile_fixture(legacy=True)
+
+    def conflicting_base_profile(self, *, branch=None, push=False):
+        """Commit a base profile whose extra provider destination is absent from the canonical generation."""
+        canonical = json.loads((self.root/ws.PROFILE_FILE).read_text())
+        name = 'skill-tree-work-through-next'
+        canonical['destinations']['.claude/skills/'+name] = {'name':name,'provider':'claude-code',
+                                                            'providers':['claude-code'],'files':{}}
+        checkout = self.base/'conflicting-base-checkout'
+        self.call(self.root, 'worktree', 'add', *(('-b', branch) if branch else ('--detach',)), checkout,
+                  'main' if branch else 'origin/develop')
+        try:
+            target = checkout/ws.PROFILE_FILE
+            target.parent.mkdir(parents=True)
+            target.write_text(json.dumps(canonical))
+            self.call(checkout, 'add', '-f', ws.PROFILE_FILE)
+            self.call(checkout, 'commit', '-m', 'Track an inherited profile with another provider')
+            if push:
+                self.call(checkout, 'push', 'origin', 'HEAD:refs/heads/develop')
+        finally:
+            self.call(self.root, 'worktree', 'remove', '--force', checkout)
+        return 'Inherited profile contains an unselected provider destination: .claude/skills/'+name
+
+    def assert_no_reservation(self, path, before):
+        state = self.store.load()
+        self.assertEqual(state['run_registry']['runs'], {})
+        self.assertEqual(state['run_registry']['claims'], {})
+        self.assertFalse(path.exists())
+        self.assertEqual(self.call(self.root, 'for-each-ref', '--format=%(refname)', 'refs/heads/skill-tree/'), '')
+        self.assertEqual(self.call(self.root, 'for-each-ref', '--format=%(refname)', 'refs/skill-tree/'), '')
+        locator = ws.runtime(self.root)
+        self.assertEqual(locator['worktrees'], {})
+        self.assertFalse(locator.get('pending_worktrees'))
+        if before is not None:
+            self.assertEqual(self.store.state.read_bytes(), before)
+
+    def test_start_refuses_a_conflicting_base_profile_before_claims(self):
+        """Start refuses, before any claim, branch or worktree, a local or remote base whose committed profile
+        selects a provider outside the canonical generation."""
+        self.install_web_project()
+        task = self.task('Refuse a conflicting inherited profile')
+        path = self.base/'refused-target'
+        local = self.conflicting_base_profile(branch='conflicting-base')
+        before = self.store.state.read_bytes()
+        with self.assertRaisesRegex(ws.BaseProfileConflict, re.escape(local)):
+            self.start(task, worktree=str(path), local_base=True, base_branch='conflicting-base',
+                       local_base_authorization='Fixture selects the conflicting local base.')
+        self.assert_no_reservation(path, before)
+        remote = self.conflicting_base_profile(push=True)
+        with patch.object(ws, 'provision', side_effect=AssertionError('The preflight must precede reservation')):
+            with self.assertRaisesRegex(ws.BaseProfileConflict, re.escape(remote)):
+                self.start(task, worktree=str(path))
+        self.assert_no_reservation(path, before)
+
+    def test_fetched_conflicting_base_releases_the_untouched_reservation(self):
+        """A remote base that changes to a conflicting profile after the start preflight fails the same rule during
+        provisioning and releases the untouched reservation, private ref and pending locator."""
+        self.install_web_project()
+        task = self.task('Release a reservation with a conflicting fetched base')
+        path = self.base/'released-target'
+        actual = ws.finish_provisioning
+        messages = []
+
+        def advance_remote(store, rid, requested):
+            messages.append(self.conflicting_base_profile(push=True))
+            self.assertIn(rid, ws.runtime(self.root)['pending_worktrees'])
+            self.assertEqual(self.store.load()['run_registry']['claims'], {task:rid})
+            return actual(store, rid, requested)
+
+        with patch.object(ws, 'finish_provisioning', side_effect=advance_remote):
+            with self.assertRaisesRegex(ws.BaseProfileConflict, 'unselected provider destination'):
+                self.start(task, worktree=str(path))
+        self.assertEqual(len(messages), 1)
+        self.assert_no_reservation(path, None)
+
+    def test_failed_release_after_a_fetched_conflicting_base_still_removes_the_private_ref(self):
+        """A release that fails after the fetched base conflicts still deletes the private provision ref."""
+        self.install_web_project()
+        task = self.task('Remove the private ref when the release fails')
+        path = self.base/'unreleased-target'
+        actual = ws.finish_provisioning
+        refs = []
+
+        def advance_remote(store, rid, requested):
+            self.conflicting_base_profile(push=True)
+            preflight = store.base_profile_preflight
+
+            def conflict_then_lose_locator(admission, commit):
+                refs.append(self.call(self.root, 'for-each-ref', '--format=%(refname)', 'refs/skill-tree/'))
+                try:
+                    return preflight(admission, commit)
+                except ws.BaseProfileConflict:
+                    # The release cannot take the queue lock, so release_untouched() raises.
+                    lost.start()
+                    raise
+
+            lost = patch.object(store, 'lock', side_effect=ws.RunError('Fixture release interruption'))
+            try:
+                with patch.object(store, 'base_profile_preflight', side_effect=conflict_then_lose_locator):
+                    return actual(store, rid, requested)
+            finally:
+                lost.stop()
+
+        with patch.object(ws, 'finish_provisioning', side_effect=advance_remote):
+            with self.assertRaisesRegex(ws.RunError, 'Fixture release interruption') as raised:
+                self.start(task, worktree=str(path))
+        self.assertIsInstance(raised.exception.__context__, ws.BaseProfileConflict)
+        self.assertRegex(str(raised.exception.__context__), 'unselected provider destination')
+        self.assertEqual(len(refs), 1)
+        self.assertRegex(refs[0], 'refs/skill-tree/provision/wr-')
+        self.assertEqual(self.call(self.root, 'for-each-ref', '--format=%(refname)', 'refs/skill-tree/'), '')
+        self.assertFalse(path.exists())
+
+    def test_base_without_a_profile_passes_and_repository_local_skips_the_preflight(self):
+        tid = self.task('Repository-local admission')
+        with patch.object(wf, 'owned_profile_installer', side_effect=AssertionError('Repository-local start skips the preflight')):
+            run = self.start(tid)
+        self.assertEqual(run['admission']['identity'], 'repository-local')
+        self.assertIsNone(wf.base_profile_preflight(self.store, {'identity':'fixture'}, run['workspace']['base_commit']))
+
+    def rebind_fixture(self, options=None):
+        run, task, path, profile, original, _ = self.installed_web_profile_fixture(options=options)
+        return run, task, path, profile, original
+
+    def rebind(self, run, original, current):
+        return wf.rebind_initial_profile(wf.Store(self.root, run['id']), {
+            'expected_original_profile_sha256':original, 'expected_source_profile_sha256':current})
+
+    def add_canonical_provider(self):
+        command = ['node', str(CORE/'bin/install.js'), '--target', str(self.root), '--only', 'codex', '--only',
+                   'claude-code', '--project', '--flavor', 'web', '--skills', 'skill-tree-work-through-next']
+        result = subprocess.run(command, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+
+    def assert_rebind_refused(self, pattern, run, original, current):
+        before = self.store.state.read_bytes()
+        with self.assertRaisesRegex((wf.WorkflowError, ws.RunError), pattern):
+            self.rebind(run, original, current)
+        self.assertEqual(self.store.state.read_bytes(), before)
+
+    def test_rebind_initial_profile_moves_a_pending_run_to_the_current_generation(self):
+        """rebind-initial-profile rebinds a pending initial profile without progress to the current verified
+        canonical generation, keeps claims and worktree, records a run event, lets prepare-worktree-profile admit the
+        run, replays as a no-op and refuses progress, setup journals, ignored or untracked content, a changed flavor,
+        Director dispatch and stale expected digests."""
+        run, task, path, profile, original_bytes = self.rebind_fixture()
+        original = wf.digest(original_bytes)
+        selected = wf.Store(path, run['id'])
+        self.add_canonical_provider()
+        current = wf.file_hash(profile)
+        self.assertNotEqual(current, original)
+        with self.assertRaisesRegex(wf.WorkflowError, 'rebind-initial-profile'):
+            wf.prepare_worktree_profile(selected)
+        handoff = subprocess.run(run['profile_handoff']['argv'], capture_output=True, text=True, timeout=60)
+        self.assertEqual(handoff.returncode, 2)
+        self.assertIn('rebind-initial-profile', json.loads(handoff.stdout)['error'])
+        self.assert_rebind_refused('expected original', run, 'f'*64, current)
+        self.assert_rebind_refused('expected current', run, original, 'e'*64)
+        with patch.object(ws, 'director_dispatched', return_value=True):
+            self.assert_rebind_refused('Director-dispatched', run, original, current)
+        actual_admission = wf.admit_profile
+        with patch.object(wf, 'admit_profile', side_effect=lambda store, root=None: {
+                **actual_admission(store, root), 'flavor':'general'}):
+            self.assert_rebind_refused('original installed flavor', run, original, current)
+        registration = ws.linked_registration(self.root, path)
+        for location, pattern in ((path/'.skill-tree/installation/.journal.json', 'setup journal'),
+                                  (registration/'skill-tree-initial-runtime.json', 'runtime receipt'),
+                                  (path/'.env.fixture', 'untracked or ignored'),
+                                  (path/'notes.txt', 'untracked or ignored')):
+            with self.subTest(location=location.name):
+                created = not location.parent.exists()
+                location.parent.mkdir(exist_ok=True)
+                location.write_text('{}')
+                try:
+                    self.assert_rebind_refused(pattern, run, original, current)
+                finally:
+                    location.unlink()
+                    if created:
+                        location.parent.rmdir()
+        (path/'source.py').write_text('value = 3\n')
+        try:
+            self.assert_rebind_refused('tracked changes', run, original, current)
+        finally:
+            self.call(path, 'checkout', '--', 'source.py')
+        checkpoint = self.store.state.read_bytes()
+        state = json.loads(checkpoint)
+        state['task_progress'][task] = {'stage':'implementing','checks':{}}
+        self.store.state.write_text(json.dumps(state))
+        try:
+            self.assert_rebind_refused('without task progress', run, original, current)
+        finally:
+            self.store.state.write_bytes(checkpoint)
+        events = self.store.base/'history/run-events'/run['id'].lower()
+        recorded = set(events.iterdir())
+        before = self.store.load()
+        rebound = self.rebind(run, original, current)
+        self.assertEqual(rebound['status'], 'rebound')
+        self.assertEqual(rebound['rebind']['from_profile_sha256'], original)
+        self.assertEqual(rebound['rebind']['to_profile_sha256'], current)
+        after = self.store.load()
+        stored = after['run_registry']['runs'][run['id']]
+        prior = before['run_registry']['runs'][run['id']]
+        self.assertEqual(stored['initial_profile']['source_profile_sha256'], current)
+        self.assertEqual(stored['admission']['identity'], json.loads(profile.read_text())['identity'])
+        self.assertEqual(stored['initial_profile_rebinds'], [rebound['rebind']])
+        for key in ('workspace', 'implementation_operation', 'delivery', 'admitted_task_ids', 'phase', 'stop_reason'):
+            self.assertEqual(stored.get(key), prior.get(key))
+        self.assertEqual(after['run_registry']['claims'], {task:run['id']})
+        self.assertEqual(ws.runtime(self.root)['worktrees'], {run['id']:str(path)})
+        event, = set(events.iterdir()) - recorded
+        self.assertEqual(wf.read_run_event(self.store, event)[1]['checkpoint_after'], stored)
+        self.assertIn('prepare-worktree-profile', rebound['profile_handoff']['argv'])
+        checkpoint = self.store.state.read_bytes()
+        replay = subprocess.run([sys.executable, '-B', str(CORE/'common/scripts/workflow-state.py'),
+                                 'rebind-initial-profile', str(self.root), '--run-id', run['id'], '--input',
+                                 str(self.write_input({'expected_original_profile_sha256':original,
+                                                       'expected_source_profile_sha256':current}))],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(replay.returncode, 0, replay.stdout+replay.stderr)
+        self.assertEqual(json.loads(replay.stdout)['status'], 'unchanged')
+        self.assertEqual(self.store.state.read_bytes(), checkpoint)
+        self.assertEqual(wf.prepare_worktree_profile(selected)['status'], 'admitted')
+        self.assertTrue((path/'.claude/skills/skill-tree-work-through-next/SKILL.md').is_file())
+        self.assertEqual(self.rebind(run, original, current)['status'], 'unchanged')
+        self.assertEqual(wf.begin_task(selected, {'task_id':task})['phase'], 'implement')
+
+    def write_input(self, payload):
+        location = self.base/('input-'+wf.identity('X')+'.json')
+        location.write_text(json.dumps(payload))
+        return location
+
+    def test_rebind_refuses_changed_plugin_bindings_for_the_run_operations(self):
+        run, _, path, profile, original_bytes = self.rebind_fixture(options={
+            'delivery_authorization':{'pr':True,'merge':False,'target_branch':'develop'}})
+        self.install_plugin_generation()
+        current = wf.file_hash(profile)
+        self.assert_rebind_refused('unchanged plugin bindings', run, wf.digest(original_bytes), current)
+        with self.assertRaisesRegex(wf.WorkflowError, 'rebind-initial-profile'):
+            wf.prepare_worktree_profile(wf.Store(path, run['id']))
+
+    def test_rebind_requires_a_passing_base_preflight(self):
+        run, _, _, profile, original_bytes = self.rebind_fixture()
+        self.add_canonical_provider()
+        with patch.object(wf, 'base_profile_preflight', side_effect=ws.BaseProfileConflict('fixture base conflict')):
+            self.assert_rebind_refused('fixture base conflict', run, wf.digest(original_bytes), wf.file_hash(profile))
 
     def test_initial_profile_handoff_survives_git_reservation_recovery(self):
         run, task, path, canonical_profile, original, canonical_branch = self.installed_web_profile_fixture(interrupt=True)

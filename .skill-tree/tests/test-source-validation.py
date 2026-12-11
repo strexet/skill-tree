@@ -32,6 +32,10 @@ class SourceValidationTests(unittest.TestCase):
                 'flavors': {'general': {}},
             }),
             '.skill-tree/config/providers.json': '{"providers":[]}',
+            'changelog.md': '## 1.0.0 (2026-12-01)\n\n- Fixture.\n\n## 0.13.0 (2026-11-01)\n\n- Fixture.\n',
+            '.skill-tree/config/release-migrations.json': json.dumps({
+                'schema': 1, 'same_version': [], 'routes': {'0.13.0': ['owned-installer-refresh']},
+            }),
             '.skill-tree/templates/operations.json': '{"skill-tree-fixture":{}}',
             # Generation has no fixture resources. Only the validator under test
             # owns the expected pass and failure for authored source.

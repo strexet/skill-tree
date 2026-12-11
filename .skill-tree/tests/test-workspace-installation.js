@@ -156,6 +156,40 @@ raise SystemExit(entry['main'](sys.argv[3:]))
  const after=JSON.parse(fs.readFileSync(path.join(root,'.skill-tree/documents/future.json')));assert.deepEqual(after,before);
 });
 
+test('the inherited profile predicate and owned preflight report unselected destinations and bundle paths', t => {
+ const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'skill-tree-profile-preflight-')));
+ t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+ const root=path.join(base,'queue');fs.mkdirSync(root);
+ run('git',['-C',root,'init','-b','develop']);
+ write(root,'.skill-tree/documents/future.md','# Future Work\n\n## Pending Task Format\n\n## Pending Queue\n\n## Prioritized Next Changes\n\n## Backlog\n');
+ run(process.execPath,[cli,'--target',root,'--only','codex','--flavor','general','--skills','skill-tree-work-through-next']);
+ const installation=require(path.join(core,'lib/installation.js'));
+ const raw=fs.readFileSync(path.join(root,'.skill-tree/installation/profile.json'));
+ const canonical=JSON.parse(raw),digest=require('node:crypto').createHash('sha256').update(raw).digest('hex');
+ const scope=Object.fromEntries(Object.entries(canonical.destinations).map(([rel,row])=>[rel,{name:row.name,providers:[...(row.providers||[row.provider])].sort()}]));
+ const [relative]=Object.keys(canonical.destinations);
+ const variant=change=>{const value=JSON.parse(raw);change(value);return value;};
+ const cases=[
+  [canonical,null],
+  [variant(p=>{p.destinations['.claude/skills/skill-tree-work-through-next']={name:'skill-tree-work-through-next',provider:'claude-code',providers:['claude-code'],files:{}};}),
+   'Inherited profile contains an unselected provider destination: .claude/skills/skill-tree-work-through-next'],
+  [variant(p=>{p.destinations[relative].providers=['codex','claude-code'];}),'Inherited profile contains an unselected provider destination: '+relative],
+  [variant(p=>{p.destinations[relative].name='skill-tree-other';}),'Inherited profile contains an unselected provider destination: '+relative],
+  [variant(p=>{p.bundle_digests['.skill-tree/config/repository.json']='0'.repeat(64);}),
+   'Inherited profile contains an unsupported maintenance path: .skill-tree/config/repository.json'],
+  [variant(p=>{p.bundle_digests['.skill-tree/installation/source/lib/extra.js']='0'.repeat(64);}),null],
+  [variant(p=>{delete p.destinations[relative];}),null],
+  [{format:'other'},'Inherited profile is not a supported ownership receipt'],
+ ];
+ for(const [profile,expected] of cases){
+  assert.equal(installation.inheritedProfileConflict(profile,scope),expected);
+  assert.deepEqual(installation.inheritedProfilePreflight(root,{source_profile_sha256:digest,profile}),{conflict:expected});
+ }
+ assert.throws(()=>installation.inheritedProfilePreflight(root,{source_profile_sha256:'0'.repeat(64),profile:canonical}),
+  /Restore the verified canonical profile before the base profile preflight/);
+ assert.deepEqual(fs.readFileSync(path.join(root,'.skill-tree/installation/profile.json')),raw);
+});
+
 test('initial profile admission replaces the exact tracked foreign baseline in an isolated worktree', t => {
  const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'skill-tree-tracked-profile-')));
  t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
@@ -246,6 +280,28 @@ test('initial profile admission replaces the exact tracked foreign baseline in a
  assert.deepEqual(fs.readFileSync(bridge),changedBridge);
  assert.deepEqual(fs.readFileSync(checkpoint),before);
  fs.writeFileSync(bridge,instructions);
+ const {inheritedProfileConflict}=require(path.join(core,'lib/installation.js'));
+ const canonicalScope=Object.fromEntries(Object.entries(JSON.parse(canonicalBefore).destinations)
+  .map(([rel,row])=>[rel,{name:row.name,providers:[...(row.providers||[row.provider])].sort()}]));
+ const widened=JSON.parse(inherited);
+ widened.destinations['.claude/skills/skill-tree-work-through-next']={name:'skill-tree-work-through-next',provider:'claude-code',providers:['claude-code'],files:{}};
+ const predicate=inheritedProfileConflict(widened,canonicalScope);
+ assert.equal(predicate,'Inherited profile contains an unselected provider destination: .claude/skills/skill-tree-work-through-next');
+ fs.writeFileSync(targetProfile,JSON.stringify(widened));
+ const blockedProvider=spawnSync(program,args,{encoding:'utf8',timeout:45000});
+ assert.equal(blockedProvider.status,2,blockedProvider.stdout+blockedProvider.stderr);
+ assert.equal(JSON.parse(blockedProvider.stdout).error,predicate);
+ assert.deepEqual(fs.readFileSync(checkpoint),before);
+ const unsupported=JSON.parse(inherited);
+ unsupported.bundle_digests['scripts/outside.js']='0'.repeat(64);
+ const bundlePredicate=inheritedProfileConflict(unsupported,canonicalScope);
+ assert.equal(bundlePredicate,'Inherited profile contains an unsupported maintenance path: scripts/outside.js');
+ fs.writeFileSync(targetProfile,JSON.stringify(unsupported));
+ const blockedBundle=spawnSync(program,args,{encoding:'utf8',timeout:45000});
+ assert.equal(blockedBundle.status,2,blockedBundle.stdout+blockedBundle.stderr);
+ assert.equal(JSON.parse(blockedBundle.stdout).error,bundlePredicate);
+ assert.deepEqual(fs.readFileSync(checkpoint),before);
+ fs.writeFileSync(targetProfile,inherited);
  write(target,'unrelated.txt','Keep the unrelated worktree file.\n');
 
  // Schedule a real unrelated intake after activation releases the installation

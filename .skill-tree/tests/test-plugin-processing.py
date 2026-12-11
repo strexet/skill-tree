@@ -711,6 +711,89 @@ class PluginProcessingTests(unittest.TestCase):
         self.assert_held(child)
         self.assert_rejected_without_writes(lambda:self.wf.advance(self.store))
 
+    def finish_run(self,**fields):
+        state=json.loads(self.store.state.read_text())
+        state['active_run'].update(fields)
+        self.store.state.write_text(json.dumps(state))
+
+    def run_scoped_parent(self):
+        self.install(enabled=False)
+        receipt,_=self.process()
+        parent=receipt['created_ids'][0]
+        self.install(rows=[self.row(BINDINGS[0],'task-editorial')])
+        run=self.wf.start(self.store,'all',workspace={'snapshot_ids':[parent]})
+        pending=self.wf.intake(self.store,{'title':'Reused run fixture correction',
+            'description':'Retain the selected fixture value.','expected_behavior':CRITERION})
+        return run,parent,self.process_payload(pending,{'reuse_id':parent})
+
+    def test_hold_records_only_an_open_run(self):
+        for fields in ({},{'phase':'completed'},{'phase':'cancelled'},
+                       {'phase':'capture-findings','finished_at':'2026-01-01T00:00:00Z'}):
+            with self.subTest(fields=fields):
+                self.setUp()
+                run,parent,payload=self.run_scoped_parent()
+                if fields:
+                    self.finish_run(**fields)
+                receipt=self.wf.process(self.store,payload)
+                context=self.session(receipt['clarification_sessions'][parent])['processing_requirements']['context']
+                self.assertEqual(context.get('run_id'),None if fields else run['id'])
+                self.assert_held(parent)
+
+    def test_hold_preview_prepared_for_an_open_run_fails_closed_after_finish(self):
+        _,parent,payload=self.run_scoped_parent()
+        node=self.wf._hook_node
+        def finish_after_preview(package,request):
+            result=node(package,request)
+            if request.get('runtime_action')=='requirement-plan':
+                self.assertEqual(request['context']['task_ids'],[parent])
+                self.finish_run(phase='completed')
+            return result
+        before=self.store.text()
+        with patch.object(self.wf,'_hook_node',side_effect=finish_after_preview):
+            with self.assertRaisesRegex(self.wf.WorkflowError,'published hold differs'):
+                self.wf.process(self.store,payload)
+        self.assertEqual(self.store.text(),before)
+        self.assertEqual(list((self.store.base/'clarifications').glob('cl-*.json')),[])
+
+    def test_existing_hold_with_finished_run_id_resolves_no_run(self):
+        run,parent,payload=self.run_scoped_parent()
+        receipt=self.wf.process(self.store,payload)
+        initial=self.task(parent)
+        session=self.session(receipt['clarification_sessions'][parent])
+        self.assertEqual(session['processing_requirements']['context']['run_id'],run['id'])
+        # An empty finished scope would reject readiness if the finished run still bound the hold.
+        self.finish_run(phase='completed',finished_at='2026-01-01T00:00:00Z',admitted_task_ids=[])
+        chain,_=self.returned(self.hook_start(session))
+        chain=self.accept(chain)
+        session=self.cl(self.session(session['id']),'clarify-round',clarity=self.clarity())
+        session=self.confirm(session)
+        self.assert_released(initial,session,[chain])
+
+    def test_existing_hold_with_archived_finished_run_id_resolves_no_run(self):
+        run,parent,payload=self.run_scoped_parent()
+        receipt=self.wf.process(self.store,payload)
+        initial=self.task(parent)
+        session=self.session(receipt['clarification_sessions'][parent])
+        self.assertEqual(session['processing_requirements']['context']['run_id'],run['id'])
+        self.finish_run(phase='capture-findings',finished_at='2026-01-01T00:00:00Z')
+        chain,_=self.returned(self.hook_start(session))
+        chain=self.accept(chain)
+        session=self.cl(self.session(session['id']),'clarify-round',clarity=self.clarity())
+        session=self.confirm(session)
+        # The registry no longer records the partially finished run, as after the run is pruned.
+        state=json.loads(self.store.state.read_text())
+        recorded=state['active_run']
+        state['active_run']=None
+        self.assertNotIn(run['id'],state.get('run_registry',{}).get('runs',{}))
+        self.store.state.write_text(json.dumps(state))
+        self.assert_rejected_without_writes(lambda:self.wf.clarification_admission(self.store,parent),
+                                            'not an actual recorded run')
+        # An empty archived scope would reject readiness if the archived run still bound the hold.
+        archive=self.root/'.skill-tree/history/runs'/('run-'+run['id'].lower()+'.json')
+        archive.parent.mkdir(parents=True,exist_ok=True)
+        archive.write_text(json.dumps({**recorded,'admitted_task_ids':[]}))
+        self.assert_released(initial,session,[chain])
+
     def test_reordered_interview_and_repeated_generic_occurrences_keep_independent_ids(self):
         earlier='generic-first'
         later='generic-last'

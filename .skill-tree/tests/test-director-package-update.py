@@ -44,10 +44,13 @@ class UpdateTransactionTests(unittest.TestCase):
         cls.release = load(CORE/'common/scripts/director-release-package.py')
 
     def setUp(self):
-        # The updater's hardened local Git helper inherits the process environment; keep user config out.
-        hermetic = patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'})
+        # The updater's hardened local Git helper inherits the process environment; replace it with the
+        # shared hermetic Git environment so no host configuration or credential helper is visible.
+        hermetic = patch.dict(os.environ, qualification.HOST.env, clear=True)
         hermetic.start()
         self.addCleanup(hermetic.stop)
+        self.addCleanup(lambda: self.assertEqual(qualification.HOST.sentinel_hits(), [],
+                                                 'A decoy credential helper was invoked'))
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name).resolve()
@@ -503,6 +506,134 @@ class UpdateTransactionTests(unittest.TestCase):
         self.assertEqual((retried['status'],retried['queue_id']),('delivered',queue),retried)
         self.assertIn(retried['pending_id'],(source/U.FUTURE).read_text())
 
+
+    def test_preview_and_status_pin_every_review_item_and_local_evidence(self):
+        old = {root:self.profile(root) for root in (self.service,self.child)}
+        value = self.run_update('preview',self.inputs)
+        self.assertTrue(value['ok'],value)
+        operation = value['operation_id']
+        job = U.journal(self.service,operation)
+        directory = U.job_dir(self.service,operation)
+        self.assertEqual(value['seal'],U.seal(job['plan']))
+        self.assertEqual(value['revision'],self.pin['revision'])
+        self.assertEqual(value['archive_sha256'],self.pin['sha256'])
+        self.assertEqual(value['version'],'0.16.0')
+        self.assertEqual(value['evidence'],{'journal':str(directory/'journal.json'),'archive':str(directory/'package.tar')})
+        self.assertEqual(U.fingerprint(Path(value['evidence']['archive'])),self.pin['sha256'])
+        self.assertEqual(json.loads(Path(value['evidence']['journal']).read_bytes())['seal'],value['seal'])
+        self.assertEqual([row['id'] for row in value['recipients']],['director','child'])
+        for row,root,flavor in zip(value['recipients'],(self.service,self.child),('director','general')):
+            native = job['plan']['native'][row['id']]
+            self.assertEqual((row['kind'],row['root'],row['flavor']),
+                             ('director' if flavor == 'director' else 'core',str(root),flavor))
+            self.assertEqual(row['from_version'],json.loads(old[root])['source_version'])
+            self.assertEqual(row['version'],'0.16.0')
+            self.assertEqual(row['before'],U.digest(old[root]))
+            self.assertEqual(row['after'],native['after'])
+            self.assertNotEqual(row['before'],row['after'])
+            # The protected-state digest is reproducible from the live, still unchanged recipient.
+            self.assertEqual(row['protected_sha256'],U.seal(U.protected(root)))
+            self.assertEqual(row['planned_writes'],len(native['delta']))
+            self.assertGreater(row['planned_writes'],0)
+            self.assertEqual(row['status'],'prepared')
+        status = self.run_update('status',{'operation_id':operation})
+        self.assertEqual(status,value)
+        self.assertEqual({root:self.profile(root) for root in old},old)
+
+    def kill_director_activation(self, order):
+        # Die after the Director profile moves to its backup and before the staged profile arrives.
+        seam = """
+        const rename=fs.renameSync;
+        fs.renameSync=function(from,to){
+          const result=rename.apply(this,arguments);
+          if(mode==='apply' && root===request.observation.coordinator && from===profilePath)
+            process.kill(process.pid,'SIGKILL');
+          return result;
+        };
+        """
+        start = 'try {process.stdout.write(JSON.stringify(run()));}'
+        with patch.object(U,'NATIVE',U.NATIVE.replace(start,seam+start)):
+            interrupted = self.run_update('apply',{**order,'offline':True})
+        self.assertFalse(interrupted['ok'],interrupted)
+        self.assertEqual(interrupted['recipient'],'director')
+        self.assertFalse((self.service/U.PROFILE).exists())
+
+    def test_killed_apply_in_the_missing_profile_activation_window_resumes_or_rolls_back_its_sealed_journal(self):
+        self.add_pending('Preserve work across an interrupted activation')
+        old = {root:self.profile(root) for root in (self.service,self.child)}
+        order = self.prepare()
+        self.kill_director_activation(order)
+        operation = order['operation_id']
+        status = self.run_update('status',{'operation_id':operation})
+        self.assertEqual((status['status'],status['seal']),('applying',order['seal']))
+        self.assertEqual([r['status'] for r in status['recipients']],['applying','prepared'])
+        self.assertEqual(status['recipients'][0]['before'],U.digest(old[self.service]))
+        native_journal = self.service/'.skill-tree/installation/.journal.json'
+        native_op = U.native_id(operation,'director')
+        receipt_path = self.service/'.skill-tree/artifacts/setup-operations'/(native_op+'.json')
+        sealed, receipt = native_journal.read_bytes(), receipt_path.read_bytes()
+        # A changed native journal or activation receipt cannot claim the missing profile.
+        native_journal.write_bytes(sealed+b' ')
+        with self.assertRaisesRegex(ValueError,'different guarded activation'):
+            self.run_update('status',{'operation_id':operation})
+        native_journal.write_bytes(sealed)
+        forged = json.loads(receipt)
+        forged['activation_journal_sha256'] = '0'*64
+        receipt_path.write_text(json.dumps(forged))
+        with self.assertRaisesRegex(ValueError,'different guarded activation'):
+            self.run_update('apply',{**order,'offline':True})
+        receipt_path.unlink()
+        with self.assertRaisesRegex(ValueError,'activation receipt is missing: .*'+native_op):
+            self.run_update('status',{'operation_id':operation})
+        receipt_path.write_bytes(receipt)
+        # A journal copied under another operation ID, or resealed for another Director root, is refused.
+        journal_path = U.job_dir(self.service,operation)/'journal.json'
+        recorded = journal_path.read_bytes()
+        other = 'DU-'+str(uuid.uuid4())
+        U.job_dir(self.service,other).mkdir()
+        (U.job_dir(self.service,other)/'journal.json').write_bytes(recorded)
+        with self.assertRaisesRegex(ValueError,'another installation'):
+            self.run_update('status',{'operation_id':other})
+        (U.job_dir(self.service,other)/'journal.json').unlink()
+        U.job_dir(self.service,other).rmdir()
+        moved = json.loads(recorded)
+        moved['plan']['recipients'][0]['root'] = str(self.base/'other-director')
+        moved['seal'] = U.seal(moved['plan'])
+        journal_path.write_text(json.dumps(moved))
+        with self.assertRaisesRegex(ValueError,'profile is unavailable'):
+            self.run_update('status',{'operation_id':operation})
+        rolling = json.loads(recorded)
+        rolling['steps']['director']['status'] = 'rolling-back'
+        journal_path.write_text(json.dumps(rolling))
+        with self.assertRaisesRegex(ValueError,'rollback pin is missing: .*rollback-director.json'):
+            self.run_update('status',{'operation_id':operation})
+        journal_path.write_bytes(recorded)
+        self.assertEqual((native_journal.read_bytes(),receipt_path.read_bytes()),(sealed,receipt))
+        self.assertFalse((self.service/U.PROFILE).exists())
+        resumed = self.run_update('apply',{**order,'offline':True})
+        self.assertTrue(resumed['ok'],resumed)
+        self.assertEqual(resumed['status'],'applied')
+        self.assertEqual(json.loads(self.profile(self.service))['source_version'],'0.16.0')
+        self.assertEqual(U.digest(self.profile(self.service)),resumed['recipients'][0]['after'])
+        self.assertFalse(native_journal.exists())
+        self.assertFalse((self.service/'.skill-tree/installation/.install-lock').exists())
+        self.add_pending('Preserve work captured after the resumed activation')
+        business = qualification.snapshot_business(self.child)
+        restored = self.run_update('rollback',order)
+        self.assertTrue(restored['ok'],restored)
+        self.assertEqual(restored['status'],'rolled-back')
+        self.assertEqual({root:self.profile(root) for root in old},old)
+        self.assertEqual(qualification.snapshot_business(self.child),business)
+
+    def test_killed_apply_in_the_activation_window_can_roll_back_without_resuming(self):
+        old = {root:self.profile(root) for root in (self.service,self.child)}
+        order = self.prepare()
+        self.kill_director_activation(order)
+        restored = self.run_update('rollback',order)
+        self.assertTrue(restored['ok'],restored)
+        self.assertEqual(restored['status'],'rolled-back')
+        self.assertEqual({root:self.profile(root) for root in old},old)
+        self.assertFalse((self.service/'.skill-tree/installation/.journal.json').exists())
 
 if __name__ == '__main__':
     unittest.main()
