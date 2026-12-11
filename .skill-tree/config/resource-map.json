@@ -1007,7 +1007,8 @@
       "runtime/tests/fixtures/director/story/carry-belt.json": "tests/fixtures/director/story/carry-belt.json",
       "runtime/tests/fixtures/director/story/carry-hand.json": "tests/fixtures/director/story/carry-hand.json",
       "runtime/lib/api-contract-locks.js": "lib/api-contract-locks.js",
-      "runtime/lib/development-policies.js": "lib/development-policies.js"
+      "runtime/lib/development-policies.js": "lib/development-policies.js",
+      "workflow-usage.py": "common/scripts/workflow-usage.py"
     }
   },
   "skill-tree-director-setup": {
@@ -1223,7 +1224,8 @@
       "workflow-state.py": "common/scripts/workflow-state.py",
       "api-contract-locks.js": "lib/api-contract-locks.js",
       "development-policies.js": "lib/development-policies.js",
-      "validate-future-document.py": "common/scripts/validate-future-document.py"
+      "validate-future-document.py": "common/scripts/validate-future-document.py",
+      "workflow-usage.py": "common/scripts/workflow-usage.py"
     }
   },
   "skill-tree-game-design": {

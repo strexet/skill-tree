@@ -846,6 +846,71 @@ def focused_feedback(root, payload):
     return {**result, 'status': 'passed', 'evidence': evidence}
 
 
+def creation_recovery_view(provider, record, key):
+    """Observe the original create effect. This path makes exactly one kind of provider request, GET."""
+    creation = record.get('pr_creation') or {}
+    identity = record['identity']
+    head, target = creation.get('head'), identity['target_branch']
+    slot = record.get('operations', {}).get(key)
+    if (not key or key != creation.get('operation_key') or creation.get('target_branch') != target
+            or not isinstance(slot, dict) or slot.get('state') not in ('prepared', 'confirmed')
+            or not isinstance(head, str) or not re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', head)):
+        raise ReviewError('Select the original prepared PR creation operation')
+    view = {'publication_id': record['publication_id'], 'key': key, 'request_digest': slot['request_digest'],
+            'source_branch': identity['source_branch'], 'target_branch': target, 'prepared_head': head}
+    try:
+        pulls = provider.pair_history(identity['source_branch'], target)
+    except (ReviewError, subprocess.TimeoutExpired, OSError):
+        return {**view, 'status': 'provider-unavailable', 'next_action': 'Repeat the read for this operation'}
+    confirmed = slot.get('result')
+    exact, moved = [], []
+    for pull in pulls:
+        if confirmed and (pull.get('number') != confirmed.get('number')
+                          or pull.get('html_url') != confirmed.get('url')
+                          or confirmed.get('id') and pull.get('node_id') != confirmed['id']):
+            continue
+        if pull.get('head', {}).get('sha') == head:
+            exact.append(pull)
+        else:
+            moved.append(pull)
+    if (len(exact) == 1 and (confirmed or exact[0].get('state') == 'open')
+            and (confirmed or not any(p.get('state') == 'open' for p in moved))):
+        pull = exact[0]
+        return {**view, 'status': 'matched', 'number': pull['number'], 'url': pull['html_url'],
+                'provider_state': pull.get('state'), 'merged': bool(pull.get('merged_at'))}
+    if not pulls and not confirmed:
+        return {**view, 'status': 'no-match', 'next_action': 'Recheck the original prepared operation before retry'}
+    if confirmed and len(moved) == 1 and not exact:
+        return {**view, 'status': 'confirmed-head-moved', 'number': confirmed['number'], 'url': confirmed['url'],
+                'current_head': moved[0]['head']['sha']}
+    return {**view, 'status': 'reconciliation-required', 'next_action': 'Inspect the original branch pair and receipt'}
+
+
+def creation_recovery_preview(root, publication_id, payload):
+    if not publication_id or not re.fullmatch(r'[a-f0-9]{32}', publication_id):
+        raise ReviewError('Select an exact retained PR publication')
+    path = _review_path(SimpleNamespace(root=ws.canonical(root)), publication_id)
+    raw = _regular_input(path, 'Publication receipts', 16*1024*1024)
+    if raw is None or hashlib.sha256(raw).hexdigest() != payload.get('expected_publication_sha256'):
+        raise ReviewError('PR creation recovery requires the exact current publication receipt hash')
+    record = json.loads(raw)
+    if record.get('publication_id') != publication_id:
+        raise ReviewError('PR creation receipt identity differs')
+    scope = record['identity']
+    remote = ws.local_git_text(root, 'remote', 'get-url', '--', scope['remote'])
+    if hashlib.sha256(remote.encode()).hexdigest() != scope['remote_id']:
+        raise ReviewError('The retained publication remote changed')
+    host, repository = github_remote(remote, root=root)
+    if scope.get('base_repository', repository).lower() != repository:
+        raise ReviewError('The retained base repository differs from the publication remote')
+    verified = publication_repositories(root, scope, remote, scope['remote'])
+    head_repository = verified.get('head_repository', repository)
+    result = creation_recovery_view(GitHub(root, repository, head_repository, host=host), record, payload.get('key'))
+    if _regular_input(path, 'Publication receipts', 16*1024*1024) != raw:
+        raise ReviewError('The publication changed during the provider read')
+    return result
+
+
 def publication_recovery_preview(root, publication_id, payload):
     carrier = _review_path(SimpleNamespace(root=ws.canonical(root)), publication_id)
     raw = _regular_input(carrier, 'Publication receipts', 16*1024*1024)
@@ -2228,11 +2293,14 @@ class GitHub:
         return (head_repo == self.head_repository and head.get('ref') == source and base.get('ref') == target
                 and (base_repo == self.repository or (not self.explicit_head and not base_repo)))
 
-    def find(self, source, target, expected_head=None):
+    def pair_history(self, source, target):
         owner = self.head_repository.split('/')[0]
         prs = self.gh('api', '--method', 'GET', 'repos/' + self.repository + '/pulls',
                       '-f', 'state=all', '-f', 'head=' + owner + ':' + source, '-f', 'base=' + target, '--paginate')
-        matches = [pull for pull in prs if self._matches(pull, source, target)]
+        return [pull for pull in prs if self._matches(pull, source, target)]
+
+    def find(self, source, target, expected_head=None):
+        matches = self.pair_history(source, target)
         opened = [pull for pull in matches if pull['state'] == 'open']
         if len(opened) > 1:
             raise ReviewError('Multiple matching open PRs require explicit selection')
@@ -3038,7 +3106,7 @@ def publication_complete(record):
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command',choices=['parameters','preflight','focused-feedback','prepare-handoff','prepare-review-round','init','observe','review','ready','receipt-read','merge-gate','merge-denial-preview','publication-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
+    parser.add_argument('command',choices=['parameters','preflight','focused-feedback','prepare-handoff','prepare-review-round','init','observe','review','ready','receipt-read','merge-gate','merge-denial-preview','publication-recovery-preview','creation-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
     parser.add_argument('root',type=Path);parser.add_argument('--input',type=Path,required=True);parser.add_argument('--publication-id')
     parser.add_argument('--compact-receipts',type=Path,metavar='DIR',
                         help='Return compact readiness and retain the complete readiness output in DIR.')
@@ -3083,6 +3151,8 @@ def dispatch(args):
             result=prepare_handoff(root,payload,args.publication_id)
         elif args.command=='focused-feedback':
             result=focused_feedback(root,payload)
+        elif args.command=='creation-recovery-preview':
+            result=creation_recovery_preview(root,args.publication_id,payload)
         elif args.command=='publication-recovery-preview':
             result=publication_recovery_preview(root,args.publication_id,payload)
         elif args.command=='merge-denial-preview':

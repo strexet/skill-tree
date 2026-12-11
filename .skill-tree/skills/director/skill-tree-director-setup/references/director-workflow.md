@@ -30,6 +30,10 @@ A corrected intake can encounter an assignment ID reserved by an earlier plan. A
 
 For an ordinary assignment delivered through a separately recorded PR, pass the exact `publication_id` to `run-complete-assignment` alongside the outcome ID. The canonical target must be at the confirmed two-parent merge, with the reviewed child head as second parent and unchanged checked task inputs. Squash and rebase delivery need separate evidence of the original checked commits and remain held. If the confirmed request used additional fields, supply the original request JSON in `merge_request`. Core records a terminal cancellation when the sole directed task is cancelled. Use `finish` with the original child run ID to recover an older checkpoint that still holds the cancelled task claim.
 
+## Recover a device change
+
+When the device number changes at the same canonical checkout path, run `rebind-preview` with the exact Director ID, area ID, checkout and `recover_device` set to true. Inspect the repository, queue, inode and device numbers. Confirm through `rebind` with the same request and the reviewed `expected_preview_sha256`. A changed Git directory inode or an active queue writer requires reconciliation before recovery.
+
 ## Run managed Implement All
 
 Use the managed project route to identify the canonical queue, target and eligible Ready tasks. The default preview proposes the remainder outside the frozen scope of running and paused managed runs on that queue and target. The result includes active runs, exact proposed IDs and exclusion reasons. Use an exact selection to inspect a smaller scope. A blocked member holds that entire exact selection. When the proposal is empty, choose an eligible exact subset or resolve the listed hold.
@@ -196,3 +200,5 @@ Use the actual installed path for the selected host. The unit check owns the mea
 During source repair, repeat the same check with the reviewed source path in `installed_path`, record a red result and a passing result in distinct evidence files, and select a review reference to freeze the candidate. The checked source diff, composed operation resource, original finding and both observations bind the candidate. The built-in snapshot canary remains available for the documented snapshot scenario.
 
 For a guided project whose original repair approval includes `integrate`, run `repair-integrate` with the exact `repair_id`, `candidate_sha256` and owner reference. The integration command commits the frozen source change on the recorded Git base and fast-forwards the matching project maintenance branch. The product repository and the queues stay independent. Use the project's maintenance checkout for the subsequent authorized PR to the upstream repository.
+
+Use `run-supervise` action `usage-scope` to enumerate the coordinator and all assigned actor generations for a measured run. Bind the returned actor identities to observed host contexts and reconcile the complete host request streams before reporting operation totals.

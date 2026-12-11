@@ -100,6 +100,8 @@ Metadata lock refusals retain the original error and include `lock.kind` as `pub
 
 A confirmation with only a number and URL returns `creation_observation`. Inspect the identified PR at the original source head and target, then submit that normalized snapshot through `observe` before preparing a review-fix push or any new operation. If the create response was lost, inspect the provider at that same branch pair and source commit, observe the existing PR, and confirm the original key when the result is available. The retained operation prevents a second create key.
 
+After a server error or a lost create response, use `creation-recovery-preview` with the original publication ID, operation key and current receipt SHA-256. The read queries the recorded repository and branch pair. A match supplies the observed PR for the existing confirmation path. A moved or conflicting head, an unavailable provider or an empty result keeps the prepared operation available for reconciliation.
+
 ### Start every review round
 
 Before the first review, every resumed review, and every review after fixes, inspect the same open PR and run `scripts/pr-review-state.py prepare-review-round <source-worktree> --publication-id <id> --input <request.json>`. Pass the current normalized `snapshot`. A caller using the canonical checkout can pass the absolute `source_checkout` of the selected native worktree. Run preparation before applicable review hooks and before reviewing the diff. The helper fetches the exact branch from the recorded target remote, verifies the source branch on the recorded push remote, and checks whether the PR head contains the fetched target tip.

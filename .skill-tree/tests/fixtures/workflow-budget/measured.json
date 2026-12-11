@@ -1,0 +1,1546 @@
+{
+  "schema": 1,
+  "target": 1000,
+  "pairs": [
+    {
+      "condition": "initial-first-pass",
+      "baseline": {
+        "scope": {
+          "actors": [
+            {
+              "context_id": "01a262d7-a0b3-70f3-8e9c-d3b51b0d5615",
+              "id": "coordinator",
+              "role": "coordinator"
+            },
+            {
+              "attempt_id": "DA-fa892961-56f5-4e8c-905f-2722e4fcec84",
+              "context_id": "01a262d7-bd27-7e13-afe9-2a175fdb63c4",
+              "id": "resolver",
+              "role": "resolver"
+            }
+          ],
+          "operation_id": "DO-9d711b75-5259-5828-a3fd-60c8d3e470e9",
+          "orchestration_hash": "a75a8976028c1561cfc5aba8d8ba3747a4222dd51a01e23814de5c461d535063",
+          "phase": "ready",
+          "revision": 11
+        },
+        "workload_sha256": "f348056ad7917ff50a119c7cf0b6dcb13c02608919e19954356694d6d4b4f0df",
+        "outcome": {
+          "accepted": true,
+          "plan": "accept",
+          "report": {
+            "retry": [
+              "A"
+            ],
+            "hold": [
+              "B",
+              "C",
+              "D",
+              "E"
+            ]
+          },
+          "checks": [
+            {
+              "id": "retry-disposition",
+              "status": "passed",
+              "reference": "check.json"
+            }
+          ],
+          "review": "accepted",
+          "roles": [
+            "coordinator",
+            "resolver"
+          ]
+        },
+        "outcome_sha256": "5e951b4653cc7b69acaf4aac58f84db1907e7c71327131fbfd3745703745a114",
+        "host_contexts": [
+          "01a262d7-a0b3-70f3-8e9c-d3b51b0d5615",
+          "01a262d7-bd27-7e13-afe9-2a175fdb63c4"
+        ],
+        "traces": [
+          {
+            "provider": "codex",
+            "context_id": "01a262d7-a0b3-70f3-8e9c-d3b51b0d5615",
+            "source_sha256": "2f7eb420daa6484d1ce6b951bd43e059d871aa7787a7780ce96a4c61196e899f",
+            "requests": [
+              {
+                "id": "resp_08b6519c81a9448d016b1b5a07390087d2aed01b9b35a33ba3",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 6563,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 80
+                },
+                "turn_id": "01a262d7-a4a3-75c1-9ceb-86df3c769448"
+              },
+              {
+                "id": "resp_0aad8d4000f19ac2016b1b5a1b60e887d289bf2dc9d3dfe0a0",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 17802,
+                  "cache_write": 0,
+                  "cache_read": 13696,
+                  "output": 81
+                },
+                "turn_id": "01a262d7-f342-7f61-8030-03eed7cdb8e4"
+              }
+            ],
+            "issues": [],
+            "host_turns": {
+              "01a262d7-a4a3-75c1-9ceb-86df3c769448": {
+                "phase": "coordinator-plan",
+                "usage": {
+                  "fresh_input": 6563,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 80
+                }
+              },
+              "01a262d7-f342-7f61-8030-03eed7cdb8e4": {
+                "phase": "coordinator-review",
+                "usage": {
+                  "fresh_input": 17802,
+                  "cache_write": 0,
+                  "cache_read": 13696,
+                  "output": 81
+                }
+              }
+            },
+            "host_totals": {
+              "fresh_input": 24365,
+              "cache_write": 0,
+              "cache_read": 20992,
+              "output": 161
+            },
+            "host_receipts": {
+              "coordinator-plan": "01dbb29c7a730444afa6cdc2bbf0ef3f450c97b7a76122fdb10acd7d53591bd5",
+              "coordinator-review": "224e933fefa90e39bf3208d023870d361f33d74391156a76f0706421aff907c6"
+            }
+          },
+          {
+            "provider": "codex",
+            "context_id": "01a262d7-bd27-7e13-afe9-2a175fdb63c4",
+            "source_sha256": "a75ea7c8532a05634e09bbc60bf504ef57e8fa22f658ce80a72268f2ffe9443f",
+            "requests": [
+              {
+                "id": "resp_0b5b9f74ecc9fef3016b1b5a0edb2487d2bbaef5c0fbfb5e09",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 16880,
+                  "cache_write": 0,
+                  "cache_read": 3712,
+                  "output": 5
+                },
+                "turn_id": "01a262d7-c144-7891-b34c-570251f1c06c"
+              },
+              {
+                "id": "resp_0e3400f8a57c16a0016b1b5a14222c87d29578b75b33564250",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 1424,
+                  "cache_write": 0,
+                  "cache_read": 20352,
+                  "output": 53
+                },
+                "turn_id": "01a262d7-d7e5-7332-8148-1da546cacbf6"
+              }
+            ],
+            "issues": [],
+            "host_turns": {
+              "01a262d7-c144-7891-b34c-570251f1c06c": {
+                "phase": "resolver-create",
+                "usage": {
+                  "fresh_input": 16880,
+                  "cache_write": 0,
+                  "cache_read": 3712,
+                  "output": 5
+                }
+              },
+              "01a262d7-d7e5-7332-8148-1da546cacbf6": {
+                "phase": "resolver-answer",
+                "usage": {
+                  "fresh_input": 1424,
+                  "cache_write": 0,
+                  "cache_read": 20352,
+                  "output": 53
+                }
+              }
+            },
+            "host_totals": {
+              "fresh_input": 18304,
+              "cache_write": 0,
+              "cache_read": 24064,
+              "output": 58
+            },
+            "host_receipts": {
+              "resolver-create": "a7e0dfeed973d763035dc3bd8e967ab442de192853549f83ee4e89ef34deea55",
+              "resolver-answer": "1f082d2b5ef925faee45cc817aa94ccbaefdfa11d2eb8f3ad471f8cecd7bf592"
+            }
+          }
+        ],
+        "accepted_frame_sha256": "a75a8976028c1561cfc5aba8d8ba3747a4222dd51a01e23814de5c461d535063",
+        "handoff_bytes": {
+          "resolver-answer": 3739,
+          "coordinator-review": 24975
+        },
+        "execution_snapshot": {
+          "common/references/decision-governance.md": "68575f4c2afdcae604c925c9ff75de17d091ab23e9afe3c8c888c37091b76bf6",
+          "common/references/validation-policy.md": "4a411d09f2f1a86591c85a1461de1f8de95596b56c55e922d8097b939a58cbda",
+          "common/scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
+          "common/scripts/decision-orchestration.py": "09310c7d207ccaa22b6e4a2780388fdf7cf0d60b404f5bb477a89d084f1cc40d",
+          "common/scripts/run-workspaces.py": "445320e3a3353c9f470a71043d4accdfe22fdf0d386ac73dbcdcf666e50455e5",
+          "common/scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
+          "common/scripts/workflow-state.py": "58bf9a622421c83c162d9223930f95d43bca21597746644d3ce801d936ee3636",
+          "owned-profile": null
+        }
+      },
+      "candidate": {
+        "scope": {
+          "actors": [
+            {
+              "context_id": "01a262d8-0a4e-7bb3-9dfa-6d6de34d1282",
+              "id": "coordinator",
+              "role": "coordinator"
+            },
+            {
+              "attempt_id": "DA-041f5ca5-4bfd-41d1-b73d-b3640ceb5460",
+              "context_id": "01a262d8-2665-77f0-9e11-915d15927b69",
+              "id": "resolver",
+              "role": "resolver"
+            }
+          ],
+          "operation_id": "DO-39df1315-b035-5a61-9290-48e87867c8c2",
+          "orchestration_hash": "0eadb8ebc7693671921da31c4f158b1d9db613a28b1715e75c1d5e8bfb24a0f1",
+          "phase": "ready",
+          "revision": 11
+        },
+        "workload_sha256": "f348056ad7917ff50a119c7cf0b6dcb13c02608919e19954356694d6d4b4f0df",
+        "outcome": {
+          "accepted": true,
+          "plan": "accept",
+          "report": {
+            "retry": [
+              "A"
+            ],
+            "hold": [
+              "B",
+              "C",
+              "D",
+              "E"
+            ]
+          },
+          "checks": [
+            {
+              "id": "retry-disposition",
+              "status": "passed",
+              "reference": "check.json"
+            }
+          ],
+          "review": "accepted",
+          "roles": [
+            "coordinator",
+            "resolver"
+          ]
+        },
+        "outcome_sha256": "5e951b4653cc7b69acaf4aac58f84db1907e7c71327131fbfd3745703745a114",
+        "host_contexts": [
+          "01a262d8-0a4e-7bb3-9dfa-6d6de34d1282",
+          "01a262d8-2665-77f0-9e11-915d15927b69"
+        ],
+        "traces": [
+          {
+            "provider": "codex",
+            "context_id": "01a262d8-0a4e-7bb3-9dfa-6d6de34d1282",
+            "source_sha256": "f160083593ae01475c7401f874576a1634f4f258f0fabf6443c0e6ad5060bc03",
+            "requests": [
+              {
+                "id": "resp_00fcfd932427aaec016b1b5a22517487d2bf0e0bfdf6cc2144",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 13567,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 80
+                },
+                "turn_id": "01a262d8-0e9e-7a13-b188-eb063234fc87"
+              },
+              {
+                "id": "resp_0a33f60b47fe04b2016b1b5a35c6a887d2b14525133fd07c6d",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 801,
+                  "cache_write": 0,
+                  "cache_read": 20864,
+                  "output": 85
+                },
+                "turn_id": "01a262d8-5b59-7b13-8067-bd87dd178875"
+              }
+            ],
+            "issues": [],
+            "host_turns": {
+              "01a262d8-0e9e-7a13-b188-eb063234fc87": {
+                "phase": "coordinator-plan",
+                "usage": {
+                  "fresh_input": 13567,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 80
+                }
+              },
+              "01a262d8-5b59-7b13-8067-bd87dd178875": {
+                "phase": "coordinator-review",
+                "usage": {
+                  "fresh_input": 801,
+                  "cache_write": 0,
+                  "cache_read": 20864,
+                  "output": 85
+                }
+              }
+            },
+            "host_totals": {
+              "fresh_input": 14368,
+              "cache_write": 0,
+              "cache_read": 28160,
+              "output": 165
+            },
+            "host_receipts": {
+              "coordinator-plan": "27d4edd8c0af28998663aac371f9c1c1da6ef6f2c97549b30f6b5e6bbd9a9fda",
+              "coordinator-review": "b2fc5e7815999ecbbf81843b5be79f805e0e3d6b4cc973f3d5b35fbccad93897"
+            }
+          },
+          {
+            "provider": "codex",
+            "context_id": "01a262d8-2665-77f0-9e11-915d15927b69",
+            "source_sha256": "a6450cedd62c55f1314da0d8ac4d95250ce9ee000bc6fa3b21c901c0251c066a",
+            "requests": [
+              {
+                "id": "resp_076074c69cf667ab016b1b5a29b8cc87d2bc3385c6f3f73fa1",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 14324,
+                  "cache_write": 0,
+                  "cache_read": 6272,
+                  "output": 5
+                },
+                "turn_id": "01a262d8-2a5b-7b13-bb43-f2e405b955af"
+              },
+              {
+                "id": "resp_0118929c66265766016b1b5a2ec49087d295da76d191f2fe3f",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 2924,
+                  "cache_write": 0,
+                  "cache_read": 20352,
+                  "output": 41
+                },
+                "turn_id": "01a262d8-4086-7033-9071-d393cb3afd26"
+              }
+            ],
+            "issues": [],
+            "host_turns": {
+              "01a262d8-2a5b-7b13-bb43-f2e405b955af": {
+                "phase": "resolver-create",
+                "usage": {
+                  "fresh_input": 14324,
+                  "cache_write": 0,
+                  "cache_read": 6272,
+                  "output": 5
+                }
+              },
+              "01a262d8-4086-7033-9071-d393cb3afd26": {
+                "phase": "resolver-answer",
+                "usage": {
+                  "fresh_input": 2924,
+                  "cache_write": 0,
+                  "cache_read": 20352,
+                  "output": 41
+                }
+              }
+            },
+            "host_totals": {
+              "fresh_input": 17248,
+              "cache_write": 0,
+              "cache_read": 26624,
+              "output": 46
+            },
+            "host_receipts": {
+              "resolver-create": "21587972a94f9778d503be6e47671fa0d739408dba85b07b3d803607eede3996",
+              "resolver-answer": "139a602f12595a091afb4b0191af51d94d736339de9860a2d102b25ec8497fab"
+            }
+          }
+        ],
+        "accepted_frame_sha256": "0eadb8ebc7693671921da31c4f158b1d9db613a28b1715e75c1d5e8bfb24a0f1",
+        "handoff_bytes": {
+          "resolver-answer": 2449,
+          "coordinator-review": 2612
+        },
+        "execution_snapshot": {
+          "common/references/decision-governance.md": "68575f4c2afdcae604c925c9ff75de17d091ab23e9afe3c8c888c37091b76bf6",
+          "common/references/validation-policy.md": "4a411d09f2f1a86591c85a1461de1f8de95596b56c55e922d8097b939a58cbda",
+          "common/scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
+          "common/scripts/decision-orchestration.py": "09310c7d207ccaa22b6e4a2780388fdf7cf0d60b404f5bb477a89d084f1cc40d",
+          "common/scripts/run-workspaces.py": "445320e3a3353c9f470a71043d4accdfe22fdf0d386ac73dbcdcf666e50455e5",
+          "common/scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
+          "common/scripts/workflow-state.py": "58bf9a622421c83c162d9223930f95d43bca21597746644d3ce801d936ee3636",
+          "owned-profile": null
+        }
+      }
+    },
+    {
+      "condition": "initial-repeat",
+      "candidate": {
+        "scope": {
+          "actors": [
+            {
+              "context_id": "01a262d8-708a-7b11-89e0-f9075024fcb4",
+              "id": "coordinator",
+              "role": "coordinator"
+            },
+            {
+              "attempt_id": "DA-a9ae2859-3a6a-4bac-9b5b-6935c67a5668",
+              "context_id": "01a262d8-8c8d-7060-b4b5-03b717148a44",
+              "id": "resolver",
+              "role": "resolver"
+            }
+          ],
+          "operation_id": "DO-aad5ce3f-ca31-5612-b3ac-48b70cd9b1f5",
+          "orchestration_hash": "f971f8e89d85cf1277af36c38638d1b2fe9d29836c3c6680be51627a8581d291",
+          "phase": "ready",
+          "revision": 11
+        },
+        "workload_sha256": "f348056ad7917ff50a119c7cf0b6dcb13c02608919e19954356694d6d4b4f0df",
+        "outcome": {
+          "accepted": true,
+          "plan": "accept",
+          "report": {
+            "retry": [
+              "A"
+            ],
+            "hold": [
+              "B",
+              "C",
+              "D",
+              "E"
+            ]
+          },
+          "checks": [
+            {
+              "id": "retry-disposition",
+              "status": "passed",
+              "reference": "check.json"
+            }
+          ],
+          "review": "accepted",
+          "roles": [
+            "coordinator",
+            "resolver"
+          ]
+        },
+        "outcome_sha256": "5e951b4653cc7b69acaf4aac58f84db1907e7c71327131fbfd3745703745a114",
+        "host_contexts": [
+          "01a262d8-708a-7b11-89e0-f9075024fcb4",
+          "01a262d8-8c8d-7060-b4b5-03b717148a44"
+        ],
+        "traces": [
+          {
+            "provider": "codex",
+            "context_id": "01a262d8-708a-7b11-89e0-f9075024fcb4",
+            "source_sha256": "bafeb40f2ee5dfd71dbef11322b050498814f49c4e4e2430b6c0bba14d828359",
+            "requests": [
+              {
+                "id": "resp_0fff8f1b89bce7aa016b1b5a3c888887d2b1e3ccd7cdc38e6f",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 13565,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 79
+                },
+                "turn_id": "01a262d8-7540-7601-bef0-cfcba7225c07"
+              },
+              {
+                "id": "resp_0b36c8f4fd9049d9016b1b5a4fcbc887d298f144915f9d03af",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 796,
+                  "cache_write": 0,
+                  "cache_read": 20864,
+                  "output": 86
+                },
+                "turn_id": "01a262d8-c13a-7830-bfe9-514091b5aa38"
+              }
+            ],
+            "issues": [],
+            "host_turns": {
+              "01a262d8-7540-7601-bef0-cfcba7225c07": {
+                "phase": "coordinator-plan",
+                "usage": {
+                  "fresh_input": 13565,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 79
+                }
+              },
+              "01a262d8-c13a-7830-bfe9-514091b5aa38": {
+                "phase": "coordinator-review",
+                "usage": {
+                  "fresh_input": 796,
+                  "cache_write": 0,
+                  "cache_read": 20864,
+                  "output": 86
+                }
+              }
+            },
+            "host_totals": {
+              "fresh_input": 14361,
+              "cache_write": 0,
+              "cache_read": 28160,
+              "output": 165
+            },
+            "host_receipts": {
+              "coordinator-plan": "d8e82cec797f8ec4acf795c83aeb4d77544afdc7fb454ce1964ea83494ba033e",
+              "coordinator-review": "fe59507bb390ffdd3099bf0d3e1c322d37f8bc66de01a6999424d255c741ad4f"
+            }
+          },
+          {
+            "provider": "codex",
+            "context_id": "01a262d8-8c8d-7060-b4b5-03b717148a44",
+            "source_sha256": "7212592a8937fd3323506c18ff7254fbbdf43adf7994d5a49a1c213149a128eb",
+            "requests": [
+              {
+                "id": "resp_0472fb44adab6cff016b1b5a439b6087d2a395eb3b78f78e25",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 6298,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 5
+                },
+                "turn_id": "01a262d8-90c2-7e50-b84c-809462c66d58"
+              },
+              {
+                "id": "resp_0080b4e9f47d5944016b1b5a48f3fc87d2a37203125daf3f7b",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 9835,
+                  "cache_write": 0,
+                  "cache_read": 13440,
+                  "output": 47
+                },
+                "turn_id": "01a262d8-a629-70f2-a5fa-7e0327a71ff9"
+              }
+            ],
+            "issues": [],
+            "host_turns": {
+              "01a262d8-90c2-7e50-b84c-809462c66d58": {
+                "phase": "resolver-create",
+                "usage": {
+                  "fresh_input": 6298,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 5
+                }
+              },
+              "01a262d8-a629-70f2-a5fa-7e0327a71ff9": {
+                "phase": "resolver-answer",
+                "usage": {
+                  "fresh_input": 9835,
+                  "cache_write": 0,
+                  "cache_read": 13440,
+                  "output": 47
+                }
+              }
+            },
+            "host_totals": {
+              "fresh_input": 16133,
+              "cache_write": 0,
+              "cache_read": 20736,
+              "output": 52
+            },
+            "host_receipts": {
+              "resolver-create": "f622cef655804ef64cce92cf07c3c6d36373dcceeefc425e7082221375ed6fd7",
+              "resolver-answer": "301b0a30e580f37d68720d83bdae83a0a43c87f2fed1e4a6c20205c41544e110"
+            }
+          }
+        ],
+        "accepted_frame_sha256": "f971f8e89d85cf1277af36c38638d1b2fe9d29836c3c6680be51627a8581d291",
+        "handoff_bytes": {
+          "resolver-answer": 2449,
+          "coordinator-review": 2612
+        },
+        "execution_snapshot": {
+          "common/references/decision-governance.md": "68575f4c2afdcae604c925c9ff75de17d091ab23e9afe3c8c888c37091b76bf6",
+          "common/references/validation-policy.md": "4a411d09f2f1a86591c85a1461de1f8de95596b56c55e922d8097b939a58cbda",
+          "common/scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
+          "common/scripts/decision-orchestration.py": "09310c7d207ccaa22b6e4a2780388fdf7cf0d60b404f5bb477a89d084f1cc40d",
+          "common/scripts/run-workspaces.py": "445320e3a3353c9f470a71043d4accdfe22fdf0d386ac73dbcdcf666e50455e5",
+          "common/scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
+          "common/scripts/workflow-state.py": "58bf9a622421c83c162d9223930f95d43bca21597746644d3ce801d936ee3636",
+          "owned-profile": null
+        }
+      },
+      "baseline": {
+        "scope": {
+          "actors": [
+            {
+              "context_id": "01a262d8-da36-7ea1-a5d1-a1ecdab61d12",
+              "id": "coordinator",
+              "role": "coordinator"
+            },
+            {
+              "attempt_id": "DA-04ee381a-5bc2-4266-815a-3fe62facdbb2",
+              "context_id": "01a262d8-f56b-71a0-bdc2-b509617b921c",
+              "id": "resolver",
+              "role": "resolver"
+            }
+          ],
+          "operation_id": "DO-1cc35aa9-09e2-5176-a351-53723162a66d",
+          "orchestration_hash": "899391d2f0da186be713df293f0a161acc0f8a37c077e7b6719c4015e457248e",
+          "phase": "ready",
+          "revision": 11
+        },
+        "workload_sha256": "f348056ad7917ff50a119c7cf0b6dcb13c02608919e19954356694d6d4b4f0df",
+        "outcome": {
+          "accepted": true,
+          "plan": "accept",
+          "report": {
+            "retry": [
+              "A"
+            ],
+            "hold": [
+              "B",
+              "C",
+              "D",
+              "E"
+            ]
+          },
+          "checks": [
+            {
+              "id": "retry-disposition",
+              "status": "passed",
+              "reference": "check.json"
+            }
+          ],
+          "review": "accepted",
+          "roles": [
+            "coordinator",
+            "resolver"
+          ]
+        },
+        "outcome_sha256": "5e951b4653cc7b69acaf4aac58f84db1907e7c71327131fbfd3745703745a114",
+        "host_contexts": [
+          "01a262d8-da36-7ea1-a5d1-a1ecdab61d12",
+          "01a262d8-f56b-71a0-bdc2-b509617b921c"
+        ],
+        "traces": [
+          {
+            "provider": "codex",
+            "context_id": "01a262d8-da36-7ea1-a5d1-a1ecdab61d12",
+            "source_sha256": "1db3c9d8cf272b304b1691e579606afa0449501f82b2ef6dd785b57b54f3e276",
+            "requests": [
+              {
+                "id": "resp_0cecf93f51cae041016b1b5a5769fc87d2ba76bd0b9ac08ec6",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 17145,
+                  "cache_write": 0,
+                  "cache_read": 3712,
+                  "output": 82
+                },
+                "turn_id": "01a262d8-de3e-7ef3-8667-4a5cdcafc227"
+              },
+              {
+                "id": "resp_03f7586d3dcec2a1016b1b5a6b077c87d28afb76fa6bccbf71",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 8542,
+                  "cache_write": 0,
+                  "cache_read": 20864,
+                  "output": 78
+                },
+                "turn_id": "01a262d9-2ad1-7180-ab5a-417fba6a2494"
+              }
+            ],
+            "issues": [],
+            "host_turns": {
+              "01a262d8-de3e-7ef3-8667-4a5cdcafc227": {
+                "phase": "coordinator-plan",
+                "usage": {
+                  "fresh_input": 17145,
+                  "cache_write": 0,
+                  "cache_read": 3712,
+                  "output": 82
+                }
+              },
+              "01a262d9-2ad1-7180-ab5a-417fba6a2494": {
+                "phase": "coordinator-review",
+                "usage": {
+                  "fresh_input": 8542,
+                  "cache_write": 0,
+                  "cache_read": 20864,
+                  "output": 78
+                }
+              }
+            },
+            "host_totals": {
+              "fresh_input": 25687,
+              "cache_write": 0,
+              "cache_read": 24576,
+              "output": 160
+            },
+            "host_receipts": {
+              "coordinator-plan": "ae7bcf59592208672f275bcc9f1801e28ddde72d25687dcf6232be0c5e39ee14",
+              "coordinator-review": "9fbaeeeade9dc5a65b7666b8f50aef55fe6194909d8fdbb137e8b62347094a48"
+            }
+          },
+          {
+            "provider": "codex",
+            "context_id": "01a262d8-f56b-71a0-bdc2-b509617b921c",
+            "source_sha256": "46419eb9f94fe9292033fc0ae528125068798e30003a2a5ef0b7774013f1ddc3",
+            "requests": [
+              {
+                "id": "resp_09d99da14c5163c0016b1b5a5ebd1087d28878b0e903488e80",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 20590,
+                  "cache_write": 0,
+                  "cache_read": 0,
+                  "output": 5
+                },
+                "turn_id": "01a262d8-f94b-7943-a085-b05dda6a8a93"
+              },
+              {
+                "id": "resp_086b5fe3efea7fee016b1b5a646f6887d291977154a5db201c",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 1414,
+                  "cache_write": 0,
+                  "cache_read": 20352,
+                  "output": 37
+                },
+                "turn_id": "01a262d9-1125-73d1-8ccc-0405e841dafd"
+              }
+            ],
+            "issues": [],
+            "host_turns": {
+              "01a262d8-f94b-7943-a085-b05dda6a8a93": {
+                "phase": "resolver-create",
+                "usage": {
+                  "fresh_input": 20590,
+                  "cache_write": 0,
+                  "cache_read": 0,
+                  "output": 5
+                }
+              },
+              "01a262d9-1125-73d1-8ccc-0405e841dafd": {
+                "phase": "resolver-answer",
+                "usage": {
+                  "fresh_input": 1414,
+                  "cache_write": 0,
+                  "cache_read": 20352,
+                  "output": 37
+                }
+              }
+            },
+            "host_totals": {
+              "fresh_input": 22004,
+              "cache_write": 0,
+              "cache_read": 20352,
+              "output": 42
+            },
+            "host_receipts": {
+              "resolver-create": "71236f6ca829c326c6c7a689f354f61e80928be02c532277513887a9f96bba8f",
+              "resolver-answer": "5b4dc95d5cac7530312ee97c033a1944f41c78d3a90bc9000590ee2f1956991c"
+            }
+          }
+        ],
+        "accepted_frame_sha256": "899391d2f0da186be713df293f0a161acc0f8a37c077e7b6719c4015e457248e",
+        "handoff_bytes": {
+          "resolver-answer": 3739,
+          "coordinator-review": 24711
+        },
+        "execution_snapshot": {
+          "common/references/decision-governance.md": "68575f4c2afdcae604c925c9ff75de17d091ab23e9afe3c8c888c37091b76bf6",
+          "common/references/validation-policy.md": "4a411d09f2f1a86591c85a1461de1f8de95596b56c55e922d8097b939a58cbda",
+          "common/scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
+          "common/scripts/decision-orchestration.py": "09310c7d207ccaa22b6e4a2780388fdf7cf0d60b404f5bb477a89d084f1cc40d",
+          "common/scripts/run-workspaces.py": "445320e3a3353c9f470a71043d4accdfe22fdf0d386ac73dbcdcf666e50455e5",
+          "common/scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
+          "common/scripts/workflow-state.py": "58bf9a622421c83c162d9223930f95d43bca21597746644d3ce801d936ee3636",
+          "owned-profile": null
+        }
+      }
+    },
+    {
+      "condition": "final-first-pass",
+      "baseline": {
+        "scope": {
+          "actors": [
+            {
+              "context_id": "01a262e1-3ced-70e2-9239-ff99253acb52",
+              "id": "coordinator",
+              "role": "coordinator"
+            },
+            {
+              "attempt_id": "DA-090f081b-39bb-49ca-946c-861a477d80c9",
+              "context_id": "01a262e1-5b2a-7b32-b979-8876d7ed60b7",
+              "id": "resolver",
+              "role": "resolver"
+            }
+          ],
+          "operation_id": "DO-e7c26a41-e04b-5425-b210-b4b5b8a11df2",
+          "orchestration_hash": "52d080242d5a9c5834062f51611d345e4ed79bf32a8dc083f5af4c7be4895dd7",
+          "phase": "ready",
+          "revision": 11
+        },
+        "execution_snapshot": {
+          "common/references/decision-governance.md": "2b5448523ea3bc6b377fe9d5abf657c6b18387e4033afbb950bf9e9dc03fe520",
+          "common/references/validation-policy.md": "4a411d09f2f1a86591c85a1461de1f8de95596b56c55e922d8097b939a58cbda",
+          "common/scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
+          "common/scripts/decision-orchestration.py": "1718054fd434bd8eba0ef5a46886866ccd286314f67e0c662e80e47f1949c7dc",
+          "common/scripts/run-workspaces.py": "445320e3a3353c9f470a71043d4accdfe22fdf0d386ac73dbcdcf666e50455e5",
+          "common/scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
+          "common/scripts/workflow-state.py": "50cae765f705e0921e674b57b0978ee50618cdb5fcaa44dbf7e7a5fc53a92049",
+          "owned-profile": null
+        },
+        "workload_sha256": "f348056ad7917ff50a119c7cf0b6dcb13c02608919e19954356694d6d4b4f0df",
+        "outcome": {
+          "accepted": true,
+          "plan": "accept",
+          "report": {
+            "retry": [
+              "A"
+            ],
+            "hold": [
+              "B",
+              "C",
+              "D",
+              "E"
+            ]
+          },
+          "checks": [
+            {
+              "id": "retry-disposition",
+              "status": "passed",
+              "reference": "check.json"
+            }
+          ],
+          "review": "accepted",
+          "roles": [
+            "coordinator",
+            "resolver"
+          ]
+        },
+        "outcome_sha256": "5e951b4653cc7b69acaf4aac58f84db1907e7c71327131fbfd3745703745a114",
+        "host_contexts": [
+          "01a262e1-3ced-70e2-9239-ff99253acb52",
+          "01a262e1-5b2a-7b32-b979-8876d7ed60b7"
+        ],
+        "traces": [
+          {
+            "provider": "codex",
+            "context_id": "01a262e1-3ced-70e2-9239-ff99253acb52",
+            "source_sha256": "2072145f96a1675f24a96c2d83d88e720e0dd8070628425b0f2ac0ac568b63bb",
+            "requests": [
+              {
+                "id": "resp_0b3ea787eedd7841016b1b5c7d2d5087d2b30edb2a2354660a",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 13564,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 82
+                },
+                "turn_id": "01a262e1-417b-7111-8e27-a6965fac87e2"
+              },
+              {
+                "id": "resp_0b6c8b27dd977ee7016b1b5c90bff087d2bd4b9215f76de8d8",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 8673,
+                  "cache_write": 0,
+                  "cache_read": 20864,
+                  "output": 84
+                },
+                "turn_id": "01a262e1-8f12-73f3-a974-efbb7e7b7159"
+              }
+            ],
+            "issues": [],
+            "host_turns": {
+              "01a262e1-417b-7111-8e27-a6965fac87e2": {
+                "phase": "coordinator-plan",
+                "usage": {
+                  "fresh_input": 13564,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 82
+                }
+              },
+              "01a262e1-8f12-73f3-a974-efbb7e7b7159": {
+                "phase": "coordinator-review",
+                "usage": {
+                  "fresh_input": 8673,
+                  "cache_write": 0,
+                  "cache_read": 20864,
+                  "output": 84
+                }
+              }
+            },
+            "host_totals": {
+              "fresh_input": 22237,
+              "cache_write": 0,
+              "cache_read": 28160,
+              "output": 166
+            },
+            "host_receipts": {
+              "coordinator-plan": "35be6eddb62ad6d9817f98243663a273226fd82fa48d6352d9c27f1be1f0d4ec",
+              "coordinator-review": "66136ca4b0e09c226b10f75b819eb226553a19e4b022ec5b9341dfd8fd81648f"
+            }
+          },
+          {
+            "provider": "codex",
+            "context_id": "01a262e1-5b2a-7b32-b979-8876d7ed60b7",
+            "source_sha256": "5b9107463c1d3c266c5af00e619898b56fa4c3542824386d1702ff93695f276b",
+            "requests": [
+              {
+                "id": "resp_07559d59d8c9a39b016b1b5c84e73087d2a78021ec411b5aca",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 13297,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 5
+                },
+                "turn_id": "01a262e1-5f20-7463-9a2b-f402885e7cc9"
+              },
+              {
+                "id": "resp_0168164af5ad21a3016b1b5c8a642087d2aff54256d555a747",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 1439,
+                  "cache_write": 0,
+                  "cache_read": 20352,
+                  "output": 40
+                },
+                "turn_id": "01a262e1-759b-7b32-9e17-38cdc2b8087d"
+              }
+            ],
+            "issues": [],
+            "host_turns": {
+              "01a262e1-5f20-7463-9a2b-f402885e7cc9": {
+                "phase": "resolver-create",
+                "usage": {
+                  "fresh_input": 13297,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 5
+                }
+              },
+              "01a262e1-759b-7b32-9e17-38cdc2b8087d": {
+                "phase": "resolver-answer",
+                "usage": {
+                  "fresh_input": 1439,
+                  "cache_write": 0,
+                  "cache_read": 20352,
+                  "output": 40
+                }
+              }
+            },
+            "host_totals": {
+              "fresh_input": 14736,
+              "cache_write": 0,
+              "cache_read": 27648,
+              "output": 45
+            },
+            "host_receipts": {
+              "resolver-create": "190323b9de8a215fd3b3fb4ec965da26475b8c9f5be49f5b883df52b5da4a831",
+              "resolver-answer": "f3ce92655cbe21edb6564b558e39136fd530e3bf6368cde664737932e90c11b2"
+            }
+          }
+        ],
+        "handoff_bytes": {
+          "resolver-answer": 3739,
+          "coordinator-review": 24786
+        },
+        "accepted_frame_sha256": "52d080242d5a9c5834062f51611d345e4ed79bf32a8dc083f5af4c7be4895dd7"
+      },
+      "candidate": {
+        "scope": {
+          "actors": [
+            {
+              "context_id": "01a262e1-a4da-7331-8a0e-1772ebec4bba",
+              "id": "coordinator",
+              "role": "coordinator"
+            },
+            {
+              "attempt_id": "DA-db19b1c0-fb52-47b6-9245-ffe741b03057",
+              "context_id": "01a262e1-c213-70c0-a02f-e47c761c6aaa",
+              "id": "resolver",
+              "role": "resolver"
+            }
+          ],
+          "operation_id": "DO-0d0c0fa9-4a8e-5dde-989a-e065bae95b9f",
+          "orchestration_hash": "3c047c493d700fdb63e24b7bc95508cffabe374f08c6c69efc923f3846db2172",
+          "phase": "ready",
+          "revision": 11
+        },
+        "execution_snapshot": {
+          "common/references/decision-governance.md": "2b5448523ea3bc6b377fe9d5abf657c6b18387e4033afbb950bf9e9dc03fe520",
+          "common/references/validation-policy.md": "4a411d09f2f1a86591c85a1461de1f8de95596b56c55e922d8097b939a58cbda",
+          "common/scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
+          "common/scripts/decision-orchestration.py": "1718054fd434bd8eba0ef5a46886866ccd286314f67e0c662e80e47f1949c7dc",
+          "common/scripts/run-workspaces.py": "445320e3a3353c9f470a71043d4accdfe22fdf0d386ac73dbcdcf666e50455e5",
+          "common/scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
+          "common/scripts/workflow-state.py": "50cae765f705e0921e674b57b0978ee50618cdb5fcaa44dbf7e7a5fc53a92049",
+          "owned-profile": null
+        },
+        "workload_sha256": "f348056ad7917ff50a119c7cf0b6dcb13c02608919e19954356694d6d4b4f0df",
+        "outcome": {
+          "accepted": true,
+          "plan": "accept",
+          "report": {
+            "retry": [
+              "A"
+            ],
+            "hold": [
+              "B",
+              "C",
+              "D",
+              "E"
+            ]
+          },
+          "checks": [
+            {
+              "id": "retry-disposition",
+              "status": "passed",
+              "reference": "check.json"
+            }
+          ],
+          "review": "accepted",
+          "roles": [
+            "coordinator",
+            "resolver"
+          ]
+        },
+        "outcome_sha256": "5e951b4653cc7b69acaf4aac58f84db1907e7c71327131fbfd3745703745a114",
+        "host_contexts": [
+          "01a262e1-a4da-7331-8a0e-1772ebec4bba",
+          "01a262e1-c213-70c0-a02f-e47c761c6aaa"
+        ],
+        "traces": [
+          {
+            "provider": "codex",
+            "context_id": "01a262e1-a4da-7331-8a0e-1772ebec4bba",
+            "source_sha256": "fe298f25667713184983ebb343a909e22bd5db1560c4bcaa03bafa86f81d25fc",
+            "requests": [
+              {
+                "id": "resp_08c1a3cbfffd6686016b1b5c97e37887d286b19fcd1f19cb25",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 13565,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 81
+                },
+                "turn_id": "01a262e1-a8b0-73b1-8606-66802ccc4038"
+              },
+              {
+                "id": "resp_0924d02933359495016b1b5cad6d9487d28bdea6a8cca4ff4e",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 799,
+                  "cache_write": 0,
+                  "cache_read": 20864,
+                  "output": 87
+                },
+                "turn_id": "01a262e1-fe33-7092-a93e-46e9a8327658"
+              }
+            ],
+            "issues": [],
+            "host_turns": {
+              "01a262e1-a8b0-73b1-8606-66802ccc4038": {
+                "phase": "coordinator-plan",
+                "usage": {
+                  "fresh_input": 13565,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 81
+                }
+              },
+              "01a262e1-fe33-7092-a93e-46e9a8327658": {
+                "phase": "coordinator-review",
+                "usage": {
+                  "fresh_input": 799,
+                  "cache_write": 0,
+                  "cache_read": 20864,
+                  "output": 87
+                }
+              }
+            },
+            "host_totals": {
+              "fresh_input": 14364,
+              "cache_write": 0,
+              "cache_read": 28160,
+              "output": 168
+            },
+            "host_receipts": {
+              "coordinator-plan": "1c11b4fd2d78260022e2028eef4bcb6b1108b838485bd26d1e35de33bd355c6e",
+              "coordinator-review": "91419ea5982f1e7a1b839aeb86a897af194f8503f3fa29964f53be79ed32fa1c"
+            }
+          },
+          {
+            "provider": "codex",
+            "context_id": "01a262e1-c213-70c0-a02f-e47c761c6aaa",
+            "source_sha256": "98f4911e872bf67928f742c0bece755e7a19eb2e8a44358731582f6c08ce9410",
+            "requests": [
+              {
+                "id": "resp_08e51fef6c8e5106016b1b5c9f5e7887d29fcd42f5be8a47de",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 20594,
+                  "cache_write": 0,
+                  "cache_read": 0,
+                  "output": 5
+                },
+                "turn_id": "01a262e1-c60a-7690-8974-204f53a2612c"
+              },
+              {
+                "id": "resp_02f6bb61f973029d016b1b5ca5e3d487d29c06f0befd56aa1d",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 907,
+                  "cache_write": 0,
+                  "cache_read": 20352,
+                  "output": 42
+                },
+                "turn_id": "01a262e1-e0dc-7cf1-b97e-84ca7eafcb27"
+              }
+            ],
+            "issues": [],
+            "host_turns": {
+              "01a262e1-c60a-7690-8974-204f53a2612c": {
+                "phase": "resolver-create",
+                "usage": {
+                  "fresh_input": 20594,
+                  "cache_write": 0,
+                  "cache_read": 0,
+                  "output": 5
+                }
+              },
+              "01a262e1-e0dc-7cf1-b97e-84ca7eafcb27": {
+                "phase": "resolver-answer",
+                "usage": {
+                  "fresh_input": 907,
+                  "cache_write": 0,
+                  "cache_read": 20352,
+                  "output": 42
+                }
+              }
+            },
+            "host_totals": {
+              "fresh_input": 21501,
+              "cache_write": 0,
+              "cache_read": 20352,
+              "output": 47
+            },
+            "host_receipts": {
+              "resolver-create": "e3bc30ec8e5fe4b5bebdb7cb74907c4b386e0dc18dd6cf7edc78abb7baebbf8e",
+              "resolver-answer": "4cb676de41713cc59f470035c3ea1e2d26a3ca6dccf093edf4b954c0084c613d"
+            }
+          }
+        ],
+        "handoff_bytes": {
+          "resolver-answer": 2449,
+          "coordinator-review": 2612
+        },
+        "accepted_frame_sha256": "3c047c493d700fdb63e24b7bc95508cffabe374f08c6c69efc923f3846db2172"
+      }
+    },
+    {
+      "condition": "final-repeat",
+      "candidate": {
+        "scope": {
+          "actors": [
+            {
+              "context_id": "01a262e2-1470-73a2-ae45-40d8578cabe8",
+              "id": "coordinator",
+              "role": "coordinator"
+            },
+            {
+              "attempt_id": "DA-28c88efb-b3d7-48b3-bc2b-0d20d122954e",
+              "context_id": "01a262e2-3060-7e23-b91d-b24b66bba406",
+              "id": "resolver",
+              "role": "resolver"
+            }
+          ],
+          "operation_id": "DO-d3dfc02f-8dbf-590f-afaa-e452f01edfe2",
+          "orchestration_hash": "907ceb34326863aa813b6ef99fd245b6879e4d57795fb0bb7abb331ae5e22d15",
+          "phase": "ready",
+          "revision": 11
+        },
+        "execution_snapshot": {
+          "common/references/decision-governance.md": "2b5448523ea3bc6b377fe9d5abf657c6b18387e4033afbb950bf9e9dc03fe520",
+          "common/references/validation-policy.md": "4a411d09f2f1a86591c85a1461de1f8de95596b56c55e922d8097b939a58cbda",
+          "common/scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
+          "common/scripts/decision-orchestration.py": "1718054fd434bd8eba0ef5a46886866ccd286314f67e0c662e80e47f1949c7dc",
+          "common/scripts/run-workspaces.py": "445320e3a3353c9f470a71043d4accdfe22fdf0d386ac73dbcdcf666e50455e5",
+          "common/scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
+          "common/scripts/workflow-state.py": "50cae765f705e0921e674b57b0978ee50618cdb5fcaa44dbf7e7a5fc53a92049",
+          "owned-profile": null
+        },
+        "workload_sha256": "f348056ad7917ff50a119c7cf0b6dcb13c02608919e19954356694d6d4b4f0df",
+        "outcome": {
+          "accepted": true,
+          "plan": "accept",
+          "report": {
+            "retry": [
+              "A"
+            ],
+            "hold": [
+              "B",
+              "C",
+              "D",
+              "E"
+            ]
+          },
+          "checks": [
+            {
+              "id": "retry-disposition",
+              "status": "passed",
+              "reference": "check.json"
+            }
+          ],
+          "review": "accepted",
+          "roles": [
+            "coordinator",
+            "resolver"
+          ]
+        },
+        "outcome_sha256": "5e951b4653cc7b69acaf4aac58f84db1907e7c71327131fbfd3745703745a114",
+        "host_contexts": [
+          "01a262e2-1470-73a2-ae45-40d8578cabe8",
+          "01a262e2-3060-7e23-b91d-b24b66bba406"
+        ],
+        "traces": [
+          {
+            "provider": "codex",
+            "context_id": "01a262e2-1470-73a2-ae45-40d8578cabe8",
+            "source_sha256": "f366b71abd56fd73fc7408bcfa22dd2a7da07021b319218b1630acc1fd0f6233",
+            "requests": [
+              {
+                "id": "resp_0cabfe7ec5342954016b1b5cb4681887d284563aa00f8fb253",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 20859,
+                  "cache_write": 0,
+                  "cache_read": 0,
+                  "output": 81
+                },
+                "turn_id": "01a262e2-1964-7f62-a0a3-7c5cdeeb3788"
+              },
+              {
+                "id": "resp_06d624104026e6ea016b1b5cc7cad887d2890fa90f61404537",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 799,
+                  "cache_write": 0,
+                  "cache_read": 20864,
+                  "output": 81
+                },
+                "turn_id": "01a262e2-6537-7832-8484-0d4872def57f"
+              }
+            ],
+            "issues": [],
+            "host_turns": {
+              "01a262e2-1964-7f62-a0a3-7c5cdeeb3788": {
+                "phase": "coordinator-plan",
+                "usage": {
+                  "fresh_input": 20859,
+                  "cache_write": 0,
+                  "cache_read": 0,
+                  "output": 81
+                }
+              },
+              "01a262e2-6537-7832-8484-0d4872def57f": {
+                "phase": "coordinator-review",
+                "usage": {
+                  "fresh_input": 799,
+                  "cache_write": 0,
+                  "cache_read": 20864,
+                  "output": 81
+                }
+              }
+            },
+            "host_totals": {
+              "fresh_input": 21658,
+              "cache_write": 0,
+              "cache_read": 20864,
+              "output": 162
+            },
+            "host_receipts": {
+              "coordinator-plan": "978ec53b4dbd1e707f253adac68e30d9ab353cc6a1c7656f0d8aca6d4da64e99",
+              "coordinator-review": "169ff7408e750065c84c5a0f23bd24e6938e34bb0fb0364376fd1e29a77581a0"
+            }
+          },
+          {
+            "provider": "codex",
+            "context_id": "01a262e2-3060-7e23-b91d-b24b66bba406",
+            "source_sha256": "e3dee7899164b09cb4519fe40f68342a75979b43b4c2daeed987eb9cbbdc4c2e",
+            "requests": [
+              {
+                "id": "resp_01c410b4292df413016b1b5cbb74b887d2b5ae8dc96a64c6cd",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 14320,
+                  "cache_write": 0,
+                  "cache_read": 6272,
+                  "output": 5
+                },
+                "turn_id": "01a262e2-34f8-7e22-af3c-f5725a01271b"
+              },
+              {
+                "id": "resp_075be582e386f1ce016b1b5cc0d10487d28b755d2e556d46ed",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 901,
+                  "cache_write": 0,
+                  "cache_read": 20352,
+                  "output": 37
+                },
+                "turn_id": "01a262e2-4a8c-7e72-8ac1-076bbf7befa3"
+              }
+            ],
+            "issues": [],
+            "host_turns": {
+              "01a262e2-34f8-7e22-af3c-f5725a01271b": {
+                "phase": "resolver-create",
+                "usage": {
+                  "fresh_input": 14320,
+                  "cache_write": 0,
+                  "cache_read": 6272,
+                  "output": 5
+                }
+              },
+              "01a262e2-4a8c-7e72-8ac1-076bbf7befa3": {
+                "phase": "resolver-answer",
+                "usage": {
+                  "fresh_input": 901,
+                  "cache_write": 0,
+                  "cache_read": 20352,
+                  "output": 37
+                }
+              }
+            },
+            "host_totals": {
+              "fresh_input": 15221,
+              "cache_write": 0,
+              "cache_read": 26624,
+              "output": 42
+            },
+            "host_receipts": {
+              "resolver-create": "9da53ce23d7bd971ca439a1bd1380bd95ca8ad7594befa8def13788a4659bf71",
+              "resolver-answer": "0250cd29c83b6b0a4094daa631be9aa7d0886bdcdaa60b7af04c74049102aaed"
+            }
+          }
+        ],
+        "handoff_bytes": {
+          "resolver-answer": 2449,
+          "coordinator-review": 2612
+        },
+        "accepted_frame_sha256": "907ceb34326863aa813b6ef99fd245b6879e4d57795fb0bb7abb331ae5e22d15"
+      },
+      "baseline": {
+        "scope": {
+          "actors": [
+            {
+              "context_id": "01a262e2-7bc1-7df2-8984-fdc0390916f4",
+              "id": "coordinator",
+              "role": "coordinator"
+            },
+            {
+              "attempt_id": "DA-3399d58c-e267-4592-94dd-8fc1410f3f3d",
+              "context_id": "01a262e2-97d6-79a2-b5bc-d7ae995ba8a7",
+              "id": "resolver",
+              "role": "resolver"
+            }
+          ],
+          "operation_id": "DO-2bc85f70-7fbf-57aa-b061-852ebae90ced",
+          "orchestration_hash": "0a11cd0ed5e3635b84f3ea1aa4fdf690e92a4dc97ca633c7196674e136ae00b8",
+          "phase": "ready",
+          "revision": 11
+        },
+        "execution_snapshot": {
+          "common/references/decision-governance.md": "2b5448523ea3bc6b377fe9d5abf657c6b18387e4033afbb950bf9e9dc03fe520",
+          "common/references/validation-policy.md": "4a411d09f2f1a86591c85a1461de1f8de95596b56c55e922d8097b939a58cbda",
+          "common/scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
+          "common/scripts/decision-orchestration.py": "1718054fd434bd8eba0ef5a46886866ccd286314f67e0c662e80e47f1949c7dc",
+          "common/scripts/run-workspaces.py": "445320e3a3353c9f470a71043d4accdfe22fdf0d386ac73dbcdcf666e50455e5",
+          "common/scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
+          "common/scripts/workflow-state.py": "50cae765f705e0921e674b57b0978ee50618cdb5fcaa44dbf7e7a5fc53a92049",
+          "owned-profile": null
+        },
+        "workload_sha256": "f348056ad7917ff50a119c7cf0b6dcb13c02608919e19954356694d6d4b4f0df",
+        "outcome": {
+          "accepted": true,
+          "plan": "accept",
+          "report": {
+            "retry": [
+              "A"
+            ],
+            "hold": [
+              "B",
+              "C",
+              "D",
+              "E"
+            ]
+          },
+          "checks": [
+            {
+              "id": "retry-disposition",
+              "status": "passed",
+              "reference": "check.json"
+            }
+          ],
+          "review": "accepted",
+          "roles": [
+            "coordinator",
+            "resolver"
+          ]
+        },
+        "outcome_sha256": "5e951b4653cc7b69acaf4aac58f84db1907e7c71327131fbfd3745703745a114",
+        "host_contexts": [
+          "01a262e2-7bc1-7df2-8984-fdc0390916f4",
+          "01a262e2-97d6-79a2-b5bc-d7ae995ba8a7"
+        ],
+        "traces": [
+          {
+            "provider": "codex",
+            "context_id": "01a262e2-7bc1-7df2-8984-fdc0390916f4",
+            "source_sha256": "51fe7173fc03c624da1087f209ee5dc984413fa576e39c7a22a25bc926a8d919",
+            "requests": [
+              {
+                "id": "resp_0c70fd2ca45ea77d016b1b5ccea32887d2b5d323c229ea3776",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 13562,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 78
+                },
+                "turn_id": "01a262e2-7fd1-79d0-99cb-1e2784653879"
+              },
+              {
+                "id": "resp_0ebefaf6b66968a5016b1b5ce380d487d29a3478698ca806c0",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 8640,
+                  "cache_write": 0,
+                  "cache_read": 20864,
+                  "output": 84
+                },
+                "turn_id": "01a262e2-d214-7eb2-b550-f40734dd73d7"
+              }
+            ],
+            "issues": [],
+            "host_turns": {
+              "01a262e2-7fd1-79d0-99cb-1e2784653879": {
+                "phase": "coordinator-plan",
+                "usage": {
+                  "fresh_input": 13562,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 78
+                }
+              },
+              "01a262e2-d214-7eb2-b550-f40734dd73d7": {
+                "phase": "coordinator-review",
+                "usage": {
+                  "fresh_input": 8640,
+                  "cache_write": 0,
+                  "cache_read": 20864,
+                  "output": 84
+                }
+              }
+            },
+            "host_totals": {
+              "fresh_input": 22202,
+              "cache_write": 0,
+              "cache_read": 28160,
+              "output": 162
+            },
+            "host_receipts": {
+              "coordinator-plan": "77ae5858924bcba72670d96f0929edc9a14b889566d455b75c9bc1a620d198c4",
+              "coordinator-review": "965bc47f564f9162bacdfd2d1c28c6d93354e9aa0d5da5f319a2727572dd5651"
+            }
+          },
+          {
+            "provider": "codex",
+            "context_id": "01a262e2-97d6-79a2-b5bc-d7ae995ba8a7",
+            "source_sha256": "2ff34589095416f23dccd008f6ffb36e6be9e7b9515c3d64348903833e007277",
+            "requests": [
+              {
+                "id": "resp_0481a643d4171f66016b1b5cd6bae487d28b8eef233fd0c7b1",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 13295,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 5
+                },
+                "turn_id": "01a262e2-9c7a-7212-9939-fab5e54112f7"
+              },
+              {
+                "id": "resp_0ce8d612aaf4e263016b1b5cdc3d1887d2b7297bf472f84a2b",
+                "model": "gpt-6.2-sol",
+                "usage": {
+                  "fresh_input": 1420,
+                  "cache_write": 0,
+                  "cache_read": 20352,
+                  "output": 46
+                },
+                "turn_id": "01a262e2-b5a4-7723-b4b2-45c14fefb096"
+              }
+            ],
+            "issues": [],
+            "host_turns": {
+              "01a262e2-9c7a-7212-9939-fab5e54112f7": {
+                "phase": "resolver-create",
+                "usage": {
+                  "fresh_input": 13295,
+                  "cache_write": 0,
+                  "cache_read": 7296,
+                  "output": 5
+                }
+              },
+              "01a262e2-b5a4-7723-b4b2-45c14fefb096": {
+                "phase": "resolver-answer",
+                "usage": {
+                  "fresh_input": 1420,
+                  "cache_write": 0,
+                  "cache_read": 20352,
+                  "output": 46
+                }
+              }
+            },
+            "host_totals": {
+              "fresh_input": 14715,
+              "cache_write": 0,
+              "cache_read": 27648,
+              "output": 51
+            },
+            "host_receipts": {
+              "resolver-create": "73bd3b9b34ede8bcf359cfafdb1170a41a112d53cbe96bc69cb02dbf1d5418f5",
+              "resolver-answer": "d8e29633bc9d4ad09be8b8839395a02c8d5feec798f2457906484672ff1df62e"
+            }
+          }
+        ],
+        "handoff_bytes": {
+          "resolver-answer": 3739,
+          "coordinator-review": 24855
+        },
+        "accepted_frame_sha256": "0a11cd0ed5e3635b84f3ea1aa4fdf690e92a4dc97ca633c7196674e136ae00b8"
+      }
+    }
+  ]
+}
