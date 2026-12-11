@@ -102,16 +102,69 @@ def instructions(text):
 def branch_operand(text, offset):
     return re.compile(r'[ \t]*(?:(`+)([\w./-]+)\1|([\w./-]+))').match(text, offset)
 
+BRANCH_DESTINATION = re.compile(r"[ \t]+(?:в|to|into)\b", re.I)
+BRANCH_PAIR_START = re.compile(r"\b(?:из|from)\b(?=[ \t])", re.I)
+
+# Keep the original instruction for the authorization digest and subsequent phases.
+LATER_RELEASE = re.compile(
+    r"\b(?:(?:then|after that)[ \t]+(?:release|(?:cut|make|publish)[ \t]+"
+    r"(?:(?:a|the)[ \t]+)?(?:(?:patch|minor|major)[ \t]+)?release)|"
+    r"(?:затем|потом|после этого)[ \t]+(?:выпусти(?:ть)?|опубликуй|опубликовать|сделай|сделать)"
+    r"[ \t]+(?:(?:патч|минорный|мажорный)[- \t]+)?релиз)[ \t]+(?:из|from)\b",
+    re.I,
+)
+RELEASE_MERGE_OPTION = re.compile(
+    r"[ \t]+(?:with[ \t]+merge|without[ \t]+merge|merge[ \t]*=[ \t]*(?:true|false)|"
+    r"с[ \t]+мерд?жем|без[ \t]+(?:merge|мерд?жа|слияния))(?=[ \t]*(?:[.!?;\n]|$))",
+    re.I,
+)
+PR_DIRECTIVE = re.compile(
+    r"\b(?:pr|пр|pull[ \t]+request|source_branch|target_branch|merge|"
+    r"см[е]?рд?ж\w*|смржи|вмерд?ж\w*|мерд?ж\w*|соль[её]м|слей|сливай|сливать|слить|слияния)\b",
+    re.I,
+)
+
+
+def branch_pair(raw, text, offset):
+    source = branch_operand(raw, offset)
+    if not source:
+        return None
+    destination = BRANCH_DESTINATION.match(text, source.end())
+    if not destination:
+        return None
+    target = branch_operand(raw, destination.end())
+    if not target:
+        raise ReviewError('An explicit named target branch is required')
+    return source, target
+
+
+def current_pr_instruction(raw, text):
+    for release in LATER_RELEASE.finditer(text):
+        pair = branch_pair(raw, text, release.end())
+        if not pair:
+            continue
+        end = pair[1].end()
+        if raw[end - 1] != ".":
+            option = RELEASE_MERGE_OPTION.match(text, end)
+            if option:
+                end = option.end()
+        if (PR_DIRECTIVE.search(text, end)
+                or any(branch_pair(raw,text,match.end()) for match in BRANCH_PAIR_START.finditer(text,end))):
+            raise ReviewError('Separate a PR instruction from the subsequent release clause')
+        return text[:release.start()] + " " * (len(text) - release.start())
+    return text
+
+
 def parameters(current_branch, payload):
     raw=instruction_lines(payload.get('instruction','')) if payload.get('instruction_origin','owner')=='owner' else ''
     text=instructions(raw)
-    original=text
+    original=current_pr_instruction(raw,text)
     positive=[];negative=[]
-    for match in re.finditer(r'\bmerge\s*=\s*(true|false)\b',text,re.I):
+    for match in re.finditer(r'\bmerge\s*=\s*(true|false)\b',original,re.I):
         (positive if match[1].casefold()=='true' else negative).append(match.span())
     neg=r'\b(?:без\s+(?:merge|мерд?ж\w*|слияния)|не\s+(?:merge|мерд?ж\w*|см[е]?рд?ж\w*|вмерд?ж\w*|соль[её]м|слей|сливай|сливать|слить)|without\s+merge|do\s+not\s+merge|don[’\x27]t\s+merge|no\s+merge)\b'
-    negative+= [m.span() for m in re.finditer(neg,text,re.I)]
-    scrub=list(text)
+    negative+= [m.span() for m in re.finditer(neg,original,re.I)]
+    scrub=list(original)
     for start,end in negative:
         scrub[start:end]=' '*(end-start)
     affirmative=''.join(scrub)
@@ -131,14 +184,11 @@ def parameters(current_branch, payload):
             operand=branch_operand(raw,match.end())
             if not operand:raise ReviewError('An explicit named '+key+' is required')
             choices[key].append(operand[2] or operand[3])
-    for match in re.finditer(r'\b(?:из|from)\b(?=[ \t])',original,re.I):
-        source=branch_operand(raw,match.end())
-        if source is None:continue
-        destination=re.compile(r'[ \t]+(?:в|to|into)\b',re.I).match(original,source.end())
-        if destination is None:continue
-        target=branch_operand(raw,destination.end())
-        if not target:raise ReviewError('An explicit named target branch is required')
-        choices['source_branch'].append(source[2] or source[3]);choices['target_branch'].append(target[2] or target[3])
+    for match in BRANCH_PAIR_START.finditer(original):
+        pair=branch_pair(raw,original,match.end())
+        if pair:
+            source,target=pair
+            choices['source_branch'].append(source[2] or source[3]);choices['target_branch'].append(target[2] or target[3])
     target_clause=r'\b(?:'+action+r'|then\s+merge|with\s+merge|мерд?жем)(?:[ \t]+(?:эту[ \t]+)?ветку)?[ \t]+(?:в|into|to)\b'
     for match in re.finditer(target_clause,natural_original,re.I):
         target=branch_operand(raw,match.end())
