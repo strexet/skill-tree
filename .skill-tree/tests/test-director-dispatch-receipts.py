@@ -294,6 +294,31 @@ class DispatchTests(unittest.TestCase):
                 self.assertEqual(WF.start(self.child(), 'next', task, workspace=request)['id'], observed['id'])
                 self.assertEqual((self.root / 'source.txt').read_text(), 'Preserve unrelated bytes.\n')
 
+    def test_invalid_modern_reservation_token_prevents_git_and_locator_effects(self):
+        task = self.task()
+        request = self.start_request('invalid-reservation')
+        with patch.object(WS,'create_reserved',side_effect=RuntimeError('Paused before Git')):
+            with self.assertRaisesRegex(RuntimeError,'Paused before Git'):
+                WF.start(self.child(),'next',task,workspace=request)
+        state = json.loads(self.child().state.read_bytes())
+        rid, run = next(iter(state['run_registry']['runs'].items()))
+        run['workspace'].pop('dispatch_owner_token')
+        locator = WS.runtime_file(self.root)
+        original_locator = locator.read_bytes()
+        path = Path(request['worktree'])
+        for token in (None, '', 'None', 'malformed'):
+            with self.subTest(token=token):
+                if token is not None:
+                    run['workspace']['dispatch_owner_token'] = token
+                self.child().state.write_text(WF.dump(state))
+                before = self.child().state.read_bytes()
+                with self.assertRaisesRegex(WS.RunError,'ownership token'):
+                    WS.recover_workspace(WF.Store(self.root,rid),{'resolution':'Inspect the exact stopped reservation'})
+                self.assertEqual(self.child().state.read_bytes(),before)
+                self.assertEqual(locator.read_bytes(),original_locator)
+                self.assertFalse(path.exists())
+                self.assertEqual(WS.git(self.root,'for-each-ref','refs/heads/'+request['branch']), '')
+
     def test_interruption_after_git_before_marker_does_not_claim_existing_work(self):
         task = self.task()
         request = self.start_request()

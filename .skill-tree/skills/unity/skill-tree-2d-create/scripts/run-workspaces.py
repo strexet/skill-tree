@@ -516,8 +516,12 @@ def provision_storage_id(root):
     return hashlib.sha256(os.fsencode(str(common))+b'\0'+f'{status.st_dev}:{status.st_ino}'.encode()).hexdigest()
 
 
-def workspace_owner_token(run):
-    return run.get('provisioning', {}).get('owner_token') or run['workspace'].get('dispatch_owner_token')
+def workspace_owner_token(run, *, required=False):
+    token = run.get('provisioning', {}).get('owner_token') or run['workspace'].get('dispatch_owner_token')
+    if required and (not isinstance(token, str) or re.fullmatch(
+            r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}', token) is None):
+        raise RunError('The reserved workspace lacks a verifiable ownership token')
+    return token
 
 
 def director_dispatched(run):
@@ -554,9 +558,10 @@ def create_reserved(store, run, path):
     if path.resolve() != path:
         raise RunError('The original worktree path changed before Git creation')
     spec = run['workspace']
+    token = workspace_owner_token(run, required=True)
     just_created = not path.exists()
     if just_created:
-        git(store.root, 'worktree', 'add', '--lock', '--reason', workspace_owner_token(run),
+        git(store.root, 'worktree', 'add', '--lock', '--reason', token,
             '-b', spec['branch'], path, spec['base_commit'])
     return creation_owner(store, run, path, just_created=just_created)
 
@@ -589,6 +594,7 @@ def finish_provisioning(store, rid, path):
         locator = runtime(store.root)
         if not run or not locator:
             raise RunError('The reserved workspace owner is unavailable')
+        workspace_owner_token(run, required=True)
         proof = run.get('provisioning', {})
         spec = run['workspace']
         location = locator.get('pending_worktrees', {}).get(rid, locator['worktrees'].get(rid))
