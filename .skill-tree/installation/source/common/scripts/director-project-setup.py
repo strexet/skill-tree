@@ -252,7 +252,9 @@ def run(raw_root, command, request):
             routing = D.WF.owned_module('director_workspace_routing', Path(__file__).with_name('director-project-routing.py'))
             return routing.preview(D, root, workspace, settings, pkg, products, request)
         return {'director':str(root), 'workspace':str(workspace), 'providers':hosts, 'projects':products,
-                'choices':['intake','status','audit','setup'] if products else ['existing','new','later']}
+                'choices':['intake','status','audit','setup'] if products else ['existing','new','later'],
+                'package_update': {'operation':'package-update', 'command':'update-preview',
+                                   'entry':str(root / settings['setup_entry']), 'director':str(root)}}
     if command == 'project-capture-error':
         D._object(request, {'project_id', 'queue_id', 'report'})
         project_id = request['project_id']

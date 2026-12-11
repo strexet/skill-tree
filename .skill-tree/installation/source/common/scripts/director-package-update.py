@@ -1,0 +1,991 @@
+"""Update an installed Director and selected registered Core generations from one sealed release."""
+import argparse
+import contextlib
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import uuid
+
+
+def sibling(name):
+    source = Path(__file__).with_name(name + '.py')
+    spec = importlib.util.spec_from_file_location(name, source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+D = sibling('director-state')
+PROFILE = '.skill-tree/installation/profile.json'
+CACHE = '.skill-tree/artifacts/director/package-updates'
+OUTBOX = '.skill-tree/artifacts/director/package-update-reports'
+FUTURE = '.skill-tree/documents/future.md'
+STATE = '.skill-tree/documents/future.json'
+NAV = '.skill-tree/skill-tree.json'
+LAST = '.skill-tree/installation/.last-transaction.json'
+HEX40 = re.compile(r'[0-9a-f]{40}')
+HEX64 = re.compile(r'[0-9a-f]{64}')
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def seal(data):
+    return digest(json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode())
+
+
+def read(path):
+    if path.is_symlink() or path.exists() and not path.is_file():
+        raise ValueError('Expected an owned regular file: ' + str(path))
+    return path.read_bytes() if path.exists() else None
+
+
+def fingerprint(path):
+    raw = read(path)
+    return digest(raw) if raw is not None else None
+
+
+def object_fields(data, required, optional=()):
+    require(isinstance(data, dict) and set(required) <= data.keys() <= set(required) | set(optional),
+            'Select the exact supported update input fields')
+
+
+def service_root(selected, operation=None):
+    root = D._root(str(Path(selected).absolute()))
+    homes = [D._safe_path(root, key) for key in ('.skill-tree/.director', '.skill-tree-director')]
+    profiles = [home for home in homes if (home / 'workspace.json').is_file()]
+    direct = read(D._safe_path(root, PROFILE))
+    if direct is not None and json.loads(direct).get('flavor') == 'director':
+        require(not profiles, 'Ambiguous Director installations')
+        return root
+    if len(profiles) == 1:
+        root = D._root(str(profiles[0]))
+        if read(D._safe_path(root, PROFILE)) is not None:
+            return root
+    else:
+        require(not profiles,'Ambiguous Director installations')
+    # A native rename can briefly remove the original profile. Only its sealed journal
+    # may claim this otherwise unrecognizable service directory.
+    require(operation is not None, 'Select one installed Director workspace')
+    job = journal(root,operation)
+    plan = job['plan']
+    step = job['steps']['director']
+    require(plan['recipients'][0]['root'] == str(root) and step['status'] in ('applying','rolling-back'),
+            'The receiving Director profile is unavailable')
+    path = D._safe_path(root,'.skill-tree/installation/.journal.json')
+    raw = read(path)
+    require(raw is not None,'The original guarded Director journal is missing')
+    marker = json.loads(raw).get('guarded_operation',{})
+    original = native_id(operation,'director')
+    if step['status'] == 'rolling-back':
+        pin = json.loads(read(D._safe_path(job_dir(root,operation),'rollback-director.json')))
+        require(marker == {'id':original,'kind':'release-rollback','request_sha256':job['seal']}
+                and pin['sha256'] == digest(raw),'The missing Director has a different rollback journal')
+    else:
+        receipt = json.loads(read(D._safe_path(root,'.skill-tree/artifacts/setup-operations/'+original+'.json')))
+        require(receipt.get('activation_journal_sha256') == digest(raw) and receipt.get('operation_id') == original
+                and marker == {'id':original, 'request_sha256':receipt.get('request_sha256')},
+                'The missing Director has a different guarded activation')
+    return root
+
+
+def anchors(root):
+    metadata = root.stat()
+    return {'root': str(root), 'device': metadata.st_dev, 'inode': metadata.st_ino}
+
+
+def file_map(root, paths, exclusions=()):
+    result = {}
+    def visit(path):
+        relative = path.relative_to(root).as_posix()
+        if relative in exclusions or path.name in {'__pycache__', '.DS_Store'}:
+            return
+        require(not path.is_symlink(), 'Symlink in protected data: ' + relative)
+        if path.is_dir():
+            for child in sorted(path.iterdir()):
+                visit(child)
+        elif path.exists():
+            result[relative] = fingerprint(path)
+    for relative in paths:
+        visit(D._safe_path(root, relative))
+    return result
+
+
+def receiving_git(root):
+    probe = D.WS.local_git(root, 'rev-parse', '--show-toplevel', accepted=(0,128))
+    if probe.returncode:
+        # A present or broken repository cannot be silently treated as a non-Git service.
+        require(not (root / '.git').exists(), 'The receiving Git ownership could not be verified')
+        return None
+    checkout = Path(os.fsdecode(probe.stdout).strip()).resolve(strict=True)
+    require(checkout == root, 'The receiving directory must own its Git checkout')
+    common = D._checkout_common(root)
+    listing = D.WS.local_git_text(root, 'worktree', 'list', '--porcelain')
+    require(sum(line.startswith('worktree ') for line in listing.splitlines()) == 1,
+            'An additional Git worktree overlaps the selected canonical checkout')
+    locator = D.WS.read_runtime(common / 'skill-tree-runtime.json')
+    if locator is not None:
+        require(Path(locator['canonical_root']) == root and not any(locator.get(key) for key in
+                ('worktrees','pending_worktrees','unverified_worktrees')), 'Active or retained worktrees overlap this recipient')
+        D._inspect_owner(root)
+    return {**anchors(common), 'checkout': str(root), 'locator_sha256': fingerprint(common/'skill-tree-runtime.json'),
+            'head': D.WS.local_git_text(root,'rev-parse','--verify','HEAD'),
+            'ref': D.WS.local_git_text(root,'symbolic-ref','--quiet','HEAD')}
+
+
+def director_git(root):
+    # A dedicated coordinator can own a Git checkout inside a product workspace.
+    # Check that checkout as well as a genuinely co-located host, including each live queue.
+    workspace = D.director_workspace(root)
+    places = [root] if workspace is None else [workspace] + ([root] if (root/'.git').exists() else [])
+    observations = []
+    for path in places:
+        git = receiving_git(path)
+        if git is not None:
+            observations.append(git)
+        if path != root and (path/STATE).is_file():
+            assert_idle(json.loads(read(D._safe_path(path, STATE))))
+    return observations
+
+
+def checkout_identity(registry, root, selection):
+    areas, bindings, hashes = registry._load()
+    result = [{'id': 'director', 'kind': 'director', **anchors(root), 'registry': hashes, 'git': director_git(root)}]
+    seen = {root}
+    for project in selection:
+        area = (areas or {}).get('areas', {}).get(project)
+        require(area and area.get('scope') == '.' and area.get('role') != 'source-maintenance'
+                and area.get('interface', {}).get('kind') == 'skill-tree' and 'core-task' in area.get('capabilities', [])
+                and ('install' in area.get('allowed_effects', []) or
+                     {'intake','process','launch'} <= set(area.get('allowed_effects', []))),
+                'Select a registered whole Core project with installation or project operation authority: ' + project)
+        checkout = D._objective_helper()._child_root(areas, bindings, project)
+        require(all(other.get('queue_id') != area['queue_id'] for other in areas['areas'].values()
+                    if other.get('role') == 'source-maintenance'),
+                'A source-maintenance owner cannot receive a product update')
+        require(checkout not in seen, 'Two recipients resolve to the same physical installation')
+        require(not any(checkout.is_relative_to(path) or path.is_relative_to(checkout) for path in seen
+                        if {path, checkout} != {D.director_workspace(root), root}),
+                'Overlapping receiving installation roots')
+        seen.add(checkout)
+        binding = bindings['queues'][area['queue_id']]
+        git = receiving_git(checkout)
+        require(git is not None and git['root'] == binding['git_common_dir'], 'The registered Git owner changed')
+        result.append({'id': project, 'kind': 'core', **anchors(checkout), 'owner': binding,
+                       'queue_id': area['queue_id'], 'repository_id': area['repo_id'], 'git': [git]})
+    return result
+
+
+def descriptor(root):
+    if root.name not in ('.director', '.skill-tree-director'):
+        return {}
+    workspace = D.director_workspace(root)
+    require(workspace is not None, 'Unsupported dedicated Director workspace location')
+    raw = read(D._safe_path(root, 'workspace.json'))
+    require(raw is not None, 'The dedicated Director workspace descriptor is missing')
+    value = json.loads(raw)
+    require(value.get('schema') == 1 and value.get('kind') == 'director-workspace'
+            and isinstance(value.get('providers'), list) and value['providers'],
+            'The dedicated Director workspace descriptor is invalid')
+    profile = json.loads(read(D._safe_path(root, PROFILE)))
+    recorded = {p for item in profile['destinations'].values() for p in item.get('providers', [item['provider']])}
+    require(recorded == set(value['providers']), 'The Director service and launcher providers differ')
+    providers = json.loads(read(D._safe_path(root, '.skill-tree/installation/source/config/providers.json')))['providers']
+    packages = {p['id']: p for p in providers}
+    files = {str(root / 'workspace.json'): digest(raw)}
+    selections = []
+    for provider in value['providers']:
+        p = packages[provider]
+        rel = Path('' if provider == 'generic' else p['projectPath']) / 'skill-tree-director/SKILL.md'
+        launcher = D._safe_path(workspace, rel.as_posix())
+        content = read(launcher)
+        directory = Path('' if provider == 'generic' else p['projectPath'])
+        setup = (directory / 'skill-tree-director-setup/scripts/director-entry.py').as_posix()
+        selections.append(setup)
+        require(set(profile['destinations'][(directory / 'skill-tree-director-setup').as_posix()]['files']) >=
+                {'scripts/director-entry.py'} and (root / setup).is_file(),
+                'The workspace setup entry is not owned by its provider')
+        require(launcher.parent.is_dir() and sorted(p.name for p in launcher.parent.iterdir()) == ['SKILL.md'],
+                'The workspace launcher directory contains unowned files')
+        require(content and b'name: skill-tree-director' in content and
+                root.relative_to(workspace).as_posix().encode() in content and b'director-entry.py' in content,
+                'Missing or foreign Director workspace launcher')
+        files[str(launcher)] = digest(content)
+    require(selections[0] == value.get('setup_entry'), 'The dedicated descriptor points to another setup entry')
+    return files
+
+
+def assert_idle(state):
+    registry = state.get('run_registry') or {}
+    require(not state.get('active_run') and not registry.get('claims') and not registry.get('resources') and
+            all(run.get('phase') in ('completed','cancelled') for run in registry.get('runs', {}).values()) and
+            not any(row.get('stage') == 'implementing' for row in state.get('task_progress', {}).values()),
+            'The recipient has active work, claims or resource reservations')
+
+
+def protected(root):
+    files = file_map(root, ['.skill-tree/documents', '.skill-tree/director', '.skill-tree/artifacts',
+                            '.skill-tree/history', '.skill-tree/config', '.skill-tree/decisions',
+                            '.skill-tree/clarifications', '.skill-tree/run-evidence',
+                            '.skill-tree/installation/plugins.json', '.skill-tree/installation/plugins'],
+                     {CACHE, OUTBOX, FUTURE, STATE})
+    for relative in ('.skill-tree/.writer-lock', '.skill-tree/.transaction.json'):
+        require(not D._safe_path(root, relative).exists(), 'A live workflow writer or transaction needs its checkpoint')
+    runs = D._safe_path(root, '.skill-tree/director/runs')
+    if runs.is_dir():
+        for path in runs.glob('*.json'):
+            run = json.loads(read(path))
+            require(run.get('phase') in ('completed', 'cancelled') or
+                    run.get('status') in ('completed','cancelled'), 'A Director run is active')
+    markdown = read(D._safe_path(root, FUTURE))
+    state = read(D._safe_path(root, STATE))
+    require((markdown is None) == (state is None), 'Incomplete task source or state at the receiving root')
+    if state is not None:
+        assert_idle(json.loads(state))
+        # The queue owner checks all task IDs, metadata, source hash and outcome projection.
+        D.WF.Store(root, route_queue=False, neutral=True).load()
+    nav = read(D._safe_path(root, NAV))
+    return {'files': files, 'markdown': markdown.decode() if markdown is not None else None,
+            'state': json.loads(state) if state is not None else None,
+            'state_sha256': digest(state) if state is not None else None,
+            'navigation': json.loads(nav) if nav is not None else None}
+
+
+def unchanged_or_pending(old, current):
+    changed = [key for key, value in old['files'].items() if current['files'].get(key) != value]
+    require(not changed, 'Protected project data changed: ' + ', '.join(changed[:3]))
+    extra = set(current['files']) - set(old['files'])
+    if old == current:
+        return
+    original, latest = old['markdown'], current['markdown']
+    require(original is not None and latest is not None, 'The receiving task source changed')
+    before = {item['id'] for item in D.WF.parse(original)}
+    lines = latest.splitlines(keepends=True)
+    added = [row for row in D.WF.parse(latest) if row['id'] not in before]
+    require(added and all(row['queue'] == 'Pending Queue' and D.WF.valid_id(row['id'], 'P') for row in added),
+            'Only new native Pending captures may extend the protected queue')
+    batches = {D.WF.intake_receipt_path(batch) for row in added for batch in row.get('intake_batch_ids', [])}
+    require(extra == batches.difference(old['files']), 'Unexpected added protected files: ' + ', '.join(sorted(extra - batches)[:3]))
+    for row in reversed(added):
+        del lines[row['start']:row['end']]
+    require(''.join(lines) == original, 'An existing task or its surrounding source changed')
+    old_state, live_state = old['state'], current['state']
+    require({k:v for k,v in old_state.items() if k not in ('tasks','source_hash')} ==
+            {k:v for k,v in live_state.items() if k not in ('tasks','source_hash')},
+            'Protected task progress, claims or active state changed')
+    require(live_state['source_hash'] == digest(latest.encode()) and live_state['tasks'] == D.WF.index(latest),
+            'The native Pending index or source hash is inconsistent')
+    nav1, nav2 = old['navigation'], current['navigation']
+    if nav1 != nav2:
+        require(isinstance(nav1, dict) and isinstance(nav2, dict),
+                'Protected navigation changed without an original navigation manifest')
+        # Native intake refreshes the future.md digest and may rebuild the owned package catalog.
+        normalized = dict(nav2, source_digests=nav1.get('source_digests'), catalog=nav1.get('catalog'))
+        require(normalized == nav1 and nav2.get('source_digests') == {**nav1.get('source_digests', {}),
+                FUTURE: digest(latest.encode())}, 'Unrelated navigation metadata changed')
+
+
+# Execute the release's own planner, installer and retained-generation rollback.
+# Python re-observes the business data after each native effect. The installer
+# also checks the same read frontier while it holds its ordinary writer lock.
+NATIVE = r"""
+const fs = require('node:fs'), path = require('node:path');
+const cp = require('node:child_process');
+const request = JSON.parse(fs.readFileSync(0,'utf8'));
+const {source, root, mode, nativeId, proof, observation, accepted} = request;
+const core = require(path.join(source,'lib/installation.js'));
+const c = require(path.join(source,'lib/composer.js'));
+const observed = p => fs.existsSync(p) ? c.hash(fs.readFileSync(p)) : null;
+const profilePath = c.safe(root,core.PROFILE);
+const need = (condition, message) => {if (!condition) throw Error(message);};
+const same = (a,b) => c.json(a) === c.json(b);
+const host=require('node:os').hostname();
+const marker={kind:'release-rollback',id:nativeId,request_sha256:proof};
+function writeRecord(target, data, exclusive=false) {
+  const temp=target+'.'+require('node:crypto').randomUUID();
+  const fd=fs.openSync(temp,'wx',0o600);
+  try{fs.writeFileSync(fd,c.json(data));fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
+  try{
+    if(exclusive){
+      try{fs.linkSync(temp,target);}catch(error){
+        if(error.code!=='EEXIST')throw error;
+        need(same(JSON.parse(fs.readFileSync(target)),data),'The sealed native record changed');
+      }
+    }else fs.renameSync(temp,target);
+    if(process.platform!=='win32'){
+      const dir=fs.openSync(path.dirname(target),'r');
+      try{fs.fsyncSync(dir);}finally{fs.closeSync(dir);}
+    }
+  }finally{fs.rmSync(temp,{force:true});}
+}
+function lockInfo(file) {
+  const meta=fs.lstatSync(file,{bigint:true,throwIfNoEntry:false});
+  if(!meta)return null;
+  need(meta.isFile()&&!meta.isSymbolicLink(),'Invalid native installation lock');
+  return {file,dev:String(meta.dev),ino:String(meta.ino),bytes:observed(file)};
+}
+function captureLock(){
+  const stamp={pid:process.pid,host};
+  const files=[...new Set([root,core.queueRoot(root)])].map(dir=>c.safe(dir,core.INSTALL+'/.install-lock'));
+  const locks=files.map(file=>{
+    const current=lockInfo(file);
+    need(current&&same(JSON.parse(fs.readFileSync(file)),stamp),'The installer does not own its lock');
+    return current;
+  });
+  writeRecord(request.lockPin,{root,nativeId,proof,...stamp,locks});
+}
+function reclaimLock(){
+  if(!request.lockPin||!fs.existsSync(request.lockPin))return;
+  const held=JSON.parse(fs.readFileSync(request.lockPin));
+  need(held.root===root&&held.nativeId===nativeId&&held.proof===proof&&held.host===host&&
+       Number.isSafeInteger(held.pid)&&held.pid>0,'The native lock proof belongs to another operation');
+  const possible=new Set([root,core.queueRoot(root)].map(dir=>c.safe(dir,core.INSTALL+'/.install-lock')));
+  for(const entry of held.locks){
+    need(possible.has(entry.file),'The native lock proof points outside the approved owner');
+    const actual=lockInfo(entry.file);
+    if(!actual)continue;
+    need(same(actual,entry)&&same(JSON.parse(fs.readFileSync(entry.file)),{pid:held.pid,host}),
+         'A different native installation lock requires its own recovery');
+    try{process.kill(held.pid,0);throw Error('The previous native installation process still owns its lock');}
+    catch(error){if(error.code!=='ESRCH')throw error;}
+    need(same(lockInfo(entry.file),entry),'The native installation lock changed during recovery');
+    fs.unlinkSync(entry.file);
+  }
+}
+function rollbackPin(bytes){
+  const journal=JSON.parse(bytes);
+  need(journal.project_root===root&&same(journal.guarded_operation,marker),'Foreign native rollback generation');
+  writeRecord(request.rollbackPin,{root,nativeId,proof,previous:request.last,sha256:c.hash(bytes)},true);
+}
+function frontier() {
+  for (const [file,expected] of Object.entries(observation.files)) {
+    const current = fs.lstatSync(file,{throwIfNoEntry:false});
+    need(!current || current.isFile() && !current.isSymbolicLink(),'Invalid protected input: '+file);
+    need(observed(file) === expected,'Protected input changed during activation: '+file);
+  }
+  for(const entry of observation.directories){
+    const location=fs.statSync(entry.root,{bigint:true});
+    need(fs.realpathSync(entry.root)===entry.root && String(location.dev)===entry.device &&
+         String(location.ino)===entry.inode,'The receiving directory changed');
+  }
+  for(const g of observation.git) {
+    const git=(...args)=>cp.execFileSync('git',['-C',g.checkout,...args],{encoding:'utf8'}).trim();
+    need(fs.realpathSync(git('rev-parse','--show-toplevel'))===g.checkout && git('rev-parse','--verify','HEAD')===g.head &&
+         git('symbolic-ref','--quiet','HEAD')===g.ref &&
+         fs.realpathSync(git('rev-parse','--path-format=absolute','--git-common-dir'))===g.root &&
+         git('worktree','list','--porcelain').split('\n').filter(line=>line.startsWith('worktree ')).length===1,
+         'The registered receiving Git checkout or worktrees changed');
+  }
+}
+function verifyOld(){
+  const p=core.receipt(root,true);
+  core.verifyOwned(root,p);
+  const old=c.safe(root,core.INSTALL+'/source');
+  need(p.bundle_digests[core.INSTALL+'/source/lib/installation.js'],'Original owned installer missing');
+  require(path.join(old,'lib/installation.js')).verify(root,old);
+  return p;
+}
+function describe(plan){
+  const before=plan.old, after=plan.profile;
+  const destinations=p=>Object.fromEntries(Object.entries(p.destinations).map(([rel,record])=>
+    [rel,{name:record.name,provider:record.provider,providers:[...(record.providers||[record.provider])].sort()}]));
+  need(same(destinations(before),destinations(after)),'The update would change installed provider selection');
+  const owned=new Set([core.PROFILE,...Object.keys(before.destinations),...Object.keys(before.bridges||{}),
+    ...Object.keys(after.bridges||{}),...Object.keys(before.bundle_digests),...Object.keys(after.bundle_digests)]);
+  need(plan.delta.every(name=>owned.has(name)),'Native plan would overwrite protected or unowned data');
+  // Include exact inputs and next bytes of every planned write, including owner text surrounding managed bridges.
+  const delta=Object.fromEntries([...plan.delta].sort().map(rel=>[rel,
+    {before:plan.expected[rel],after:c.hash(c.json(plan.changes[rel]))}]));
+  const oldHash=observed(profilePath), newHash=c.hash(c.json(after));
+  need(oldHash!==newHash || !plan.delta.length,'Equal profile receipts cannot authorize other activation writes');
+  return {before:oldHash,after:newHash,flavor:before.flavor,
+    from_version:before.source_version,version:after.source_version,
+    bridges:Object.keys(before.bridges||{}).sort(),destinations:destinations(before),delta};
+}
+function options(plan){
+  return {bridges:plan.bridges,operationId:nativeId,guardedActivationProof:proof,recoverPluginPending:false};
+}
+function original(plan){
+  return core.guardedInstallOperation(root,source,plan.flavor,[],options(plan));
+}
+function verifyNew(plan){
+  const current=core.verify(root,source);
+  need(observed(profilePath)===plan.after && current.source_version===plan.version,'Incorrect installed release');
+  if(plan.before!==plan.after)
+    need(original(plan).activated,'The updated generation lacks its original native activation');
+  return {profile:current,delta:[],action:'verified approved activation'};
+}
+function run(){
+  frontier();
+  if(['preview','old','new'].includes(mode)){
+    for(const dir of new Set([root,core.queueRoot(root)]))
+      need(!fs.lstatSync(c.safe(dir,core.INSTALL+'/.install-lock'),{throwIfNoEntry:false}),
+           'A native installation lock requires its original owner or verified operation recovery');
+  }
+  if(mode==='preview'){
+    const p=verifyOld();
+    if(request.workspace){
+      // The public Director dry-run applies its exact current/historical launcher ownership checks.
+      require(path.join(source,'lib/director-workspace.js')).installDirector(request.workspace,source,[],{dryRun:true});
+    }
+    return describe(core.plan(root,source,p.flavor,[],{bridges:Object.keys(p.bridges||{}).sort()}));
+  }
+  if(mode==='old') {verifyOld();need(observed(profilePath)===accepted.before,'Original generation changed');return {};}
+  if(mode==='apply'||mode==='rollback'){
+    const pending=c.safe(root,core.transactionPaths().journal);
+    if(fs.existsSync(pending)){
+      if(mode==='apply')need(accepted.before!==accepted.after&&original(accepted).journal,
+                            'The pending installation lacks its original operation');
+      else{
+        need(fs.existsSync(request.rollbackPin),'The pending rollback has no original sealed proof');
+        const pin=JSON.parse(fs.readFileSync(request.rollbackPin));
+        need(pin.root===root&&pin.nativeId===nativeId&&pin.proof===proof&&pin.previous===request.last&&
+             pin.sha256===observed(pending)&&same(JSON.parse(fs.readFileSync(pending)).guarded_operation,marker),
+             'The original sealed rollback journal changed');
+      }
+    }
+    reclaimLock();
+  }
+  if(mode==='apply' && accepted.before===accepted.after){
+    // A verified no-op must preserve the previous installer's retained rollback generation.
+    core.locked(root,()=>{captureLock();frontier();verifyNew(accepted);},{recoverPending:false,recoverPluginPending:false});
+  }
+  if(mode==='apply' && accepted.before!==accepted.after){
+    const check=()=>{
+      captureLock();frontier();
+      const p=observed(profilePath), operation=original(accepted);
+      need(p===accepted.before || p===accepted.after && (accepted.before===accepted.after || operation.activated || operation.journal)
+        || p===null && core.guardedMissingDestination(root,operation,core.PROFILE,accepted.before,accepted.after),
+        'The original receiving generation or its guarded transaction changed');
+    };
+    core.install(root,source,accepted.flavor,[],{...options(accepted),beforeActivationRecovery:check,
+      verifyActivationReplay:()=>verifyNew(accepted),guardPlan:plan=>{
+        check();
+        if(observed(profilePath)===accepted.after && accepted.before!==accepted.after) {
+          verifyNew(accepted);need(!plan.delta.length,'The activated release has unexpected changes');
+        } else {need(same(describe(plan),accepted),'The approved native installation plan changed');}
+      }});
+  }
+  if(mode==='apply' || mode==='new'){
+    verifyNew(accepted);
+    const last=c.safe(root,core.transactionPaths().last);
+    const receipt=c.safe(root,'.skill-tree/artifacts/setup-operations/'+nativeId+'.json');
+    return {last_sha256:observed(last),native_receipt_sha256:observed(receipt)};
+  }
+  if(mode==='rollback'){
+    if(accepted.before!==accepted.after){
+      need(typeof core.resumeRollback==='function','The installer lacks sealed native rollback recovery');
+      const pending=fs.existsSync(c.safe(root,core.transactionPaths().journal));
+      let pin=fs.existsSync(request.rollbackPin)?JSON.parse(fs.readFileSync(request.rollbackPin)):null;
+      if(pin)need(pin.root===root&&pin.nativeId===nativeId&&pin.proof===proof&&pin.previous===request.last,
+                  'The retained rollback is bound to another installation');
+      if(pending || pin && observed(c.safe(root,core.transactionPaths().last))===pin.sha256){
+        need(pin,'The pending rollback has no original sealed proof');
+        core.resumeRollback(root,marker,pin.sha256,()=>{captureLock();frontier();});
+      }else{
+        core.rollback(root,{guard:()=>{
+          captureLock();frontier();verifyNew(accepted);
+          need(observed(c.safe(root,core.transactionPaths().last))===request.last,'The retained rollback generation changed');
+        },operation:marker,sealJournal:rollbackPin});
+      }
+    }
+    verifyOld();need(observed(profilePath)===accepted.before,'Rollback did not restore the accepted original generation');
+    return {};
+  }
+  throw Error('Unsupported native update action');
+}
+try {process.stdout.write(JSON.stringify(run()));}
+catch(error){process.stderr.write(error.message);process.exitCode=2;}
+"""
+
+
+def observation(service, recipient, actual, launchers):
+    root = Path(recipient['root'])
+    files = {str(root / name): value for name, value in actual['files'].items()}
+    for key in (FUTURE, STATE, NAV, '.skill-tree/.transaction.json'):
+        files[str(root / key)] = fingerprint(D._safe_path(root, key))
+    files.update(launchers)
+    for key in (D.REGISTRY, D.BINDINGS):
+        files[str(service / key)] = fingerprint(D._safe_path(service, key))
+    paths = [root, service]
+    for git in recipient['git']:
+        common = Path(git['root'])
+        paths.append(common)
+        path = common / 'skill-tree-runtime.json'
+        files[str(path)] = git['locator_sha256']
+        checkout = Path(git['checkout'])
+        if checkout != root:
+            paths.append(checkout)
+            for key in (STATE, '.skill-tree/.writer-lock', '.skill-tree/.transaction.json'):
+                files[str(checkout / key)] = fingerprint(D._safe_path(checkout, key))
+    directories = [{k: str(v) for k,v in anchors(path).items()} for path in dict.fromkeys(paths)]
+    return {'coordinator':str(service),'files': files, 'directories': directories, 'git': recipient['git']}
+
+
+def native_id(operation, recipient):
+    return 'OP-' + str(uuid.uuid5(uuid.NAMESPACE_URL, (operation or '') + '/' + recipient))
+
+
+def native(source, mode, rec, observed, plan=None, operation=None, proof=None, last=None):
+    directory = job_dir(Path(observed['coordinator']),operation) if operation and mode in ('apply','rollback') else None
+    operation = native_id(operation, rec['id'])
+    workspace = D.director_workspace(Path(rec['root'])) if rec['kind'] == 'director' else None
+    payload = {'source': str(source), 'root': rec['root'], 'workspace': str(workspace) if workspace else None,
+               'mode': mode, 'nativeId': operation,
+               'observation': observed, 'accepted': plan, 'proof': proof, 'last': last,
+               'lockPin':str(D._safe_path(directory,'native-lock-'+rec['id']+'.json')) if directory else None,
+               'rollbackPin':str(D._safe_path(directory,'rollback-'+rec['id']+'.json')) if directory else None}
+    env = D.WS.local_git_environment()
+    for name in ('NODE_PATH', 'NODE_OPTIONS'):
+        env.pop(name, None)
+    result = subprocess.run(['node', '-e', NATIVE], input=json.dumps(payload),
+                            env=env, text=True, capture_output=True, timeout=300)
+    require(result.returncode == 0, result.stderr.strip() or 'The native installer did not acknowledge the update')
+    return json.loads(result.stdout)
+
+
+def version(value):
+    require(isinstance(value, str) and re.fullmatch(r'\d+\.\d+\.\d+', value), 'Unsupported release version')
+    return tuple(int(part) for part in value.split('.'))
+
+
+def migration(manifest, plan):
+    require(version(plan['from_version']) <= version(manifest['version']), 'A release downgrade needs an explicit migration')
+    routes = manifest.get('migrations', {})
+    require(plan['version'] == manifest['version'] and routes.get('schema') == 1 and
+            routes.get('routes', {}).get(plan['from_version']) == ['owned-installer-refresh'],
+            'No supported owned installation migration for ' + str(plan.get('from_version')))
+
+
+def save(path, data):
+    D.WS.atomic(path, data)
+    if os.name == 'nt':  # Windows FlushFileBuffers applies to the atomic temporary file.
+        return
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def job_dir(root, operation):
+    require(isinstance(operation, str) and D.WF.valid_id(operation, 'DU'), 'Select an exact update operation ID')
+    return D._safe_path(root, CACHE + '/' + operation)
+
+
+@contextlib.contextmanager
+def coordinator(root):
+    directory = D._safe_path(root, CACHE)
+    directory.mkdir(parents=True, exist_ok=True)
+    file = D._safe_path(root, CACHE + '/.lock')
+    fd = os.open(file, os.O_RDWR | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    try:
+        opened = os.fstat(fd)
+        require(stat.S_ISREG(opened.st_mode) and not file.is_symlink() and os.path.samestat(opened,file.stat()),
+                'Invalid release coordinator lock')
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                if opened.st_size == 0:
+                    os.write(fd,b'0')
+                os.lseek(fd,0,os.SEEK_SET)
+                msvcrt.locking(fd,msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(fd,fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise ValueError('Another Director release operation is in progress') from exc
+        yield
+    finally:
+        os.close(fd)
+
+
+def journal(root, operation):
+    path = D._safe_path(job_dir(root, operation), 'journal.json')
+    raw = read(path)
+    require(raw is not None, 'Selected prepared update operation is unavailable')
+    job = json.loads(raw)
+    require(job.get('operation_id') == operation and job.get('schema') == 1 and
+            job.get('owner') == anchors(root), 'The update journal belongs to another installation')
+    if job.get('plan'):
+        require(job.get('seal') == seal(job['plan']) and job['plan']['owner'] == job['owner']
+                and job['plan']['operation_id'] == operation, 'The prepared operation seal changed')
+    return job
+
+
+def persist(root, job):
+    save(D._safe_path(job_dir(root, job['operation_id']), 'journal.json'), job)
+
+
+def summary(job):
+    plan = job.get('plan') or {}
+    return {'ok': True, 'operation_id': job['operation_id'], 'status': job['status'],
+            'seal': job.get('seal'), 'revision': job.get('revision'), 'version': plan.get('version'),
+            'archive_sha256':plan.get('sha256'),
+            'recipients': [{**{k: row[k] for k in ('id','kind','root')},
+                            **{k:plan['native'][row['id']][k] for k in ('flavor','from_version','version','before','after')},
+                            **job['steps'][row['id']]}
+                           for row in plan.get('recipients', [])], 'failures': job.get('failures', [])}
+
+
+def fail(root, job, recipient, stage, error):
+    detail = str(error) or type(error).__name__
+    state = dict(job.get('before', {}).get(recipient, {}))
+    step = job.get('steps', {}).get(recipient, {})
+    rec = next((r for r in (job.get('plan') or {}).get('recipients',[]) if r['id'] == recipient),None)
+    if rec:
+        try:
+            profile = read(D._safe_path(Path(rec['root']), PROFILE))
+            if profile:
+                state = {'profile_sha256':digest(profile),'installed_version':json.loads(profile).get('source_version')}
+                if step.get('status') == 'applied' and state['profile_sha256'] == job['plan']['native'][recipient]['after']:
+                    state['installed_revision'] = job['revision']
+        except (ValueError,OSError):
+            state = {}
+    report = sibling('director-update-report').record_failure(root, job['operation_id'], recipient, stage,
+                  job.get('revision') or 'unresolved', detail, original=job.get('original') or job.get('original_request'),
+                  state={**state,'attempted_version':job.get('attempted_version'),
+                         'recovery':step.get('status', job['status'])})
+    failures = job.setdefault('failures', [])
+    failures[:] = [f for f in failures if f['occurrence_id'] != report['occurrence_id']] + [report]
+    persist(root, job)
+    return {**summary(job), 'ok': False, 'error': detail, 'recipient': recipient, 'stage': stage}
+
+
+def fresh(revision):
+    require(sibling('director-release-package').discover_main() == revision,
+            'The official main release changed since selection')
+
+
+@contextlib.contextmanager
+def package(directory, expected, revision):
+    archive = D._safe_path(directory, 'package.tar')
+    require(fingerprint(archive) == expected, 'The sealed cached release archive changed')
+    with tempfile.TemporaryDirectory(prefix='skill-tree-release-') as tmp:
+        target = Path(tmp) / 'package'
+        manifest = sibling('director-release-package').unpack_package(archive, expected, revision, target)
+        source = target / '.skill-tree'
+        require(manifest.get('revision') == revision and (source / 'bin/install.js').is_file(),
+                'The release manifest or owned installer is unavailable')
+        yield source, manifest
+
+
+def original_binding(value):
+    if value is None:
+        return None
+    object_fields(value, ('path','queue_id'))
+    return sibling('director-update-report').bind_original(value['path'], value['queue_id'])
+
+
+def preview(root, request):
+    operation = 'DU-' + str(uuid.uuid4())
+    directory = job_dir(root, operation)
+    directory.mkdir(mode=0o700, parents=True)
+    job = {'schema': 1, 'operation_id': operation, 'owner': anchors(root), 'status': 'preparing', 'steps': {}}
+    recipient = 'director'
+    persist(root,job)
+    try:
+        object_fields(request, ('projects',), ('package','sha256','revision','original'))
+        trio = {'package','sha256','revision'} & request.keys()
+        require(not trio or len(trio) == 3, 'Supply all three approved release archive fields or select the official main')
+        job['original'] = sibling('director-update-report').default_original(root)
+        if request.get('original') is not None:
+            object_fields(request['original'], ('path','queue_id'))
+            job['original_request'] = request['original']
+            try:
+                selected = original_binding(request['original'])
+                require(not job['original'] or job['original'] == selected, 'A different original is already configured')
+                job['original'] = selected
+            except (OSError,ValueError,RuntimeError) as error:
+                job['original'] = None
+                job['original_hold'] = str(error)
+        selection = request['projects']
+        require(isinstance(selection, list) and all(D._token(s) and len(s)<=100 and s != 'director' for s in selection)
+                and len(set(selection)) == len(selection), 'Select distinct registered receiving project IDs')
+        cached = directory / 'package.tar'
+        if trio:
+            revision, expected = request['revision'], request['sha256']
+            require(isinstance(revision, str) and HEX40.fullmatch(revision) and
+                    isinstance(expected, str) and HEX64.fullmatch(expected), 'Select an exact release SHA and archive SHA-256')
+            job['revision'] = revision
+            persist(root,job)
+            # Rebuild from the canonical pinned Git object before loading anything from the supplied archive.
+            # A caller can otherwise give a different, internally consistent archive the same revision label.
+            with tempfile.TemporaryDirectory(prefix='skill-tree-official-') as tmp:
+                official = sibling('director-release-package').build_package(revision,Path(tmp)/'official.tar.gz')
+            require(official['revision'] == revision and official['sha256'] == expected,
+                    'The supplied archive SHA-256 differs from the official main release')
+            archive = Path(request['package'])
+            require(archive.is_absolute() and archive == archive.resolve(strict=True) and archive.is_file(),
+                    'Select the original absolute path to the release archive')
+            with archive.open('rb') as src, cached.open('xb') as dest:
+                shutil.copyfileobj(src, dest)
+                dest.flush()
+                os.fsync(dest.fileno())
+        else:
+            release = sibling('director-release-package')
+            revision = release.discover_main()
+            require(isinstance(revision,str) and HEX40.fullmatch(revision), 'Invalid official main revision')
+            job['revision'] = revision
+            persist(root,job)
+            expected = release.build_package(revision,cached)['sha256']
+        with package(directory, expected, revision) as (source, manifest):
+            recipients = checkout_identity(D.DirectorRegistry(root), root, selection)
+            launchers = descriptor(root)
+            job['attempted_version'] = manifest['version']
+            plans, snapshots = {}, {}
+            for row in recipients:
+                recipient = row['id']
+                checkout = Path(row['root'])
+                old_profile = read(D._safe_path(checkout, PROFILE))
+                job.setdefault('before', {})[recipient] = ({'profile_sha256': digest(old_profile),
+                    'installed_version': json.loads(old_profile).get('source_version')} if old_profile else {})
+                snapshots[recipient] = protected(checkout)
+                observed = observation(root, row, snapshots[recipient], launchers)
+                plan = native(source, 'preview', row, observed)
+                require((plan['flavor'] == 'director') == (recipient == 'director'), 'Unexpected receiving installation flavor')
+                migration(manifest, plan)
+                plans[recipient] = plan
+            if job.get('original') and request.get('original'):
+                actual = sibling('director-update-report').configure_original(root, **request['original'])
+                require(actual == job['original'], 'The original binding changed during preparation')
+            job['plan'] = {'operation_id': operation, 'owner': job['owner'], 'recipients': recipients, 'projects': selection,
+                           'original': job.get('original') or job.get('original_request'), 'revision': revision,
+                           'version': manifest['version'], 'sha256': expected, 'migrations': manifest['migrations'],
+                           'native': plans, 'protected': snapshots, 'launchers': launchers}
+            job['seal'] = seal(job['plan'])
+            job['steps'] = {row['id']: {'status': 'prepared'} for row in recipients}
+            job['status'] = 'prepared'
+            persist(root, job)
+            return summary(job)
+    except Exception as error:
+        job['status'] = 'failed'
+        return fail(root, job, recipient, 'preview', error)
+
+
+def live_scope(root, plan):
+    require(checkout_identity(D.DirectorRegistry(root), root, plan['projects']) == plan['recipients'],
+            'The selected registered recipients, Git owners or task queues changed')
+    for filename, approved in plan['launchers'].items():
+        target = Path(filename)
+        require(target.resolve(strict=True) == target and fingerprint(target) == approved,
+                'The dedicated Director launcher or descriptor changed')
+
+
+def current_observation(root, plan, rec, step):
+    checkout = Path(rec['root'])
+    current = protected(checkout)
+    native_op = native_id(plan['operation_id'],rec['id'])
+    relative = '.skill-tree/artifacts/setup-operations/' + native_op + '.json'
+    if relative in current['files']:
+        expected = plan['native'][rec['id']]
+        require(expected['before'] != expected['after'] and step['status'] != 'prepared'
+                and relative not in plan['protected'][rec['id']]['files'],
+                'A foreign native installation already occupies the approved operation')
+        receipt = json.loads(read(D._safe_path(checkout,relative)))
+        require(receipt.get('schema') == 1 and receipt.get('kind') == 'install' and
+                receipt.get('operation_id') == native_op and receipt.get('status') in ('pending','completed','failed'),
+                'The original native activation receipt changed')
+        sha = current['files'].pop(relative)
+        if step.get('native_receipt_sha256'):
+            require(step['native_receipt_sha256'] == sha, 'The acknowledged native activation receipt changed')
+        # Native guardedInstallOperation verifies the complete request and original journal at activation/replay.
+    else:
+        require(not step.get('native_receipt_sha256'), 'The original native activation receipt is missing')
+    baseline = plan['protected'][rec['id']]
+    unchanged_or_pending(baseline, current)
+    new_receipts = set(current['files']) - set(baseline['files'])
+    if new_receipts:
+        members = {row['id']: row for row in D.WF.parse(current['markdown'])}
+        for relative in new_receipts:
+            receipt = json.loads(read(D._safe_path(checkout,relative)))
+            D.WF.validate_intake_receipt(receipt, receipt['id'])
+            require(D.WF.intake_receipt_path(receipt['id']) == relative and
+                    all(item['id'] in members and all(members[item['id']].get(key) == value
+                        for key,value in item.items()) for item in receipt['items']),
+                    'New Pending receipt does not match the live admitted entries')
+    return observation(root, rec, current, plan['launchers'])
+
+
+def other_operations(root, job):
+    public_roots = {row['root'] for row in job['plan']['recipients']}
+    for path in D._safe_path(root, CACHE).glob('DU-*/journal.json'):
+        if path.parent.name == job['operation_id']:
+            continue
+        other = journal(root, path.parent.name)
+        if other['status'] in ('applying', 'rolling-back'):
+            require(public_roots.isdisjoint(row['root'] for row in other['plan']['recipients']),
+                    'An interrupted update already owns a selected recipient')
+
+
+def native_generation(root, *, reverse=False):
+    data = json.loads(read(D._safe_path(root,LAST)))
+    require(data.get('schema') == 1 and data.get('channel') == 'core' and data.get('project_root') == str(root),
+            'The native generation belongs to another installation')
+    entries = {}
+    for entry in data['entries']:
+        dest = entry['dest']
+        require(dest not in entries, 'The native generation repeats a destination')
+        pair = [entry['old'],entry['next']]
+        entries[dest] = pair[::-1] if reverse else pair
+    require(PROFILE in entries,'The guarded native generation has no profile receipt')
+    return seal(entries)
+
+
+def advance(root, job, *, rollback, offline):
+    plan = job['plan']
+    claims = job['steps']
+    operation = job['operation_id']
+    action = 'rollback' if rollback else 'apply'
+    recipient = 'director'
+    try:
+        require(job['status'] in ('prepared','applying','applied','rolling-back','rolled-back'),
+                'This operation did not complete release preparation')
+        require(rollback or job['status'] not in ('rolling-back','rolled-back'),
+                'The original update has already entered rollback')
+        other_operations(root, job)
+        if not rollback and not offline and job['status'] != 'applied':
+            fresh(plan['revision'])
+        with package(job_dir(root, operation), plan['sha256'], plan['revision']) as (source, manifest):
+            require(manifest['migrations'] == plan['migrations'] and manifest['version'] == plan['version'],
+                    'The approved package migration plan changed')
+            live_scope(root, plan)
+            # Check every recipient before the first effect. A change at a later boundary retains the earlier receipts.
+            for rec in plan['recipients']:
+                recipient = rec['id']
+                accepted = plan['native'][recipient]
+                migration(manifest, accepted)
+                seen = current_observation(root, plan, rec, claims[recipient])
+                stage = claims[recipient]['status']
+                if stage in ('prepared','rolled-back'):
+                    native(source, 'old', rec, seen, accepted)
+                    if stage == 'rolled-back' and claims[recipient].get('rollback_generation'):
+                        require(native_generation(Path(rec['root'])) == claims[recipient]['rollback_generation'],
+                                'The restored native generation changed')
+                elif stage == 'applied':
+                    got = native(source, 'new', rec, seen, accepted, operation, job['seal'])
+                    require(got['last_sha256'] == claims[recipient]['last_sha256'],
+                            'The retained native generation changed')
+            if job['status'] == ('rolled-back' if rollback else 'applied'):
+                return summary(job)
+            job['status'] = 'rolling-back' if rollback else 'applying'
+            persist(root, job)
+            for rec in reversed(plan['recipients']) if rollback else plan['recipients']:
+                recipient = rec['id']
+                step = claims[recipient]
+                if not rollback and step['status'] == 'applied' or rollback and step['status'] == 'rolled-back':
+                    continue
+                live_scope(root, plan)
+                seen = current_observation(root, plan, rec, claims[recipient])
+                accepted = plan['native'][recipient]
+                checkout = Path(rec['root'])
+                if rollback:
+                    if step['status'] == 'prepared':
+                        native(source, 'old', rec, seen, accepted)
+                    else:
+                        current = fingerprint(D._safe_path(checkout, PROFILE))
+                        if step['status'] == 'applying':
+                            # An interrupted activation can have an incomplete native write. Finish only its sealed journal.
+                            pending = D._safe_path(checkout, '.skill-tree/installation/.journal.json').exists()
+                            if current != accepted['before'] or pending:
+                                step.update(native(source, 'apply', rec, seen, accepted, operation, job['seal']))
+                                current = fingerprint(D._safe_path(checkout, PROFILE))
+                        if step['status'] == 'rolling-back' or current == accepted['after'] and current != accepted['before']:
+                            if step['status'] != 'rolling-back':
+                                step['rollback_generation'] = native_generation(checkout,reverse=True)
+                                step['status'] = 'rolling-back'
+                                persist(root, job)
+                            native(source, 'rollback', rec, seen, accepted, operation, job['seal'], step.get('last_sha256'))
+                        else:
+                            native(source, 'old', rec, seen, accepted)
+                        if step.get('rollback_generation'):
+                            require(native_generation(checkout) == step['rollback_generation'],
+                                    'The retained rollback is not the inverse of the approved activation')
+                    current_observation(root, plan, rec, claims[recipient])
+                    step['status'] = 'rolled-back'
+                else:
+                    step['status'] = 'applying'
+                    persist(root, job)
+                    result = native(source, 'apply', rec, seen, accepted, operation, job['seal'])
+                    current_observation(root, plan, rec, claims[recipient])
+                    step.update(result, status='applied')
+                persist(root, job)
+            live_scope(root, plan)
+            for rec in plan['recipients']:
+                recipient = rec['id']
+                seen = current_observation(root, plan, rec, claims[recipient])
+                native(source, 'old' if rollback else 'new', rec, seen, plan['native'][recipient], operation, job['seal'])
+            job['status'] = 'rolled-back' if rollback else 'applied'
+            persist(root, job)
+            return summary(job)
+    except Exception as error:
+        return fail(root, job, recipient, action, error)
+
+
+def execute(action, directory, request):
+    root = service_root(directory, request.get('operation_id') if isinstance(request,dict) and action != 'update-preview' else None)
+    if action == 'update-preview':
+        with coordinator(root):
+            return preview(root, request)
+    if action == 'update-status':
+        object_fields(request, ('operation_id',))
+        job = journal(root,request['operation_id'])
+        job['failures'] = sibling('director-update-report').occurrence_status(root,job['operation_id'])
+        if job['status'] == 'preparing' and job['failures']:
+            job['status'] = 'failed'
+        return summary(job)
+    if action == 'update-report':
+        object_fields(request, ('operation_id','occurrence_id'), ('original',))
+        with coordinator(root):
+            job = journal(root, request['operation_id'])
+            sink = sibling('director-update-report')
+            job['failures'] = sink.occurrence_status(root,job['operation_id'])
+            require(any(f['occurrence_id'] == request['occurrence_id'] for f in job['failures']),
+                    'Select a recorded occurrence from this update')
+            result = sink.retry(root,job['operation_id'],request['occurrence_id'],original=request.get('original'),
+                                prepared_original=job.get('original') or job.get('original_request'))
+            job['failures'] = [result if row['occurrence_id'] == request['occurrence_id'] else row for row in job['failures']]
+            persist(root, job)
+            return {'ok': True, **result}
+    require(action in ('update-apply','update-rollback'), 'Unsupported Director package action')
+    object_fields(request, ('operation_id','seal'), ('offline',) if action == 'update-apply' else ())
+    require(type(request.get('offline',False)) is bool, 'Select an explicit boolean offline mode')
+    job = journal(root, request['operation_id'])
+    require('plan' in job and isinstance(request['seal'],str) and request['seal'] == job['seal'],
+            'The exact approved update operation and seal are required')
+    with coordinator(root):
+        job = journal(root, request['operation_id'])
+        require(job['seal'] == request['seal'], 'The reviewed update operation changed')
+        return advance(root, job, rollback=action == 'update-rollback', offline=request.get('offline',False))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=['update-'+s for s in ('preview','apply','status','rollback','report')])
+    parser.add_argument('director_root')
+    parser.add_argument('--input', required=True, type=Path)
+    args = parser.parse_args(argv)
+    try:
+        result = execute(args.action, args.director_root, json.loads(args.input.read_bytes()))
+    except (OSError,ValueError,TypeError,KeyError,RuntimeError) as error:
+        result = {'ok': False, 'error': str(error)}
+    print(json.dumps(result, ensure_ascii=False))
+    return 0 if result.get('ok') else 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())

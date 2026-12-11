@@ -1,0 +1,362 @@
+"""Correlate exact Director operations through their canonical child transaction."""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import re
+
+
+OPERATIONS = {'intake', 'process', 'start'}
+KEY_FIELDS = {'schema', 'director_id', 'assignment_id', 'queue_id', 'plan_sha256'}
+CHILD_RECEIPTS = '.skill-tree/history/director-dispatch'
+PARENT_INTENTS = '.skill-tree/director/dispatch-intents'
+TOKEN = re.compile(r'[a-z][a-z0-9]*(?:-[a-z0-9]+)*\Z')
+SHA = re.compile(r'[a-f0-9]{64}\Z')
+
+
+def full_cycle_partition(members, value):
+    """Validate complete, disjoint partitions in original intake order."""
+    if (not isinstance(value, dict) or set(value) != {'primary', 'deferred'}
+            or any(not isinstance(ids, list) or not ids or any(not isinstance(item, str) for item in ids)
+                   for ids in value.values())
+            or any(not isinstance(item, str) for item in members)):
+        raise ValueError('Full Cycle requires explicit nonempty primary and deferred partitions')
+    primary, deferred = value['primary'], value['deferred']
+    primary_set, deferred_set = set(primary), set(deferred)
+    if (primary_set & deferred_set or primary_set | deferred_set != set(members)
+            or primary != [item for item in members if item in primary_set]
+            or deferred != [item for item in members if item in deferred_set]
+            or len(set(members)) != len(members)):
+        raise ValueError('Full Cycle partition must cover each original member once in intake order')
+    return value
+
+
+def full_cycle_intake_partition(items, value):
+    if any(not isinstance(item, dict) or not isinstance(item.get('key'), str)
+           or not TOKEN.fullmatch(item['key']) for item in items):
+        raise ValueError('Full Cycle partition requires distinct explicit intake item keys')
+    partition = full_cycle_partition([item['key'] for item in items], value)
+    deferred = {'@' + key for key in partition['deferred']}
+    for item in items:
+        prerequisites = item.get('pending_depends_on', [])
+        if not isinstance(prerequisites, list) or any(not isinstance(key, str) for key in prerequisites):
+            raise ValueError('Full Cycle Pending prerequisites require exact P identities or batch keys')
+        if item['key'] in partition['primary'] and deferred.intersection(prerequisites):
+            raise ValueError('Primary Full Cycle work cannot require a deferred intake item')
+    return partition
+
+
+def _require(condition, message):
+    if not condition:
+        raise wf.WorkflowError(message)
+
+
+def _sha(value):
+    return isinstance(value, str) and SHA.fullmatch(value) is not None
+
+
+def _digest(record):
+    return hashlib.sha256(wf.dump(record).encode()).hexdigest()
+
+
+def envelope(operation, value):
+    _require(isinstance(operation, str) and operation in OPERATIONS and isinstance(value, dict)
+             and set(value) == KEY_FIELDS and type(value['schema']) is int and value['schema'] == 1,
+             'Director dispatch requires a supported operation and exact protocol envelope')
+    _require(all(isinstance(value[key], str) and TOKEN.fullmatch(value[key]) is not None
+                 for key in ('director_id', 'assignment_id')) and wf.valid_id(value['queue_id'], 'Q')
+             and _sha(value['plan_sha256']), 'Director dispatch requires exact stable identities and a plan digest')
+    identity = {key: value[key] for key in ('director_id', 'assignment_id', 'queue_id')}
+    identity['operation'] = operation
+    return identity, _digest(identity)
+
+
+def _read(store, relative):
+    path = store.owned(relative)
+    _require(not any(part.is_symlink() for part in (path, *path.parents) if part.is_relative_to(store.base)),
+             'Director metadata cannot use a symlink')
+    if not path.exists():
+        return None, None
+    raw = path.read_bytes()
+    return json.loads(raw), hashlib.sha256(raw).hexdigest()
+
+
+def _receipt(store, identity, key):
+    path = f'{CHILD_RECEIPTS}/{key}.json'
+    value, _ = _read(store, path)
+    if value is None:
+        return path, None
+    _require(isinstance(value, dict) and value.get('schema') == 1 and value.get('dispatch_key') == key
+             and value.get('identity') == identity and _sha(value.get('semantic_sha256'))
+             and _sha(value.get('plan_sha256')) and _sha(value.get('source_hash_before'))
+             and isinstance(value.get('result'), dict)
+             and _digest({name: part for name, part in value.items() if name != 'receipt_sha256'}) == value.get('receipt_sha256'),
+             'Invalid canonical Director dispatch receipt')
+    return path, value
+
+
+def _intent(store, identity, key):
+    path = f'{PARENT_INTENTS}/{key}.json'
+    value, digest = _read(store, path)
+    if value is not None:
+        _require(isinstance(value, dict) and value.get('schema') == 1 and value.get('dispatch_key') == key
+                 and value.get('identity') == identity and _sha(value.get('semantic_sha256'))
+                 and _sha(value.get('plan_sha256')), 'Invalid retained Director dispatch intent')
+    return path, value, digest
+
+
+def conflicting_plan_claim(parent, child, operation, candidate):
+    """Read the existing dispatch claim without reconciling any historical effect."""
+    identity, key = envelope(operation, candidate)
+    _, receipt = _receipt(child, identity, key)
+    _, intent, _ = _intent(parent, identity, key)
+    for kind, claim in (('child-receipt', receipt), ('parent-intent', intent)):
+        if claim is not None and claim['plan_sha256'] != candidate['plan_sha256']:
+            return {'dispatch_key': key, 'claimed_plan_sha256': claim['plan_sha256'], 'claim_kind': kind}
+    return None
+
+
+def require_available_plan_claim(parent, child, operation, candidate):
+    """Diagnose a retained key without changing the original intent or dispatch."""
+    identity, key = envelope(operation, candidate)
+    _, intent, _ = _intent(parent, identity, key)
+    if intent is None or intent['plan_sha256'] == candidate['plan_sha256']:
+        return
+    original = {**candidate, 'plan_sha256': intent['plan_sha256']}
+    try:
+        observation = observe(child, {'operation': operation, 'director_dispatch': original})
+    except (ValueError, OSError) as error:
+        raise ValueError(f'Original dispatch {key} has an uncertain child result. Reconcile the original '
+                         f'{operation} under plan {original["plan_sha256"]} before dispatching again: {error}') from error
+    if observation['status'] == 'recorded':
+        raise ValueError(f'Original dispatch {key} has a recorded child receipt. Replay the original '
+                         f'{operation} under plan {original["plan_sha256"]} to recover its acknowledgement.')
+    raise ValueError(f'Original dispatch {key} has a retained intent and no canonical child receipt at inspection. '
+                     f'After the original invocation has stopped and its run is cancelled, freeze the corrected '
+                     f'plan with a fresh assignment_id in place of {identity["assignment_id"]}.')
+
+
+def canonical_owner(store, queue_id):
+    _require(store.neutral and store.source_root == store.root and not store.run_id and not store.selected_run_id,
+             'Directed dispatch requires the exact canonical child root without implicit run selection')
+    _require(wf.workspaces.canonical(store.root) == store.root,
+             'Director dispatch requires the exact canonical child root')
+    state = store.load()
+    registry = state.get('run_registry')
+    locator = wf.workspaces.runtime(store.root)
+    _require(state['schema'] == 3 and registry and locator and registry['queue_id'] == locator['queue_id'] == queue_id,
+             'Director dispatch destination is not the selected canonical child queue')
+    return registry
+
+
+def matches_start_workspace(store, run, receipt):
+    original = receipt['result'].get('workspace')
+    current = run.get('workspace')
+    if not isinstance(original, dict) or not isinstance(current, dict):
+        return False
+    owner = current.get('cleanup_owner')
+    if current != original and ('cleanup_owner' in original or not owner
+                                or {key: value for key, value in current.items() if key != 'cleanup_owner'} != original):
+        return False
+    if run.get('dispatch_workspace_sha256') != receipt['result'].get('dispatch_workspace_sha256'):
+        return False
+    if not owner:
+        return run.get('workspace_state') == 'reserved' or 'dispatch_owner_token' not in original
+    locator = wf.workspaces.runtime(store.root)
+    checkout = (locator or {}).get('worktrees', {}).get(run['id'])
+    if not checkout or run.get('workspace_state') != 'ready':
+        return False
+    try:
+        cleanup = run.get('delivery', {}).get('worktree_cleanup', {})
+        if cleanup.get('status') == 'removed':
+            attempt = cleanup.get('attempt')
+            return (isinstance(attempt, dict) and attempt.get('scope') == wf.cleanup_delivery_scope(store, run)
+                    and wf.workspaces.cleanup_checkout(store.root, {'queue_id': locator['queue_id']}, run, attempt) is None)
+        wf.workspaces.directed_owner(store.root, Path(checkout), run, receipt['identity']['queue_id'])
+    except (wf.workspaces.RunError, OSError, ValueError):
+        return False
+    return True
+
+
+def pending_definition_sha256(task):
+    definition = {key: value for key, value in task.items() if key not in {'start', 'end', 'line'}}
+    return _digest({**definition, 'body': task['body'].rstrip()})
+
+
+def reconcile(store, receipt):
+    operation = receipt['identity']['operation']
+    result = receipt['result']
+    if operation == 'intake' and wf.valid_id(result.get('id'), 'IB'):
+        _require(wf.read_intake_receipt(store, result['id']) == result,
+                 'Original canonical intake batch receipt is unavailable or changed')
+    if operation != 'start':
+        return result
+    registry = canonical_owner(store, receipt['identity']['queue_id'])
+    run = registry['runs'].get(receipt['result']['id'])
+    _require(run is not None and matches_start_workspace(store, run, receipt),
+             'Original Director run reservation is unavailable or changed')
+    wf.workspaces.inspect_directed_reservation(store, run)
+    handoff = wf.initial_profile_handoff(store, run)
+    return {**run, 'profile_handoff': handoff} if handoff else run
+
+
+class ChildDispatch:
+    """Bind a producer request to one result without granting operation authority."""
+
+    def __init__(self, operation, request, start_context=None):
+        self.identity, self.key = envelope(operation, request['director_dispatch'])
+        self.plan_sha256 = request['director_dispatch']['plan_sha256']
+        self.payload = {name: part for name, part in request.items() if name != 'director_dispatch'}
+        self.semantic_sha256 = _digest({'plan_sha256': self.plan_sha256, 'operation': operation,
+                                        'command': {name: part for name, part in self.payload.items()
+                                                    if name != 'expected_source_hash'},
+                                        **({'start': start_context} if start_context is not None else {})})
+        self.batch_intake_sha256 = self.payload.pop('director_batch_intake_sha256', None)
+        if self.batch_intake_sha256 is not None:
+            _require(operation == 'process' and _sha(self.batch_intake_sha256),
+                     'Batch processing requires an exact original intake receipt digest')
+        _require(_sha(self.payload.get('expected_source_hash')), 'Director dispatch requires an inspected queue digest')
+        if operation == 'process':
+            ids = self.payload.get('selectors')
+            _require(isinstance(ids, list) and ids and all(wf.valid_id(item, 'P') for item in ids)
+                     and len(set(ids)) == len(ids), 'Directed processing requires exact distinct Pending IDs')
+        if operation == 'start':
+            _require(isinstance(start_context, dict) and set(start_context) == {'mode', 'selector', 'limits'},
+                     'Directed start requires a frozen mode, selector and limits')
+            mode, selector = start_context['mode'], start_context['selector']
+            exact = wf.valid_id(selector, 'T') if mode == 'next' else bool(self.payload.get('snapshot_ids'))
+            _require(exact and not self.payload.get('delivery_authorization'),
+                     'Directed start requires exact task scope and no automatic delivery authority')
+
+    def verify_unbound_intake(self, store, *, register_expectations):
+        text = store.text()
+        _require(wf.digest(text.encode()) == self.payload['expected_source_hash'],
+                 'Canonical child queue changed before batch processing')
+        selected = wf.resolve(wf.parse(text), self.payload['selectors'], 'Pending Queue')
+        for task in selected:
+            for batch_id in task.get('intake_batch_ids', []):
+                relative = wf.intake_receipt_path(batch_id)
+                checksum = wf.file_hash(store.owned(relative))
+                original = wf.read_intake_receipt(store, batch_id)
+                _require(original is not None and any(item['id'] == task['id'] for item in original['items']),
+                         'Original canonical intake batch receipt is unavailable or changed')
+                _require('full_cycle_partition' not in original,
+                         'Original canonical intake batch receipt requires exact Director partition authority')
+                if register_expectations:
+                    store.expect_unchanged(relative, checksum)
+                    store._future_receipts.add(relative)
+
+    def verify_batch_intake(self, store, *, register_expectations):
+        if self.identity['operation'] != 'process':
+            return
+        identity = {**self.identity, 'operation': 'intake'}
+        _, receipt = _receipt(store, identity, _digest(identity))
+        partitioned = receipt is not None and 'full_cycle_partition' in receipt['result']
+        if self.batch_intake_sha256 is None and not partitioned:
+            self.verify_unbound_intake(store, register_expectations=register_expectations)
+            return
+        _require(receipt and receipt['receipt_sha256'] == self.batch_intake_sha256
+                 and receipt['plan_sha256'] == self.plan_sha256,
+                 'Original canonical intake batch receipt is unavailable or changed')
+        result = reconcile(store, receipt)
+        defs = receipt.get('pending_definition_sha256s')
+        ids = self.payload['selectors']
+        members = [item['id'] for item in result['items']]
+        partition = result.get('full_cycle_partition')
+        expected = full_cycle_partition(members, partition)['primary'] if partitioned else members
+        _require(wf.valid_id(result.get('id'), 'IB') and ids == expected
+                 and isinstance(defs, dict) and set(defs) == set(members),
+                 'Batch process selection differs from the original canonical intake receipt')
+        text = store.text()
+        _require(wf.digest(text.encode()) == self.payload['expected_source_hash'],
+                 'Canonical child queue changed before batch processing')
+        current = {task['id']: pending_definition_sha256(task) for task in wf.parse(text)
+                   if task['id'] in defs and task['queue'] == 'Pending Queue'}
+        _require(current == defs, 'An exact staged Pending batch definition changed')
+
+    def observed(self, store):
+        canonical_owner(store, self.identity['queue_id'])
+        _, receipt = _receipt(store, self.identity, self.key)
+        if receipt is None:
+            self.verify_batch_intake(store, register_expectations=True)
+            return None
+        _require(receipt['semantic_sha256'] == self.semantic_sha256,
+                 'Director dispatch key already belongs to a different semantic request')
+        return reconcile(store, receipt)
+
+    def extras(self, store, result, *, intake_text=None):
+        relative = f'{CHILD_RECEIPTS}/{self.key}.json'
+        store.expect_unchanged(relative, None)
+        record = {'schema': 1, 'dispatch_key': self.key, 'identity': self.identity,
+                  'plan_sha256': self.plan_sha256, 'semantic_sha256': self.semantic_sha256,
+                  'source_hash_before': self.payload['expected_source_hash'], 'recorded_at': wf.now(),
+                  'result': result}
+        if self.identity['operation'] == 'intake' and wf.valid_id(result.get('id'), 'IB'):
+            ids = {item['id'] for item in result['items']}
+            defined = {task['id']: pending_definition_sha256(task) for task in wf.parse(intake_text)
+                       if task['id'] in ids and task['queue'] == 'Pending Queue'}
+            _require(set(defined) == ids, 'Canonical intake batch lacks exact rendered Pending definitions')
+            record['pending_definition_sha256s'] = defined
+        record['receipt_sha256'] = _digest(record)
+        return {relative: wf.dump(record)}
+
+
+def _require_read_handoff(store):
+    for relative in ('.writer-lock', '.transaction.json'):
+        path = store.base / relative
+        _require(not path.exists() and not path.is_symlink(),
+                 'Canonical child mutation is in progress or requires recovery')
+
+
+def observe(store, payload):
+    _require(isinstance(payload, dict) and set(payload) == {'operation', 'director_dispatch'},
+             'Director dispatch lookup requires one exact operation and envelope')
+    identity, key = envelope(payload['operation'], payload['director_dispatch'])
+    _require_read_handoff(store)
+    canonical_owner(store, identity['queue_id'])
+    _, receipt = _receipt(store, identity, key)
+    result = None
+    if receipt:
+        _require(receipt['plan_sha256'] == payload['director_dispatch']['plan_sha256'],
+                 'Existing Director dispatch belongs to a different plan')
+        result = reconcile(store, receipt)
+    _require_read_handoff(store)
+    return {'schema': 1, 'dispatch_key': key, 'status': 'recorded' if receipt else 'absent',
+            'receipt': receipt, 'observed_result': result}
+
+
+def apply(store, payload):
+    """Offer an explicit new command that older receivers cannot treat as ordinary intake."""
+    _require(isinstance(payload, dict) and set(payload) in ({'operation', 'request'}, {'operation', 'request', 'start'}),
+             'Director child dispatch requires an exact operation request')
+    operation, request = payload['operation'], payload['request']
+    _require(isinstance(request, dict) and 'director_dispatch' in request, 'Director child dispatch requires protocol metadata')
+    envelope(operation, request['director_dispatch'])
+    if operation == 'start':
+        context = payload.get('start')
+        _require(isinstance(context, dict) and set(context) == {'mode', 'selector', 'limits'},
+                 'Directed start requires a frozen mode, selector and limits')
+        return wf.start(store, context['mode'], context['selector'], context['limits'], request)
+    _require('start' not in payload, 'Start context is valid only for directed start')
+    return wf.intake(store, request) if operation == 'intake' else wf.process(store, request)
+
+
+def retain_intent(store, operation, request, *, start_context=None):
+    """Record the reviewed intent on the Director before invoking its child effect."""
+    dispatch = ChildDispatch(operation, request, start_context)
+    _require(store.source_root == store.root and store.neutral and store.run_id is None,
+             'Director intent requires the exact parent metadata writer')
+    operation_owner = {'kind': 'director-dispatch-intent', 'dispatch_key': dispatch.key}
+    with store.lock(local_delivery=operation_owner):
+        relative, current, baseline = _intent(store, dispatch.identity, dispatch.key)
+        if current is not None:
+            _require(current['semantic_sha256'] == dispatch.semantic_sha256 and current['plan_sha256'] == dispatch.plan_sha256,
+                     'Director intent already belongs to a different semantic request')
+            return current
+        store.expect_unchanged(relative, baseline)
+        proposed = {'schema': 1, 'dispatch_key': dispatch.key, 'identity': dispatch.identity,
+                    'plan_sha256': dispatch.plan_sha256, 'semantic_sha256': dispatch.semantic_sha256,
+                    'source_hash_before': dispatch.payload['expected_source_hash'], 'recorded_at': wf.now()}
+        store.commit({relative: wf.dump(proposed)})
+        return proposed
