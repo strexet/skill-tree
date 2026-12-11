@@ -198,7 +198,10 @@ def _inspect_git_owner(checkout):
              'A stable canonical queue ID requires explicit Core workspace setup')
     locator = WS.read_runtime(locator_file)
     _require(locator is not None, 'The canonical Core queue locator changed during discovery')
-    canonical = Path(locator['canonical_root']).resolve(strict=True)
+    try:
+        canonical = Path(locator['canonical_root']).resolve(strict=True)
+    except (FileNotFoundError, NotADirectoryError) as error:
+        raise WS.RunError('Canonical queue locator recovery required. Run recover-locator from the moved canonical checkout.') from error
     if canonical != checkout:
         _require(_checkout_common(canonical) == common, 'Canonical Git ownership could not be verified')
     repo_id = WS.repo_id(canonical)
