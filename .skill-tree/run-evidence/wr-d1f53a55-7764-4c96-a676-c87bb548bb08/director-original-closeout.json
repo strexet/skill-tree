@@ -1,0 +1,62 @@
+{
+  "managed_check": {
+    "attempt_id": "C-5c5703e6-c368-4994-9de6-8aa163f73fb6",
+    "fixture_adjustments": [
+      "Pass the Director root to task preview.",
+      "Use the fixture Git environment for in-process Core writes."
+    ],
+    "id": "director-managed-target",
+    "result": "pass",
+    "runner_result_sha256": "ddb290685c840a275925e914e228fb6d679199c04180fa485f16a0225fdecb0d",
+    "sources": {
+      ".skill-tree/common/scripts/director-project-routing.py": "f122d07a3e35d4ee8254991da820fc542692b7361a878058203bfa935732d91b",
+      ".skill-tree/common/scripts/director-run.py": "b8de5e0eb3d0c10e2abcc5967c50d1e215a6eebae65e8e60169232e4c0076acc",
+      ".skill-tree/tests/test-director-topologies.py": "8adddde9e1348419f8fe14c6a7345e3cbc5ced271e5fc6964991ded046c6404b"
+    },
+    "tool_wall_seconds": 1178.5055283749998
+  },
+  "original_run_id": "WR-637cd5e8-a8b6-4162-9051-7a7f4903c5ff",
+  "outcomes": {
+    "T-0f6990cf-4cdf-4f60-8b2c-41deead4819f": "O-f23b0452-564b-4039-b2ca-ea85adb97bfe",
+    "T-8d87db27-d279-4545-9682-c7e7d5d29eac": "O-07d9beeb-7bcf-43bb-ad05-8e1e4b90b454"
+  },
+  "provider": {
+    "merge_commit": "954fa4da14ac92a5774e5bf8b71f367714547a34",
+    "pr": {
+      "id": "PR_kwDOS2ZAq88AAAABVzeGbQ",
+      "number": 58,
+      "url": "https://github.com/strexet/skill-tree/pull/58"
+    },
+    "pr_head": "7fc7505504e8c00ebd425af20a2c062e05be26e7",
+    "publication_id": "2924ded141c34348b1d18576f598c4ab",
+    "release_commit": "c724113d3541ebec5071f363f05e85008faa92d9",
+    "release_version": "0.14.1",
+    "remote_refs": {
+      "refs/heads/develop": "c724113d3541ebec5071f363f05e85008faa92d9",
+      "refs/heads/main": "c724113d3541ebec5071f363f05e85008faa92d9"
+    },
+    "target_branch": "develop"
+  },
+  "revalidation": [
+    {
+      "attempt_id": "C-1278c10f-8eac-49f6-81c4-9c58ba030417",
+      "check_id": "director-project-setup-inventory",
+      "result": "pass",
+      "sources": {
+        ".skill-tree/common/scripts/director-project-setup.py": "8f585a77ade2900a4593d203d0564bc635ca6fe927d6d9b9dc8492e82a6bc44f",
+        ".skill-tree/lib/composer.js": "b2fc106dc9f6cc5999238321c2437222e7ad76cdffd6bb4b312a0300f532ed03",
+        ".skill-tree/tests/test-director-first-install.js": "6da6b9c85ce98e0769da91260ea525624cd22dabea8d8b05885da7e05484db74"
+      }
+    },
+    {
+      "attempt_id": "C-6591269e-3053-4ec6-8d14-bf05f88ce168",
+      "check_id": "composer-inventory-candidates",
+      "result": "pass",
+      "sources": {
+        ".skill-tree/lib/composer.js": "b2fc106dc9f6cc5999238321c2437222e7ad76cdffd6bb4b312a0300f532ed03",
+        ".skill-tree/tests/test-composer.js": "c48b38d20456b277c3080fc870676d40c781bf1cbf07fe2671a225490ef2bc75"
+      }
+    }
+  ],
+  "schema": 1
+}

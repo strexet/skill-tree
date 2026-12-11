@@ -435,7 +435,7 @@ def preview(D, root, workspace, settings, profile, products, request):
                 return {**result, 'status':'prerequisite', 'required_effects':missing,
                         'limitations':['project-operation-effects-unavailable']}
             compiler = D.WF.owned_module('director_full_cycle_plan', Path(__file__).with_name('director-plans.py'))
-            child = compiler.compile_child_batch(request['full_cycle'], ['intake', 'process'])
+            child = compiler.compile_child_batch(request['full_cycle'], ['intake', 'process'], D.WF)
             result['full_cycle'] = {'child':child, 'scope_sha256':D._digest(child)}
         return result
     checkout = Path(project.get('workspace_checkout', project['checkout']))
