@@ -81,7 +81,10 @@ def runtime_file(root):
     return common/'skill-tree-runtime.json' if common else None
 
 def runtime(root):
-    path = runtime_file(root)
+    return read_runtime(runtime_file(root))
+
+
+def read_runtime(path):
     if not path or not path.exists():
         return None
     data = json.loads(path.read_text())
@@ -110,11 +113,12 @@ def atomic(path, data, *, exclusive=False):
 
 def canonical(root):
     root = Path(root).resolve()
-    data = runtime(root)
+    common = common_dir(root)
+    data = read_runtime(common/'skill-tree-runtime.json' if common else None)
     if not data:
         return root
     owner = Path(data['canonical_root'])
-    if not owner.is_dir() or common_dir(owner) != common_dir(root):
+    if not owner.is_dir() or owner != root and common_dir(owner) != common:
         raise RunError('Canonical queue identity is unavailable; explicit locator recovery required')
     if git(root, 'rev-parse', '--show-toplevel') != str(root):
         raise RunError('Select the exact repository/worktree root')

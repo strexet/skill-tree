@@ -201,6 +201,11 @@ def parameters(current_branch, payload):
         result[key]=next(iter(values)) if values else default
         if not result[key] or result[key].startswith('-'):raise ReviewError('An explicit named source and target branch is required')
     if result['source_branch']==result['target_branch']:raise ReviewError('Source and target branches differ')
+    if 'require_exact_pair' in payload:
+        if type(payload['require_exact_pair']) is not bool or payload.get('instruction_origin', 'owner') != 'owner':
+            raise ReviewError('Exact-pair merge policy requires an owner-origin boolean')
+        if payload['require_exact_pair']:
+            result['require_exact_pair'] = True
     result['merge']=bool(positive)
     result['merge_explicit']=bool(positive or negative)
     result['target_explicit']=bool(choices['target_branch'])
@@ -1084,7 +1089,66 @@ def same_review_remote(root, fetch_url, push_url):
         return fetch_path is not None and fetch_path == push_path
 
 
-def prepare_review_round(store, record, publication_id, snapshot, source_checkout):
+def generated_review_projection(root, base, head, files):
+    """Group mapped copies only when both sides of their Git patch equal the canonical patch."""
+    individual = set(files)
+    groups = {}
+    result = {'base_oid': base, 'head': head, 'individual': sorted(individual), 'copies': groups,
+              'full_diff_argv': ['git', 'diff', '--no-ext-diff', '--no-textconv', base + '...' + head, '--']}
+    prefix = '.skill-tree/'
+    if not any(path.startswith(prefix + 'skills/') for path in files):
+        return result
+    # Changes in the generator or in composition membership need a full review of every generated path.
+    inputs = ('config/', 'templates/', 'domains/', 'bin/compose.js', 'lib/composer.js',
+              'lib/plugin-', 'scripts/sync-skill-references.py')
+    if any(path.startswith(tuple(prefix + name for name in inputs)) for path in files):
+        return result
+    raw = ws.local_git(root, 'diff', '--raw', '--abbrev=64', '--no-renames', '--no-ext-diff',
+                       '--no-textconv', '-z', base + '...' + head, '--').stdout.split(b'\0')
+    blobs = {}
+    for metadata, name in zip(raw[::2], raw[1::2]):
+        path = os.fsdecode(name)
+        fields = metadata.split()
+        if len(fields) == 5 and fields[0] == b':100644' and fields[1] == b'100644' and fields[4] == b'M':
+            blobs[path] = (fields[2].decode('ascii'), fields[3].decode('ascii'))
+    def definition(relative):
+        read = ws.local_git(root, 'cat-file', 'blob', head + ':' + prefix + relative, accepted=(0, 128))
+        return json.loads(read.stdout) if not read.returncode else {}
+    try:
+        mapping = definition('config/resource-map.json')
+        flavors = definition('config/flavors.json')
+        operations = definition('templates/operations.json')
+        if not isinstance(flavors.get('core_operations'), list):
+            return result
+        for path in sorted(individual):
+            parts = path.split('/', 5)
+            if len(parts) != 6 or parts[:2] != ['.skill-tree', 'skills'] or path not in blobs:
+                continue
+            flavor, operation, group, leaf = parts[2:]
+            recipe = flavors['flavors'].get(flavor)
+            if not recipe or operation not in operations or operation not in flavors['core_operations'] + recipe.get('operations', []):
+                continue
+            dest = group + '/' + leaf
+            if dest in recipe.get('resources', {}) or any(dest in rule['resources'] for rule in recipe.get('conditional_resources', [])):
+                continue
+            source = mapping.get(operation, {}).get(group, {}).get(leaf)
+            if not isinstance(source, str) or not source.startswith(('common/scripts/', 'common/references/', 'lib/')):
+                continue
+            canonical = prefix + source
+            if canonical not in individual or blobs.get(canonical) != blobs[path]:
+                continue
+            old, new = blobs[path]
+            entry = groups.setdefault(canonical, {'before_blob': old, 'after_blob': new, 'mode': '100644', 'paths': []})
+            entry['paths'].append(path)
+            individual.remove(path)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        groups.clear()
+        return result
+    result['individual'] = sorted(individual)
+    return result
+
+
+def prepare_review_round(store, record, publication_id, snapshot, source_checkout, *, project_diff=True):
     if not record or not record.get('pr') or record.get('status') == 'merged':
         raise ReviewError('Observe the retained open PR before starting the review round')
     saved = record['identity']
@@ -1145,14 +1209,16 @@ def prepare_review_round(store, record, publication_id, snapshot, source_checkou
 
     checkout = existing_source_checkout(store, str(root), record, publication_id, snapshot,
                                         allow_candidate_update=True, allowed_metadata_path=metadata_path)
-    if set(existing_source_files(checkout, current)) != set(snapshot.get('changed_files', [])):
+    files = existing_source_files(checkout, current)
+    if set(files) != set(snapshot.get('changed_files', [])):
         raise ReviewError('Current provider diff differs from the verified source checkout')
     behind = ws.local_git(root, 'merge-base', '--is-ancestor', base, current['head'],
                           accepted=(0, 1)).returncode == 1
     return {'publication_id': publication_id, 'pr': record['pr'], 'head': current['head'],
             'base_oid': base, 'target_branch': target, 'source_branch': source,
             'source_ref': source_ref, 'head_remote': head_remote, 'source_checkout': str(root),
-            'action': 'synchronize-source' if behind else 'review'}
+            'action': 'synchronize-source' if behind else 'review',
+            **({} if behind or not project_diff else {'diff_coverage': generated_review_projection(root, base, current['head'], files)})}
 
 
 def handoff_provider_scope(checkout, checked):
@@ -2093,6 +2159,11 @@ def merge_gate(record,snapshot,*,store=None):
     if snapshot.get('approvals_known') is not True:raise ReviewError('Required approval policy is unknown')
     if snapshot.get('approvals_required') and not snapshot.get('approved'):raise ReviewError('External approval requirements remain unsatisfied')
     if snapshot.get('mergeable')!='MERGEABLE':raise ReviewError('Merge conflict or unknown mergeability')
+    if record.get('require_exact_pair'):
+        raise ReviewError('The GitHub merge endpoint cannot condition the target update on the exact reviewed base OID')
+    record['merge_boundary'] = {'head': snapshot['head'], 'base_oid': snapshot['base_oid'],
+                                'target_branch': snapshot['target_branch'], 'provider_head_guard': 'required',
+                                'base_guard': 'observed-before-request', 'atomic_pair': False}
     return record
 
 
@@ -2357,7 +2428,7 @@ class GitHub:
             raise ReviewError('Provider PR inspection is unavailable')
         fields = {'headRefOid': 'head', 'baseRefOid': 'base_oid',
                   'headRefName': 'source_branch', 'baseRefName': 'target_branch'}
-        identity_url = 'https://' + self.host + '/' + self.repository + '/pull/' + str(expected_pr['number'])
+        identity_url = 'https://' + (self.host or 'github.com') + '/' + self.repository + '/pull/' + str(expected_pr['number'])
         owner = raw.get('headRepositoryOwner')
         repository = raw.get('headRepository')
         if not isinstance(owner, dict) or not isinstance(repository, dict):
@@ -2439,7 +2510,24 @@ class GitHub:
             checks.append({'name':name,'status':'success' if status=='SUCCESS' else status.lower(),'required':name in required})
         return {**context, **({'provider_merged_at': raw['mergedAt']} if raw['state'] == 'MERGED' and raw.get('mergedAt') else {}),
                 'head':raw['headRefOid'],'base_oid':raw['baseRefOid'],'candidate_objects_required':True,'changed_files':[f['filename'] for f in files],'pr':{'id':raw['id'],'number':raw['number'],'url':raw['url']},'state':raw['state'],'merge_commit':(raw.get('mergeCommit') or {}).get('oid'),'mergeable':raw['mergeable'],'reviews':reviews,'comments':comments+inline,'threads':threads,'checks':checks,'checks_known':policy.get('checks_known') is True,'required_checks_missing':sorted(required-{c['name'] for c in checks}),'approvals_known':policy.get('approvals_known') is True,'approvals_required':policy.get('approvals_required',True),'approved':raw.get('reviewDecision')=='APPROVED','same_repository':raw.get('isCrossRepository') is False}
-    def merge(self,number,head,method):
+    def merge(self, number, head, method, *, reviewed, require_exact_pair=False):
+        if not isinstance(reviewed, dict) or type(require_exact_pair) is not bool:
+            raise ReviewError('Select the reviewed PR head, target base and merge policy')
+        pr = reviewed.get('pr')
+        if (not isinstance(pr, dict) or type(number) is not int or number != pr.get('number')
+                or head != reviewed.get('head') or not isinstance(head, str)
+                or not re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', head)
+                or not isinstance(reviewed.get('base_oid'), str)
+                or not re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', reviewed['base_oid'])
+                or not all(isinstance(reviewed.get(k), str) and reviewed[k] for k in ('target_branch', 'source_branch'))):
+            raise ReviewError('The merge requires the exact reviewed PR head and target base')
+        # GET and PUT are separate provider operations. The latter only predicates the head.
+        self.require_handoff_pull(self.pull_view(number), reviewed, pr, self.repository == self.head_repository)
+        if require_exact_pair:
+            raise ReviewError('The GitHub merge endpoint cannot condition the target update on the exact reviewed base OID')
+        return self._merge_expected_head(number, head, method)
+
+    def _merge_expected_head(self,number,head,method):
         if method not in {'merge','squash','rebase'}:raise ReviewError('Repository-approved merge method required')
         try:
             return self.gh('api','--method','PUT','repos/'+self.repository+'/pulls/'+str(number)+'/merge',
@@ -2452,7 +2540,7 @@ class GitHub:
 
 def new_record(snapshot,params):
     if not params['authorization'].get('pr'):raise ReviewError('Publication requires the direct owner invocation')
-    return {'schema':1,'identity':identity(snapshot),'snapshot_key':review_key(snapshot),'hook_key':hook_review_key(snapshot),'authorization':params['authorization'],'status':'pr-review-in-progress','pr':snapshot.get('pr'),'rounds':[],'operations':{}}
+    return {'schema':1,'identity':identity(snapshot),'snapshot_key':review_key(snapshot),'hook_key':hook_review_key(snapshot),'authorization':params['authorization'],'status':'pr-review-in-progress','pr':snapshot.get('pr'),'rounds':[],'operations':{},**({'require_exact_pair': True} if params.get('require_exact_pair') else {})}
 
 def operation(record,key,request,result=None):
     record=deepcopy(record);ops=record.setdefault('operations',{});signature=digest(request)
@@ -2522,6 +2610,10 @@ def verify_creation_repository(root, record, pull):
 
 
 def publication_operation(root, record, snapshot, key, request, result=None):
+    if isinstance(request, dict) and request.get('operation') == 'merge':
+        pair = record.get('operations', {}).get(key, {}).get('reviewed_pair')
+        if pair and snapshot.get('state') == 'OPEN' and any(snapshot.get(k) != pair[k] for k in ('head', 'base_oid', 'target_branch')):
+            raise ReviewError('The prepared merge pair changed. Review the current head and base before another operation.')
     operations = record['operations']
     if not isinstance(request, dict) or request.get('action') != 'create-pr':
         if creation_observation_handoff(record) and key not in operations:
@@ -3218,7 +3310,8 @@ def dispatch(args):
                     if args.command == 'prepare-review-round' and not args.publication_id:
                         raise ReviewError('Review round preparation requires the exact publication ID')
                     checked_round = prepare_review_round(
-                        store, original, key, snapshot, payload.get('source_checkout', str(root)))
+                        store, original, key, snapshot, payload.get('source_checkout', str(root)),
+                        project_diff=args.command == 'prepare-review-round')
                     if (hashlib.sha256(carrier.read_bytes()).hexdigest() if carrier.exists() else None) != carrier_hash:
                         raise ReviewError('The publication changed during review round preparation')
                     if args.command == 'prepare-review-round':
@@ -3284,6 +3377,8 @@ def dispatch(args):
                             bind_full_cycle_qualification(result,run,snapshot,payload,params)
                             if run and requires_director_merge_commit(run):
                                 result['required_merge_method']='merge'
+                        if params.get('require_exact_pair'):
+                            result['require_exact_pair'] = True
                         if 'final_validation' in payload:
                             if not params['authorization'].get('pr'):
                                 raise ReviewError('Declaring final validation requires the direct publication invocation')
@@ -3345,6 +3440,7 @@ def dispatch(args):
                                 request=payload['request']
                                 if (payload.get('result') is not None or snapshot.get('state')!='OPEN'
                                         or request.get('head')!=snapshot.get('head')
+                                        or request.get('base_oid', snapshot['base_oid'])!=snapshot['base_oid']
                                         or request.get('target_branch')!=snapshot.get('target_branch')
                                         or request.get('number')!=(requested or {}).get('number')
                                         or request.get('method') not in {'merge','squash','rebase'}):
@@ -3359,6 +3455,8 @@ def dispatch(args):
                                 record=merge_gate(record,snapshot,store=store)
                             result=publication_operation(canonical,record,snapshot,payload['key'],
                                                          payload['request'],payload.get('result'))
+                            if fresh_merge:
+                                result['operations'][payload['key']]['reviewed_pair'] = record['merge_boundary']
                 observed_integration = (args.command in {'init', 'observe', 'review', 'inspection', 'ready', 'merge-gate'}
                                         and snapshot.get('state') == 'MERGED' and result['status'] == 'merged')
                 if observed_integration:
