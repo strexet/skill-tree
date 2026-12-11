@@ -156,6 +156,27 @@ class ProvisioningTests(unittest.TestCase):
         self.assertEqual(ws.recover_workspace(selected,{'resolution':'Verify the original receipt.'}),active)
         self.assertEqual(ws.runtime(self.root)['worktrees'],{retained['id']:str(dest)})
 
+    def test_reviewed_linked_launch_keeps_its_own_branch_and_rejects_movement(self):
+        tid=self.task()
+        launch=self.base/'launch'
+        dest=self.base/'new-run'
+        self.call(self.root,'worktree','add','-b','release/linked',launch,'HEAD')
+        expected=self.call(launch,'rev-parse','HEAD')
+        local=wf.Store(launch,allow_unselected=True,neutral=True)
+        with patch.object(ws,'create_reserved',side_effect=ws.RunError('injected interruption')):
+            with self.assertRaisesRegex(ws.RunError,'injected interruption'):
+                wf.start(local,'next',tid,workspace={'implementation_operation':'work-through-next','worktree':str(dest)})
+        rid=wf.Store(self.root).load()['active_run']['id']
+        selected=wf.Store(self.root,rid)
+        self.call(launch,'commit','--allow-empty','-m','Changed launch revision')
+        with self.assertRaisesRegex(ws.RunError,'launch branch or revision changed'):
+            ws.recover_workspace(selected,{'resolution':'Resume the same linked launch.'})
+        self.assertFalse(dest.exists())
+        self.call(launch,'update-ref','refs/heads/release/linked',expected,self.call(launch,'rev-parse','HEAD'))
+        run=ws.recover_workspace(selected,{'resolution':'The original launch revision was restored.'})
+        self.assertEqual(self.call(dest,'rev-parse','HEAD'),expected)
+        self.assertEqual(run['reviewed_local_delivery']['launch']['ref'],'refs/heads/release/linked')
+
     def test_transport_failure_lost_git_response_changed_owner_and_target(self):
         tid=self.task()
         dest=self.base/'interrupted'

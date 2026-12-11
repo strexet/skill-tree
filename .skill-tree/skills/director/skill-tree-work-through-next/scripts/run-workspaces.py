@@ -578,8 +578,11 @@ def finish_provisioning(store, rid, path):
                 or (spec['remote'] is not None and hashlib.sha256(
                     git(store.root,'remote','get-url',spec['remote']).encode()).hexdigest() != spec['remote_id'])):
             raise RunError('Reserved workspace ownership, source or target changed')
-        if run.get('reviewed_local_delivery') and checked_out_branch(store.root) != run['reviewed_local_delivery']['launch']:
-            raise RunError('The reviewed local launch branch or revision changed')
+        if run.get('reviewed_local_delivery'):
+            # The selected launch checkout can be a sibling of the canonical queue.
+            _, launch_head = reviewed_launch_target(store, run, provisioning=True)
+            if launch_head != run['reviewed_local_delivery']['launch']['head']:
+                raise RunError('The reviewed local launch branch or revision changed')
         if 'initial_profile' in run and hashlib.sha256((store.root/PROFILE_FILE).read_bytes()).hexdigest() != run['initial_profile']['source_profile_sha256']:
             raise RunError('The canonical initial profile changed after reservation')
         if spec['local_base'] and spec['remote'] is not None and git(store.root, 'rev-parse', '--verify',
@@ -1844,14 +1847,14 @@ def local_target_head(store, run):
     return ref, head
 
 
-def reviewed_launch_target(store, run):
+def reviewed_launch_target(store, run, *, provisioning=False):
     launch = run['reviewed_local_delivery']['launch']
     raw = local_git(store.root, 'worktree', 'list', '--porcelain', '-z').stdout.decode()
     for record in raw.split('\0\0'):
         first, *fields = record.split('\0')
         if first.startswith('worktree ') and 'branch ' + launch['ref'] in fields:
             target = Path(first.removeprefix('worktree ')).resolve()
-            if target != store.source_root and common_dir(target) == common_dir(store.root):
+            if (provisioning or target != store.source_root) and common_dir(target) == common_dir(store.root):
                 actual = checked_out_branch(target)
                 if (actual['ref'], actual['checkout']) == (launch['ref'], launch['checkout']):
                     return target, actual['head']
