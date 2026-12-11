@@ -117,6 +117,26 @@ def conflicting_plan_claim(parent, child, operation, candidate):
     return None
 
 
+def require_available_plan_claim(parent, child, operation, candidate):
+    """Diagnose a retained key without changing the original intent or dispatch."""
+    identity, key = envelope(operation, candidate)
+    _, intent, _ = _intent(parent, identity, key)
+    if intent is None or intent['plan_sha256'] == candidate['plan_sha256']:
+        return
+    original = {**candidate, 'plan_sha256': intent['plan_sha256']}
+    try:
+        observation = observe(child, {'operation': operation, 'director_dispatch': original})
+    except (ValueError, OSError) as error:
+        raise ValueError(f'Original dispatch {key} has an uncertain child result. Reconcile the original '
+                         f'{operation} under plan {original["plan_sha256"]} before dispatching again: {error}') from error
+    if observation['status'] == 'recorded':
+        raise ValueError(f'Original dispatch {key} has a recorded child receipt. Replay the original '
+                         f'{operation} under plan {original["plan_sha256"]} to recover its acknowledgement.')
+    raise ValueError(f'Original dispatch {key} has a retained intent and no canonical child receipt at inspection. '
+                     f'After the original invocation has stopped and its run is cancelled, freeze the corrected '
+                     f'plan with a fresh assignment_id in place of {identity["assignment_id"]}.')
+
+
 def canonical_owner(store, queue_id):
     _require(store.neutral and store.source_root == store.root and not store.run_id and not store.selected_run_id,
              'Directed dispatch requires the exact canonical child root without implicit run selection')

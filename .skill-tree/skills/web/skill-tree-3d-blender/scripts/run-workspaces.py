@@ -32,6 +32,8 @@ TERMINAL = {'local-result', 'merged'}
 
 def delivery_finished(run):
     delivery=run.get('delivery',{})
+    if delivery.get('implementation') == 'cancelled' and run.get('phase') == 'cancelled' and run.get('cancellation'):
+        return True
     if run.get('reviewed_local_delivery') and delivery.get('publication')=='not-requested':
         return (delivery.get('implementation')=='completed'
                 and delivery.get('order_completed') is True and delivery.get('status') in {'review-ready','merged'})
@@ -235,7 +237,8 @@ def persist(store, state):
     done = {o['task_id'] for o in store.outcomes() if o['disposition'] == 'completed'}
     claims = {}
     for rid, run in registry['runs'].items():
-        if run.get('delivery', {}).get('implementation') == 'completed':
+        if run.get('delivery', {}).get('implementation') == 'completed' or (
+                run.get('cancellation') and delivery_finished(run)):
             continue
         for tid in run['admitted_task_ids']:
             if tid in done:

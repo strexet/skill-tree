@@ -1,5 +1,7 @@
 # PR Review Cycle
 
+For a routine readiness handoff, call `pr-review-state.py ready <repository> --publication-id <id> --input <request.json> --compact-receipts <directory>` with the current provider snapshot and an existing local receipt directory. The usual gates run before the command projects publication ID, readiness status, source head, target branch and PR identity. A merged result also reports local synchronization and cleanup disposition. To verify and print the entire original response, pass the saved compact JSON to `pr-review-state.py receipt-read <repository> --input <compact.json>`. Omitting the compact option returns the existing full readiness response.
+
 ## Owned profile prerequisites after target synchronization
 
 After provider-confirmed integration and exact local synchronization, inspect discovery inputs in the checked-out owned profile of the target. A `profile_prerequisite` records changed inputs and the supported refresh command for that target. The synchronization receipt remains valid. Profile refresh and controller re-admission follow the owned installation workflow and explicit scope.
@@ -44,6 +46,8 @@ Example committed definition
 - Retry the same prepare request to recover the recording template. A complete valid set of receipts requires recording, including a failed suite. An interrupted attempt with incomplete or unusable receipts can use `"action": "cancel"` with the exact attempt `id`, `candidate` and `checkout` from the preparation response. Supply `executor_state` as `stopped` or `not-started` and give the concrete `reason`. Cancellation records executor observation and preserves original artifact files. The helper confirms the current candidate, checkout and receipt availability. The executor verifies that execution has stopped or never started.
 - An exact cancellation replay returns the retained disposition. A cancelled attempt cannot record results or qualify the candidate. Prepare a new attempt `id` after cancellation. A failed suite keeps readiness open. Fix affected behavior, review the changed candidate and run a new final suite. An unchanged candidate can reuse a current passing attempt while every evidence file still matches.
 - After provider-only updates, refresh the provider snapshot and record an `inspection` covering current discussions and checks. The same code candidate keeps the local qualification evidence. `ready` and `merge-gate` verify the local pass and continue to apply the current provider checks and approval policy.
+
+For an early source check, run `pr-review-state.py focused-feedback <checkout> --input <request.json>` with the current `head`, reviewed ancestor `base_oid` and selected acceptance `assertions`. The command reads `.skill-tree/config/check-selection.json` from the selected commit and lists the local commands. Set `execute` to true to run the selected checks on clean tracked inputs. Any unmapped assertion or changed path selects the full applicable fallback. Failed or stale results remain diagnostic. The later publication boundary still runs every required final check.
 
 ## Invocation and authorization
 
@@ -95,6 +99,8 @@ For PR creation, prepare an `operation` with `request.action: create-pr`, the ex
 Metadata lock refusals retain the original error and include `lock.kind` as `publication` or `queue-writer`, `lock.command` and, for recognized operations, `lock.action`. Preserve the response with the original request and reconcile any provider effect before retrying the local metadata command.
 
 A confirmation with only a number and URL returns `creation_observation`. Inspect the identified PR at the original source head and target, then submit that normalized snapshot through `observe` before preparing a review-fix push or any new operation. If the create response was lost, inspect the provider at that same branch pair and source commit, observe the existing PR, and confirm the original key when the result is available. The retained operation prevents a second create key.
+
+After a server error or a lost create response, use `creation-recovery-preview` with the original publication ID, operation key and current receipt SHA-256. The read queries the recorded repository and branch pair. A match supplies the observed PR for the existing confirmation path. A moved or conflicting head, an unavailable provider or an empty result keeps the prepared operation available for reconciliation.
 
 ### Start every review round
 

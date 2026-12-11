@@ -1201,7 +1201,8 @@
         ".skill-tree/skills/director/skill-tree-director-run/scripts/runtime/tests/fixtures/director/fixture-manifest.json",
         ".skill-tree/skills/director/skill-tree-director-run/scripts/runtime/tests/fixtures/director/game/check-carry.py",
         ".skill-tree/skills/director/skill-tree-director-run/scripts/runtime/tests/fixtures/director/story/carry-belt.json",
-        ".skill-tree/skills/director/skill-tree-director-run/scripts/runtime/tests/fixtures/director/story/carry-hand.json"
+        ".skill-tree/skills/director/skill-tree-director-run/scripts/runtime/tests/fixtures/director/story/carry-hand.json",
+        ".skill-tree/skills/director/skill-tree-director-run/scripts/workflow-usage.py"
       ]
     },
     {
@@ -1433,7 +1434,8 @@
         ".skill-tree/skills/director/skill-tree-full-cycle/scripts/task-grouping-migration.py",
         ".skill-tree/skills/director/skill-tree-full-cycle/scripts/validate-document-rules.py",
         ".skill-tree/skills/director/skill-tree-full-cycle/scripts/validate-future-document.py",
-        ".skill-tree/skills/director/skill-tree-full-cycle/scripts/workflow-state.py"
+        ".skill-tree/skills/director/skill-tree-full-cycle/scripts/workflow-state.py",
+        ".skill-tree/skills/director/skill-tree-full-cycle/scripts/workflow-usage.py"
       ]
     },
     {
@@ -2686,7 +2688,8 @@
         ".skill-tree/skills/general/skill-tree-full-cycle/scripts/task-grouping-migration.py",
         ".skill-tree/skills/general/skill-tree-full-cycle/scripts/validate-document-rules.py",
         ".skill-tree/skills/general/skill-tree-full-cycle/scripts/validate-future-document.py",
-        ".skill-tree/skills/general/skill-tree-full-cycle/scripts/workflow-state.py"
+        ".skill-tree/skills/general/skill-tree-full-cycle/scripts/workflow-state.py",
+        ".skill-tree/skills/general/skill-tree-full-cycle/scripts/workflow-usage.py"
       ]
     },
     {
@@ -4003,7 +4006,8 @@
         ".skill-tree/skills/unity/skill-tree-full-cycle/scripts/task-grouping-migration.py",
         ".skill-tree/skills/unity/skill-tree-full-cycle/scripts/validate-document-rules.py",
         ".skill-tree/skills/unity/skill-tree-full-cycle/scripts/validate-future-document.py",
-        ".skill-tree/skills/unity/skill-tree-full-cycle/scripts/workflow-state.py"
+        ".skill-tree/skills/unity/skill-tree-full-cycle/scripts/workflow-state.py",
+        ".skill-tree/skills/unity/skill-tree-full-cycle/scripts/workflow-usage.py"
       ]
     },
     {
@@ -5324,7 +5328,8 @@
         ".skill-tree/skills/web/skill-tree-full-cycle/scripts/task-grouping-migration.py",
         ".skill-tree/skills/web/skill-tree-full-cycle/scripts/validate-document-rules.py",
         ".skill-tree/skills/web/skill-tree-full-cycle/scripts/validate-future-document.py",
-        ".skill-tree/skills/web/skill-tree-full-cycle/scripts/workflow-state.py"
+        ".skill-tree/skills/web/skill-tree-full-cycle/scripts/workflow-state.py",
+        ".skill-tree/skills/web/skill-tree-full-cycle/scripts/workflow-usage.py"
       ]
     },
     {
@@ -5979,6 +5984,11 @@
     },
     {
       "owner": "skill-tree",
+      "path": ".skill-tree/documents/matched-workflow-latency.md",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
       "path": ".skill-tree/documents/narrative-workflow.md",
       "role": "canonical"
     },
@@ -6080,6 +6090,11 @@
     {
       "owner": "skill-tree",
       "path": ".skill-tree/documents/workflow-redesign-rnd-plan.md",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
+      "path": ".skill-tree/documents/workflow-token-budget.md",
       "role": "canonical"
     },
     {
@@ -6874,7 +6889,17 @@
     },
     {
       "owner": "skill-tree",
+      "path": ".skill-tree/common/scripts/workflow-usage.py",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
       "path": ".skill-tree/scripts/agent-conformance.py",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
+      "path": ".skill-tree/scripts/measure-group-latency.py",
       "role": "canonical"
     },
     {
@@ -7074,6 +7099,11 @@
     },
     {
       "owner": "skill-tree",
+      "path": ".skill-tree/config/check-selection.json",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
       "path": ".skill-tree/config/delivery-validation.json",
       "role": "canonical"
     },
@@ -7180,14 +7210,14 @@
     ".skill-tree/common/references/3d-unity-roles.md": "a2dfd76eab6f4d4565007cfcdc6009b4aa3583642cede908d12f6c7cbf04fd75",
     ".skill-tree/common/references/3d-workflow.md": "297ede58be75deb02e0fbaac376143641411c720394749ad95a3dd569851e061",
     ".skill-tree/common/references/3d-workshop-roles.md": "ed3cd2f786a61bb9a76ff4dfa2141ded4d43852c11ab8dfe6d11afe95bb8c8af",
-    ".skill-tree/common/references/decision-governance.md": "9c8e67477e2fb76a78b5e87df8d59f458688d45f889886f986e9513c45c30c92",
+    ".skill-tree/common/references/decision-governance.md": "fb19b51337b01f335f572d635b8f0ce9f41abff047fb4f52634fc041e10d3d69",
     ".skill-tree/common/references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
-    ".skill-tree/common/references/director-workflow.md": "63d37309f9e53c7bc8112f2dd6d813f614cc1779ff4d772de9df72fd48165c64",
+    ".skill-tree/common/references/director-workflow.md": "a11e3b66e8f39b07f3d8b1a12eba80e0034b4378b081c38d1437351bef88664a",
     ".skill-tree/common/references/document-rules.md": "6a8500da7426257490a1c7f1234f4f4f4cb705e02e5271b947fb961b38872b69",
     ".skill-tree/common/references/documentation-output-contract.md": "2aca95b856ba3813171cc64c80f9f1d88cbfa9788703df7cd4497032adbfbfab",
     ".skill-tree/common/references/force-process.md": "271c570df092e8289e58b193a6a117e464dcecf56d2870e0fdc3c72f008ed602",
     ".skill-tree/common/references/full-cycle.md": "377836945b5fa8dc11149adcd2dc7845ce48e969d16b138f0f370c018c309045",
-    ".skill-tree/common/references/future-workflow.md": "dba55d636c5c495b39794c6bb9062b07bffa5346b32448f80850b21da696764c",
+    ".skill-tree/common/references/future-workflow.md": "5c83e0d99ab402946225279ddb35f072cbf4e4a49872daf6dc74361d752a2a91",
     ".skill-tree/common/references/game-design-atlas.md": "453a6d8ffd8f66a4233677c22dba3efae509e216a744050dcc316629cd934401",
     ".skill-tree/common/references/game-design-balance-methods.md": "22544cebf9a6001faf5ed54b19523542fb02b725ca97b6ad52e331d8d44d1e8d",
     ".skill-tree/common/references/game-design-balance-study.md": "8d28a473095d5ec4e457c5ea0bb61adaf43c0be8c2f0dbb9eb8aaf93b65cdc77",
@@ -7198,7 +7228,7 @@
     ".skill-tree/common/references/game-design-playtest.md": "f305aba94b011959e204cdc52a398ac9d16a7ec07e35ac5313ae2697667efe80",
     ".skill-tree/common/references/game-design-records.md": "ee0c46efe3f88d4e4d68859c0e5e94dc26a453f36575dcfc5830f96f863990c3",
     ".skill-tree/common/references/history-retention.md": "dc632c8090bce37fb7b40fc2c6a8d7217c53c79748aae60a63e1a9a672ab10bc",
-    ".skill-tree/common/references/installation-profile.md": "8555279ab73c745d7964fcc1c0ed7c6d0381c94811ef6e53a151951a914fb664",
+    ".skill-tree/common/references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     ".skill-tree/common/references/narrative-canon-approval.md": "d36ed0534797cfbc8ab8d996093a48e82f26b05c6bdccbbde87cd9c34fd7a65b",
     ".skill-tree/common/references/narrative-character-appearance.md": "4c0f460e36b59b0dc8e5c3e25f4c92d7c57402f9359301880a2c695a4aa34f15",
     ".skill-tree/common/references/narrative-character-card.md": "324b75b03b26f45c7cfc9b4a6b2fb73c1bb824689034ef8ec2e7f9cae67de8bc",
@@ -7267,16 +7297,16 @@
     ".skill-tree/common/references/orchestration.md": "83cebbc9deabf318e70a4386b6ebb2cd2cda9d532d3f3233d7dda518f03ccd3b",
     ".skill-tree/common/references/parallel-preview.md": "ef6b48f8e6bb4e46b953b15246d870868e4331fe6ad384c4e95638e83577d187",
     ".skill-tree/common/references/pending-task-format.md": "4c0c1ff62c07fbbd3c2e85320e5f74ef73ced158a0ff347c3cef22d1cd67cfa9",
-    ".skill-tree/common/references/pending-task-intake.md": "02ba0908361c8d60a843018e1fd00c00c08ef51dd40d33221b280b8cb6c4e3a2",
+    ".skill-tree/common/references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
     ".skill-tree/common/references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    ".skill-tree/common/references/pr-review-cycle.md": "caa081439048e7b76bdacd4b9e8406ffc2688da9eaac59b625718dc93e45ca17",
+    ".skill-tree/common/references/pr-review-cycle.md": "7b6d833792dbf0330456999b92a8503e182226129d801a579e69102fabcc3bb5",
     ".skill-tree/common/references/repository-discovery-checklist.md": "a112230c076fea515c437e3e7407c575ee6690d772eaa28e68f80c720c7a621c",
     ".skill-tree/common/references/run-workspaces.md": "b4ae9404d80b4d68e4d6978fc34db96ab372ee135b8c96d47fa598368f5129ce",
     ".skill-tree/common/references/snapshot-rules.md": "18142120546fcd532e496fbd14aefbe449fa63da40cbcca577db249b91dcd30e",
     ".skill-tree/common/references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
-    ".skill-tree/common/references/validation-policy.md": "4a411d09f2f1a86591c85a1461de1f8de95596b56c55e922d8097b939a58cbda",
+    ".skill-tree/common/references/validation-policy.md": "976ed9ce1538c44c63f7eebd2ef3c3b46adc708cc98b347b1b58fcc866c1175a",
     ".skill-tree/common/references/whats-next.md": "f588ec1563e6b577837b166df089c7f3c9b7d8503935467597da18ce95be5ec0",
-    ".skill-tree/common/references/workflow-metadata.md": "a5569e35bca5d07625b6333ed8f0a0692aaed35a47d137630641dad980aa3ded",
+    ".skill-tree/common/references/workflow-metadata.md": "5ed12003682499d3baf87dfe7a2d107edb6dcbbb49292724f7376ece89f24f76",
     ".skill-tree/common/scripts/2d-canon.py": "3e6f19f9adc5fe1b89152bbcb5e119dc7d35370a0b585a9585f3ed5d5c6b3d36",
     ".skill-tree/common/scripts/2d-sources.py": "3da3c5b76120140f6280b988a9b54b523d5cfbb0f5993617de7b6655033d3c1a",
     ".skill-tree/common/scripts/2d-workflow.py": "ac94600c53904b0c59bcc1207b0ada4dff93d5f158f54a3c8a1d293c432b0cfb",
@@ -7295,23 +7325,23 @@
     ".skill-tree/common/scripts/context-search.py": "6fd5830f2be9d707dab5347fdcf1c01be8716dc8ce5f183c3120e9af28e2f4f0",
     ".skill-tree/common/scripts/create-documentation-snapshot.py": "612aea11e766621747490ddeb13dd24e980cdd30c499d0756635b1c3cce1df93",
     ".skill-tree/common/scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
-    ".skill-tree/common/scripts/decision-orchestration.py": "dd1b6fb5dfb56b93ad531abf87f4f713b5934156133007bb4014b56ec9f285e5",
+    ".skill-tree/common/scripts/decision-orchestration.py": "527da281631729c8a1696f4a0fc04c3f193253044068ffd300e4147c15a9bb77",
     ".skill-tree/common/scripts/director-audit.py": "90212e94933f299b55dd115967621be026be8aa2390a913b65380af18a48fbee",
-    ".skill-tree/common/scripts/director-bootstrap.py": "ae0fcebd3123b60e394ed07564df5b8dc559b2de5cd00973e23949f06d1491c2",
-    ".skill-tree/common/scripts/director-dispatch.py": "98b3a349f78a0ef51a7eee0b4b65ae6eea4bd71b612700e7b4f3813f512e3869",
+    ".skill-tree/common/scripts/director-bootstrap.py": "e3beaf6c713c7bd9730d7f48425838b8b0cd4ddc9d0b76f2c09f9d030d467918",
+    ".skill-tree/common/scripts/director-dispatch.py": "3d017019f8d24af7a71774d471a25a092c3cbd968b374ab8a6346e446cfefb74",
     ".skill-tree/common/scripts/director-entry.py": "3e5d323676571842ed0cf88d08957a29f766406523888ebfb833ef03ba03327d",
     ".skill-tree/common/scripts/director-evidence.py": "10aa47af295a75cbd83e596e7181c38868e28e16fa27e77be5bbbad67ea4cd5e",
     ".skill-tree/common/scripts/director-handoff.py": "19a5ffc7f21d1199954e4953b6d9e704c880cb69d533004ae2c918ba6eb2116b",
     ".skill-tree/common/scripts/director-maintenance.py": "301b6a375921d2c18aa58b0534f96bf2a2b76285d955d6e8d8a054b75bff6f18",
     ".skill-tree/common/scripts/director-objectives.py": "18a0e664d1eb9074983a22abf27ecb4076d2bd1b3d24ed6cac5ace41f459f373",
-    ".skill-tree/common/scripts/director-plan-adapters.py": "1f78af0ae2187105d44ccc2487176548268357fa4a5916c496cb093899c4741d",
-    ".skill-tree/common/scripts/director-plans.py": "ce33429723df2a1545ad526462e9576eae3c10ff89679631125c8ccc980e30f0",
-    ".skill-tree/common/scripts/director-project-routing.py": "f122d07a3e35d4ee8254991da820fc542692b7361a878058203bfa935732d91b",
-    ".skill-tree/common/scripts/director-project-setup.py": "8f585a77ade2900a4593d203d0564bc635ca6fe927d6d9b9dc8492e82a6bc44f",
+    ".skill-tree/common/scripts/director-plan-adapters.py": "7408f8d58663dc9b4c9e4078af56127ccf648ccf4a092a0b637e52b290b424d1",
+    ".skill-tree/common/scripts/director-plans.py": "345c607e333d82f33e666388c402d015d7df6172f4435e7b743ec6fbea227cda",
+    ".skill-tree/common/scripts/director-project-routing.py": "312fd820f6727ac0802054e90c1ce2edc14e78c11dd924ca060a1d46a9736109",
+    ".skill-tree/common/scripts/director-project-setup.py": "ed7194bdb423b4675ab90050783f8b4807307ca67de2d9b430bc9f50c76f0305",
     ".skill-tree/common/scripts/director-questions.py": "f10e8d3fb1830bb5a3289148aa94067574e257676a77fc349eafa9a2f8696b34",
-    ".skill-tree/common/scripts/director-run.py": "d11886652dd75bc12397bc0d4fed93711e7bbd553d2c6a20f6e00306387a63cc",
+    ".skill-tree/common/scripts/director-run.py": "a63bb884413665c60ab56a344beeee493112e453912ea1c7fd7c1c19aa3a013b",
     ".skill-tree/common/scripts/director-source-repair.py": "d9f53a58cd06cd837d7758d118a029cc5db15a36c5574d02bb91bf873b208d35",
-    ".skill-tree/common/scripts/director-state.py": "e855bcc130a829e376812b372110029fefecb0c7ff8539a0cec2efcbcf27497b",
+    ".skill-tree/common/scripts/director-state.py": "d6300b6a1386ccdf08c67a4f2c922ac9d18554af4db1b48bdaa2223ba904aeb0",
     ".skill-tree/common/scripts/director-workspace-audit.py": "0e44fa17efe543e98f2f729e721488d9449b1cd65964c313572e4156d05f7ba2",
     ".skill-tree/common/scripts/director-workspace-migration.py": "62f69b6e0d9850fa0a9b7d9952e6f93f5263534a8fd124fc5c7d30712ea0a54b",
     ".skill-tree/common/scripts/inspect-unity-repository.py": "794230aca0f338a9d5a6ce7dd62df2016c9d13fb9622174429f9188225fb78e9",
@@ -7321,9 +7351,9 @@
     ".skill-tree/common/scripts/plugin-hooks.js": "dee31bf6df4e69991883baa5a36c2de3d57348d2e6493effc481d20858fee550",
     ".skill-tree/common/scripts/plugin-invocation.py": "aca65cd589ec6bb989be0a9d2227daec115349d45b4a06f98731b11d416d7c29",
     ".skill-tree/common/scripts/plugin-manager.js": "7cf2b375d959be40b7bfbff038ae69d87440817b7af5c1d7a44f9ba95aefb337",
-    ".skill-tree/common/scripts/plugin-processing.py": "71e6ee8f1c9b7015d031872bd6fc63a3875e41807bf81eb4133f2c69fe7f3ee4",
-    ".skill-tree/common/scripts/pr-review-state.py": "962eeab8404720829dd196799d52a67e0d137118fde122d928c91b58fb547439",
-    ".skill-tree/common/scripts/run-workspaces.py": "ba1caab8448890aa001c433f92ba3a31935cc8ab1177d265b1e1e8ec222590fb",
+    ".skill-tree/common/scripts/plugin-processing.py": "f46978ef585e6c9901e96da9b5ba63d7d42fcbdcad3aefe82ec0f788939d7c59",
+    ".skill-tree/common/scripts/pr-review-state.py": "670386767d1ce0989401356c710864bdf5c69b911985d6e7b959988354a66772",
+    ".skill-tree/common/scripts/run-workspaces.py": "7f1d21aedfa7b39448caf0deab57c7f698995bfe8fcac032ee9f5047ae6daedf",
     ".skill-tree/common/scripts/select-prioritized-task.py": "93f12ac5a333fb072bf8d9d849d08e3b422af856d582d492902647efe35c896f",
     ".skill-tree/common/scripts/setup-operation-receipts.py": "82225c0da2a672774fb1cd8e1ecba4f91afbdcbf61a2157fa10385a27d73032e",
     ".skill-tree/common/scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
@@ -7331,8 +7361,10 @@
     ".skill-tree/common/scripts/validate-future-document.py": "54647bb7dc7b7ec670d29a2f395b3bee53b90ff37bc646ce5d3aa98d562518d5",
     ".skill-tree/common/scripts/validate-repository-documentation.py": "99a7cf90c80f2e6fa5c2b2641e63de281076ec952b74b20807ade38576f10fb4",
     ".skill-tree/common/scripts/whats-next.py": "eb1e4f5bc5c5f5c3d70fb312edec043cb57408f84263f3308c00aed8bb0ff502",
-    ".skill-tree/common/scripts/workflow-state.py": "0c8f9e3f8f0e99258beb262e1bf61e8699780c049e7b7f43329f748160974403",
+    ".skill-tree/common/scripts/workflow-state.py": "4f7f32fd91f08824d6d533712c80e0f01ba486020b498beed8ebc9423c8f9947",
+    ".skill-tree/common/scripts/workflow-usage.py": "be2519264aef82b6dbdc3656743049bb66fb61faa20548968f200250e7899113",
     ".skill-tree/config/capabilities.json": "7213710d95b954beb121c20e177edec9c7deab27f509154b8fb61f3c03f01a04",
+    ".skill-tree/config/check-selection.json": "28a383c84a91ad6d2b65c62ff06ada572c895a17e9d9aa616af5d22d8b615bb3",
     ".skill-tree/config/delivery-validation.json": "a3fd39b629e0c1aa8df6b584f0a4e28f4baa100c2c087fb3c25557223fa58314",
     ".skill-tree/config/flavors.json": "1cd66cc281aab065322747fb70ed83937dd301c5fe6b9683c4a14d38c1bfebba",
     ".skill-tree/config/pending-defects-final-suite.json": "9abb2939c91d6d438a70b20ab1d1f7366cd69c2cfb464cc90a512b499762b5d3",
@@ -7343,7 +7375,7 @@
     ".skill-tree/config/plugins/task-interview.json": "77b654102b28e33161c4cce8e1aec76c33ece2a93468203e5a2b5c9affc0a8a1",
     ".skill-tree/config/providers.json": "a436dd2deb2a81dbf8ed2817754697921233c41de76e393a841166765a16e32b",
     ".skill-tree/config/repository.json": "c9c8106a799778fae6fedbca29ea9aa12a14acad7c6d8072988aca08988f8297",
-    ".skill-tree/config/resource-map.json": "709bafa3a8d98412925e5db4f9f2194c314c25eaeac2d3f27e56984a36c75159",
+    ".skill-tree/config/resource-map.json": "ee83137fdd0121e1f9dd8c521478e16417e9fe4e52b04a97409142379e41b89f",
     ".skill-tree/config/source-delivery-suite.json": "ad75dc9bf07c4f1c867c54764b30ef84c7d646ea240cbb20fe0c71d3788663c0",
     ".skill-tree/documents/agent-compatibility.md": "e7b051efe37f0e528ff82db666e60ee6b05bb214dabbdc73e1eaac85daa8b5d6",
     ".skill-tree/documents/build-and-release.md": "d2519a47301f59663acf7670553787719c13a753f083da8436d17ce780552457",
@@ -7357,6 +7389,7 @@
     ".skill-tree/documents/install.md": "51204d8f42598b56f65935f6cf5b903c11f18ebd8cbca7a25dcacfd04bc5b329",
     ".skill-tree/documents/installation-architecture.md": "e9d4d44c27100e84b39924bcfd532eda8b64dd10e6e4afe969912effb87a0cb1",
     ".skill-tree/documents/manual-target-update.md": "d519eb7d0b4593bb820a5a79fa4025c3a663439baf3f018638da8069f03ffa2a",
+    ".skill-tree/documents/matched-workflow-latency.md": "3fb6eb1e5bac83aa28e578c7103b820189cde586c94ab31ec2581bfaca8ec1da",
     ".skill-tree/documents/narrative-workflow.md": "be4e652e01e385ef673eb344837324367bf8138934bb50118805a912032c34a5",
     ".skill-tree/documents/plugin-installation-contract.md": "47686da484fcd72a15e90d2a476be6e26a6260bc479aad8fb39ae41dad50fdf2",
     ".skill-tree/documents/plugin-management-contract.md": "54c051459cd99563f7cdbbaf01966b6cd2d73e5beefc435f0a9ecd353f2c7873",
@@ -7378,6 +7411,7 @@
     ".skill-tree/documents/testing.md": "c2dc6c5f31868a706b2369a7c44cb26502c23cba91b17f05d51e79ff631d0d7f",
     ".skill-tree/documents/workflow-redesign-conformance.md": "a97b9c8cd39ce29ef7f81264563575917e3fb1dd4a92fd197053e6f9ff841873",
     ".skill-tree/documents/workflow-redesign-rnd-plan.md": "abc1b0870fb062f4a0a2c4799e1de000181601b679e02ad49c1bcb77d9ec21fb",
+    ".skill-tree/documents/workflow-token-budget.md": "3671c2d59cac9d46a9fc7b80986076f987a3c505416d3c618237549d48871401",
     ".skill-tree/domains/director/capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
     ".skill-tree/domains/director/sections.json": "8f7a3bd63b4e88e818d8c2ce4105bfcce48188565769d7917426fc4260b186f2",
     ".skill-tree/domains/general/sections.json": "936bf430802a7ff38ac83413b25162a079bdb81734388420336291b00d2136f6",
@@ -7398,7 +7432,7 @@
     ".skill-tree/lib/director-routing-bridge.js": "b69599f2b9d8623d4966ab6e73a4c80b075975d6ef2d5858f00d9cfa1d19ed71",
     ".skill-tree/lib/director-workspace.js": "f17754ec8c03708b7283957cbb0aebbfb5207dd4358f7566d2eea88dab1e3509",
     ".skill-tree/lib/execution-bindings.js": "4087f0855eac260dc7ec4008be24015b3645ac7f53e11b3f7f7eccab5434a852",
-    ".skill-tree/lib/installation.js": "1c6fdda0e790c7a38a8f520c21de89022eaedcfa6af796815c9b5e7d99cdaf79",
+    ".skill-tree/lib/installation.js": "b73edb2f7c702a7aba4c911a394d90c4e8026693b1472aa3350caf38e2b57827",
     ".skill-tree/lib/plugin-acquisition.js": "2958d2d00fbbcd7b0876a790c87374eb91bb072bde34878554b13258b5411aab",
     ".skill-tree/lib/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
     ".skill-tree/lib/plugin-catalog.js": "b1af4b99b6b9b1fa1afe6a78a6d1dc5101307ebff6b2533cb7ce4ac267bb761d",
@@ -7411,13 +7445,14 @@
     ".skill-tree/lib/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
     ".skill-tree/lib/plugins.js": "ac1953986cb59aca438f29202816f7c5bcdbc0f156651b0ef88819dd00ea2acc",
     ".skill-tree/scripts/agent-conformance.py": "e14b387f60d200fea4484c4a40d359c5a8d1339e26abf2addb82d5c8ab5a1e16",
+    ".skill-tree/scripts/measure-group-latency.py": "6ce5dffefbd04414824df226c70229323bdca099864c81c4af6d9ff2b4cf0820",
     ".skill-tree/scripts/run-node-tests.js": "d23debc93ad03bcdfe5871dd298bef3d75732df80fcc6147b58586b2da1e3e08",
     ".skill-tree/scripts/run-tests.py": "211040509018c9fc253b7026e8d708cc1f80eeac63d198e3fb7b4adf1c46ff41",
     ".skill-tree/scripts/sync-skill-references.py": "eafdc147fd80e69bbf7dfa3ecb3cb0004890dc02ebd5af07286228017298a9f4",
     ".skill-tree/scripts/validate-skill-repository.py": "3340f15ba373a402cdb41418c78c79dc421b62950ef26abac443a8adb5458660",
     ".skill-tree/src/init-rules/skill-tree-skills.md": "602dee0d8859904922a76a338e3452a1dc86e597dba0d00b006bf31ff9e795c6",
     ".skill-tree/templates/invariants.json": "9737608452893d5b3a75833489e38d34ed5e9fae8c5df8774113038f040950c2",
-    ".skill-tree/templates/operations.json": "3f86f4ce5353c8441b336ba35f9d2a9e14636da51faa72078327047eb7c2f7b2"
+    ".skill-tree/templates/operations.json": "adf8a4841335dc3f1e24c73b034e8a55a86a1f77ca37759cb87309ebc01813dc"
   },
   "state": ".skill-tree/documents/future.json",
   "validation_commands": [

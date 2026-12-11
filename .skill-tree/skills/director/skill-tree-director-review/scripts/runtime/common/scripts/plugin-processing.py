@@ -164,7 +164,7 @@ def _selected(configuration, proof):
     return {row['id']: application(configuration, row) for row in configuration['bindings'] if row['id'] in applicable}
 
 
-def prepare_publication(store, payload, allocated, processing_id):
+def prepare_publication(store, payload, allocated, processing_id, *, reviewed_proposal=None):
     package, observed, manifest = package_location(store, payload, applications_only=True)
     result = {'package': package, 'observed': observed, 'sessions': {}, 'watch': None}
     if manifest is None or not _configured(manifest, applications_only=True):
@@ -178,9 +178,11 @@ def prepare_publication(store, payload, allocated, processing_id):
     proposed, receipt = wf._processing_proposal(store, payload, text, state, allocated, processing_id)
     result.update(source_hash=source_hash, proposal_hash=wf.digest(proposed.encode()),
                   request_hash=hash_value(payload), watch=wf._hook_watch(package, store.source_root))
-    for tid in dict.fromkeys(receipt['created_ids'] + receipt['reused_ids']):
+    for index, tid in enumerate(dict.fromkeys(receipt['created_ids'] + receipt['reused_ids'])):
         original = wf.resolve(wf.parse(proposed), [tid], 'Prioritized Next Changes')[0]
-        session_id = wf.identity('CL')
+        # The exact reviewed proposal gives preview and publication the same generated hold marker.
+        session_id = (wf.identity('CL') if reviewed_proposal is None else
+                      'CL-' + str(uuid.uuid5(uuid.NAMESPACE_URL, f'{reviewed_proposal}/clarification/{index}')))
         marker = 'Processing readiness:\n- [Unresolved - blocks implementation] Required post-processing clarification ' + session_id + '.'
         prospective = _block(proposed, original, marker)
         held = wf.resolve(wf.parse(prospective), [tid], 'Prioritized Next Changes')[0]

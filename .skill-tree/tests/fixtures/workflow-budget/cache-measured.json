@@ -1,0 +1,482 @@
+{
+  "schema": 1,
+  "provider": "llama.cpp",
+  "pairs": [
+    {
+      "condition": "cache-disabled",
+      "baseline": {
+        "scope": {
+          "actors": [
+            {
+              "context_id": "8e44c01e-a841-4012-adc1-f87ec5b57c19",
+              "id": "coordinator",
+              "role": "coordinator"
+            },
+            {
+              "attempt_id": "DA-c1eebb13-d53d-48d6-adfe-a8922ca2aef1",
+              "context_id": "0e80efe1-c1a9-41f7-aefd-3283f6ab8e6f",
+              "id": "resolver",
+              "role": "resolver"
+            }
+          ],
+          "operation_id": "DO-f677602f-bf56-5702-8472-381abba9a2ab",
+          "orchestration_hash": "2e0c21746c0daeaa50b8906ab1d2e36081a75c0f05ac14ef887b14a2c9f32516",
+          "phase": "ready",
+          "revision": 11
+        },
+        "workload_sha256": "f348056ad7917ff50a119c7cf0b6dcb13c02608919e19954356694d6d4b4f0df",
+        "outcome": {
+          "accepted": true,
+          "plan": "accept",
+          "report": {
+            "retry": [
+              "A"
+            ],
+            "hold": [
+              "B",
+              "C",
+              "D",
+              "E"
+            ]
+          },
+          "checks": [
+            {
+              "id": "retry-disposition",
+              "status": "passed",
+              "reference": "check.json"
+            }
+          ],
+          "review": "accepted",
+          "roles": [
+            "coordinator",
+            "resolver"
+          ]
+        },
+        "outcome_sha256": "5e951b4653cc7b69acaf4aac58f84db1907e7c71327131fbfd3745703745a114",
+        "host_contexts": [
+          "8e44c01e-a841-4012-adc1-f87ec5b57c19",
+          "0e80efe1-c1a9-41f7-aefd-3283f6ab8e6f"
+        ],
+        "traces": [
+          {
+            "provider": "llama.cpp",
+            "context_id": "8e44c01e-a841-4012-adc1-f87ec5b57c19",
+            "requests": [
+              {
+                "id": "chatcmpl-LPqL6KHPduvHQhMk2KZMbeFdsG807KiH",
+                "phase": "coordinator-plan",
+                "model": "Huihui-gemma-4-E4B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf",
+                "total": 418,
+                "non_read_input": 290,
+                "cache_read": 0,
+                "output": 128,
+                "cache_write": null,
+                "receipt_sha256": "b6ca6ef38421ace7a595d73cedec6df160d64ef40e6ea997a16dc81fc71c95c1"
+              },
+              {
+                "id": "chatcmpl-bA2M3dbNT5GjOYI1ZJoGkeAKXexzXfMf",
+                "phase": "coordinator-review",
+                "model": "Huihui-gemma-4-E4B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf",
+                "total": 12138,
+                "non_read_input": 12055,
+                "cache_read": 0,
+                "output": 83,
+                "cache_write": null,
+                "receipt_sha256": "dbc8c25ba9ad8c58ffb4c6bfd2c620398e23abb91b4a9b3de8a9288afe3a6bbf"
+              }
+            ]
+          },
+          {
+            "provider": "llama.cpp",
+            "context_id": "0e80efe1-c1a9-41f7-aefd-3283f6ab8e6f",
+            "requests": [
+              {
+                "id": "chatcmpl-FyYKG3dHHTHp9sGaAGZLW9J72qFXOFV0",
+                "phase": "resolver-create",
+                "model": "Huihui-gemma-4-E4B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf",
+                "total": 26,
+                "non_read_input": 24,
+                "cache_read": 0,
+                "output": 2,
+                "cache_write": null,
+                "receipt_sha256": "7ef9f6b6a9f391e67f70c8b3bf5de0015b7ba2391824a401776112903400c879"
+              },
+              {
+                "id": "chatcmpl-3101mVw3GeBosWB8fOa7sRvNnB16clER",
+                "phase": "resolver-answer",
+                "model": "Huihui-gemma-4-E4B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf",
+                "total": 1675,
+                "non_read_input": 1595,
+                "cache_read": 0,
+                "output": 80,
+                "cache_write": null,
+                "receipt_sha256": "ae427198a0854a542ecff123abcf92ad7e15c28cb9702e4b3733834604ba7f4c"
+              }
+            ]
+          }
+        ],
+        "handoff_bytes": {
+          "resolver-answer": 3747,
+          "coordinator-review": 25353
+        },
+        "accepted_frame_sha256": "2e0c21746c0daeaa50b8906ab1d2e36081a75c0f05ac14ef887b14a2c9f32516"
+      },
+      "candidate": {
+        "scope": {
+          "actors": [
+            {
+              "context_id": "12f0f474-a75f-4954-8c7e-10a78f33edbb",
+              "id": "coordinator",
+              "role": "coordinator"
+            },
+            {
+              "attempt_id": "DA-838c1168-f4a3-40bb-83eb-0b5d1dd85f60",
+              "context_id": "95f45627-2196-4c20-b143-1f5a5a698eee",
+              "id": "resolver",
+              "role": "resolver"
+            }
+          ],
+          "operation_id": "DO-5c2e463f-2538-5373-ac57-e7ad60d08ca5",
+          "orchestration_hash": "30d72f7c6d1254bb1c40e5e624ffad1fc3f42fd1abec5acc1c587afdfee5dafc",
+          "phase": "ready",
+          "revision": 11
+        },
+        "workload_sha256": "f348056ad7917ff50a119c7cf0b6dcb13c02608919e19954356694d6d4b4f0df",
+        "outcome": {
+          "accepted": true,
+          "plan": "accept",
+          "report": {
+            "retry": [
+              "A"
+            ],
+            "hold": [
+              "B",
+              "C",
+              "D",
+              "E"
+            ]
+          },
+          "checks": [
+            {
+              "id": "retry-disposition",
+              "status": "passed",
+              "reference": "check.json"
+            }
+          ],
+          "review": "accepted",
+          "roles": [
+            "coordinator",
+            "resolver"
+          ]
+        },
+        "outcome_sha256": "5e951b4653cc7b69acaf4aac58f84db1907e7c71327131fbfd3745703745a114",
+        "host_contexts": [
+          "12f0f474-a75f-4954-8c7e-10a78f33edbb",
+          "95f45627-2196-4c20-b143-1f5a5a698eee"
+        ],
+        "traces": [
+          {
+            "provider": "llama.cpp",
+            "context_id": "12f0f474-a75f-4954-8c7e-10a78f33edbb",
+            "requests": [
+              {
+                "id": "chatcmpl-2PzAPKL0f2wFkiG2T5KKoy5Il9XWe5UP",
+                "phase": "coordinator-plan",
+                "model": "Huihui-gemma-4-E4B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf",
+                "total": 418,
+                "non_read_input": 290,
+                "cache_read": 0,
+                "output": 128,
+                "cache_write": null,
+                "receipt_sha256": "9e672f5dd3f4b22fc81672689729782f5ee3b6229d88f6db09c6ab80d9c68664"
+              },
+              {
+                "id": "chatcmpl-NIq1T0J64MQoQ8S6POoduJG9FkzSYNoA",
+                "phase": "coordinator-review",
+                "model": "Huihui-gemma-4-E4B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf",
+                "total": 1317,
+                "non_read_input": 1257,
+                "cache_read": 0,
+                "output": 60,
+                "cache_write": null,
+                "receipt_sha256": "be33341ec8763cd813575a97e2310d547adc5f424ac6b286876dfff4c1caeb0c"
+              }
+            ]
+          },
+          {
+            "provider": "llama.cpp",
+            "context_id": "95f45627-2196-4c20-b143-1f5a5a698eee",
+            "requests": [
+              {
+                "id": "chatcmpl-LzLBFjZlyCXxqD10pTDpapgc0EfDUWnV",
+                "phase": "resolver-create",
+                "model": "Huihui-gemma-4-E4B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf",
+                "total": 26,
+                "non_read_input": 24,
+                "cache_read": 0,
+                "output": 2,
+                "cache_write": null,
+                "receipt_sha256": "e380b246ca7ab2e1951dc16e8e86b00349217d57babe370e597b9b940a4ab090"
+              },
+              {
+                "id": "chatcmpl-vC8egAc8CBR7emVoJuc0gXKajHCLrM5P",
+                "phase": "resolver-answer",
+                "model": "Huihui-gemma-4-E4B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf",
+                "total": 911,
+                "non_read_input": 827,
+                "cache_read": 0,
+                "output": 84,
+                "cache_write": null,
+                "receipt_sha256": "42e1d1305a5634d519e0c3a4ce2e2f4fe0ff14c2cfc9b6d5877ba497da646876"
+              }
+            ]
+          }
+        ],
+        "handoff_bytes": {
+          "resolver-answer": 2435,
+          "coordinator-review": 2598
+        },
+        "accepted_frame_sha256": "30d72f7c6d1254bb1c40e5e624ffad1fc3f42fd1abec5acc1c587afdfee5dafc"
+      }
+    },
+    {
+      "condition": "cache-enabled",
+      "candidate": {
+        "scope": {
+          "actors": [
+            {
+              "context_id": "8452e164-b1b7-4d16-81e3-a45bc67f1be9",
+              "id": "coordinator",
+              "role": "coordinator"
+            },
+            {
+              "attempt_id": "DA-a545cc9c-5d99-4780-8f18-ce7a4d71a794",
+              "context_id": "11e8ed3a-d908-41e9-8bf4-4a4c7dc266aa",
+              "id": "resolver",
+              "role": "resolver"
+            }
+          ],
+          "operation_id": "DO-93e8964e-09b4-5fe8-9b77-8158f729d053",
+          "orchestration_hash": "c50d198ac076faae653513dc1f79ee3a9398eabdc186d954c5912784ccc1255d",
+          "phase": "ready",
+          "revision": 11
+        },
+        "workload_sha256": "f348056ad7917ff50a119c7cf0b6dcb13c02608919e19954356694d6d4b4f0df",
+        "outcome": {
+          "accepted": true,
+          "plan": "accept",
+          "report": {
+            "retry": [
+              "A"
+            ],
+            "hold": [
+              "B",
+              "C",
+              "D",
+              "E"
+            ]
+          },
+          "checks": [
+            {
+              "id": "retry-disposition",
+              "status": "passed",
+              "reference": "check.json"
+            }
+          ],
+          "review": "accepted",
+          "roles": [
+            "coordinator",
+            "resolver"
+          ]
+        },
+        "outcome_sha256": "5e951b4653cc7b69acaf4aac58f84db1907e7c71327131fbfd3745703745a114",
+        "host_contexts": [
+          "8452e164-b1b7-4d16-81e3-a45bc67f1be9",
+          "11e8ed3a-d908-41e9-8bf4-4a4c7dc266aa"
+        ],
+        "traces": [
+          {
+            "provider": "llama.cpp",
+            "context_id": "8452e164-b1b7-4d16-81e3-a45bc67f1be9",
+            "requests": [
+              {
+                "id": "chatcmpl-gIuM0hltBOMI1kvIoHjGVxsMSDO4Gg28",
+                "phase": "coordinator-plan",
+                "model": "Huihui-gemma-4-E4B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf",
+                "total": 418,
+                "non_read_input": 289,
+                "cache_read": 1,
+                "output": 128,
+                "cache_write": null,
+                "receipt_sha256": "7760802def33a00b56e37df969e464eafd690c9370956d05a235af1b86391ccf"
+              },
+              {
+                "id": "chatcmpl-0gD60zpTNfvTvpJy0sxsHE3F2XxqJYdC",
+                "phase": "coordinator-review",
+                "model": "Huihui-gemma-4-E4B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf",
+                "total": 1315,
+                "non_read_input": 517,
+                "cache_read": 740,
+                "output": 58,
+                "cache_write": null,
+                "receipt_sha256": "f0150e807ea7f3e6d96330a9ee818df7e4e86162f242911f6d6d9236dc1179ee"
+              }
+            ]
+          },
+          {
+            "provider": "llama.cpp",
+            "context_id": "11e8ed3a-d908-41e9-8bf4-4a4c7dc266aa",
+            "requests": [
+              {
+                "id": "chatcmpl-iO7we4x7amLKpCQFXIEyNlIihgeStXm9",
+                "phase": "resolver-create",
+                "model": "Huihui-gemma-4-E4B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf",
+                "total": 26,
+                "non_read_input": 23,
+                "cache_read": 1,
+                "output": 2,
+                "cache_write": null,
+                "receipt_sha256": "8b41a9c38e16f821c299bd19f93d4b236947d32483de553769b531fb7b5cc263"
+              },
+              {
+                "id": "chatcmpl-caAtOPQQcIzRlRBCnx06mNwh937crQX3",
+                "phase": "resolver-answer",
+                "model": "Huihui-gemma-4-E4B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf",
+                "total": 913,
+                "non_read_input": 810,
+                "cache_read": 19,
+                "output": 84,
+                "cache_write": null,
+                "receipt_sha256": "b939e35d0215fa2f1395786297feada9090b42eea04590c681169eac9d48bd43"
+              }
+            ]
+          }
+        ],
+        "handoff_bytes": {
+          "resolver-answer": 2435,
+          "coordinator-review": 2598
+        },
+        "accepted_frame_sha256": "c50d198ac076faae653513dc1f79ee3a9398eabdc186d954c5912784ccc1255d"
+      },
+      "baseline": {
+        "scope": {
+          "actors": [
+            {
+              "context_id": "a855ef3d-7e11-4401-ab6b-d0826b1a2152",
+              "id": "coordinator",
+              "role": "coordinator"
+            },
+            {
+              "attempt_id": "DA-5a2cce88-fda4-472b-9037-6c6c9b7aacee",
+              "context_id": "9a7a1373-73ce-45f4-a535-1277a1398ec1",
+              "id": "resolver",
+              "role": "resolver"
+            }
+          ],
+          "operation_id": "DO-b9531a8d-da89-5fd6-9c59-92ccfab05941",
+          "orchestration_hash": "71f0fa579086373c53924298ac78a7de129738b4156597d7048d7ec04609e709",
+          "phase": "ready",
+          "revision": 11
+        },
+        "workload_sha256": "f348056ad7917ff50a119c7cf0b6dcb13c02608919e19954356694d6d4b4f0df",
+        "outcome": {
+          "accepted": true,
+          "plan": "accept",
+          "report": {
+            "retry": [
+              "A"
+            ],
+            "hold": [
+              "B",
+              "C",
+              "D",
+              "E"
+            ]
+          },
+          "checks": [
+            {
+              "id": "retry-disposition",
+              "status": "passed",
+              "reference": "check.json"
+            }
+          ],
+          "review": "accepted",
+          "roles": [
+            "coordinator",
+            "resolver"
+          ]
+        },
+        "outcome_sha256": "5e951b4653cc7b69acaf4aac58f84db1907e7c71327131fbfd3745703745a114",
+        "host_contexts": [
+          "a855ef3d-7e11-4401-ab6b-d0826b1a2152",
+          "9a7a1373-73ce-45f4-a535-1277a1398ec1"
+        ],
+        "traces": [
+          {
+            "provider": "llama.cpp",
+            "context_id": "a855ef3d-7e11-4401-ab6b-d0826b1a2152",
+            "requests": [
+              {
+                "id": "chatcmpl-wQCsjYQJpt7SklFu2GwRiWa3ODJBmARW",
+                "phase": "coordinator-plan",
+                "model": "Huihui-gemma-4-E4B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf",
+                "total": 418,
+                "non_read_input": 289,
+                "cache_read": 1,
+                "output": 128,
+                "cache_write": null,
+                "receipt_sha256": "7e222bda3d4001729a985610f9a0a70a0358f4d5c308620c2cdc4860e8fc4c58"
+              },
+              {
+                "id": "chatcmpl-ygh3VfthVlFm5lLQEas8gm1APALMRmuV",
+                "phase": "coordinator-review",
+                "model": "Huihui-gemma-4-E4B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf",
+                "total": 12141,
+                "non_read_input": 11780,
+                "cache_read": 285,
+                "output": 76,
+                "cache_write": null,
+                "receipt_sha256": "8e5594981838b44c07858f7c98bc5f1730aafe4d7400d497bca98014cc0e074d"
+              }
+            ]
+          },
+          {
+            "provider": "llama.cpp",
+            "context_id": "9a7a1373-73ce-45f4-a535-1277a1398ec1",
+            "requests": [
+              {
+                "id": "chatcmpl-ErFTUQxUd8GilQhplat0PcvotsjTa6SH",
+                "phase": "resolver-create",
+                "model": "Huihui-gemma-4-E4B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf",
+                "total": 26,
+                "non_read_input": 23,
+                "cache_read": 1,
+                "output": 2,
+                "cache_write": null,
+                "receipt_sha256": "ff9d42248fd4da3c89620ed3694c2d8e624da7a2dd55d22c9f0392a8d522e833"
+              },
+              {
+                "id": "chatcmpl-xybs1eGXnn67JywinenMpYQUAytsSQ2u",
+                "phase": "resolver-answer",
+                "model": "Huihui-gemma-4-E4B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf",
+                "total": 1678,
+                "non_read_input": 1577,
+                "cache_read": 19,
+                "output": 82,
+                "cache_write": null,
+                "receipt_sha256": "9c9a5b82cefbb92fe0bdedc38232752d1a4bde2ce4a9416f9468902fbf16719a"
+              }
+            ]
+          }
+        ],
+        "handoff_bytes": {
+          "resolver-answer": 3747,
+          "coordinator-review": 25395
+        },
+        "accepted_frame_sha256": "71f0fa579086373c53924298ac78a7de129738b4156597d7048d7ec04609e709"
+      }
+    }
+  ],
+  "server_version": "llama.cpp 0.4.0, build 10809 (5266f24da)",
+  "model_sha256": "64434f2da081f912729e5c4732def7303eb5244d3fee493b9675bc4e9af52d4c"
+}
