@@ -5,6 +5,8 @@
     "0.13.0": ["owned-installer-refresh"],
     "0.14.0": ["owned-installer-refresh"],
     "0.14.1": ["owned-installer-refresh"],
-    "0.15.0": ["owned-installer-refresh"]
+    "0.15.0": ["owned-installer-refresh"],
+    "0.16.0": ["owned-installer-refresh"],
+    "0.16.1": ["owned-installer-refresh"]
   }
 }

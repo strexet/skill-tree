@@ -1095,6 +1095,11 @@ def intake_prose(payload, *, automatic_defect=False):
     return body
 
 
+def open_run(state):
+    """Intake and processing attach only to a run that has not finished or been cancelled."""
+    run=state.get('active_run')
+    return run if run and run.get('phase') not in {'completed','cancelled'} and not run.get('finished_at') else None
+
 def intake_item(text,state,payload,batch_id,task_id,*,attach_to_run=True):
     tasks=parse(text)
     if not isinstance(payload,dict) or not isinstance(payload.get('title'),str) or not payload['title'].strip():
@@ -1137,7 +1142,7 @@ def intake_item(text,state,payload,batch_id,task_id,*,attach_to_run=True):
     validate_metadata(meta,'Pending Queue')
     body = intake_prose(payload, automatic_defect=automatic_defect)
     text=insert(text,'Pending Queue',render(payload['title'],meta,body))
-    run=state['active_run'] if attach_to_run else None
+    run=open_run(state) if attach_to_run else None
     if run:
         run['pending_ids'].append(meta['id'])
         if not run.get('stop_reason'):run['phase']='capture-findings'
@@ -1746,7 +1751,7 @@ def process(store,payload,*,reviewed_proposal=None):
             text, sessions, reopened = processing_application_projection(
                 store, application, before_text, text, state, receipt, prepared)
             extras=application.publication_writes(store,text,sessions,reopened)
-            run=state['active_run']
+            run=open_run(state)
             if run and any(tid in run['admitted_task_ids'] for tid in sessions.keys()|reopened.keys()):
                 run['next_action']='Complete the held post-processing clarification before implementation'
         if dispatch:extras.update(dispatch.extras(store,receipt))
@@ -1847,7 +1852,7 @@ def _processing_proposal(store,payload,text,state,assigned,pr):
                     raise WorkflowError('Pending prerequisite requires guarded promotion: '+pending_id)
                 result.extend(provenance[pending_id])
         return list(dict.fromkeys(result))
-    produced=[];reused=[]; consumed=set();run=state['active_run']
+    produced=[];reused=[]; consumed=set();run=open_run(state)
     for spec,task_id in zip(specs,assigned):
         parents=spec.get('parent_pending_ids',[])
         if not parents or not set(parents).issubset(selected_ids): raise WorkflowError('Produced task requires selected Pending provenance')

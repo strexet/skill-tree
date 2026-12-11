@@ -639,7 +639,9 @@ def summary(job):
             'recipients': [{**{k: row[k] for k in ('id','kind','root')},
                             **{k:plan['native'][row['id']][k] for k in ('flavor','from_version','version','before','after')},
                             **job['steps'][row['id']]}
-                           for row in plan.get('recipients', [])], 'failures': job.get('failures', [])}
+                           for row in plan.get('recipients', [])], 'failures': job.get('failures', []),
+            **({'original_rejected': {'original': job.get('original_request'), 'reason': job['original_hold']}}
+               if job.get('original_hold') else {})}
 
 
 def fail(root, job, recipient, stage, error):
@@ -657,7 +659,7 @@ def fail(root, job, recipient, stage, error):
         except (ValueError,OSError):
             state = {}
     report = sibling('director-update-report').record_failure(root, job['operation_id'], recipient, stage,
-                  job.get('revision') or 'unresolved', detail, original=job.get('original') or job.get('original_request'),
+                  job.get('revision') or 'unresolved', detail, original=job.get('original'),
                   state={**state,'attempted_version':job.get('attempted_version'),
                          'recovery':step.get('status', job['status'])})
     failures = job.setdefault('failures', [])
@@ -711,7 +713,7 @@ def preview(root, request):
                 require(not job['original'] or job['original'] == selected, 'A different original is already configured')
                 job['original'] = selected
             except (OSError,ValueError,RuntimeError) as error:
-                job['original'] = None
+                # Keep the verified default. The preview summary shows the rejected original and reason.
                 job['original_hold'] = str(error)
         selection = request['projects']
         require(isinstance(selection, list) and all(D._token(s) and len(s)<=100 and s != 'director' for s in selection)
@@ -760,11 +762,11 @@ def preview(root, request):
                 require((plan['flavor'] == 'director') == (recipient == 'director'), 'Unexpected receiving installation flavor')
                 migration(manifest, plan)
                 plans[recipient] = plan
-            if job.get('original') and request.get('original'):
+            if request.get('original') is not None and not job.get('original_hold'):
                 actual = sibling('director-update-report').configure_original(root, **request['original'])
                 require(actual == job['original'], 'The original binding changed during preparation')
             job['plan'] = {'operation_id': operation, 'owner': job['owner'], 'recipients': recipients, 'projects': selection,
-                           'original': job.get('original') or job.get('original_request'), 'revision': revision,
+                           'original': job.get('original'), 'revision': revision,
                            'version': manifest['version'], 'sha256': expected, 'migrations': manifest['migrations'],
                            'native': plans, 'protected': snapshots, 'launchers': launchers}
             job['seal'] = seal(job['plan'])
@@ -777,16 +779,47 @@ def preview(root, request):
         return fail(root, job, recipient, 'preview', error)
 
 
-def live_scope(root, plan):
-    require(checkout_identity(D.DirectorRegistry(root), root, plan['projects']) == plan['recipients'],
-            'The selected registered recipients, Git owners or task queues changed')
+def descends(git, recorded, live):
+    require(all(isinstance(h, str) and re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', h) for h in (recorded, live)),
+            'Invalid recorded recipient HEAD')
+    result = D.WS.local_git(Path(git['checkout']), 'merge-base', '--is-ancestor', recorded, live, accepted=(0,1,128))
+    require(result.returncode != 128, 'The recorded recipient HEAD object is unavailable')
+    return result.returncode == 0
+
+
+def advanced(recorded, live):
+    """Accept later commits on the same recorded branch. Every other identity field stays exact."""
+    if len(recorded) != len(live):
+        return recorded
+    result = []
+    for old, new in zip(recorded, live):
+        if not (isinstance(old.get('git'), list) and isinstance(new.get('git'), list)
+                and len(old['git']) == len(new['git'])):
+            result.append(old)
+            continue
+        rows = []
+        for was, now in zip(old['git'], new['git']):
+            if (was != now and {k: v for k, v in was.items() if k != 'head'} == {k: v for k, v in now.items() if k != 'head'}
+                    and descends(now, was['head'], now['head'])):
+                was = {**was, 'head': now['head']}
+            rows.append(was)
+        result.append({**old, 'git': rows})
+    return result
+
+
+def live_scope(root, plan, *, rollback=False):
+    live = checkout_identity(D.DirectorRegistry(root), root, plan['projects'])
+    expected = advanced(plan['recipients'], live) if rollback else plan['recipients']
+    require(live == expected, 'The selected registered recipients, Git owners or task queues changed')
     for filename, approved in plan['launchers'].items():
         target = Path(filename)
         require(target.resolve(strict=True) == target and fingerprint(target) == approved,
                 'The dedicated Director launcher or descriptor changed')
+    # Only rollback hands the verified live Git identity to the native frontier.
+    return {row['id']: row for row in live}
 
 
-def current_observation(root, plan, rec, step):
+def current_observation(root, plan, rec, step, live=None):
     checkout = Path(rec['root'])
     current = protected(checkout)
     native_op = native_id(plan['operation_id'],rec['id'])
@@ -818,18 +851,37 @@ def current_observation(root, plan, rec, step):
                     all(item['id'] in members and all(members[item['id']].get(key) == value
                         for key,value in item.items()) for item in receipt['items']),
                     'New Pending receipt does not match the live admitted entries')
-    return observation(root, rec, current, plan['launchers'])
+    return observation(root, live or rec, current, plan['launchers'])
 
 
 def other_operations(root, job):
-    public_roots = {row['root'] for row in job['plan']['recipients']}
+    # A moved Director keeps its earlier journals, so their owner anchors may name the previous location.
+    # Only an active journal can hold a recipient; settled and preparing journals never block.
+    selected = job['plan']['recipients']
+    public_roots = {row['root'] for row in selected}
+    public_nodes = {(row['device'], row['inode']) for row in selected}
     for path in D._safe_path(root, CACHE).glob('DU-*/journal.json'):
         if path.parent.name == job['operation_id']:
             continue
-        other = journal(root, path.parent.name)
-        if other['status'] in ('applying', 'rolling-back'):
-            require(public_roots.isdisjoint(row['root'] for row in other['plan']['recipients']),
-                    'An interrupted update already owns a selected recipient')
+        try:
+            other = json.loads(read(path))
+            status = other['status']
+            require(isinstance(status, str), 'Invalid journal status')
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            raise ValueError('An unreadable update journal blocks this operation until inspected: '
+                             + path.parent.name) from error
+        if status not in ('applying', 'rolling-back'):
+            continue
+        try:
+            recorded = other['plan']['recipients']
+            require(isinstance(recorded, list) and all(isinstance(row, dict) and isinstance(row['root'], str)
+                    and row['kind'] in ('director', 'core') for row in recorded), 'Invalid journal plan')
+        except (ValueError, TypeError, KeyError) as error:
+            raise ValueError('An active update journal without a readable plan blocks this operation: '
+                             + path.parent.name) from error
+        overlap = any(row['kind'] == 'director' or row['root'] in public_roots or
+                      (row.get('device'), row.get('inode')) in public_nodes for row in recorded)
+        require(not overlap, 'An interrupted update already owns a selected recipient: ' + path.parent.name)
 
 
 def native_generation(root, *, reverse=False):
@@ -863,13 +915,13 @@ def advance(root, job, *, rollback, offline):
         with package(job_dir(root, operation), plan['sha256'], plan['revision']) as (source, manifest):
             require(manifest['migrations'] == plan['migrations'] and manifest['version'] == plan['version'],
                     'The approved package migration plan changed')
-            live_scope(root, plan)
+            scope = live_scope(root, plan, rollback=rollback)
             # Check every recipient before the first effect. A change at a later boundary retains the earlier receipts.
             for rec in plan['recipients']:
                 recipient = rec['id']
                 accepted = plan['native'][recipient]
                 migration(manifest, accepted)
-                seen = current_observation(root, plan, rec, claims[recipient])
+                seen = current_observation(root, plan, rec, claims[recipient], scope[recipient] if rollback else None)
                 stage = claims[recipient]['status']
                 if stage in ('prepared','rolled-back'):
                     native(source, 'old', rec, seen, accepted)
@@ -889,8 +941,8 @@ def advance(root, job, *, rollback, offline):
                 step = claims[recipient]
                 if not rollback and step['status'] == 'applied' or rollback and step['status'] == 'rolled-back':
                     continue
-                live_scope(root, plan)
-                seen = current_observation(root, plan, rec, claims[recipient])
+                scope = live_scope(root, plan, rollback=rollback)
+                seen = current_observation(root, plan, rec, claims[recipient], scope[recipient] if rollback else None)
                 accepted = plan['native'][recipient]
                 checkout = Path(rec['root'])
                 if rollback:
@@ -915,7 +967,7 @@ def advance(root, job, *, rollback, offline):
                         if step.get('rollback_generation'):
                             require(native_generation(checkout) == step['rollback_generation'],
                                     'The retained rollback is not the inverse of the approved activation')
-                    current_observation(root, plan, rec, claims[recipient])
+                    current_observation(root, plan, rec, claims[recipient], scope[recipient])
                     step['status'] = 'rolled-back'
                 else:
                     step['status'] = 'applying'
@@ -924,10 +976,10 @@ def advance(root, job, *, rollback, offline):
                     current_observation(root, plan, rec, claims[recipient])
                     step.update(result, status='applied')
                 persist(root, job)
-            live_scope(root, plan)
+            scope = live_scope(root, plan, rollback=rollback)
             for rec in plan['recipients']:
                 recipient = rec['id']
-                seen = current_observation(root, plan, rec, claims[recipient])
+                seen = current_observation(root, plan, rec, claims[recipient], scope[recipient] if rollback else None)
                 native(source, 'old' if rollback else 'new', rec, seen, plan['native'][recipient], operation, job['seal'])
             job['status'] = 'rolled-back' if rollback else 'applied'
             persist(root, job)
@@ -957,7 +1009,7 @@ def execute(action, directory, request):
             require(any(f['occurrence_id'] == request['occurrence_id'] for f in job['failures']),
                     'Select a recorded occurrence from this update')
             result = sink.retry(root,job['operation_id'],request['occurrence_id'],original=request.get('original'),
-                                prepared_original=job.get('original') or job.get('original_request'))
+                                prepared_original=job.get('original'))
             job['failures'] = [result if row['occurrence_id'] == request['occurrence_id'] else row for row in job['failures']]
             persist(root, job)
             return {'ok': True, **result}
