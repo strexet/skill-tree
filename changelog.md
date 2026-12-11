@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.15.0 (2026-12-11)
+
+### Added
+
+- Return compact Core, Director and PR status with a verified pointer to the full output. Compare complete model usage for matching accepted operations across coordinator and worker contexts.
+- Preview a Pending plan and its application holds before review. Record separate clocks for first feedback, accepted implementation and a confirmed provider merge.
+- Select early PR checks by acceptance assertion and changed files. Group generated copies only when Git proves identical changes on both sides. Preserve mandatory final validation and record the provider's target guarantee.
+- Archive selected run events reversibly. Verify the original event, run and content on reads. Bind new error reports to the observed producer and recorder.
+
+### Fixed
+
+- Bound queue transactions to observed inputs and move remote worktree preparation outside the shared writer lock. Recover a reserved workspace through the original operation.
+- Retain the original plan, verification and provider effect across interrupted operations. Reconcile prepared pull requests against the exact branches and provider state.
+- Preserve owner files during Director setup and repeated workspace or Playwright profile changes. Qualify managed assignments through the original installation.
+- Invalidate check results when runtime helpers or effective Git settings change. Isolate Git fixtures from host signing and preserve the directed task graph and final release instruction.
+- Restore ordinary publication targets and read-only recovery, retain ignored cleanup evidence atomically, and verify nested general workspaces against the original Git registration.
+- Restore explicit locator recovery for moved Director checkouts. Validate the recorded GDD fixture sources and exercise real Git registration, upstream configuration and offline installer inputs in the release tests.
+- Report a failed Python test module as soon as its worker finishes while retaining the complete final summary.
+- Allow an unrelated queue update during worktree profile installation, and recheck peer ownership before acknowledging the installation.
+- Recover the first PR after confirmed fast-forward pushes to an unpublished branch using the recorded requests and current provider evidence.
+- Restore the installed PR review plugin’s owned publication lookup and phase checks.
+
 ## 0.14.1 (2026-12-10)
 
 ### Fixed
