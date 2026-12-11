@@ -7455,7 +7455,7 @@
     ".skill-tree/scripts/run-node-tests.js": "d23debc93ad03bcdfe5871dd298bef3d75732df80fcc6147b58586b2da1e3e08",
     ".skill-tree/scripts/run-tests.py": "5b2230eaabd99dd35b61c8c34faa716ca931e50eaff93580fa353418efad6ade",
     ".skill-tree/scripts/sync-skill-references.py": "eafdc147fd80e69bbf7dfa3ecb3cb0004890dc02ebd5af07286228017298a9f4",
-    ".skill-tree/scripts/validate-skill-repository.py": "3340f15ba373a402cdb41418c78c79dc421b62950ef26abac443a8adb5458660",
+    ".skill-tree/scripts/validate-skill-repository.py": "2be432e4edf7fedf66d6f1c0c68db2c655f13367a03f0b38511cc03be2c1d19e",
     ".skill-tree/src/init-rules/skill-tree-skills.md": "602dee0d8859904922a76a338e3452a1dc86e597dba0d00b006bf31ff9e795c6",
     ".skill-tree/templates/invariants.json": "9737608452893d5b3a75833489e38d34ed5e9fae8c5df8774113038f040950c2",
     ".skill-tree/templates/operations.json": "adf8a4841335dc3f1e24c73b034e8a55a86a1f77ca37759cb87309ebc01813dc"
