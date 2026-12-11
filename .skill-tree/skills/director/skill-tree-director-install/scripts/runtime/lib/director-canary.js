@@ -268,7 +268,12 @@ function reviewed(root, view, expected, {admitted = false} = {}) {
     requireCanary(additions.length === 1 && additions[0].startsWith('run-events/' + view.scope.run_id.toLowerCase() + '/'),
       'Replay requires the exact current Core admission event');
     const relative = HISTORY + '/' + additions[0];
-    const event = c.readJson(now.owner, relative);
+    let event = c.readJson(now.owner, relative);
+    if (event.format === 'skill-tree-event-deflate') {
+      const raw = require('node:zlib').inflateSync(Buffer.from(event.data, 'base64'), {maxOutputLength: 64 * 1024 * 1024});
+      requireCanary(raw.length === event.size && c.hash(raw) === event.sha256, 'The admission event bytes changed');
+      event = JSON.parse(raw);
+    }
     requireCanary(event?.schema === 1 && identity(event.id, 'E') && event.run_id === view.scope.run_id &&
       event.queue_id === view.scope.queue_id && event.sequence === view.run_event_sequence + 1 &&
       now.state.run_registry.event_sequences?.[event.run_id] === event.sequence &&

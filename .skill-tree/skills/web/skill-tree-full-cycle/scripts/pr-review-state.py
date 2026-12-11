@@ -568,7 +568,7 @@ REVIEW_PHASES={'before':'before','during':'during','after':'after','before-revie
 
 def _review_path(store,publication_id):
     if not isinstance(publication_id,str) or not re.fullmatch(r'[a-f0-9]{32}',publication_id):raise ReviewError('An exact owned publication identity is required')
-    path=store.root/'.skill-tree/history/publications'/('pub-'+publication_id+'.json')
+    path=store.owned('.skill-tree/history/publications/pub-'+publication_id+'.json')
     if any(part.is_symlink() for part in [path,*path.parents]):raise ReviewError('Publication metadata cannot use symlinks')
     return path
 
@@ -2853,6 +2853,7 @@ def restore_delivery_profile(root, store, key, authorization):
         def save(*, final=False):
             nonlocal original
             with store.lock():
+                store.expect_unchanged(relative, hashlib.sha256(original).hexdigest())
                 if carrier.read_bytes() != original:
                     raise ReviewError('The publication carrier changed during profile maintenance')
                 rendered = json.dumps(record, sort_keys=True, indent=2) + '\n'
@@ -3051,7 +3052,7 @@ def dispatch(args):
                 with store.lock():
                     if not args.publication_id and select_publication(store, snapshot, args.command, payload) != key:
                         raise ReviewError('Publication selection changed before the writer')
-                    relative='.skill-tree/history/publications/pub-'+key+'.json';path=canonical/relative
+                    relative='.skill-tree/history/publications/pub-'+key+'.json';path=store.owned(relative)
                     record=json.loads(path.read_text()) if path.exists() else None
                     if (hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None)!=carrier_hash:raise ReviewError('The inspected publication carrier changed before the writer')
                     if explicit_source:
@@ -3175,6 +3176,7 @@ def dispatch(args):
                     current_hash = hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
                     if current_hash != carrier_hash:
                         raise ReviewError('The inspected publication carrier changed before recording the result')
+                    store.expect_unchanged(relative, carrier_hash)
                     if explicit_source:
                         if existing_source_checkout(
                             store,payload['source_checkout'],record,key,snapshot,

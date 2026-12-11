@@ -254,7 +254,8 @@ def controller_review_inputs(store, state, selected):
                 raise ValueError('Invalid completed controller identity')
             events = workflow.binding_path(store.root, '.skill-tree/history/run-events/' + run_id.lower())
             inputs['events'] = {
-                path.name: 'symlink' if path.is_symlink() else workflow.file_hash(path)
+                path.name: 'symlink' if path.is_symlink() else {
+                    'storage': workflow.file_hash(path), 'original': workflow.digest(workflow.event_bytes(store, path))}
                 for path in sorted(events.glob('e-*.json')) if 'E-' + path.stem[2:] in applied
             }
             view = workflow.Store(store.root, allow_unselected=True, neutral=True)

@@ -1086,7 +1086,7 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
             recorded=datetime.fromisoformat(event['recorded_at'])
             self.assertEqual(recorded.utcoffset(),timedelta(0))
             path=self.store.base/'history/run-events'/run['id'].lower()/(event['id'].lower()+'.json')
-            self.assertEqual(json.loads(path.read_text())['recorded_at'],event['recorded_at'])
+            self.assertEqual(json.loads(wf.event_bytes(self.store,path))['recorded_at'],event['recorded_at'])
     def test_reserved_workspace_recovery_keeps_run_id_and_original_claims(self):
         tid=self.task()
         reserved_path=self.base/'reserved-checkout'

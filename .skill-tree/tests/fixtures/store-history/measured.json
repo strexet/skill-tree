@@ -1,0 +1,147 @@
+{
+  "cohort_sha256": "b362cb1409ac7db7cdec2b0f1542478fcd0f966b696df510470aa4d1cc47dd09",
+  "writer": [
+    {
+      "events": 0,
+      "raw_bytes": 0,
+      "baseline": {
+        "samples": 7,
+        "median_ms": 6.915458
+      },
+      "candidate": {
+        "samples": 7,
+        "median_ms": 7.196375
+      }
+    },
+    {
+      "events": 64,
+      "raw_bytes": 4139340,
+      "baseline": {
+        "samples": 7,
+        "median_ms": 13.8675
+      },
+      "candidate": {
+        "samples": 7,
+        "median_ms": 7.439958
+      }
+    },
+    {
+      "events": 512,
+      "raw_bytes": 44792983,
+      "baseline": {
+        "samples": 7,
+        "median_ms": 58.477458
+      },
+      "candidate": {
+        "samples": 7,
+        "median_ms": 7.252709
+      }
+    },
+    {
+      "events": 6229,
+      "raw_bytes": 595384189,
+      "baseline": {
+        "samples": 7,
+        "median_ms": 685.7555
+      },
+      "candidate": {
+        "samples": 7,
+        "median_ms": 7.941375
+      }
+    }
+  ],
+  "core_input_sha256": {
+    "documents/future.md": "ef1734055da97c8b4fd311b01fb918b03ec9eb63c8872e3b662be26961493972",
+    "documents/future.json": "3827763c7a6475ce08fdfb4777d9957b6de6dd839ff0a00d92e4e344fedec30c",
+    "skill-tree.json": "91a4aa7d3002aea68c262dcfbabf8cad7cf201c7fbaca30849b4c0a8960abcc3",
+    "history/task-outcomes.jsonl": "1352b3b9ae7abe06457f279077b0afa342a3fa9acf68eae7e591f6341e5d4116"
+  },
+  "legacy_lookup": {
+    "samples": 7,
+    "median_ms": 2.521084
+  },
+  "legacy_verified_lookup": {
+    "samples": 7,
+    "median_ms": 13.544958
+  },
+  "legacy_fresh_process": {
+    "samples": 5,
+    "read_median_ms": 12.385458,
+    "wall_median_ms": 175.8045
+  },
+  "archive_ms": 17520.489,
+  "event_bytes": 595384189,
+  "event_reference_bytes": 1435929,
+  "chunk_bytes": 148595997,
+  "chunk_count": 148,
+  "archive_lookup_cold": {
+    "samples": 7,
+    "median_ms": 75.061792
+  },
+  "archive_lookup_repeated_sample": {
+    "samples": 7,
+    "median_ms": 32.798375
+  },
+  "one_event_cold": {
+    "samples": 7,
+    "median_ms": 0.594375
+  },
+  "one_event_warm": {
+    "samples": 7,
+    "median_ms": 0.273375
+  },
+  "archive_fresh_process": {
+    "samples": 5,
+    "read_median_ms": 71.906541,
+    "wall_median_ms": 248.425166
+  },
+  "full_chunk_validation": {
+    "bytes": 195820,
+    "samples": 7,
+    "median_ms": 0.214584
+  },
+  "lookup_sample": 64,
+  "cache_conditions": {
+    "max_chunk_fingerprints": 256,
+    "max_inflated_members": 2,
+    "os_file_cache": "not reset",
+    "fresh_process": "New interpreter and empty application caches on each repetition"
+  },
+  "reconstructed_events": 6229,
+  "state_load": {
+    "baseline": {
+      "samples": 7,
+      "median_ms": 36.971084
+    },
+    "candidate": {
+      "samples": 7,
+      "median_ms": 16.866417
+    },
+    "equal": true
+  },
+  "ledger": {
+    "sha256": "1352b3b9ae7abe06457f279077b0afa342a3fa9acf68eae7e591f6341e5d4116",
+    "rows": 423,
+    "completed": 421,
+    "ordinary": {
+      "samples": 7,
+      "median_ms": 20.629916
+    },
+    "build": {
+      "samples": 7,
+      "median_ms": 21.749416
+    },
+    "generation_validation_with_replace": {
+      "samples": 7,
+      "median_ms": 4.71925
+    },
+    "hit": {
+      "samples": 7,
+      "median_ms": 0.108916
+    },
+    "fallback_full_content_validation": {
+      "samples": 7,
+      "median_ms": 3.092167
+    }
+  }
+}

@@ -1100,13 +1100,13 @@ class WorkflowStateTests(unittest.TestCase):
             'source_fingerprints': wf.fingerprints(store, ['source.cs'])})
         directory = store.base/'history/run-events'/run['id'].lower()
         path, = (path for path in directory.glob('*.json')
-                 if outcome in json.loads(path.read_text())['outcomes'])
+                 if outcome in json.loads(wf.event_bytes(store,path))['outcomes'])
         ledger = store.owned(wf.OUTCOME_LEDGER)
         if legacy:
             # Emulate the former writer without changing the original task body or signature.
             outcome['acceptance'].reverse()
             ledger.write_text(json.dumps(outcome, ensure_ascii=False, sort_keys=True)+'\n')
-            event = json.loads(path.read_text())
+            event = json.loads(wf.event_bytes(store,path))
             event['outcomes'] = [outcome]
             path.write_text(wf.dump(event))
         return store, task, ledger, path

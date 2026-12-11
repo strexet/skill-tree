@@ -2062,8 +2062,8 @@ sys.stdin.readline()
             self.store.save(self.store.text(),state)
         directory = self.store.base/'history/run-events'/run_id.lower()
         event_path, = [file for file in directory.glob('e-*.json')
-                       if original in json.loads(file.read_text())['outcomes']]
-        event = json.loads(event_path.read_text())
+                       if original in json.loads(wf.event_bytes(self.store,file))['outcomes']]
+        event = json.loads(wf.event_bytes(self.store,event_path))
         event['outcomes'] = [altered if item==original else item for item in event['outcomes']]
         event_path.write_text(wf.dump(event))
         ledger.write_text(json.dumps(altered)+'\n')

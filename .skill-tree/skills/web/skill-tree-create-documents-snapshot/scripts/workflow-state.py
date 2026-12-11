@@ -2,6 +2,7 @@
 """Manage current Skill Tree task metadata, checkpoints and bounded evidence."""
 from __future__ import annotations
 import argparse
+import base64
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
@@ -21,6 +22,7 @@ import sys
 import tempfile
 import unicodedata
 import uuid
+import zlib
 
 QUEUES = ['Pending Queue', 'Prioritized Next Changes', 'Backlog']
 FIELDS = ['id', 'priority', 'status', 'parent_pending_ids', 'processing_run_id', 'root_task_id', 'related_task_id', 'relation', 'depends_on']
@@ -351,16 +353,184 @@ def rewrite_meta(text,task_id,changes):
     lines=text.splitlines(keepends=True);lines[task['start']:task['end']]=[entry]
     return ''.join(lines)
 
+EVENT_PREFIX = b'{"format":"skill-tree-event-'
+EVENT_MAX_BYTES = 64 * 1024 * 1024
+EVENT_CHUNKS = '.skill-tree/history/event-chunks/'
+
+
+def event_record(kind, **fields):
+    return json.dumps({'format':'skill-tree-event-' + kind, **fields}, separators=(',', ':')) + '\n'
+
+
+def stored_event(content):
+    raw = content.encode()
+    if not 16384 <= len(raw) <= EVENT_MAX_BYTES:
+        return content
+    compact = event_record('deflate', sha256=digest(raw), size=len(raw),
+                           data=base64.b64encode(zlib.compress(raw, 1)).decode('ascii'))
+    return compact if len(compact) < len(raw) else content
+
+
+@lru_cache(maxsize=2)
+def inflate_events(encoded):
+    try:
+        stream = zlib.decompressobj()
+        decoded = stream.decompress(base64.b64decode(encoded.strip(), validate=True), EVENT_MAX_BYTES + 1)
+        if len(decoded) > EVENT_MAX_BYTES or not stream.eof or stream.unused_data or stream.unconsumed_tail:
+            raise ValueError('invalid compressed data')
+        return decoded
+    except (ValueError, zlib.error) as error:
+        raise WorkflowError('Corrupt compressed run event history') from error
+
+
+@lru_cache(maxsize=256)
+def verify_event_chunk(path, sha, generation):
+    with path.open('rb') as stream:
+        checksum = hashlib.sha256()
+        for block in iter(lambda:stream.read(1024 * 1024), b''):
+            checksum.update(block)
+    if checksum.hexdigest() != sha or ledger_generation(path) != generation:
+        raise WorkflowError('Corrupt run event chunk: '+sha)
+
+
+
+def event_bytes(store, path, *, physical=None):
+    relative = path.relative_to(store.root).as_posix()
+    logical = store.owned(relative)
+    if logical != logical.resolve() or not logical.is_file():
+        raise WorkflowError('Missing or ambiguous run event: '+relative)
+    raw = logical.read_bytes() if physical is None else physical
+    if getattr(store, '_writer_active', False):
+        store.expect_unchanged(relative, digest(raw))
+    if not raw.startswith(EVENT_PREFIX):
+        return raw
+    record = json.loads(raw)
+    size = record.get('size')
+    if type(size) is not int or not 0 <= size <= EVENT_MAX_BYTES:
+        raise WorkflowError('Invalid run event length')
+    if record.get('format') == 'skill-tree-event-deflate':
+        data = inflate_events(record['data'].encode('ascii'))
+    elif record.get('format') == 'skill-tree-event-chunk':
+        sha, offset, length = record.get('chunk'), record.get('offset'), record.get('length')
+        if (not isinstance(sha, str) or not re.fullmatch('[a-f0-9]{64}', sha)
+                or type(offset) is not int or offset < 0 or type(length) is not int or not 0 < length <= 2 * EVENT_MAX_BYTES):
+            raise WorkflowError('Invalid run event chunk reference')
+        chunk = store.owned(EVENT_CHUNKS + sha + '.z64')
+        if chunk != chunk.resolve() or not chunk.is_file():
+            raise WorkflowError('Missing or unsafe run event chunk: '+sha)
+        generation = ledger_generation(chunk)
+        verify = verify_event_chunk if precise_generation(generation) else verify_event_chunk.__wrapped__
+        verify(chunk, sha, generation)
+        with chunk.open('rb') as stream:
+            stream.seek(offset)
+            member = stream.read(length)
+        if len(member) != length or ledger_generation(chunk) != generation:
+            raise WorkflowError('Run event chunk changed while reading a member')
+        data = inflate_events(member)
+        if getattr(store, '_writer_active', False):
+            store.expect_unchanged(EVENT_CHUNKS + sha + '.z64', sha)
+    else:
+        raise WorkflowError('Unsupported run event storage')
+    if len(data) != size or digest(data) != record.get('sha256'):
+        raise WorkflowError('Run event bytes differ from the original generation')
+    return data
+
+
+def archive_events(store, rid, *, restore=False):
+    if not valid_id(rid, 'WR'):
+        raise WorkflowError('Select the exact run to archive or restore')
+    directory = store.owned('.skill-tree/history/run-events/'+rid.lower())
+    if directory != directory.resolve() or not directory.is_dir():
+        raise WorkflowError('The selected run event directory is missing or unsafe')
+    changed = total = 0
+    batch = []
+    dependencies = {}
+    size = 0
+    def flush():
+        nonlocal changed
+        if not batch:
+            return
+        writes = {}
+        if not restore:
+            members = [base64.b64encode(zlib.compress(raw, 1)).decode('ascii')+'\n' for _, _, raw in batch]
+            encoded = ''.join(members)
+            sha = digest(encoded.encode())
+            chunk = EVENT_CHUNKS + sha + '.z64'
+            writes[chunk] = encoded
+        offset = 0
+        for index, (path, physical, raw) in enumerate(batch):
+            relative = path.relative_to(store.root).as_posix()
+            if restore:
+                writes[relative] = raw.decode()
+            else:
+                length = len(members[index])
+                writes[relative] = event_record('chunk', chunk=sha, offset=offset, length=length,
+                                                size=len(raw), sha256=digest(raw))
+                offset += length
+        with store.lock():
+            for ref, observed in dependencies.items():
+                store.expect_unchanged(ref, observed)
+            for path, physical, _ in batch:
+                store.expect_unchanged(path.relative_to(store.root).as_posix(), physical)
+            if not restore:
+                existing = store.owned(chunk)
+                if existing.exists() and file_hash(existing) != sha:
+                    raise WorkflowError('Existing content-addressed run event chunk changed')
+            store.commit(writes)
+        changed += len(batch)
+    for path in sorted(directory.glob('e-*.json')):
+        if not valid_id('E-'+path.stem[2:], 'E'):
+            raise WorkflowError('Invalid event filename in selected run')
+        physical = path.read_bytes()
+        envelope = json.loads(physical) if physical.startswith(EVENT_PREFIX) else {}
+        if (restore and not envelope) or (not restore and envelope.get('format')=='skill-tree-event-chunk'):
+            if envelope:
+                event_bytes(store, path)
+            continue
+        raw = event_bytes(store, path, physical=physical)
+        event = json.loads(raw)
+        if event.get('run_id') != rid or event.get('id', '').lower()+'.json' != path.name:
+            raise WorkflowError('Event contents differ from the selected run and filename')
+        if len(raw) > EVENT_MAX_BYTES:
+            raise WorkflowError('Run event exceeds archive chunk capacity')
+        if batch and (len(batch) == 64 or size+len(raw) > EVENT_MAX_BYTES):
+            flush()
+            batch, size, dependencies = [], 0, {}
+        if envelope.get('format') == 'skill-tree-event-chunk':
+            dependencies[EVENT_CHUNKS + envelope['chunk'] + '.z64'] = envelope['chunk']
+        batch.append((path, digest(physical), raw))
+        size += len(raw)
+        total += len(raw)
+    flush()
+    return {'run_id':rid, 'operation':'restore' if restore else 'archive', 'changed':changed, 'original_bytes':total}
+
+
+def precise_generation(generation):
+    # Coarse timestamps and Windows creation times cannot certify unchanged contents.
+    return os.name == 'posix' and generation is not None and generation[-1] % 1_000_000_000 != 0
+
+
+def ledger_generation(path):
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return None
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
 class Store:
     def __init__(self,root,run_id=None,allow_unselected=False,route_queue=True,neutral=False):
         self.source_root=Path(root).resolve();self.run_id=run_id;self.selected_run_id=None;self.allow_unselected=allow_unselected;self.neutral=neutral
         self.root=workspaces.canonical(root) if route_queue else self.source_root;self.base=self.root/'.skill-tree';self.future=self.base/'documents/future.md';self.state=self.base/'documents/future.json'
         if not self.root.is_dir(): raise WorkflowError('Target repository does not exist')
         if self.base.is_symlink(): raise WorkflowError('Owned metadata directory cannot be a symlink')
-    def owned(self,relative):
-        path=self.root/relative
+    def owned(self, relative, *, observe=True):
+        path = self.root / relative
         if not relative.startswith('.skill-tree/') or not path.resolve().is_relative_to(self.base.resolve()) or self.base.is_symlink():
             raise WorkflowError('Metadata path outside owned directory: '+relative)
+        if (observe and getattr(self, '_writer_active', False) and relative not in self._write_hashes
+                and not path.is_dir()):
+            self._write_hashes[relative] = self._future_baseline[relative] if relative in self._future_baseline else file_hash(path)
         return path
     @contextmanager
     def lock(self, *, local_delivery=None, wait_seconds=None):
@@ -378,8 +548,10 @@ class Store:
             if (self.base/'installation/.install-lock').exists():raise InstallationLockBusy('Installation lock exists; preserve the profile handoff and retry the same request after release')
             self._local_delivery = local_delivery
             self.recover()
-            mutable=[self.future,self.state,self.base/'skill-tree.json',self.base/'history/task-outcomes.jsonl',*list((self.base/'history').rglob('*.json')),*list((self.base/'clarifications').glob('*.json')),*list((self.base/'decisions').glob('*.json')),*list((self.base/'invocations').glob('*.json'))]
-            self._write_hashes={p.relative_to(self.root).as_posix():file_hash(p) for p in mutable}
+            # Future callers also use direct paths. These four bounded inputs retain the
+            # original cross-file guard. Other records are enlisted by their actual readers.
+            self._future_baseline = {relative:file_hash(self.owned(relative, observe=False)) for relative in FUTURE_INPUTS}
+            self._write_hashes = {}
             self._future_receipts=set()
             self._writer_active=True;self._hook_active_admissions=[];self._hook_business_committed=False
             yield
@@ -390,7 +562,7 @@ class Store:
         path.parent.mkdir(parents=True,exist_ok=True)
         fd,temp=tempfile.mkstemp(prefix='transaction-',dir=path.parent)
         try:
-            with os.fdopen(fd,'w',encoding='utf-8') as stream:
+            with os.fdopen(fd,'w',encoding='utf-8',newline='') as stream:
                 stream.write(content);stream.flush();os.fsync(stream.fileno())
             os.replace(temp,path)
         finally:
@@ -403,38 +575,81 @@ class Store:
         if record.get('local_delivery') != getattr(self, '_local_delivery', None):
             raise WorkflowError('Workflow transaction journal requires its exact original local delivery action')
         if record.get('format')!='skill-tree-transaction' or not isinstance(record.get('writes'),list): raise WorkflowError('Unsupported transaction state')
-        # Validate every target before replay, including already-applied writes.
+        reads = record.get('reads', {})
+        if not isinstance(reads, dict):
+            raise WorkflowError('Invalid transaction dependencies')
+        verified = {}
+        def check_reads():
+            for relative, expected in reads.items():
+                path = self.owned(relative, observe=False)
+                marker = ledger_generation(path)
+                if relative in verified and verified[relative] == marker and (marker is None or precise_generation(marker)):
+                    continue
+                if path.is_dir() or file_hash(path) != expected:
+                    raise WorkflowError('Interrupted transaction conflicts with source: '+relative)
+                verified[relative] = marker
+        def check_target(write):
+            path = self.owned(write['path'], observe=False)
+            actual = file_hash(path)
+            desired = digest(write['content'].encode())
+            if actual not in {write['expected_hash'], desired}:
+                raise WorkflowError('Interrupted transaction conflicts with source: '+write['path'])
+            return path, actual == desired
+        check_reads()
         for write in record['writes']:
-            path=self.owned(write['path']);actual=file_hash(path);desired=digest(write['content'].encode())
-            if actual not in {write['expected_hash'],desired}: raise WorkflowError('Interrupted transaction conflicts with source: '+write['path'])
+            check_target(write)
         owner = record.get('local_delivery') or {}
         if owner.get('action') == 'partial-finish' and any(write['path'] == FUTURE_STATE for write in record['writes']):
             partial_retire_locator(self,record)
         for write in record['writes']:
-            self.replace(self.owned(write['path']),write['content'])
+            check_reads()
+            path, applied = check_target(write)
+            if not applied:
+                self.replace(path, write['content'])
+        check_reads()
+        for write in record['writes']:
+            if not check_target(write)[1]:
+                raise WorkflowError('Interrupted transaction destination changed: '+write['path'])
         journal.unlink()
     def commit(self,writes):
         admissions=list(getattr(self,'_hook_active_admissions',[]))
         navigation_followup=set(writes)=={'.skill-tree/skill-tree.json'} and getattr(self,'_hook_business_committed',False)
         for admission in admissions:
             _hook_admission(self,admission['scope'],admission['chain_ids'],register=False,navigation_followup=navigation_followup)
-        if getattr(self, '_writer_active', False) and any(relative in writes for relative in FUTURE_INPUTS):
-            for relative in (*FUTURE_INPUTS, *sorted(self._future_receipts)):
-                if relative not in writes and file_hash(self.owned(relative)) != self._write_hashes[relative]:
-                    raise WorkflowError('Future input changed during the operation: '+relative+'; reread current state before retrying')
-        record={'format':'skill-tree-transaction','writes':[]}
+        if getattr(self, '_writer_active', False) and set(writes).intersection(FUTURE_INPUTS):
+            for relative, expected in self._future_baseline.items():
+                self._write_hashes.setdefault(relative, expected)
+        reads = {}
+        created_parents = set()
+        for relative, expected in getattr(self, '_write_hashes', {}).items():
+            if relative in writes:
+                continue
+            path = self.owned(relative, observe=False)
+            if path.is_dir() or file_hash(path) != expected:
+                raise WorkflowError('Future input changed during the operation: '+relative+'; reread current state before retrying')
+            if expected is None and any(target.startswith(relative+'/') for target in writes):
+                created_parents.add(relative)
+            else:
+                reads[relative] = expected
+        record = {'format':'skill-tree-transaction','writes':[], 'reads':reads}
         if getattr(self, '_local_delivery', None) is not None:
             record['local_delivery'] = self._local_delivery
         for rel,content in writes.items():
-            path=self.owned(rel);actual=file_hash(path);expected=getattr(self,'_write_hashes',{}).get(rel,actual)
+            path=self.owned(rel, observe=False);actual=file_hash(path);expected=getattr(self,'_write_hashes',{}).get(rel, None)
             if actual!=expected:raise WorkflowError('Metadata changed during the operation; preserve developer changes: '+rel)
             record['writes'].append({'path':rel,'expected_hash':expected,'content':content})
         self.replace(self.base/'.transaction.json',dump(record));self.recover()
         if admissions and not navigation_followup:self._hook_business_committed=True
         if hasattr(self,'_write_hashes'):
-            for write in record['writes']:self._write_hashes[write['path']]=digest(write['content'].encode())
+            for parent in created_parents:
+                self._write_hashes.pop(parent, None)
+            for write in record['writes']:
+                relative = write['path']
+                self._write_hashes[relative] = digest(write['content'].encode())
+                if relative in self._future_baseline:
+                    self._future_baseline[relative] = self._write_hashes[relative]
     def expect_unchanged(self,relative,expected_hash):
-        if not hasattr(self,'_write_hashes'):raise WorkflowError('Metadata expectations require the owned writer lock')
+        if not getattr(self,'_writer_active',False):raise WorkflowError('Metadata expectations require the owned writer lock')
         path=self.owned(relative)
         if expected_hash is not None and (not isinstance(expected_hash,str) or not re.fullmatch('[a-f0-9]{64}',expected_hash)):raise WorkflowError('Metadata expectation requires an exact digest or absent state')
         if relative in self._write_hashes and self._write_hashes[relative]!=expected_hash:raise WorkflowError('Metadata expectation conflicts with the writer snapshot')
@@ -531,13 +746,37 @@ class Store:
             else:value=workspaces.project(self,value)
             for retained in historical_runs(value.get('run_registry',{})).values():validate_run(retained)
             value['task_progress']=old.get('task_progress')
-            validate_progress(value,parse(text),{record['task_id'] for record in self.outcomes() if record['disposition']=='completed'})
+            validate_progress(value,parse(text),self.completed_outcome_ids())
         return value
+    def outcome_projection(self):
+        path = self.owned(OUTCOME_LEDGER)
+        generation = ledger_generation(path)
+        cached = getattr(self, '_outcome_projection', None)
+        if cached and cached[0] == generation and (generation is None or precise_generation(generation)):
+            return cached
+        content = path.read_bytes() if generation is not None else b''
+        after = ledger_generation(path)
+        if after != generation:
+            raise WorkflowError('Outcome ledger changed during projection; reread current generation')
+        signature = digest(content)
+        if cached and cached[1] == signature:
+            projection = (generation, *cached[1:])
+        else:
+            try:
+                rows = [json.loads(line) for line in content.decode().splitlines() if line.strip()]
+                completed = frozenset(row['task_id'] for row in rows if row['disposition'] == 'completed')
+            except (UnicodeError, ValueError, TypeError, KeyError) as error:
+                raise WorkflowError('Corrupt task outcome ledger') from error
+            projection = (generation, signature, rows, completed)
+        self._outcome_projection = projection
+        return projection
+
+    def completed_outcome_ids(self):
+        return self.outcome_projection()[3]
+
     def outcomes(self):
-        path=self.owned(OUTCOME_LEDGER)
-        if not path.exists(): return []
-        try: return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-        except json.JSONDecodeError as exc: raise WorkflowError('Corrupt task outcome ledger') from exc
+        # Writers append to the ordinary reader's result while preparing transactions.
+        return deepcopy(self.outcome_projection()[2])
     def save(self,text,state,extras=None,*,update_navigation=True):
         history_present=self.verify_future_integrity()
         state['source_hash']=digest(text.encode());state['tasks']=index(text)
@@ -587,7 +826,11 @@ class Store:
             if receipt:receipts.append(receipt)
         if receipts:event['intake_receipts']=receipts
         state['run_registry'].setdefault('applied_events',[]).append(event['id'])
-        writes['.skill-tree/history/run-events/'+rid.lower()+'/'+event['id'].lower()+'.json']=dump(event)
+        writes['.skill-tree/history/run-events/'+rid.lower()+'/'+event['id'].lower()+'.json']=stored_event(dump(event))
+    def provision_sources(self, text, run):
+        ids = set(run['admitted_task_ids'])
+        return {task['id']:digest(task['body'].encode()) for task in parse(text) if task['id'] in ids}
+
     def guard(self,expected):
         if expected and file_hash(self.future)!=expected: raise WorkflowError('Source changed since inspection; reread selected task')
 
@@ -1898,17 +2141,23 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
             if managed_queue_guard is not None:
                 run['delivery']['required_merge_method']='merge'
             workspaces.reserve_initial_profile(store,run,path,done)
+            run['workspace']['dispatch_owner_token'] = str(uuid.uuid4())
+            run['provisioning'] = {'queue_id': registry['queue_id'], 'git_storage':workspaces.provision_storage_id(store.root),
+                                   'sources':store.provision_sources(text, run),
+                                   'claims':sorted(set(run['admitted_task_ids']) - done)}
             if dispatch:
                 run['dispatch_workspace_sha256']=digest(str(path).encode())
-                run['workspace']['dispatch_owner_token']=str(uuid.uuid4())
             registry['runs'][run['id']]=run;store.selected_run_id=run['id'];store.run_id=run['id']
         validate_run(run);state['active_run']=run
         store.save(text,state,dispatch.extras(store,run) if dispatch else None)
         if registry:
-            # A failed Git operation leaves the reserved run and claims for explicit recovery.
-            workspaces.create_reserved(store,run,path);store.save(text,state)
-        handoff = initial_profile_handoff(store,run)
-        return {**run,'profile_handoff':handoff} if handoff else run
+            data = workspaces.runtime(store.root)
+            data.setdefault('pending_worktrees', {})[run['id']] = str(path)
+            workspaces.atomic(workspaces.runtime_file(store.root), data)
+    if registry:
+        run = workspaces.finish_provisioning(store, run['id'], path)
+    handoff = initial_profile_handoff(store,run)
+    return {**run,'profile_handoff':handoff} if handoff else run
 
 def enforce_limits(run):
     if run.get('stop_reason'):raise WorkflowError('Run stopped: '+str(run['stop_reason'])+'; resolve the recorded condition before explicit checkpoint resumption')
@@ -2654,7 +2903,7 @@ def _delivery_assert_preserved(store, state, run, preservation):
         records = [path for path in candidates if path.is_file() and not path.is_symlink()]
         if len(records) != 1:
             raise WorkflowError('A workflow event outside the prepared local delivery scope appeared')
-        event = json.loads(records[0].read_text())
+        event = json.loads(event_bytes(store, records[0]))
         rid = event.get('run_id')
         if (rid not in sequences or records[0].parent.name != rid.lower() or event.get('id') != event_id
                 or event.get('queue_id') != registry['queue_id'] or event.get('sequence') != sequences[rid] + 1
@@ -3935,7 +4184,8 @@ def partial_finish_outcomes(store, registry, run, checkout):
             continue
         if path.is_symlink() or not path.is_file():
             raise WorkflowError('Partial finish requires ordinary applied event files')
-        event = json.loads(path.read_bytes())
+        content = event_bytes(store, path)
+        event = json.loads(content)
         for row in event.get('outcomes', []):
             oid = row.get('id')
             if oid not in outcomes:
@@ -3945,9 +4195,7 @@ def partial_finish_outcomes(store, registry, run, checkout):
                     or event.get('queue_id') != registry['queue_id'] or type(event.get('sequence')) is not int
                     or not 1 <= event['sequence'] <= registry.get('event_sequences', {}).get(rid, 0)):
                 raise WorkflowError('Partial finish found conflicting applied completion evidence')
-            verified[oid] = {'id': eid, 'sha256': file_hash(path)}
-            if getattr(store, '_writer_active', False):
-                store.expect_unchanged(path.relative_to(store.root).as_posix(), verified[oid]['sha256'])
+            verified[oid] = {'id': eid, 'sha256': digest(content)}
     if set(verified) != set(outcomes):
         raise WorkflowError('Partial finish requires the applied event for every accepted outcome')
 
@@ -4142,7 +4390,7 @@ def partial_retire_locator(store, journal):
             or partial_finish_evidence_fingerprints(store, receipt['checkpoint']) != receipt['preview']['evidence_sha256']):
         raise WorkflowError('The original source or execution evidence changed during partial finish recovery')
     directory = '.skill-tree/history/run-events/'+rid.lower()+'/'
-    if any(file_hash(store.owned(directory+row['event']['id'].lower()+'.json')) != row['event']['sha256']
+    if any(digest(event_bytes(store, store.owned(directory+row['event']['id'].lower()+'.json'))) != row['event']['sha256']
            for row in receipt['preview']['accepted']):
         raise WorkflowError('An accepted event changed during partial finish recovery')
     if rid not in retired:
@@ -4310,8 +4558,9 @@ def partial_accepted_delivery_scope(store, closed):
             raise WorkflowError('The original accepted outcome changed before partial delivery')
         relative = '.skill-tree/history/run-events/'+closed['run_id'].lower()+'/'+entry['event']['id'].lower()+'.json'
         event_path = store.owned(relative)
-        if (event_path.is_symlink() or file_hash(event_path) != entry['event']['sha256']
-                or [value for value in json.loads(event_path.read_bytes()).get('outcomes', [])
+        content = event_bytes(store, event_path)
+        if (digest(content) != entry['event']['sha256']
+                or [value for value in json.loads(content).get('outcomes', [])
                     if value.get('id') == row['id']] != [row]):
             raise WorkflowError('The original applied task evidence changed before partial delivery')
         for check in row.get('validation_plan', []):
@@ -6174,7 +6423,7 @@ def completed_task_body(store, record):
         if path.is_symlink() or not path.is_file():
             return None
         try:
-            content = path.read_bytes()
+            content = event_bytes(store, path)
             event = json.loads(content)
         except (OSError, ValueError):
             return None
@@ -6203,7 +6452,6 @@ def completed_task_body(store, record):
             return None
         if getattr(store, '_writer_active', False):
             relative = path.relative_to(store.root).as_posix()
-            store.expect_unchanged(relative, digest(content))
             store._future_receipts.add(relative)
         recovered = body
     return recovered
@@ -8103,7 +8351,7 @@ def export_run(store):
     if not run or not state.get('run_registry'):raise WorkflowError('Select a registered run before export')
     workspaces.ensure_workspace(store,run)
     paths=sorted((store.base/'history/run-events'/run['id'].lower()).glob('*.json'),key=lambda p:p.stat().st_mtime_ns)
-    events=sorted([json.loads(path.read_text()) for path in paths],key=lambda e:e.get('sequence',0))
+    events=sorted([json.loads(event_bytes(store, path)) for path in paths],key=lambda e:e.get('sequence',0))
     package={'schema':1,'queue_id':state['run_registry']['queue_id'],'run_id':run['id'],'events':events,'checkpoint':run,'task_progress':{tid:value for tid,value in state['task_progress'].items() if tid in run['admitted_task_ids']}}
     relative='.skill-tree/run-evidence/'+run['id'].lower()+'/events.json'
     path=store.source_root/relative;path.parent.mkdir(parents=True,exist_ok=True)
@@ -8186,7 +8434,7 @@ def run_timing_timeline(store,run_ids):
             eid='E-'+path.stem[2:]
             if eid not in applied:continue
             if path.is_symlink():raise WorkflowError('Run timing requires owned event metadata')
-            event=json.loads(path.read_text());sequence=event.get('sequence')
+            event=json.loads(event_bytes(store, path));sequence=event.get('sequence')
             if (event.get('id')!=eid or event.get('queue_id')!=registry.get('queue_id') or event.get('run_id')!=rid
                     or type(sequence) is not int or not 1<=sequence<=last_sequence):
                 raise WorkflowError('Run timing event differs from its applied identity')
@@ -10084,6 +10332,7 @@ def worker_handoff(store, payload):
     path = store.owned(relative)
 
     def load_receipts():
+        path = store.owned(relative)
         if path.is_symlink() or path.parent.is_symlink():
             raise WorkflowError('Worker handoff evidence requires an ordinary owned path')
         if not path.exists():
@@ -10357,7 +10606,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','validation-impact','validation-preflight','runs','export-run','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--standalone',action='store_true',help='Use the canonical queue and selected checkout without attaching to a registered controller.')
     parser.add_argument('--preview',type=Path,help='Retained Force Process Preview JSON')
@@ -10504,6 +10753,10 @@ def main(argv=None):
         elif cmd=='resource':result=workspaces.resource(store,payload)
         elif cmd=='worker-handoff':result=worker_handoff(store,payload)
         elif cmd=='environment':result=workspaces.environment(store,payload)
+        elif cmd in {'archive-events','restore-events'}:
+            if payload or not args.run_id or args.apply:
+                raise WorkflowError('Select only the exact run ID for history maintenance')
+            result=archive_events(store, args.run_id, restore=cmd=='restore-events')
         elif cmd=='export-run':result=export_run(store)
         elif cmd=='replay-events':result=replay_events(store,payload)
         elif cmd=='runs':result=store.load().get('run_registry',{})
