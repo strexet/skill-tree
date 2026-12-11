@@ -1,4 +1,5 @@
 """Check Director maintenance ownership and publication ancestry against a local Git upstream."""
+from contextlib import contextmanager
 import hashlib
 import importlib.util
 import os
@@ -151,31 +152,36 @@ class MaintenanceCheckoutTests(unittest.TestCase):
         self.assertFalse((self.service/'sources/projects/new-project').exists())
 
     def test_global_rewrite_and_distinct_push_endpoint_are_rejected(self):
-        # An inherited explicit global file takes precedence over XDG. Keep the
-        # fixture on Git's normal config path while it exercises URL rewrites.
-        environment = patch.dict(os.environ)
-        environment.start()
-        self.addCleanup(environment.stop)
-        os.environ.pop('GIT_CONFIG_GLOBAL', None)
+        neutral = patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'})
+        neutral.start()
+        self.addCleanup(neutral.stop)
         config_home = self.root / 'user-settings'
         config = config_home / 'git/config'
         config.parent.mkdir(parents=True)
+
+        @contextmanager
+        def rewritten_urls():
+            # Exercise Git's normal XDG lookup in a disposable user directory.
+            with patch.dict(os.environ, {'XDG_CONFIG_HOME': str(config_home), 'HOME': str(self.root)}):
+                os.environ.pop('GIT_CONFIG_GLOBAL')
+                yield
+
         alternate = (self.root / 'other').as_uri()
         subprocess.run(['git', 'config', '--file', str(config), 'url.' + alternate + '.insteadOf', self.seed.as_uri()],
                        check=True, capture_output=True)
-        with patch.dict(os.environ, {'XDG_CONFIG_HOME': str(config_home)}):
+        with rewritten_urls():
             with self.assertRaisesRegex(ValueError, 'effective upstream'):
                 maintenance.prepare(self.service, 'game')
         self.assertFalse((self.service/'sources/skill-tree').exists())
         subprocess.run(['git','config','--file', str(config),'--unset-all','url.' + alternate + '.insteadOf'],check=True)
         subprocess.run(['git','config','--file', str(config),'url.' + alternate + '.pushInsteadOf',self.seed.as_uri()],check=True)
-        with patch.dict(os.environ, {'XDG_CONFIG_HOME': str(config_home)}):
+        with rewritten_urls():
             with self.assertRaisesRegex(ValueError, 'effective upstream'):
                 maintenance.prepare(self.service, 'game')
         self.assertFalse((self.service/'sources/skill-tree').exists())
         result = maintenance.prepare(self.service, 'game')
         checkout = Path(result['checkout'])
-        with patch.dict(os.environ, {'XDG_CONFIG_HOME': str(config_home)}):
+        with rewritten_urls():
             with self.assertRaisesRegex(ValueError, 'effective upstream'):
                 maintenance.inspect(self.service, 'game')
             with self.assertRaisesRegex(ValueError, 'effective upstream'):
