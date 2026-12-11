@@ -2,12 +2,14 @@
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 CORE = Path(__file__).resolve().parents[1]
@@ -85,7 +87,8 @@ class CompactReceiptTests(unittest.TestCase):
         summary = json.loads(self.cli(REFRESH, 'refresh', case.root, {}, compact=True))
         self.assertEqual([summary[key] for key in ('queue_id', 'run_id', 'phase')], [None, None, None])
         self.assertEqual(self.cli(REFRESH, 'receipt-read', case.root, summary), full)
-        retain = runpy.run_path(str(SCRIPTS / 'workflow-state.py'))['retain_output_receipt']
+        helpers = runpy.run_path(str(SCRIPTS / 'workflow-state.py'))
+        retain = helpers['retain_output_receipt']
         with ThreadPoolExecutor(max_workers=4) as pool:
             refs = list(pool.map(lambda _: retain(self.directory, full.decode()), range(8)))
         self.assertEqual(refs, [summary['receipt']] * 8)
@@ -96,6 +99,13 @@ class CompactReceiptTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), full + b' ')
         path.unlink()
         self.assertIn(b'error', self.cli(REFRESH, 'receipt-read', case.root, summary, status=2))
+        target = self.directory / 'linked.json'
+        target.write_bytes(full)
+        path.symlink_to(target)
+        with (patch.object(os, 'O_NOFOLLOW', 0, create=True),
+              patch.object(os, 'O_NONBLOCK', 0, create=True)):
+            with self.assertRaisesRegex(ValueError, 'regular file'):
+                helpers['read_output_receipt'](summary['receipt'])
 
     def test_director_run_and_original_dispatch(self):
         case = self.fixture('test-director-plans.py', 'DirectorPlansTests')

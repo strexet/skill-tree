@@ -132,9 +132,13 @@ def read_output_receipt(reference):
     path = Path(location)
     if not path.is_absolute() or path.name != sha + '.json':
         raise WorkflowError('The complete output receipt path must match its SHA-256')
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
-        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-            raise WorkflowError('The complete output receipt must be a regular file')
+    expected = path.lstat()
+    if not stat.S_ISREG(expected.st_mode):
+        raise WorkflowError('The complete output receipt must be a regular file')
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
+    with os.fdopen(os.open(path, flags), 'rb') as stream:
+        if not os.path.samestat(expected, os.fstat(stream.fileno())):
+            raise WorkflowError('The complete output receipt changed before opening')
         data = stream.read()
     if digest(data) != sha:
         raise WorkflowError('The complete output receipt bytes changed')
@@ -147,14 +151,17 @@ def retain_output_receipt(directory, output):
     path = directory / (sha + '.json')
     reference = {'path': str(path), 'sha256': sha}
     # Publish only complete bytes. Concurrent equivalent outputs share one immutable name.
-    with tempfile.NamedTemporaryFile(dir=directory, prefix='.receipt-') as pending:
-        pending.write(data)
-        pending.flush()
+    descriptor, temporary = tempfile.mkstemp(dir=directory, prefix='.receipt-')
+    try:
+        with os.fdopen(descriptor, 'wb') as pending:
+            pending.write(data)
         try:
-            os.link(pending.name, path)
+            os.link(temporary, path)
         except FileExistsError:
             pass
         read_output_receipt(reference)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
     return reference
 
 
