@@ -372,8 +372,12 @@ class DirectorAreaBindingTests(unittest.TestCase):
         moved = self.base / 'moved'
         self.repo.rename(moved)
         rebind = {'director_id': self.request['director_id'], 'area_id': 'art', 'checkout': str(moved)}
-        with self.assertRaisesRegex(WS.RunError, 'locator recovery'):
+        director_before = self.snapshot(self.parent)
+        project_before = self.snapshot(moved)
+        with self.assertRaisesRegex(WS.RunError, 'locator recovery.*recover-locator'):
             self.director.preview(rebind, rebind=True)
+        self.assertEqual(self.snapshot(self.parent), director_before)
+        self.assertEqual(self.snapshot(moved), project_before)
         WS.recover_locator(WF.Store(moved, route_queue=False, neutral=True), {'queue_id': self.queue})
         child = self.snapshot(moved)
         preview = self.director.preview(rebind, rebind=True)
