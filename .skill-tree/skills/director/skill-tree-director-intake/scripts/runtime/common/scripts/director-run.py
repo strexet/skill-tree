@@ -233,8 +233,10 @@ class DirectorRun:
             D._require(old['start_sha256'] == operation['sha256'], 'Director run already owns a different launch')
             return self._view(old, old_sha, plan)
         self.current_plan(plan)
-        for name in chosen:
-            self.check_area(assignments[name])
+        # Managed admission qualifies every selected assignment inside the scope freeze.
+        if 'implement_all' not in payload:
+            for name in chosen:
+                self.check_area(assignments[name])
         managed, admission = (self._freeze_managed_scope(payload['implement_all'], assignments, chosen, authority)
                               if 'implement_all' in payload else (None, None))
         with self.store.lock(local_delivery=operation):

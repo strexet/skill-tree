@@ -318,14 +318,14 @@ class ReviewCycleTests(unittest.TestCase):
         self.assertEqual(pages,[False,True]);self.assertEqual(len(snapshot['threads']),2);self.assertEqual(snapshot['required_checks_missing'],['missing']);self.assertFalse(snapshot['approved'])
     def test_provider_merge_uses_expected_head_without_admin_bypass(self):
         provider=pr.GitHub('/unused','owner/repo')
-        with patch.object(provider,'gh',return_value={'merged':True,'sha':'merge-sha'}) as gh:provider.merge(1,'a'*40,'squash')
+        with patch.object(provider,'gh',return_value={'merged':True,'sha':'merge-sha'}) as gh:provider._merge_expected_head(1,'a'*40,'squash')
         args=gh.call_args.args;self.assertIn('sha='+'a'*40,args);self.assertNotIn('--admin',args)
     def test_merge_adapter_retains_scoped_http_refusal(self):
         provider = pr.GitHub('/unused','owner/repo')
         refused = subprocess.CompletedProcess([],1,b'',b'gh: Workflow update denied (HTTP 403)\n')
         with patch.object(pr.subprocess,'run',return_value=refused) as call:
             with self.assertRaises(pr.ReviewError) as raised:
-                provider.merge(1,'a'*40,'squash')
+                provider._merge_expected_head(1,'a'*40,'squash')
         self.assertIn('sha='+'a'*40, call.call_args.args[0])
         self.assertEqual(raised.exception.provider_refusal,{
             'provider':'github','repository':'owner/repo','number':1,'head':'a'*40,
@@ -337,7 +337,7 @@ class ReviewCycleTests(unittest.TestCase):
             transport = subprocess.CompletedProcess([],1,b'',stderr.encode())
             with self.subTest(stderr=stderr), patch.object(pr.subprocess,'run',return_value=transport):
                 with self.assertRaises(pr.ReviewError) as missing:
-                    provider.merge(1,'a'*40,'squash')
+                    provider._merge_expected_head(1,'a'*40,'squash')
                 self.assertFalse(hasattr(missing.exception,'provider_refusal'))
 
     def test_guarded_merge_uses_the_http_envelope_instead_of_noisy_stderr(self):
@@ -348,7 +348,7 @@ class ReviewCycleTests(unittest.TestCase):
             b'Supplementary CLI diagnostics\xff\ngh: Workflow update denied (HTTP 403)\n')
         with patch.object(pr.subprocess, 'run', return_value=denied) as call:
             with self.assertRaisesRegex(pr.ReviewError, 'HTTP 403.*Workflow update denied') as raised:
-                provider.merge(29, 'a' * 40, 'merge')
+                provider._merge_expected_head(29, 'a' * 40, 'merge')
         self.assertFalse(call.call_args.kwargs['text'])
         self.assertIn('--include', call.call_args.args[0])
         self.assertIn('sha=' + 'a' * 40, call.call_args.args[0])
@@ -361,7 +361,7 @@ class ReviewCycleTests(unittest.TestCase):
         success = subprocess.CompletedProcess([], 0,
             b'HTTP/1.1 200 OK\nContent-Type: application/json\n\n' + json.dumps(merged).encode(), b'')
         with patch.object(pr.subprocess, 'run', return_value=success):
-            self.assertEqual(provider.merge(29, 'a' * 40, 'merge'), merged)
+            self.assertEqual(provider._merge_expected_head(29, 'a' * 40, 'merge'), merged)
 
     def test_guarded_merge_leaves_an_uncertain_response_for_reconciliation(self):
         provider = pr.GitHub('/unused', 'owner/repo')
@@ -378,7 +378,7 @@ class ReviewCycleTests(unittest.TestCase):
             with self.subTest(stdout=stdout), patch.object(pr.subprocess, 'run',
                     return_value=subprocess.CompletedProcess([], 1, stdout.encode(), stderr.encode())):
                 with self.assertRaisesRegex(pr.ReviewError, 'Observe the original PR before retrying') as raised:
-                    provider.merge(29, 'a' * 40, 'merge')
+                    provider._merge_expected_head(29, 'a' * 40, 'merge')
                 self.assertFalse(hasattr(raised.exception, 'provider_refusal'))
                 self.assertNotIn('private-token', str(raised.exception))
 
@@ -389,18 +389,18 @@ class ReviewCycleTests(unittest.TestCase):
             with self.subTest(ambiguous=ambiguous), patch.object(pr.subprocess, 'run',
                     return_value=subprocess.CompletedProcess([], 0, stdout.encode(), b'')):
                 with self.assertRaisesRegex(pr.ReviewError, 'Observe the original PR before retrying'):
-                    provider.merge(29, 'a' * 40, 'merge')
+                    provider._merge_expected_head(29, 'a' * 40, 'merge')
 
         for output in (b'HTTP/2.0 202 Accepted\n\n' + json.dumps({'merged': True, 'sha': 'b' * 40}).encode(),
                        b'HTTP/2.0 200 OK\n\n{\xff'):
             with self.subTest(output=output), patch.object(pr.subprocess, 'run',
                     return_value=subprocess.CompletedProcess([], 0, output, b'')):
                 with self.assertRaisesRegex(pr.ReviewError, 'Observe the original PR before retrying'):
-                    provider.merge(29, 'a' * 40, 'merge')
+                    provider._merge_expected_head(29, 'a' * 40, 'merge')
 
         with patch.object(pr.subprocess, 'run', side_effect=subprocess.TimeoutExpired(['gh'], 45)):
             with self.assertRaisesRegex(pr.ReviewError, 'timed out.*Observe the original PR'):
-                provider.merge(29, 'a' * 40, 'merge')
+                provider._merge_expected_head(29, 'a' * 40, 'merge')
 
     def test_workflow_denial_preview_survives_observed_base_drift_without_writes(self):
         with tempfile.TemporaryDirectory(prefix='merge-denial-fixture-') as temporary:

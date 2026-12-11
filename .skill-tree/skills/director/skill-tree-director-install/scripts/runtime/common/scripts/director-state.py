@@ -183,19 +183,23 @@ def _area_path(root, scope):
     return path
 
 
-def _inspect_git_owner(checkout):
-    _require(WS.local_git_text(checkout, 'rev-parse', '--show-toplevel') == str(checkout),
+def _checkout_common(checkout):
+    layout = WS.local_git_text(checkout, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir').splitlines()
+    _require(len(layout) == 2 and layout[0] == str(checkout) and Path(layout[1]).is_absolute(),
              'Select the exact Git checkout root')
-    locator_file = WS.runtime_file(checkout)
-    _require(locator_file is not None and locator_file.is_file() and not locator_file.is_symlink(),
+    return Path(layout[1]).resolve(strict=True)
+
+
+def _inspect_git_owner(checkout):
+    common = _checkout_common(checkout)
+    locator_file = common / 'skill-tree-runtime.json'
+    _require(locator_file.is_file() and not locator_file.is_symlink(),
              'A stable canonical queue ID requires explicit Core workspace setup')
-    canonical = WS.canonical(checkout).resolve()
-    common = WS.common_dir(checkout)
-    _require(common is not None and WS.common_dir(canonical) == common,
-             'Canonical Git ownership could not be verified')
-    _require(WS.local_git_text(canonical, 'rev-parse', '--show-toplevel') == str(canonical),
-             'The canonical locator must name an exact Git checkout root')
-    locator = WS.runtime(checkout)
+    locator = WS.read_runtime(locator_file)
+    _require(locator is not None, 'The canonical Core queue locator changed during discovery')
+    canonical = Path(locator['canonical_root']).resolve(strict=True)
+    if canonical != checkout:
+        _require(_checkout_common(canonical) == common, 'Canonical Git ownership could not be verified')
     repo_id = WS.repo_id(canonical)
     root_stat = common.stat()
     return locator, repo_id, {
