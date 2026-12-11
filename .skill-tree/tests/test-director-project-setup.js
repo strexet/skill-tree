@@ -670,3 +670,174 @@ test('dedicated coordinator protects machine-local paths and preserves portable 
   assert.equal(fs.readFileSync(exclude, 'utf8'), broadRules);
   assert.equal(fs.statSync(exclude).mode, excludeMode);
 });
+
+test('missing Director profile routes the menu to the single proven package-update recovery without writes', t => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'director-update-recovery-')));
+  t.after(() => fs.rmSync(base, {recursive:true, force:true}));
+  const workspace = path.join(base, 'workspace');
+  fs.mkdirSync(workspace);
+  const env = {...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
+    GIT_TERMINAL_PROMPT:'0', GIT_CONFIG_NOSYSTEM:'1', GIT_CONFIG_GLOBAL:os.devNull, PYTHONDONTWRITEBYTECODE:'1'};
+  function spawn(command, args) {
+    return spawnSync(command, args, {cwd:base, env, encoding:'utf8', timeout:120000});
+  }
+  function run(command, args) {
+    const result = spawn(command, args);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    return result.stdout;
+  }
+  run('git', ['-C', workspace, 'init', '-q', '-b', 'develop']);
+  run(process.execPath, [path.join(__dirname, '../bin/install.js'), '--only', 'codex', '--target', workspace]);
+  const root = path.join(workspace, '.skill-tree/.director');
+  const setup = path.join(root, JSON.parse(fs.readFileSync(path.join(root, 'workspace.json'))).setup_entry);
+  const input = path.join(base, 'request.json');
+  function invoke(command, payload) {
+    const args = ['-B', setup, command, root];
+    if (payload !== undefined) {
+      fs.writeFileSync(input, JSON.stringify(payload));
+      args.push('--input', input);
+    }
+    const result = spawn('python3', args);
+    return {status: result.status, value: JSON.parse(result.stdout || result.stderr), output: result.stdout + result.stderr};
+  }
+  function snapshot() {
+    const files = {};
+    const visit = directory => {
+      for (const entry of fs.readdirSync(directory, {withFileTypes:true}).sort((a, b) => a.name.localeCompare(b.name))) {
+        const full = path.join(directory, entry.name);
+        if (entry.isDirectory()) {
+          files[path.relative(root, full) + '/'] = null;
+          visit(full);
+        } else {
+          files[path.relative(root, full)] = createHash('sha256').update(fs.readFileSync(full)).digest('hex');
+        }
+      }
+    };
+    visit(root);
+    return files;
+  }
+  const profile = path.join(root, '.skill-tree/installation/profile.json');
+  const savedProfile = fs.readFileSync(profile);
+  fs.unlinkSync(profile);
+  const updates = path.join(root, '.skill-tree/artifacts/director/package-updates');
+  let before = snapshot();
+  const none = invoke('project-menu');
+  assert.equal(none.status, 2, none.output);
+  assert.match(none.value.error, /Director workspace installation is unavailable/);
+  assert.deepEqual(snapshot(), before);
+  assert.equal(fs.existsSync(updates), false);
+
+  // Record one sealed interrupted activation exactly as the update script proves the missing profile.
+  const fixture = `
+import importlib.util, json, sys, uuid
+from pathlib import Path
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location('update', sys.argv[1])
+U = importlib.util.module_from_spec(spec); spec.loader.exec_module(U)
+root, operation, directory_root = Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+owner = U.anchors(root)
+native = U.native_id(operation, 'director')
+request = '1' * 64
+plan = {'operation_id': operation, 'owner': owner,
+        'recipients': [{'id': 'director', 'kind': 'director', 'root': directory_root}],
+        'native': {'director': {'flavor': 'director', 'from_version': '0.15.0', 'version': '0.16.0',
+                                'before': '2' * 64, 'after': '3' * 64, 'delta': ['.skill-tree/installation/profile.json']}},
+        'protected': {'director': {'files': {}}}, 'sha256': '4' * 64, 'version': '0.16.0'}
+job = {'schema': 1, 'operation_id': operation, 'owner': owner, 'status': 'applying', 'revision': '5' * 40,
+       'steps': {'director': {'status': 'applying'}}, 'plan': plan, 'seal': U.seal(plan)}
+directory = root / U.CACHE / operation
+directory.mkdir(parents=True)
+(directory / 'journal.json').write_text(json.dumps(job))
+journal = json.dumps({'schema': 1, 'guarded_operation': {'id': native, 'request_sha256': request}}).encode()
+(root / '.skill-tree/installation/.journal.json').write_bytes(journal)
+receipts = root / '.skill-tree/artifacts/setup-operations'
+receipts.mkdir(parents=True, exist_ok=True)
+(receipts / (native + '.json')).write_text(json.dumps({'schema': 1, 'kind': 'install', 'operation_id': native,
+    'request_sha256': request, 'activation_journal_sha256': U.digest(journal)}))
+print(native)
+`;
+  const updateScript = path.join(__dirname, '../common/scripts/director-package-update.py');
+  const operation = 'DU-' + randomUUID();
+  const native = run('python3', ['-B', '-c', fixture, updateScript, root, operation, root]).trim();
+  const receipt = path.join(root, '.skill-tree/artifacts/setup-operations', native + '.json');
+  const sealedReceipt = fs.readFileSync(receipt);
+  const seal = JSON.parse(fs.readFileSync(path.join(updates, operation, 'journal.json'))).seal;
+  before = snapshot();
+  for (const [command, payload] of [['project-menu', undefined], ['project-route', {operation:'intake'}]]) {
+    const held = invoke(command, payload);
+    assert.equal(held.status, 2, held.output);
+    assert.match(held.value.error, /interrupted Director package update owns the missing installation profile/);
+    const prerequisite = held.value.prerequisite;
+    assert.equal(prerequisite.kind, 'director-package-update-recovery');
+    assert.equal(prerequisite.root, root);
+    assert.equal(prerequisite.operation_id, operation);
+    assert.equal(prerequisite.status, 'applying');
+    assert.deepEqual(Object.keys(prerequisite.commands).sort(), ['apply', 'rollback', 'status']);
+    for (const [name, action] of [['status', 'update-status'], ['apply', 'update-apply'], ['rollback', 'update-rollback']]) {
+      assert.deepEqual(prerequisite.commands[name].argv.slice(1), ['-B', setup, action, root]);
+    }
+    assert.deepEqual(prerequisite.commands.status.input, {operation_id: operation});
+    assert.deepEqual(prerequisite.commands.apply.input, {operation_id: operation, seal});
+    assert.deepEqual(prerequisite.commands.rollback.input, {operation_id: operation, seal});
+    assert.deepEqual(snapshot(), before, command);
+  }
+  const status = held => {
+    fs.writeFileSync(input, JSON.stringify(held.commands.status.input));
+    return JSON.parse(run(held.commands.status.argv[0], [...held.commands.status.argv.slice(1), '--input', input]));
+  };
+  const recovery = invoke('project-menu').value.prerequisite;
+  const sealed = status(recovery);
+  assert.equal(sealed.operation_id, operation);
+  assert.equal(sealed.status, 'applying');
+  assert.equal(sealed.seal, seal);
+
+  const forged = {...JSON.parse(sealedReceipt), activation_journal_sha256: '0'.repeat(64)};
+  fs.writeFileSync(receipt, JSON.stringify(forged));
+  before = snapshot();
+  const unproven = invoke('project-menu');
+  assert.equal(unproven.status, 2, unproven.output);
+  assert.equal(unproven.value.prerequisite, undefined);
+  assert.match(unproven.value.error, new RegExp('Unproven package-update journal ' + operation + '.*different guarded activation'));
+  assert.deepEqual(snapshot(), before);
+  fs.writeFileSync(receipt, sealedReceipt);
+
+  const second = 'DU-' + randomUUID();
+  fs.mkdirSync(path.join(updates, second));
+  const copied = JSON.parse(fs.readFileSync(path.join(updates, operation, 'journal.json')));
+  fs.writeFileSync(path.join(updates, second, 'journal.json'), JSON.stringify({...copied, operation_id: second}));
+  before = snapshot();
+  for (const [command, payload] of [['project-menu', undefined], ['project-route', {operation:'intake'}]]) {
+    const ambiguous = invoke(command, payload);
+    assert.equal(ambiguous.status, 2, ambiguous.output);
+    assert.match(ambiguous.value.error, /Ambiguous package-update recovery/);
+    for (const id of [operation, second]) assert.ok(ambiguous.value.error.includes(id), id);
+    assert.deepEqual(snapshot(), before, command);
+  }
+
+  // Journals of another Director root or a settled operation do not claim this workspace.
+  const elsewhere = {...copied, operation_id: second};
+  elsewhere.plan = {...copied.plan, recipients: [{...copied.plan.recipients[0], root: path.join(base, 'other-director')}]};
+  fs.writeFileSync(path.join(updates, second, 'journal.json'), JSON.stringify(elsewhere));
+  fs.writeFileSync(path.join(updates, operation, 'journal.json'), JSON.stringify({...copied, status: 'applied'}));
+  before = snapshot();
+  const unclaimed = invoke('project-menu');
+  assert.equal(unclaimed.status, 2, unclaimed.output);
+  assert.match(unclaimed.value.error, /Director workspace installation is unavailable/);
+  assert.deepEqual(snapshot(), before);
+
+  // An unreadable journal without a proven candidate names the journal instead of the generic unavailable error.
+  const corrupt = 'DU-' + randomUUID();
+  fs.mkdirSync(path.join(updates, corrupt));
+  fs.writeFileSync(path.join(updates, corrupt, 'journal.json'), '{"schema": 1, "plan":');
+  before = snapshot();
+  for (const [command, payload] of [['project-menu', undefined], ['project-route', {operation:'intake'}]]) {
+    const unreadable = invoke(command, payload);
+    assert.equal(unreadable.status, 2, unreadable.output);
+    assert.equal(unreadable.value.prerequisite, undefined);
+    assert.match(unreadable.value.error, new RegExp(
+      'Unreadable package-update journal for the missing Director profile: ' + corrupt + '\\.'));
+    for (const id of [operation, second]) assert.ok(!unreadable.value.error.includes(id), id);
+    assert.deepEqual(snapshot(), before, command);
+  }
+  fs.writeFileSync(profile, savedProfile);
+});

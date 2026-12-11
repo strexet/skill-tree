@@ -48,6 +48,29 @@ def gdd_source_errors(core):
     return []
 
 
+# Raising the supported upgrade floor is an explicit validator change.
+MIGRATION_FLOOR = '0.13.0'
+
+
+def release_route_errors(changelog, migrations, version, floor=MIGRATION_FLOOR):
+    """Require a release migration route for every changelog version from the floor below the current version."""
+    key = lambda value: tuple(int(part) for part in value.split('.'))
+    headings = re.findall(r'(?m)^## (\d+\.\d+\.\d+) \(\d{4}-\d{2}-\d{2}\)$', changelog)
+    routes = migrations.get('routes') if isinstance(migrations, dict) else None
+    if not isinstance(version, str) or not re.fullmatch(r'\d+\.\d+\.\d+', version):
+        return ['Package version must be a release version']
+    if not isinstance(routes, dict):
+        return ['Release migrations require a routes object']
+    errors = [] if headings[:1] == [version] else [f'Current version {version} must be the top changelog heading']
+    required = {value for value in headings if key(floor) <= key(value) < key(version)}
+    if key(floor) < key(version):
+        required.add(floor)
+    errors.extend(f'Release migration route missing for {value}' for value in sorted(required - routes.keys(), key=key))
+    errors.extend(f'Release migration route {value} must be a changelog version below {version}'
+                  for value in sorted(routes) if value not in headings or key(value) >= key(version))
+    return errors
+
+
 def validate(strict=False):
     core=Path(__file__).resolve().parents[1];repo=core.parent;errors=[]
     local_roots=(core/'installation',core/'local/run-stories')
@@ -109,6 +132,8 @@ def validate(strict=False):
     if strict:
         if 'director' in registry['flavors']:
             errors.extend(gdd_source_errors(core))
+        try:errors.extend(release_route_errors((repo/'changelog.md').read_text(),json.loads((core/'config/release-migrations.json').read_text()),json.loads((repo/'package.json').read_text()).get('version')))
+        except (OSError,ValueError) as error:errors.append(f'Cannot verify release migration routes: {error}')
         rulepath=core/'common/scripts/validate-document-rules.py';spec=importlib.util.spec_from_file_location('document_rules',rulepath);rules=importlib.util.module_from_spec(spec);spec.loader.exec_module(rules)
         for path in [*core.rglob('*.md'),repo/'README.md',repo/'AGENTS.md',repo/'CLAUDE.md',repo/'GEMINI.md']:
             if any(path.is_relative_to(root) for root in local_roots):continue

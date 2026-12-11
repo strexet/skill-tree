@@ -1,3 +1,4 @@
+import importlib.util
 import json
 from pathlib import Path
 import shutil
@@ -7,6 +8,7 @@ import tempfile
 import unittest
 import zipfile
 ROOT=Path(__file__).resolve().parents[1]
+VALIDATOR=ROOT/'scripts/validate-skill-repository.py'
 UNITY_INSPECT=ROOT/'skills/unity/skill-tree-repo-documentation/scripts/inspect-unity-repository.py'
 SNAPSHOT=ROOT/'skills/general/skill-tree-create-documents-snapshot/scripts/create-documentation-snapshot.py'
 
@@ -44,7 +46,7 @@ class RepositoryValidationTests(unittest.TestCase):
                                 ignore=shutil.ignore_patterns('__pycache__'))
             fixture_test = 'tests/test-director-gdd-evidence-fixture.py'
             shutil.copy2(ROOT / fixture_test, repo / '.skill-tree' / fixture_test)
-            for name in ['AGENTS.md','CLAUDE.md','GEMINI.md','README.md','LICENSE','package.json','install.sh','install.ps1']:
+            for name in ['AGENTS.md','CLAUDE.md','GEMINI.md','README.md','LICENSE','package.json','install.sh','install.ps1','changelog.md']:
                 shutil.copy2(ROOT.parent/name,repo/name)
             installation=repo/'.skill-tree/installation'
             backup=installation/'.backups/0'
@@ -60,9 +62,41 @@ class RepositoryValidationTests(unittest.TestCase):
             self.assertNotEqual(result.returncode,0)
             self.assertIn('Invalid owned name: common/invalid_owned.py',result.stdout)
             self.assertIn('invalid syntax',result.stdout)
+            (repo/'.skill-tree/common/invalid_owned.py').unlink()
+            config=repo/'.skill-tree/config/release-migrations.json'
+            migrations=json.loads(config.read_text())
+            removed=max(migrations['routes'],key=lambda value:tuple(map(int,value.split('.'))))
+            del migrations['routes'][removed]
+            config.write_text(json.dumps(migrations))
+            result=subprocess.run(command,capture_output=True,text=True)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn('Release migration route missing for '+removed,json.loads(result.stdout)['errors'])
     def test_strict_source_validation(self):
         result=subprocess.run([sys.executable,str(ROOT/'scripts/validate-skill-repository.py'),'--strict','--format','json'],capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+    def test_release_migration_routes_cover_changelog_versions_from_floor(self):
+        spec=importlib.util.spec_from_file_location('validate_skill_repository',VALIDATOR)
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        self.assertEqual(module.MIGRATION_FLOOR,'0.13.0')
+        rule=module.release_route_errors
+        def changelog(*versions):return ''.join(f'## {version} (2026-12-01)\n\n- Change.\n\n' for version in versions)
+        def routes(*versions):return {'schema':1,'same_version':['owned-installer-refresh'],'routes':{version:['owned-installer-refresh'] for version in versions}}
+        history=('0.16.1','0.16.0','0.15.0','0.13.0','0.12.0')
+        self.assertEqual(rule(changelog(*history),routes('0.15.0','0.16.0','0.13.0'),'0.16.1'),[])
+        self.assertEqual(rule(changelog(*history),routes('0.15.0','0.13.0'),'0.16.1'),['Release migration route missing for 0.16.0'])
+        self.assertEqual(rule(changelog(*history),routes('0.15.0','0.16.0'),'0.16.1'),['Release migration route missing for 0.13.0'])
+        self.assertEqual(rule(changelog(*history),routes('0.15.0','0.16.0','0.13.0','0.14.9'),'0.16.1'),
+                         ['Release migration route 0.14.9 must be a changelog version below 0.16.1'])
+        self.assertEqual(rule(changelog(*history),routes('0.15.0','0.16.0','0.13.0','0.16.1'),'0.16.1'),
+                         ['Release migration route 0.16.1 must be a changelog version below 0.16.1'])
+        self.assertEqual(rule(changelog(*history),routes('0.15.0','0.16.0','0.13.0','0.12.0'),'0.16.1'),[])
+        self.assertEqual(rule(changelog(*history[1:]),routes('0.15.0','0.16.0','0.13.0'),'0.16.1'),
+                         ['Current version 0.16.1 must be the top changelog heading'])
+        self.assertEqual(rule(changelog('0.16.0','0.16.1','0.15.0','0.13.0'),routes('0.15.0','0.16.0','0.13.0'),'0.16.1'),
+                         ['Current version 0.16.1 must be the top changelog heading'])
+        current=rule((ROOT.parent/'changelog.md').read_text(),json.loads((ROOT/'config/release-migrations.json').read_text()),
+                     json.loads((ROOT.parent/'package.json').read_text())['version'])
+        self.assertEqual(current,[])
     def test_unity_inventory_uses_static_project_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

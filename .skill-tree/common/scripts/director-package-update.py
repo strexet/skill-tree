@@ -82,25 +82,42 @@ def service_root(selected, operation=None):
     # may claim this otherwise unrecognizable service directory.
     require(operation is not None, 'Select one installed Director workspace')
     job = journal(root,operation)
-    plan = job['plan']
-    step = job['steps']['director']
-    require(plan['recipients'][0]['root'] == str(root) and step['status'] in ('applying','rolling-back'),
-            'The receiving Director profile is unavailable')
-    path = D._safe_path(root,'.skill-tree/installation/.journal.json')
-    raw = read(path)
+    plan = job.get('plan')
+    require(isinstance(plan, dict) and isinstance(plan.get('recipients'), list) and plan['recipients'],
+            'The update journal has no sealed plan for the missing Director profile: ' + operation)
+    director = plan['recipients'][0]
+    step = job.get('steps', {}).get('director', {})
+    require(director.get('kind') == 'director' and director.get('root') == str(root)
+            and step.get('status') in ('applying','rolling-back'), 'The receiving Director profile is unavailable')
+    raw = read(D._safe_path(root,'.skill-tree/installation/.journal.json'))
     require(raw is not None,'The original guarded Director journal is missing')
-    marker = json.loads(raw).get('guarded_operation',{})
+    marker = sealed_record(raw, 'The original guarded Director journal is invalid').get('guarded_operation',{})
     original = native_id(operation,'director')
     if step['status'] == 'rolling-back':
-        pin = json.loads(read(D._safe_path(job_dir(root,operation),'rollback-director.json')))
+        relative = 'rollback-director.json'
+        pin = read(D._safe_path(job_dir(root,operation),relative))
+        require(pin is not None, 'The sealed Director rollback pin is missing: ' + CACHE + '/' + operation + '/' + relative)
+        pin = sealed_record(pin, 'The sealed Director rollback pin is invalid')
         require(marker == {'id':original,'kind':'release-rollback','request_sha256':job['seal']}
-                and pin['sha256'] == digest(raw),'The missing Director has a different rollback journal')
+                and pin.get('sha256') == digest(raw),'The missing Director has a different rollback journal')
     else:
-        receipt = json.loads(read(D._safe_path(root,'.skill-tree/artifacts/setup-operations/'+original+'.json')))
+        relative = '.skill-tree/artifacts/setup-operations/'+original+'.json'
+        receipt = read(D._safe_path(root,relative))
+        require(receipt is not None, 'The original Director activation receipt is missing: ' + relative)
+        receipt = sealed_record(receipt, 'The original Director activation receipt is invalid')
         require(receipt.get('activation_journal_sha256') == digest(raw) and receipt.get('operation_id') == original
                 and marker == {'id':original, 'request_sha256':receipt.get('request_sha256')},
                 'The missing Director has a different guarded activation')
     return root
+
+
+def sealed_record(raw, message):
+    try:
+        value = json.loads(raw)
+    except ValueError as error:
+        raise ValueError(message) from error
+    require(isinstance(value, dict), message)
+    return value
 
 
 def anchors(root):
@@ -631,13 +648,22 @@ def persist(root, job):
     save(D._safe_path(job_dir(root, job['operation_id']), 'journal.json'), job)
 
 
+def evidence(job):
+    directory = job_dir(Path(job['owner']['root']), job['operation_id'])
+    archive = directory / 'package.tar'
+    return {'journal': str(directory / 'journal.json'), 'archive': str(archive) if job.get('plan') else None}
+
+
 def summary(job):
     plan = job.get('plan') or {}
+    # The review shows the sealed protected snapshot as one digest and the size of each native write set.
     return {'ok': True, 'operation_id': job['operation_id'], 'status': job['status'],
             'seal': job.get('seal'), 'revision': job.get('revision'), 'version': plan.get('version'),
-            'archive_sha256':plan.get('sha256'),
+            'archive_sha256':plan.get('sha256'), 'evidence': evidence(job),
             'recipients': [{**{k: row[k] for k in ('id','kind','root')},
                             **{k:plan['native'][row['id']][k] for k in ('flavor','from_version','version','before','after')},
+                            'protected_sha256': seal(plan['protected'][row['id']]),
+                            'planned_writes': len(plan['native'][row['id']]['delta']),
                             **job['steps'][row['id']]}
                            for row in plan.get('recipients', [])], 'failures': job.get('failures', []),
             **({'original_rejected': {'original': job.get('original_request'), 'reason': job['original_hold']}}

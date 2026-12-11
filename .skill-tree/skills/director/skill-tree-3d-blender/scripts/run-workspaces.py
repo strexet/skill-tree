@@ -28,6 +28,10 @@ class PublicationLockBusy(RunError):
 class LocalRefRejected(RunError):
     """The protected ref gate rejected the write before touching the target checkout."""
 
+
+class BaseProfileConflict(RunError):
+    """The committed base installation profile conflicts with the canonical provider scope."""
+
 TERMINAL = {'local-result', 'merged'}
 
 def delivery_finished(run):
@@ -465,17 +469,14 @@ def initial_profile_pending(run):
     return bool(run and run.get('initial_profile', {}).get('status') == 'pending')
 
 
-def reserve_initial_profile(store, run, path, done):
-    """Bind the setup to the verified canonical generation before writing Git."""
-    if run['admission']['identity'] == 'repository-local':
-        return
+def verified_initial_profile(store, identity):
+    """Return the canonical profile bytes bound to the verified identity and owned manager."""
     profile = store.root/PROFILE_FILE
     if not profile.is_file() or profile.is_symlink():
         raise RunError('Restore the verified canonical profile before reserving a worktree')
     content = profile.read_bytes()
     receipt = json.loads(content)
-    if (receipt.get('identity') != run['admission']['identity']
-            or receipt.get('project_root') != str(store.root)):
+    if receipt.get('identity') != identity or receipt.get('project_root') != str(store.root):
         raise RunError('The canonical profile differs from the admitted source generation')
     manager_relative = '.skill-tree/installation/source/lib/installation.js'
     manager = store.root/manager_relative
@@ -484,6 +485,14 @@ def reserve_initial_profile(store, run, path, done):
     if (not re.search(rb'\binitialWorktreeProfile\b',exports)
             or hashlib.sha256(installed).hexdigest() != receipt.get('bundle_digests',{}).get(manager_relative)):
         raise RunError('Update the verified canonical installation from current source before reserving an initial worktree profile')
+    return content
+
+
+def reserve_initial_profile(store, run, path, done):
+    """Bind the setup to the verified canonical generation before writing Git."""
+    if run['admission']['identity'] == 'repository-local':
+        return
+    content = verified_initial_profile(store, run['admission']['identity'])
     run['initial_profile'] = {
         'status': 'pending', 'source_profile_sha256': hashlib.sha256(content).hexdigest(),
         'worktree_path_sha256': hashlib.sha256(str(path).encode()).hexdigest(),
@@ -609,6 +618,26 @@ def remote_target(root, spec):
     return match[1]
 
 
+def preflight_remote_base(store, admission, payload):
+    """Check the remote base profile before claims through a private ref removed afterwards."""
+    if admission['identity'] == 'repository-local' or payload.get('local_base') or not runtime(store.root):
+        return
+    remote = payload.get('remote', 'origin')
+    base = branch(store.root, payload.get('base_branch', 'develop'))
+    if remote.startswith('-') or remote not in git(store.root, 'remote').splitlines():
+        raise RunError('Unknown remote')
+    ref = 'refs/heads/' + base
+    if not git(store.root, 'ls-remote', '--refs', remote, ref):
+        return
+    private_ref = 'refs/skill-tree/preflight/' + str(uuid.uuid4())
+    try:
+        git(store.root, 'fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', remote, ref + ':' + private_ref)
+        store.base_profile_preflight(admission, git(store.root, 'rev-parse', '--verify', private_ref + '^{commit}'))
+    finally:
+        if git(store.root, 'for-each-ref', '--format=%(refname)', private_ref):
+            git(store.root, 'update-ref', '-d', private_ref)
+
+
 def finish_provisioning(store, rid, path):
     path = Path(path).resolve()
     store.run_id = rid
@@ -650,6 +679,17 @@ def finish_provisioning(store, rid, path):
             raise RunError('The reserved local base changed')
         return text, state, run, locator
 
+    def release_untouched():
+        # Preserve the event history and release only this untouched reservation.
+        with store.lock():
+            text, state, run, locator = current()
+            if run == original and not path.exists():
+                del state['run_registry']['runs'][rid]
+                state['active_run'] = None
+                store.save(text, state)
+                locator.get('pending_worktrees', {}).pop(rid, None)
+                atomic(runtime_file(store.root), locator)
+
     with store.lock():
         text, state, run, locator = current()
         if run['workspace_state'] == 'ready':
@@ -659,21 +699,14 @@ def finish_provisioning(store, rid, path):
             raise RunError('The workspace reservation changed')
         original = deepcopy(run)
     spec = original['workspace']
+    private_ref = 'refs/skill-tree/provision/' + rid.lower()
     if not spec['local_base']:
         try:
             target = remote_target(store.root, spec)
         except MissingWorkspaceTarget:
             if spec['base_commit'] is None:
                 # A successful query with zero matches cannot start this controller.
-                # Preserve the event history and release only this untouched reservation.
-                with store.lock():
-                    text, state, run, locator = current()
-                    if run == original and not path.exists():
-                        del state['run_registry']['runs'][rid]
-                        state['active_run'] = None
-                        store.save(text, state)
-                        locator.get('pending_worktrees', {}).pop(rid, None)
-                        atomic(runtime_file(store.root), locator)
+                release_untouched()
             raise
         with store.lock():
             text, state, run, _ = current()
@@ -687,11 +720,19 @@ def finish_provisioning(store, rid, path):
                 spec = original['workspace']
             elif spec['base_commit'] != target:
                 raise RunError('The remote target changed after workspace reservation')
-        private_ref = 'refs/skill-tree/provision/' + rid.lower()
         git(store.root, 'fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', spec['remote'],
             'refs/heads/' + spec['base_branch'] + ':' + private_ref)
         if git(store.root,'rev-parse','--verify',private_ref+'^{commit}') != target:
             raise RunError('The fetched target changed during workspace provisioning')
+    try:
+        store.base_profile_preflight(original['admission'], spec['base_commit'])
+    except BaseProfileConflict:
+        try:
+            release_untouched()
+        finally:
+            if not spec['local_base'] and git(store.root, 'for-each-ref', '--format=%(refname)', private_ref):
+                git(store.root, 'update-ref', '-d', private_ref)
+        raise
     with store.lock():
         _, _, run, _ = current()
         if run != original:

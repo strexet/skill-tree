@@ -13,19 +13,22 @@ import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
+import uuid
 
 CORE = Path(__file__).resolve().parents[1]
 SCRIPT = CORE/'common/scripts/director-release-package.py'
 spec = importlib.util.spec_from_file_location('release_package', SCRIPT)
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
+spec = importlib.util.spec_from_file_location('git_hermetic_fixture', CORE/'tests/git-hermetic-fixture.py')
+hermetic = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(hermetic)
+# Every Git process of these tests, in-process or spawned, sees only this temporary identity.
+HOST = hermetic.Hermetic.temporary(prefix='release-package-git-')
 
 
-def run(argv, cwd, **options):
-    p = subprocess.run(argv,cwd=cwd,capture_output=True,timeout=60,**options)
-    if p.returncode:
-        raise AssertionError((p.stdout+p.stderr).decode(errors='replace')[-1600:])
-    return p.stdout
+def run(argv, cwd, env=None, **options):
+    return hermetic.run(argv,cwd=cwd,env=HOST.env if env is None else env,timeout=60,**options).stdout
 
 
 def git(cwd,*args):
@@ -35,6 +38,9 @@ def git(cwd,*args):
 class PackageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        isolated = patch.dict(os.environ,HOST.env,clear=True)
+        isolated.start()
+        cls.addClassCleanup(isolated.stop)
         cls.temp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.temp.cleanup)
         home = Path(cls.temp.name).resolve()
@@ -89,6 +95,7 @@ class PackageTests(unittest.TestCase):
         patcher = patch.object(release,'_transport',side_effect=exchange)
         self.transport = patcher.start()
         self.addCleanup(patcher.stop)
+        self.addCleanup(lambda: self.assertEqual(HOST.sentinel_hits(),[],'A decoy credential helper was invoked'))
 
     def build(self):
         return release.build_package(self.revision,self.output)
@@ -120,7 +127,7 @@ class PackageTests(unittest.TestCase):
                                 self.root,env={'PATH':'','PYTHONDONTWRITEBYTECODE':'1'}))
         self.assertEqual(result['migrations']['routes'][self.version],['owned-installer-refresh'])
         self.assertEqual(result['manifest_sha256'],first['manifest_sha256'])
-        env={**os.environ,'GIT_ALLOW_PROTOCOL':'file','HTTP_PROXY':'http://127.0.0.1:1','HTTPS_PROXY':'http://127.0.0.1:1'}
+        env={**HOST.env,'GIT_ALLOW_PROTOCOL':'file','HTTP_PROXY':'http://127.0.0.1:1','HTTPS_PROXY':'http://127.0.0.1:1'}
         for flavor,skill in [('general','skill-tree-add-pending-task'),('director','skill-tree-director-install')]:
             target=self.root/flavor
             target.mkdir()
@@ -246,16 +253,12 @@ class PackageTests(unittest.TestCase):
         self.assertFalse(list(self.root.glob('.skill-tree-unpack-*')))
 
     def test_ambient_rewrites_do_not_redirect_canonical_https(self):
-        config=self.root/'untrusted-config'
-        config.write_text('[url "file:///unrelated/"]\n insteadOf = https://github.com/\n'
+        host=hermetic.Hermetic(self.root,'[url "file:///unrelated/"]\n insteadOf = https://github.com/\n'
             '[credential "https://github.com/strexet/skill-tree.git"]\n'
             ' helper = "!f() { echo username=fixture; echo password=fixture; }; f"\n'
             '[http "https://github.com/"]\n extraHeader = Authorization: Basic fixture\n'
             '[http "https://unrelated.invalid/"]\n extraHeader = Authorization: Basic unrelated\n')
-        isolated = {key:os.environ[key] for key in ('PATH','SystemRoot','COMSPEC') if key in os.environ}
-        isolated.update(GIT_CONFIG_GLOBAL=str(config),GIT_CONFIG_NOSYSTEM='1',GIT_SSL_NO_VERIFY='1',
-                        HOME=str(self.root),XDG_CONFIG_HOME=str(self.root),GIT_TERMINAL_PROMPT='0')
-        with patch.dict(os.environ,isolated,clear=True):
+        with patch.dict(os.environ,{**host.env,'GIT_SSL_NO_VERIFY':'1'},clear=True):
             observed=release._git(['ls-remote','--get-url',release.REPOSITORY],self.remote,network=True)
             picked=release._authentication(self.remote)
             credential=release._git(['credential','fill'],self.remote,
@@ -266,18 +269,15 @@ class PackageTests(unittest.TestCase):
                         'The canonical fixture authorization setting was not selected')
         self.assertFalse(any('unrelated' in value for _,value in picked),
                          'An unrelated fixture authorization setting was selected')
+        self.assertEqual(host.sentinel_hits(),[],'A decoy credential helper was invoked')
 
     def test_valueless_credential_keys_reach_transport_as_git_reads_them(self):
         """With an isolated Git configuration, a valueless boolean credential key reaches the release
         transport as true, a valueless string key is skipped, an explicit empty helper value stays empty,
         and no real credential helper or user configuration is read."""
-        config=self.root/'isolated-config'
-        config.write_text('[credential]\n useHttpPath\n helper\n'
+        host=hermetic.Hermetic(self.root,'[credential]\n useHttpPath\n helper\n'
             '[credential "https://github.com/"]\n helper =\n sanitizePrompt\n username\n')
-        isolated = {key:os.environ[key] for key in ('PATH','SystemRoot','COMSPEC') if key in os.environ}
-        isolated.update(GIT_CONFIG_GLOBAL=str(config),GIT_CONFIG_NOSYSTEM='1',HOME=str(self.root),
-                        XDG_CONFIG_HOME=str(self.root),GIT_TERMINAL_PROMPT='0')
-        with patch.dict(os.environ,isolated,clear=True):
+        with patch.dict(os.environ,host.env,clear=True):
             picked=release._authentication(self.remote)
             seen=[]
             real=subprocess.run
@@ -287,13 +287,84 @@ class PackageTests(unittest.TestCase):
                 return real(cmd,**options)
             with patch.object(release.subprocess,'run',side_effect=capture):
                 read=release._git(['config','--type=bool','--get','credential.usehttppath'],self.remote,network=True)
-        self.assertEqual(picked,[('credential.usehttppath','true'),('credential.https://github.com/.helper',''),
+        self.assertEqual(picked,[('credential.helper',''),('credential.usehttppath','true'),('credential.https://github.com/.helper',''),
                                  ('credential.https://github.com/.sanitizeprompt','true')])
         env=seen[0]
         passed=[(env['GIT_CONFIG_KEY_'+str(i)],env['GIT_CONFIG_VALUE_'+str(i)]) for i in range(int(env['GIT_CONFIG_COUNT']))]
         self.assertEqual(passed,picked)
         self.assertEqual(read,b'true\n')
-        self.assertEqual((env['GIT_CONFIG_GLOBAL'],env['GIT_CONFIG_NOSYSTEM'],env['HOME']),(os.devnull,'1',str(self.root)))
+        self.assertEqual((env['GIT_CONFIG_GLOBAL'],env['GIT_CONFIG_NOSYSTEM'],env['HOME']),(os.devnull,'1',host.env['HOME']))
+        self.assertEqual(host.sentinel_hits(),[])
+
+
+    def test_hermetic_git_reads_only_the_fixture_credential_configuration(self):
+        """Under the builder Git reports exactly the fixture helper list and the release reader takes only
+        fixture keys; the same controls fail when the builder is bypassed, still with synthetic helpers only."""
+        helper='!f() { echo username=fixture; echo password=fixture; }; f'
+        host=hermetic.Hermetic(self.root,'[credential]\n\thelper = "'+helper+'"\n'
+                               '[http "https://github.com/"]\n\textraHeader = Authorization: Basic fixture\n')
+        fixture_helpers=[('global',''),('global',helper)]
+        fixture_keys=[('credential.helper',''),('credential.helper',helper),
+                      ('http.https://github.com/.extraheader','Authorization: Basic fixture')]
+        def controls(env):
+            with patch.dict(os.environ,env,clear=True):
+                picked=release._authentication(self.remote)
+            return host.helpers(self.remote,env)==fixture_helpers, picked==fixture_keys
+        self.assertEqual(controls(host.env),(True,True))
+        self.assertEqual(host.sentinel_hits(),[])
+        bypassed=host.bypassed()
+        observed=host.helpers(self.remote,bypassed)
+        self.assertTrue(observed and {value for _,value in observed}<=set(host.decoys.values())|{''},
+                        'The bypass control must see only the synthetic decoy helpers')
+        self.assertEqual(controls(bypassed),(False,False))
+        failed=host.git('credential','fill',cwd=self.remote,env=bypassed,input=b'protocol=https\nhost=fixture.invalid\n\n',check=False)
+        self.assertNotEqual(failed.returncode,0)
+        self.assertEqual(host.sentinel_hits(),['decoy-home','decoy-xdg'])
+
+    def test_redaction_removes_credentials_and_bounds_diagnostics(self):
+        token='ghp_'+'A1b2C3d4'*4
+        text=('kept line\npassword=hunter2\nAuthorization: Basic Zml4dHVyZQ==\n'
+              'remote https://fixture:secret@example.invalid/repo.git\nusing '+token+'\n'
+              'opaque Zm9vYmFyQmF6UXV4MTIzNDU2Nzg5MDEyMzQ1Njc4OTA\ncommit '+'0123456789abcdef'*2+'01234567\n')
+        cleaned=hermetic.redact(text)
+        for secret in ('hunter2','Zml4dHVyZQ','fixture:secret',token,'Zm9vYmFyQmF6UXV4'):
+            self.assertNotIn(secret,cleaned)
+        self.assertIn('kept line',cleaned)
+        self.assertIn('https://[redacted]@example.invalid/repo.git',cleaned)
+        self.assertIn('0123456789abcdef'*2+'01234567',cleaned)
+        self.assertLessEqual(len(hermetic.redact('x'*10000)),hermetic.TAIL+3)
+
+    def test_synthetic_password_never_reaches_assertions_or_git_diagnostics(self):
+        marker='ST-SYNTHETIC-'+uuid.uuid4().hex
+        host=hermetic.Hermetic(self.root,'[credential]\n\thelper = "!f() { echo password='+marker+' >&2; '
+                               'echo leaked '+marker+' >&2; exit 1; }; f"\n')
+        repo=self.root/'diagnostics'
+        host.git('init','-q',str(repo))
+        messages=[]
+        def failing(argv,**options):
+            try:
+                host.run(argv,cwd=repo,**options)
+            except AssertionError as error:
+                messages.append(str(error))
+                raise
+        class Nested(unittest.TestCase):
+            def test_credential_bearing_git(self):
+                failing(['git','credential','fill'],input=b'protocol=https\nhost=fixture.invalid\n\n')
+            def test_ordinary_git(self):
+                failing(['git','checkout','password='+marker,'https://fixture:'+marker+'@fixture.invalid/x'])
+            def test_assertion_message(self):
+                result=host.git('checkout','https://fixture:'+marker+'@fixture.invalid/x',cwd=repo,check=False)
+                self.assertEqual(result.returncode,0,hermetic.output(result))
+        stream=io.StringIO()
+        outcome=unittest.TextTestRunner(stream=stream,verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(Nested))
+        self.assertEqual((outcome.testsRun,len(outcome.failures),len(outcome.errors)),(3,3,0))
+        self.assertEqual(len(messages),2)
+        self.assertIn('output withheld',messages[0]+messages[1])
+        report=stream.getvalue()
+        self.assertIn('[redacted]@fixture.invalid',report)
+        for text in (report,*messages):
+            self.assertNotIn(marker,text)
+        self.assertEqual(host.sentinel_hits(),[])
 
 
 if __name__ == '__main__':

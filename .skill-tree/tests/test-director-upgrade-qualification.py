@@ -13,7 +13,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import tarfile
 import tempfile
@@ -34,9 +33,12 @@ PROFILE = '.skill-tree/installation/profile.json'
 MANAGER = '.skill-tree/installation/manager.js'
 QUEUE = '.skill-tree/documents/future.md'
 STATE = '.skill-tree/documents/future.json'
-ENV = {**{k:v for k,v in os.environ.items() if not k.startswith('GIT_') and k != 'NODE_OPTIONS'},
-       'GIT_CONFIG_GLOBAL':os.devnull, 'GIT_CONFIG_NOSYSTEM':'1',
-       'GIT_ALLOW_PROTOCOL':'file', 'GIT_TERMINAL_PROMPT':'0', 'PYTHONDONTWRITEBYTECODE':'1',
+_spec = importlib.util.spec_from_file_location('git_hermetic_fixture', CORE/'tests/git-hermetic-fixture.py')
+hermetic = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(hermetic)
+# Every Git process, spawned or in-process, sees only this temporary identity and the null global config.
+HOST = hermetic.Hermetic.temporary(prefix='director-upgrade-git-')
+ENV = {**HOST.env, 'GIT_ALLOW_PROTOCOL':'file', 'PYTHONDONTWRITEBYTECODE':'1',
        'GIT_AUTHOR_NAME':'Qualification', 'GIT_AUTHOR_EMAIL':'qualification@example.invalid',
        'GIT_COMMITTER_NAME':'Qualification', 'GIT_COMMITTER_EMAIL':'qualification@example.invalid'}
 NODE = shutil.which('node')
@@ -90,13 +92,8 @@ def write_json(path, value):
     path.write_text(json.dumps(value), encoding='utf-8')
 
 
-def run(args, *, cwd=None, env=ENV, check=True):
-    result = subprocess.run([str(x) for x in args], cwd=cwd, env=env, capture_output=True,
-                            text=True, timeout=180)
-    if check and result.returncode:
-        raise AssertionError(f'{args[0]} {args[1:3]} exited {result.returncode}\n'
-                             f'{result.stdout}\n{result.stderr}')
-    return result
+def run(args, *, cwd=None, env=ENV, check=True, text=True):
+    return hermetic.run(args, cwd=cwd, env=env, text=text, timeout=180, check=check)
 
 
 def git(root, *args):
@@ -125,7 +122,7 @@ def rebuild_released_fixture(output):
     """
     repo = CORE.parent
     def original(*args):
-        return subprocess.check_output(['git','-C',repo,*args])
+        return run(['git','-C',repo,*args],text=False).stdout
     resource_map = json.loads(original('show', PUBLISHED + ':.skill-tree/config/resource-map.json'))
     sources = ['package.json','LICENSE','.skill-tree/bin/install.js',
                *('.skill-tree/'+name for name in SOURCE_DIRS),
@@ -193,7 +190,7 @@ def build_candidate(anchor, work, source, version, *, routes=None):
     independent = anchor / (work.name+'-approval.tar.gz')
     archive = anchor / (work.name+'.tar.gz')
     with patch.object(package_api := load(CORE/'common/scripts/director-release-package.py'),
-                      '_transport',side_effect=file_transport):
+                      '_transport',side_effect=file_transport), patch.dict(os.environ,ENV,clear=True):
         if package_api.discover_main() != revision:
             raise AssertionError('The official main transport returned a different revision')
         package_api.build_package(revision, independent)
@@ -202,7 +199,7 @@ def build_candidate(anchor, work, source, version, *, routes=None):
     if sha(archive.read_bytes()) != digest:
         raise AssertionError('The delivered release differs from the independently approved build')
     relative = '.skill-tree/common/scripts/director-release-package.py'
-    pinned_script = subprocess.check_output(['git','-C',work,'show',revision+':'+relative])
+    pinned_script = run(['git','-C',work,'show',revision+':'+relative],text=False).stdout
     downloader = anchor/(work.name+'-bootstrap.py')
     shutil.copyfile(CORE/'common/scripts/director-release-package.py',downloader)
     if sha(downloader.read_bytes()) != sha(pinned_script):
@@ -256,6 +253,7 @@ class DirectorUpgradeQualification(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory(prefix='director-upgrade-recipients-')
         self.addCleanup(scratch.cleanup)
         self.base = Path(scratch.name).resolve()
+        self.addCleanup(lambda: self.assertEqual(HOST.sentinel_hits(),[],'A decoy credential helper was invoked'))
         self.native_operations = {}
         tools = self.base/'commands'
         tools.mkdir()
@@ -335,7 +333,7 @@ class DirectorUpgradeQualification(unittest.TestCase):
 
     def invoke(self,entry,operation,root,payload=None,*,env=None):
         result = self.command(entry,operation,root,payload,env=env)
-        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual(result.returncode,0,hermetic.output(result))
         return json.loads(result.stdout)
 
     def core(self,root,operation,payload=None):
@@ -393,7 +391,7 @@ class DirectorUpgradeQualification(unittest.TestCase):
 
     def deny(self,operation,data,reason,*,entry=None,env=None):
         result = self.command(entry or self.bootstrap,'update-'+operation,self.director,data,env=env)
-        self.assertEqual(result.returncode,2,result.stdout+result.stderr)
+        self.assertEqual(result.returncode,2,hermetic.output(result))
         value = json.loads(result.stdout or result.stderr)
         self.assertFalse(value['ok'])
         self.assertRegex(value['error'],reason)
@@ -628,6 +626,60 @@ class DirectorUpgradeQualification(unittest.TestCase):
         self.assertEqual(profiles,{r:(r/PROFILE).read_bytes() for r in profiles})
         self.assertEqual(self.business(self.child),business)
 
+
+    def test_dedicated_layout_menu_recovers_a_killed_activation_from_the_missing_profile(self):
+        self.install_receivers()
+        self.assertEqual(self.director,self.workspace/'.skill-tree/.director')
+        old = {root:(root/PROFILE).read_bytes() for root in (self.director,self.child)}
+        order = self.preview()
+        # The node shim kills the Director activation after the profile moves to its backup.
+        seam = ("const rename=fs.renameSync;fs.renameSync=function(from,to){const result=rename.apply(this,arguments);"
+                "if(mode==='apply'&&root===request.observation.coordinator&&from===profilePath)"
+                "process.kill(process.pid,'SIGKILL');return result;};")
+        shim = self.base/'commands/node'
+        shim.write_text('#!'+sys.executable+'\n'+(
+            'import json, os, sys\n'
+            'args = sys.argv[1:]\n'
+            "node = os.environ['UPGRADE_REAL_NODE']\n"
+            "if len(args) == 2 and args[0] == '-e' and 'nativeId' in args[1]:\n"
+            "    start = 'try {process.stdout.write(JSON.stringify(run()));}'\n"
+            "    assert args[1].count(start) == 1\n"
+            "    args[1] = args[1].replace(start, os.environ['UPGRADE_SEAM'] + start)\n"
+            'os.execv(node, [node, *args])\n'))
+        shim.chmod(0o755)
+        killed = {**self.offline,'UPGRADE_REAL_NODE':NODE,'UPGRADE_SEAM':seam}
+        self.deny('apply',{**order,'offline':True},'did not acknowledge',env=killed)
+        shim.unlink()
+        self.assertFalse((self.director/PROFILE).exists())
+        before = snapshot_business(self.director)
+        held = self.command(self.setup,'project-menu',self.director,env=self.offline)
+        self.assertEqual(held.returncode,2,hermetic.output(held))
+        prerequisite = json.loads(held.stdout)['prerequisite']
+        self.assertEqual((prerequisite['kind'],prerequisite['operation_id'],prerequisite['status']),
+                         ('director-package-update-recovery',order['operation_id'],'applying'))
+        self.assertEqual(snapshot_business(self.director),before)
+        def recover(name, extra=None):
+            command = prerequisite['commands'][name]
+            data = self.base/'recovery.json'
+            write_json(data,{**command['input'],**(extra or {})})
+            result = run([*command['argv'],'--input',data],env=self.offline,check=False)
+            self.assertEqual(result.returncode,0,hermetic.output(result))
+            return json.loads(result.stdout)
+        status = recover('status')
+        self.assertEqual((status['status'],status['seal']),('applying',order['seal']))
+        self.assertEqual([x['status'] for x in status['recipients']],['applying','prepared'])
+        resumed = recover('apply',{'offline':True})
+        self.assertEqual(resumed['status'],'applied')
+        self.verify_install(self.director,self.version)
+        self.verify_install(self.child,self.version)
+        late = self.intake(self.child,'Preserve the task captured after the recovered activation')
+        business = self.business(self.child)
+        restored = recover('rollback')
+        self.assertEqual(restored['status'],'rolled-back')
+        for root,previous in old.items():
+            self.assertEqual(self.verify_install(root,'0.15.0'),previous)
+        self.assertEqual(self.business(self.child),business)
+        self.assertIn(late,(self.child/QUEUE).read_text())
 
 if __name__ == '__main__':
     if len(sys.argv) == 3 and sys.argv[1] == '--rebuild-release-fixture':

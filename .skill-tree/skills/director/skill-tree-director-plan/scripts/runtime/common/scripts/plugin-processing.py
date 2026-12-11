@@ -187,7 +187,7 @@ def prepare_publication(store, payload, allocated, processing_id, *, reviewed_pr
         prospective = _block(proposed, original, marker)
         held = wf.resolve(wf.parse(prospective), [tid], 'Prioritized Next Changes')[0]
         context = _context(held, session_id)
-        run = state.get('active_run')
+        run = wf.open_run(state)
         if run and tid in run['admitted_task_ids']:
             context['run_id'] = run['id']
         request_id = 'post-processing:' + session_id
@@ -298,7 +298,7 @@ def publish(store, text, state, receipt, prepared):
         text = _block(text, task, marker)
         held = wf.resolve(wf.parse(text), [tid], 'Prioritized Next Changes')[0]
         published_context = _context(held, record['id'])
-        run = state.get('active_run')
+        run = wf.open_run(state)
         if run and tid in run['admitted_task_ids']:
             published_context['run_id'] = run['id']
         require(published_context == record['processing_requirements']['context'],
@@ -956,12 +956,28 @@ def _verify_finalization(store, record, task=None):
     return final
 
 
+def archived_or_controller(store, run_id):
+    """Resolve a hold run, treating a run archived with a recorded finish time as finished."""
+    try:
+        return wf._hook_controller(store, run_id)
+    except wf.WorkflowError:
+        if not wf.valid_id(run_id, 'WR'):
+            raise
+        archived = wf._hook_safe(store.root, '.skill-tree/history/runs/run-'+run_id.lower()+'.json')
+        receipt = json.loads(archived.read_text()) if archived.is_file() else {}
+        if receipt.get('id') == run_id and isinstance(receipt.get('finished_at'), str):
+            return receipt
+        raise
+
+
 def readiness_context(store, record, frame, check_mandates=True):
     req = requirements(record)
     check_live(record, frame, frame['context'])
     _check_historical_policy(store, record, frame)
-    if frame['context'].get('run_id'):
-        run = wf._hook_controller(store, frame['context']['run_id'])
+    # A stored hold run ID binds scope only while the run stays open; a finished run resolves no run.
+    run_id = frame['context'].get('run_id')
+    run = wf.open_run({'active_run': archived_or_controller(store, run_id)}) if run_id else None
+    if run:
         require(set(record['task_ids']).issubset(run.get('admitted_task_ids', run.get('required_ids', []))),
                 'The processing task exceeds the actual linked controller scope')
     if req.get('finalization'):

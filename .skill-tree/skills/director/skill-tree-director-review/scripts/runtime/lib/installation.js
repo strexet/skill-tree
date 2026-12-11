@@ -866,22 +866,41 @@ function uninstall(root,selections,options={}){
 }
 function refresh(root,source,dryRun=false){const p=receipt(root,true);return install(root,source,p.flavor,Object.entries(p.destinations).map(([rel,d])=>({rel,provider:d.provider,name:d.name})),{dryRun,bridges:Object.keys(p.bridges||{}),recoverPluginPending:false});}
 
-function inheritedWorktreeProfile(target, expected, git, baseline) {
- const prior=receipt(target,true,true);
- if(prior.project_root===target)throw Error('The initial tracked foreign profile changed');
- const bridges=Object.keys(prior.bridges||{});
- const relatives=new Set([PROFILE,...bridges]);
+function worktreeProfileScope(profile){
+ return Object.fromEntries(Object.entries(profile.destinations)
+  .map(([relative,row])=>[relative,{name:row.name,providers:[...owners(row)].sort()}]));
+}
+function inheritedProfileConflict(prior, expected){
+ const map=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+ if(!map(prior)||prior.format!=='skill-tree-profile'||prior.schema!==1||!map(prior.destinations)||!map(prior.bundle_digests))
+  return 'Inherited profile is not a supported ownership receipt';
  for(const [relative,record] of Object.entries(prior.destinations)){
-  if(!Object.hasOwn(expected,relative)||record.name!==expected[relative].name||
+  if(!map(record)||!Object.hasOwn(expected,relative)||record.name!==expected[relative].name||
      !owners(record).every(provider=>expected[relative].providers.includes(provider)))
-   throw Error('Inherited profile contains an unselected provider destination: '+relative);
-  for(const name of Object.keys(record.files))relatives.add(relative+'/'+name);
+   return 'Inherited profile contains an unselected provider destination: '+relative;
  }
  for(const relative of Object.keys(prior.bundle_digests)){
   if(relative!==INSTALL+'/manager.js'&&relative!==INSTALL+'/package.json'&&!relative.startsWith(INSTALL+'/source/'))
-   throw Error('Inherited profile contains an unsupported maintenance path: '+relative);
-  relatives.add(relative);
+   return 'Inherited profile contains an unsupported maintenance path: '+relative;
  }
+ return null;
+}
+function inheritedProfilePreflight(root, request){
+ const canonical=c.read(root,PROFILE);
+ if(canonical===null||c.hash(canonical)!==request.source_profile_sha256)
+  throw Error('Restore the verified canonical profile before the base profile preflight');
+ return {conflict:inheritedProfileConflict(request.profile,worktreeProfileScope(receipt(root,true)))};
+}
+function inheritedWorktreeProfile(target, expected, git, baseline) {
+ const prior=receipt(target,true,true);
+ if(prior.project_root===target)throw Error('The initial tracked foreign profile changed');
+ const conflict=inheritedProfileConflict(prior,expected);
+ if(conflict)throw Error(conflict);
+ const bridges=Object.keys(prior.bridges||{});
+ const relatives=new Set([PROFILE,...bridges]);
+ for(const [relative,record] of Object.entries(prior.destinations))
+  for(const name of Object.keys(record.files))relatives.add(relative+'/'+name);
+ for(const relative of Object.keys(prior.bundle_digests))relatives.add(relative);
  const entries = raw => new Map(raw.split('\0').filter(Boolean).map(row=>{
   const separator=row.indexOf('\t');
   return [row.slice(separator+1),row.slice(0,separator)];
@@ -1087,8 +1106,7 @@ function initialWorktreeProfile(root, request, mode) {
    return !contains(actual,target)&&!contains(target,actual);
   });
  }
- const scope = profile => Object.fromEntries(Object.entries(profile.destinations)
-  .map(([relative,row])=>[relative,{name:row.name,providers:[...owners(row)].sort()}]));
+ const scope = worktreeProfileScope;
  const expected = scope(original);
  const validate = candidate => {
   if (candidate.flavor !== original.flavor || !same(candidate.bundle_digests,original.bundle_digests) ||
@@ -1551,4 +1569,4 @@ function localMain(root,source,args){
   const result=refresh(root,source,args.includes('--dry-run'));console.log(c.json({action:result.action,changed:result.delta,facts:result.profile.facts,gaps:result.profile.gaps,operation_id:result.operation_id,navigation_refresh:result.navigation_refresh}));return 0;
  }catch(error){console.error(error.message);if(error.operation_id)console.error('Setup operation '+error.operation_id);return 2;}
 }
-module.exports={INSTALL,PROFILE,filesAt,treeHash,receipt,verifyOwned,bridgeBlock,transactionPaths,recover,transaction,locked,queueRoot,workflowState,hasActiveOperation,readHookRecords,pendingHookOperation,stoppedWorkflow,plan,install,guardedInstallOperation,guardedMissingDestination,initialWorktreeProfile,verify,verifyTaskGroupingProfile,uninstall,refresh,maintainDeliveredProfile,maintainCompatibleWorktreeProfile,rollback,resumeRollback,rebind,localMain,updateDevelopmentPolicy};
+module.exports={INSTALL,PROFILE,filesAt,treeHash,receipt,verifyOwned,bridgeBlock,transactionPaths,recover,transaction,locked,queueRoot,workflowState,hasActiveOperation,readHookRecords,pendingHookOperation,stoppedWorkflow,plan,install,guardedInstallOperation,guardedMissingDestination,initialWorktreeProfile,inheritedProfileConflict,inheritedProfilePreflight,verify,verifyTaskGroupingProfile,uninstall,refresh,maintainDeliveredProfile,maintainCompatibleWorktreeProfile,rollback,resumeRollback,rebind,localMain,updateDevelopmentPolicy};
