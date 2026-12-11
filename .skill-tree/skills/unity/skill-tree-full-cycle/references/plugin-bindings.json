@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "dbefc6f720faa930cf758ca934656563396bb9b51c4fbc8f44b9311ee42ffb8f",
+  "identity": "f71026ec77251809bf6d21ce7405a8f99230fdde9e4d2c27428b9023be096744",
   "operation": "skill-tree-full-cycle",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "c7e4ba3aa9b4613e8b42dbd8234d99e22c174740021293efbd980f2691156fdc",
     "agents/openai.yaml": "728093493779a592d23e0ab3eccb9738b3953441a65c420e55112f87c7f815d4",
-    "references/decision-governance.md": "9c8e67477e2fb76a78b5e87df8d59f458688d45f889886f986e9513c45c30c92",
+    "references/decision-governance.md": "fb19b51337b01f335f572d635b8f0ce9f41abff047fb4f52634fc041e10d3d69",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/document-rules.md": "6a8500da7426257490a1c7f1234f4f4f4cb705e02e5271b947fb961b38872b69",
     "references/full-cycle.md": "377836945b5fa8dc11149adcd2dc7845ce48e969d16b138f0f370c018c309045",
@@ -3768,10 +3768,10 @@
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
     "references/validation-policy.md": "4a411d09f2f1a86591c85a1461de1f8de95596b56c55e922d8097b939a58cbda",
-    "references/workflow-metadata.md": "a5569e35bca5d07625b6333ed8f0a0692aaed35a47d137630641dad980aa3ded",
+    "references/workflow-metadata.md": "ef8870584fc585e624daa58e388dad4caa85f28cb28650c159ad27a8755ede3c",
     "scripts/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
-    "scripts/decision-orchestration.py": "dd1b6fb5dfb56b93ad531abf87f4f713b5934156133007bb4014b56ec9f285e5",
+    "scripts/decision-orchestration.py": "1718054fd434bd8eba0ef5a46886866ccd286314f67e0c662e80e47f1949c7dc",
     "scripts/development-policies.js": "9d3036e0dd2b2aaf070f3ec92f9e1d6d6830fe35cd8ebb1a78135c3ad792a2fd",
     "scripts/director-dispatch.py": "98b3a349f78a0ef51a7eee0b4b65ae6eea4bd71b612700e7b4f3813f512e3869",
     "scripts/inspect-unity-repository.py": "794230aca0f338a9d5a6ce7dd62df2016c9d13fb9622174429f9188225fb78e9",
@@ -3791,7 +3791,8 @@
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
     "scripts/validate-future-document.py": "54647bb7dc7b7ec670d29a2f395b3bee53b90ff37bc646ce5d3aa98d562518d5",
-    "scripts/workflow-state.py": "0c8f9e3f8f0e99258beb262e1bf61e8699780c049e7b7f43329f748160974403"
+    "scripts/workflow-state.py": "50cae765f705e0921e674b57b0978ee50618cdb5fcaa44dbf7e7a5fc53a92049",
+    "scripts/workflow-usage.py": "be2519264aef82b6dbdc3656743049bb66fb61faa20548968f200250e7899113"
   },
   "packages": {},
   "parameter_defaults": {},

@@ -985,6 +985,16 @@ class DirectorRun:
     def supervise(self, payload):
         D._require(isinstance(payload, dict) and isinstance(payload.get('action'), str), 'Select a supervised run action')
         action = payload['action']
+        if action == 'usage-scope':
+            D._object(payload, {'action', 'director_run_id'})
+            _, state, sha = self._load(payload['director_run_id'])
+            D._require('supervision' in state, 'This Director run did not opt into supervision')
+            actors = [{'role': 'coordinator', 'id': state['director_run_id'] + '/coordinator', 'context_id': None}]
+            for unit in state['supervision']['units'].values():
+                for attempt in unit['attempts'].values():
+                    actors.append({'id': attempt['actor_id'], **{key: attempt[key] for key in
+                                   ('role', 'unit_id', 'parent_unit_id', 'generation', 'child_run_id')}})
+            return {'operation_id': state['director_run_id'], 'phase': state['phase'], 'run_sha256': sha, 'actors': actors}
         if action == 'status':
             D._object(payload, {'action', 'director_run_id'})
             _, state, sha = self._load(payload['director_run_id'])
