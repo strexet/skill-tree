@@ -31,6 +31,8 @@ def main():
             raise ValueError('Director package does not match the selected operation')
         helpers = {'skill-tree-director-review': 'director-handoff.py', 'skill-tree-director-audit': 'director-audit.py'}
         helper = helpers.get(operation, 'director-state.py')
+        if operation == 'skill-tree-director-setup' and sys.argv[1:2] and sys.argv[1].startswith('update-'):
+            helper = 'director-package-update.py'
         if operation == 'skill-tree-director-audit' and sys.argv[1:2] and sys.argv[1].startswith('repair-'):
             helper = 'director-source-repair.py'
         if operation == 'skill-tree-director-review' and sys.argv[1:2] and sys.argv[1].startswith(('adopt-', 'milestone-')):

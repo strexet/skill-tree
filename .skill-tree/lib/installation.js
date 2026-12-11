@@ -1448,7 +1448,7 @@ function updateDevelopmentPolicy(root,source,update) {
   return c.json(config)===c.json(next)?raw:development.encode(next);
  }});
 }
-function restoreGeneration(root){
+function restoreGeneration(root,{sealJournal,operation}={}){
  const p=receipt(root,true);verifyOwned(root,p);if(hasActiveOperation(root))throw Error('Stop the active controller before rollback');
  const last=c.readJson(root,INSTALL+'/.last-transaction.json',null);if(!last)throw Error('No retained generation for rollback');
  const changes={},expected={};
@@ -1476,9 +1476,36 @@ function restoreGeneration(root){
  const nextProfile=Object.hasOwn(changes,PROFILE)?changes[PROFILE]:c.json(p);
  requireGroupedQueueCompatibility(root,nextProfile===null?null:JSON.parse(nextProfile),groupingFileReader(root,changes));
  const stopped=stoppedWorkflow(root);if(stopped){changes[WORKFLOW]=stopped;expected[WORKFLOW]=treeHash(root,WORKFLOW);}
- transaction(root,changes,expected);return {action:'generation rolled back; project dependencies unchanged; verify freshness before admission'};
+ transaction(root,changes,expected,null,'core',sealJournal,operation);
+ return {action:'generation rolled back; project dependencies unchanged; verify freshness before admission'};
 }
-function rollback(root,{guard}={}){return locked(root,()=>{guard?.();return restoreGeneration(root);},{recoverPending:false,recoverPluginPending:false});}
+function rollback(root,{guard,sealJournal,operation}={}){
+ if(operation || sealJournal){
+  if(typeof sealJournal!=='function'||!setupOperationId.test(operation?.id)||operation.kind!=='release-rollback'||
+     !/^[a-f0-9]{64}$/.test(operation.request_sha256))throw Error('Select the exact guarded rollback operation');
+ }
+ return locked(root,()=>{guard?.();return restoreGeneration(root,{sealJournal,operation});},{recoverPending:false,recoverPluginPending:false});
+}
+function resumeRollback(root,operation,sha256,guard){
+ if(!setupOperationId.test(operation?.id)||operation.kind!=='release-rollback'||
+    !/^[a-f0-9]{64}$/.test(operation.request_sha256)||!/^[a-f0-9]{64}$/.test(sha256)||typeof guard!=='function')
+  throw Error('Select the original sealed rollback journal');
+ const paths=transactionPaths();
+ const inspect=relative=>{
+  const raw=setupProofBytes(root,relative);
+  if(!Buffer.isBuffer(raw)||c.hash(raw)!==sha256)throw Error('The original sealed rollback journal changed');
+  const data=JSON.parse(raw);
+  if(data.schema!==1||data.channel!=='core'||data.project_root!==root||c.json(data.guarded_operation)!==c.json(operation))
+   throw Error('The rollback journal belongs to another operation');
+ };
+ return locked(root,()=>{guard();inspect(paths.last);return {action:'verified original rollback'};},{
+  recoverPending:false,recoverPluginPending:false,onPending:()=>{
+   guard();inspect(paths.journal);
+   if(hasActiveOperation(root))throw Error('Active controller must stop before rollback recovery');
+   recover(root,'core',sha256);inspect(paths.last);return {action:'recovered original rollback'};
+  }
+ });
+}
 function rebind(root,source){
  verify(root,source,true);
  return locked(root,()=>{
@@ -1524,4 +1551,4 @@ function localMain(root,source,args){
   const result=refresh(root,source,args.includes('--dry-run'));console.log(c.json({action:result.action,changed:result.delta,facts:result.profile.facts,gaps:result.profile.gaps,operation_id:result.operation_id,navigation_refresh:result.navigation_refresh}));return 0;
  }catch(error){console.error(error.message);if(error.operation_id)console.error('Setup operation '+error.operation_id);return 2;}
 }
-module.exports={INSTALL,PROFILE,filesAt,treeHash,receipt,verifyOwned,bridgeBlock,transactionPaths,recover,transaction,locked,queueRoot,workflowState,hasActiveOperation,readHookRecords,pendingHookOperation,stoppedWorkflow,plan,install,guardedInstallOperation,guardedMissingDestination,initialWorktreeProfile,verify,verifyTaskGroupingProfile,uninstall,refresh,maintainDeliveredProfile,maintainCompatibleWorktreeProfile,rollback,rebind,localMain,updateDevelopmentPolicy};
+module.exports={INSTALL,PROFILE,filesAt,treeHash,receipt,verifyOwned,bridgeBlock,transactionPaths,recover,transaction,locked,queueRoot,workflowState,hasActiveOperation,readHookRecords,pendingHookOperation,stoppedWorkflow,plan,install,guardedInstallOperation,guardedMissingDestination,initialWorktreeProfile,verify,verifyTaskGroupingProfile,uninstall,refresh,maintainDeliveredProfile,maintainCompatibleWorktreeProfile,rollback,resumeRollback,rebind,localMain,updateDevelopmentPolicy};

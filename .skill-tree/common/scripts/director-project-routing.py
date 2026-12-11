@@ -359,6 +359,15 @@ def preview(D, root, workspace, settings, profile, products, request):
         D._object(request['full_cycle'], {'intake_batch_id', 'items', 'full_cycle_partition'})
     op = CORE_TASK_ROUTES.get(operation, operation)
     summary = {'route':mode, 'operation':operation}
+    if operation == 'package-update':
+        D._require(mode == 'director' and 'task_ids' not in request,
+                   'Select the dedicated Director package update')
+        selected = [project_for(D, workspace, products, chosen)['id']] if chosen is not None else []
+        return {**summary, 'status':'preview', 'execution':'director', 'director':str(root),
+                'entry':package_entry(D, root, settings, profile, 'skill-tree-director-setup'),
+                'command':'update-preview', 'input':{'projects':selected}, 'projects':products,
+                'source':{'repository':'https://github.com/strexet/skill-tree.git','ref':'refs/heads/main'},
+                'optional_release_inputs':['package', 'sha256', 'revision']}
     if operation == 'profile-refresh':
         D._require(mode == 'director' and D._token(chosen) and 'task_ids' not in request,
                    'A managed profile refresh requires one exact registered project')
@@ -382,7 +391,7 @@ def preview(D, root, workspace, settings, profile, products, request):
     skill = ALIASES.get(operation, operation)
     if operation == 'discovery':
         return {**summary, 'status':'preview', 'execution':'workspace-discovery', 'projects':products,
-                'operations':inventory(core, director)}
+                'operations':inventory(core, director), 'package_update':'package-update'}
     if skill in director:
         if skill not in DIRECTOR_ROUTES:
             return {**summary, 'status':'unsupported', 'limitations':['director-operation-has-no-workspace-route']}

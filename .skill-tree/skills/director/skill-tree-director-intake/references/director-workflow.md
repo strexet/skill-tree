@@ -202,3 +202,11 @@ During source repair, repeat the same check with the reviewed source path in `in
 For a guided project whose original repair approval includes `integrate`, run `repair-integrate` with the exact `repair_id`, `candidate_sha256` and owner reference. The integration command commits the frozen source change on the recorded Git base and fast-forwards the matching project maintenance branch. The product repository and the queues stay independent. Use the project's maintenance checkout for the subsequent authorized PR to the upstream repository.
 
 Use `run-supervise` action `usage-scope` to enumerate the coordinator and all assigned actor generations for a measured run. Bind the returned actor identities to observed host contexts and reconcile the complete host request streams before reporting operation totals.
+
+## Update an installed release
+
+Open `project-menu` in the dedicated Director service. Route the workspace operation `package-update` through `project-route`. Use the returned Setup entry with `update-preview <director-root> --input <request.json>`. With only the registered project IDs, Director resolves the official main revision and builds the release package. To select a previously approved archive, supply all three release fields together: archive, SHA-256 and full main revision. An empty project list selects the Director alone.
+
+Use `update-apply` with the returned operation ID and seal after reviewing the recipient paths, versions and protected state. Inspect each recipient with `update-status`. Resume with the same operation ID and seal, or select `update-rollback` to restore owned generations. `update-report` retries a retained failure occurrence against the original Skill Tree queue. When the original is unavailable, the Director retains the occurrence for later delivery. A delivered Pending includes a prompt to open in a separate session.
+
+Obtain the release archive and the independently pinned bootstrap from the canonical `https://github.com/strexet/skill-tree.git` main release. For a Director that predates the update commands, verify the bootstrap and archive digests, unpack the approved revision, and start `.skill-tree/common/scripts/director-package-update.py` from the sealed source. The verified installed Setup entry takes over after the Director is updated.
