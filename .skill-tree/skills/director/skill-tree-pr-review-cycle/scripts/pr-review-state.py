@@ -102,16 +102,69 @@ def instructions(text):
 def branch_operand(text, offset):
     return re.compile(r'[ \t]*(?:(`+)([\w./-]+)\1|([\w./-]+))').match(text, offset)
 
+BRANCH_DESTINATION = re.compile(r"[ \t]+(?:в|to|into)\b", re.I)
+BRANCH_PAIR_START = re.compile(r"\b(?:из|from)\b(?=[ \t])", re.I)
+
+# Keep the original instruction for the authorization digest and subsequent phases.
+LATER_RELEASE = re.compile(
+    r"\b(?:(?:then|after that)[ \t]+(?:release|(?:cut|make|publish)[ \t]+"
+    r"(?:(?:a|the)[ \t]+)?(?:(?:patch|minor|major)[ \t]+)?release)|"
+    r"(?:затем|потом|после этого)[ \t]+(?:выпусти(?:ть)?|опубликуй|опубликовать|сделай|сделать)"
+    r"[ \t]+(?:(?:патч|минорный|мажорный)[- \t]+)?релиз)[ \t]+(?:из|from)\b",
+    re.I,
+)
+RELEASE_MERGE_OPTION = re.compile(
+    r"[ \t]+(?:with[ \t]+merge|without[ \t]+merge|merge[ \t]*=[ \t]*(?:true|false)|"
+    r"с[ \t]+мерд?жем|без[ \t]+(?:merge|мерд?жа|слияния))(?=[ \t]*(?:[.!?;\n]|$))",
+    re.I,
+)
+PR_DIRECTIVE = re.compile(
+    r"\b(?:pr|пр|pull[ \t]+request|source_branch|target_branch|merge|"
+    r"см[е]?рд?ж\w*|смржи|вмерд?ж\w*|мерд?ж\w*|соль[её]м|слей|сливай|сливать|слить|слияния)\b",
+    re.I,
+)
+
+
+def branch_pair(raw, text, offset):
+    source = branch_operand(raw, offset)
+    if not source:
+        return None
+    destination = BRANCH_DESTINATION.match(text, source.end())
+    if not destination:
+        return None
+    target = branch_operand(raw, destination.end())
+    if not target:
+        raise ReviewError('An explicit named target branch is required')
+    return source, target
+
+
+def current_pr_instruction(raw, text):
+    for release in LATER_RELEASE.finditer(text):
+        pair = branch_pair(raw, text, release.end())
+        if not pair:
+            continue
+        end = pair[1].end()
+        if raw[end - 1] != ".":
+            option = RELEASE_MERGE_OPTION.match(text, end)
+            if option:
+                end = option.end()
+        if (PR_DIRECTIVE.search(text, end)
+                or any(branch_pair(raw,text,match.end()) for match in BRANCH_PAIR_START.finditer(text,end))):
+            raise ReviewError('Separate a PR instruction from the subsequent release clause')
+        return text[:release.start()] + " " * (len(text) - release.start())
+    return text
+
+
 def parameters(current_branch, payload):
     raw=instruction_lines(payload.get('instruction','')) if payload.get('instruction_origin','owner')=='owner' else ''
     text=instructions(raw)
-    original=text
+    original=current_pr_instruction(raw,text)
     positive=[];negative=[]
-    for match in re.finditer(r'\bmerge\s*=\s*(true|false)\b',text,re.I):
+    for match in re.finditer(r'\bmerge\s*=\s*(true|false)\b',original,re.I):
         (positive if match[1].casefold()=='true' else negative).append(match.span())
     neg=r'\b(?:без\s+(?:merge|мерд?ж\w*|слияния)|не\s+(?:merge|мерд?ж\w*|см[е]?рд?ж\w*|вмерд?ж\w*|соль[её]м|слей|сливай|сливать|слить)|without\s+merge|do\s+not\s+merge|don[’\x27]t\s+merge|no\s+merge)\b'
-    negative+= [m.span() for m in re.finditer(neg,text,re.I)]
-    scrub=list(text)
+    negative+= [m.span() for m in re.finditer(neg,original,re.I)]
+    scrub=list(original)
     for start,end in negative:
         scrub[start:end]=' '*(end-start)
     affirmative=''.join(scrub)
@@ -131,14 +184,11 @@ def parameters(current_branch, payload):
             operand=branch_operand(raw,match.end())
             if not operand:raise ReviewError('An explicit named '+key+' is required')
             choices[key].append(operand[2] or operand[3])
-    for match in re.finditer(r'\b(?:из|from)\b(?=[ \t])',original,re.I):
-        source=branch_operand(raw,match.end())
-        if source is None:continue
-        destination=re.compile(r'[ \t]+(?:в|to|into)\b',re.I).match(original,source.end())
-        if destination is None:continue
-        target=branch_operand(raw,destination.end())
-        if not target:raise ReviewError('An explicit named target branch is required')
-        choices['source_branch'].append(source[2] or source[3]);choices['target_branch'].append(target[2] or target[3])
+    for match in BRANCH_PAIR_START.finditer(original):
+        pair=branch_pair(raw,original,match.end())
+        if pair:
+            source,target=pair
+            choices['source_branch'].append(source[2] or source[3]);choices['target_branch'].append(target[2] or target[3])
     target_clause=r'\b(?:'+action+r'|then\s+merge|with\s+merge|мерд?жем)(?:[ \t]+(?:эту[ \t]+)?ветку)?[ \t]+(?:в|into|to)\b'
     for match in re.finditer(target_clause,natural_original,re.I):
         target=branch_operand(raw,match.end())
@@ -151,6 +201,11 @@ def parameters(current_branch, payload):
         result[key]=next(iter(values)) if values else default
         if not result[key] or result[key].startswith('-'):raise ReviewError('An explicit named source and target branch is required')
     if result['source_branch']==result['target_branch']:raise ReviewError('Source and target branches differ')
+    if 'require_exact_pair' in payload:
+        if type(payload['require_exact_pair']) is not bool or payload.get('instruction_origin', 'owner') != 'owner':
+            raise ReviewError('Exact-pair merge policy requires an owner-origin boolean')
+        if payload['require_exact_pair']:
+            result['require_exact_pair'] = True
     result['merge']=bool(positive)
     result['merge_explicit']=bool(positive or negative)
     result['target_explicit']=bool(choices['target_branch'])
@@ -385,11 +440,22 @@ def reconcile(record,snapshot,*,retarget=None):
             raise ReviewError('Merged provider result lacks merge commit evidence')
         if target_changed or record.get('merge_commit') != integration:
             record.pop('local_target_sync', None)
+            record.pop('provider_merge', None)
             maintenance = record.pop('profile_maintenance', None)
             if maintenance:
                 record.setdefault('profile_maintenance_history', []).append(maintenance)
         record['status'] = 'merged'
         record['merge_commit'] = integration
+        if snapshot.get('provider_merged_at') is not None:
+            stamp = snapshot['provider_merged_at']
+            try:
+                instant = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
+            except (AttributeError, ValueError):
+                raise ReviewError('Provider merge time requires an explicit UTC timestamp') from None
+            if instant.utcoffset() != timezone.utc.utcoffset(None):
+                raise ReviewError('Provider merge time requires an explicit UTC timestamp')
+            record['provider_merge'] = {'pr': deepcopy(record['pr']), 'merge_commit': integration,
+                                        'merged_at': instant.isoformat(), 'source': 'provider-snapshot'}
         record['same_repository'] = snapshot.get('same_repository') is True
         return record
     if changed:
@@ -736,6 +802,131 @@ def bind_full_cycle_qualification(record, run, snapshot, payload, params=None):
             state['phase']='code-review'
 
 
+def focused_feedback(root, payload):
+    """Run repository-declared early checks. Only the ordinary final phase can attest publication."""
+    fields = {'base_oid', 'head', 'assertions', 'execute'}
+    if (set(payload) - fields or type(payload.get('execute', False)) is not bool
+            or not isinstance(payload.get('assertions'), list)
+            or not all(isinstance(item, str) and item for item in payload['assertions'])):
+        raise ReviewError('Focused feedback requires exact assertions, head and base')
+    base, head = payload.get('base_oid'), payload.get('head')
+    if not all(isinstance(item, str) and re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', item) for item in (base, head)):
+        raise ReviewError('Focused feedback requires exact commit IDs')
+    if (ws.local_git_text(root, 'rev-parse', 'HEAD') != head
+            or ws.local_git(root, 'merge-base', '--is-ancestor', base, head, accepted=(0, 1)).returncode):
+        raise ReviewError('The selected checkout differs from the feedback candidate')
+    config_path = '.skill-tree/config/check-selection.json'
+    policy = json.loads(ws.local_git(root, 'show', head + ':' + config_path).stdout)
+    checks, fallback = policy.get('checks'), policy.get('fallback')
+    if not isinstance(checks, list) or not isinstance(fallback, list) or not fallback:
+        raise ReviewError('Declare the applicable focused tests and full fallback in check-selection.json')
+    paths = ws.local_git_paths(root, 'diff', '--name-only', '--no-renames', '-z', base, head)
+    requested = set(payload['assertions'])
+    applicable = [item for item in checks if item.get('assertion') in requested]
+    declared = {path for item in applicable for path in item.get('paths', [])}
+    covered = {item['assertion'] for item in applicable}
+    generated = policy.get('generated', {})
+    generation_checks = generated.get('checks', [])
+    derived = {path for path in paths if generation_checks and (
+        path in generated.get('files', []) or any(path.startswith(prefix) for prefix in generated.get('directories', [])))}
+    unknown = sorted(set(paths) - declared - derived)
+    use_fallback = bool(unknown or not paths.intersection(declared) or not requested or covered != requested)
+    selection = fallback if use_fallback else applicable + (generation_checks if derived else [])
+    commands = []
+    for item in selection:
+        argv = item.get('argv')
+        if not isinstance(argv, list) or not argv or not all(isinstance(word, str) and word for word in argv):
+            raise ReviewError('Every feedback check requires an argv list')
+        if argv not in commands:
+            commands.append(argv)
+    result = {'head': head, 'base_oid': base, 'lane': 'full' if use_fallback else 'focused',
+              'assertions': sorted(requested), 'unknown_paths': unknown, 'generated_paths': sorted(derived), 'commands': commands,
+              'final_validation_required': True}
+    if not payload.get('execute'):
+        return result
+    def current():
+        return (ws.local_git_text(root, 'rev-parse', 'HEAD') == head
+                and exact_committed_source(root, head))
+    if not current():
+        raise ReviewError('Check execution needs the exact committed candidate and its owned profile')
+    evidence = []
+    for argv in commands:
+        child = subprocess.run(argv, cwd=root, capture_output=True)
+        evidence.append({'argv': argv, 'exit_code': child.returncode,
+                         'stdout_sha256': hashlib.sha256(child.stdout).hexdigest(),
+                         'stderr_sha256': hashlib.sha256(child.stderr).hexdigest()})
+        if not current():
+            return {**result, 'status': 'stale', 'evidence': evidence}
+        if child.returncode:
+            return {**result, 'status': 'failed', 'evidence': evidence}
+    return {**result, 'status': 'passed', 'evidence': evidence}
+
+
+def creation_recovery_view(provider, record, key):
+    """Observe the original create effect. This path makes exactly one kind of provider request, GET."""
+    creation = record.get('pr_creation') or {}
+    identity = record['identity']
+    head, target = creation.get('head'), identity['target_branch']
+    slot = record.get('operations', {}).get(key)
+    if (not key or key != creation.get('operation_key') or creation.get('target_branch') != target
+            or not isinstance(slot, dict) or slot.get('state') not in ('prepared', 'confirmed')
+            or not isinstance(head, str) or not re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', head)):
+        raise ReviewError('Select the original prepared PR creation operation')
+    view = {'publication_id': record['publication_id'], 'key': key, 'request_digest': slot['request_digest'],
+            'source_branch': identity['source_branch'], 'target_branch': target, 'prepared_head': head}
+    try:
+        pulls = provider.pair_history(identity['source_branch'], target)
+    except (ReviewError, subprocess.TimeoutExpired, OSError):
+        return {**view, 'status': 'provider-unavailable', 'next_action': 'Repeat the read for this operation'}
+    confirmed = slot.get('result')
+    exact, moved = [], []
+    for pull in pulls:
+        if confirmed and (pull.get('number') != confirmed.get('number')
+                          or pull.get('html_url') != confirmed.get('url')
+                          or confirmed.get('id') and pull.get('node_id') != confirmed['id']):
+            continue
+        if pull.get('head', {}).get('sha') == head:
+            exact.append(pull)
+        else:
+            moved.append(pull)
+    if (len(exact) == 1 and (confirmed or exact[0].get('state') == 'open')
+            and (confirmed or not any(p.get('state') == 'open' for p in moved))):
+        pull = exact[0]
+        return {**view, 'status': 'matched', 'number': pull['number'], 'url': pull['html_url'],
+                'provider_state': pull.get('state'), 'merged': bool(pull.get('merged_at'))}
+    if not pulls and not confirmed:
+        return {**view, 'status': 'no-match', 'next_action': 'Recheck the original prepared operation before retry'}
+    if confirmed and len(moved) == 1 and not exact:
+        return {**view, 'status': 'confirmed-head-moved', 'number': confirmed['number'], 'url': confirmed['url'],
+                'current_head': moved[0]['head']['sha']}
+    return {**view, 'status': 'reconciliation-required', 'next_action': 'Inspect the original branch pair and receipt'}
+
+
+def creation_recovery_preview(root, publication_id, payload):
+    if not publication_id or not re.fullmatch(r'[a-f0-9]{32}', publication_id):
+        raise ReviewError('Select an exact retained PR publication')
+    path = _review_path(SimpleNamespace(root=ws.canonical(root)), publication_id)
+    raw = _regular_input(path, 'Publication receipts', 16*1024*1024)
+    if raw is None or hashlib.sha256(raw).hexdigest() != payload.get('expected_publication_sha256'):
+        raise ReviewError('PR creation recovery requires the exact current publication receipt hash')
+    record = json.loads(raw)
+    if record.get('publication_id') != publication_id:
+        raise ReviewError('PR creation receipt identity differs')
+    scope = record['identity']
+    remote = ws.local_git_text(root, 'remote', 'get-url', '--', scope['remote'])
+    if hashlib.sha256(remote.encode()).hexdigest() != scope['remote_id']:
+        raise ReviewError('The retained publication remote changed')
+    host, repository = github_remote(remote, root=root)
+    if scope.get('base_repository', repository).lower() != repository:
+        raise ReviewError('The retained base repository differs from the publication remote')
+    verified = publication_repositories(root, scope, remote, scope['remote'])
+    head_repository = verified.get('head_repository', repository)
+    result = creation_recovery_view(GitHub(root, repository, head_repository, host=host), record, payload.get('key'))
+    if _regular_input(path, 'Publication receipts', 16*1024*1024) != raw:
+        raise ReviewError('The publication changed during the provider read')
+    return result
+
+
 def publication_recovery_preview(root, publication_id, payload):
     carrier = _review_path(SimpleNamespace(root=ws.canonical(root)), publication_id)
     raw = _regular_input(carrier, 'Publication receipts', 16*1024*1024)
@@ -898,7 +1089,66 @@ def same_review_remote(root, fetch_url, push_url):
         return fetch_path is not None and fetch_path == push_path
 
 
-def prepare_review_round(store, record, publication_id, snapshot, source_checkout):
+def generated_review_projection(root, base, head, files):
+    """Group mapped copies only when both sides of their Git patch equal the canonical patch."""
+    individual = set(files)
+    groups = {}
+    result = {'base_oid': base, 'head': head, 'individual': sorted(individual), 'copies': groups,
+              'full_diff_argv': ['git', 'diff', '--no-ext-diff', '--no-textconv', base + '...' + head, '--']}
+    prefix = '.skill-tree/'
+    if not any(path.startswith(prefix + 'skills/') for path in files):
+        return result
+    # Changes in the generator or in composition membership need a full review of every generated path.
+    inputs = ('config/', 'templates/', 'domains/', 'bin/compose.js', 'lib/composer.js',
+              'lib/plugin-', 'scripts/sync-skill-references.py')
+    if any(path.startswith(tuple(prefix + name for name in inputs)) for path in files):
+        return result
+    raw = ws.local_git(root, 'diff', '--raw', '--abbrev=64', '--no-renames', '--no-ext-diff',
+                       '--no-textconv', '-z', base + '...' + head, '--').stdout.split(b'\0')
+    blobs = {}
+    for metadata, name in zip(raw[::2], raw[1::2]):
+        path = os.fsdecode(name)
+        fields = metadata.split()
+        if len(fields) == 5 and fields[0] == b':100644' and fields[1] == b'100644' and fields[4] == b'M':
+            blobs[path] = (fields[2].decode('ascii'), fields[3].decode('ascii'))
+    def definition(relative):
+        read = ws.local_git(root, 'cat-file', 'blob', head + ':' + prefix + relative, accepted=(0, 128))
+        return json.loads(read.stdout) if not read.returncode else {}
+    try:
+        mapping = definition('config/resource-map.json')
+        flavors = definition('config/flavors.json')
+        operations = definition('templates/operations.json')
+        if not isinstance(flavors.get('core_operations'), list):
+            return result
+        for path in sorted(individual):
+            parts = path.split('/', 5)
+            if len(parts) != 6 or parts[:2] != ['.skill-tree', 'skills'] or path not in blobs:
+                continue
+            flavor, operation, group, leaf = parts[2:]
+            recipe = flavors['flavors'].get(flavor)
+            if not recipe or operation not in operations or operation not in flavors['core_operations'] + recipe.get('operations', []):
+                continue
+            dest = group + '/' + leaf
+            if dest in recipe.get('resources', {}) or any(dest in rule['resources'] for rule in recipe.get('conditional_resources', [])):
+                continue
+            source = mapping.get(operation, {}).get(group, {}).get(leaf)
+            if not isinstance(source, str) or not source.startswith(('common/scripts/', 'common/references/', 'lib/')):
+                continue
+            canonical = prefix + source
+            if canonical not in individual or blobs.get(canonical) != blobs[path]:
+                continue
+            old, new = blobs[path]
+            entry = groups.setdefault(canonical, {'before_blob': old, 'after_blob': new, 'mode': '100644', 'paths': []})
+            entry['paths'].append(path)
+            individual.remove(path)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        groups.clear()
+        return result
+    result['individual'] = sorted(individual)
+    return result
+
+
+def prepare_review_round(store, record, publication_id, snapshot, source_checkout, *, project_diff=True):
     if not record or not record.get('pr') or record.get('status') == 'merged':
         raise ReviewError('Observe the retained open PR before starting the review round')
     saved = record['identity']
@@ -959,14 +1209,16 @@ def prepare_review_round(store, record, publication_id, snapshot, source_checkou
 
     checkout = existing_source_checkout(store, str(root), record, publication_id, snapshot,
                                         allow_candidate_update=True, allowed_metadata_path=metadata_path)
-    if set(existing_source_files(checkout, current)) != set(snapshot.get('changed_files', [])):
+    files = existing_source_files(checkout, current)
+    if set(files) != set(snapshot.get('changed_files', [])):
         raise ReviewError('Current provider diff differs from the verified source checkout')
     behind = ws.local_git(root, 'merge-base', '--is-ancestor', base, current['head'],
                           accepted=(0, 1)).returncode == 1
     return {'publication_id': publication_id, 'pr': record['pr'], 'head': current['head'],
             'base_oid': base, 'target_branch': target, 'source_branch': source,
             'source_ref': source_ref, 'head_remote': head_remote, 'source_checkout': str(root),
-            'action': 'synchronize-source' if behind else 'review'}
+            'action': 'synchronize-source' if behind else 'review',
+            **({} if behind or not project_diff else {'diff_coverage': generated_review_projection(root, base, current['head'], files)})}
 
 
 def handoff_provider_scope(checkout, checked):
@@ -1907,6 +2159,11 @@ def merge_gate(record,snapshot,*,store=None):
     if snapshot.get('approvals_known') is not True:raise ReviewError('Required approval policy is unknown')
     if snapshot.get('approvals_required') and not snapshot.get('approved'):raise ReviewError('External approval requirements remain unsatisfied')
     if snapshot.get('mergeable')!='MERGEABLE':raise ReviewError('Merge conflict or unknown mergeability')
+    if record.get('require_exact_pair'):
+        raise ReviewError('The GitHub merge endpoint cannot condition the target update on the exact reviewed base OID')
+    record['merge_boundary'] = {'head': snapshot['head'], 'base_oid': snapshot['base_oid'],
+                                'target_branch': snapshot['target_branch'], 'provider_head_guard': 'required',
+                                'base_guard': 'observed-before-request', 'atomic_pair': False}
     return record
 
 
@@ -2118,11 +2375,14 @@ class GitHub:
         return (head_repo == self.head_repository and head.get('ref') == source and base.get('ref') == target
                 and (base_repo == self.repository or (not self.explicit_head and not base_repo)))
 
-    def find(self, source, target, expected_head=None):
+    def pair_history(self, source, target):
         owner = self.head_repository.split('/')[0]
         prs = self.gh('api', '--method', 'GET', 'repos/' + self.repository + '/pulls',
                       '-f', 'state=all', '-f', 'head=' + owner + ':' + source, '-f', 'base=' + target, '--paginate')
-        matches = [pull for pull in prs if self._matches(pull, source, target)]
+        return [pull for pull in prs if self._matches(pull, source, target)]
+
+    def find(self, source, target, expected_head=None):
+        matches = self.pair_history(source, target)
         opened = [pull for pull in matches if pull['state'] == 'open']
         if len(opened) > 1:
             raise ReviewError('Multiple matching open PRs require explicit selection')
@@ -2161,14 +2421,14 @@ class GitHub:
     def pull_view(self, number):
         repo = self.host + '/' + self.repository if self.host else self.repository
         return self.gh('pr','view',number,'--repo',repo,'--json',
-                       'id,number,url,state,headRefOid,headRefName,baseRefOid,baseRefName,mergeable,reviewDecision,mergeCommit,statusCheckRollup,changedFiles,isCrossRepository,headRepository,headRepositoryOwner')
+                       'id,number,url,state,headRefOid,headRefName,baseRefOid,baseRefName,mergeable,mergedAt,reviewDecision,mergeCommit,statusCheckRollup,changedFiles,isCrossRepository,headRepository,headRepositoryOwner')
 
     def require_handoff_pull(self, raw, context, expected_pr, same_repository_required):
         if not isinstance(raw, dict):
             raise ReviewError('Provider PR inspection is unavailable')
         fields = {'headRefOid': 'head', 'baseRefOid': 'base_oid',
                   'headRefName': 'source_branch', 'baseRefName': 'target_branch'}
-        identity_url = 'https://' + self.host + '/' + self.repository + '/pull/' + str(expected_pr['number'])
+        identity_url = 'https://' + (self.host or 'github.com') + '/' + self.repository + '/pull/' + str(expected_pr['number'])
         owner = raw.get('headRepositoryOwner')
         repository = raw.get('headRepository')
         if not isinstance(owner, dict) or not isinstance(repository, dict):
@@ -2248,8 +2508,26 @@ class GitHub:
             if expected_pr is not None and (not isinstance(name, str) or not isinstance(status, str)):
                 raise ReviewError('Provider check identity or status is unavailable')
             checks.append({'name':name,'status':'success' if status=='SUCCESS' else status.lower(),'required':name in required})
-        return {**context,'head':raw['headRefOid'],'base_oid':raw['baseRefOid'],'candidate_objects_required':True,'changed_files':[f['filename'] for f in files],'pr':{'id':raw['id'],'number':raw['number'],'url':raw['url']},'state':raw['state'],'merge_commit':(raw.get('mergeCommit') or {}).get('oid'),'mergeable':raw['mergeable'],'reviews':reviews,'comments':comments+inline,'threads':threads,'checks':checks,'checks_known':policy.get('checks_known') is True,'required_checks_missing':sorted(required-{c['name'] for c in checks}),'approvals_known':policy.get('approvals_known') is True,'approvals_required':policy.get('approvals_required',True),'approved':raw.get('reviewDecision')=='APPROVED','same_repository':raw.get('isCrossRepository') is False}
-    def merge(self,number,head,method):
+        return {**context, **({'provider_merged_at': raw['mergedAt']} if raw['state'] == 'MERGED' and raw.get('mergedAt') else {}),
+                'head':raw['headRefOid'],'base_oid':raw['baseRefOid'],'candidate_objects_required':True,'changed_files':[f['filename'] for f in files],'pr':{'id':raw['id'],'number':raw['number'],'url':raw['url']},'state':raw['state'],'merge_commit':(raw.get('mergeCommit') or {}).get('oid'),'mergeable':raw['mergeable'],'reviews':reviews,'comments':comments+inline,'threads':threads,'checks':checks,'checks_known':policy.get('checks_known') is True,'required_checks_missing':sorted(required-{c['name'] for c in checks}),'approvals_known':policy.get('approvals_known') is True,'approvals_required':policy.get('approvals_required',True),'approved':raw.get('reviewDecision')=='APPROVED','same_repository':raw.get('isCrossRepository') is False}
+    def merge(self, number, head, method, *, reviewed, require_exact_pair=False):
+        if not isinstance(reviewed, dict) or type(require_exact_pair) is not bool:
+            raise ReviewError('Select the reviewed PR head, target base and merge policy')
+        pr = reviewed.get('pr')
+        if (not isinstance(pr, dict) or type(number) is not int or number != pr.get('number')
+                or head != reviewed.get('head') or not isinstance(head, str)
+                or not re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', head)
+                or not isinstance(reviewed.get('base_oid'), str)
+                or not re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', reviewed['base_oid'])
+                or not all(isinstance(reviewed.get(k), str) and reviewed[k] for k in ('target_branch', 'source_branch'))):
+            raise ReviewError('The merge requires the exact reviewed PR head and target base')
+        # GET and PUT are separate provider operations. The latter only predicates the head.
+        self.require_handoff_pull(self.pull_view(number), reviewed, pr, self.repository == self.head_repository)
+        if require_exact_pair:
+            raise ReviewError('The GitHub merge endpoint cannot condition the target update on the exact reviewed base OID')
+        return self._merge_expected_head(number, head, method)
+
+    def _merge_expected_head(self,number,head,method):
         if method not in {'merge','squash','rebase'}:raise ReviewError('Repository-approved merge method required')
         try:
             return self.gh('api','--method','PUT','repos/'+self.repository+'/pulls/'+str(number)+'/merge',
@@ -2262,7 +2540,7 @@ class GitHub:
 
 def new_record(snapshot,params):
     if not params['authorization'].get('pr'):raise ReviewError('Publication requires the direct owner invocation')
-    return {'schema':1,'identity':identity(snapshot),'snapshot_key':review_key(snapshot),'hook_key':hook_review_key(snapshot),'authorization':params['authorization'],'status':'pr-review-in-progress','pr':snapshot.get('pr'),'rounds':[],'operations':{}}
+    return {'schema':1,'identity':identity(snapshot),'snapshot_key':review_key(snapshot),'hook_key':hook_review_key(snapshot),'authorization':params['authorization'],'status':'pr-review-in-progress','pr':snapshot.get('pr'),'rounds':[],'operations':{},**({'require_exact_pair': True} if params.get('require_exact_pair') else {})}
 
 def operation(record,key,request,result=None):
     record=deepcopy(record);ops=record.setdefault('operations',{});signature=digest(request)
@@ -2332,6 +2610,10 @@ def verify_creation_repository(root, record, pull):
 
 
 def publication_operation(root, record, snapshot, key, request, result=None):
+    if isinstance(request, dict) and request.get('operation') == 'merge':
+        pair = record.get('operations', {}).get(key, {}).get('reviewed_pair')
+        if pair and snapshot.get('state') == 'OPEN' and any(snapshot.get(k) != pair[k] for k in ('head', 'base_oid', 'target_branch')):
+            raise ReviewError('The prepared merge pair changed. Review the current head and base before another operation.')
     operations = record['operations']
     if not isinstance(request, dict) or request.get('action') != 'create-pr':
         if creation_observation_handoff(record) and key not in operations:
@@ -2929,8 +3211,10 @@ def publication_complete(record):
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command',choices=['parameters','preflight','prepare-handoff','prepare-review-round','init','observe','review','ready','merge-gate','merge-denial-preview','publication-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
+    parser.add_argument('command',choices=['parameters','preflight','focused-feedback','prepare-handoff','prepare-review-round','init','observe','review','ready','receipt-read','merge-gate','merge-denial-preview','publication-recovery-preview','creation-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
     parser.add_argument('root',type=Path);parser.add_argument('--input',type=Path,required=True);parser.add_argument('--publication-id')
+    parser.add_argument('--compact-receipts',type=Path,metavar='DIR',
+                        help='Return compact readiness and retain the complete readiness output in DIR.')
     args=parser.parse_args(argv)
     if args.command in {'final-validation', 'prepare-handoff'}:
         with offline_candidate_git():
@@ -2943,6 +3227,12 @@ def dispatch(args):
     try:
         payload=json.loads(args.input.read_text());root=args.root.resolve()
         if not isinstance(payload,dict):raise ReviewError('Publication requests require an object')
+        if args.compact_receipts is not None and args.command != 'ready':
+            raise ReviewError('Only ready accepts --compact-receipts')
+        if args.command == 'receipt-read':
+            wf = owned_module('pr_workflow', Path(__file__).with_name('workflow-state.py'))
+            print(wf.read_output_receipt(payload['receipt']), end='')
+            return 0
         if args.command == 'operation' and isinstance(payload.get('request'), dict):
             operation = payload['request']
             if operation.get('operation') == 'merge':
@@ -2964,6 +3254,10 @@ def dispatch(args):
             result=existing_source_preflight(root,payload,args.publication_id) if explicit_source else preflight(root,payload)
         elif args.command=='prepare-handoff':
             result=prepare_handoff(root,payload,args.publication_id)
+        elif args.command=='focused-feedback':
+            result=focused_feedback(root,payload)
+        elif args.command=='creation-recovery-preview':
+            result=creation_recovery_preview(root,args.publication_id,payload)
         elif args.command=='publication-recovery-preview':
             result=publication_recovery_preview(root,args.publication_id,payload)
         elif args.command=='merge-denial-preview':
@@ -2993,6 +3287,8 @@ def dispatch(args):
             canonical=ws.canonical(root);snapshot=payload.get('snapshot',{})
             if args.publication_id and not re.fullmatch(r'[a-f0-9]{32}',args.publication_id):raise ReviewError('Invalid publication ID')
             wf=owned_module('pr_workflow',Path(__file__).with_name('workflow-state.py'))
+            if args.compact_receipts is not None:
+                directory = wf.compact_receipt_directory(args.compact_receipts)
             store = (wf.Store(canonical,allow_unselected=True,neutral=True) if explicit_source
                      else wf.Store(root,allow_unselected=True))
             cleanup_run_id = None
@@ -3015,7 +3311,8 @@ def dispatch(args):
                     if args.command == 'prepare-review-round' and not args.publication_id:
                         raise ReviewError('Review round preparation requires the exact publication ID')
                     checked_round = prepare_review_round(
-                        store, original, key, snapshot, payload.get('source_checkout', str(root)))
+                        store, original, key, snapshot, payload.get('source_checkout', str(root)),
+                        project_diff=args.command == 'prepare-review-round')
                     if (hashlib.sha256(carrier.read_bytes()).hexdigest() if carrier.exists() else None) != carrier_hash:
                         raise ReviewError('The publication changed during review round preparation')
                     if args.command == 'prepare-review-round':
@@ -3081,6 +3378,8 @@ def dispatch(args):
                             bind_full_cycle_qualification(result,run,snapshot,payload,params)
                             if run and requires_director_merge_commit(run):
                                 result['required_merge_method']='merge'
+                        if params.get('require_exact_pair'):
+                            result['require_exact_pair'] = True
                         if 'final_validation' in payload:
                             if not params['authorization'].get('pr'):
                                 raise ReviewError('Declaring final validation requires the direct publication invocation')
@@ -3142,6 +3441,7 @@ def dispatch(args):
                                 request=payload['request']
                                 if (payload.get('result') is not None or snapshot.get('state')!='OPEN'
                                         or request.get('head')!=snapshot.get('head')
+                                        or request.get('base_oid', snapshot['base_oid'])!=snapshot['base_oid']
                                         or request.get('target_branch')!=snapshot.get('target_branch')
                                         or request.get('number')!=(requested or {}).get('number')
                                         or request.get('method') not in {'merge','squash','rebase'}):
@@ -3156,6 +3456,8 @@ def dispatch(args):
                                 record=merge_gate(record,snapshot,store=store)
                             result=publication_operation(canonical,record,snapshot,payload['key'],
                                                          payload['request'],payload.get('result'))
+                            if fresh_merge:
+                                result['operations'][payload['key']]['reviewed_pair'] = record['merge_boundary']
                 observed_integration = (args.command in {'init', 'observe', 'review', 'inspection', 'ready', 'merge-gate'}
                                         and snapshot.get('state') == 'MERGED' and result['status'] == 'merged')
                 if observed_integration:
@@ -3221,6 +3523,8 @@ def dispatch(args):
                         if result['status'] != 'merged' or 'local_target_sync' in result:
                             delivery['order_completed'] = publication_complete(result)
                         run['delivery']['pr']=result.get('pr');run['delivery']['merge_commit']=result.get('merge_commit')
+                        if 'provider_merge' in result:
+                            delivery['provider_merge'] = deepcopy(result['provider_merge'])
                         store.save(store.text(),state,extras=carrier_write,update_navigation=not explicit_source)
                         if observed_integration:
                             if result['order_completed']:
@@ -3261,7 +3565,17 @@ def dispatch(args):
                 result['creation_observation']=handoff
             if explicit_source:
                 result['source_checkout']=source_checkout
-        print(json.dumps(result,indent=2,ensure_ascii=False));return 0
+        if args.compact_receipts is not None:
+            output = json.dumps(result, indent=2, ensure_ascii=False) + '\n'
+            summary = {'publication_id': key, 'status': result['status'],
+                       'head': result['identity']['head'], 'target_branch': result['identity']['target_branch'],
+                       'pr': result.get('pr'), 'receipt': wf.retain_output_receipt(directory, output)}
+            for name in ('order_completed', 'local_target_sync', 'worktree_cleanup', 'profile_maintenance_error'):
+                if name in result:
+                    summary[name] = result[name]
+            result = summary
+        print(json.dumps(result,indent=2,ensure_ascii=False))
+        return 1 if args.command=='focused-feedback' and result.get('status') in {'failed','stale'} else 0
     except HandoffHold as exc:
         print(json.dumps(exc.result,ensure_ascii=False));return 2
     except (ReviewError,ws.RunError,OSError,ValueError,KeyError,subprocess.TimeoutExpired) as exc:

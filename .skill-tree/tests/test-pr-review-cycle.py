@@ -16,7 +16,18 @@ from unittest.mock import patch
 CORE=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('pr_cycle',CORE/'common/scripts/pr-review-state.py');pr=importlib.util.module_from_spec(spec);spec.loader.exec_module(pr)
 
-class ReviewCycleTests(unittest.TestCase):
+class IsolatedGitFixture(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        environment = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+        environment.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT='0')
+        guard = patch.dict(os.environ, environment, clear=True)
+        guard.start()
+        cls.addClassCleanup(guard.stop)
+
+
+class ReviewCycleTests(IsolatedGitFixture):
     def setUp(self):
         self.snapshot={'repo_id':'fixture-repository','remote':'origin','source_branch':'feature/example','target_branch':'develop','head':'a'*40,'base_oid':'b'*40,'changed_files':['src/main.py'],'pr':{'id':'PR_fixture','number':1,'url':'https://example.invalid/pr/1'},'state':'OPEN','threads':[],'reviews':[],'comments':[],'checks':[{'name':'tests','status':'success','required':True}],'checks_known':True,'approvals_known':True,'approvals_required':True,'approved':False,'mergeable':'MERGEABLE'}
         self.params=pr.parameters('feature/example',{});self.record=pr.new_record(self.snapshot,self.params)
@@ -132,6 +143,52 @@ class ReviewCycleTests(unittest.TestCase):
         })
         self.assertTrue(result['authorization']['merge'])
         self.assertEqual(result['authorization']['target_branch'],'develop')
+    def test_sequenced_release_keeps_its_branch_pair_out_of_current_pr_parameters(self):
+        for instruction in (
+            'После проверок и ревью смержи общий PR в `develop`, затем выпусти патч-релиз из `develop` в `main`.',
+            'PR from `feature/example` to `develop` then merge into `develop`. Then publish a patch release from develop to main.',
+        ):
+            with self.subTest(instruction=instruction):
+                params = pr.parameters('feature/example', {
+                    'instruction': instruction, 'source_branch': 'feature/example',
+                    'target_branch': 'develop', 'merge': True,
+                })
+                self.assertEqual((params['source_branch'], params['target_branch']), ('feature/example', 'develop'))
+                self.assertTrue(params['authorization']['merge'])
+                self.assertEqual(params['authorization']['instruction_digest'],
+                                 pr.digest(pr.instructions(pr.instruction_lines(instruction))))
+
+    def test_sequenced_release_does_not_hide_conflicting_pr_directives(self):
+        release = 'Then release from develop to main. '
+        review_only = pr.parameters('feature/example', {'instruction': 'PR without merge. ' + release})
+        self.assertFalse(review_only['authorization']['merge'])
+        with self.assertRaisesRegex(pr.ReviewError, 'Conflicting target_branch'):
+            pr.parameters('feature/example', {'instruction': 'PR from feature/example to develop. '
+                                              + 'Then merge into release/candidate. ' + release})
+        with self.assertRaisesRegex(pr.ReviewError, 'Conflicting explicit merge instructions'):
+            pr.parameters('feature/example', {'instruction': 'PR without merge. Then merge into develop. ' + release})
+
+    def test_sequenced_release_cannot_supply_or_revoke_pr_merge_authority(self):
+        for release_option in ('with merge', 'merge=true'):
+            with self.subTest(release_option=release_option):
+                params = pr.parameters('feature/example', {
+                    'instruction': f'Review the PR. Then release from `develop` to `main` {release_option}.',
+                })
+                self.assertFalse(params['authorization']['merge'])
+        params = pr.parameters('feature/example', {
+            'instruction': 'Then merge into develop. Then release from develop to main without merge.',
+        })
+        self.assertTrue(params['authorization']['merge'])
+        for ambiguous in (
+            'Then release from develop to main and disable merge for the PR.',
+            'Then release from `develop` to `main` and then publish the release with merge.',
+            'Then release from `develop` to `main`; then merge the release branch.',
+            'Then release from `develop` to `main`; actually, from `feature/example` to `staging`.',
+            'Then release from `develop` to `main`, and do not merge yet.',
+        ):
+            with self.subTest(ambiguous=ambiguous), self.assertRaisesRegex(pr.ReviewError, 'Separate a PR instruction'):
+                pr.parameters('feature/example', {'instruction': 'Review the PR. ' + ambiguous})
+
     def test_literal_examples_and_non_owner_booleans_never_authorize_merge(self):
         for instruction in ['Create a PR. The documentation example is `merge=true`.',
                             'Create a PR. Example: ``merge=true``.',
@@ -318,14 +375,14 @@ class ReviewCycleTests(unittest.TestCase):
         self.assertEqual(pages,[False,True]);self.assertEqual(len(snapshot['threads']),2);self.assertEqual(snapshot['required_checks_missing'],['missing']);self.assertFalse(snapshot['approved'])
     def test_provider_merge_uses_expected_head_without_admin_bypass(self):
         provider=pr.GitHub('/unused','owner/repo')
-        with patch.object(provider,'gh',return_value={'merged':True,'sha':'merge-sha'}) as gh:provider.merge(1,'a'*40,'squash')
+        with patch.object(provider,'gh',return_value={'merged':True,'sha':'merge-sha'}) as gh:provider._merge_expected_head(1,'a'*40,'squash')
         args=gh.call_args.args;self.assertIn('sha='+'a'*40,args);self.assertNotIn('--admin',args)
     def test_merge_adapter_retains_scoped_http_refusal(self):
         provider = pr.GitHub('/unused','owner/repo')
         refused = subprocess.CompletedProcess([],1,b'',b'gh: Workflow update denied (HTTP 403)\n')
         with patch.object(pr.subprocess,'run',return_value=refused) as call:
             with self.assertRaises(pr.ReviewError) as raised:
-                provider.merge(1,'a'*40,'squash')
+                provider._merge_expected_head(1,'a'*40,'squash')
         self.assertIn('sha='+'a'*40, call.call_args.args[0])
         self.assertEqual(raised.exception.provider_refusal,{
             'provider':'github','repository':'owner/repo','number':1,'head':'a'*40,
@@ -337,7 +394,7 @@ class ReviewCycleTests(unittest.TestCase):
             transport = subprocess.CompletedProcess([],1,b'',stderr.encode())
             with self.subTest(stderr=stderr), patch.object(pr.subprocess,'run',return_value=transport):
                 with self.assertRaises(pr.ReviewError) as missing:
-                    provider.merge(1,'a'*40,'squash')
+                    provider._merge_expected_head(1,'a'*40,'squash')
                 self.assertFalse(hasattr(missing.exception,'provider_refusal'))
 
     def test_guarded_merge_uses_the_http_envelope_instead_of_noisy_stderr(self):
@@ -348,7 +405,7 @@ class ReviewCycleTests(unittest.TestCase):
             b'Supplementary CLI diagnostics\xff\ngh: Workflow update denied (HTTP 403)\n')
         with patch.object(pr.subprocess, 'run', return_value=denied) as call:
             with self.assertRaisesRegex(pr.ReviewError, 'HTTP 403.*Workflow update denied') as raised:
-                provider.merge(29, 'a' * 40, 'merge')
+                provider._merge_expected_head(29, 'a' * 40, 'merge')
         self.assertFalse(call.call_args.kwargs['text'])
         self.assertIn('--include', call.call_args.args[0])
         self.assertIn('sha=' + 'a' * 40, call.call_args.args[0])
@@ -361,7 +418,7 @@ class ReviewCycleTests(unittest.TestCase):
         success = subprocess.CompletedProcess([], 0,
             b'HTTP/1.1 200 OK\nContent-Type: application/json\n\n' + json.dumps(merged).encode(), b'')
         with patch.object(pr.subprocess, 'run', return_value=success):
-            self.assertEqual(provider.merge(29, 'a' * 40, 'merge'), merged)
+            self.assertEqual(provider._merge_expected_head(29, 'a' * 40, 'merge'), merged)
 
     def test_guarded_merge_leaves_an_uncertain_response_for_reconciliation(self):
         provider = pr.GitHub('/unused', 'owner/repo')
@@ -378,7 +435,7 @@ class ReviewCycleTests(unittest.TestCase):
             with self.subTest(stdout=stdout), patch.object(pr.subprocess, 'run',
                     return_value=subprocess.CompletedProcess([], 1, stdout.encode(), stderr.encode())):
                 with self.assertRaisesRegex(pr.ReviewError, 'Observe the original PR before retrying') as raised:
-                    provider.merge(29, 'a' * 40, 'merge')
+                    provider._merge_expected_head(29, 'a' * 40, 'merge')
                 self.assertFalse(hasattr(raised.exception, 'provider_refusal'))
                 self.assertNotIn('private-token', str(raised.exception))
 
@@ -389,18 +446,18 @@ class ReviewCycleTests(unittest.TestCase):
             with self.subTest(ambiguous=ambiguous), patch.object(pr.subprocess, 'run',
                     return_value=subprocess.CompletedProcess([], 0, stdout.encode(), b'')):
                 with self.assertRaisesRegex(pr.ReviewError, 'Observe the original PR before retrying'):
-                    provider.merge(29, 'a' * 40, 'merge')
+                    provider._merge_expected_head(29, 'a' * 40, 'merge')
 
         for output in (b'HTTP/2.0 202 Accepted\n\n' + json.dumps({'merged': True, 'sha': 'b' * 40}).encode(),
                        b'HTTP/2.0 200 OK\n\n{\xff'):
             with self.subTest(output=output), patch.object(pr.subprocess, 'run',
                     return_value=subprocess.CompletedProcess([], 0, output, b'')):
                 with self.assertRaisesRegex(pr.ReviewError, 'Observe the original PR before retrying'):
-                    provider.merge(29, 'a' * 40, 'merge')
+                    provider._merge_expected_head(29, 'a' * 40, 'merge')
 
         with patch.object(pr.subprocess, 'run', side_effect=subprocess.TimeoutExpired(['gh'], 45)):
             with self.assertRaisesRegex(pr.ReviewError, 'timed out.*Observe the original PR'):
-                provider.merge(29, 'a' * 40, 'merge')
+                provider._merge_expected_head(29, 'a' * 40, 'merge')
 
     def test_workflow_denial_preview_survives_observed_base_drift_without_writes(self):
         with tempfile.TemporaryDirectory(prefix='merge-denial-fixture-') as temporary:
@@ -561,7 +618,7 @@ class ReviewCycleTests(unittest.TestCase):
             result=provider.ensure('feature/example','develop','Title','Body')
         self.assertEqual(result['number'],3);self.assertEqual(len(writes),1)
 
-class ReviewRoundTargetTests(unittest.TestCase):
+class ReviewRoundTargetTests(IsolatedGitFixture):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix='pr-review-round-')
         self.addCleanup(temporary.cleanup)
@@ -795,7 +852,7 @@ class ReviewRoundTargetTests(unittest.TestCase):
         self.review(status=2)
 
 
-class SuccessivePublicationTests(unittest.TestCase):
+class SuccessivePublicationTests(IsolatedGitFixture):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -1029,7 +1086,7 @@ class SuccessivePublicationTests(unittest.TestCase):
         self.assertEqual(carrier.read_bytes(), raw)
 
 
-class LocalTargetSyncTests(unittest.TestCase):
+class LocalTargetSyncTests(IsolatedGitFixture):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -2094,7 +2151,7 @@ if args[0] == 'api':
         self.assertEqual(self.git(self.root, 'rev-parse', 'release/main'), self.source)
 
 
-class FullCycleQualificationTests(unittest.TestCase):
+class FullCycleQualificationTests(IsolatedGitFixture):
     def setUp(self):
         spec=importlib.util.spec_from_file_location('full_cycle_fixture',CORE/'tests/test-local-delivery.py')
         fixture=importlib.util.module_from_spec(spec)
@@ -2370,7 +2427,7 @@ class FullCycleQualificationTests(unittest.TestCase):
         self.invoke('merge-gate',error='no verified passing final validation')
 
 
-class ProviderCleanupTests(unittest.TestCase):
+class ProviderCleanupTests(IsolatedGitFixture):
     def test_cleanup_follows_exact_provider_merge_to_the_live_target(self):
         self.check_provider_cleanup(carry_after_local_review=False)
 

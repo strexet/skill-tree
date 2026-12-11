@@ -2,6 +2,10 @@
 
 ## Ownership and locations
 
+For an ordinary refresh handoff, run `workflow-state.py refresh <repository> --compact-receipts <directory>` with the usual source guard and run selection. Choose an existing local directory for the complete receipts. The compact result carries the queue ID, source hash, selected run ID, phase and stop reason. A legacy queue can have a null queue ID. An idle queue has a null run ID and phase.
+
+The `receipt` reference names a private file containing the exact UTF-8 bytes of the complete command output and the SHA-256 of the file. Save the compact JSON and use `workflow-state.py receipt-read <repository> --input <compact.json>` to verify and print the original bytes, including after the queue changes. Keep the receipt directory for as long as a consumer needs the referenced bytes. Callers that need the complete JSON immediately can use the existing command without the compact option.
+
 `.skill-tree/skill-tree.json` indexes current repository paths, ownership, catalog, generation relationships, validation commands, policy references and audit freshness. Portable paths are repository-relative. Policy references never grant authorization.
 
 `.skill-tree/documents/future.md` owns task definitions. Queue order: Pending Queue, Prioritized Next Changes, Backlog. Each task uses a level-three heading followed immediately by a fenced yaml block containing the fixed fields below. JSON-compatible scalar/list values keep parsing deterministic.
@@ -22,7 +26,7 @@ Pending identities use P- and status Pending; Prioritized identities use T- and 
 
 Higher integer priority wins; ties follow document order. No fixed maximum. Ordinary intake defaults to 100; explicitly low defaults to 25; required work defaults to highest open priority plus one; nonblocking findings default to root priority minus one. Semantically classified defect intake defaults to the highest open Pending/Prioritized/Backlog priority plus one, with an empty-queue baseline of 100. Explicit owner numeric, relative or low priority wins over the defect default. The [intake contract](pending-task-intake.md) owns classification and override details. Relative placement requests become a suitable numeric priority; clarify competing placement instructions. Insert before equal-priority peers without reordering existing tasks.
 
-Full Cycle implementation responses from `next`, `advance` and `begin` include `worker_brief` for the current task. Each row names the check, timing, scope, lane and required evidence, or an exact prerequisite. Only worker-owned entries carry directly runnable argument vectors. The coordinator records evidence through the existing check receipt workflow. Briefs describe a current handoff and remain outside stored acceptance evidence. A retained run without an exact profile fingerprint can record the current profile through ordinary verified `admit`. Use `orchestration-next --run-id` for a single admitted task with matching accepted check IDs.
+Full Cycle implementation responses from `next`, `advance` and `begin` include `worker_brief` for the current task. Each row names the check, timing, scope, lane and required evidence, or an exact prerequisite. Only worker-owned entries carry directly runnable argument vectors. The coordinator records evidence through the existing check receipt workflow. Briefs describe a current handoff and remain outside stored acceptance evidence. A retained run without an exact profile fingerprint can record the current profile through ordinary verified `admit`. Use `orchestration-drive --run-id` for a single admitted task with matching accepted check IDs. The full `orchestration-next` inspection remains available.
 
 ## Current index and run
 
@@ -94,7 +98,7 @@ The optional `outcome_history_recorded` field in either supported checkpoint sch
 
 ## Validation progress interface
 
-`orchestration-timeline` reads exact `orchestration_ids`, exact `run_ids`, or both from a JSON payload. New orchestration events record UTC timestamps. A report can measure elapsed phase and actor handoff intervals when both endpoints are present. Preserve legacy history and label missing endpoints, host pickup, and active work as unknown. Run timing reports check intervals from applied events and exact receipts. A delivery interval spans recorded review readiness to the first verified merge event for the exact run.
+`orchestration-timeline` reads exact `orchestration_ids`, exact `run_ids`, or both from a JSON payload. New orchestration events record UTC timestamps. A report can measure elapsed phase and actor handoff intervals when both endpoints are present. Preserve legacy history and label missing endpoints, host pickup, and active work as unknown. Run timing reports check intervals from applied events and exact receipts. A delivery interval spans recorded review readiness to the first verified merge event for the exact run. The matched run summary measures time from controller start to first executed check feedback, completed implementation, and a provider observation matching the same PR and merge commit. Each clock includes the measured and missing run counts, interpolated p50/p95 and the union of observed intervals. Gaps in event ordering keep initial feedback unknown. Check envelopes count distinct run, task, check and attempt identities. Orchestration rows preserve the selected context and any recorded run link.
 
 The delegated result can include `evidence.host_timing` with `clock_id`, `dispatched_at`, `picked_up_at`, `last_progress_at`, and `finished_at`. Use only actual observed UTC milestones. Working interval overlap requires recorded pickup and finish on the same observed clock.
 

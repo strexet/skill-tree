@@ -32,6 +32,8 @@ TERMINAL = {'local-result', 'merged'}
 
 def delivery_finished(run):
     delivery=run.get('delivery',{})
+    if delivery.get('implementation') == 'cancelled' and run.get('phase') == 'cancelled' and run.get('cancellation'):
+        return True
     if run.get('reviewed_local_delivery') and delivery.get('publication')=='not-requested':
         return (delivery.get('implementation')=='completed'
                 and delivery.get('order_completed') is True and delivery.get('status') in {'review-ready','merged'})
@@ -79,7 +81,10 @@ def runtime_file(root):
     return common/'skill-tree-runtime.json' if common else None
 
 def runtime(root):
-    path = runtime_file(root)
+    return read_runtime(runtime_file(root))
+
+
+def read_runtime(path):
     if not path or not path.exists():
         return None
     data = json.loads(path.read_text())
@@ -108,11 +113,12 @@ def atomic(path, data, *, exclusive=False):
 
 def canonical(root):
     root = Path(root).resolve()
-    data = runtime(root)
+    common = common_dir(root)
+    data = read_runtime(common/'skill-tree-runtime.json' if common else None)
     if not data:
         return root
     owner = Path(data['canonical_root'])
-    if not owner.is_dir() or common_dir(owner) != common_dir(root):
+    if not owner.is_dir() or owner != root and common_dir(owner) != common:
         raise RunError('Canonical queue identity is unavailable; explicit locator recovery required')
     if git(root, 'rev-parse', '--show-toplevel') != str(root):
         raise RunError('Select the exact repository/worktree root')
@@ -231,7 +237,8 @@ def persist(store, state):
     done = store.completed_outcome_ids()
     claims = {}
     for rid, run in registry['runs'].items():
-        if run.get('delivery', {}).get('implementation') == 'completed':
+        if run.get('delivery', {}).get('implementation') == 'completed' or (
+                run.get('cancellation') and delivery_finished(run)):
             continue
         for tid in run['admitted_task_ids']:
             if tid in done:

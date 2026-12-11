@@ -165,7 +165,8 @@ def timing_timeline(store,orchestration_ids):
         frame=read(store,value)
         phases,critical=_phase_timing(frame)
         waits,actors=_actor_timing(frame)
-        frames.append({'orchestration_id':value,'phase':frame['phase'],'phase_intervals':phases,
+        frames.append({'orchestration_id':value,'run_id':frame['context'].get('run_id'),
+                       'context_id':frame['context']['id'],'phase':frame['phase'],'phase_intervals':phases,
                        'wait_intervals':waits,'actor_intervals':actors,'critical_path':critical})
     work=[row for frame in frames for row in frame['actor_intervals']
           if row['actor'] and row['pickup_to_finish']['status']=='measured']
@@ -308,6 +309,48 @@ def next_action(store,orchestration_id):
     except dg.DecisionError as error:raise OrchestrationError(str(error)) from error
 
 
+def actor_scope(frame):
+    actors = [{'role': 'coordinator', **frame['executor']}]
+    coordinator_contexts = {frame['executor']['context_id']}
+    for row in frame['history']:
+        parent = row.get('detail', {}).get('parent_policy_reconciliation', {})
+        for switch in parent.get('switches', []):
+            prior = switch.get('previous_policy', {}).get('decision_executor')
+            if prior and prior['context_id'] not in coordinator_contexts:
+                actors.append({'role': 'coordinator', 'historical': True, **prior})
+                coordinator_contexts.add(prior['context_id'])
+    for request in frame['actor_requests'].values():
+        sealed = request['input']
+        if sealed['role'] != 'owner':
+            actors.append({'role': sealed['role'], **sealed['actor'], 'attempt_id': request['attempt_id']})
+    return {'operation_id': frame['id'], 'phase': frame['phase'], 'revision': frame['revision'],
+            'orchestration_hash': frame['orchestration_hash'], 'actors': actors}
+
+
+def scoped_frontier(action):
+    """Keep business inputs visible and use the exact sealed request for drill-down."""
+    frame = action['frame']
+    result = {key: deepcopy(value) for key, value in action.items()
+              if key not in {'frame', 'input', 'acceptance'} and value is not None}
+    result.update(orchestration_id=frame['id'], expected_orchestration_revision=frame['revision'],
+                  expected_orchestration_hash=frame['orchestration_hash'])
+    if action.get('acceptance'):
+        result['acceptance'] = reference(action['acceptance'])
+    if action['action'] not in {'delegate', 'ask-owner', 'wait-actor', 'wait-owner'}:
+        return result
+    sealed = action['input']
+    result['input'] = {key: deepcopy(sealed[key]) for key in
+                       ('role', 'context', 'question', 'authority', 'prior_role_results')}
+    if frame['question_purpose'] == 'plan':
+        result['input']['plan'] = deepcopy(frame['plan'])
+    if frame['question_purpose'] == 'finding-resolution':
+        finding_id = sealed['context']['finding_id']
+        result['input']['finding'] = next(deepcopy(row) for row in frame['review']['findings']
+                                          if row['id'] == finding_id)
+        result['input']['review_reference'] = frame['review']['reference']
+    return result
+
+
 def failure(frame,code,reference_value):
     require(text(code) and text(reference_value),'A failed observation requires a stable obligation code and actual evidence reference')
     observation=digest({'code':code,'reference':reference_value})
@@ -399,9 +442,18 @@ def mutate(store,command,payload):
             elif command=='research':
                 clear_decision(store,frame);require(frame['phase']=='research' and text(payload.get('reference')),'Research evidence is required before drafting a plan');frame.update(phase='plan',research_reference=payload['reference']);progress(frame)
             elif command=='plan':
-                clear_decision(store,frame);require(frame['phase']!='research','Research precedes the draft plan');checks=payload.get('required_checks');require(isinstance(checks,list) and checks and all(text(v) for v in checks) and len(checks)==len(set(checks)) and isinstance(payload.get('plan_digest'),str) and dg.SHA.fullmatch(payload['plan_digest']) and text(payload.get('reference')),'A plan requires a content digest, reference and exact required checks')
+                replaces = getattr(store, 'replaces_stale_plan', None)
+                if replaces and replaces(frame, payload):
+                    no_pending(store, frame)
+                    require(not frame['prerequisites'], 'Reconcile the original decision prerequisite before replacing the plan')
+                else:
+                    clear_decision(store, frame)
+                require(frame['phase']!='research','Research precedes the draft plan');checks=payload.get('required_checks');require(isinstance(checks,list) and checks and all(text(v) for v in checks) and len(checks)==len(set(checks)) and isinstance(payload.get('plan_digest'),str) and dg.SHA.fullmatch(payload['plan_digest']) and text(payload.get('reference')),'A plan requires a content digest, reference and exact required checks')
                 plan={'digest':payload['plan_digest'],'required_checks':checks,'reference':payload['reference']}
-                if frame['plan'] and frame['plan']['digest']==plan['digest'] and frame['plan']['required_checks']==checks:return deepcopy(frame)
+                if 'processing_preflight' in payload:
+                    plan['processing_preflight'] = deepcopy(payload['processing_preflight'])
+                if (frame['plan'] and frame['plan']['digest']==plan['digest'] and frame['plan']['required_checks']==checks
+                        and frame['plan'].get('processing_preflight') == plan.get('processing_preflight')):return deepcopy(frame)
                 detail={'previous_plan':deepcopy(frame['plan']),'previous_acceptance':deepcopy(frame['plan_acceptance'])};frame.update(plan=deepcopy(plan),phase='plan-review',plan_acceptance=None,checks=None,review=None,resolutions={},question_decision_id=None,question_context=None,acceptance=None,prepared_actor=None);progress(frame)
             elif command=='accept-plan':
                 clear_decision(store,frame);require(frame['phase']=='plan-review','Only the current plan-review phase accepts a plan');receipt=accepted(store,frame,payload.get('decision_receipt'),'plan','specification-acceptance');require(receipt['answer']=='accept','A request to revise cannot accept a plan');frame.update(plan_acceptance=receipt,phase='implement');progress(frame)

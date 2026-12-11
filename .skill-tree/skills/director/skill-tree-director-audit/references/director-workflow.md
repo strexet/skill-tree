@@ -1,5 +1,9 @@
 # Director Workflow
 
+For a routine run read, call `director-entry.py run-status <director> --input <selection.json> --compact-receipts <directory>` with the exact `director_run_id` and an existing local receipt directory. The summary carries the parent digest, phase, assignment and wait counts, and dispatch counts by operation and disposition. Each recorded count checks the original immutable dispatch receipt in the registered child queue. Pending disposition counts cover the individual decisions in verified processing receipts. An in-flight disposition counts only the parent intent. A child receipt attests the original dispatch even after the child run finishes.
+
+To inspect an assignment, pass `assignment_id` and the summary's `run_sha256` as `expected_run_sha256` to `run-status`. Add the assignment's `dispatch_receipt_sha256` selector using a recorded dispatch's `receipt_sha256` to read that exact child receipt. To inspect the entire historical status after live state moves, use `director-entry.py receipt-read <director> --input <compact.json>`. The command verifies and prints the retained bytes. The ordinary full `run-status` response remains available without the compact option.
+
 Project setup verifies the coordinator Git owner, Core locator and owned installation before preparing maintenance sources or changing a child. A moved coordinator reports the verified queue and the applicable recovery command. After a move, recover the matching locator before rebinding the installed profile. Pass the reported recovery input with `--input` and supply exact paths for any listed retained worktrees. Recovery preserves existing workflow receipts and installation evidence. Retry the original setup after both checks pass.
 
 Coordinator setup protects machine-local maintenance checkouts in `sources/skill-tree/` and `sources/projects/`, plus `.skill-tree/artifacts/director/local-bindings.json`, through the coordinator Git local exclude file. The portable Director registry remains visible to Git. Tracked conflicts and higher-precedence ignore rules report the affected storage boundary.
@@ -17,6 +21,18 @@ Apply the [shared feature folder guidance](development-practices.md#organize-fil
 Use the shared root profile for areas in the same repository. External areas retain the selected verified profile for each area. A recognized shared Unity root supplies static recipes from the exact supported Editor and resolved Test Framework. A matching native check and exclusive runtime resources remain required for execution.
 
 Read the [capability pins](director-capabilities.json). Accepted Narrative snapshots and representative fixture adapters retain separate identities. Unintegrated ArtWorkshop and logs adapters remain visible prerequisites. A source or fixture observation does not admit an unverified adapter.
+
+## Reconcile a child assignment
+
+Run the child Core `advance` and `begin` commands in the selected checkout before assigning edits to a worker. Verify the task ID and the successful `begin` acknowledgement. If declared task paths already contain edits, preserve the files and reconcile file ownership before retrying.
+
+A corrected intake can encounter an assignment ID reserved by an earlier plan. A recorded child receipt identifies the original operation to replay. An uncertain receipt requires reconciliation of the original invocation. After cancellation and confirmed absence of a child receipt, use a fresh assignment ID for corrected work.
+
+For an ordinary assignment delivered through a separately recorded PR, pass the exact `publication_id` to `run-complete-assignment` alongside the outcome ID. The canonical target must be at the confirmed two-parent merge, with the reviewed child head as second parent and unchanged checked task inputs. Squash and rebase delivery need separate evidence of the original checked commits and remain held. If the confirmed request used additional fields, supply the original request JSON in `merge_request`. Core records a terminal cancellation when the sole directed task is cancelled. Use `finish` with the original child run ID to recover an older checkpoint that still holds the cancelled task claim.
+
+## Recover a device change
+
+When the device number changes at the same canonical checkout path, run `rebind-preview` with the exact Director ID, area ID, checkout and `recover_device` set to true. Inspect the repository, queue, inode and device numbers. Confirm through `rebind` with the same request and the reviewed `expected_preview_sha256`. A changed Git directory inode or an active queue writer requires reconciliation before recovery.
 
 ## Run managed Implement All
 
@@ -184,3 +200,5 @@ Use the actual installed path for the selected host. The unit check owns the mea
 During source repair, repeat the same check with the reviewed source path in `installed_path`, record a red result and a passing result in distinct evidence files, and select a review reference to freeze the candidate. The checked source diff, composed operation resource, original finding and both observations bind the candidate. The built-in snapshot canary remains available for the documented snapshot scenario.
 
 For a guided project whose original repair approval includes `integrate`, run `repair-integrate` with the exact `repair_id`, `candidate_sha256` and owner reference. The integration command commits the frozen source change on the recorded Git base and fast-forwards the matching project maintenance branch. The product repository and the queues stay independent. Use the project's maintenance checkout for the subsequent authorized PR to the upstream repository.
+
+Use `run-supervise` action `usage-scope` to enumerate the coordinator and all assigned actor generations for a measured run. Bind the returned actor identities to observed host contexts and reconcile the complete host request streams before reporting operation totals.

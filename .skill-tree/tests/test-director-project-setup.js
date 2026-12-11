@@ -97,6 +97,16 @@ test('installed Setup registers existing, default and custom projects with selec
   } finally {
     fs.writeFileSync(descriptorPath,descriptorBytes);
   }
+  const unborn = path.join(base, 'existing-without-commit');
+  init(unborn, 'develop');
+  const existingChoice = {kind: 'existing', name: 'empty-project', path: unborn};
+  for (const command of ['project-preview', 'project-setup']) {
+    assert.throws(() => invoke(command, existingChoice), /Create the first commit/);
+    assert.deepEqual(fs.readdirSync(unborn), ['.git']);
+  }
+  fs.writeFileSync(path.join(unborn, 'source.txt'), 'Initial project.\n');
+  commit(unborn);
+  assert.equal(invoke('project-preview', existingChoice).checkout, unborn);
   const custom=path.join(base,'custom-location');
   let guardPreTool;
   for (const [choice,target,flavor] of [
@@ -354,7 +364,17 @@ test('installed Setup registers existing, default and custom projects with selec
       } finally {
         fs.writeFileSync(registryPath, current);
       }
+      fs.writeFileSync(input, JSON.stringify({...scopedError, queue_id: 'changed-queue'}));
+      const failedCapture = spawnSync('python3', ['-B', app, 'project-capture-error', home, '--input', input], {encoding: 'utf8'});
+      assert.equal(failedCapture.status, 2);
+      const failure = JSON.parse(failedCapture.stdout);
+      assert.ok(failure.producer_observation.code_sha256);
+      scopedError.report = {...errorReport, error: failure.error, producer_observation: failure.producer_observation};
       const capture = invoke('project-capture-error', scopedError);
+      const occurrence = JSON.parse(fs.readFileSync(path.join(root, capture.evidence_path), 'utf8'));
+      assert.deepEqual(occurrence.provenance.producer, failure.producer_observation);
+      assert.equal(occurrence.provenance.recorder.route, 'director-project-capture-error');
+      assert.equal(occurrence.provenance.receiver.queue_id, result.queue_id);
       assert.match(capture.pending_id, /^P-[a-f0-9-]+$/);
       assert.equal(capture.queue_id, result.queue_id);
       assert.deepEqual(invoke('project-capture-error', scopedError), capture);
@@ -371,7 +391,7 @@ test('installed Setup registers existing, default and custom projects with selec
       } finally {
         fs.writeFileSync(registryPath, current);
       }
-      assert.match(fs.readFileSync(path.join(root, future), 'utf8'), /Fixture check failed/);
+      assert.ok(fs.readFileSync(path.join(root, future), 'utf8').includes(failure.error));
       assert.equal(fs.readFileSync(path.join(home, future), 'utf8'), directorBefore);
       const linkedCapture = path.join(base, 'linked-error-capture');
       git(root, 'worktree', 'add', '--detach', linkedCapture, head);

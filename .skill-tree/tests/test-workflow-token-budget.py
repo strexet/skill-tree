@@ -1,0 +1,196 @@
+"""Role boundaries, drift recovery, real measurement replay and incomplete attribution."""
+import copy
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+
+CORE = Path(__file__).resolve().parents[1]
+SCRIPTS = CORE / 'common/scripts'
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    result = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(result)
+    return result
+
+
+wf = load('budget_workflow', SCRIPTS / 'workflow-state.py')
+flow = load('budget_orchestration', SCRIPTS / 'decision-orchestration.py')
+director = load('budget_director', SCRIPTS / 'director-run.py')
+meter = load('budget_usage', SCRIPTS / 'workflow-usage.py')
+fixture = load('budget_orchestration_fixture', CORE / 'tests/test-decision-orchestration.py')
+EXPERIMENT = CORE / 'tests/fixtures/workflow-budget/measured.json'
+
+
+class WorkflowBudget(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.store = wf.Store(self.root, allow_unselected=True, neutral=True)
+        self.inputs = fixture.OrchestrationTests()
+
+    def call(self, cmd, payload):
+        return wf.orchestration_action(self.store, 'orchestration-' + cmd, payload)
+
+    def change(self, frame, cmd, **fields):
+        return self.call(cmd, {'orchestration_id': frame['id'], 'expected_orchestration_hash': frame['orchestration_hash'],
+                              'expected_orchestration_revision': frame['revision'], **fields})
+
+    def plan(self, **fields):
+        data = {'request_id': 'budget-test', 'context': self.inputs.context(), 'authority': self.inputs.authority(),
+                'executor': self.inputs.actor('coordinator'), 'capabilities': {'independent_actors': True}, **fields}
+        frame = self.call('start', data)
+        frame = self.change(frame, 'research', reference='fixture-research')
+        file = self.root / 'plan.txt'
+        file.write_text('The current plan.')
+        frame = self.change(frame, 'plan', plan_digest=wf.file_hash(file), required_checks=['unit'],
+                            reference='sha256-file:plan.txt')
+        return frame
+
+    def question(self, frame, **options):
+        return self.change(frame, 'question', purpose='plan',
+                           question=self.inputs.question(kind='specification-acceptance', **options))
+
+    def drive(self, frame):
+        return self.call('drive', {'orchestration_id': frame['id']})
+
+    def prepare(self, frame):
+        pending = self.drive(frame)
+        actor = self.inputs.actor(pending['role'])
+        return self.change(frame, 'prepare-actor', actor=actor, input_digest=pending['input_digest'],
+                           expected_decision_hash=pending['decision_hash'],
+                           creation_evidence=None if pending['role'] == 'owner' else self.inputs.creation(actor))
+
+    def record(self, frame, answer='accept'):
+        wait = self.drive(frame)
+        actor = self.inputs.actor(wait['role'])
+        return self.change(frame, 'record-actor', attempt_id=wait['attempt_id'], input_digest=wait['input_digest'],
+                           expected_decision_hash=wait['decision_hash'],
+                           result={'status': 'answered', 'answer': answer, 'rationale': 'Test qualification.'},
+                           evidence={'kind': 'delegated-agent', 'provider': 'unit-host', 'tool': 'fixture',
+                                     'reference': 'fixture answer', 'creation_reference': 'synthetic-created:' + actor['id'],
+                                     'actor_id': actor['id'], 'actor_context_id': actor['context_id']})
+
+    def test_driver_commits_only_observed_consequences_and_stops_before_checks(self):
+        frame = self.question(self.plan())
+        self.assertEqual(self.drive(frame)['action'], 'delegate')
+        frame = self.prepare(frame)
+        waiting = self.drive(frame)
+        full = self.call('handoff', {'orchestration_id': frame['id'], 'input_digest': waiting['input_digest']})
+        self.assertEqual(full['input_digest'], flow.digest(full['input']))
+        material = self.call('handoff', {'orchestration_id': frame['id'], 'input_digest': waiting['input_digest'],
+                                         'material': 'plan'})
+        self.assertEqual(material['text'], (self.root / 'plan.txt').read_text())
+        for key in ('question', 'context', 'authority', 'prior_role_results'):
+            self.assertEqual(full['input'][key], waiting['input'][key])
+        self.assertNotIn('history', json.dumps(waiting))
+        self.assertEqual(waiting['input']['plan']['required_checks'], ['unit'])
+        frame = self.record(frame)
+        accepted = self.drive(frame)
+        self.assertEqual(accepted['transitions'], ['accept-decision', 'accept-plan'])
+        self.assertEqual(accepted['phase'], 'implement')
+        self.assertEqual(self.drive(frame)['transitions'], [])
+        current = self.call('read', {'orchestration_id': frame['id']})
+        self.assertIsNone(current['checks'])
+        scope = self.call('usage-scope', {'orchestration_id': frame['id']})
+        self.assertEqual([actor['role'] for actor in scope['actors']], ['coordinator', 'resolver'])
+
+    def test_material_drift_requires_original_reconciliation_and_a_current_plan(self):
+        frame = self.prepare(self.question(self.plan()))
+        old = self.drive(frame)
+        (self.root / 'plan.txt').write_text('revised evidence')
+        for cmd, payload in [('drive', {}), ('handoff', {'input_digest': old['input_digest']})]:
+            with self.assertRaisesRegex(wf.WorkflowError, 'Referenced plan bytes changed'):
+                self.call(cmd, {'orchestration_id': frame['id'], **payload})
+        frame = self.change(frame, 'reconcile-actor', expected_decision_hash=old['decision_hash'],
+                            attempt_id=old['attempt_id'], status='cancelled',
+                            evidence={'kind': 'actor-reconciliation', 'reference': 'fixture observed termination'})
+        frame = self.change(frame, 'plan', plan_digest=wf.file_hash(self.root / 'plan.txt'),
+                            reference='sha256-file:plan.txt', required_checks=['unit'])
+        self.assertIsNone(frame['plan_acceptance'])
+        self.assertEqual(self.call('read', {'orchestration_id': frame['id']})['phase'], 'plan-review')
+        with self.assertRaises(wf.WorkflowError):
+            self.call('handoff', {'orchestration_id': frame['id'], 'input_digest': old['input_digest']})
+
+    def test_significant_decisions_require_an_independent_critic_and_manual_waits(self):
+        frame = self.record(self.prepare(self.question(self.plan(), significance='significant')))
+        critic = self.drive(frame)
+        self.assertEqual((critic['action'], critic['role'], critic['transitions']), ('delegate', 'critic', []))
+        self.assertEqual(critic['input']['prior_role_results']['resolver']['result']['rationale'], 'Test qualification.')
+        other = self.call('start', {'request_id': 'manual-budget', 'context': self.inputs.context(),
+                          'mode': 'manual', 'authority': self.inputs.authority(),
+                          'executor': self.inputs.actor('coordinator'), 'capabilities': {'independent_actors': True}})
+        other = self.change(other, 'question', question=self.inputs.question())
+        self.assertEqual(self.drive(other)['action'], 'ask-owner')
+        self.assertEqual(self.drive(self.prepare(other))['action'], 'wait-owner')
+
+    def test_accepted_revision_request_stops_before_implementation(self):
+        frame = self.record(self.prepare(self.question(self.plan())), answer='revise')
+        result = self.drive(frame)
+        self.assertEqual((result['phase'], result['transitions']), ('plan-review', ['accept-decision']))
+
+    def test_director_retains_prior_generations_and_requires_host_coordinator_binding(self):
+        module = load('budget_director_state', SCRIPTS / 'director-state.py')
+        engine = object.__new__(director.DirectorRun)
+        spec = {'role': 'worker', 'unit_id': 'child', 'parent_unit_id': 'supervisor', 'child_run_id': 'child-run'}
+        run = {'director_run_id': 'test', 'phase': 'running', 'owner': {'actor': 'owner'},
+               'supervision': {'units': {'child': {'attempts': {
+                   str(i): {**spec, 'generation': i, 'actor_id': f'actor-{i}'} for i in (1, 2)}}}}}
+        engine._load = Mock(return_value=('path', run, 'abc'))
+        with patch.object(director, 'D', module, create=True):
+            result = engine.supervise({'action': 'usage-scope', 'director_run_id': 'test'})
+        self.assertIsNone(result['actors'][0]['context_id'])
+        self.assertEqual([(a['id'], a['generation']) for a in result['actors'][1:]], [('actor-1', 1), ('actor-2', 2)])
+
+    def test_claude_message_identity_missing_cache_bucket_and_conflicting_repeats(self):
+        data = dict(zip(meter.ANTHROPIC, (5, 6, 7, 8)))
+        def row(n, **usage):
+            return {'type': 'assistant', 'sessionId': 'main', 'message': {'model': 'measured', 'id': n, 'usage': usage}}
+        raw = self.root / 'field.jsonl'
+        rows = [row('one', **data), row('one', **data), row('two', input_tokens=3),
+                row('one', **{**data, 'output_tokens': 10})]
+        raw.write_text(''.join(json.dumps(item)+'\n' for item in rows))
+        measured = meter.capture(raw, 'claude')
+        self.assertEqual(len(measured['requests']), 2)
+        self.assertIsNone(measured['requests'][1]['usage']['cache_write'])
+        self.assertIn('conflicting repeated request one', measured['issues'])
+        self.assertEqual(meter.usage('codex', {'input_tokens': 9, 'cached_input_tokens': 10,
+                                              'cache_write_input_tokens': 0, 'output_tokens': 2})['fresh_input'], None)
+
+    def test_replays_real_pairs_and_rejects_incomplete_or_inequivalent_operations(self):
+        experiment = json.loads(EXPERIMENT.read_bytes())
+        replay = meter.compare(experiment)
+        self.assertGreater(replay['pooled_ratio'], 0)
+        self.assertLess(replay['pooled_ratio'], 1000)
+        self.assertFalse(replay['target_met'])
+        self.assertEqual([pair['candidate']['requests'] for pair in replay['pairs']], [4, 4, 4, 4])
+        corrupt = [lambda ep: ep['traces'].pop(), lambda ep: ep['host_contexts'].pop(),
+                   lambda ep: ep['traces'][0]['requests'].pop(),
+                   lambda ep: ep['traces'][0]['requests'][0]['usage'].update(cache_read=None),
+                   lambda ep: ep['traces'][0]['host_totals'].update(cache_write=999),
+                   lambda ep: ep['outcome'].update(accepted=False), lambda ep: ep.update(workload_sha256='different')]
+        for edit in corrupt:
+            changed = copy.deepcopy(experiment)
+            edit(changed['pairs'][0]['candidate'])
+            self.assertIsNone(meter.compare(changed)['pooled_ratio'])
+        reused = copy.deepcopy(experiment)
+        reused['pairs'][1] = reused['pairs'][0]
+        self.assertIsNone(meter.compare(reused)['pooled_ratio'])
+
+    def test_controlled_cache_regimes_on_equivalent_accepted_local_workloads(self):
+        cache = load('budget_local_cache', CORE / 'tests/fixtures/workflow-budget/cache-control.py')
+        replay = cache.summarize(json.loads((EXPERIMENT.parent / 'cache-measured.json').read_bytes()))
+        for mode in ('baseline', 'candidate'):
+            self.assertEqual(replay['cache-disabled'][mode]['read'], 0)
+            self.assertGreater(replay['cache-enabled'][mode]['read'], 0)
+            self.assertEqual(replay['cache-disabled'][mode]['requests'], 4)
+
+
+if __name__ == '__main__':
+    unittest.main()
