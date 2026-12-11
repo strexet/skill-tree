@@ -23,7 +23,7 @@
     "scripts/run-workspaces.py": "445320e3a3353c9f470a71043d4accdfe22fdf0d386ac73dbcdcf666e50455e5",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
     "scripts/whats-next.py": "eb1e4f5bc5c5f5c3d70fb312edec043cb57408f84263f3308c00aed8bb0ff502",
-    "scripts/workflow-state.py": "bf70781f7c4ca737007f6dc64cf2d4247d2670cff2842ce2f3f0acf8a4449d93"
+    "scripts/workflow-state.py": "9217638edf6e80b4e8b7443c257b48568bd8e46d9bd1add33ff6383316aff239"
   },
   "schema": 1
 }

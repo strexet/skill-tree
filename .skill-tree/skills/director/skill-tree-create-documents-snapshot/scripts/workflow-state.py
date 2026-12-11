@@ -9549,7 +9549,8 @@ def clarification_admission(store,task_id,hook_gate=True):
             processing_helper().admit(store,record,tasks.get(task_id))
             continue
         if record['mode']=='explicit' and record['state']=='cancelled':continue
-        fresh=not clarification_stale_facts(store,record)
+        stale_facts=clarification_stale_facts(store,record,admitted_task_id=task_id)
+        fresh=not stale_facts
         for tid in record['task_ids']:
             if tid in tasks:
                 fresh=fresh and clarification_fingerprints(clarification_baselines([tasks[tid]]))[tid]==record['semantic_fingerprints'].get(tid)
@@ -9560,7 +9561,11 @@ def clarification_admission(store,task_id,hook_gate=True):
             if record['mode']=='required-interview':satisfied.append(record)
             continue
         if record['mode']=='required-interview':required.append(record)
-        elif record['state']!='cancelled':raise WorkflowError('Selected task has an open or stale clarification hold: '+record['id'])
+        elif record['state']!='cancelled':
+            reason='Selected task has an open or stale clarification hold: '+record['id']
+            if stale_facts:
+                reason+='; recheck source facts in the selected checkout: '+', '.join(stale_facts)
+            raise WorkflowError(reason)
     if required and not all(any(set(old['task_ids']).issubset(set(done['task_ids'])) and done['created_at']>=old['created_at'] for done in satisfied) for old in required):
         raise WorkflowError('Selected task has an unsatisfied required interview hold: '+required[0]['id'])
 
@@ -9582,11 +9587,40 @@ def clarification_evidence(value):
         raise WorkflowError('Actual owner answer evidence requires owner-message or submitted-answer and a nonempty reference')
     return value
 
-def clarification_stale_facts(store,record):
-    stale=[];origin=digest(str(store.source_root.resolve()).encode())
-    for key,fact in record['facts'].items():
-        if fact.get('source_origin')!=origin or any(file_hash(binding_path(store.source_root,source['path']))!=source['sha256'] for source in fact['sources']):stale.append(key)
-    return stale
+def registered_clarification_worktree(store, task_id):
+    locator=workspaces.runtime(store.root)
+    locations=(locator or {}).get('worktrees',{})
+    run_id=store.selected_run_id or store.run_id
+    if not run_id:
+        matches=[rid for rid,location in locations.items() if Path(location).resolve()==store.source_root]
+        if len(matches)!=1:
+            return False
+        run_id=matches[0]
+    location=locations.get(run_id)
+    if not location or Path(location).resolve()!=store.source_root:
+        return False
+    registry=json.loads(store.state.read_text()).get('run_registry',{})
+    run=registry.get('runs',{}).get(run_id)
+    if (not run or locator['queue_id']!=registry.get('queue_id') or run.get('workspace_state')!='ready'
+            or registry.get('claims',{}).get(task_id)!=run_id):
+        return False
+    workspaces.ensure_workspace(store,run)
+    return True
+
+
+def clarification_stale_facts(store,record,*,admitted_task_id=None):
+    origin=digest(str(store.source_root.resolve()).encode())
+    canonical_origin=digest(str(store.root.resolve()).encode())
+    accepted_origins={origin}
+    if (admitted_task_id and canonical_origin!=origin
+            and any(fact.get('source_origin')==canonical_origin for fact in record['facts'].values())
+            and registered_clarification_worktree(store,admitted_task_id)):
+        accepted_origins.add(canonical_origin)
+    return [
+        key for key,fact in record['facts'].items()
+        if fact.get('source_origin') not in accepted_origins
+        or any(file_hash(binding_path(store.source_root,source['path']))!=source['sha256'] for source in fact['sources'])
+    ]
 
 def clarification_write(store,record,writes=None):
     record.pop('session_hash',None)
