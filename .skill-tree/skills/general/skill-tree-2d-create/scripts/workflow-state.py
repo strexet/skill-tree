@@ -2874,7 +2874,7 @@ def _delivery_preservation(store, state, run, incoming, dirt):
         }
     files = {'.skill-tree/documents/future.md', '.skill-tree/history/task-outcomes.jsonl'}
     files.update(path for path in dirt if _delivery_metadata_path(path, canonical=True))
-    for name in ('clarifications', 'decisions', 'invocations', 'history/run-events'):
+    for name in ('clarifications', 'decisions', 'invocations', 'history/run-events', 'history/event-chunks'):
         directory = store.base / name
         files.update(path.relative_to(store.root).as_posix() for path in directory.rglob('*')
                      if path.is_file() or path.is_symlink())

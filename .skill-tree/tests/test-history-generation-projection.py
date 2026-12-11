@@ -62,6 +62,20 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual({p:p.read_bytes() for p in self.original},self.original)
         self.assertEqual(wf.archive_events(self.store,self.rid,restore=True)['changed'],0)
 
+    def test_local_delivery_retains_archived_payloads_outside_visible_git_dirt(self):
+        wf.archive_events(self.store,self.rid)
+        run={'id':self.rid}
+        state={'run_registry':{'runs':{self.rid:run},'event_sequences':{self.rid:4},'applied_events':[]}}
+        observed=wf._delivery_preservation(self.store,state,run,[],[])
+        chunk=next((self.store.base/'history/event-chunks').glob('*.z64'))
+        original=chunk.read_bytes()
+        chunk.write_bytes(b'independent modification')
+        with self.assertRaisesRegex(wf.WorkflowError,'preserved canonical'):
+            wf._delivery_assert_preserved(self.store,state,run,observed)
+        self.assertEqual(chunk.read_bytes(),b'independent modification')
+        chunk.write_bytes(original)
+        wf._delivery_assert_preserved(self.store,state,run,observed)
+
     def test_correct_digests_cannot_rebind_an_event_to_another_id_or_run(self):
         wf.archive_events(self.store,self.rid)
         first,second=sorted(self.original)[:2]
