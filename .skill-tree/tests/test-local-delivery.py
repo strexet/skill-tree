@@ -238,6 +238,59 @@ class LocalDeliveryTests(unittest.TestCase):
         self.finish_reviewed_fixture()
         return apply_historical_reviewed_merge(self.selected)
 
+    FINISHED_FIELDS = ('phase', 'next_action', 'pending_ids', 'required_ids', 'deferred_ids', 'processing_results')
+
+    def intake_and_process_after_finish(self, title):
+        before = {key: self.registry_run()[key] for key in self.FINISHED_FIELDS}
+        pending = wf.intake(self.selected, {'title': title + ' follow-up', 'description': 'Capture later scope.',
+                                            'expected_behavior': 'Capture later scope.'})
+        self.assertEqual({key: self.registry_run()[key] for key in self.FINISHED_FIELDS}, before)
+        queued = {task['id']: task for task in wf.parse(self.selected.text())}
+        self.assertEqual(queued[pending['id']]['queue'], 'Pending Queue')
+        promoted = wf.intake(self.selected, {'title': title + ' promoted', 'description': 'Promote later scope.',
+                                             'expected_behavior': 'Promote later scope.'})
+        body = ('Goal:\n- Promote later scope.\n\nTouch:\n- source.py\n\nValidation:\n```json\n' + json.dumps({'checks': [{
+            'id': 'behavior', 'recipe_id': 'static-inspection', 'criteria': ['Promote later scope.'], 'sources': ['source.py'],
+            'parameters': {}, 'assertion': 'Promote later scope.', 'timing': 'immediate'}]}) + '\n```\n\nAcceptance:\n- Promote later scope.\n')
+        wf.process(self.selected, {'selectors': [promoted['id'], pending['id']], 'dispositions': {
+            promoted['id']: {'status': 'promoted', 'reason': 'The later scope becomes a separate task.'},
+            pending['id']: {'status': 'retained', 'reason': 'The later scope stays queued for the owner.'}},
+            'tasks': [{'title': title + ' promoted', 'body': body, 'parent_pending_ids': [promoted['id']]}]})
+        self.assertEqual({key: self.registry_run()[key] for key in self.FINISHED_FIELDS}, before)
+        self.assertIn(pending['id'], {task['id'] for task in wf.parse(self.selected.text()) if task['queue'] == 'Pending Queue'})
+        return pending
+
+    def set_finished_run(self, **fields):
+        with self.selected.lock():
+            text = self.selected.text()
+            state = self.selected.load(text)
+            state['active_run'].update(fields)
+            self.selected.save(text, state)
+
+    def test_intake_and_processing_after_finish_leave_the_run_unchanged_and_cleanup_allowed(self):
+        """Intake and processing after a run finishes, including a run already reopened with a recorded finish
+        time and a cancelled run, leave the run phase, next action, Pending list, required and deferred IDs and
+        processing results unchanged, place the new Pending entry in the queue, and allow merge cleanup of a
+        finished run."""
+        self.start_reviewed_controller('all')
+        self.accept_scoped_source(self.tid, commit_evidence=True)
+        self.finish_reviewed_fixture()
+        finished = self.registry_run()
+        self.assertEqual(finished['phase'], 'completed')
+        self.assertTrue(finished['finished_at'])
+        self.intake_and_process_after_finish('Completed run')
+        self.set_finished_run(phase='capture-findings')
+        self.intake_and_process_after_finish('Reopened run')
+        self.set_finished_run(phase='cancelled', finished_at=None)
+        self.intake_and_process_after_finish('Cancelled run')
+        self.set_finished_run(phase='completed', finished_at=finished['finished_at'])
+        self.assertEqual({key: self.registry_run()[key] for key in self.FINISHED_FIELDS},
+                         {key: finished[key] for key in self.FINISHED_FIELDS})
+        result = apply_historical_reviewed_merge(self.selected)
+        self.assertEqual(result['delivery']['status'], 'merged')
+        self.assertEqual(result['delivery']['worktree_cleanup']['status'], 'removed')
+        self.assertFalse(self.source.exists())
+
     def test_cleanup_removes_only_owned_clean_worktree_and_preserves_evidence(self):
         self.start_reviewed_controller('all')
         outcome = self.accept_scoped_source(self.tid, commit_evidence=True)

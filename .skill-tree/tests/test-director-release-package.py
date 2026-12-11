@@ -267,6 +267,34 @@ class PackageTests(unittest.TestCase):
         self.assertFalse(any('unrelated' in value for _,value in picked),
                          'An unrelated fixture authorization setting was selected')
 
+    def test_valueless_credential_keys_reach_transport_as_git_reads_them(self):
+        """With an isolated Git configuration, a valueless boolean credential key reaches the release
+        transport as true, a valueless string key is skipped, an explicit empty helper value stays empty,
+        and no real credential helper or user configuration is read."""
+        config=self.root/'isolated-config'
+        config.write_text('[credential]\n useHttpPath\n helper\n'
+            '[credential "https://github.com/"]\n helper =\n sanitizePrompt\n username\n')
+        isolated = {key:os.environ[key] for key in ('PATH','SystemRoot','COMSPEC') if key in os.environ}
+        isolated.update(GIT_CONFIG_GLOBAL=str(config),GIT_CONFIG_NOSYSTEM='1',HOME=str(self.root),
+                        XDG_CONFIG_HOME=str(self.root),GIT_TERMINAL_PROMPT='0')
+        with patch.dict(os.environ,isolated,clear=True):
+            picked=release._authentication(self.remote)
+            seen=[]
+            real=subprocess.run
+            def capture(cmd,**options):
+                if cmd[:3]==['git','-c','http.followRedirects=false']:
+                    seen.append(options['env'])
+                return real(cmd,**options)
+            with patch.object(release.subprocess,'run',side_effect=capture):
+                read=release._git(['config','--type=bool','--get','credential.usehttppath'],self.remote,network=True)
+        self.assertEqual(picked,[('credential.usehttppath','true'),('credential.https://github.com/.helper',''),
+                                 ('credential.https://github.com/.sanitizeprompt','true')])
+        env=seen[0]
+        passed=[(env['GIT_CONFIG_KEY_'+str(i)],env['GIT_CONFIG_VALUE_'+str(i)]) for i in range(int(env['GIT_CONFIG_COUNT']))]
+        self.assertEqual(passed,picked)
+        self.assertEqual(read,b'true\n')
+        self.assertEqual((env['GIT_CONFIG_GLOBAL'],env['GIT_CONFIG_NOSYSTEM'],env['HOME']),(os.devnull,'1',str(self.root)))
+
 
 if __name__ == '__main__':
     unittest.main()

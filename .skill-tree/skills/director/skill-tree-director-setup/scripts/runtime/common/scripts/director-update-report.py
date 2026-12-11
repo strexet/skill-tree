@@ -88,6 +88,16 @@ def _recover_binding(root, old, request):
     return selected
 
 
+def _verified_prepared(value):
+    """Accept a prepared binding only when it is complete and the original still proves it."""
+    if not isinstance(value, dict) or set(value) != {'path', 'queue_id', 'repository_id', 'owner'}:
+        return None
+    try:
+        return value if bind_original(value['path'], value['queue_id']) == value else None
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
 def default_original(root):
     root = D._root(str(root))
     return _current_binding(root, D._read(root, OUTBOX + '/original-source.json')[0])
@@ -211,7 +221,7 @@ def retry(root, operation_id, occurrence_id, original=None, *, prepared_original
             {'path', 'queue_id'}, {'path', 'queue_id', 'previous_binding_sha256'})):
         return {**base, 'status': 'queued', 'reason': 'Select the original checkout and queue, or confirm a recovery.'}
     if not binding.exists() and original is None:
-        original = prepared_original or default_original(root)
+        original = default_original(root) or _verified_prepared(prepared_original)
     if not binding.exists() and original is None:
         return {**base, 'status': 'queued', 'reason': 'Select the verified original repository and queue for delivery.'}
     held = None
@@ -221,7 +231,7 @@ def retry(root, operation_id, occurrence_id, original=None, *, prepared_original
             if isinstance(original, dict) and 'previous_binding_sha256' in original:
                 selected = _recover_binding(root, held or default_original(root), original)
             elif set(original) == {'path', 'queue_id', 'repository_id', 'owner'}:
-                # The verified preview survives a temporarily disconnected original.
+                # Only the configured default or a currently verified prepared binding reaches this branch.
                 selected = original
             else:
                 D._require(set(original) == {'path', 'queue_id'}, 'Select the original checkout and queue')
