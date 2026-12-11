@@ -136,6 +136,24 @@ class ReviewCycleTests(IsolatedGitFixture):
         self.assertIs(pr.matching_publication_run({'runs': {'fixture-run': ordinary}},
             Path('.'), Path('.'), record, 'fixture-publication'), ordinary)
 
+    def test_physical_workspace_ownership_and_director_authority_across_record_generations(self):
+        delivery = {'publication':'not-requested', 'status':'review-ready',
+                    'implementation':'completed', 'order_completed':True}
+        workspace = {'base_branch':'release/example'}
+        ordinary = {'reviewed_local_delivery':{'merge_at_finish':False}, 'delivery':delivery, 'workspace':workspace}
+        legacy = {**ordinary, 'workspace':{**workspace,'dispatch_owner_token':'token'}}
+        mixed = {**legacy, 'provisioning':{'queue_id':'owned'}}
+        current = {**ordinary,'provisioning':{'owner_token':'token'}}
+        for run, physical, directed in ((ordinary,None,False),(legacy,'token',True),
+                                        (mixed,'token',False),(current,'token',False),
+                                        ({**mixed,'dispatch_workspace_sha256':'b'*64},'token',True)):
+            with self.subTest(run=run):
+                self.assertEqual(pr.ws.workspace_owner_token(run),physical)
+                self.assertEqual(pr.ws.director_dispatched(run),directed)
+                self.assertEqual(pr.requires_director_merge_commit(run),directed)
+                self.assertEqual(pr.ws.requires_worktree_locator(run),directed)
+                self.assertEqual(pr.bound_delivery_target(run),'release/example' if directed else None)
+
     def test_full_cycle_forwards_the_original_owner_instruction_to_the_pr_gate(self):
         result=pr.parameters('feature/example',{
             'instruction':'проведи задачу по полному циклу skill-tree',
@@ -1056,6 +1074,39 @@ class SuccessivePublicationTests(IsolatedGitFixture):
         self.assertNotEqual(self.invoke('operation', moved, key, key='create-pr-2',
                                         request={'head': moved['head']})[0], 0)
         self.assertEqual(carrier.read_bytes(), before)
+
+    def test_creation_recovery_preview_reads_only_the_original_owned_receipt(self):
+        remote = 'https://github.com/owner/project.git'
+        subprocess.run(['git','remote','add','origin',remote],cwd=self.root,check=True)
+        publication_id = 'e'*32
+        path = self.root/'.skill-tree/history/publications'/('pub-'+publication_id+'.json')
+        path.parent.mkdir(parents=True,exist_ok=True)
+        head = 'a'*40
+        record = {'publication_id':publication_id,'identity':{'remote':'origin',
+                  'remote_id':hashlib.sha256(remote.encode()).hexdigest(),
+                  'source_branch':'work','target_branch':'develop'},
+                  'pr_creation':{'head':head,'target_branch':'develop','operation_key':'create'},
+                  'operations':{'create':{'state':'prepared','request_digest':'b'*64}}}
+        original = json.dumps(record).encode()
+        path.write_bytes(original)
+        digest = hashlib.sha256(original).hexdigest()
+        with patch.object(pr.GitHub,'pair_history',return_value=[]) as provider:
+            code, result = self.invoke('creation-recovery-preview',{},publication_id,key='create',
+                                       expected_publication_sha256=digest)
+            self.assertEqual((code,result.get('status')),(0,'no-match'),result)
+            code, stale = self.invoke('creation-recovery-preview',{},publication_id,key='create',
+                                      expected_publication_sha256='0'*64)
+            self.assertEqual(code,2,stale)
+            self.assertEqual(path.read_bytes(),original)
+            foreign = self.root/'foreign-receipt.json'
+            path.rename(foreign)
+            path.symlink_to(foreign)
+            code, linked = self.invoke('creation-recovery-preview',{},publication_id,key='create',
+                                       expected_publication_sha256=digest)
+            self.assertEqual(code,2,linked)
+            self.assertIn('symlinks',linked['error'])
+            provider.assert_called_once_with('work','develop')
+            self.assertEqual(foreign.read_bytes(),original)
 
     def test_mixed_receipt_recovery_preview_verifies_both_cycles_without_writing(self):
         key = self.merge_first()
@@ -2428,6 +2479,46 @@ class FullCycleQualificationTests(IsolatedGitFixture):
 
 
 class ProviderCleanupTests(IsolatedGitFixture):
+    def test_retention_rejects_an_external_creation_or_later_edit_and_retries_exact_bytes(self):
+        wf = pr.owned_module('publication_evidence_workflow',CORE/'common/scripts/workflow-state.py')
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            checkout = root/'source'
+            checkout.mkdir()
+            store = wf.Store(root,route_queue=False,neutral=True)
+            rid = wf.identity('WR')
+            relative = 'result.bin'
+            original = b'\x00\xffverified'
+            (checkout/relative).write_bytes(original)
+            expected = hashlib.sha256(original).hexdigest()
+            retained = root/wf.retained_evidence_path(rid,expected,relative)
+            business = '.skill-tree/local/delivery.json'
+            real_link = os.link
+            def race(staged, destination):
+                destination.write_bytes(b'other writer')
+                return real_link(staged,destination)
+            with store.lock(), patch.object(wf.os,'link',side_effect=race):
+                with self.assertRaisesRegex(wf.WorkflowError,'appeared'):
+                    wf.retain_ignored_evidence(store,{'id':rid},checkout,relative,expected)
+            self.assertEqual(retained.read_bytes(),b'other writer')
+            retained.unlink()
+            with store.lock():
+                wf.retain_ignored_evidence(store,{'id':rid},checkout,relative,expected)
+                self.assertEqual(retained.read_bytes(),original)
+                retained.write_bytes(b'later edit')
+                with self.assertRaisesRegex(wf.WorkflowError,'Future input changed'):
+                    store.commit({business:'{}'})
+            self.assertFalse((root/business).exists())
+            self.assertEqual(retained.read_bytes(),b'later edit')
+            retained.unlink()
+            with store.lock():
+                wf.retain_ignored_evidence(store,{'id':rid},checkout,relative,expected)
+                store.commit({business:'{}'})
+            (checkout/relative).unlink()
+            with store.lock():
+                wf.retain_ignored_evidence(store,{'id':rid},checkout,relative,expected)
+            self.assertEqual(retained.read_bytes(),original)
+
     def test_cleanup_follows_exact_provider_merge_to_the_live_target(self):
         self.check_provider_cleanup(carry_after_local_review=False)
 

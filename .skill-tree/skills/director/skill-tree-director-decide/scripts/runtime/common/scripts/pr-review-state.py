@@ -14,7 +14,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-from types import SimpleNamespace
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 import uuid
@@ -632,9 +631,9 @@ REVIEW_OPERATION='skill-tree-pr-review-cycle'
 REVIEW_PHASES={'before':'before','during':'during','after':'after','before-review':'before','after-core-inspection':'during','before-pr-ready':'after'}
 
 
-def _review_path(store,publication_id):
+def _review_path(resolve,publication_id):
     if not isinstance(publication_id,str) or not re.fullmatch(r'[a-f0-9]{32}',publication_id):raise ReviewError('An exact owned publication identity is required')
-    path=store.owned('.skill-tree/history/publications/pub-'+publication_id+'.json')
+    path=resolve('.skill-tree/history/publications/pub-'+publication_id+'.json')
     if any(part.is_symlink() for part in [path,*path.parents]):raise ReviewError('Publication metadata cannot use symlinks')
     return path
 
@@ -659,7 +658,7 @@ def select_publication(store, snapshot, command, payload):
     matches = []
     merged_heads = set()
     active = None
-    while (carrier := _review_path(store, key)).exists():
+    while (carrier := _review_path(store.owned, key)).exists():
         record = json.loads(carrier.read_text())
         saved = record['identity']
         if (record.get('publication_id') != key or not same_publication_source(saved, snapshot)
@@ -697,7 +696,7 @@ def select_publication(store, snapshot, command, payload):
 def requires_director_merge_commit(run):
     delivery = run.get('delivery', {})
     return (delivery.get('required_merge_method') == 'merge'
-            or bool(run.get('reviewed_local_delivery') and run.get('workspace', {}).get('dispatch_owner_token')))
+            or bool(run.get('reviewed_local_delivery') and ws.director_dispatched(run)))
 
 
 def bound_delivery_target(run):
@@ -905,7 +904,7 @@ def creation_recovery_view(provider, record, key):
 def creation_recovery_preview(root, publication_id, payload):
     if not publication_id or not re.fullmatch(r'[a-f0-9]{32}', publication_id):
         raise ReviewError('Select an exact retained PR publication')
-    path = _review_path(SimpleNamespace(root=ws.canonical(root)), publication_id)
+    path = _review_path(ws.canonical(root).joinpath, publication_id)
     raw = _regular_input(path, 'Publication receipts', 16*1024*1024)
     if raw is None or hashlib.sha256(raw).hexdigest() != payload.get('expected_publication_sha256'):
         raise ReviewError('PR creation recovery requires the exact current publication receipt hash')
@@ -928,7 +927,7 @@ def creation_recovery_preview(root, publication_id, payload):
 
 
 def publication_recovery_preview(root, publication_id, payload):
-    carrier = _review_path(SimpleNamespace(root=ws.canonical(root)), publication_id)
+    carrier = _review_path(ws.canonical(root).joinpath, publication_id)
     raw = _regular_input(carrier, 'Publication receipts', 16*1024*1024)
     if raw is None or hashlib.sha256(raw).hexdigest() != payload.get('expected_publication_sha256'):
         raise ReviewError('Recovery preview requires the exact current publication receipt hash')
@@ -1040,7 +1039,7 @@ def existing_source_preflight(root, payload, publication_id):
         raise ReviewError('A source checkout selection requires the existing publication ID')
     wf=owned_module('pr_source_preflight_workflow',Path(__file__).with_name('workflow-state.py'))
     store=wf.Store(ws.canonical(root),allow_unselected=True,neutral=True)
-    carrier=_review_path(store,publication_id)
+    carrier=_review_path(store.owned,publication_id)
     raw = _regular_input(carrier, 'Publication receipts', 16 * 1024 * 1024)
     if raw is None:
         raise ReviewError('Select the existing exact publication and provider PR identity')
@@ -1166,7 +1165,7 @@ def prepare_review_round(store, record, publication_id, snapshot, source_checkou
         raise HandoffHold(publication_id, 'operation-reconciliation-required',
                           'Reconcile the original publication operation before starting the review round',
                           operations=pending)
-    metadata_path = _review_path(store, publication_id).relative_to(store.root).as_posix()
+    metadata_path = _review_path(store.owned, publication_id).relative_to(store.root).as_posix()
     root, _ = ws.verified_pr_source_worktree(store.root, str(source_checkout), current['source_branch'],
                                              current['head'], allowed_metadata_path=metadata_path,
                                              owned_entries=selected_owned_profile_entries(str(source_checkout)))
@@ -1276,7 +1275,7 @@ def prepare_handoff(root, payload, publication_id):
     try:
         checked = existing_source_preflight(root, source, publication_id)
         canonical = ws.canonical(root)
-        carrier = _review_path(SimpleNamespace(root=canonical), publication_id)
+        carrier = _review_path(canonical.joinpath, publication_id)
         raw = _regular_input(carrier, 'Publication receipts', 16 * 1024 * 1024)
         if raw is None or hashlib.sha256(raw).hexdigest() != checked['publication_sha256']:
             raise ReviewError('The original publication record changed during preflight')
@@ -1347,7 +1346,7 @@ def prepare_handoff(root, payload, publication_id):
 
 
 def review_phase_guard(store,context,phase):
-    publication_id=context.get('publication_id');path=_review_path(store,publication_id)
+    publication_id=context.get('publication_id');path=_review_path(store.owned,publication_id)
     if not path.is_file():raise ReviewError('The review invocation requires its existing owned publication')
     record=json.loads(path.read_text());phase=REVIEW_PHASES.get(phase,phase)
     if phase not in {'before','during','after'}:raise ReviewError('The review phase is unavailable')
@@ -1544,7 +1543,7 @@ def incorporate_review_findings(store,record,snapshot,publication_id,payload):
 def verify_review_contribution(store,chain,attempt,receipt,after):
     publication_id=receipt.get('publication_id')
     if publication_id!=chain['context'].get('publication_id') or after!=chain['context']:raise ReviewError('Review incorporation cannot substitute another publication context')
-    record=json.loads(_review_path(store,publication_id).read_text());contribution=record.get('review_plugin_contributions',{}).get(receipt.get('contribution_id'))
+    record=json.loads(_review_path(store.owned,publication_id).read_text());contribution=record.get('review_plugin_contributions',{}).get(receipt.get('contribution_id'))
     engine=owned_module('review_contribution_engine',Path(__file__).with_name('plugin-invocation.py'))
     if not contribution or contribution['chain_id']!=chain['id'] or contribution['attempt_id']!=attempt['id'] or contribution['result_digest']!=engine.digest(attempt['result']) or contribution['head']!=after['head'] or contribution['base_oid']!=after['base_oid']:raise ReviewError('The actual review contribution differs from the original returned result')
     if not contribution['findings'] or any(record.get('findings',{}).get(item['id'])!=item for item in contribution['findings']):raise ReviewError('The actual accepted review findings are missing or changed')
@@ -3261,7 +3260,7 @@ def dispatch(args):
         elif args.command=='publication-recovery-preview':
             result=publication_recovery_preview(root,args.publication_id,payload)
         elif args.command=='merge-denial-preview':
-            carrier = _review_path(SimpleNamespace(root=ws.canonical(root)),args.publication_id)
+            carrier = _review_path(ws.canonical(root).joinpath,args.publication_id)
             raw = _regular_input(carrier,'Publication receipts',16*1024*1024)
             if raw is None:
                 raise ReviewError('Merge denial preview requires the exact retained publication')
@@ -3297,7 +3296,7 @@ def dispatch(args):
                                      snapshot.get('target_branch') or args.publication_id or '',
                                      wait_seconds=ws.METADATA_LOCK_WAIT_SECONDS):
                 key = args.publication_id or select_publication(store, snapshot, args.command, payload)
-                carrier=_review_path(store,key)
+                carrier=_review_path(store.owned,key)
                 carrier_hash=hashlib.sha256(carrier.read_bytes()).hexdigest() if carrier.exists() else None
                 if args.command == 'observe' and explicit_source and 'expected_publication_sha256' in payload:
                     expected = payload['expected_publication_sha256']
