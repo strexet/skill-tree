@@ -518,9 +518,18 @@ def initial_profile_context(store, state, caller, *, replay=False):
     claimed = sorted(tid for tid, rid in state['run_registry']['claims'].items() if rid == run['id'])
     if claimed != run['initial_profile']['claimed_task_ids']:
         raise RunError('Initial profile setup requires the original reserved task claims')
+    locator_bytes = runtime_file(store.root).read_bytes()
+    locator = json.loads(locator_bytes)
+    location = {key: value for key, value in locator.items()
+                if key not in ('worktrees', 'pending_worktrees', 'unverified_worktrees')}
     return {
         'run_id': run['id'], 'queue_id': state['run_registry']['queue_id'], 'worktree': str(target),
-        'locator_sha256': hashlib.sha256(runtime_file(store.root).read_bytes()).hexdigest(),
+        'reservation': {'run': run, 'locator': location,
+                        'resources': {key: value for key, value in state['run_registry']['resources'].items()
+                                      if isinstance(value, dict) and value.get('run_id') == run['id']},
+                        'pending': locator.get('pending_worktrees', {}).get(run['id']),
+                        'unverified': run['id'] in locator.get('unverified_worktrees', [])},
+        'locator_sha256': hashlib.sha256(locator_bytes).hexdigest(),
         'state_sha256': hashlib.sha256(store.state.read_bytes()).hexdigest(),
         'registration': registration.name, 'owner': owner,
         'source_profile_sha256': run['initial_profile']['source_profile_sha256'],

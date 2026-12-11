@@ -990,10 +990,12 @@ function initialWorktreeProfile(root, request, mode) {
  }
  function verifyReservation() {
   const state = c.read(root,WORKFLOW);
-  if (state === null || c.hash(state) !== request.state_sha256 || target !== request.worktree || target === root) {
+  const stateChanged = state === null || c.hash(state) !== request.state_sha256;
+  if (state === null || target !== request.worktree || target === root || (stateChanged && !request.reservation)) {
    throw Error('The original profile handoff or exact checkout changed');
   }
-  const registry = JSON.parse(state).run_registry;
+  const checkpoint = JSON.parse(state);
+  const registry = checkpoint.run_registry;
   const run = registry?.runs?.[request.run_id];
   const hold = run?.initial_profile;
   const expectedStatus = mode === 'replay' ? 'admitted' : 'pending';
@@ -1007,7 +1009,8 @@ function initialWorktreeProfile(root, request, mode) {
   const locator = fs.readFileSync(path.join(common,'skill-tree-runtime.json'));
   const local = JSON.parse(locator);
   const registration = git(target,'rev-parse','--absolute-git-dir');
-  if (c.hash(locator) !== request.locator_sha256 || local.queue_id !== request.queue_id ||
+  const locatorChanged = c.hash(locator) !== request.locator_sha256;
+  if ((locatorChanged && !request.reservation) || local.queue_id !== request.queue_id ||
       local.canonical_root !== root || local.worktrees?.[run.id] !== target ||
       git(target,'rev-parse','--show-toplevel') !== target ||
       registration !== path.join(common,'worktrees',request.registration) ||
@@ -1015,6 +1018,24 @@ function initialWorktreeProfile(root, request, mode) {
       git(target,'rev-parse','--verify','HEAD') !== run.workspace.base_commit ||
       !same(run.workspace.cleanup_owner??null,request.owner)) {
    throw Error('The checkout or Git registration no longer matches the exact recorded worktree');
+  }
+  if (request.reservation) {
+   const {worktrees,pending_worktrees={},unverified_worktrees=[],...location} = local;
+   const map = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+   if (checkpoint.format !== 'skill-tree-future' || checkpoint.schema !== 3 || registry.schema !== 1 ||
+       !map(registry.resources) || !map(worktrees) || !map(pending_worktrees) || !Array.isArray(unverified_worktrees) ||
+       new Set(unverified_worktrees).size !== unverified_worktrees.length ||
+       unverified_worktrees.some(id=>typeof id !== 'string' || !Object.hasOwn(worktrees,id)) ||
+       Object.entries(pending_worktrees).some(([id,p])=>!/^WR-[a-f0-9-]{36}$/.test(id) || typeof p !== 'string' || !path.isAbsolute(p)))
+    throw Error('Unsupported worktree reservation or machine-local run locator');
+   const resources = Object.fromEntries(Object.entries(registry.resources).filter(([,row])=>row?.run_id===run.id));
+   if (!same(request.reservation, {run,resources,locator:location,pending:pending_worktrees[run.id]??null,
+                                  unverified:unverified_worktrees.includes(run.id)}))
+    throw Error('The original run reservation or selected worktree locator changed');
+   // A concurrent queue operation can publish a new checkout. Read the current
+   // physical registrations and reserved peers before using an older handoff.
+   if ((stateChanged || locatorChanged) && !isolatedDestination(common,local))
+    throw Error('The reserved profile destination now overlaps another checkout');
   }
   if (request.owner) {
    const owner = c.readJson(registration,'skill-tree-owner.json');
@@ -1031,9 +1052,8 @@ function initialWorktreeProfile(root, request, mode) {
   return {profile:verified,baseline:run.workspace.base_commit,registration};
  }
  const {profile:original,baseline,registration} = verifyReservation();
- function isolatedDestination() {
-  const common = path.resolve(root,git(root,'rev-parse','--git-common-dir'));
-  const locator = c.readJson(common,'skill-tree-runtime.json');
+ function isolatedDestination(common=path.resolve(root,git(root,'rev-parse','--git-common-dir')),
+                              locator=c.readJson(common,'skill-tree-runtime.json')) {
   const native = git(root,'worktree','list','--porcelain','-z').split('\0')
    .filter(field=>field.startsWith('worktree ')).map(field=>field.slice('worktree '.length));
   const peers = native.filter(checkout=>checkout!==root&&checkout!==target);

@@ -302,6 +302,102 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
         self.assertIn('Active controller must checkpoint', refresh.stderr)
         self.assertEqual(canonical_profile.read_bytes(), original)
 
+    def test_two_initial_profiles_survive_unrelated_queue_and_locator_changes(self):
+        first, first_task, first_path, canonical, original, _ = self.installed_web_profile_fixture()
+        second_task = self.task('Admit the second isolated checkout')
+        second_path = self.base/'second'
+        selected = wf.Store(first_path, first['id'])
+        actual_installer = wf.owned_profile_installer
+        calls = []
+        admitted = {}
+
+        def interleave(store, request, mode, **kwargs):
+            calls.append((store.run_id, mode))
+            if mode == 'install':
+                if store.run_id == first['id']:
+                    second = self.start(second_task, worktree=str(second_path))
+                    peer = wf.Store(second_path, second['id'])
+                    admitted[second['id']] = wf.prepare_worktree_profile(peer)
+                else:
+                    wf.intake(wf.Store(self.root, neutral=True), {
+                        'title':'Independent queue change', 'description':'Record an unrelated fixture task.',
+                        'expected_behavior':'Preserve both selected worktree profiles.'})
+            return actual_installer(store, request, mode, **kwargs)
+
+        with patch.object(wf, 'owned_profile_installer', side_effect=interleave):
+            admitted[first['id']] = wf.prepare_worktree_profile(selected)
+        state = selected.load()['run_registry']
+        self.assertEqual(len(admitted), 2)
+        self.assertEqual(set(state['claims']), {first_task, second_task})
+        self.assertEqual(canonical.read_bytes(), original)
+        for rid, response in admitted.items():
+            checkout = self.location(state['runs'][rid])
+            self.assertEqual(response['status'], 'admitted')
+            self.assertEqual([mode for run,mode in calls if run == rid], ['install','verify'])
+            receipt = ws.linked_registration(self.root, checkout)/'skill-tree-initial-runtime.json'
+            self.assertEqual(state['runs'][rid]['initial_profile']['runtime_receipt_sha256'], wf.file_hash(receipt))
+            self.assertEqual(wf.prepare_worktree_profile(wf.Store(checkout, rid)), response)
+
+    def test_stale_initial_handoff_preserves_ownership_claims_and_overlap_boundaries(self):
+        run, task, path, canonical, original, _ = self.installed_web_profile_fixture()
+        rid = run['id']
+        store = wf.Store(path, rid)
+        request = ws.initial_profile_context(store, store.load(), path)
+        wf.intake(wf.Store(self.root, neutral=True), {
+            'title':'Unrelated queue generation', 'description':'Record a separate fixture request.',
+            'expected_behavior':'Preserve the selected worktree profile.'})
+        state_file,locator_file = self.store.state,ws.runtime_file(self.root)
+        def rejects(file, change, error):
+            before = file.read_bytes()
+            data = json.loads(before)
+            change(data)
+            try:
+                ws.atomic(file, data)
+                with self.assertRaisesRegex(wf.WorkflowError, error):
+                    wf.initial_profile_installer(store, request, 'install')
+                self.assertFalse((path/ws.PROFILE_FILE).exists())
+            finally:
+                file.write_bytes(before)
+
+        with self.assertRaisesRegex(wf.WorkflowError,'original profile handoff'):
+            wf.initial_profile_installer(store, {k:v for k,v in request.items() if k != 'reservation'}, 'install')
+        rejects(state_file, lambda s:s['run_registry']['runs'][rid].update(next_action='Review the new hold'),
+                'original run reservation')
+        rejects(state_file, lambda s:s['run_registry']['claims'].pop(task), 'original claims')
+        rejects(state_file, lambda s:s['run_registry']['resources'].update({'fixture':{'run_id':rid}}),
+                'original run reservation')
+        rejects(locator_file, lambda l:l['worktrees'].update({rid:str(self.base/'different')}), 'Git registration')
+        rejects(locator_file, lambda l:l.update(unverified_worktrees=[rid]), 'selected worktree locator')
+        rejects(locator_file, lambda l:l.update(unverified_worktrees='invalid'), 'Unsupported worktree reservation')
+        rejects(locator_file, lambda l:l.update(pending_worktrees={wf.identity('WR'):str(path/'reserved')}), 'overlaps')
+        registration = ws.linked_registration(self.root, path)
+        rejects(registration/'skill-tree-owner.json', lambda o:o.update(token='foreign'), 'ownership record')
+        rejects(canonical, lambda p:p.update(project_root=str(self.base/'moved')), 'canonical profile generation')
+        self.assertEqual(canonical.read_bytes(), original)
+        self.call(self.root, 'worktree', 'add', '--detach', path/'native-peer', 'HEAD')
+        with self.assertRaisesRegex(wf.WorkflowError,'overlaps'):
+            wf.initial_profile_installer(store, request, 'install')
+        self.assertFalse((path/ws.PROFILE_FILE).exists())
+
+    def test_initial_profile_keeps_the_selected_reservation_through_acknowledgement(self):
+        run, _, path, _, _, _ = self.installed_web_profile_fixture()
+        selected = wf.Store(path, run['id'])
+        acknowledge = wf.resume_admission
+
+        def change_before_acknowledgement(store, **kwargs):
+            with store.lock():
+                text = store.text()
+                state = store.load(text)
+                state['active_run']['next_action'] = 'Inspect the changed reservation'
+                store.save(text, state)
+            return acknowledge(store, **kwargs)
+
+        with patch.object(wf, 'resume_admission', side_effect=change_before_acknowledgement):
+            with self.assertRaisesRegex(wf.WorkflowError, 'changed before acknowledgement'):
+                wf.prepare_worktree_profile(selected)
+        self.assertEqual(selected.load()['active_run']['initial_profile']['status'], 'pending')
+        self.assertTrue((ws.linked_registration(self.root,path)/'skill-tree-initial-runtime.json').is_file())
+
     def test_initial_profile_keeps_the_install_barrier_for_overlapping_general_worktrees(self):
         first, first_task, first_path, canonical_profile, original, _ = self.installed_web_profile_fixture(flavor='general')
         peer_registration = ws.linked_registration(self.root,first_path)
