@@ -3628,7 +3628,7 @@
   "configuration_digest": "6d3ff485932b2d0e61dec8828353a99b59ce0dc22f639e2575d5e48eb6526f2b",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "6879d419dc4769c9c7f233d293eac982290839f65a165d45f2fc01a1867780f1",
+  "identity": "b715eeb479b03b6ea2cf259b8a751a575c05b5268cf7850419e733275c959758",
   "operation": "skill-tree-game-design-mechanics",
   "operations": {
     "skill-tree-2d": {
@@ -3761,7 +3761,7 @@
     "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "7c778898e245dfbf6e43e69bd446005255c1dfb363a264d440024e8ffc316f41",
-    "references/validation-policy.md": "4a411d09f2f1a86591c85a1461de1f8de95596b56c55e922d8097b939a58cbda",
+    "references/validation-policy.md": "976ed9ce1538c44c63f7eebd2ef3c3b46adc708cc98b347b1b58fcc866c1175a",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "527da281631729c8a1696f4a0fc04c3f193253044068ffd300e4147c15a9bb77",
     "scripts/director-dispatch.py": "3d017019f8d24af7a71774d471a25a092c3cbd968b374ab8a6346e446cfefb74",
@@ -3778,7 +3778,7 @@
     "scripts/run-workspaces.py": "0ec298fefaab4d032f18c871041e19276a90925a08f27861c65421310a18a255",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
-    "scripts/workflow-state.py": "0c14dcd9e8f7a2af18a7e631f4f5bc20089ac8839f458648c57da43b03069f2b"
+    "scripts/workflow-state.py": "4f7f32fd91f08824d6d533712c80e0f01ba486020b498beed8ebc9423c8f9947"
   },
   "packages": {},
   "parameter_defaults": {},

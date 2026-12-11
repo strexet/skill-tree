@@ -797,6 +797,66 @@ def bind_full_cycle_qualification(record, run, snapshot, payload, params=None):
             state['phase']='code-review'
 
 
+def focused_feedback(root, payload):
+    """Run repository-declared early checks. Only the ordinary final phase can attest publication."""
+    fields = {'base_oid', 'head', 'assertions', 'execute'}
+    if (set(payload) - fields or type(payload.get('execute', False)) is not bool
+            or not isinstance(payload.get('assertions'), list)
+            or not all(isinstance(item, str) and item for item in payload['assertions'])):
+        raise ReviewError('Focused feedback requires exact assertions, head and base')
+    base, head = payload.get('base_oid'), payload.get('head')
+    if not all(isinstance(item, str) and re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', item) for item in (base, head)):
+        raise ReviewError('Focused feedback requires exact commit IDs')
+    if (ws.local_git_text(root, 'rev-parse', 'HEAD') != head
+            or ws.local_git(root, 'merge-base', '--is-ancestor', base, head, accepted=(0, 1)).returncode):
+        raise ReviewError('The selected checkout differs from the feedback candidate')
+    config_path = '.skill-tree/config/check-selection.json'
+    policy = json.loads(ws.local_git(root, 'show', head + ':' + config_path).stdout)
+    checks, fallback = policy.get('checks'), policy.get('fallback')
+    if not isinstance(checks, list) or not isinstance(fallback, list) or not fallback:
+        raise ReviewError('Declare the applicable focused tests and full fallback in check-selection.json')
+    paths = ws.local_git_paths(root, 'diff', '--name-only', '--no-renames', '-z', base, head)
+    requested = set(payload['assertions'])
+    applicable = [item for item in checks if item.get('assertion') in requested]
+    declared = {path for item in applicable for path in item.get('paths', [])}
+    covered = {item['assertion'] for item in applicable}
+    generated = policy.get('generated', {})
+    generation_checks = generated.get('checks', [])
+    derived = {path for path in paths if generation_checks and (
+        path in generated.get('files', []) or any(path.startswith(prefix) for prefix in generated.get('directories', [])))}
+    unknown = sorted(set(paths) - declared - derived)
+    use_fallback = bool(unknown or not paths.intersection(declared) or not requested or covered != requested)
+    selection = fallback if use_fallback else applicable + (generation_checks if derived else [])
+    commands = []
+    for item in selection:
+        argv = item.get('argv')
+        if not isinstance(argv, list) or not argv or not all(isinstance(word, str) and word for word in argv):
+            raise ReviewError('Every feedback check requires an argv list')
+        if argv not in commands:
+            commands.append(argv)
+    result = {'head': head, 'base_oid': base, 'lane': 'full' if use_fallback else 'focused',
+              'assertions': sorted(requested), 'unknown_paths': unknown, 'generated_paths': sorted(derived), 'commands': commands,
+              'final_validation_required': True}
+    if not payload.get('execute'):
+        return result
+    def current():
+        return (ws.local_git_text(root, 'rev-parse', 'HEAD') == head
+                and exact_committed_source(root, head))
+    if not current():
+        raise ReviewError('Check execution needs the exact committed candidate and its owned profile')
+    evidence = []
+    for argv in commands:
+        child = subprocess.run(argv, cwd=root, capture_output=True)
+        evidence.append({'argv': argv, 'exit_code': child.returncode,
+                         'stdout_sha256': hashlib.sha256(child.stdout).hexdigest(),
+                         'stderr_sha256': hashlib.sha256(child.stderr).hexdigest()})
+        if not current():
+            return {**result, 'status': 'stale', 'evidence': evidence}
+        if child.returncode:
+            return {**result, 'status': 'failed', 'evidence': evidence}
+    return {**result, 'status': 'passed', 'evidence': evidence}
+
+
 def creation_recovery_view(provider, record, key):
     """Observe the original create effect. This path makes exactly one kind of provider request, GET."""
     creation = record.get('pr_creation') or {}
@@ -3058,7 +3118,7 @@ def publication_complete(record):
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command',choices=['parameters','preflight','prepare-handoff','prepare-review-round','init','observe','review','ready','receipt-read','merge-gate','merge-denial-preview','publication-recovery-preview','creation-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
+    parser.add_argument('command',choices=['parameters','preflight','focused-feedback','prepare-handoff','prepare-review-round','init','observe','review','ready','receipt-read','merge-gate','merge-denial-preview','publication-recovery-preview','creation-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
     parser.add_argument('root',type=Path);parser.add_argument('--input',type=Path,required=True);parser.add_argument('--publication-id')
     parser.add_argument('--compact-receipts',type=Path,metavar='DIR',
                         help='Return compact readiness and retain the complete readiness output in DIR.')
@@ -3101,6 +3161,8 @@ def dispatch(args):
             result=existing_source_preflight(root,payload,args.publication_id) if explicit_source else preflight(root,payload)
         elif args.command=='prepare-handoff':
             result=prepare_handoff(root,payload,args.publication_id)
+        elif args.command=='focused-feedback':
+            result=focused_feedback(root,payload)
         elif args.command=='creation-recovery-preview':
             result=creation_recovery_preview(root,args.publication_id,payload)
         elif args.command=='publication-recovery-preview':
@@ -3412,7 +3474,8 @@ def dispatch(args):
                 if name in result:
                     summary[name] = result[name]
             result = summary
-        print(json.dumps(result,indent=2,ensure_ascii=False));return 0
+        print(json.dumps(result,indent=2,ensure_ascii=False))
+        return 1 if args.command=='focused-feedback' and result.get('status') in {'failed','stale'} else 0
     except HandoffHold as exc:
         print(json.dumps(exc.result,ensure_ascii=False));return 2
     except (ReviewError,ws.RunError,OSError,ValueError,KeyError,subprocess.TimeoutExpired) as exc:
