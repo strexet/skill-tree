@@ -143,6 +143,52 @@ class ReviewCycleTests(IsolatedGitFixture):
         })
         self.assertTrue(result['authorization']['merge'])
         self.assertEqual(result['authorization']['target_branch'],'develop')
+    def test_sequenced_release_keeps_its_branch_pair_out_of_current_pr_parameters(self):
+        for instruction in (
+            'После проверок и ревью смержи общий PR в `develop`, затем выпусти патч-релиз из `develop` в `main`.',
+            'PR from `feature/example` to `develop` then merge into `develop`. Then publish a patch release from develop to main.',
+        ):
+            with self.subTest(instruction=instruction):
+                params = pr.parameters('feature/example', {
+                    'instruction': instruction, 'source_branch': 'feature/example',
+                    'target_branch': 'develop', 'merge': True,
+                })
+                self.assertEqual((params['source_branch'], params['target_branch']), ('feature/example', 'develop'))
+                self.assertTrue(params['authorization']['merge'])
+                self.assertEqual(params['authorization']['instruction_digest'],
+                                 pr.digest(pr.instructions(pr.instruction_lines(instruction))))
+
+    def test_sequenced_release_does_not_hide_conflicting_pr_directives(self):
+        release = 'Then release from develop to main. '
+        review_only = pr.parameters('feature/example', {'instruction': 'PR without merge. ' + release})
+        self.assertFalse(review_only['authorization']['merge'])
+        with self.assertRaisesRegex(pr.ReviewError, 'Conflicting target_branch'):
+            pr.parameters('feature/example', {'instruction': 'PR from feature/example to develop. '
+                                              + 'Then merge into release/candidate. ' + release})
+        with self.assertRaisesRegex(pr.ReviewError, 'Conflicting explicit merge instructions'):
+            pr.parameters('feature/example', {'instruction': 'PR without merge. Then merge into develop. ' + release})
+
+    def test_sequenced_release_cannot_supply_or_revoke_pr_merge_authority(self):
+        for release_option in ('with merge', 'merge=true'):
+            with self.subTest(release_option=release_option):
+                params = pr.parameters('feature/example', {
+                    'instruction': f'Review the PR. Then release from `develop` to `main` {release_option}.',
+                })
+                self.assertFalse(params['authorization']['merge'])
+        params = pr.parameters('feature/example', {
+            'instruction': 'Then merge into develop. Then release from develop to main without merge.',
+        })
+        self.assertTrue(params['authorization']['merge'])
+        for ambiguous in (
+            'Then release from develop to main and disable merge for the PR.',
+            'Then release from `develop` to `main` and then publish the release with merge.',
+            'Then release from `develop` to `main`; then merge the release branch.',
+            'Then release from `develop` to `main`; actually, from `feature/example` to `staging`.',
+            'Then release from `develop` to `main`, and do not merge yet.',
+        ):
+            with self.subTest(ambiguous=ambiguous), self.assertRaisesRegex(pr.ReviewError, 'Separate a PR instruction'):
+                pr.parameters('feature/example', {'instruction': 'Review the PR. ' + ambiguous})
+
     def test_literal_examples_and_non_owner_booleans_never_authorize_merge(self):
         for instruction in ['Create a PR. The documentation example is `merge=true`.',
                             'Create a PR. Example: ``merge=true``.',
