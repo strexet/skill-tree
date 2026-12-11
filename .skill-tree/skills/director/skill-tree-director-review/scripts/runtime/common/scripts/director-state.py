@@ -2084,12 +2084,18 @@ def main(argv=None):
         result = {'ok': False, 'error': str(error), 'prerequisite': error.prerequisite}
         if hasattr(error, 'operation_id'):
             result['operation_id'] = error.operation_id
+        observation = WF.error_observation(error, args.command)
+        if observation:
+            result['producer_observation'] = observation
         print(WF.dump(result), end='')
         return 2
     except (ValueError, OSError, subprocess.TimeoutExpired) as error:
         result = {'ok': False, 'error': str(error)}
         if hasattr(error, 'operation_id'):
             result['operation_id'] = error.operation_id
+        observation = WF.error_observation(error, args.command)
+        if observation:
+            result['producer_observation'] = observation
         print(WF.dump(result), end='')
         return 2
     print(WF.dump(result), end='')

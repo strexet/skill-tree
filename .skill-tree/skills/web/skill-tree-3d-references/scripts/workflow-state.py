@@ -892,11 +892,47 @@ def intake(store,payload):
 WORKFLOW_ERRORS = '.skill-tree/history/workflow-errors/'
 
 
+def workflow_error_site(code):
+    """Fingerprint the loaded raising code even if the script changes before capture."""
+    import marshal
+    return {'module': Path(code.co_filename).name, 'function': code.co_name,
+            'python': sys.implementation.cache_tag, 'code_sha256': digest(marshal.dumps(code))}
+
+
+def error_observation(exception, command):
+    # Report the innermost Python raise site only when it belongs to this bundle.
+    trace = exception.__traceback__
+    if trace is None:
+        return None
+    while trace.tb_next is not None:
+        trace = trace.tb_next
+    code = trace.tb_frame.f_code
+    if Path(code.co_filename).resolve().parent != Path(__file__).resolve().parent:
+        return None
+    witness = {'kind': 'python-raise-site', 'command': command, **workflow_error_site(code),
+               'error_sha256': digest(str(exception).encode())}
+    return {**witness, 'observation_sha256': digest(dump(witness).encode())}
+
+
+def validate_error_observation(observation, message):
+    keys = {'kind', 'command', 'module', 'function', 'python', 'code_sha256', 'error_sha256', 'observation_sha256'}
+    if not isinstance(observation, dict) or set(observation) != keys:
+        raise WorkflowError('Invalid workflow error producer observation')
+    witness = {k: v for k, v in observation.items() if k != 'observation_sha256'}
+    if (witness['kind'] != 'python-raise-site'
+            or any(not isinstance(value, str) or not value or len(value) > 256 for value in witness.values())
+            or not re.fullmatch(r'[A-Za-z0-9._-]+[.]py', witness['module'])
+            or not re.fullmatch(r'[a-f0-9]{64}', witness['code_sha256'])
+            or witness['error_sha256'] != digest(message.encode())
+            or observation['observation_sha256'] != digest(dump(witness).encode())):
+        raise WorkflowError('Workflow error observation does not match the retained error response')
+
+
 def workflow_error_request(payload):
     fields = {'occurrence_id', 'component', 'signature', 'title', 'phase', 'revision', 'environment',
               'error', 'inputs', 'steps', 'reproduction', 'expected_behavior', 'observed_behavior',
               'impact', 'recovery_status', 'evidence'}
-    optional = {'task_id', 'run_id'}
+    optional = {'task_id', 'run_id', 'producer_observation'}
     if (not isinstance(payload, dict) or not fields <= payload.keys()
             or payload.keys() - fields - optional - {'expected_source_hash'}):
         raise WorkflowError('Workflow error capture requires the documented occurrence evidence')
@@ -920,6 +956,8 @@ def workflow_error_request(payload):
         if (not isinstance(values, list) or (key == 'steps' and not values)
                 or any(not isinstance(value, str) or not value.strip() for value in values)):
             raise WorkflowError('Workflow error evidence requires an ordered list of ' + key)
+    if 'producer_observation' in payload:
+        validate_error_observation(payload['producer_observation'], payload['error'])
     report = {key: payload[key] for key in payload if key != 'expected_source_hash'}
     if len(dump(report).encode()) > 128 * 1024:
         raise WorkflowError('Workflow error evidence exceeds the 128 KiB report limit')
@@ -943,7 +981,30 @@ def read_workflow_error_record(store, relative):
     return data, sha
 
 
-def capture_error(store, payload, *, expected_queue_id=None):
+def workflow_error_provenance(store, occurrence_id):
+    """Read identity evidence without migrating or rewriting historical occurrences."""
+    if not valid_id(occurrence_id, 'ER'):
+        raise WorkflowError('Select an exact workflow error occurrence')
+    path = store.owned(WORKFLOW_ERRORS + 'occurrences/' + occurrence_id.lower() + '.json')
+    raw = path.read_bytes()
+    receipt = json.loads(raw)
+    report = receipt.get('report')
+    if not isinstance(report, dict) or report.get('occurrence_id') != occurrence_id:
+        raise WorkflowError('Workflow error occurrence identity differs')
+    fingerprint = digest(dump([report.get('component'), report.get('signature')]).encode())
+    if receipt.get('fingerprint') != fingerprint or receipt.get('request_sha256') != digest(dump(report).encode()):
+        raise WorkflowError('Workflow error occurrence digest differs')
+    group = json.loads(store.owned(WORKFLOW_ERRORS + fingerprint + '.json').read_bytes())
+    match = [row for row in group['occurrences'] if row.get('id') == occurrence_id]
+    sha = digest(raw)
+    if (group.get('fingerprint') != fingerprint or len(match) != 1
+            or match[0].get('sha256') != sha or match[0].get('pending_id') != receipt.get('pending_id')):
+        raise WorkflowError('Workflow error occurrence and group evidence differ')
+    return {'occurrence_id': occurrence_id, 'receipt_sha256': sha, **receipt.get('provenance', {
+        'producer': {'kind': 'unknown'}, 'recorder': {'kind': 'unknown'}, 'receiver': {'queue_id': None}})}
+
+
+def capture_error(store, payload, *, expected_queue_id=None, recording_route=None):
     if not store.neutral or store.run_id is not None:
         raise WorkflowError('Workflow error capture requires standalone canonical routing')
     report = workflow_error_request(payload)
@@ -1010,6 +1071,11 @@ def capture_error(store, payload, *, expected_queue_id=None):
             text, _ = intake_item(text, state, item, None, pending_id, attach_to_run=False)
         recorded = {'schema': 1, 'fingerprint': fingerprint, 'pending_id': pending_id,
                     'created': not live, 'recorded_at': now(), 'request_sha256': request_sha, 'report': report}
+        recorded['provenance'] = {
+            'producer': report.get('producer_observation', {'kind': 'unknown'}),
+            'recorder': {'route': recording_route or 'direct-core', **workflow_error_site(capture_error.__code__)},
+            'receiver': {'queue_id': (state.get('run_registry') or {}).get('queue_id') or expected_queue_id},
+        }
         evidence = dump(recorded)
         occurrences.append({'id': occurrence_id, 'pending_id': pending_id, 'sha256': digest(evidence.encode())})
         store.save(text, state, {group_path: dump(group), evidence_path: evidence})
@@ -10357,7 +10423,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','validation-impact','validation-preflight','runs','export-run','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','workflow-error-provenance','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','validation-impact','validation-preflight','runs','export-run','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--standalone',action='store_true',help='Use the canonical queue and selected checkout without attaching to a registered controller.')
     parser.add_argument('--preview',type=Path,help='Retained Force Process Preview JSON')
@@ -10376,6 +10442,11 @@ def main(argv=None):
                 raise WorkflowError('Force Process evidence inspection uses the selected proposal without mutation or controller flags')
             store = Store(args.root, allow_unselected=True, neutral=True)
             print(dump(force_process_evidence(store, cmd, args.input, args.preview, args.receipt, args.expected_preview_sha256)), end='')
+            return 0
+        if cmd=='workflow-error-provenance':
+            if args.apply or args.input or args.run_id or args.standalone or args.direct_project:
+                raise WorkflowError('Occurrence provenance accepts a read-only exact occurrence ID')
+            print(dump(workflow_error_provenance(Store(args.root, allow_unselected=True, neutral=True), args.id)), end='')
             return 0
         if cmd=='completion-prose-preview':
             if args.apply or args.id or args.names is not None or args.expected_source_hash or args.direct_project:
@@ -10533,7 +10604,12 @@ def main(argv=None):
         else:result={'removed' if args.apply else 'candidates':prune(store,args.apply)}
         print(json.dumps(result,ensure_ascii=True,indent=2,sort_keys=True)+'\n' if cmd in HOOK_COMMANDS else dump(result),end='');return 0
     except (WorkflowError,workspaces.RunError,OSError,json.JSONDecodeError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
-        print(dump({'ok':False,'error':str(exc),**workspaces.lock_error_details(exc,args.command)}),end='');return 2
+        result = {'ok': False, 'error': str(exc), **workspaces.lock_error_details(exc, args.command)}
+        observation = error_observation(exc, args.command)
+        if observation:
+            result['producer_observation'] = observation
+        print(dump(result), end='')
+        return 2
 if __name__=='__main__':
     if sys.argv[1:]==['_local-check-child']:
         try:

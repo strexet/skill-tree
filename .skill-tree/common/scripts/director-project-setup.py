@@ -272,7 +272,8 @@ def run(raw_root, command, request):
             raise D.DirectorError('Select an available registered Director area')
         D._require(request['queue_id'] == queue_id, 'Workflow error queue ownership changed')
         store = D.WF.Store(checkout, allow_unselected=True, neutral=True)
-        receipt = D.WF.capture_error(store, request['report'], expected_queue_id=queue_id)
+        receipt = D.WF.capture_error(store, request['report'], expected_queue_id=queue_id,
+                                     recording_route='director-project-capture-error')
         return {**receipt, 'project_id': project_id, 'queue_id': queue_id}
     if command == 'project-init':
         if request is not None:
