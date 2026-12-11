@@ -42,6 +42,8 @@ class RepositoryValidationTests(unittest.TestCase):
             for relative in source_paths:
                 shutil.copytree(ROOT / relative, repo / '.skill-tree' / relative,
                                 ignore=shutil.ignore_patterns('__pycache__'))
+            fixture_test = 'tests/test-director-gdd-evidence-fixture.py'
+            shutil.copy2(ROOT / fixture_test, repo / '.skill-tree' / fixture_test)
             for name in ['AGENTS.md','CLAUDE.md','GEMINI.md','README.md','LICENSE','package.json','install.sh','install.ps1']:
                 shutil.copy2(ROOT.parent/name,repo/name)
             installation=repo/'.skill-tree/installation'

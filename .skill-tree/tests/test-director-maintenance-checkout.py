@@ -151,25 +151,23 @@ class MaintenanceCheckoutTests(unittest.TestCase):
         self.assertFalse((self.service/'sources/projects/new-project').exists())
 
     def test_global_rewrite_and_distinct_push_endpoint_are_rejected(self):
-        config_home = self.root / 'user-settings'
-        config = config_home / 'git/config'
-        config.parent.mkdir(parents=True)
+        config = self.root / 'fixture-git-config'
         alternate = (self.root / 'other').as_uri()
         subprocess.run(['git', 'config', '--file', str(config), 'url.' + alternate + '.insteadOf', self.seed.as_uri()],
                        check=True, capture_output=True)
-        with patch.dict(os.environ, {'XDG_CONFIG_HOME': str(config_home)}):
+        with patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': str(config)}):
             with self.assertRaisesRegex(ValueError, 'effective upstream'):
                 maintenance.prepare(self.service, 'game')
         self.assertFalse((self.service/'sources/skill-tree').exists())
         subprocess.run(['git','config','--file', str(config),'--unset-all','url.' + alternate + '.insteadOf'],check=True)
         subprocess.run(['git','config','--file', str(config),'url.' + alternate + '.pushInsteadOf',self.seed.as_uri()],check=True)
-        with patch.dict(os.environ, {'XDG_CONFIG_HOME': str(config_home)}):
+        with patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': str(config)}):
             with self.assertRaisesRegex(ValueError, 'effective upstream'):
                 maintenance.prepare(self.service, 'game')
         self.assertFalse((self.service/'sources/skill-tree').exists())
         result = maintenance.prepare(self.service, 'game')
         checkout = Path(result['checkout'])
-        with patch.dict(os.environ, {'XDG_CONFIG_HOME': str(config_home)}):
+        with patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': str(config)}):
             with self.assertRaisesRegex(ValueError, 'effective upstream'):
                 maintenance.inspect(self.service, 'game')
             with self.assertRaisesRegex(ValueError, 'effective upstream'):

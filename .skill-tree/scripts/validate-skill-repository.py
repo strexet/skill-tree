@@ -18,6 +18,36 @@ REVIEWED_ARCHIVES={
     'history/research/processing115-plan.md':'7c0c502bfa81a0613989dbe34f8cfd9ff83f967d8da5a45b2cf5c851acb5cb40',
 }
 
+GDD_REPORT = 'tests/fixtures/director/gdd-evidence/report.json'
+GDD_SOURCES = (
+    'common/scripts/director-plan-adapters.py',
+    'common/scripts/director-evidence.py',
+    'domains/director/capabilities.json',
+    'tests/test-director-gdd-evidence-fixture.py',
+    'tests/fixtures/director/gdd-evidence/accepted-rule.json',
+)
+
+
+def gdd_source_digests(core):
+    return {path: hashlib.sha256((core / path).read_bytes()).hexdigest() for path in GDD_SOURCES}
+
+
+def gdd_source_errors(core):
+    try:
+        report = json.loads((core / GDD_REPORT).read_bytes())
+        expected = gdd_source_digests(core)
+    except (OSError, ValueError) as error:
+        return [f'Cannot verify Director GDD fixture source evidence: {error}']
+    recorded = report.get('source_digests') if isinstance(report, dict) else None
+    if not isinstance(recorded, dict):
+        return ['Director GDD fixture report has no source digests']
+    mismatched = sorted(path for path in expected.keys() | recorded.keys()
+                        if expected.get(path) != recorded.get(path) or path not in expected)
+    if mismatched:
+        return ['Refresh Director GDD evidence through the fixture for ' + ', '.join(mismatched)]
+    return []
+
+
 def validate(strict=False):
     core=Path(__file__).resolve().parents[1];repo=core.parent;errors=[]
     local_roots=(core/'installation',core/'local/run-stories')
@@ -77,6 +107,8 @@ def validate(strict=False):
         probes=p.get('detect',[])
         if probes and all(d.get('kind')=='directory' for d in probes) and not p.get('soft'):errors.append('Directory-only provider must be soft: '+p['id'])
     if strict:
+        if 'director' in registry['flavors']:
+            errors.extend(gdd_source_errors(core))
         rulepath=core/'common/scripts/validate-document-rules.py';spec=importlib.util.spec_from_file_location('document_rules',rulepath);rules=importlib.util.module_from_spec(spec);spec.loader.exec_module(rules)
         for path in [*core.rglob('*.md'),repo/'README.md',repo/'AGENTS.md',repo/'CLAUDE.md',repo/'GEMINI.md']:
             if any(path.is_relative_to(root) for root in local_roots):continue

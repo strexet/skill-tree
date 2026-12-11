@@ -6,6 +6,7 @@ import importlib.util
 import json
 from pathlib import Path
 import platform
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ FIXTURE = SOURCE / 'tests/fixtures/director/gdd-evidence'
 spec = importlib.util.spec_from_file_location('director_gdd_evidence', SOURCE / 'common/scripts/director-evidence.py')
 EVIDENCE = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(EVIDENCE)
+SOURCE_VALIDATION = runpy.run_path(str(SOURCE / 'scripts/validate-skill-repository.py'))
 WF, WS = EVIDENCE.D.WF, EVIDENCE.D.WS
 CRITERION = 'Record the exact fixture rule observed by the consumer.'
 CHECK = 'inspect-design-rule'
@@ -265,15 +267,12 @@ def observe(fixture, test):
 
 
 def report_for(observed):
-    inputs = ('common/scripts/director-plan-adapters.py', 'common/scripts/director-evidence.py',
-              'domains/director/capabilities.json', 'tests/test-director-gdd-evidence-fixture.py',
-              'tests/fixtures/director/gdd-evidence/accepted-rule.json')
     capabilities = json.loads((SOURCE / 'domains/director/capabilities.json').read_bytes())
     return {'schema': 1, 'scope': 'disposable-source-fixture',
             'environment': {'python': platform.python_version(), 'system': platform.system(),
                             'git': subprocess.check_output(['git', '--version'], text=True).strip(),
                             'node': subprocess.check_output(['node', '--version'], text=True).strip()},
-            'source_digests': {relative: WF.file_hash(SOURCE / relative) for relative in inputs},
+            'source_digests': SOURCE_VALIDATION['gdd_source_digests'](SOURCE),
             **observed, 'omissions': ['Live GDD adoption and private source input remain outside the fixture.'],
             'source_feasibility': {
                 'artworkshop': {**capabilities['artworkshop'],
@@ -286,6 +285,32 @@ def report_for(observed):
 
 
 class DirectorGddEvidenceTests(unittest.TestCase):
+    def test_source_scan_rejects_stale_missing_and_extra_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            core = Path(directory)
+            for name in SOURCE_VALIDATION['GDD_SOURCES']:
+                path = core / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes((SOURCE / name).read_bytes())
+            scan = SOURCE_VALIDATION['gdd_source_errors']
+            report_path = core / SOURCE_VALIDATION['GDD_REPORT']
+            digests = SOURCE_VALIDATION['gdd_source_digests'](core)
+            report_path.write_text(json.dumps({'source_digests': digests}))
+            self.assertEqual(scan(core), [])
+            first = next(iter(digests))
+            missing = dict(digests)
+            del missing[first]
+            for recorded, path in (({**digests, first: '0' * 64}, first), (missing, first),
+                                   ({**digests, 'unexpected': None}, 'unexpected')):
+                with self.subTest(path=path):
+                    report_path.write_text(json.dumps({'source_digests': recorded}))
+                    self.assertIn(path, ' '.join(scan(core)))
+            report_path.write_text(json.dumps({'source_digests': digests}))
+            (core / first).unlink()
+            self.assertIn(first, ' '.join(scan(core)))
+            report_path.unlink()
+            self.assertIn(report_path.name, ' '.join(scan(core)))
+
     def test_gdd_plan_adoption_and_unaffected_claim(self):
         with tempfile.TemporaryDirectory(prefix='director-gdd-') as directory:
             observed = observe(GddFixture(Path(directory).resolve()), self)
