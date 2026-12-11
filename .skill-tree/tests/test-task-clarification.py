@@ -463,6 +463,51 @@ class TaskClarificationTests(unittest.TestCase):
         session = self.mutate('clarify-round', session, facts=[fact], clarity=self.clarity())
         self.assertEqual(session['state'], 'awaiting-confirmation')
 
+    def test_canonical_clarification_admits_only_registered_checkout_with_matching_sources(self):
+        session = self.start()
+        fact = {
+            'id': 'counter-source',
+            'observation': 'The counter defines the selected value.',
+            'sources': [{'path': 'source.py', 'sha256': wf.file_hash(self.root / 'source.py')}],
+            'limitations': ['No runtime execution.'],
+        }
+        session = self.mutate('clarify-round', session, facts=[fact], clarity=self.clarity())
+        session = self.mutate(
+            'clarify-confirm', session, task_ids=[self.a],
+            semantic_fingerprints=session['semantic_fingerprints'],
+            evidence={'kind': 'owner-message', 'reference': 'Owner confirms the current source summary.'},
+        )
+        self.assertEqual(session['state'], 'complete')
+
+        def git(*args):
+            subprocess.run(['git', '-C', str(self.root), *args], check=True, capture_output=True, text=True, timeout=20)
+
+        git('init', '-b', 'develop')
+        git('remote', 'add', 'origin', str(self.root))
+        git('add', '.')
+        git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-m', 'Fixture base')
+        wf.workspaces.setup(self.store, {})
+        run = wf.start(wf.Store(self.root, neutral=True), 'next', self.a, workspace={
+            'local_base': True, 'local_base_authorization': 'Fixture intentionally uses the local develop branch.',
+        })
+        checkout = Path(wf.workspaces.runtime(self.root)['worktrees'][run['id']])
+        worktree = wf.Store(checkout, run['id'])
+        self.assertEqual(wf.begin_task(worktree, {'task_id': self.a})['task_id'], self.a)
+
+        (checkout / 'source.py').write_text('VALUE = 2\n')
+        with self.assertRaisesRegex(wf.WorkflowError, 'recheck source facts.*counter-source'):
+            wf.clarification_admission(worktree, self.a)
+        (checkout / 'source.py').unlink()
+        with self.assertRaisesRegex(wf.WorkflowError, 'recheck source facts.*counter-source'):
+            wf.clarification_admission(worktree, self.a)
+
+        unregistered = checkout.with_name('unregistered')
+        git('worktree', 'add', '--detach', str(unregistered), 'develop')
+        other = wf.Store(unregistered, run['id'])
+        other.selected_run_id = run['id']
+        with self.assertRaisesRegex(wf.WorkflowError, 'clarification hold'):
+            wf.clarification_admission(other, self.a)
+
     def test_open_session_blocks_terminalization_of_already_begun_task(self):
         wf.begin_task(self.store, {'task_id': self.a})
         self.start()

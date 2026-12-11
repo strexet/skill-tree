@@ -1,5 +1,7 @@
 # PR Review Cycle
 
+For a routine readiness handoff, call `pr-review-state.py ready <repository> --publication-id <id> --input <request.json> --compact-receipts <directory>` with the current provider snapshot and an existing local receipt directory. The usual gates run before the command projects publication ID, readiness status, source head, target branch and PR identity. A merged result also reports local synchronization and cleanup disposition. To verify and print the entire original response, pass the saved compact JSON to `pr-review-state.py receipt-read <repository> --input <compact.json>`. Omitting the compact option returns the existing full readiness response.
+
 ## Owned profile prerequisites after target synchronization
 
 After provider-confirmed integration and exact local synchronization, inspect discovery inputs in the checked-out owned profile of the target. A `profile_prerequisite` records changed inputs and the supported refresh command for that target. The synchronization receipt remains valid. Profile refresh and controller re-admission follow the owned installation workflow and explicit scope.
