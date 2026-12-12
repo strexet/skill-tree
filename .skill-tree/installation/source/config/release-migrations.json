@@ -1,12 +1,29 @@
 {
   "schema": 1,
-  "same_version": ["owned-installer-refresh"],
+  "same_version": [
+    "owned-installer-refresh"
+  ],
   "routes": {
-    "0.13.0": ["owned-installer-refresh"],
-    "0.14.0": ["owned-installer-refresh"],
-    "0.14.1": ["owned-installer-refresh"],
-    "0.15.0": ["owned-installer-refresh"],
-    "0.16.0": ["owned-installer-refresh"],
-    "0.16.1": ["owned-installer-refresh"]
+    "0.13.0": [
+      "owned-installer-refresh"
+    ],
+    "0.14.0": [
+      "owned-installer-refresh"
+    ],
+    "0.14.1": [
+      "owned-installer-refresh"
+    ],
+    "0.15.0": [
+      "owned-installer-refresh"
+    ],
+    "0.16.0": [
+      "owned-installer-refresh"
+    ],
+    "0.16.1": [
+      "owned-installer-refresh"
+    ],
+    "0.16.2": [
+      "owned-installer-refresh"
+    ]
   }
 }

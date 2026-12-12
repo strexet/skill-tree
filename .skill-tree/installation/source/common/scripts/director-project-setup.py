@@ -1,4 +1,5 @@
 """Public project choices for an installed, dedicated Director workspace."""
+import json
 import os
 import sys
 from pathlib import Path
@@ -20,6 +21,75 @@ def descriptor(root):
                and hosts[0] in record.get('providers', [record.get('provider')])]
     D._require(entries == [data.get('setup_entry')], 'Workspace Setup entry differs from the owned host destination')
     return data, profile
+
+
+
+
+def update_candidates(root):
+    """List interrupted package updates that name this Director without creating coordinator storage."""
+    directory = D._safe_path(root, update_helper().CACHE)
+    if not directory.is_dir():
+        return [], []
+    candidates, unreadable = [], []
+    for path in sorted(directory.glob('DU-*/journal.json')):
+        try:
+            job = json.loads(path.read_bytes())
+            recipient = job['plan']['recipients'][0]
+            named = (job['status'] in ('applying', 'rolling-back') and recipient['kind'] == 'director'
+                     and recipient['root'] == str(root))
+        except (OSError, ValueError, TypeError, KeyError, IndexError):
+            unreadable.append(path.parent.name)
+            continue
+        if named:
+            candidates.append(path.parent.name)
+    return candidates, unreadable
+
+
+def update_helper():
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        return D.WF.owned_module('director_package_update', Path(__file__).with_name('director-package-update.py'))
+    finally:
+        sys.dont_write_bytecode = previous
+
+
+def missing_profile_recovery(root):
+    """Return the sealed package-update route while an interrupted update leaves the Director profile absent."""
+    if not root.is_dir() or D.director_workspace(root) is None:
+        return
+    if D._safe_path(root, '.skill-tree/installation/profile.json').exists():
+        return
+    candidates, unreadable = update_candidates(root)
+    if not candidates:
+        D._require(not unreadable, 'Unreadable package-update journal for the missing Director profile: '
+                   + ', '.join(unreadable) + '. Inspect each journal with update-status before any apply or rollback.')
+        return
+    D._require(len(candidates) == 1, 'Ambiguous package-update recovery for the missing Director profile: '
+               + ', '.join(candidates) + '. Inspect each journal with update-status before any apply or rollback.')
+    operation = candidates[0]
+    try:
+        update = update_helper()
+        D._require(update.service_root(str(root), operation) == root, 'The proven Director root differs')
+        job = update.journal(root, operation)
+        settings, _ = D._read(root, 'workspace.json')
+        entry = settings['setup_entry']
+        D._require(isinstance(entry, str) and entry.endswith('/scripts/director-entry.py'),
+                   'The dedicated descriptor names no Setup entry')
+        entry = D._safe_path(root, entry)
+        D._require(entry.is_file(), 'The Director Setup entry is unavailable')
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        raise D.DirectorError(f'Unproven package-update journal {operation} for the missing Director profile: {error}') from error
+    # Each command reads its listed input from a JSON file passed with --input.
+    argv = lambda action: [sys.executable, '-B', str(entry), action, str(root)]
+    sealed = {'operation_id': operation, 'seal': job['seal']}
+    raise D.DirectorPrerequisite(
+        'An interrupted Director package update owns the missing installation profile. '
+        'Inspect the sealed operation with update-status, then resume with update-apply or restore with update-rollback.',
+        'director-package-update-recovery', root, operation_id=operation, status=job['status'],
+        commands={'status': {'argv': argv('update-status'), 'input': {'operation_id': operation}},
+                  'apply': {'argv': argv('update-apply'), 'input': sealed},
+                  'rollback': {'argv': argv('update-rollback'), 'input': sealed}})
 
 
 def exact_project_file(root, relative):
@@ -239,6 +309,8 @@ def run(raw_root, command, request):
     if command in ('project-storage-prepare', 'project-storage-verify'):
         protect_storage(D._root(str(root)), apply=command == 'project-storage-prepare')
         return {'status':'ready'}
+    if command in ('project-menu', 'project-route'):
+        missing_profile_recovery(root)
     settings, pkg = descriptor(root)
     owner = require_coordinator(root, pkg, allow_uninitialized=command == 'project-init')
     B = D._bootstrap_helper()
