@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "4e90702ec02bcc7c9ebb2d2025cfbc138c6a8e51dd97477f68ceaa74cfae12b0",
+  "identity": "d6807ea0363bb15a1815e1937f0c2a9411b1b10ef3edbee03e93e4d26083b0bc",
   "operation": "skill-tree-2d-create",
   "operations": {
     "skill-tree-2d": {
@@ -3754,7 +3754,7 @@
     "references/decision-governance.md": "fb19b51337b01f335f572d635b8f0ce9f41abff047fb4f52634fc041e10d3d69",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
-    "references/project-profile.md": "5696c28ac7cc5efdded1a59240125ecebe99ba3518af9aeea0b7d5d68674b58e",
+    "references/project-profile.md": "027f43c897e276352866fa344179407732f87be63a28d6be5b46d2e1235a7e5f",
     "references/validation-policy.md": "976ed9ce1538c44c63f7eebd2ef3c3b46adc708cc98b347b1b58fcc866c1175a",
     "references/web-development.md": "67bb456b2322e102e84e198ba89468159f59d05d7bed2c996d4eb97db38b1d90",
     "scripts/2d-canon.py": "3e6f19f9adc5fe1b89152bbcb5e119dc7d35370a0b585a9585f3ed5d5c6b3d36",

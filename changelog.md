@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.16.3 (2026-12-12)
+
+### Added
+
+- Add `workflow-state.py rebind-initial-profile`. The command rebinds a run that is stuck at a pending initial profile and has no progress to the current verified canonical installation generation.
+- Add `workflow-state.py repair-finished-run`. The command previews and applies the repair of a finished run that a later intake reopened. The command verifies the whole run event chain, restores only the phase and Pending IDs, and writes a repair receipt.
+
+### Fixed
+
+- Fail strict repository validation when `release-migrations.json` lacks a route for a `changelog.md` version from the pinned 0.13.0 floor up to the current release, or declares an unknown or current-version route.
+- Check the base branch's committed installation profile against the canonical provider scope before `start` claims a task or creates a branch or worktree. The check covers local and remote bases and repeats before worktree creation.
+- Record a run ID in a processing clarification hold only for an open run. A hold pointing to a finished or archived run resolves no run.
+- Show the protected-state digest, planned write counts and evidence paths in the Director update preview and status. During a missing-profile window, the Director project menu and route return a read-only recovery prerequisite for the single proven update journal.
+- Run Git in the release package, upgrade qualification and package update tests through a hermetic fixture that never reaches the real credential helper.
+
 ## 0.16.2 (2026-12-11)
 
 ### Fixed
