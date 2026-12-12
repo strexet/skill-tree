@@ -3735,9 +3735,46 @@ def cleanup_local_check_evidence(store, run, checkout):
         if record.get('run_id') != run['id'] or record.get('attempt_id', '').lower() != attempt_id:
             continue
         relative = report.relative_to(checkout).as_posix()
+        referenced = False
         for item in cleanup_evidence_records(record):
             if item['path'] == relative:
+                referenced = True
                 yield item
+        if not referenced and report.name == attempt_id+'.json':
+            sha = cancelled_check_report_digest(checkout, relative, record)
+            if sha:
+                yield {'path':relative, 'sha256':sha, CANCELLED_REPORT:True}
+
+
+# A cancelled attempt's receipt records no digest of the runner report, so the report is kept as an archive only.
+CANCELLED_REPORT = 'cancelled_check_report'
+CANCELLED_REPORT_ORIGIN = ('task_id', 'check_id', 'attempt_id', 'run_id', 'expected_key',
+                           'expected_definition', 'environment_identity')
+
+
+def cancelled_check_report_digest(checkout, relative, receipt):
+    """Digest the runner report of a cancelled local attempt when the report matches the cancellation receipt."""
+    launch = receipt.get('original_attempt', {}).get('local_launch') if isinstance(receipt.get('original_attempt'), dict) else None
+    if receipt.get('status') != 'cancelled-no-result' or not isinstance(launch, dict):
+        return None
+    try:
+        raw = read_check_artifact(checkout, relative, LOCAL_CHECK_DEADLINE_LIMIT)
+        if len(raw) > LOCAL_CHECK_DEADLINE_LIMIT:
+            return None
+        report = json.loads(raw)
+    except (OSError, ValueError, RecursionError, WorkflowError, NotImplementedError):
+        return None
+    if not isinstance(report, dict):
+        return None
+    origin = report.get('origin')
+    if (report.get('kind') != 'local-check-execution' or type(report.get('schema')) is not int
+            or report['schema'] != 1 or not isinstance(origin, dict)
+            or set(origin) != set(CANCELLED_REPORT_ORIGIN)
+            or any(origin[key] != receipt.get(key) for key in CANCELLED_REPORT_ORIGIN)
+            or not isinstance(report.get('executable_sha256'), str)
+            or report['executable_sha256'] != launch.get('executable_sha256')):
+        return None
+    return digest(raw)
 
 
 def cleanup_source_evidence(store, run, source_head, checkout=None, publication=None):
@@ -3761,6 +3798,8 @@ def cleanup_source_evidence(store, run, source_head, checkout=None, publication=
     evidence.extend(cleanup_local_check_evidence(store, run, checkout))
     ignored = []
     recorded = {(item['path'], item['sha256']) for item in evidence if item.get('available', True)}
+    cancelled = {(item['path'], item['sha256']) for item in evidence if item.get(CANCELLED_REPORT)}
+    cancelled -= {(item['path'], item['sha256']) for item in evidence if not item.get(CANCELLED_REPORT)}
     for relative, expected in sorted(recorded, key=lambda item: (str(item[0]), str(item[1]))):
         if not expected:
             raise WorkflowError('Required evidence is unavailable at the recorded source commit: '+str(relative))
@@ -3780,7 +3819,8 @@ def cleanup_source_evidence(store, run, source_head, checkout=None, publication=
             retain_ignored_evidence(store, run, checkout, relative, expected)
         retained = retained_evidence_hash(store, run['id'], expected, relative)
         if retained == expected:
-            ignored.append({'path':relative, 'sha256':expected, 'status':'retained',
+            status = 'retained-cancelled' if (relative, expected) in cancelled else 'retained'
+            ignored.append({'path':relative, 'sha256':expected, 'status':status,
                             'retained_path':retained_evidence_path(run['id'], expected, relative)})
         elif retained is not None:
             raise WorkflowError('The retained copy of ignored evidence differs from the recorded digest: '+relative)
@@ -3826,6 +3866,13 @@ def replay_worktree_cleanup(record, external_removal):
         if record.get('attempt',{}).get('external_removal',{}).get('request_sha256') != request_sha:
             raise WorkflowError('External removal acknowledgement differs from the retained cleanup result')
     return record
+
+
+def cleanup_deferral(result, error):
+    """Add the offending worktree paths to the response only; the persisted record keeps the generic reason."""
+    if isinstance(error, workspaces.CleanupContentError):
+        return {**result, **error.report()}
+    return result
 
 
 def cleanup_after_merge(store, state, run, *, locked_scope=None, external_removal=None):
@@ -3884,7 +3931,8 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
                 raise WorkflowError('External worktree removal requires a separate acknowledgement')
             ignored = cleanup_absence_delivery_guard(store,run,scope)
             for item in record.get('ignored_evidence', []):
-                if (item['status'] != 'retained' or not retained_history_evidence(store, run['id'], item)):
+                if (item['status'] not in {'retained', 'retained-cancelled'}
+                        or not retained_history_evidence(store, run['id'], item)):
                     raise WorkflowError('Prepared retained cleanup evidence is missing or changed')
                 if item not in ignored:
                     ignored.append(item)
@@ -3906,7 +3954,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         reason = str(error) if isinstance(error, (WorkflowError, workspaces.RunError)) else 'Cleanup prerequisites could not be verified'
         if original:
             reason += '. Inspect the original or staged checkout in Git worktree list'
-        return persist('deferred', reason)
+        return cleanup_deferral(persist('deferred', reason), error)
 
     if not original:
         original = {'id':str(uuid.uuid4()), 'scope':scope, 'locator_sha256':digest(os.fsencode(path))}
@@ -3919,7 +3967,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
             raise WorkflowError('The staged checkout differs from the original worktree')
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         reason = str(error) if isinstance(error, (WorkflowError, workspaces.RunError)) else 'Staging requires recovery'
-        return persist('deferred', reason + '. Inspect the original or staged checkout in Git worktree list')
+        return cleanup_deferral(persist('deferred', reason + '. Inspect the original or staged checkout in Git worktree list'), error)
     original = {**original, 'staged':True}
     persist('prepared', ignored=ignored)
     admitted = None
@@ -3942,7 +3990,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
                 workspaces.reinstate_owned_profile(current, admitted, owned_profile)
         except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired):
             reason += '; inspect the original or staged checkout in Git worktree list'
-        return persist('deferred', reason)
+        return cleanup_deferral(persist('deferred', reason), error)
     try:
         staged.parent.rmdir()
     except OSError:

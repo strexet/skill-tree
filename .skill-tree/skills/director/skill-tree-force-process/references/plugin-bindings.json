@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "df6edba389b5efdcba904c5631a435c00e9d68e8c4011b36fbddcccfd2ae574a",
+  "identity": "0527a7e1cf58a6f71856a3d540c68c903a82f2e6a4f178f619ec4d320da67a43",
   "operation": "skill-tree-force-process",
   "operations": {
     "skill-tree-2d": {
@@ -3760,7 +3760,7 @@
     "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "e61d399bc0f733bb58675ce75cec8d175827b519c13350d3f83a7bfe8ccb9e7b",
-    "references/run-workspaces.md": "43bb8c4fe713b2c2dfb33b4bb7fdfb08e85721b15443bd60578e61c5a1ec60a9",
+    "references/run-workspaces.md": "e675a9c66e180378df80b0b9662e1bbbfb1aa951282f8d37f3304939b6b9802c",
     "references/validation-policy.md": "976ed9ce1538c44c63f7eebd2ef3c3b46adc708cc98b347b1b58fcc866c1175a",
     "references/workflow-metadata.md": "5ed12003682499d3baf87dfe7a2d107edb6dcbbb49292724f7376ece89f24f76",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
@@ -3776,11 +3776,11 @@
     "scripts/plugin-registry.js": "7aefa14eab27e35d9687842e1d2ed0b2b5fc52c8dad4ccb1c0c6fa71ecdf7005",
     "scripts/plugin-runtime.js": "62caaa416cb4f375fef45edb71c1cbe3b2f9c0acb734a95e0b9099470cf6c8a5",
     "scripts/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
-    "scripts/run-workspaces.py": "3ea91c9b39ab8d78b02592ac35e14f02c1063704119939fece200c572cff9f69",
+    "scripts/run-workspaces.py": "9a515e89fcef211071a0af5fcbb210832a71b119b19255c3ec0177b144eb2aff",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
     "scripts/validate-future-document.py": "54647bb7dc7b7ec670d29a2f395b3bee53b90ff37bc646ce5d3aa98d562518d5",
-    "scripts/workflow-state.py": "30622aeef70ed9add8a34c7a3ee07d325dbf4b6a1e82795517859f04c968612f"
+    "scripts/workflow-state.py": "5afc44b2eff4196aa82f152ebe6ed8c47bdb62786080da8dfac15f39577deb0a"
   },
   "packages": {},
   "parameter_defaults": {},
