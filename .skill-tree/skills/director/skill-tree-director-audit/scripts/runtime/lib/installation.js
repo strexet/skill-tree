@@ -40,7 +40,9 @@ function missingReceipt(root){
 function receipt(root,required=false,allowForeign=false){
  const p=c.readJson(root,PROFILE,null);
  if(!p){if(required)throw missingReceipt(root);return null;}
- if(p.format!=='skill-tree-profile'||p.schema!==1||typeof p.project_root!=='string'||!allowForeign&&p.project_root!==fs.realpathSync(root)||!p.destinations||!p.bundle_digests)throw Error('Unsupported or foreign ownership receipt; use the manual update checklist');
+ if(p.format!=='skill-tree-profile'||p.schema!==1||typeof p.project_root!=='string'||!p.destinations||!p.bundle_digests)throw Error('Unsupported or foreign ownership receipt; use the manual update checklist');
+ if(!allowForeign&&p.project_root!==fs.realpathSync(root))throw Error('Foreign ownership receipt: the installation profile records project root '+JSON.stringify(p.project_root)+
+  '. If this standalone checkout is a relocated copy of that installation, run node .skill-tree/installation/manager.js --rebind in this checkout; run worktrees use prepare-worktree-profile instead');
  return p;
 }
 function verifyOwned(root,p,includeBundle=true,operation){

@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "8ff87c4499582c46570bc7f03cefc1fb947ebeb3236f8844ceab929585cb4c23",
+  "identity": "c9b9dd97962066c1a9c7b1b3861734c11dc7ae01bfd5e39b81a4ca2af4db42be",
   "operation": "skill-tree-repo-documentation",
   "operations": {
     "skill-tree-2d": {
@@ -3760,7 +3760,7 @@
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "3013d1ae25fd95d83df183576177ca26c8c592fb6fc8f14bed2af12bc1273c5e",
     "references/repository-discovery-checklist.md": "a112230c076fea515c437e3e7407c575ee6690d772eaa28e68f80c720c7a621c",
-    "references/run-workspaces.md": "43bb8c4fe713b2c2dfb33b4bb7fdfb08e85721b15443bd60578e61c5a1ec60a9",
+    "references/run-workspaces.md": "e675a9c66e180378df80b0b9662e1bbbfb1aa951282f8d37f3304939b6b9802c",
     "references/ugui-testing.md": "873c236f793ff3c9ece8f0d0346c5c48513e8220406fce216751571c58b79073",
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
@@ -3780,12 +3780,12 @@
     "scripts/plugin-registry.js": "7aefa14eab27e35d9687842e1d2ed0b2b5fc52c8dad4ccb1c0c6fa71ecdf7005",
     "scripts/plugin-runtime.js": "62caaa416cb4f375fef45edb71c1cbe3b2f9c0acb734a95e0b9099470cf6c8a5",
     "scripts/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
-    "scripts/run-workspaces.py": "3ea91c9b39ab8d78b02592ac35e14f02c1063704119939fece200c572cff9f69",
+    "scripts/run-workspaces.py": "9a515e89fcef211071a0af5fcbb210832a71b119b19255c3ec0177b144eb2aff",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
     "scripts/validate-future-document.py": "54647bb7dc7b7ec670d29a2f395b3bee53b90ff37bc646ce5d3aa98d562518d5",
     "scripts/validate-repository-documentation.py": "99a7cf90c80f2e6fa5c2b2641e63de281076ec952b74b20807ade38576f10fb4",
-    "scripts/workflow-state.py": "30622aeef70ed9add8a34c7a3ee07d325dbf4b6a1e82795517859f04c968612f"
+    "scripts/workflow-state.py": "5afc44b2eff4196aa82f152ebe6ed8c47bdb62786080da8dfac15f39577deb0a"
   },
   "packages": {},
   "parameter_defaults": {},

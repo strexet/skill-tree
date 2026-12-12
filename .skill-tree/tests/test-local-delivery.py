@@ -629,6 +629,201 @@ class LocalDeliveryTests(unittest.TestCase):
         self.assertEqual(proof['retained_path'], retained)
         self.assertEqual(wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id'])), cleanup)
 
+    def cancelled_check_fixture(self, root, checkout, run_id, *, output='fixture output'):
+        """Write a cancelled local check receipt in the canonical root and the matching runner report in the checkout."""
+        attempt = wf.identity('C')
+        origin = {'task_id':getattr(self, 'tid', None) or wf.identity('T'), 'check_id':'behavior', 'attempt_id':attempt, 'run_id':run_id,
+                  'expected_key':'k'*64, 'expected_definition':'d'*64, 'environment_identity':'e'*64}
+        receipt = {**origin, 'status':'cancelled-no-result', 'cancellation_reason':'source-or-check-drift',
+                   'original_attempt':{'attempt_id':attempt, 'local_launch':{'executable_sha256':'x'*64}},
+                   'cleanup':{'path':'.skill-tree/artifacts/check-executions/'+attempt.lower()+'-cleanup.json',
+                              'sha256':'0'*64}}
+        report = {'schema':1, 'kind':'local-check-execution', 'origin':origin, 'exit_code':0, 'output':output,
+                  'truncated':False, 'observed_tests':1, 'tool_wall_seconds':0.1, 'executable_sha256':'x'*64}
+        receipts = Path(root)/'.skill-tree/history/check-reconciliations'
+        receipts.mkdir(parents=True, exist_ok=True)
+        (receipts/(attempt.lower()+'.json')).write_text(json.dumps(receipt))
+        relative = '.skill-tree/artifacts/check-executions/'+attempt.lower()+'.json'
+        path = Path(checkout)/relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(report))
+        return attempt, receipt, report, relative
+
+    def test_cleanup_retains_the_runner_report_of_a_cancelled_local_check_attempt(self):
+        self.start_reviewed_controller('all')
+        self.ignore_in_checkout('/.skill-tree/artifacts/')
+        self.accept_scoped_source(self.tid, commit_evidence=True)
+        _, _, _, relative = self.cancelled_check_fixture(self.root, self.source, self.run['id'], output='x'*70000)
+        raw = (self.source/relative).read_bytes()
+        self.assertGreater(len(raw), 65536)
+        held = self.finish_historically_merged_fixture()
+        cleanup = held['delivery']['worktree_cleanup']
+        self.assertEqual(cleanup['status'], 'removed', cleanup.get('reason'))
+        digest = hashlib.sha256(raw).hexdigest()
+        retained = '.skill-tree/run-evidence/'+self.run['id'].lower()+'/retained/'+digest+'/'+relative
+        self.assertIn({'path':relative, 'sha256':digest, 'status':'retained-cancelled', 'retained_path':retained},
+                      cleanup['ignored_evidence'])
+        self.assertEqual((self.root/retained).read_bytes(), raw)
+        self.assertFalse(self.source.exists())
+
+    def test_cleanup_defers_a_cancelled_report_that_differs_from_the_receipt_and_names_the_path(self):
+        self.start_reviewed_controller('all')
+        self.ignore_in_checkout('/.skill-tree/artifacts/')
+        self.accept_scoped_source(self.tid, commit_evidence=True)
+        _, _, report, relative = self.cancelled_check_fixture(self.root, self.source, self.run['id'])
+        report['executable_sha256'] = 'y'*64
+        (self.source/relative).write_text(json.dumps(report))
+        held = self.finish_historically_merged_fixture()
+        self.assertEqual(held['delivery']['worktree_cleanup']['status'], 'deferred')
+        self.assertEqual(held['delivery']['worktree_cleanup']['reason'],
+                         'The selected worktree contains local, untracked or ignored content')
+        self.assertNotIn('offending_paths', held['delivery']['worktree_cleanup'])
+        retry = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(retry['status'], 'deferred')
+        self.assertEqual(retry['offending_paths'], ['.skill-tree/artifacts/'])
+        self.assertEqual(retry['offending_path_count'], 1)
+        persisted = wf.Store(self.root, self.run['id']).load()['active_run']['delivery']['worktree_cleanup']
+        self.assertNotIn('offending_paths', persisted)
+        shutil.rmtree(self.source/'.skill-tree/artifacts')
+        final = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(final['status'], 'removed', (final.get('reason'), final.get('offending_paths')))
+
+    def test_cancelled_report_acceptance_requires_every_receipt_binding(self):
+        from types import SimpleNamespace
+        import tempfile
+        base = Path(tempfile.mkdtemp(prefix='skill-tree-cancelled-report-'))
+        self.addCleanup(shutil.rmtree, base, True)
+        root, checkout = base/'root', base/'checkout'
+        store, run = SimpleNamespace(root=root), {'id':wf.identity('WR')}
+        def collected():
+            return list(wf.cleanup_local_check_evidence(store, run, checkout))
+        def fresh():
+            shutil.rmtree(root, ignore_errors=True); shutil.rmtree(checkout, ignore_errors=True)
+            return self.cancelled_check_fixture(root, checkout, run['id'])
+        attempt, receipt, report, relative = fresh()
+        accepted = collected()
+        self.assertEqual([(item['path'], item.get(wf.CANCELLED_REPORT)) for item in accepted
+                          if item['path'] == relative], [(relative, True)])
+        receipt_path = root/'.skill-tree/history/check-reconciliations'/(attempt.lower()+'.json')
+        def receipt_with(**changes):
+            receipt_path.write_text(json.dumps({**receipt, **changes}))
+        def report_with(value):
+            (checkout/relative).write_text(value if isinstance(value, str) else json.dumps(value))
+        cases = {
+            **{'origin '+key: lambda key=key: report_with({**report, 'origin':{**report['origin'], key:'other'}})
+               for key in wf.CANCELLED_REPORT_ORIGIN},
+            'extra origin key': lambda: report_with({**report, 'origin':{**report['origin'], 'extra':1}}),
+            'executable digest': lambda: report_with({**report, 'executable_sha256':'y'*64}),
+            'kind': lambda: report_with({**report, 'kind':'local-process-group-cleanup'}),
+            'schema': lambda: report_with({**report, 'schema':2}),
+            'not json': lambda: report_with('{not json'),
+            'json list': lambda: report_with('[]'),
+            'json number': lambda: report_with('1'),
+            'boolean schema': lambda: report_with({**report, 'schema':True}),
+            'deep nesting': lambda: report_with('['*200000+']'*200000),
+            'directory': lambda: ((checkout/relative).unlink(), (checkout/relative).mkdir()),
+            'oversized': lambda: report_with({**report, 'output':'x'*(wf.LOCAL_CHECK_DEADLINE_LIMIT+1)}),
+            'symlink': lambda: ((checkout/'elsewhere.json').write_text(json.dumps(report)),
+                                (checkout/relative).unlink(), (checkout/relative).symlink_to(checkout/'elsewhere.json')),
+            'receipt of another run': lambda: receipt_with(run_id=wf.identity('WR')),
+            'recovered receipt': lambda: receipt_with(status='recovered-result'),
+            'receipt without launch': lambda: receipt_with(original_attempt={'attempt_id':attempt}),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                attempt, receipt, report, relative = fresh()
+                receipt_path = root/'.skill-tree/history/check-reconciliations'/(attempt.lower()+'.json')
+                change()
+                self.assertNotIn(relative, [item['path'] for item in collected()])
+        with self.subTest('cleanup name and uppercase operator artifact'):
+            attempt, receipt, report, relative = fresh()
+            (checkout/relative).unlink()
+            directory = checkout/'.skill-tree/artifacts/check-executions'
+            (directory/(attempt.lower()+'-cleanup.json')).write_text(json.dumps(report))
+            (directory/(attempt.upper()+'.json')).write_text(json.dumps(report))
+            self.assertEqual([item for item in collected() if item.get(wf.CANCELLED_REPORT)], [])
+
+    def test_cleanup_deferral_report_escapes_and_bounds_offending_paths(self):
+        error = ws.CleanupContentError(['b/two', 'a/one', 'line\nbreak', os.fsdecode(b'bad\xff'), 'dir/', 'x'*300,
+                                        'c', 'a/one'])
+        self.assertEqual(ws.CleanupContentError.shown('x'*198+'\n'), 'x'*198+'\\n')
+        self.assertEqual(ws.CleanupContentError.shown('x'*199+'\n'), 'x'*199)
+        self.assertEqual(ws.CleanupContentError.shown(os.fsdecode(b'bad\xff')), 'bad\\udcff')
+        self.assertEqual(str(error), 'The selected worktree contains local, untracked or ignored content')
+        report = error.report()
+        self.assertEqual(report['offending_path_count'], 7)
+        self.assertEqual(len(report['offending_paths']), 5)
+        self.assertEqual(report['offending_paths'][:2], ['a/one', 'b/two'])
+        for shown in report['offending_paths']:
+            self.assertTrue(shown.isascii())
+            self.assertLessEqual(len(shown), 200)
+            self.assertNotIn('\n', shown)
+        json.dumps(report, ensure_ascii=False).encode('utf-8')
+
+    def test_cleanup_response_names_untracked_ignored_and_staged_offending_paths(self):
+        self.start_reviewed_controller('all')
+        self.accept_scoped_source(self.tid, commit_evidence=True)
+        self.ignore_in_checkout('/ignored-data/')
+        for index in range(6):
+            (self.source/('untracked-%d.txt' % index)).write_text('local')
+        (self.source/'ignored-data').mkdir()
+        (self.source/'ignored-data'/'cache.bin').write_text('local')
+        held = self.finish_historically_merged_fixture()
+        self.assertEqual(held['delivery']['worktree_cleanup']['status'], 'deferred')
+        store = wf.Store(self.root, self.run['id'])
+        untracked = wf.cleanup_controller_worktree(store)
+        self.assertEqual(untracked['offending_path_count'], 6)
+        self.assertEqual(untracked['offending_paths'], ['untracked-%d.txt' % index for index in range(5)])
+        for index in range(6):
+            (self.source/('untracked-%d.txt' % index)).unlink()
+        ignored = wf.cleanup_controller_worktree(store)
+        self.assertEqual((ignored['status'], ignored['offending_paths'], ignored['offending_path_count']),
+                         ('deferred', ['ignored-data/'], 1))
+        shutil.rmtree(self.source/'ignored-data')
+        stage = ws.stage_controller_worktree
+
+        def stage_with_local_data(root, path, original):
+            staged = stage(root, path, original)
+            (Path(staged)/'late\nname.txt').write_text('local')
+            return staged
+
+        with patch.object(ws, 'stage_controller_worktree', side_effect=stage_with_local_data):
+            staged = wf.cleanup_controller_worktree(store)
+        self.assertEqual(staged['status'], 'deferred')
+        self.assertEqual(staged['offending_paths'], ['late\\nname.txt'])
+        persisted = store.load()['active_run']['delivery']['worktree_cleanup']
+        self.assertNotIn('offending_paths', persisted)
+        self.assertNotIn('late', persisted['reason'])
+        (self.source/'late\nname.txt').unlink()
+
+        def stage_with_ignored_data(root, path, original):
+            staged = stage(root, path, original)
+            (Path(staged)/'ignored-data').mkdir()
+            (Path(staged)/'ignored-data'/'late.bin').write_text('local')
+            return staged
+
+        with patch.object(ws, 'stage_controller_worktree', side_effect=stage_with_ignored_data):
+            ignored_staged = wf.cleanup_controller_worktree(store)
+        self.assertEqual((ignored_staged['status'], ignored_staged['offending_paths']), ('deferred', ['ignored-data/']))
+
+    def test_cleanup_names_untracked_paths_that_are_not_utf8(self):
+        self.start_reviewed_controller('all')
+        self.accept_scoped_source(self.tid, commit_evidence=True)
+        (self.source/'local.txt').write_text('local')
+        self.assertEqual(self.finish_historically_merged_fixture()['delivery']['worktree_cleanup']['status'], 'deferred')
+        original = ws.local_git
+
+        def non_utf8_untracked(root, *args, **kwargs):
+            result = original(root, *args, **kwargs)
+            if args[:2] == ('ls-files', '--others'):
+                return subprocess.CompletedProcess(result.args, 0, b'bad\xffname\0', b'')
+            return result
+
+        with patch.object(ws, 'local_git', side_effect=non_utf8_untracked):
+            held = wf.cleanup_controller_worktree(wf.Store(self.root, self.run['id']))
+        self.assertEqual(held['status'], 'deferred')
+        self.assertEqual((held['offending_paths'], held['offending_path_count']), (['bad\\udcffname'], 1))
+
     def test_cleanup_matches_owned_initial_runtime_in_a_wholly_ignored_directory(self):
         self.start_reviewed_controller('all')
         self.ignore_in_checkout('/.skill-tree/')

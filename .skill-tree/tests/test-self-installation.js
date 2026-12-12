@@ -67,3 +67,29 @@ test('linked worktree rebind preserves canonical queue authority and workflow by
  state.active_run.phase='blocked';state.active_run.stop_reason='Stopped for an explicit profile handoff.';fs.writeFileSync(path.join(docs,'future.json'),JSON.stringify(state));
  const before=installation.treeHash(original,'.skill-tree');assert.equal(command(linked,['--rebind']).status,0);assert.equal(command(linked,['--verify']).status,0);assert.equal(installation.treeHash(original,'.skill-tree'),before);
 });
+test('a relocated profile names the recorded root and the rebind command, and a malformed profile keeps the checklist error',t=>{
+ const directory=fixture(t),original=path.join(directory,'original'),moved=path.join(directory,'moved');install(original);fs.cpSync(original,moved,{recursive:true});
+ const recorded=JSON.stringify(fs.realpathSync(original));
+ const dry=spawnSync(process.execPath,[cli,'--target',moved,'--only','codex','--flavor','general','--copy','--dry-run'],{encoding:'utf8',timeout:20000});
+ const verify=command(moved,['--verify']);
+ for(const result of [dry,verify]){
+  assert.notEqual(result.status,0);const message=result.stderr+result.stdout;
+  assert.match(message,/Foreign ownership receipt/);assert.ok(message.includes(recorded),message);
+  assert.ok(message.includes('node .skill-tree/installation/manager.js --rebind'),message);
+  assert.doesNotMatch(message,/manual update checklist/);
+ }
+ const classified=spawnSync('python3',['-I','-B','-c',
+  'import importlib.util,sys;s=importlib.util.spec_from_file_location("r",sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);print(m._classify(sys.argv[2]))',
+  path.resolve(__dirname,'../common/scripts/director-update-report.py'),verify.stderr],{encoding:'utf8',timeout:20000});
+ assert.equal(classified.status,0,classified.stderr);assert.equal(classified.stdout.trim(),'ownership');
+ const profile=JSON.parse(fs.readFileSync(path.join(moved,'.skill-tree/installation/profile.json'),'utf8'));
+ assert.equal(installation.receipt(moved,true,true).project_root,profile.project_root);
+ const receiptPath=path.join(moved,'.skill-tree/installation/profile.json'),saved=fs.readFileSync(receiptPath);
+ const malformed={...profile};delete malformed.bundle_digests;fs.writeFileSync(receiptPath,JSON.stringify(malformed));
+ const broken=command(moved,['--verify']);assert.notEqual(broken.status,0);
+ assert.match(broken.stderr+broken.stdout,/Unsupported or foreign ownership receipt; use the manual update checklist/);
+ fs.writeFileSync(receiptPath,saved);
+ assert.equal(command(moved,['--rebind']).status,0);
+ const after=spawnSync(process.execPath,[cli,'--target',moved,'--only','codex','--flavor','general','--copy','--dry-run'],{encoding:'utf8',timeout:20000});
+ assert.equal(after.status,0,after.stderr);
+});

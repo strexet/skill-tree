@@ -21,6 +21,47 @@ import uuid
 class RunError(ValueError):
     pass
 
+class CleanupContentError(RunError):
+    """Name the offending worktree entries in the command response; the persisted reason stays generic."""
+    REASON = 'The selected worktree contains local, untracked or ignored content'
+    SHOWN = 5
+    PATH_LIMIT = 200
+
+    def __init__(self, entries):
+        super().__init__(self.REASON)
+        self.entries = sorted(set(entries))
+
+    def report(self):
+        return {'offending_paths': [self.shown(entry) for entry in self.entries[:self.SHOWN]],
+                'offending_path_count': len(self.entries)}
+
+    @classmethod
+    def shown(cls, entry):
+        """ASCII-escape a path and cut it at a whole escape sequence within the length cap."""
+        text = ''
+        for character in entry:
+            piece = json.dumps(character, ensure_ascii=True)[1:-1]
+            if len(text)+len(piece) > cls.PATH_LIMIT:
+                break
+            text += piece
+        return text
+
+
+def cleanup_raw_dirt(path):
+    """List changed and untracked paths byte-exactly when Git reports names that are not UTF-8."""
+    entries = set()
+    for args in (('diff', '--cached', '--name-only', '--no-renames', '-z', '--'),
+                 ('diff', '--name-only', '--no-renames', '-z', '--'),
+                 ('ls-files', '--others', '--exclude-standard', '-z')):
+        entries.update(os.fsdecode(item) for item in local_git(path, *args).stdout.split(b'\0') if item)
+    return entries
+
+
+def status_entry_path(entry):
+    """Return the repository-relative path of one porcelain -z status entry; directories keep a trailing slash."""
+    return os.fsdecode(entry[3:])
+
+
 class PublicationLockBusy(RunError):
     lock_kind = 'publication'
 
@@ -1087,8 +1128,16 @@ def cleanup_source_guard(path, source_ref, source_head, retained=None, owned_pro
            for head in recovery_heads - {source_head}):
         raise RunError('The selected worktree has recovery objects outside the delivered source history')
     owned = owned_tracked_profile(path, owned_profile)
-    if local_worktree_dirt(path, allow_staged=True) - owned:
-        raise RunError('The selected worktree contains local, untracked or ignored content')
+    try:
+        dirt = local_worktree_dirt(path, allow_staged=True) - owned
+    except RunError as error:
+        if 'UTF-8' not in str(error):
+            raise
+        dirt = cleanup_raw_dirt(path) - owned
+        if not dirt:
+            raise
+    if dirt:
+        raise CleanupContentError(dirt)
     # A checkout index can consider same-size, timestamp-preserving writes clean.
     with tempfile.TemporaryDirectory(prefix='skill-tree-cleanup-index-') as temporary:
         index = Path(temporary)/'index'
@@ -1097,9 +1146,10 @@ def cleanup_source_guard(path, source_ref, source_head, retained=None, owned_pro
                 '--ignore-submodules=none', '--untracked-files=all', '--ignored=matching', index=index).stdout
         directories = {parent.as_posix() for relative in retained for parent in Path(relative).parents}
         accepted = {b' M '+os.fsencode(relative) for relative in owned}
-        if any(entry not in accepted and not retained_ignored_entry(path, entry, retained, directories)
-               for entry in status.split(b'\0') if entry):
-            raise RunError('The selected worktree contains local, untracked or ignored content')
+        offending = [status_entry_path(entry) for entry in status.split(b'\0')
+                     if entry and entry not in accepted and not retained_ignored_entry(path, entry, retained, directories)]
+        if offending:
+            raise CleanupContentError(offending)
 
 
 def retained_ignored_entry(path, entry, retained, directories):
