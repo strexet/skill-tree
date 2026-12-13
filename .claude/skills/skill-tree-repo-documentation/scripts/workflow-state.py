@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from fnmatch import fnmatchcase
 from functools import lru_cache
 import hashlib
+import hmac
 import importlib.util
 import json
 import os
@@ -3735,9 +3736,46 @@ def cleanup_local_check_evidence(store, run, checkout):
         if record.get('run_id') != run['id'] or record.get('attempt_id', '').lower() != attempt_id:
             continue
         relative = report.relative_to(checkout).as_posix()
+        referenced = False
         for item in cleanup_evidence_records(record):
             if item['path'] == relative:
+                referenced = True
                 yield item
+        if not referenced and report.name == attempt_id+'.json':
+            sha = cancelled_check_report_digest(checkout, relative, record)
+            if sha:
+                yield {'path':relative, 'sha256':sha, CANCELLED_REPORT:True}
+
+
+# A cancelled attempt's receipt records no digest of the runner report, so the report is kept as an archive only.
+CANCELLED_REPORT = 'cancelled_check_report'
+CANCELLED_REPORT_ORIGIN = ('task_id', 'check_id', 'attempt_id', 'run_id', 'expected_key',
+                           'expected_definition', 'environment_identity')
+
+
+def cancelled_check_report_digest(checkout, relative, receipt):
+    """Digest the runner report of a cancelled local attempt when the report matches the cancellation receipt."""
+    launch = receipt.get('original_attempt', {}).get('local_launch') if isinstance(receipt.get('original_attempt'), dict) else None
+    if receipt.get('status') != 'cancelled-no-result' or not isinstance(launch, dict):
+        return None
+    try:
+        raw = read_check_artifact(checkout, relative, LOCAL_CHECK_DEADLINE_LIMIT)
+        if len(raw) > LOCAL_CHECK_DEADLINE_LIMIT:
+            return None
+        report = json.loads(raw)
+    except (OSError, ValueError, RecursionError, WorkflowError, NotImplementedError):
+        return None
+    if not isinstance(report, dict):
+        return None
+    origin = report.get('origin')
+    if (report.get('kind') != 'local-check-execution' or type(report.get('schema')) is not int
+            or report['schema'] != 1 or not isinstance(origin, dict)
+            or set(origin) != set(CANCELLED_REPORT_ORIGIN)
+            or any(origin[key] != receipt.get(key) for key in CANCELLED_REPORT_ORIGIN)
+            or not isinstance(report.get('executable_sha256'), str)
+            or report['executable_sha256'] != launch.get('executable_sha256')):
+        return None
+    return digest(raw)
 
 
 def cleanup_source_evidence(store, run, source_head, checkout=None, publication=None):
@@ -3761,6 +3799,8 @@ def cleanup_source_evidence(store, run, source_head, checkout=None, publication=
     evidence.extend(cleanup_local_check_evidence(store, run, checkout))
     ignored = []
     recorded = {(item['path'], item['sha256']) for item in evidence if item.get('available', True)}
+    cancelled = {(item['path'], item['sha256']) for item in evidence if item.get(CANCELLED_REPORT)}
+    cancelled -= {(item['path'], item['sha256']) for item in evidence if not item.get(CANCELLED_REPORT)}
     for relative, expected in sorted(recorded, key=lambda item: (str(item[0]), str(item[1]))):
         if not expected:
             raise WorkflowError('Required evidence is unavailable at the recorded source commit: '+str(relative))
@@ -3780,7 +3820,8 @@ def cleanup_source_evidence(store, run, source_head, checkout=None, publication=
             retain_ignored_evidence(store, run, checkout, relative, expected)
         retained = retained_evidence_hash(store, run['id'], expected, relative)
         if retained == expected:
-            ignored.append({'path':relative, 'sha256':expected, 'status':'retained',
+            status = 'retained-cancelled' if (relative, expected) in cancelled else 'retained'
+            ignored.append({'path':relative, 'sha256':expected, 'status':status,
                             'retained_path':retained_evidence_path(run['id'], expected, relative)})
         elif retained is not None:
             raise WorkflowError('The retained copy of ignored evidence differs from the recorded digest: '+relative)
@@ -3826,6 +3867,13 @@ def replay_worktree_cleanup(record, external_removal):
         if record.get('attempt',{}).get('external_removal',{}).get('request_sha256') != request_sha:
             raise WorkflowError('External removal acknowledgement differs from the retained cleanup result')
     return record
+
+
+def cleanup_deferral(result, error):
+    """Add the offending worktree paths to the response only; the persisted record keeps the generic reason."""
+    if isinstance(error, workspaces.CleanupContentError):
+        return {**result, **error.report()}
+    return result
 
 
 def cleanup_after_merge(store, state, run, *, locked_scope=None, external_removal=None):
@@ -3884,7 +3932,8 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
                 raise WorkflowError('External worktree removal requires a separate acknowledgement')
             ignored = cleanup_absence_delivery_guard(store,run,scope)
             for item in record.get('ignored_evidence', []):
-                if (item['status'] != 'retained' or not retained_history_evidence(store, run['id'], item)):
+                if (item['status'] not in {'retained', 'retained-cancelled'}
+                        or not retained_history_evidence(store, run['id'], item)):
                     raise WorkflowError('Prepared retained cleanup evidence is missing or changed')
                 if item not in ignored:
                     ignored.append(item)
@@ -3906,7 +3955,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         reason = str(error) if isinstance(error, (WorkflowError, workspaces.RunError)) else 'Cleanup prerequisites could not be verified'
         if original:
             reason += '. Inspect the original or staged checkout in Git worktree list'
-        return persist('deferred', reason)
+        return cleanup_deferral(persist('deferred', reason), error)
 
     if not original:
         original = {'id':str(uuid.uuid4()), 'scope':scope, 'locator_sha256':digest(os.fsencode(path))}
@@ -3919,7 +3968,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
             raise WorkflowError('The staged checkout differs from the original worktree')
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         reason = str(error) if isinstance(error, (WorkflowError, workspaces.RunError)) else 'Staging requires recovery'
-        return persist('deferred', reason + '. Inspect the original or staged checkout in Git worktree list')
+        return cleanup_deferral(persist('deferred', reason + '. Inspect the original or staged checkout in Git worktree list'), error)
     original = {**original, 'staged':True}
     persist('prepared', ignored=ignored)
     admitted = None
@@ -3942,7 +3991,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
                 workspaces.reinstate_owned_profile(current, admitted, owned_profile)
         except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired):
             reason += '; inspect the original or staged checkout in Git worktree list'
-        return persist('deferred', reason)
+        return cleanup_deferral(persist('deferred', reason), error)
     try:
         staged.parent.rmdir()
     except OSError:
@@ -6794,7 +6843,25 @@ def repository_recipe_inputs(root):
     return inputs
 
 
-def effective_check_inputs(root, recipe, command):
+def effective_git_settings(root, environment):
+    """Read effective Git settings once and return the unscoped listing with the entries of each configuration scope."""
+    command = ['git', 'config', '--null', '--list', '--includes']
+    scoped = subprocess.run(command + ['--show-scope'], cwd=root, env=environment, capture_output=True, timeout=15)
+    if scoped.returncode == 0:
+        fields = scoped.stdout.split(b'\0')
+        names, entries = fields[0:-1:2], fields[1:-1:2]
+        if fields[-1] == b'' and len(fields) % 2 == 1 and all(re.fullmatch(rb'[a-z]+', name) for name in names):
+            scopes = {}
+            for name, entry in zip(names, entries):
+                scopes[name.decode()] = scopes.get(name.decode(), b'') + entry + b'\0'
+            return b''.join(entry + b'\0' for entry in entries), scopes
+    read = subprocess.run(command, cwd=root, env=environment, capture_output=True, timeout=15)
+    if read.returncode:
+        raise WorkflowError('Effective Git settings are unavailable for this check')
+    return read.stdout, None
+
+
+def effective_check_inputs(root, recipe, command, diagnostics=None):
     """Fingerprint current runtime inputs without publishing Git values or pinning them as installation files."""
     declaration = recipe.get('runtime_inputs')
     if declaration is None:
@@ -6823,16 +6890,21 @@ def effective_check_inputs(root, recipe, command):
     context = {'paths': files}
     if declaration['git'] == 'effective':
         environment = local_check_runner_environment()
-        read = subprocess.run(['git', 'config', '--null', '--list', '--includes'], cwd=root,
-                              env=environment, capture_output=True, timeout=15)
-        if read.returncode:
-            raise WorkflowError('Effective Git settings are unavailable for this check')
+        settings, scopes = effective_git_settings(root, environment)
         overrides = {k: v for k, v in environment.items() if k.startswith('GIT_')}
-        context['git_sha256'] = digest(read.stdout + b'\0' + dump(overrides).encode())
+        context['git_sha256'] = digest(settings + b'\0' + dump(overrides).encode())
+        if diagnostics is not None:
+            diagnostics.update(git_settings=settings, git_scopes=scopes, git_environment=overrides)
     return context
 
 
 def recipe_for(store,check,*,profile=None):
+    recipe,environment,_=recipe_basis(store,check,profile=profile)
+    return recipe,environment
+
+
+def recipe_basis(store,check,*,profile=None,diagnostics=None):
+    """Resolve a recipe with the environment digest and the digest basis used for that environment."""
     profile_path=store.source_root/'.skill-tree/installation/profile.json'
     if profile is None:
         profile=json.loads(profile_path.read_text()) if profile_path.exists() else {}
@@ -6885,11 +6957,11 @@ def recipe_for(store,check,*,profile=None):
         arguments.append(re.sub(r'\{([a-z][a-z0-9_]*)\}',parameter,argument))
     if 'argv' in recipe:recipe['argv']=arguments
     basis = {'recipe': recipe, 'inputs': inputs}
-    live_inputs = effective_check_inputs(store.source_root, recipe, arguments)
+    live_inputs = effective_check_inputs(store.source_root, recipe, arguments, diagnostics)
     if live_inputs is not None:
         basis['runtime_inputs'] = live_inputs
     environment=digest(dump(basis).encode())
-    return recipe,environment
+    return recipe,environment,basis
 
 def group_fingerprint(store,task,state):
     group=task.get('validation_group_id')
@@ -7127,7 +7199,58 @@ def execution_session(store,recipe,environment,entry,provided=None,require_curre
     sessions[environment]=deepcopy(session)
     return session
 
-def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=None,capture_browser=False):
+KEY_INPUTS = 'key_inputs'
+
+
+def attempt_key_input_nonce(attempt):
+    record=attempt.get(KEY_INPUTS) if isinstance(attempt,dict) else None
+    if (not isinstance(record,dict) or set(record)!={'nonce','components'} or not isinstance(record['components'],dict)
+            or not isinstance(record['nonce'],str) or not re.fullmatch('[a-f0-9]{32}',record['nonce'])):
+        return None
+    return record['nonce']
+
+
+def key_input_components(nonce,values):
+    """Digest each check key component under the attempt nonce so stored digests reveal no input values."""
+    secret=bytes.fromhex(nonce)
+    def sign(name,value):
+        payload=value if isinstance(value,bytes) else dump(value).encode()
+        return hmac.new(secret,name.encode()+b'\0'+payload,hashlib.sha256).hexdigest()
+    return {name:sign(name,value) for name,value in sorted(values.items())}
+
+
+def check_key_values(check,recipe,sources,basis,diagnostics,execution,group,invariants):
+    values={'check':check,'recipe':recipe}
+    values.update(('source:'+path,value) for path,value in sources.items())
+    values.update(('recipe-input:'+path,value) for path,value in basis['inputs'].items())
+    runtime=basis.get('runtime_inputs')
+    if runtime is not None:
+        values.update(('runtime-input:'+path,value) for path,value in runtime['paths'].items())
+        if 'git_sha256' in runtime:
+            scopes=diagnostics.get('git_scopes')
+            if scopes is None:
+                values['effective-git-settings']=diagnostics['git_settings']
+            else:
+                values.update(('effective-git-settings:'+scope,entries) for scope,entries in scopes.items())
+            values['git-environment']=diagnostics['git_environment']
+    if execution is not None:values['execution-session']=execution
+    if group is not None:values['validation-group']=group
+    if invariants:values['policy-invariants']=invariants
+    return values
+
+
+def key_input_drift(attempt,snapshot):
+    """Name the check key components whose digests differ between the prepared attempt and the current snapshot."""
+    current=snapshot.get(KEY_INPUTS)
+    if attempt_key_input_nonce(attempt) is None or not isinstance(current,dict):
+        status='legacy-attempt' if KEY_INPUTS not in attempt else 'invalid-record'
+        return {'changed_key_inputs':None,'key_inputs_status':status}
+    before,after=attempt[KEY_INPUTS]['components'],current['components']
+    changed=sorted(name for name in set(before)|set(after) if before.get(name)!=after.get(name))
+    return {'changed_key_inputs':changed or ['unattributed']}
+
+
+def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=None,capture_browser=False,key_input_nonce=None):
     sources=fingerprints(store,check['sources'])
     invariants=policy_invariants(task,check_id=check['id'])
     for invariant in invariants:
@@ -7136,7 +7259,12 @@ def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=Non
         if proof['kind']=='source':
             sources[proof['path']]=proof['sha256']
     if any(value is None for value in sources.values()):raise WorkflowError('Required check source/test input is unavailable')
-    recipe,environment=recipe_for(store,check,profile=profile)
+    diagnostics=None
+    if key_input_nonce is None:
+        recipe,environment=recipe_for(store,check,profile=profile)
+    else:
+        diagnostics={}
+        recipe,environment,basis=recipe_basis(store,check,profile=profile,diagnostics=diagnostics)
     if recipe['lane'] in {'unit','unity-editmode'} and check['timing']!='immediate':raise WorkflowError('Focused behavioral checks remain immediate')
     if historical_sessions is not None:
         session = None
@@ -7148,6 +7276,7 @@ def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=Non
         entry = state['task_progress'].get(task['id'],{})
         session = execution_session(store,recipe,environment,entry)
     prepared_browser = None
+    execution = None
     if session:
         identity={key:session[key] for key in ['tool_identity','fixture_identity','build_identity','save_service_isolation','editor_version'] if key in session}
         browser = capture_browser and recipe['lane']=='browser' and not recipe.get('execution_binding')
@@ -7161,14 +7290,19 @@ def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=Non
                 'recipe_environment': environment,
                 'session': {**deepcopy(session), 'identity_evidence': deepcopy(identity['evidence'])},
             }
+        execution=identity
         environment=digest(dump({'recipe_environment':environment,'execution':identity}).encode())
     executable={key:check[key] for key in ['recipe_id','sources','parameters','assertion']}
-    identity={'check':executable,'recipe':recipe,'sources':sources,'environment':environment,'group':group_fingerprint(store,task,state)}
+    group=group_fingerprint(store,task,state)
+    identity={'check':executable,'recipe':recipe,'sources':sources,'environment':environment,'group':group}
     if invariants:identity[POLICY_INVARIANTS]=invariants
     key=digest(dump(identity).encode())
     snapshot = {'key':key,'definition':task_signature(task),'sources':sources,'environment_identity':environment,'recipe':recipe}
     if prepared_browser is not None:
         snapshot['prepared_browser'] = prepared_browser
+    if key_input_nonce is not None:
+        values=check_key_values(executable,recipe,sources,basis,diagnostics,execution,group,invariants)
+        snapshot[KEY_INPUTS]={'nonce':key_input_nonce,'components':key_input_components(key_input_nonce,values)}
     return snapshot
 
 def completed_task_body(store, record):
@@ -7628,7 +7762,11 @@ def check_drift(store,state,task,check_id,attempt):
     if current:
         try:
             sessions = prepared_browser_sessions(browser)
-            observed['key'] = check_snapshot(store,task,current,state,historical_sessions=sessions)['key']
+            snapshot = check_snapshot(store,task,current,state,historical_sessions=sessions,
+                                      key_input_nonce=attempt_key_input_nonce(attempt))
+            observed['key'] = snapshot['key']
+            if observed['key'] != attempt['key']:
+                observed.update(key_input_drift(attempt,snapshot))
         except json.JSONDecodeError:
             if not launch_drift:raise
         except WorkflowError:
@@ -8165,7 +8303,7 @@ def prepare_check(store,payload, *, local_runner=None):
         profile, profile_path, profile_hash = verified_recipe_profile(store,state)
         recipe,environment=recipe_for(store,check,profile=profile)
         execution_session(store,recipe,environment,entry,payload.get('execution'),require_current=True)
-        snapshot=check_snapshot(store,task,check,state,profile=profile,capture_browser=True)
+        snapshot=check_snapshot(store,task,check,state,profile=profile,capture_browser=True,key_input_nonce=os.urandom(16).hex())
         if file_hash(profile_path) != profile_hash or recipe_for(store,check,profile=profile) != (recipe,environment):
             raise WorkflowError('The owned recipe profile changed during check preparation')
         launch=payload.get('launch')
@@ -8199,7 +8337,8 @@ def prepare_check(store,payload, *, local_runner=None):
             slot.setdefault('runner_bindings',{})[attempt['attempt_id']]={
                 **origin,'host':socket.gethostname(),'process_group':group,'session':session,
                 'process_identity':process,'bound_at':now()}
-        store.save(text,state);return {**attempt,'task_id':task['id'],'check_id':check['id'],'assertion':check['assertion']}
+        response={key:value for key,value in attempt.items() if key!=KEY_INPUTS}
+        store.save(text,state);return {**response,'task_id':task['id'],'check_id':check['id'],'assertion':check['assertion']}
 
 LOCAL_CHECK_RUNNER_LANES = {'static', 'unit'}
 LOCAL_CHECK_OUTPUT_LIMIT = 256 * 1024
@@ -8377,10 +8516,21 @@ def verify_local_check_launch(store,state,selection,attempt):
     task,check=get_check(store,state,selection)
     profile,profile_path,profile_hash=verified_recipe_profile(store,state,require_pin=True)
     recipe,_=recipe_for(store,check,profile=profile)
-    snapshot=check_snapshot(store,task,check,state,profile=profile)
-    if local_check_launch(store,state,check,recipe,snapshot,profile_path,profile_hash)!=attempt['local_launch']:
-        raise WorkflowError('The prepared local check inputs changed')
+    snapshot=check_snapshot(store,task,check,state,profile=profile,key_input_nonce=attempt_key_input_nonce(attempt))
+    launch=local_check_launch(store,state,check,recipe,snapshot,profile_path,profile_hash)
+    if launch!=attempt['local_launch']:
+        raise WorkflowError('The prepared local check inputs changed'+changed_local_check_inputs(attempt,snapshot,launch))
     return task,check,recipe
+
+
+def changed_local_check_inputs(attempt,snapshot,launch):
+    names=[]
+    if snapshot['key']!=attempt['key']:
+        names.extend(key_input_drift(attempt,snapshot)['changed_key_inputs'] or ['local-launch:key'])
+    original=attempt['local_launch']
+    names.extend('local-launch:'+field for field in sorted(set(original)|set(launch))
+                 if field!='key' and original.get(field)!=launch.get(field))
+    return ': '+', '.join(names) if names else ''
 
 
 def local_check_output(root, relative, document):
