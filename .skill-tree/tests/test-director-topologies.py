@@ -632,7 +632,7 @@ class DirectorTopologyTests(unittest.TestCase):
         rebind = {**wrong, 'checkout': str(moved)}
         self.director('rebind-preview', rebind, error='recover-locator|locator recovery')
         self.core(moved, 'recover-locator', {'queue_id': self.external_queue})
-        self.command('node', moved / MANAGER, '--verify', error='foreign')
+        self.command('node', moved / MANAGER, '--verify', error='Foreign ownership receipt')
         self.command('node', moved / MANAGER, '--rebind')
         self.command('node', moved / MANAGER, '--verify')
         review = self.director('rebind-preview', rebind)
