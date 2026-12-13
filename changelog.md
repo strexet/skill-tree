@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.4 (2026-12-13)
+
+### Fixed
+
+- Name the changed key inputs when a local check attempt reports changed prepared inputs. A prepared attempt records HMAC digests of each key input under a per-attempt nonce and stores no input values. Drift and `run-check` diagnostics list the changed sources, recipe and runtime inputs, Git settings by configuration scope, Git environment and local launch fields. A legacy attempt or an attempt without an attributable change reports a status instead of names.
+- Keep the runner report of a `cancelled-no-result` local check attempt at run cleanup when the report matches the cancellation receipt. A `cleanup-worktree` deferral for worktree content returns up to five `offending_paths` and `offending_path_count`.
+- Name the recorded project root and the `manager.js --rebind` command when the installer finds an installation profile recorded for another checkout of the same repository.
+
 ## 0.16.3 (2026-12-12)
 
 ### Added

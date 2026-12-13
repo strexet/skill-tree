@@ -34,7 +34,7 @@ Flavor: general. Static compatibility only; execution remains unqualified.
       "lane": "static"
     }
   },
-  "source_version": "0.16.3",
+  "source_version": "0.16.4",
   "worktree_environment": {
     "exclusive_resources": [],
     "isolated_directories": [],

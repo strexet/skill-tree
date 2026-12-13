@@ -24,6 +24,9 @@
     ],
     "0.16.2": [
       "owned-installer-refresh"
+    ],
+    "0.16.3": [
+      "owned-installer-refresh"
     ]
   }
 }
