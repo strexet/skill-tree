@@ -7,10 +7,36 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 HERE = Path(__file__).resolve().parent
 CLI = HERE.parent / 'common/scripts/pr-review-state.py'
+GIT_HOME = None
+GIT_ENVIRONMENT = None
+
+
+def isolated_git_environment(home):
+    """Point every Git read in this module at a disposable user configuration and no system configuration."""
+    home = Path(home)
+    (home / 'xdg').mkdir(exist_ok=True)
+    values = {key: value for key, value in os.environ.items()
+              if key not in {'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_COUNT'}
+              and not key.startswith(('GIT_CONFIG_KEY_', 'GIT_CONFIG_VALUE_'))}
+    values.update(HOME=str(home), XDG_CONFIG_HOME=str(home / 'xdg'), GIT_CONFIG_NOSYSTEM='1')
+    return patch.dict(os.environ, values, clear=True)
+
+
+def setUpModule():
+    global GIT_HOME, GIT_ENVIRONMENT
+    GIT_HOME = tempfile.TemporaryDirectory()
+    GIT_ENVIRONMENT = isolated_git_environment(GIT_HOME.name)
+    GIT_ENVIRONMENT.start()
+
+
+def tearDownModule():
+    GIT_ENVIRONMENT.stop()
+    GIT_HOME.cleanup()
 
 
 def load_fixture(name):
@@ -176,6 +202,200 @@ class SelectionEvidenceTests(unittest.TestCase):
         result = unittest.TestResult()
         unittest.TestSuite([suite.LocalTargetSyncTests(name)]).run(result)
         self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
+
+
+class KeyInputDiagnosticsTests(unittest.TestCase):
+    def setUp(self):
+        self.fx = load_fixture('test-validation-progress.py')
+        self.wf = self.fx.wf
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.home = Path(home.name)
+        environment = isolated_git_environment(self.home)
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def prepared(self, program=None):
+        fixture = self.fx.ValidationProgressTests()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        recipe = fixture.local_runner_fixture(program=program)
+        (fixture.root/'library').mkdir()
+        (fixture.root/'library/check.py').write_text('enabled = True\n')
+        policy = fixture.store.base/'config/check-selection.json'
+        policy.write_text(json.dumps({'recipe_inputs': {recipe: {'paths': ['library'], 'git': 'effective'}}}))
+        tid = fixture.task(recipe=recipe)
+        fixture.review_candidate(tid, controller=True, record_result=False)
+        return fixture, tid
+
+    def attempt_slot(self, fixture, tid):
+        return fixture.store.load()['task_progress'][tid]['checks']['behavior']
+
+    def edit_attempt(self, fixture, tid, change):
+        state = fixture.store.load()
+        change(state['task_progress'][tid]['checks']['behavior']['attempt'])
+        fixture.store.state.write_text(json.dumps(state))
+
+    def observe(self, fixture, tid, attempt):
+        return self.wf.reconcile_check(fixture.store, {'task_id': tid, 'check_id': 'behavior',
+                                                       'attempt_id': attempt['attempt_id'], 'action': 'inspect'})
+
+    def test_check_key_keeps_the_pre_change_derivation(self):
+        fixture, tid = self.prepared()
+        wf, store = self.wf, fixture.store
+        included = self.home/'included.gitconfig'
+        included.write_text('[fixture]\n\tincluded = true\n')
+        (self.home/'.gitconfig').write_text('[include]\n\tpath = '+str(included)+'\n[fixture]\n\tglobal = true\n')
+        subprocess.run(['git', '-C', str(store.source_root), 'config', 'fixture.local', 'true'], check=True)
+        settings, scopes = wf.effective_git_settings(store.source_root, wf.local_check_runner_environment())
+        self.assertTrue({'global', 'local'} <= set(scopes), scopes)
+        task = wf.resolve(wf.parse(store.text()), [tid])[0]
+        check = wf.check_specs(task)[0]
+        state = store.load()
+        plain = wf.check_snapshot(store, task, check, state)
+        signed = wf.check_snapshot(store, task, check, state, key_input_nonce='0'*32)
+        self.assertEqual(signed['key'], plain['key'])
+        self.assertNotIn('key_inputs', plain)
+        recipe, environment = wf.recipe_for(store, check)
+        runner = wf.local_check_runner_environment()
+        listing = subprocess.run(['git', 'config', '--null', '--list', '--includes'], cwd=store.source_root,
+                                 env=runner, capture_output=True, check=True).stdout
+        overrides = {key: value for key, value in runner.items() if key.startswith('GIT_')}
+        runtime = wf.effective_check_inputs(store.source_root, recipe, recipe['argv'])
+        self.assertEqual(runtime['git_sha256'], wf.digest(listing + b'\0' + wf.dump(overrides).encode()))
+        inputs = wf.fingerprints(store, recipe['input_paths'])
+        expected_environment = wf.digest(wf.dump({'recipe': recipe, 'inputs': inputs, 'runtime_inputs': runtime}).encode())
+        self.assertEqual(environment, expected_environment)
+        executable = {key: check[key] for key in ['recipe_id', 'sources', 'parameters', 'assertion']}
+        identity = {'check': executable, 'recipe': recipe, 'sources': plain['sources'],
+                    'environment': expected_environment, 'group': None}
+        self.assertEqual(plain['key'], wf.digest(wf.dump(identity).encode()))
+        first = wf.run_check(store, fixture.local_runner_request(tid))['record']
+        self.assertNotIn('key_inputs', first)
+        self.assertNotIn('key_inputs', self.attempt_slot(fixture, tid)['result'])
+        self.edit_attempt(fixture, tid, lambda attempt: attempt.pop('key_inputs'))
+        self.assertEqual(wf.run_check(store, fixture.local_runner_request(tid))['record']['attempt_id'], first['attempt_id'])
+        self.assertEqual((store.source_root/'runner-invocations').read_text(), 'run\n')
+
+    def test_prepared_attempt_records_signed_components_outside_the_response(self):
+        fixture, tid = self.prepared()
+        response = self.wf.prepare_check(fixture.store, {'task_id': tid, 'check_id': 'behavior'})
+        self.assertNotIn('key_inputs', response)
+        record = self.attempt_slot(fixture, tid)['attempt']['key_inputs']
+        self.assertRegex(record['nonce'], '^[a-f0-9]{32}$')
+        names = set(record['components'])
+        self.assertTrue({'check', 'recipe', 'source:source.py', 'recipe-input:verify-runner.py',
+                         'runtime-input:library', 'runtime-input:verify-runner.py', 'git-environment',
+                         'effective-git-settings:local'} <= names, names)
+        self.assertFalse({'validation-group', 'execution-session', 'policy-invariants',
+                          'effective-git-settings:global', 'effective-git-settings:system'} & names, names)
+        self.assertTrue(all(len(value) == 64 for value in record['components'].values()))
+        self.assertEqual(self.observe(fixture, tid, response)['observed'].keys() & {'changed_key_inputs', 'key_inputs_status'}, set())
+
+    def test_drift_names_each_changed_key_input(self):
+        def git(fixture, *args):
+            subprocess.run(['git', '-C', str(fixture.store.source_root), *args], check=True)
+        def recipe_note(fixture):
+            config = fixture.store.source_root/'.skill-tree/config/repository.json'
+            metadata = json.loads(config.read_text())
+            metadata['recipes']['fixture-runner']['note'] = 'changed'
+            config.write_text(json.dumps(metadata))
+        cases = [
+            ('source', lambda fixture: (fixture.store.source_root/'source.py').write_text('value = 3\n'),
+             ['source:source.py']),
+            ('runtime directory', lambda fixture: (fixture.store.source_root/'library/check.py').write_text('enabled = 1\n'),
+             ['runtime-input:library']),
+            ('recipe input and command file', lambda fixture: (fixture.store.source_root/'verify-runner.py').write_text('assert True\n'),
+             ['recipe-input:verify-runner.py', 'runtime-input:verify-runner.py']),
+            ('recipe', recipe_note, ['recipe']),
+            ('repository Git configuration', lambda fixture: git(fixture, 'config', 'fixture.flag', 'true'),
+             ['effective-git-settings:local']),
+            ('user-global Git configuration', lambda fixture: (self.home/'.gitconfig').write_text('[fixture]\n\tglobal = true\n'),
+             ['effective-git-settings:global']),
+        ]
+        for name, change, expected in cases:
+            with self.subTest(name):
+                (self.home/'.gitconfig').unlink(missing_ok=True)
+                fixture, tid = self.prepared()
+                attempt = self.wf.prepare_check(fixture.store, {'task_id': tid, 'check_id': 'behavior'})
+                change(fixture)
+                observation = self.observe(fixture, tid, attempt)
+                self.assertTrue(observation['stale'])
+                self.assertEqual(observation['observed']['changed_key_inputs'], expected)
+                self.assertEqual(self.observe(fixture, tid, attempt)['observed'], observation['observed'])
+        with self.subTest('Git environment'):
+            fixture, tid = self.prepared()
+            attempt = self.wf.prepare_check(fixture.store, {'task_id': tid, 'check_id': 'behavior'})
+            with patch.dict(os.environ, {'GIT_AUTHOR_NAME': 'Fixture author'}):
+                observation = self.observe(fixture, tid, attempt)
+            self.assertEqual(observation['observed']['changed_key_inputs'], ['git-environment'])
+
+    def test_unattributed_and_legacy_attempts(self):
+        fixture, tid = self.prepared()
+        attempt = self.wf.prepare_check(fixture.store, {'task_id': tid, 'check_id': 'behavior'})
+        self.edit_attempt(fixture, tid, lambda prepared: prepared.update(key='0'*64))
+        observed = self.observe(fixture, tid, attempt)['observed']
+        self.assertEqual(observed['changed_key_inputs'], ['unattributed'])
+        self.edit_attempt(fixture, tid, lambda prepared: prepared.update(key_inputs={'nonce': 'zz', 'components': {}}))
+        observed = self.observe(fixture, tid, attempt)['observed']
+        self.assertIsNone(observed['changed_key_inputs'])
+        self.assertEqual(observed['key_inputs_status'], 'invalid-record')
+        self.edit_attempt(fixture, tid, lambda prepared: prepared.pop('key_inputs'))
+        observed = self.observe(fixture, tid, attempt)['observed']
+        self.assertIsNone(observed['changed_key_inputs'])
+        self.assertEqual(observed['key_inputs_status'], 'legacy-attempt')
+
+    def test_git_without_scoped_output_uses_one_settings_name(self):
+        wf = self.wf
+        native = subprocess.run
+        def unscoped_git(command, *args, **kwargs):
+            if '--show-scope' in command:
+                return subprocess.CompletedProcess(command, 129, b'', b'unknown option')
+            return native(command, *args, **kwargs)
+        fixture, tid = self.prepared()
+        with patch.object(wf.subprocess, 'run', side_effect=unscoped_git):
+            attempt = wf.prepare_check(fixture.store, {'task_id': tid, 'check_id': 'behavior'})
+            names = set(self.attempt_slot(fixture, tid)['attempt']['key_inputs']['components'])
+            self.assertTrue({'effective-git-settings', 'git-environment'} <= names, names)
+            self.assertFalse(any(name.startswith('effective-git-settings:') for name in names), names)
+            with patch.dict(os.environ, {'GIT_AUTHOR_NAME': 'Fixture author'}):
+                environment_only = self.observe(fixture, tid, attempt)
+            native(['git', '-C', str(fixture.store.source_root), 'config', 'fixture.flag', 'true'], check=True)
+            observation = self.observe(fixture, tid, attempt)
+        self.assertEqual(environment_only['observed']['changed_key_inputs'], ['git-environment'])
+        self.assertEqual(observation['observed']['changed_key_inputs'], ['effective-git-settings'])
+
+    def test_local_launch_error_names_changed_inputs_and_launch_fields(self):
+        fixture, tid = self.prepared()
+        wf, store = self.wf, fixture.store
+        original = wf.reconcile_check
+        def lose_coordinator_ack(target, payload):
+            if payload['action'] == 'recover-result':
+                raise wf.WorkflowError('Lost coordinator acknowledgement')
+            return original(target, payload)
+        with patch.object(wf, 'reconcile_check', side_effect=lose_coordinator_ack):
+            with self.assertRaisesRegex(wf.WorkflowError, 'Lost coordinator acknowledgement'):
+                wf.run_check(store, fixture.local_runner_request(tid))
+        selection = {'task_id': tid, 'check_id': 'behavior'}
+        attempt = self.attempt_slot(fixture, tid)['attempt']
+        with patch.dict(os.environ, {'PATH': os.environ.get('PATH', os.defpath) + os.pathsep + str(fixture.root/'unused-bin')}):
+            with self.assertRaisesRegex(wf.WorkflowError, r'inputs changed: local-launch:runner_environment_sha256$'):
+                wf.verify_local_check_launch(store, store.load(), selection, attempt)
+        (store.source_root/'library/check.py').write_text('enabled = 1\n')
+        with self.assertRaisesRegex(wf.WorkflowError, r'inputs changed: runtime-input:library$'):
+            wf.verify_local_check_launch(store, store.load(), selection, attempt)
+        observation = wf.run_check(store, {**selection, 'action': 'inspect'})['observation']
+        self.assertEqual(observation['observed']['changed_key_inputs'], ['runtime-input:library'])
+
+    def test_run_check_reports_inputs_changed_during_the_run(self):
+        fixture, tid = self.prepared(program=(
+            "from pathlib import Path\n"
+            "Path('library/check.py').write_text('enabled = 2\\n')\n"
+            "assert 'value = ' in Path('source.py').read_text()\n"))
+        result = self.wf.run_check(fixture.store, fixture.local_runner_request(tid))
+        self.assertEqual(result['status'], 'reconciliation-required', result)
+        self.assertEqual(result['observation']['observed']['changed_key_inputs'], ['runtime-input:library'])
+        self.assertIn('runtime-input:library', result['runner_diagnostic'])
 
 
 if __name__ == '__main__':
