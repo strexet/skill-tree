@@ -60,3 +60,11 @@ Run the 2D entry point with `--validate-images`. The request contains an `images
 The validator uses FFmpeg and FFprobe on PATH to decode a single PNG, JPEG or WebP frame. The report records orientation, decoded dimensions, sample representation, alpha, color metadata and content hashes. The native PNG flag identifies 8-bit grayscale, grayscale with alpha, RGB and RGBA PNGs with an exact decoded sample representation. Normalize rotated inputs before validation. Include expected dimensions when checking export output.
 
 An optional `compatible` list names pairs of image keys. Each pair must have matching dimensions, sample format, alpha, orientation and color metadata before a same-size comparison. An optional `evidence` list supplies project-relative paths and expected `sha256` and Markdown `anchor` values. Save the validation report with `--save` to retain the observed input evidence.
+
+## Inspect a creation or edit brief
+
+Use `--brief` with a `revision`, a routable `intent` and `direction`. Direction records `subject`, `scene` or action, `composition`, `camera`, target `size` and visual `priorities`. The optional `canon` supplies the visual canon request described above. An ordered `references` list names base, master, material, style, composition, donor or annotation roles. The base follows the selected working revision. Master and donor roles use the approvals recorded by the router. A donor supplies a named approved region. An annotation is a target locator. Other reference roles can provide a project-relative `path`, a saved `revision` or a `missing` reason.
+
+Use `scope.allowed` and `scope.protected` for the relevant regions or properties. `scope.criterion` states the observable outcome. `scope.property` identifies the requested property when asking for a criterion. The handoff includes a draft prompt, exact input hashes and specific questions when the selected intent lacks evidence or scope.
+
+Save a brief with `--save` and reopen with `--brief --resume` and an empty request. A changed scope uses a new brief revision linked by the project-relative `previous` path. Reopening verifies the exact saved inputs and draft.

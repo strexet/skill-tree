@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "22242e6c556df3a35ec189c6e92a1a270baaaee76efd32a6192e9c9c8f4c08db",
+  "identity": "2aedc09ab935f94c7c7566326fdbdfd02b5dba925baeadcaaa4f94943e778145",
   "operation": "skill-tree-2d-create",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "eeb1544d4394739b3f9dcb75bff8c23d7142f70eb6c86af0416696b7df364acf",
     "agents/openai.yaml": "8f0e81b291c033a831bd45ec493ec8cff84f8cfd301276534c049c70545d8abd",
-    "references/2d-workflow.md": "d291cbc92aedc67091aced6c992892ee978b3498a7e55f0fb468b16453d5ae7a",
+    "references/2d-workflow.md": "5a3979e30a78f8da6515ad1d20819b785c97bd698cb21d6fb03aadfbb6d8c9c9",
     "references/decision-governance.md": "fb19b51337b01f335f572d635b8f0ce9f41abff047fb4f52634fc041e10d3d69",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
@@ -3759,11 +3759,12 @@
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
     "references/validation-policy.md": "3b18f5875bbb8ec01867abe525c71874be17ff5dd093c4a7d738d1a246962a06",
+    "scripts/2d-brief.py": "1c95863000ec549460e12ecca484fb922ec53bd48a1a54fe1c039485fd95aa08",
     "scripts/2d-canon.py": "3e6f19f9adc5fe1b89152bbcb5e119dc7d35370a0b585a9585f3ed5d5c6b3d36",
     "scripts/2d-images.py": "4994342293db96b5e871e6485414ead7d091240900736346706cd764a2a171e9",
     "scripts/2d-regression.py": "aad871fb07d0a633af8f555cf90eca2c335d24ef292630fd7e32d54365a7d9f0",
     "scripts/2d-sources.py": "3da3c5b76120140f6280b988a9b54b523d5cfbb0f5993617de7b6655033d3c1a",
-    "scripts/2d-workflow.py": "94327ecc82a292d3f4ac93807c661839c9efb622f4480202a3e44057681c06ab",
+    "scripts/2d-workflow.py": "095613bfa94bac5bd5c8e88f5d340db76737a39465ed1685b973fec1aec47e8b",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "527da281631729c8a1696f4a0fc04c3f193253044068ffd300e4147c15a9bb77",
     "scripts/director-dispatch.py": "3d017019f8d24af7a71774d471a25a092c3cbd968b374ab8a6346e446cfefb74",

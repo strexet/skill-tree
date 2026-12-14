@@ -188,6 +188,7 @@ def main(argv=None):
     modes.add_argument("--canon", action="store_true")
     modes.add_argument("--regression", action="store_true")
     modes.add_argument("--validate-images", action="store_true")
+    modes.add_argument("--brief", action="store_true")
     parser.add_argument("--resume")
     parser.add_argument("--save")
     args = parser.parse_args(argv)
@@ -211,7 +212,10 @@ def main(argv=None):
             saved = None
             if args.resume:
                 saved = object_record(file_path(root, args.resume, "saved session").read_bytes(), "saved session")
-            if args.canon:
+            if args.brief:
+                response = load_resource("2d-brief").open_brief(
+                    root, request, saved, args.operation, route, load_resource("2d-canon").resolve, sources)
+            elif args.canon:
                 require(args.operation is None, "Select visual canon separately from a stage handoff")
                 canon = load_resource("2d-canon")
                 if saved is not None:
