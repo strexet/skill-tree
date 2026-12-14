@@ -8,9 +8,8 @@ def owner_decision(root, request, identity, findings, sources):
     if supplied is None:
         return {"status": "missing"}
     approval = findings.json_record(root, supplied, "owner art approval", sources)
-    expected = {"kind": "owner-approval", "asset": identity["asset"], "target_use": identity["target_use"],
-                "revision": identity["revision"], "brief": identity["brief"],
-                "image_sha256": identity["candidate_sha256"]}
+    expected = {key: value for key, value in identity.items() if key != "candidate_sha256"}
+    expected.update(kind="owner-approval", image_sha256=identity["candidate_sha256"])
     if any(approval.get(key) != value for key, value in expected.items()):
         return {"status": "scope-mismatch", "evidence": supplied}
     scope = approval.get("scope")
@@ -38,7 +37,11 @@ def visual_verdict(root, request, identity, properties, images, findings, source
         sources.require(value in ("pass", "fail"), "Visual review checks require pass or fail")
     evidence = observed.get("evidence")
     sources.require(isinstance(evidence, list) and evidence, "Visual verdict requires pinned review evidence")
-    verified = [images.evidence_anchor(root, item, sources) for item in evidence]
+    verified = []
+    for item in evidence:
+        findings.pinned(root, {key: item[key] for key in ("path", "sha256") if key in item}
+                        if isinstance(item, dict) else item, "review panel", sources)
+        verified.append(images.evidence_anchor(root, item, sources))
     failed = sorted(name for name, result in panels.items() if result == "fail")
     return {"status": "failed" if failed else "passed", "failed": failed, "checks": panels,
             "evidence": supplied, "panels": verified}
@@ -57,9 +60,37 @@ def verify_protection(root, request, base, candidate, images, pixels, sources):
     return {"status": "passed" if evidence["preserved"] else "failed", "report": evidence}
 
 
+def inherited_findings(root, request, identity, findings, sources):
+    regression = request.get("findings", {})
+    sources.require(isinstance(regression, dict) and regression.keys() <= {"prior", "new", "observations", "exceptions"},
+                    "Review findings may supply a prior report and current finding evidence")
+    baseline = request.get("base_revision")
+    selected = regression.get("prior")
+    if baseline is not None:
+        sources.require(isinstance(baseline, dict) and set(baseline) == {"asset", "revision"}
+                        and baseline["asset"] == identity["asset"], "Select the exact indexed review base")
+        opened = sources.reopen(root, baseline)
+        record = opened["record"]
+        sources.require(opened["reproducible"] and record["status"] in {"working", "accepted"}
+                        and record["target_use"] == identity["target_use"]
+                        and record["image"]["sha256"] == identity["base_sha256"], "Indexed review base differs from the selected input")
+        inputs = [row["file"] for row in record["inputs"] if row["role"] == "accepted-findings"]
+        sources.require(len(inputs) <= 1, "The indexed base has more than one accepted findings report")
+        if inputs:
+            automatic = {key: inputs[0][key] for key in ("path", "sha256")}
+            sources.require(selected is None or selected == automatic, "Prior findings differ from the accepted base")
+            selected = automatic
+    if selected is not None:
+        prior = findings.json_record(root, selected, "accepted baseline findings", sources)
+        sources.require(isinstance(prior.get("candidate"), dict) and prior["candidate"].get("sha256") == identity["base_sha256"],
+                        "Prior findings do not belong to the exact review base")
+        regression = regression | {"prior": selected}
+    return regression
+
+
 def review(root, request, images, pixels, findings, sources):
     allowed = {"mode", "asset", "view", "target_use", "brief", "revision", "base", "candidate", "protection",
-               "change", "findings", "visual", "approval"}
+               "change", "findings", "visual", "approval", "base_revision", "plan_sha256"}
     mode = request.get("mode")
     names = ("asset", "view", "target_use", "brief", "revision")
     sources.require(request.keys() <= allowed and mode in ("strict", "broad")
@@ -72,6 +103,11 @@ def review(root, request, images, pixels, findings, sources):
     candidate_facts, candidate = images.image(root, candidate_pin, "review candidate", sources)
     identity = {name: request[name] for name in names}
     identity.update(mode=mode, base_sha256=base_facts["sha256"], candidate_sha256=candidate_facts["sha256"])
+    if "plan_sha256" in request:
+        plan_sha = request["plan_sha256"]
+        sources.require(isinstance(plan_sha, str) and len(plan_sha) == 64
+                        and set(plan_sha) <= set("0123456789abcdef"), "Provide an exact edit plan hash")
+        identity["plan_sha256"] = plan_sha
 
     properties = []
     if mode == "strict":
@@ -93,11 +129,12 @@ def review(root, request, images, pixels, findings, sources):
     else:
         identity["scope_sha256"] = sources.digest(json.dumps(request["change"], sort_keys=True, ensure_ascii=False).encode())
 
-    regression = request.get("findings", {})
-    sources.require(isinstance(regression, dict) and regression.keys() <= {"prior", "new", "observations", "exceptions"},
-                    "Review findings may supply a prior report and current finding evidence")
+    regression = inherited_findings(root, request, identity, findings, sources)
+    offset = protection["report"]["scope"]["base_offset"] if protection["status"] == "passed" else [0, 0]
+    mapped = base["size"] == candidate["size"] or protection["status"] == "passed"
     findings_report = findings.evaluate(root, regression | {"scope": {"asset": identity["asset"], "view": identity["view"]},
-                                        "brief": identity["brief"], "candidate": candidate_pin}, images, sources)
+                                        "brief": identity["brief"], "candidate": candidate_pin}, images, sources,
+                                        offset=offset if mapped else None)
     visual = visual_verdict(root, request, identity, properties, images, findings, sources)
     approval = owner_decision(root, request, identity, findings, sources)
     blockers = []

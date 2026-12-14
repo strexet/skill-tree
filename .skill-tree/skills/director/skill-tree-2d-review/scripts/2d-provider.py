@@ -5,8 +5,12 @@ import json
 import math
 import os
 from pathlib import Path
+from queue import Empty, Queue
+import shutil
 import signal
 import subprocess
+import tempfile
+from threading import Thread
 import time
 
 
@@ -76,6 +80,14 @@ def normalize(root, spec, images, findings, sources):
         record = findings.json_record(root, brief, "art brief", sources)
         sources.require(record.get("kind") == "2d-art-brief" and record.get("ready") is True
                         and record.get("draft_prompt") == spec["prompt"], "The provider prompt differs from the ready pinned brief")
+        references = record.get("references")
+        sources.require(isinstance(references, list) and all(isinstance(item, dict) for item in references),
+                        "The ready brief requires ordered reference roles")
+        expected = [(item.get("role"), item.get("sha256")) for item in references if "path" in item]
+        supplied = [(item["role"], item["file"]["sha256"]) for item in ordered]
+        route_base = record.get("route", {}).get("source_sha256")
+        sources.require(supplied == expected and (route_base is None or ("base", route_base) in supplied),
+                        "Provider images differ from the ordered inputs of the ready brief")
     return {"provider": provider, "route": inferred, "prompt": spec["prompt"], "images": ordered,
             "mask": mask, "settings": settings, "brief": brief, "timeout_seconds": timeout}
 
@@ -101,6 +113,34 @@ def prepared(root, path, attempt, sources):
     return record
 
 
+def staged_input(root, directory, source, label, findings, sources):
+    original = findings.pinned(root, source, label, sources)
+    directory.mkdir(parents=True, exist_ok=True)
+    suffix = original.suffix.lower()
+    suffix = suffix if suffix.isascii() and suffix.lstrip(".").isalnum() and len(suffix) <= 8 else ""
+    target = directory / (source["sha256"] + suffix)
+    with tempfile.TemporaryDirectory(dir=directory) as temp:
+        prepared = Path(temp) / "input"
+        shutil.copyfile(original, prepared)
+        sources.require(sources.image_digest(prepared) == source["sha256"], f"Changed bytes while staging {label}")
+        prepared.chmod(0o444)
+        sources.publish_file(target, prepared)
+    return {"path": target.relative_to(root).as_posix(), "sha256": source["sha256"]}
+
+
+def dispatch_file(path):
+    return path / "dispatch.json"
+
+
+def read_dispatch(path, record, sources):
+    dispatch = sources.object_record(dispatch_file(path).read_bytes(), "provider dispatch")
+    sources.require(dispatch.get("attempt") == record["attempt"] and dispatch.get("request_sha256") == record["request_sha256"]
+                    and dispatch.get("executor") in ("command", "host")
+                    and dispatch.get("execution_sha256") == sources.digest(encode(dispatch.get("execution"))),
+                    "Stored provider dispatch differs from the prepared attempt")
+    return dispatch
+
+
 def reopen(root, path, attempt, findings, sources):
     record = prepared(root, path, attempt, sources)
     issues = []
@@ -108,12 +148,12 @@ def reopen(root, path, attempt, findings, sources):
         source_pins_current(root, record["request"], findings, sources)
     except (OSError, ValueError) as error:
         issues.append(str(error))
-    dispatch_path = path / "claimed" / "dispatch.json"
-    if dispatch_path.is_file():
-        dispatch = sources.object_record(dispatch_path.read_bytes(), "provider dispatch")
-        sources.require(dispatch.get("attempt") == attempt and dispatch.get("request_sha256") == record["request_sha256"],
-                        "Stored provider dispatch differs from the prepared attempt")
-        record["dispatch"] = dispatch
+    if dispatch_file(path).is_file():
+        record["dispatch"] = read_dispatch(path, record, sources)
+        try:
+            source_pins_current(root, record["dispatch"]["execution"], findings, sources)
+        except (OSError, ValueError) as error:
+            issues.append(str(error))
     outcome_path = path / "outcome.json"
     if outcome_path.is_file():
         outcome = sources.object_record(outcome_path.read_bytes(), "provider outcome")
@@ -128,28 +168,41 @@ def reopen(root, path, attempt, findings, sources):
                 issues.append(str(error))
         record.update(status=outcome["status"], outcome=outcome)
     else:
-        record["status"] = "in-progress-or-interrupted" if (path / "claimed").is_dir() else "prepared"
+        record["status"] = "in-progress-or-interrupted" if "dispatch" in record else "prepared"
     if issues:
         record.update(status="stale", issues=issues)
     return record
 
 
-def claim(path, record, reference, sources):
+def claim(root, path, record, reference, executor, findings, sources):
     sources.require(sources.identifier(reference), "Dispatch requires a traceable executor reference")
-    try:
-        (path / "claimed").mkdir()
-    except FileExistsError as error:
-        raise ValueError("Provider attempt was already dispatched. Reopen the exact attempt.") from error
-    proof = {"attempt": record["attempt"], "request_sha256": record["request_sha256"],
-             "dispatched_at": now(), "executor_reference": reference}
-    sources.publish_record(path / "claimed" / "dispatch.json", proof)
+    sources.require(not dispatch_file(path).exists(), "Provider attempt was already dispatched. Reopen the exact attempt.")
+    spec = record["request"]
+    source_pins_current(root, spec, findings, sources)
+    directory = sources.local_path(root, (path / "inputs").relative_to(root).as_posix(), "attempt inputs")
+    inputs = [row | {"file": staged_input(root, directory, row["file"], row["role"], findings, sources)}
+              for row in spec["images"]]
+    execution = spec | {"images": inputs}
+    for key in ("mask", "brief"):
+        if spec[key] is not None:
+            execution[key] = staged_input(root, directory, spec[key], key, findings, sources)
+    source_pins_current(root, execution, findings, sources)
+    proof = {"attempt": record["attempt"], "request_sha256": record["request_sha256"], "executor": executor,
+             "dispatched_at": now(), "executor_reference": reference, "execution": execution,
+             "execution_sha256": sources.digest(encode(execution))}
+    with tempfile.TemporaryDirectory(dir=path) as temp:
+        prepared = Path(temp) / "dispatch.json"
+        prepared.write_bytes(encode(proof))
+        try:
+            os.link(prepared, dispatch_file(path))
+        except FileExistsError as error:
+            raise ValueError("Provider attempt was already dispatched. Reopen the exact attempt.") from error
     return proof
 
 
-def record_outcome(root, path, record, response, images, findings, sources):
-    dispatch = sources.object_record((path / "claimed" / "dispatch.json").read_bytes(), "provider dispatch")
-    sources.require(dispatch["request_sha256"] == record["request_sha256"]
-                    and dispatch["attempt"] == record["attempt"], "Provider response lacks the original dispatch")
+def record_outcome(root, path, record, response, executor, images, findings, sources):
+    dispatch = read_dispatch(path, record, sources)
+    sources.require(dispatch["executor"] == executor, "Provider response must use the original dispatch channel")
     fields = {"status", "outputs", "reference", "usage", "duration_ms", "message"}
     sources.require(isinstance(response, dict) and response.keys() <= fields
                     and isinstance(response.get("status"), str) and response["status"] in STATES
@@ -175,7 +228,60 @@ def record_outcome(root, path, record, response, images, findings, sources):
     outcome = {"kind": "2d-provider-outcome", "attempt": record["attempt"], "request_sha256": record["request_sha256"],
                **response, "outputs": pins}
     sources.publish_record(path / "outcome.json", outcome)
-    return record | {"status": status, "dispatch": dispatch, "outcome": outcome}
+    return reopen(root, path, record["attempt"], findings, sources)
+
+
+def run_command(adapter, root, payload, timeout):
+    limit = 64 * 1024
+    started = time.monotonic()
+    with tempfile.TemporaryFile() as prompt:
+        prompt.write(encode(payload))
+        prompt.seek(0)
+        process = subprocess.Popen([str(adapter)], cwd=root, stdin=prompt, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, bufsize=0, start_new_session=(os.name == "posix"))
+        result = Queue(maxsize=1)
+
+        def collect():
+            raw = bytearray()
+            try:
+                while len(raw) <= limit:
+                    chunk = process.stdout.read(min(8192, limit + 1 - len(raw)))
+                    if not chunk:
+                        break
+                    raw.extend(chunk)
+                result.put(raw)
+            except OSError as error:
+                result.put(error)
+
+        reader = Thread(target=collect, daemon=True)
+        reader.start()
+        try:
+            try:
+                raw = result.get(timeout=max(0, timeout - (time.monotonic() - started)))
+            except Empty as error:
+                raise subprocess.TimeoutExpired(adapter, timeout) from error
+            if isinstance(raw, OSError):
+                raise raw
+            if len(raw) > limit:
+                raise ValueError("Provider response exceeded the metadata limit")
+            process.wait(timeout=max(0, timeout - (time.monotonic() - started)))
+            if process.returncode:
+                raise ValueError(f"Provider adapter exited with code {process.returncode}")
+            return raw
+        finally:
+            if reader.is_alive() or process.poll() is None:
+                try:
+                    if os.name == "posix":
+                        os.killpg(process.pid, signal.SIGKILL)
+                    else:
+                        process.kill()
+                except ProcessLookupError:
+                    pass
+                try:
+                    process.wait(timeout=0.25)
+                except subprocess.TimeoutExpired:
+                    pass
+            process.stdout.close()
 
 
 def execute(root, path, record, images, findings, sources):
@@ -184,36 +290,21 @@ def execute(root, path, record, images, findings, sources):
     adapter = Path(choice).resolve()
     sources.require(adapter.is_file() and os.access(adapter, os.X_OK), "The selected provider adapter is unavailable")
     reference = adapter.name + " sha256:" + sources.image_digest(adapter)
-    claim(path, record, reference, sources)
+    dispatch = claim(root, path, record, reference, "command", findings, sources)
     started = time.monotonic()
     try:
-        with subprocess.Popen([str(adapter)], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, start_new_session=(os.name == "posix")) as process:
-            try:
-                raw, _ = process.communicate(encode(record), timeout=record["request"]["timeout_seconds"])
-            except subprocess.TimeoutExpired:
-                try:
-                    if os.name == "posix":
-                        os.killpg(process.pid, signal.SIGKILL)
-                    else:
-                        process.kill()
-                except ProcessLookupError:
-                    pass
-                process.communicate()
-                raise
-        sources.require(process.returncode == 0, f"Provider adapter exited with code {process.returncode}")
-        sources.require(len(raw) <= 64 * 1024, "Provider response exceeded the metadata limit")
+        payload = record | {"request": dispatch["execution"], "execution_sha256": dispatch["execution_sha256"]}
+        raw = run_command(adapter, root, payload, record["request"]["timeout_seconds"])
         response = sources.object_record(raw, "provider adapter response")
         response.setdefault("reference", reference)
         response.setdefault("duration_ms", int((time.monotonic() - started) * 1000))
-        source_pins_current(root, record["request"], findings, sources)
-        return record_outcome(root, path, record, response, images, findings, sources)
+        return record_outcome(root, path, record, response, "command", images, findings, sources)
     except subprocess.TimeoutExpired:
         status, message = "interrupted", "The provider adapter exceeded the dispatch time limit"
     except (OSError, ValueError) as error:
         status, message = "failed", str(error)
     return record_outcome(root, path, record, {"status": status, "reference": reference, "message": message,
-                              "duration_ms": int((time.monotonic() - started) * 1000)}, images, findings, sources)
+                              "duration_ms": int((time.monotonic() - started) * 1000)}, "command", images, findings, sources)
 
 
 def operate(root, request, images, findings, sources):
@@ -237,9 +328,9 @@ def operate(root, request, images, findings, sources):
             return execute(root, path, record, images, findings, sources)
     if action in ("claim", "record"):
         record = prepared(root, path, attempt, sources)
-        source_pins_current(root, record["request"], findings, sources)
         sources.require(request["request_sha256"] == record["request_sha256"], "The declared provider request fingerprint changed")
         if action == "claim":
-            return record | {"status": "dispatched", "dispatch": claim(path, record, request["reference"], sources)}
-        return record_outcome(root, path, record, request["result"], images, findings, sources)
+            return record | {"status": "dispatched", "dispatch": claim(root, path, record, request["reference"],
+                                                                     "host", findings, sources)}
+        return record_outcome(root, path, record, request["result"], "host", images, findings, sources)
     return reopen(root, path, attempt, findings, sources)

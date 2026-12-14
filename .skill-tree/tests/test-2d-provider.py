@@ -2,6 +2,7 @@
 """Verify provider routing, execution and recoverable attempts through the 2D entry point."""
 
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import runpy
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 
@@ -61,6 +63,12 @@ assert request["request"]["settings"] == {{"seed": 8}}
 assert request["request"]["prompt"] == "Repair only the selected object."
 assert [row["role"] for row in request["request"]["images"]] == ["base", "donor"]
 assert request["request"]["route"] == "image-conditioned"
+base = Path(request["request"]["images"][0]["file"]["path"])
+assert base.parent.name == "inputs"
+original = Path("base.png").read_bytes()
+Path("base.png").write_bytes(b"Changed original during provider execution")
+assert base.read_bytes() == original
+Path("base.png").write_bytes(original)
 output=Path(request["output_directory"]) / "response.png"
 output.write_bytes(Path(request["request"]["images"][0]["file"]["path"]).read_bytes())
 print(json.dumps({{"status":"succeeded","outputs":[output.as_posix()],"usage":{{"images":1}}}}))
@@ -111,17 +119,53 @@ print(json.dumps({{"status":"succeeded","outputs":[output.as_posix()],"usage":{{
         self.assertEqual(stale["status"], "stale")
         self.assertIn("Changed bytes", stale["issues"][0])
 
+    def test_concurrent_claim_and_drift_keep_exact_dispatched_bytes(self):
+        attempt = "host-race"
+        prepared = self.call({"action": "prepare", "attempt": attempt, "spec": self.spec})
+        keys = {"attempt": attempt, "request_sha256": prepared["request_sha256"]}
+        path = self.write("same-claim.json", {"action": "claim", "reference": "fixture-host"} | keys)
+        argv = [sys.executable, str(SCRIPTS / "2d-workflow.py"), str(self.root), "--provider-run", "--input", str(path)]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(lambda _: subprocess.run(argv, capture_output=True, text=True), range(2)))
+        self.assertEqual(sorted(result.returncode for result in outcomes), [0, 2])
+        claim = json.loads(next(result.stdout for result in outcomes if result.returncode == 0))
+        staged = claim["dispatch"]["execution"]["images"][0]["file"]
+        self.write("base.png", PNG(3, 3))
+        self.assertEqual((self.root / staged["path"]).read_bytes(), self.base)
+        recorded = self.call({"action": "record", "result": {"status": "failed", "reference": "provider отказ"}} | keys)
+        self.assertEqual(recorded["status"], "stale")
+        self.assertEqual(recorded["outcome"]["status"], "failed")
+
+    def test_ready_brief_binds_ordered_reference_roles(self):
+        brief = {"kind": "2d-art-brief", "ready": True, "draft_prompt": self.spec["prompt"],
+                 "route": {"source_sha256": self.pin("base.png")["sha256"]},
+                 "references": [row["file"] | {"role": row["role"]} for row in self.spec["images"]]}
+        self.write("brief.json", brief)
+        spec = self.spec | {"brief": self.pin("brief.json")}
+        request = {"action": "prepare", "attempt": "brief-matched", "spec": spec}
+        self.assertEqual(self.call(request)["status"], "prepared")
+        request.update(attempt="brief-mismatch", spec=spec | {"images": list(reversed(spec["images"]))})
+        self.assertIn("ordered inputs", self.call(request, expected=2)["error"])
+
     def test_interrupted_and_failed_command_attempts_keep_terminal_evidence(self):
         for attempt, driver_code, expected in [
             ("timed", "import time; time.sleep(8)", "interrupted"),
             ("exited", "raise SystemExit(4)", "failed"),
+            ("oversized", "import sys; sys.stdout.write('a' * 1000000)", "failed"),
         ]:
             with self.subTest(attempt=attempt):
                 adapter = self.write(attempt + "-adapter", f"#!{sys.executable}\n{driver_code}\n".encode())
                 adapter.chmod(0o700)
                 spec = self.spec | {"images": [], "timeout_seconds": 1}
+                started = time.monotonic()
                 first = self.call({"action": "execute", "attempt": attempt, "spec": spec}, adapter=adapter)
+                self.assertLess(time.monotonic() - started, 5)
                 self.assertEqual(first["status"], expected)
+                if attempt == "oversized":
+                    self.assertIn("metadata limit", first["outcome"]["message"])
+                invalid = {"action": "record", "attempt": attempt, "request_sha256": first["request_sha256"],
+                           "result": {"status": "failed", "reference": "host"}}
+                self.assertIn("original dispatch channel", self.call(invalid, expected=2)["error"])
                 self.assertEqual(self.call({"action": "reopen", "attempt": attempt})["outcome"], first["outcome"])
 
 

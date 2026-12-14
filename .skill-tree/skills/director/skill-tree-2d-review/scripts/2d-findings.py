@@ -31,23 +31,27 @@ def finding_record(root, record, scope, sources):
     return record
 
 
-def region_matches(current_facts, current, expected_pin, rectangle, root, images, sources):
+def region_matches(current_facts, current, expected_pin, rectangle, offset, root, images, sources):
     expected_facts, expected = images.image(root, expected_pin, "accepted region image", sources)
-    sources.require(current_facts["size"] == expected_facts["size"]
-                    and current_facts["pixel_format"] == expected_facts["pixel_format"]
-                    and current_facts["color_sha256"] == expected_facts["color_sha256"],
-                    "Region regression requires equal size, samples and color evidence")
     sources.require(isinstance(rectangle, list) and len(rectangle) == 4 and all(type(n) is int for n in rectangle),
                     "Finding rectangle requires four integer coordinates")
     x, y, width, height = rectangle
-    canvas_w, canvas_h = current["size"]
-    sources.require(x >= 0 and y >= 0 and width > 0 and height > 0 and x + width <= canvas_w and y + height <= canvas_h,
-                    "Finding rectangle is outside the comparison frame")
+    old_w, old_h = expected["size"]
+    new_w, new_h = current["size"]
+    sources.require(x >= 0 and y >= 0 and width > 0 and height > 0 and x + width <= old_w and y + height <= old_h,
+                    "Finding rectangle is outside the reference frame")
+    if (offset is None or current_facts["pixel_format"] != expected_facts["pixel_format"]
+            or current_facts["color_sha256"] != expected_facts["color_sha256"]):
+        return "unverified"
+    dx, dy = offset
+    if old_w + dx > new_w or old_h + dy > new_h:
+        return "unverified"
     channels = images.PIXEL_CHANNELS[current["pixel_format"]]
     for row in range(y, y + height):
-        start = (row * canvas_w + x) * channels
-        end = start + width * channels
-        if current["pixels"][start:end] != expected["pixels"][start:end]:
+        before = (row * old_w + x) * channels
+        after = ((row + dy) * new_w + x + dx) * channels
+        size = width * channels
+        if current["pixels"][after:after + size] != expected["pixels"][before:before + size]:
             return "fail"
     return "pass"
 
@@ -65,7 +69,7 @@ def read_observations(root, files, kind, scope, brief, candidate, sources):
     return output
 
 
-def evaluate(root, request, images, sources):
+def evaluate(root, request, images, sources, *, offset="auto"):
     keys = {"scope", "brief", "candidate", "prior", "new", "observations", "exceptions"}
     scope, brief = request.get("scope"), request.get("brief")
     sources.require(request.keys() <= keys and isinstance(scope, dict) and set(scope) == {"asset", "view"}
@@ -86,7 +90,9 @@ def evaluate(root, request, images, sources):
                             "Prior findings have invalid verified-fix state")
             record = finding_record(root, row.get("finding"), scope, sources)
             sources.require(record["id"] not in old, "Prior findings contain repeated identities")
-            old[record["id"]] = (record, row["was_fixed"])
+            previous_offset = row.get("comparison_offset", [0, 0])
+            sources.require(previous_offset is None or images.pair(previous_offset), "Invalid previous finding coordinates")
+            old[record["id"]] = (record, row["was_fixed"], previous_offset)
 
     additions = request.get("new", [])
     sources.require(isinstance(additions, list), "New findings require a list")
@@ -103,7 +109,13 @@ def evaluate(root, request, images, sources):
                     "Finding evidence names an unknown finding")
     results = []
     for identity, item in records.items():
-        was_fixed = old.get(identity, (None, False))[1]
+        _, was_fixed, previous_offset = old.get(identity, (None, False, [0, 0]))
+        if identity not in old or offset == "auto":
+            current_offset = previous_offset
+        elif offset is None or previous_offset is None:
+            current_offset = None
+        else:
+            current_offset = [a + b for a, b in zip(previous_offset, offset)]
         exception = exceptions.get(identity)
         observation = observations.get(identity)
         if exception:
@@ -116,7 +128,8 @@ def evaluate(root, request, images, sources):
             check = item["check"]
             if check["kind"] == "exact-region":
                 sources.require(not observation, "A visual observation cannot override executable findings")
-                verdict = region_matches(facts, image, item["after"], check["rectangle"], root, images, sources)
+                verdict = region_matches(facts, image, item["after"], check["rectangle"], current_offset,
+                                         root, images, sources)
             elif observation:
                 proof = observation[1]
                 verdict = proof.get("verdict")
@@ -129,7 +142,7 @@ def evaluate(root, request, images, sources):
             else:
                 state = {"pass": "fixed", "unverified": "unverified"}[verdict]
         results.append({"finding": item, "state": state, "verdict": verdict,
-                        "was_fixed": was_fixed or verdict == "pass",
+                        "was_fixed": was_fixed or verdict == "pass", "comparison_offset": current_offset,
                         "observation": observation[0] if observation else None,
                         "exception": exception[0] if exception else None})
     blocking = [row["finding"]["id"] for row in results

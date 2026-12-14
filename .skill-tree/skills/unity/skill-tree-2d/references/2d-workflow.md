@@ -101,3 +101,19 @@ Use `--provider-run` with an `attempt` identity. A `prepare` or `execute` reques
 For command execution, select an executable via `SKILL_TREE_2D_PROVIDER_EXECUTABLE`. The process receives one prepared JSON request on standard input and returns one JSON response. A response reports `status`, a traceable `reference`, and output paths in the attempt output directory. Optional fields report usage, elapsed milliseconds and a failure message. Record credentials through the adapter environment.
 
 For a host image tool, use `prepare`, then `claim` with the exact request hash and a traceable executor reference, then `record` with the result and the same request hash. The claim reserves the attempt before external dispatch. Use `reopen` to inspect the exact inputs, outputs and failure or interruption evidence. For an explicit retry, reopen the original record and prepare a new attempt identity.
+
+## Apply and review a pinned edit candidate
+
+Use `--edit-candidate` with an exact `edit` ID. Start with `action: "plan"`. The `spec` selects `mode` (`insert`, `repair` or `broad`), the indexed `base` as `{asset, revision}`, and the `view`, brief ID, candidate revision and literal `change_request`.
+
+- For `insert` and `repair`, supply `destination: {mask}` with an exact pin or `destination: {description, rectangle}` with the proposed `[x, y, width, height]`. Confirm a described destination with a separate pinned `owner-placement-confirmation` record carrying `edit`, `plan_sha256` and `mask_sha256`.
+- For `insert`, pass `donor: {revision: {asset, revision}, mask}`. The donor mask selects the entire source object in source coordinates. Use `mask: null` for an isolated RGBA object. A rejected donor also requires an exact region approval carrying `region_mask_sha256`. Set `placement.origin`, `placement.size` and clockwise `placement.rotation` (0, 90, 180 or 270). An optional pinned binary `placement.occlusion` in output coordinates marks pixels where the existing foreground covers the object. Placement uses nearest-neighbor resampling and requires an RGB or RGBA source with matching color metadata.
+- For `broad`, use a changed brief and a separate `change` containing `previous_brief`, `properties` and `reason`.
+
+Pass the returned `file` pin as `plan` for `compose`, `review` and `reopen`. For repair or broad edits, composition takes a pinned `candidate` or `provider: {attempt, request_sha256, output}` with a zero-based output index. A local repair can place a declared `fragment` as in the pixel command. Strict composition accepts a binary mask with multiple disjoint areas and verifies every protected decoded sample after lossless export. Use a new edit ID for a different composition.
+
+Run `review` with the exact `plan` pin to get the candidate identity and required checks. Supply pinned `visual` and `approval` records for that identity. The owner record also identifies the view, edit mode, base hash, scope hash and edit plan hash. Include an exact hash for every visual panel. The operation retains the prior revision and candidate when a check blocks promotion. Whole-image approval with all checks passing registers a new accepted revision with the reviewed parent and its findings. Subsequent edits inherit the exact accepted findings automatically.
+
+In the standalone art gate, provide `base_revision` to resolve its accepted findings from the index. The report's `candidate` must reproduce the selected base hash if supplied as `findings.prior`. Verified expansion translates whole-image regression regions by the recorded offset.
+
+Provider dispatch uses staged input bytes. A command adapter receives these as `request`; a host operator uses `dispatch.execution` from the exact claim. The prepared request retains the original pins and the claim records an execution hash. Reopening retains terminal evidence and reports stale pins when the original files change.

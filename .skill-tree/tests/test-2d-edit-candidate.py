@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Exercise the public edit lifecycle with real PNG samples."""
+
+import hashlib
+import json
+from pathlib import Path
+import runpy
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import zlib
+
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "common/scripts"
+FIXTURES = runpy.run_path(str(SCRIPTS / "2d-regression.py"))
+PNG = FIXTURES["fixture_image"]
+CHUNK = FIXTURES["png_chunk"]
+
+
+class EditTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.base = self.write("base.png", PNG(5, 4))
+        self.base_revision = {"asset": "merchant", "revision": "v1"}
+        self.call(("--sources", "register"), self.base_revision | {
+            "status": "working", "image": "base.png", "target_use": "model"})
+        self.spec = {"mode": "repair", "base": self.base_revision, "view": "front", "revision": "v2",
+                     "brief": "b1", "change_request": "Repair a clasp and a buckle."}
+
+    def write(self, name, value):
+        raw = value if isinstance(value, bytes) else json.dumps(value).encode()
+        (self.root / name).write_bytes(raw)
+        return {"path": name, "sha256": hashlib.sha256(raw).hexdigest()}
+
+    def gray(self, name, permitted):
+        rows = b"".join(bytes([0, *(255 if (x, y) in permitted else 0 for x in range(5))]) for y in range(4))
+        return self.write(name, b"\x89PNG\r\n\x1a\n" + CHUNK(b"IHDR", struct.pack(">IIBBBBB", 5, 4, 8, 0, 0, 0, 0))
+                          + CHUNK(b"IDAT", zlib.compress(rows)) + CHUNK(b"IEND", b""))
+
+    def call(self, flags, request, status=0, save=None):
+        self.write("request.json", request)
+        args = [sys.executable, str(SCRIPTS / "2d-workflow.py"), str(self.root), *flags,
+                "--input", str(self.root / "request.json")]
+        if save is not None:
+            args += ["--save", save]
+        result = subprocess.run(args, text=True, capture_output=True)
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    def edit(self, action, edit="edit1", status=0, **payload):
+        return self.call(("--edit-candidate",), {"action": action, "edit": edit, **payload}, status)
+
+    def rgba(self, path):
+        return subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(self.root / path), "-f", "rawvideo",
+                                        "-pix_fmt", "rgba", "-threads", "1", "pipe:1"])
+
+    def approvals(self, result, scope="whole-image", **properties):
+        fields = result["identity"]
+        panel = self.write("proof.md", b"# Visual panels\n")
+        checks = {key: "pass" for key in ["target", "seam", "neighbors", "full-frame", "thumbnail"]}
+        checks.update(properties)
+        visual = self.write("visual.json", fields | {"kind": "2d-visual-verdict", "checks": checks, "evidence": [panel]})
+        owner = self.write("owner.json", {key: value for key, value in fields.items() if key != "candidate_sha256"}
+                           | {"kind": "owner-approval", "scope": scope, "image_sha256": fields["candidate_sha256"]})
+        return {"visual": visual, "approval": owner}
+
+    def test_extract_rotate_scale_occlude_and_review_whole_object(self):
+        red, blue = [210, 0, 0, 255], [0, 0, 210, 255]
+        donor = self.write("donor.png", PNG(4, 2, (([0, 0, 4, 2], [90, 91, 92, 0]),
+                                                      ([1, 0, 2, 1], red), ([2, 0, 3, 1], blue))))
+        revision = {"asset": "tool", "revision": "d1"}
+        self.call(("--sources", "register"), revision | {"status": "working", "image": donor["path"], "target_use": "model"})
+        request = self.spec | {"mode": "insert", "donor": {"revision": revision, "mask": None},
+                               "destination": {"description": "Left of the merchant", "rectangle": [1, 0, 2, 4]},
+                               "placement": {"origin": [1, 0], "size": [2, 4], "rotation": 90,
+                                             "occlusion": self.gray("occlusion.png", {(2, 0)})}}
+        plan = self.edit("plan", spec=request)["file"]
+        self.assertIn("owner placement confirmation", self.edit("compose", status=2, plan=plan)["error"])
+        stored = json.loads((self.root / plan["path"]).read_text())
+        confirmation = self.write("placement.json", {"kind": "owner-placement-confirmation", "edit": "edit1",
+            "plan_sha256": plan["sha256"], "mask_sha256": stored["plan"]["protection"]["mask"]["sha256"]})
+        artifact = self.edit("compose", plan=plan, placement_confirmation=confirmation)
+        self.assertTrue(artifact["protection"]["preserved"])
+        self.assertEqual(artifact["protection"]["protected_pixels"], 12)
+        unpacked = self.rgba(artifact["candidate"]["path"])
+        original = self.rgba("base.png")
+        self.assertEqual(unpacked[4:8], bytes(red))
+        self.assertEqual(unpacked[8:12], original[8:12])
+        self.assertEqual(unpacked[44:48], bytes(blue))
+        self.assertEqual(unpacked[-4:], original[-4:])
+        self.assertEqual(self.edit("reopen", plan=plan), artifact)
+        preview = self.edit("review", plan=plan)
+        rejected = self.edit("review", plan=plan, **self.approvals(preview, seam="fail"))
+        self.assertFalse(rejected["promotable"])
+        self.assertEqual(rejected["next_base"], self.base)
+        self.assertTrue(self.call(("--sources", "reopen"), self.base_revision)["reproducible"])
+        promoted = self.edit("review", plan=plan, **self.approvals(preview))
+        self.assertTrue(promoted["promotable"])
+        self.assertTrue(promoted["registered"]["reproducible"])
+        self.assertEqual(promoted["registered"]["record"]["parent"]["revision"], "v1")
+        route = self.call(("--operation", "edit"), {"asset": "merchant", "target_use": "model",
+                           "indexed_revision": "v2", "change_request": "Adjust another detail."})
+        self.assertEqual(route["source_sha256"], artifact["candidate"]["sha256"])
+
+    def test_provider_repair_on_disjoint_mask_and_inherited_regression(self):
+        mask = self.gray("mask.png", {(0, 0), (3, 1)})
+        plan = self.edit("plan", spec=self.spec | {"destination": {"mask": mask}})["file"]
+        spec = {"provider": {"id": "fixture", "routes": ["masked-edit"], "settings": []},
+                "images": [{"role": "base", "file": self.base}], "mask": mask, "prompt": "Repair two details."}
+        prepared = self.call(("--provider-run",), {"action": "prepare", "attempt": "repair1", "spec": spec})
+        selection = {"attempt": "repair1", "request_sha256": prepared["request_sha256"]}
+        self.call(("--provider-run",), selection | {"action": "claim", "reference": "fixture-host"})
+        raw = prepared["output_directory"] + "/fixture.png"
+        changed = [80, 90, 50, 255]
+        self.write(raw, PNG(5, 4, (([0, 0, 5, 4], changed),)))
+        self.call(("--provider-run",), selection | {"action": "record",
+                  "result": {"status": "succeeded", "reference": "fixture-host", "outputs": [raw]}})
+        artifact = self.edit("compose", plan=plan, provider=selection | {"output": 0})
+        pixels = self.rgba(artifact["candidate"]["path"])
+        original = self.rgba("base.png")
+        self.assertEqual(pixels, bytes(changed) + original[4:32] + bytes(changed) + original[36:])
+        preview = self.edit("review", plan=plan)
+        finding = {"id": "clasp", "asset": "merchant", "view": "front", "region": "clasp", "severity": "blocking",
+                   "brief": "b1", "before": self.base, "after": artifact["candidate"],
+                   "check": {"kind": "exact-region", "rectangle": [0, 0, 1, 1]}}
+        self.assertTrue(self.edit("review", plan=plan, findings={"new": [finding]}, **self.approvals(preview))["promotable"])
+
+        second = self.edit("plan", edit="next", spec=self.spec | {"base": self.base_revision | {"revision": "v2"},
+                           "revision": "v3", "destination": {"mask": mask}})["file"]
+        self.edit("compose", edit="next", plan=second, candidate=self.base)
+        preview = self.edit("review", edit="next", plan=second)
+        result = self.edit("review", edit="next", plan=second, **self.approvals(preview))
+        self.assertEqual(result["findings"]["findings"][0]["state"], "reopened")
+        self.assertEqual(result["blockers"], ["visual-regressions"])
+        self.assertEqual(result["next_base"], artifact["candidate"])
+
+    def test_broad_change_and_changed_pinned_inputs(self):
+        plan = self.edit("plan", spec=self.spec | {"mode": "broad", "brief": "b2",
+                         "change": {"previous_brief": "b1", "reason": "Palette study.", "properties": ["palette"]}})["file"]
+        alternative = self.write("broad.png", PNG(6, 4))
+        self.edit("compose", plan=plan, candidate=alternative)
+        preview = self.edit("review", plan=plan)
+        self.assertIn("visual-review", self.edit("review", plan=plan,
+                      **self.approvals(preview, **{"property:palette": "fail"}))["blockers"])
+        self.assertTrue(self.edit("review", plan=plan,
+                        **self.approvals(preview, **{"property:palette": "pass"}))["promotable"])
+        self.write("base.png", PNG(6, 4))
+        self.assertIn("Ineligible indexed revision", self.edit("reopen", plan=plan, status=2)["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()
