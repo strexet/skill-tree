@@ -296,6 +296,19 @@ class ReviewCycleTests(IsolatedGitFixture):
         final=pr.reviewed(first,self.snapshot,self.review(findings=[fixed]));self.assertEqual(pr.ready(final,self.snapshot)['status'],'pr-ready');self.assertEqual(len(final['rounds']),2)
         bad={**fixed,'verified_head':'old'}
         with self.assertRaisesRegex(pr.ReviewError,'current-head'):pr.reviewed(first,self.snapshot,self.review(findings=[bad]))
+    def test_pr_description_finding_needs_no_file_location(self):
+        finding={'id':'F-desc','surface':'pr-description','cause':'The PR body names the wrong evidence file.',
+                 'consequence':'A reviewer checks the wrong artifact.','severity':'P3'}
+        first=pr.reviewed(self.record,self.snapshot,self.review(findings=[finding]))
+        with self.assertRaisesRegex(pr.ReviewError,'actionable finding'):pr.ready(first,self.snapshot)
+        for wrong in ({**finding,'surface':'pr-comment'},{**finding,'path':'src/main.py','line':4}):
+            with self.assertRaisesRegex(pr.ReviewError,'exactly one surface'):
+                pr.reviewed(self.record,self.snapshot,self.review(findings=[wrong]))
+        with self.assertRaisesRegex(pr.ReviewError,'changed-file location or a PR metadata surface'):
+            pr.reviewed(self.record,self.snapshot,self.review(findings=[{k:v for k,v in finding.items() if k!='surface'}]))
+        fixed={**finding,'status':'verified-fixed','verified_head':self.snapshot['head'],'verification_evidence':['pr-body-after-edit.md']}
+        final=pr.reviewed(first,self.snapshot,self.review(findings=[fixed]))
+        self.assertEqual(pr.ready(final,self.snapshot)['status'],'pr-ready')
     def test_new_round_cannot_erase_an_unfixed_finding(self):
         finding={'id':'F-1','path':'src/main.py','line':4,'cause':'The source is stale.','consequence':'The result is wrong.','severity':'P1'}
         previous=pr.reviewed(self.record,self.snapshot,self.review(findings=[finding]));self.snapshot['head']='d'*40
