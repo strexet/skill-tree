@@ -321,7 +321,8 @@ def image(root, spec, label, sources):
 
 
 def rendered_markdown_anchors(body):
-    explicit, headings = set(), set()
+    visible = []
+    headings = set()
     fence = None
     in_comment = False
     for line in body.splitlines():
@@ -338,17 +339,16 @@ def rendered_markdown_anchors(body):
         marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
         if marker and (marker[1][0] != "`" or "`" not in marker[2]):
             fence = marker[1]
+            visible.append("")
             continue
         while "<!--" in line:
-            visible, hidden = line.split("<!--", 1)
+            visible_start, hidden = line.split("<!--", 1)
             _, end, remainder = hidden.partition("-->")
-            line = visible + remainder
+            line = visible_start + remainder
             if not end:
                 in_comment = True
                 break
-        html_anchor = re.match(r"""^ {0,3}<a\s+(?:id|name)=(["'])([^"']+)\1\s*>""", line)
-        if html_anchor:
-            explicit.add(html_anchor[2])
+        visible.append("" if line.startswith(("    ", "\t")) else line)
         heading = re.match(r"^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*$", line)
         if heading:
             title = re.sub(r"[ \t]+#+$", "", heading[1]).strip().casefold()
@@ -361,6 +361,16 @@ def rendered_markdown_anchors(body):
                 slug = f"{base}-{suffix}"
                 suffix += 1
             headings.add(slug)
+    explicit = set()
+    for paragraph in re.split(r"\n[ \t]*\n", "\n".join(visible)):
+        spans = re.finditer(r"(?<!\\)(?<!\x60)(\x60+)(?!\x60).*?(?<!\x60)\1(?!\x60)",
+                            paragraph, flags=re.DOTALL)
+        code = next(spans, None)
+        for anchor in re.finditer(r"""(?<!\\)<a\s+(?:id|name)=(["'])([^"']+)\1\s*>""", paragraph):
+            while code is not None and code.end() <= anchor.start():
+                code = next(spans, None)
+            if code is None or anchor.end() <= code.start():
+                explicit.add(anchor[2])
     return explicit | headings
 
 

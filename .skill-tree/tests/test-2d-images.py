@@ -146,14 +146,17 @@ class ImageValidationTests(unittest.TestCase):
         (self.root / "review.md").write_text(
             "# Pose\n\n```markdown\n# Hidden by fence\n<!-- sample text with no end\n```\n\n"
             "~~~\n<a id='inside-fence'>\n~~~\n\n<!--\n# Hidden by comment\n-->\n"
-            "# Pose\n<a id='evidence-note'>\n"
+            "# Pose\n<a id='evidence-note'>\n\n"
+            "| Case | Finding |\n| --- | --- |\n| <a id='r14'></a>R14 | Reopened fix |\n\n"
+            "Literal `<a id='inside-inline-code'>` stays text.\n\n"
+            "Literal `` begins on one line\n<a id='inside-multiline-code'>\nthen ends ``.\n"
         )
         request = {"images": {"base": {"path": "base.png"}}}
-        for anchor in ["pose", "pose-1", "evidence-note"]:
+        for anchor in ["pose", "pose-1", "evidence-note", "r14"]:
             with self.subTest(anchor=anchor):
                 code, result = self.run_request(request | {"evidence": [{"path": "review.md", "anchor": anchor}]})
                 self.assertEqual(code, 0, result)
-        for anchor in ["hidden-by-fence", "inside-fence", "hidden-by-comment"]:
+        for anchor in ["hidden-by-fence", "inside-fence", "hidden-by-comment", "inside-inline-code", "inside-multiline-code"]:
             with self.subTest(anchor=anchor):
                 code, error = self.run_request(request | {"evidence": [{"path": "review.md", "anchor": anchor}]})
                 self.assertEqual(code, 2, error)

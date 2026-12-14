@@ -59,7 +59,7 @@ Run the 2D entry point with `--validate-images`. The request contains an `images
 
 The validator uses FFmpeg and FFprobe on PATH to decode a single PNG, JPEG or WebP frame. The report records orientation, decoded dimensions, sample representation, alpha, color metadata, embedded ICC profiles and content hashes. The native PNG flag identifies 8-bit grayscale, grayscale with alpha, RGB and RGBA PNGs with an exact decoded sample representation. Normalize rotated inputs before validation. Include expected dimensions when checking export output.
 
-An optional `compatible` list names pairs of image keys. Each pair must have matching dimensions, sample format, alpha, orientation and color metadata before a same-size comparison. An optional `evidence` list supplies project-relative paths and expected `sha256` and Markdown `anchor` values. Use a rendered ATX heading or an explicit HTML anchor outside code blocks. Save the validation report with `--save` to retain the observed input evidence.
+An optional `compatible` list names pairs of image keys. Each pair must have matching dimensions, sample format, alpha, orientation and color metadata before a same-size comparison. An optional `evidence` list supplies project-relative paths and expected `sha256` and Markdown `anchor` values. Use a rendered ATX heading or an explicit HTML anchor outside code. Inline anchors in evidence tables are supported. Save the validation report with `--save` to retain the observed input evidence.
 
 ## Inspect a creation or edit brief
 

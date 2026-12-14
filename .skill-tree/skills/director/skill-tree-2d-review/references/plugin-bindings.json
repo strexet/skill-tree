@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "fd112d58860d93e90b89f8736a0f59257d5a1745036e6f7c9ebbcf7d23d8ae98",
+  "identity": "5ef61714c72c9a0567dd695acfe8d3c26a230cc8eac148a36c71fe4de4393148",
   "operation": "skill-tree-2d-review",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "1cf15d0123d9e7e56fe3134afcbec10b0390d61d3b35197311cb6fb2e18a30ed",
     "agents/openai.yaml": "b58b31d2f0d2c1414d118236c44ad1d283fface0e2462cbb95a6d68822f07a3b",
-    "references/2d-workflow.md": "d6ca625dd168c167615fc7d21dd56f129a97d04484bf974f4334db408f1c9ae3",
+    "references/2d-workflow.md": "1f6368d256b7e101d288430691cf73b485837fadea5fa34d7e7a78ac48864c7e",
     "references/decision-governance.md": "fb19b51337b01f335f572d635b8f0ce9f41abff047fb4f52634fc041e10d3d69",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
@@ -3758,7 +3758,7 @@
     "references/validation-policy.md": "3b18f5875bbb8ec01867abe525c71874be17ff5dd093c4a7d738d1a246962a06",
     "scripts/2d-brief.py": "370ad1bc19936f68e7296dcabf123f1d0a3a4715004d4fb19730e7297b6e556b",
     "scripts/2d-canon.py": "3e6f19f9adc5fe1b89152bbcb5e119dc7d35370a0b585a9585f3ed5d5c6b3d36",
-    "scripts/2d-images.py": "dc7cbed77400b13f75149196249e0efb2de2cb48470dfb8bd1809984eda53bd8",
+    "scripts/2d-images.py": "a8374e9b4338d0b63dd51521732faf0f392cac58b94fe8d8eed383d9725afa3d",
     "scripts/2d-pixels.py": "67b4cb769c14ff482232dcb00f3c0924fe1f76314b0b4cb53f7b739045f256c1",
     "scripts/2d-regression.py": "aad871fb07d0a633af8f555cf90eca2c335d24ef292630fd7e32d54365a7d9f0",
     "scripts/2d-sources.py": "3da3c5b76120140f6280b988a9b54b523d5cfbb0f5993617de7b6655033d3c1a",
