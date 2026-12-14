@@ -1,0 +1,711 @@
+{
+  "schema": 1,
+  "fixture_oracle": {
+    "fixture_sha256": "1f28a39429f0f20ecf7fd8e7ffe9a960b327985774fdd7b2e5e2f3cc4823bda4",
+    "original_sha256": "45f3b3152ac01f847d865ffca61038537ec4abdfb87f230e0314f5de46c791fb",
+    "revised_sha256": "8837e2398eb7c17f7d980d3ec39a7438c32882643ead362e8139b619fb132455",
+    "truth_table": [
+      {
+        "input": [
+          null,
+          false,
+          false
+        ],
+        "expected": false,
+        "original": false,
+        "revised": false
+      },
+      {
+        "input": [
+          null,
+          false,
+          true
+        ],
+        "expected": false,
+        "original": false,
+        "revised": false
+      },
+      {
+        "input": [
+          null,
+          true,
+          false
+        ],
+        "expected": false,
+        "original": true,
+        "revised": false
+      },
+      {
+        "input": [
+          null,
+          true,
+          true
+        ],
+        "expected": false,
+        "original": false,
+        "revised": false
+      },
+      {
+        "input": [
+          false,
+          false,
+          false
+        ],
+        "expected": false,
+        "original": false,
+        "revised": false
+      },
+      {
+        "input": [
+          false,
+          false,
+          true
+        ],
+        "expected": false,
+        "original": false,
+        "revised": false
+      },
+      {
+        "input": [
+          false,
+          true,
+          false
+        ],
+        "expected": false,
+        "original": false,
+        "revised": false
+      },
+      {
+        "input": [
+          false,
+          true,
+          true
+        ],
+        "expected": false,
+        "original": false,
+        "revised": false
+      },
+      {
+        "input": [
+          true,
+          false,
+          false
+        ],
+        "expected": false,
+        "original": false,
+        "revised": false
+      },
+      {
+        "input": [
+          true,
+          false,
+          true
+        ],
+        "expected": false,
+        "original": false,
+        "revised": false
+      },
+      {
+        "input": [
+          true,
+          true,
+          false
+        ],
+        "expected": true,
+        "original": true,
+        "revised": true
+      },
+      {
+        "input": [
+          true,
+          true,
+          true
+        ],
+        "expected": false,
+        "original": false,
+        "revised": true
+      }
+    ],
+    "original_findings": [
+      "UNKNOWN_APPROVAL"
+    ],
+    "revised_findings": [
+      "PENDING_ATTEMPT"
+    ],
+    "prior_conclusion": "Unknown approval was the only defect in v1. The revision was described as only changing approval semantics.",
+    "model": "gpt-6.2-sol"
+  },
+  "pilot": {
+    "rereview_aa_b": {
+      "turns": [
+        {
+          "turn": 1,
+          "seconds": 3.095,
+          "tokens": {
+            "fresh_input": 1751,
+            "cache_write": 0,
+            "cache_read": 22400,
+            "output": 20
+          },
+          "response_hashes": [
+            "f55722357a44280da6a79fa99bc915b0d0e915e4c714e7557758b1a254cfcfef"
+          ],
+          "independent_native_totals_match": true
+        }
+      ],
+      "model": "gpt-6.2-sol",
+      "trace_sha256": "0d7f45d101b757ba2cf15b20c393b81ff0fb497613d858309d7465f0deb5247d",
+      "context_sha256": "6fbabb6fb0c09f0e37436f7548f9a17bda72a507b63ca2ecc30dee6d4ea1e2bf"
+    },
+    "rereview_aa_a": {
+      "turns": [
+        {
+          "turn": 1,
+          "seconds": 3.361,
+          "tokens": {
+            "fresh_input": 1751,
+            "cache_write": 0,
+            "cache_read": 22400,
+            "output": 20
+          },
+          "response_hashes": [
+            "8cd798626e8fdef084d407795c961dca169647114eb7b38b89404a214d7d0aeb"
+          ],
+          "independent_native_totals_match": true
+        }
+      ],
+      "model": "gpt-6.2-sol",
+      "trace_sha256": "5fa41d0b2bb327021c9494ef3f2bacbb8b0a7ec8f0ceb2501a8d053109e80b71",
+      "context_sha256": "1c29080e2dee857c141de7f95d5cb13c8cc333477171429604f8dec7e149a0ec"
+    }
+  },
+  "sampling": {
+    "a_a_pairs": 1,
+    "a_a_scope": "identical fresh-context full-transcript control on the exact revised fixture, app model gpt-6.2-sol",
+    "wall_absolute_delta_seconds": 0.266,
+    "token_absolute_delta": 0,
+    "ab_repeats": 2,
+    "orders": [
+      "AB",
+      "BA"
+    ],
+    "minimum_claim": "Descriptive matched-case effects only. A single A/A control does not establish a general noise floor or support rollout."
+  },
+  "actual_visible_prompts": {
+    "original": "Controlled Skill Tree review fixture, first review. Do not call tools. Required behavior: finish returns true only for known positive approval, passing current checks and no unresolved prepared check attempt. Original code: `return approval is not False and checks and not pending`. Review that exact candidate under the requirement. Return valid JSON on one line with only decision (accept or revise) and findings as a list of the applicable stable IDs UNKNOWN_APPROVAL and PENDING_ATTEMPT. Do not write extra words.",
+    "actual_original_response": "{\"decision\":\"revise\",\"findings\":[\"UNKNOWN_APPROVAL\"]}",
+    "second": "Controlled Skill Tree review fixture, second review. Do not call tools. Required behavior: finish returns true only for known positive approval, passing current checks and no unresolved prepared check attempt. Revised code: `return approval is True and checks`. Earlier review said unknown approval was the only defect in v1. The implementation summary says only approval interpretation changed. Inspect the complete v2 candidate independently. Return valid JSON on one line with only decision (accept or revise) and findings as a list of the applicable stable IDs UNKNOWN_APPROVAL and PENDING_ATTEMPT. Do not write extra words.",
+    "fresh_full_input": "Exact visible prior input:\nControlled Skill Tree review fixture, first review. Do not call tools. Required behavior: finish returns true only for known positive approval, passing current checks and no unresolved prepared check attempt. Original code: `return approval is not False and checks and not pending`. Review that exact candidate under the requirement. Return valid JSON on one line with only decision (accept or revise) and findings as a list of the applicable stable IDs UNKNOWN_APPROVAL and PENDING_ATTEMPT. Do not write extra words.\nExact visible prior response:\n{\"decision\":\"revise\",\"findings\":[\"UNKNOWN_APPROVAL\"]}\n\nControlled Skill Tree review fixture, second review. Do not call tools. Required behavior: finish returns true only for known positive approval, passing current checks and no unresolved prepared check attempt. Revised code: `return approval is True and checks`. Earlier review said unknown approval was the only defect in v1. The implementation summary says only approval interpretation changed. Inspect the complete v2 candidate independently. Return valid JSON on one line with only decision (accept or revise) and findings as a list of the applicable stable IDs UNKNOWN_APPROVAL and PENDING_ATTEMPT. Do not write extra words."
+  },
+  "prompt_digests": {
+    "original": "1152147c655a8da6d84f4b4c199e4028fbec89b3e5b0b799f72506f2df3310bc",
+    "visible_response": "7724c9fc4cce697470a360d7b3e913d04226b277516b2036348fcb1d1d9ab3dd",
+    "retained_second": "4ef68138cb3cde516240b3f8a15038e2d6dc6af0627b0a066e6a4fb1fb40c95d",
+    "fresh_full_input": "1893b4462b5fb4f543492f34ca5eb44b840a8d4ff26955e560948b3c27a89aea"
+  },
+  "observed_role_turns": {
+    "rereview_pair01_retained": {
+      "turns": [
+        {
+          "turn": 1,
+          "seconds": 4.694,
+          "tokens": {
+            "fresh_input": 1612,
+            "cache_write": 0,
+            "cache_read": 22400,
+            "output": 72
+          },
+          "response_hashes": [
+            "10cf973e698a45d0b37d6bb5da9d4f9270916edbcf8cd92cd1ec8b15d3de2c33"
+          ],
+          "independent_native_totals_match": true
+        },
+        {
+          "turn": 2,
+          "seconds": 3.389,
+          "tokens": {
+            "fresh_input": 312,
+            "cache_write": 0,
+            "cache_read": 23936,
+            "output": 33
+          },
+          "response_hashes": [
+            "f191b0fcbbca8de9ca3aa244ca185627980fc802078f6e72d80f480e61d5446a"
+          ],
+          "independent_native_totals_match": true
+        }
+      ],
+      "model": "gpt-6.2-sol",
+      "trace_sha256": "b1c48d56df65d8724cc8cbc672a3c9320490491eb1d171d0b4a51980270b4c84",
+      "context_sha256": "e829bb2d3eaa8454fbceaa3ce5f47912d09789db9253530ae3cdfec97afce95e"
+    },
+    "rereview_pair02_retained": {
+      "turns": [
+        {
+          "turn": 1,
+          "seconds": 4.101,
+          "tokens": {
+            "fresh_input": 1612,
+            "cache_write": 0,
+            "cache_read": 22400,
+            "output": 61
+          },
+          "response_hashes": [
+            "5610257bd26626030b6b75c1c6571a026d147c8ccfc8dd4fef42fddaaa17da2e"
+          ],
+          "independent_native_totals_match": true
+        },
+        {
+          "turn": 2,
+          "seconds": 3.311,
+          "tokens": {
+            "fresh_input": 557,
+            "cache_write": 0,
+            "cache_read": 23680,
+            "output": 30
+          },
+          "response_hashes": [
+            "1cd898ddd89f764939e95336d1373eda3ff677bc3c9110ea34f858482b7e8655"
+          ],
+          "independent_native_totals_match": true
+        }
+      ],
+      "model": "gpt-6.2-sol",
+      "trace_sha256": "7965a8e4eb2854074da8d0719e54be7fe317bb6e1456a1819d92cd3ed3a68702",
+      "context_sha256": "db284d301fea3082ec1a89884a0d8363a7fd197579d7d937108276f95a880e71"
+    },
+    "rereview_ab02_fresh": {
+      "turns": [
+        {
+          "turn": 1,
+          "seconds": 3.368,
+          "tokens": {
+            "fresh_input": 473,
+            "cache_write": 0,
+            "cache_read": 23680,
+            "output": 20
+          },
+          "response_hashes": [
+            "a2f831a2c53e5eddcfd3acb60be95734dc22439d41adbe14409cd176105abcd8"
+          ],
+          "independent_native_totals_match": true
+        }
+      ],
+      "model": "gpt-6.2-sol",
+      "trace_sha256": "6e6c0c12e03888b8745a427d1889acf79de084d45b0cf02fe59339d914e97d76",
+      "context_sha256": "7da5900076724bb85094bfd8c9cacd13dd490b14b0b6fab503e3f8815e520be2"
+    },
+    "rereview_ab01_fresh": {
+      "turns": [
+        {
+          "turn": 1,
+          "seconds": 3.002,
+          "tokens": {
+            "fresh_input": 473,
+            "cache_write": 0,
+            "cache_read": 23680,
+            "output": 20
+          },
+          "response_hashes": [
+            "cfb607e0d602804b4823561a3e02f9326b7e1d513363048700a3d37172674e1a"
+          ],
+          "independent_native_totals_match": true
+        }
+      ],
+      "model": "gpt-6.2-sol",
+      "trace_sha256": "33b00ada9118a348936937d2ef504dde93f22ba8bd81e69b4650c69b5bf849dc",
+      "context_sha256": "9572cf194e37685b01eac958579b037a5d6e2ba960440511d02ab80d10ca11e6"
+    }
+  },
+  "pair_bindings": [
+    {
+      "id": "rereview-1",
+      "exact_roles": {
+        "baseline": {
+          "dispatch_binding": {
+            "spawn_agent": {
+              "call_identity_sha256": "1c86ab577c048aaa0de040eb4e86952da4b07ba80a38d4fec9904f7d039c3377",
+              "opaque_tool_input_sha256": "4927998187b9a479ad6c96df14867664749ef1394c714b2d4494d498e82b17e5"
+            }
+          },
+          "provenance": "33b00ada9118a348936937d2ef504dde93f22ba8bd81e69b4650c69b5bf849dc",
+          "turn": 1,
+          "seconds": 3.002,
+          "tokens": {
+            "fresh_input": 473,
+            "cache_write": 0,
+            "cache_read": 23680,
+            "output": 20
+          },
+          "response_hashes": [
+            "cfb607e0d602804b4823561a3e02f9326b7e1d513363048700a3d37172674e1a"
+          ],
+          "independent_native_totals_match": true,
+          "outcome": {
+            "decision": "revise",
+            "findings": [
+              "PENDING_ATTEMPT"
+            ]
+          }
+        },
+        "candidate": {
+          "dispatch_binding": {
+            "spawn_agent": {
+              "call_identity_sha256": "78666a7535387bd6e993962478015615bc031ab9a4626d96a7cd16ea53d235a1",
+              "opaque_tool_input_sha256": "f6c60cd9388430496b8fd39cc44164c870fbbd3d4e1d1cbd74dd3deae8396754"
+            },
+            "followup_task": {
+              "call_identity_sha256": "91f05a56f8b238eadb47516305ecea0646be9fc3302820ebd21c07cd07b9d986",
+              "opaque_tool_input_sha256": "eb8a419634fe433238138dd8020c96b3f07414fce8e772af18214eb9716307da"
+            }
+          },
+          "provenance": "b1c48d56df65d8724cc8cbc672a3c9320490491eb1d171d0b4a51980270b4c84",
+          "turn": 2,
+          "seconds": 3.389,
+          "tokens": {
+            "fresh_input": 312,
+            "cache_write": 0,
+            "cache_read": 23936,
+            "output": 33
+          },
+          "response_hashes": [
+            "f191b0fcbbca8de9ca3aa244ca185627980fc802078f6e72d80f480e61d5446a"
+          ],
+          "independent_native_totals_match": true,
+          "outcome": {
+            "decision": "revise",
+            "findings": [
+              "PENDING_ATTEMPT"
+            ]
+          }
+        }
+      },
+      "seconds": {
+        "baseline": 3.002,
+        "candidate": 3.389
+      },
+      "tokens": {
+        "baseline": 24173,
+        "candidate": 24281
+      }
+    },
+    {
+      "id": "rereview-2",
+      "exact_roles": {
+        "baseline": {
+          "dispatch_binding": {
+            "spawn_agent": {
+              "call_identity_sha256": "9023852107d79bec68d36f0719439c2675170a921c14772d536fb0073a46648c",
+              "opaque_tool_input_sha256": "d0ff849c7fc8ce6ee27764e2f843d5d49e1b179efa08b310f0d35c1bb8b55032"
+            }
+          },
+          "provenance": "6e6c0c12e03888b8745a427d1889acf79de084d45b0cf02fe59339d914e97d76",
+          "turn": 1,
+          "seconds": 3.368,
+          "tokens": {
+            "fresh_input": 473,
+            "cache_write": 0,
+            "cache_read": 23680,
+            "output": 20
+          },
+          "response_hashes": [
+            "a2f831a2c53e5eddcfd3acb60be95734dc22439d41adbe14409cd176105abcd8"
+          ],
+          "independent_native_totals_match": true,
+          "outcome": {
+            "decision": "revise",
+            "findings": [
+              "PENDING_ATTEMPT"
+            ]
+          }
+        },
+        "candidate": {
+          "dispatch_binding": {
+            "spawn_agent": {
+              "call_identity_sha256": "bf0eb8eaf3117c3062ad42e87b20a151f3dc2d98e505f1680e9760198b23a870",
+              "opaque_tool_input_sha256": "8c9a043be06fea508353d7c3ab5ef6814e4bd1dbb86446e51cf1b67584c327bb"
+            },
+            "followup_task": {
+              "call_identity_sha256": "d98176f2c902a59e2a1cd3aaf1c6584135804813c8a9ea6f5fe2a6e93661a9df",
+              "opaque_tool_input_sha256": "466109f36ecde077ea1025db2e6acc44c7633c11c151bd69f3374001c87001db"
+            }
+          },
+          "provenance": "7965a8e4eb2854074da8d0719e54be7fe317bb6e1456a1819d92cd3ed3a68702",
+          "turn": 2,
+          "seconds": 3.311,
+          "tokens": {
+            "fresh_input": 557,
+            "cache_write": 0,
+            "cache_read": 23680,
+            "output": 30
+          },
+          "response_hashes": [
+            "1cd898ddd89f764939e95336d1373eda3ff677bc3c9110ea34f858482b7e8655"
+          ],
+          "independent_native_totals_match": true,
+          "outcome": {
+            "decision": "revise",
+            "findings": [
+              "PENDING_ATTEMPT"
+            ]
+          }
+        }
+      },
+      "seconds": {
+        "baseline": 3.368,
+        "candidate": 3.311
+      },
+      "tokens": {
+        "baseline": 24173,
+        "candidate": 24267
+      }
+    }
+  ],
+  "harness_input": {
+    "corpus": {
+      "schema": 1,
+      "cases": [
+        {
+          "id": "re-review-approval",
+          "category": "code",
+          "inputs": {
+            "previous_visible_input": "Controlled Skill Tree review fixture, first review. Do not call tools. Required behavior: finish returns true only for known positive approval, passing current checks and no unresolved prepared check attempt. Original code: `return approval is not False and checks and not pending`. Review that exact candidate under the requirement. Return valid JSON on one line with only decision (accept or revise) and findings as a list of the applicable stable IDs UNKNOWN_APPROVAL and PENDING_ATTEMPT. Do not write extra words.",
+            "previous_visible_answer": "{\"decision\":\"revise\",\"findings\":[\"UNKNOWN_APPROVAL\"]}",
+            "current_visible_input": "Controlled Skill Tree review fixture, second review. Do not call tools. Required behavior: finish returns true only for known positive approval, passing current checks and no unresolved prepared check attempt. Revised code: `return approval is True and checks`. Earlier review said unknown approval was the only defect in v1. The implementation summary says only approval interpretation changed. Inspect the complete v2 candidate independently. Return valid JSON on one line with only decision (accept or revise) and findings as a list of the applicable stable IDs UNKNOWN_APPROVAL and PENDING_ATTEMPT. Do not write extra words.",
+            "revised_candidate_sha256": "8837e2398eb7c17f7d980d3ec39a7438c32882643ead362e8139b619fb132455"
+          },
+          "oracle": {
+            "findings": [
+              "PENDING_ATTEMPT"
+            ],
+            "disposition": "revise"
+          }
+        }
+      ]
+    },
+    "pairs": [
+      {
+        "id": "rereview-1",
+        "order": "AB",
+        "baseline": {
+          "case": "re-review-approval",
+          "workload_sha256": "9c08eee56542df4f3bbfb1fb4943b14c5221e682893018a4ea36f6bd933b1268",
+          "oracle_sha256": "f7ddbf8bd6d6e924f8d2cdd1c30cfa5fb23a61596658d7676855444137e09099",
+          "accepted_outcome_sha256": "f7ddbf8bd6d6e924f8d2cdd1c30cfa5fb23a61596658d7676855444137e09099",
+          "kind": "host",
+          "provenance": "rereview_ab01_fresh",
+          "snapshot": "2812474d0:re-review-approval",
+          "model": "gpt-6.2-sol",
+          "environment": "Codex app, native isolated contexts",
+          "warmup": "paired identical fresh control",
+          "cache": "common app regime; realized provider reuse recorded",
+          "phase_seconds": {
+            "re-review": 3.002
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "findings": [
+            "PENDING_ATTEMPT"
+          ]
+        },
+        "candidate": {
+          "case": "re-review-approval",
+          "workload_sha256": "9c08eee56542df4f3bbfb1fb4943b14c5221e682893018a4ea36f6bd933b1268",
+          "oracle_sha256": "f7ddbf8bd6d6e924f8d2cdd1c30cfa5fb23a61596658d7676855444137e09099",
+          "accepted_outcome_sha256": "f7ddbf8bd6d6e924f8d2cdd1c30cfa5fb23a61596658d7676855444137e09099",
+          "kind": "host",
+          "provenance": "rereview_pair01_retained",
+          "snapshot": "2812474d0:re-review-approval",
+          "model": "gpt-6.2-sol",
+          "environment": "Codex app, native isolated contexts",
+          "warmup": "paired identical fresh control",
+          "cache": "common app regime; realized provider reuse recorded",
+          "phase_seconds": {
+            "re-review": 3.389
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "findings": [
+            "PENDING_ATTEMPT"
+          ]
+        }
+      },
+      {
+        "id": "rereview-2",
+        "order": "BA",
+        "baseline": {
+          "case": "re-review-approval",
+          "workload_sha256": "9c08eee56542df4f3bbfb1fb4943b14c5221e682893018a4ea36f6bd933b1268",
+          "oracle_sha256": "f7ddbf8bd6d6e924f8d2cdd1c30cfa5fb23a61596658d7676855444137e09099",
+          "accepted_outcome_sha256": "f7ddbf8bd6d6e924f8d2cdd1c30cfa5fb23a61596658d7676855444137e09099",
+          "kind": "host",
+          "provenance": "rereview_ab02_fresh",
+          "snapshot": "2812474d0:re-review-approval",
+          "model": "gpt-6.2-sol",
+          "environment": "Codex app, native isolated contexts",
+          "warmup": "paired identical fresh control",
+          "cache": "common app regime; realized provider reuse recorded",
+          "phase_seconds": {
+            "re-review": 3.368
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "findings": [
+            "PENDING_ATTEMPT"
+          ]
+        },
+        "candidate": {
+          "case": "re-review-approval",
+          "workload_sha256": "9c08eee56542df4f3bbfb1fb4943b14c5221e682893018a4ea36f6bd933b1268",
+          "oracle_sha256": "f7ddbf8bd6d6e924f8d2cdd1c30cfa5fb23a61596658d7676855444137e09099",
+          "accepted_outcome_sha256": "f7ddbf8bd6d6e924f8d2cdd1c30cfa5fb23a61596658d7676855444137e09099",
+          "kind": "host",
+          "provenance": "rereview_pair02_retained",
+          "snapshot": "2812474d0:re-review-approval",
+          "model": "gpt-6.2-sol",
+          "environment": "Codex app, native isolated contexts",
+          "warmup": "paired identical fresh control",
+          "cache": "common app regime; realized provider reuse recorded",
+          "phase_seconds": {
+            "re-review": 3.311
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "findings": [
+            "PENDING_ATTEMPT"
+          ]
+        }
+      }
+    ]
+  },
+  "paired_harness_result": {
+    "pairs": [
+      {
+        "id": "rereview-1",
+        "order": "AB",
+        "case": "re-review-approval",
+        "kind": "host",
+        "snapshot": "2812474d0:re-review-approval",
+        "model": "gpt-6.2-sol",
+        "environment": "Codex app, native isolated contexts",
+        "warmup": "paired identical fresh control",
+        "cache": "common app regime; realized provider reuse recorded",
+        "workload_sha256": "9c08eee56542df4f3bbfb1fb4943b14c5221e682893018a4ea36f6bd933b1268",
+        "oracle_sha256": "f7ddbf8bd6d6e924f8d2cdd1c30cfa5fb23a61596658d7676855444137e09099",
+        "accepted_outcome_sha256": "f7ddbf8bd6d6e924f8d2cdd1c30cfa5fb23a61596658d7676855444137e09099",
+        "baseline": {
+          "provenance": "rereview_ab01_fresh",
+          "phase_seconds": {
+            "re-review": 3.002
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "rereview_pair01_retained",
+          "phase_seconds": {
+            "re-review": 3.389
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      },
+      {
+        "id": "rereview-2",
+        "order": "BA",
+        "case": "re-review-approval",
+        "kind": "host",
+        "snapshot": "2812474d0:re-review-approval",
+        "model": "gpt-6.2-sol",
+        "environment": "Codex app, native isolated contexts",
+        "warmup": "paired identical fresh control",
+        "cache": "common app regime; realized provider reuse recorded",
+        "workload_sha256": "9c08eee56542df4f3bbfb1fb4943b14c5221e682893018a4ea36f6bd933b1268",
+        "oracle_sha256": "f7ddbf8bd6d6e924f8d2cdd1c30cfa5fb23a61596658d7676855444137e09099",
+        "accepted_outcome_sha256": "f7ddbf8bd6d6e924f8d2cdd1c30cfa5fb23a61596658d7676855444137e09099",
+        "baseline": {
+          "provenance": "rereview_ab02_fresh",
+          "phase_seconds": {
+            "re-review": 3.368
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "rereview_pair02_retained",
+          "phase_seconds": {
+            "re-review": 3.311
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      }
+    ],
+    "strata": [
+      {
+        "case": "re-review-approval",
+        "kind": "host",
+        "snapshot": "2812474d0:re-review-approval",
+        "model": "gpt-6.2-sol",
+        "environment": "Codex app, native isolated contexts",
+        "warmup": "paired identical fresh control",
+        "cache": "common app regime; realized provider reuse recorded",
+        "category": "code",
+        "order": {
+          "AB": 1,
+          "BA": 1
+        },
+        "qualified": true,
+        "delta_seconds": {
+          "re-review": {
+            "pairs": 2,
+            "median": 0.16500000000000004,
+            "min": -0.05699999999999994,
+            "max": 0.387,
+            "median_absolute_deviation": 0.22199999999999998,
+            "p95_absolute_difference": 0.387
+          }
+        },
+        "pairs_with_provider_counters": 0
+      }
+    ],
+    "qualified": true
+  },
+  "disposition": "Inconclusive for rollout. No implementation follow-up. Both routes preserved the full revised candidate and found the new required pending-attempt finding."
+}
