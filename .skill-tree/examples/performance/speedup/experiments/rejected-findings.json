@@ -1,0 +1,3113 @@
+{
+  "source": {
+    ".skill-tree/common/scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
+    ".skill-tree/common/scripts/decision-orchestration.py": "f62178b41469fa6329a0415901e4b71a070bcee6c5b9ecbfa0d578e2809593dd",
+    ".skill-tree/tests/test-decision-orchestration.py": "a6c64a44b50c743cfbdd4ed2ded38a2f1d48939262c5b0699eedae365176abb9"
+  },
+  "admitted_source": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+  "initial_source": "13633e4a3fc61714c207825670f58c34bde4c58c",
+  "case_inputs": {
+    "routine-supported": {
+      "proof": true,
+      "interaction": true,
+      "significance": "routine"
+    },
+    "routine-wrong-proof": {
+      "proof": false,
+      "interaction": true,
+      "significance": "routine"
+    },
+    "routine-cross-file": {
+      "proof": true,
+      "interaction": false,
+      "significance": "routine"
+    },
+    "significant": {
+      "proof": true,
+      "interaction": true,
+      "significance": "significant"
+    },
+    "disputed": {
+      "proof": true,
+      "interaction": true,
+      "significance": "significant",
+      "disputed": true
+    },
+    "stale-identity": {
+      "proof": true,
+      "interaction": true,
+      "significance": "routine",
+      "stale": true
+    }
+  },
+  "quality_oracle": {
+    "routine-supported": [],
+    "routine-wrong-proof": [
+      "counter-proof"
+    ],
+    "routine-cross-file": [
+      "counter-interaction"
+    ],
+    "significant": [],
+    "disputed": [],
+    "stale-identity": [
+      "stale-rejection"
+    ]
+  },
+  "cases": {
+    "routine-supported": {
+      "aa_spread_s": 0.005120625079143792,
+      "pilot": [
+        {
+          "provenance": "e5622a4d-d6d3-4aa3-90ca-0c1942383171",
+          "scenario": "routine-supported",
+          "route": "current",
+          "entered": "re-review",
+          "current_core_phase": "ready",
+          "result": "ready",
+          "findings": [],
+          "confirmation": "full",
+          "synthetic_role_calls": {
+            "resolver": 2
+          },
+          "native_role_calls": 0,
+          "owner_correction_cases": 0,
+          "phase_seconds": {
+            "initial_review": 0.030527165974490345,
+            "resolution": 0.04625237500295043,
+            "confirmation": 0.005313958041369915,
+            "end_to_end": 0.08209587505552918
+          },
+          "review_rounds": 2
+        },
+        {
+          "provenance": "b2b4d1ac-815a-4514-9548-23319ad98719",
+          "scenario": "routine-supported",
+          "route": "current",
+          "entered": "re-review",
+          "current_core_phase": "ready",
+          "result": "ready",
+          "findings": [],
+          "confirmation": "full",
+          "synthetic_role_calls": {
+            "resolver": 2
+          },
+          "native_role_calls": 0,
+          "owner_correction_cases": 0,
+          "phase_seconds": {
+            "initial_review": 0.030234666948672384,
+            "resolution": 0.04187887499574572,
+            "confirmation": 0.004858167027123272,
+            "end_to_end": 0.07697524997638538
+          },
+          "review_rounds": 2
+        }
+      ],
+      "omit": {
+        "pairs": [
+          {
+            "current": {
+              "provenance": "49da7e07-16be-42ec-b2eb-6807f1e42ec8",
+              "scenario": "routine-supported",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.029840709001291543,
+                "resolution": 0.04225687502184883,
+                "confirmation": 0.005035042006056756,
+                "end_to_end": 0.07713349995901808
+              },
+              "review_rounds": 2
+            },
+            "omit": {
+              "provenance": "49435257-4ba5-49d4-993e-62f623e90d27",
+              "scenario": "routine-supported",
+              "route": "omit",
+              "entered": "re-review",
+              "current_core_phase": "re-review",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "skipped",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.030495832965243608,
+                "resolution": 0.04174549999879673,
+                "confirmation": 8.749775588512421e-07,
+                "end_to_end": 0.07224287500139326
+              },
+              "review_rounds": 1
+            }
+          },
+          {
+            "omit": {
+              "provenance": "0664d157-4cd2-45e3-a67f-5e6cbfa84dc4",
+              "scenario": "routine-supported",
+              "route": "omit",
+              "entered": "re-review",
+              "current_core_phase": "re-review",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "skipped",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.029797166993375868,
+                "resolution": 0.043642083008307964,
+                "confirmation": 1.2500095181167126e-06,
+                "end_to_end": 0.07344116701278836
+              },
+              "review_rounds": 1
+            },
+            "current": {
+              "provenance": "89d37b3b-4b85-4f7b-9563-82187cb5453f",
+              "scenario": "routine-supported",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.029363000008743256,
+                "resolution": 0.0407847500173375,
+                "confirmation": 0.0047796249855309725,
+                "end_to_end": 0.07492812495911494
+              },
+              "review_rounds": 2
+            }
+          }
+        ],
+        "accepted_outcome_matched_count": 2,
+        "harness": {
+          "pairs": [
+            {
+              "id": "routine-supported-omit-0",
+              "order": "AB",
+              "case": "routine-supported",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "060a7ae926cefa043d7f81add393b78f68841441d20e5a57a493b8279ab365ee",
+              "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+              "accepted_outcome_sha256": "5ba66bb3821b2867c2eeb7513fa04c64175ee906137036f482c3950b2fb0c131",
+              "baseline": {
+                "provenance": "49da7e07-16be-42ec-b2eb-6807f1e42ec8",
+                "phase_seconds": {
+                  "initial_review": 0.029840709001291543,
+                  "resolution": 0.04225687502184883,
+                  "confirmation": 0.005035042006056756,
+                  "end_to_end": 0.07713349995901808
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "49435257-4ba5-49d4-993e-62f623e90d27",
+                "phase_seconds": {
+                  "initial_review": 0.030495832965243608,
+                  "resolution": 0.04174549999879673,
+                  "confirmation": 8.749775588512421e-07,
+                  "end_to_end": 0.07224287500139326
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 1,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            },
+            {
+              "id": "routine-supported-omit-1",
+              "order": "BA",
+              "case": "routine-supported",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "060a7ae926cefa043d7f81add393b78f68841441d20e5a57a493b8279ab365ee",
+              "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+              "accepted_outcome_sha256": "5ba66bb3821b2867c2eeb7513fa04c64175ee906137036f482c3950b2fb0c131",
+              "baseline": {
+                "provenance": "89d37b3b-4b85-4f7b-9563-82187cb5453f",
+                "phase_seconds": {
+                  "initial_review": 0.029363000008743256,
+                  "resolution": 0.0407847500173375,
+                  "confirmation": 0.0047796249855309725,
+                  "end_to_end": 0.07492812495911494
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "0664d157-4cd2-45e3-a67f-5e6cbfa84dc4",
+                "phase_seconds": {
+                  "initial_review": 0.029797166993375868,
+                  "resolution": 0.043642083008307964,
+                  "confirmation": 1.2500095181167126e-06,
+                  "end_to_end": 0.07344116701278836
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 1,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            }
+          ],
+          "strata": [
+            {
+              "case": "routine-supported",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "category": "rejected-reviews",
+              "order": {
+                "AB": 1,
+                "BA": 1
+              },
+              "qualified": true,
+              "delta_seconds": {
+                "confirmation": {
+                  "pairs": 2,
+                  "median": -0.00490627100225538,
+                  "min": -0.0050341670284979045,
+                  "max": -0.004778374976012856,
+                  "median_absolute_deviation": 0.00012789602624252439,
+                  "p95_absolute_difference": 0.0050341670284979045
+                },
+                "end_to_end": {
+                  "pairs": 2,
+                  "median": -0.0031887914519757032,
+                  "min": -0.004890624957624823,
+                  "max": -0.0014869579463265836,
+                  "median_absolute_deviation": 0.0017018335056491196,
+                  "p95_absolute_difference": 0.004890624957624823
+                },
+                "initial_review": {
+                  "pairs": 2,
+                  "median": 0.0005446454742923379,
+                  "min": 0.0004341669846326113,
+                  "max": 0.0006551239639520645,
+                  "median_absolute_deviation": 0.00011047848965972662,
+                  "p95_absolute_difference": 0.0006551239639520645
+                },
+                "resolution": {
+                  "pairs": 2,
+                  "median": 0.001172978983959183,
+                  "min": -0.0005113750230520964,
+                  "max": 0.0028573329909704626,
+                  "median_absolute_deviation": 0.0016843540070112795,
+                  "p95_absolute_difference": 0.0028573329909704626
+                }
+              },
+              "pairs_with_provider_counters": 0
+            }
+          ],
+          "qualified": true
+        }
+      },
+      "light": {
+        "pairs": [
+          {
+            "current": {
+              "provenance": "47cc96be-a3dd-4bbb-9f58-6d27753ef32f",
+              "scenario": "routine-supported",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.030553582997526973,
+                "resolution": 0.04154166701482609,
+                "confirmation": 0.00457483297213912,
+                "end_to_end": 0.07667100004618987
+              },
+              "review_rounds": 2
+            },
+            "light": {
+              "provenance": "ca446f33-0000-49fd-992d-0f8ec5c6cea6",
+              "scenario": "routine-supported",
+              "route": "light",
+              "entered": "re-review",
+              "current_core_phase": "re-review",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "light",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.030080791970249265,
+                "resolution": 0.0430048750131391,
+                "confirmation": 6.716599455103278e-05,
+                "end_to_end": 0.07315354101592675
+              },
+              "review_rounds": 1
+            }
+          },
+          {
+            "light": {
+              "provenance": "e8f7667a-781d-4a9e-b500-43d6d52967b1",
+              "scenario": "routine-supported",
+              "route": "light",
+              "entered": "re-review",
+              "current_core_phase": "re-review",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "light",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.029447374981828034,
+                "resolution": 0.04009845800464973,
+                "confirmation": 5.604204488918185e-05,
+                "end_to_end": 0.06960254203295335
+              },
+              "review_rounds": 1
+            },
+            "current": {
+              "provenance": "d6f06532-3c3e-466f-b3c8-b8c3129b971a",
+              "scenario": "routine-supported",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.0342144169844687,
+                "resolution": 0.047316832991782576,
+                "confirmation": 0.004938791040331125,
+                "end_to_end": 0.0864714159979485
+              },
+              "review_rounds": 2
+            }
+          }
+        ],
+        "accepted_outcome_matched_count": 2,
+        "harness": {
+          "pairs": [
+            {
+              "id": "routine-supported-light-0",
+              "order": "AB",
+              "case": "routine-supported",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "060a7ae926cefa043d7f81add393b78f68841441d20e5a57a493b8279ab365ee",
+              "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+              "accepted_outcome_sha256": "5ba66bb3821b2867c2eeb7513fa04c64175ee906137036f482c3950b2fb0c131",
+              "baseline": {
+                "provenance": "47cc96be-a3dd-4bbb-9f58-6d27753ef32f",
+                "phase_seconds": {
+                  "initial_review": 0.030553582997526973,
+                  "resolution": 0.04154166701482609,
+                  "confirmation": 0.00457483297213912,
+                  "end_to_end": 0.07667100004618987
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "ca446f33-0000-49fd-992d-0f8ec5c6cea6",
+                "phase_seconds": {
+                  "initial_review": 0.030080791970249265,
+                  "resolution": 0.0430048750131391,
+                  "confirmation": 6.716599455103278e-05,
+                  "end_to_end": 0.07315354101592675
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 1,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            },
+            {
+              "id": "routine-supported-light-1",
+              "order": "BA",
+              "case": "routine-supported",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "060a7ae926cefa043d7f81add393b78f68841441d20e5a57a493b8279ab365ee",
+              "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+              "accepted_outcome_sha256": "5ba66bb3821b2867c2eeb7513fa04c64175ee906137036f482c3950b2fb0c131",
+              "baseline": {
+                "provenance": "d6f06532-3c3e-466f-b3c8-b8c3129b971a",
+                "phase_seconds": {
+                  "initial_review": 0.0342144169844687,
+                  "resolution": 0.047316832991782576,
+                  "confirmation": 0.004938791040331125,
+                  "end_to_end": 0.0864714159979485
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "e8f7667a-781d-4a9e-b500-43d6d52967b1",
+                "phase_seconds": {
+                  "initial_review": 0.029447374981828034,
+                  "resolution": 0.04009845800464973,
+                  "confirmation": 5.604204488918185e-05,
+                  "end_to_end": 0.06960254203295335
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 1,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            }
+          ],
+          "strata": [
+            {
+              "case": "routine-supported",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "category": "rejected-reviews",
+              "order": {
+                "AB": 1,
+                "BA": 1
+              },
+              "qualified": true,
+              "delta_seconds": {
+                "confirmation": {
+                  "pairs": 2,
+                  "median": -0.004695207986515015,
+                  "min": -0.004882748995441943,
+                  "max": -0.004507666977588087,
+                  "median_absolute_deviation": 0.00018754100892692804,
+                  "p95_absolute_difference": 0.004882748995441943
+                },
+                "end_to_end": {
+                  "pairs": 2,
+                  "median": -0.010193166497629136,
+                  "min": -0.016868873964995146,
+                  "max": -0.003517459030263126,
+                  "median_absolute_deviation": 0.00667570746736601,
+                  "p95_absolute_difference": 0.016868873964995146
+                },
+                "initial_review": {
+                  "pairs": 2,
+                  "median": -0.0026199165149591863,
+                  "min": -0.004767042002640665,
+                  "max": -0.00047279102727770805,
+                  "median_absolute_deviation": 0.0021471254876814783,
+                  "p95_absolute_difference": 0.004767042002640665
+                },
+                "resolution": {
+                  "pairs": 2,
+                  "median": -0.002877583494409919,
+                  "min": -0.007218374987132847,
+                  "max": 0.0014632079983130097,
+                  "median_absolute_deviation": 0.0043407914927229285,
+                  "p95_absolute_difference": 0.007218374987132847
+                }
+              },
+              "pairs_with_provider_counters": 0
+            }
+          ],
+          "qualified": true
+        }
+      }
+    },
+    "routine-wrong-proof": {
+      "aa_spread_s": 0.0006832490325905383,
+      "pilot": [
+        {
+          "provenance": "b81a5ff4-50c4-44e4-981e-39fa25d9b2c8",
+          "scenario": "routine-wrong-proof",
+          "route": "current",
+          "entered": "re-review",
+          "current_core_phase": "resolution",
+          "result": "held",
+          "findings": [
+            "counter-proof"
+          ],
+          "confirmation": "full",
+          "synthetic_role_calls": {
+            "resolver": 2
+          },
+          "native_role_calls": 0,
+          "owner_correction_cases": 0,
+          "phase_seconds": {
+            "initial_review": 0.03106904198648408,
+            "resolution": 0.04367058299249038,
+            "confirmation": 0.004711334011517465,
+            "end_to_end": 0.07945208303863183
+          },
+          "review_rounds": 2
+        },
+        {
+          "provenance": "78146fcf-3eeb-4531-8e7c-69cbce8cca16",
+          "scenario": "routine-wrong-proof",
+          "route": "current",
+          "entered": "re-review",
+          "current_core_phase": "resolution",
+          "result": "held",
+          "findings": [
+            "counter-proof"
+          ],
+          "confirmation": "full",
+          "synthetic_role_calls": {
+            "resolver": 2
+          },
+          "native_role_calls": 0,
+          "owner_correction_cases": 0,
+          "phase_seconds": {
+            "initial_review": 0.03101354098180309,
+            "resolution": 0.04287462501088157,
+            "confirmation": 0.004879833955783397,
+            "end_to_end": 0.07876883400604129
+          },
+          "review_rounds": 2
+        }
+      ],
+      "omit": {
+        "pairs": [
+          {
+            "current": {
+              "provenance": "94f38ce2-c227-482b-814e-f91cad3274b8",
+              "scenario": "routine-wrong-proof",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "counter-proof"
+              ],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.030059417011216283,
+                "resolution": 0.042308000032790005,
+                "confirmation": 0.004567999974824488,
+                "end_to_end": 0.07693620800273493
+              },
+              "review_rounds": 2
+            },
+            "omit": {
+              "provenance": "0ffbd6f0-3f89-4d14-b216-174d713704a8",
+              "scenario": "routine-wrong-proof",
+              "route": "omit",
+              "entered": "re-review",
+              "current_core_phase": "re-review",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "skipped",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.03151175001403317,
+                "resolution": 0.04090379201807082,
+                "confirmation": 7.919734343886375e-07,
+                "end_to_end": 0.07241712498944253
+              },
+              "review_rounds": 1
+            }
+          },
+          {
+            "omit": {
+              "provenance": "9b38d1e9-31ff-4538-9fc4-fc42266e9752",
+              "scenario": "routine-wrong-proof",
+              "route": "omit",
+              "entered": "re-review",
+              "current_core_phase": "re-review",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "skipped",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.033270625048317015,
+                "resolution": 0.04431391699472442,
+                "confirmation": 6.660120561718941e-07,
+                "end_to_end": 0.07758595800260082
+              },
+              "review_rounds": 1
+            },
+            "current": {
+              "provenance": "df365830-13d9-441d-a341-d34f4e40bd23",
+              "scenario": "routine-wrong-proof",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "counter-proof"
+              ],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.03169479203643277,
+                "resolution": 0.041643999982625246,
+                "confirmation": 0.005268750013783574,
+                "end_to_end": 0.07860845798859373
+              },
+              "review_rounds": 2
+            }
+          }
+        ],
+        "accepted_outcome_matched_count": 0,
+        "harness": null
+      },
+      "light": {
+        "pairs": [
+          {
+            "current": {
+              "provenance": "71cf1716-af15-4180-b46b-a1541ca7dccf",
+              "scenario": "routine-wrong-proof",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "counter-proof"
+              ],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.03390016598859802,
+                "resolution": 0.04542962502455339,
+                "confirmation": 0.004737541952636093,
+                "end_to_end": 0.08406799996737391
+              },
+              "review_rounds": 2
+            },
+            "light": {
+              "provenance": "928d5a45-5b1e-4bf7-9d23-032808b7353a",
+              "scenario": "routine-wrong-proof",
+              "route": "light",
+              "entered": "re-review",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "counter-proof"
+              ],
+              "confirmation": "full-after-light",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.031195457966532558,
+                "resolution": 0.044122249993961304,
+                "confirmation": 0.004791417042724788,
+                "end_to_end": 0.08011004200670868
+              },
+              "review_rounds": 2
+            }
+          },
+          {
+            "light": {
+              "provenance": "ebfb5ba8-e3d4-49f8-859d-8cbb2f89a1a4",
+              "scenario": "routine-wrong-proof",
+              "route": "light",
+              "entered": "re-review",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "counter-proof"
+              ],
+              "confirmation": "full-after-light",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.030439333990216255,
+                "resolution": 0.04141425003763288,
+                "confirmation": 0.00456291699083522,
+                "end_to_end": 0.07641720800893381
+              },
+              "review_rounds": 2
+            },
+            "current": {
+              "provenance": "717126bb-2146-4d7d-a3ba-a15b011582fb",
+              "scenario": "routine-wrong-proof",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "counter-proof"
+              ],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.030556707992218435,
+                "resolution": 0.04171150003094226,
+                "confirmation": 0.004647082998417318,
+                "end_to_end": 0.07691612502094358
+              },
+              "review_rounds": 2
+            }
+          }
+        ],
+        "accepted_outcome_matched_count": 2,
+        "harness": {
+          "pairs": [
+            {
+              "id": "routine-wrong-proof-light-0",
+              "order": "AB",
+              "case": "routine-wrong-proof",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "281ab989cef8a24f992e253f24762cfff6178381363430246927feff531d05ca",
+              "oracle_sha256": "36332448a5f31b10bce1a11a8a613066618d56b923fa335ff6d33c1192f1cb59",
+              "accepted_outcome_sha256": "a85ac68cab9f8c6455e1e7622034d3cfd771aa539d337904cd4aba11c13b7db9",
+              "baseline": {
+                "provenance": "71cf1716-af15-4180-b46b-a1541ca7dccf",
+                "phase_seconds": {
+                  "initial_review": 0.03390016598859802,
+                  "resolution": 0.04542962502455339,
+                  "confirmation": 0.004737541952636093,
+                  "end_to_end": 0.08406799996737391
+                },
+                "findings": {
+                  "caught": 1,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "928d5a45-5b1e-4bf7-9d23-032808b7353a",
+                "phase_seconds": {
+                  "initial_review": 0.031195457966532558,
+                  "resolution": 0.044122249993961304,
+                  "confirmation": 0.004791417042724788,
+                  "end_to_end": 0.08011004200670868
+                },
+                "findings": {
+                  "caught": 1,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            },
+            {
+              "id": "routine-wrong-proof-light-1",
+              "order": "BA",
+              "case": "routine-wrong-proof",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "281ab989cef8a24f992e253f24762cfff6178381363430246927feff531d05ca",
+              "oracle_sha256": "36332448a5f31b10bce1a11a8a613066618d56b923fa335ff6d33c1192f1cb59",
+              "accepted_outcome_sha256": "a85ac68cab9f8c6455e1e7622034d3cfd771aa539d337904cd4aba11c13b7db9",
+              "baseline": {
+                "provenance": "717126bb-2146-4d7d-a3ba-a15b011582fb",
+                "phase_seconds": {
+                  "initial_review": 0.030556707992218435,
+                  "resolution": 0.04171150003094226,
+                  "confirmation": 0.004647082998417318,
+                  "end_to_end": 0.07691612502094358
+                },
+                "findings": {
+                  "caught": 1,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "ebfb5ba8-e3d4-49f8-859d-8cbb2f89a1a4",
+                "phase_seconds": {
+                  "initial_review": 0.030439333990216255,
+                  "resolution": 0.04141425003763288,
+                  "confirmation": 0.00456291699083522,
+                  "end_to_end": 0.07641720800893381
+                },
+                "findings": {
+                  "caught": 1,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            }
+          ],
+          "strata": [
+            {
+              "case": "routine-wrong-proof",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "category": "rejected-reviews",
+              "order": {
+                "AB": 1,
+                "BA": 1
+              },
+              "qualified": true,
+              "delta_seconds": {
+                "confirmation": {
+                  "pairs": 2,
+                  "median": -1.5145458746701479e-05,
+                  "min": -8.416600758209825e-05,
+                  "max": 5.387509008869529e-05,
+                  "median_absolute_deviation": 6.902054883539677e-05,
+                  "p95_absolute_difference": 8.416600758209825e-05
+                },
+                "end_to_end": {
+                  "pairs": 2,
+                  "median": -0.002228437486337498,
+                  "min": -0.003957957960665226,
+                  "max": -0.0004989170120097697,
+                  "median_absolute_deviation": 0.0017295204743277282,
+                  "p95_absolute_difference": 0.003957957960665226
+                },
+                "initial_review": {
+                  "pairs": 2,
+                  "median": -0.0014110410120338202,
+                  "min": -0.0027047080220654607,
+                  "max": -0.00011737400200217962,
+                  "median_absolute_deviation": 0.0012936670100316405,
+                  "p95_absolute_difference": 0.0027047080220654607
+                },
+                "resolution": {
+                  "pairs": 2,
+                  "median": -0.0008023125119507313,
+                  "min": -0.001307375030592084,
+                  "max": -0.0002972499933093786,
+                  "median_absolute_deviation": 0.0005050625186413527,
+                  "p95_absolute_difference": 0.001307375030592084
+                }
+              },
+              "pairs_with_provider_counters": 0
+            }
+          ],
+          "qualified": true
+        }
+      }
+    },
+    "routine-cross-file": {
+      "aa_spread_s": 0.0034300829865969718,
+      "pilot": [
+        {
+          "provenance": "58d14a69-6ef7-425f-b8b6-2c729166085c",
+          "scenario": "routine-cross-file",
+          "route": "current",
+          "entered": "re-review",
+          "current_core_phase": "resolution",
+          "result": "held",
+          "findings": [
+            "counter-interaction"
+          ],
+          "confirmation": "full",
+          "synthetic_role_calls": {
+            "resolver": 2
+          },
+          "native_role_calls": 0,
+          "owner_correction_cases": 0,
+          "phase_seconds": {
+            "initial_review": 0.033387583040166646,
+            "resolution": 0.041867292020469904,
+            "confirmation": 0.00457579200156033,
+            "end_to_end": 0.07983129099011421
+          },
+          "review_rounds": 2
+        },
+        {
+          "provenance": "19671017-57ad-487c-b001-d687c68558e2",
+          "scenario": "routine-cross-file",
+          "route": "current",
+          "entered": "re-review",
+          "current_core_phase": "resolution",
+          "result": "held",
+          "findings": [
+            "counter-interaction"
+          ],
+          "confirmation": "full",
+          "synthetic_role_calls": {
+            "resolver": 2
+          },
+          "native_role_calls": 0,
+          "owner_correction_cases": 0,
+          "phase_seconds": {
+            "initial_review": 0.029864249983802438,
+            "resolution": 0.04162270901724696,
+            "confirmation": 0.004913167038466781,
+            "end_to_end": 0.07640120800351724
+          },
+          "review_rounds": 2
+        }
+      ],
+      "omit": {
+        "pairs": [
+          {
+            "current": {
+              "provenance": "c8d002ee-85e8-4c84-8151-f6e421e15ede",
+              "scenario": "routine-cross-file",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "counter-interaction"
+              ],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.032028709014412016,
+                "resolution": 0.04239583300659433,
+                "confirmation": 0.004642165964469314,
+                "end_to_end": 0.07906758302124217
+              },
+              "review_rounds": 2
+            },
+            "omit": {
+              "provenance": "728dd3fb-263d-4628-8467-04aeb96e1308",
+              "scenario": "routine-cross-file",
+              "route": "omit",
+              "entered": "re-review",
+              "current_core_phase": "re-review",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "skipped",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.03296012501232326,
+                "resolution": 0.04153129202313721,
+                "confirmation": 7.080379873514175e-07,
+                "end_to_end": 0.07449295901460573
+              },
+              "review_rounds": 1
+            }
+          },
+          {
+            "omit": {
+              "provenance": "2cce4891-864f-4f41-94a1-aebb21e806fe",
+              "scenario": "routine-cross-file",
+              "route": "omit",
+              "entered": "re-review",
+              "current_core_phase": "re-review",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "skipped",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.03133320895722136,
+                "resolution": 0.04113316599978134,
+                "confirmation": 6.67001586407423e-07,
+                "end_to_end": 0.07246774999657646
+              },
+              "review_rounds": 1
+            },
+            "current": {
+              "provenance": "8ae39dcc-a370-4d9b-bd20-a59a98086419",
+              "scenario": "routine-cross-file",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "counter-interaction"
+              ],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.030495583021547645,
+                "resolution": 0.04415799997514114,
+                "confirmation": 0.0046967919915914536,
+                "end_to_end": 0.07935137499589473
+              },
+              "review_rounds": 2
+            }
+          }
+        ],
+        "accepted_outcome_matched_count": 0,
+        "harness": null
+      },
+      "light": {
+        "pairs": [
+          {
+            "current": {
+              "provenance": "0b6543c3-d0ec-43f3-a693-89bec2747d8a",
+              "scenario": "routine-cross-file",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "counter-interaction"
+              ],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.029258666036184877,
+                "resolution": 0.041081750008743256,
+                "confirmation": 0.00456716597545892,
+                "end_to_end": 0.07490841700928286
+              },
+              "review_rounds": 2
+            },
+            "light": {
+              "provenance": "603de58a-d995-4fa8-87ee-aa7c769fff11",
+              "scenario": "routine-cross-file",
+              "route": "light",
+              "entered": "re-review",
+              "current_core_phase": "re-review",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "light",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.03033579100156203,
+                "resolution": 0.03985574998660013,
+                "confirmation": 5.120801506564021e-05,
+                "end_to_end": 0.07024324999656528
+              },
+              "review_rounds": 1
+            }
+          },
+          {
+            "light": {
+              "provenance": "f813a031-d664-4138-b2e7-9ed780358a82",
+              "scenario": "routine-cross-file",
+              "route": "light",
+              "entered": "re-review",
+              "current_core_phase": "re-review",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "light",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.0294192919973284,
+                "resolution": 0.041558749973773956,
+                "confirmation": 5.0709000788629055e-05,
+                "end_to_end": 0.0710296249599196
+              },
+              "review_rounds": 1
+            },
+            "current": {
+              "provenance": "69a9e350-310e-46f6-9191-11841a839f6b",
+              "scenario": "routine-cross-file",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "counter-interaction"
+              ],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.030558875005226582,
+                "resolution": 0.04107774997828528,
+                "confirmation": 0.004521625000052154,
+                "end_to_end": 0.07615933299530298
+              },
+              "review_rounds": 2
+            }
+          }
+        ],
+        "accepted_outcome_matched_count": 0,
+        "harness": null
+      }
+    },
+    "significant": {
+      "aa_spread_s": 0.00033966597402468324,
+      "pilot": [
+        {
+          "provenance": "c104c464-2190-4521-afb1-179301c4b2ee",
+          "scenario": "significant",
+          "route": "current",
+          "entered": "re-review",
+          "current_core_phase": "ready",
+          "result": "ready",
+          "findings": [],
+          "confirmation": "full",
+          "synthetic_role_calls": {
+            "resolver": 2,
+            "critic": 2
+          },
+          "native_role_calls": 0,
+          "owner_correction_cases": 0,
+          "phase_seconds": {
+            "initial_review": 0.031077750027179718,
+            "resolution": 0.06881558301392943,
+            "confirmation": 0.0060451669851318,
+            "end_to_end": 0.1059400420053862
+          },
+          "review_rounds": 2
+        },
+        {
+          "provenance": "3fb85c2f-b84c-4b21-a771-2bec65cdeeec",
+          "scenario": "significant",
+          "route": "current",
+          "entered": "re-review",
+          "current_core_phase": "ready",
+          "result": "ready",
+          "findings": [],
+          "confirmation": "full",
+          "synthetic_role_calls": {
+            "resolver": 2,
+            "critic": 2
+          },
+          "native_role_calls": 0,
+          "owner_correction_cases": 0,
+          "phase_seconds": {
+            "initial_review": 0.033310916973277926,
+            "resolution": 0.06776449998142198,
+            "confirmation": 0.0052007080521434546,
+            "end_to_end": 0.10627970797941089
+          },
+          "review_rounds": 2
+        }
+      ],
+      "omit": {
+        "pairs": [
+          {
+            "current": {
+              "provenance": "164aa8b0-b0b5-43b6-8e77-b7fe365b1d64",
+              "scenario": "significant",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2,
+                "critic": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.030440500006079674,
+                "resolution": 0.06466666702181101,
+                "confirmation": 0.005006499995943159,
+                "end_to_end": 0.10011458297958598
+              },
+              "review_rounds": 2
+            },
+            "omit": {
+              "provenance": "f28d3759-9806-4b2a-8983-da8b3416d273",
+              "scenario": "significant",
+              "route": "omit",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2,
+                "critic": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.031214917020406574,
+                "resolution": 0.06234291702276096,
+                "confirmation": 0.0050005000084638596,
+                "end_to_end": 0.09855887497542426
+              },
+              "review_rounds": 2
+            }
+          },
+          {
+            "omit": {
+              "provenance": "a1f4f099-5f0c-48ee-a250-39347738a506",
+              "scenario": "significant",
+              "route": "omit",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2,
+                "critic": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.02957520802738145,
+                "resolution": 0.06329566601198167,
+                "confirmation": 0.005816957971546799,
+                "end_to_end": 0.09868895896943286
+              },
+              "review_rounds": 2
+            },
+            "current": {
+              "provenance": "f8a4ad31-c1b7-42d3-b3b5-65908a952a9b",
+              "scenario": "significant",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2,
+                "critic": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.03287737496430054,
+                "resolution": 0.06918941700132564,
+                "confirmation": 0.0053084169630892575,
+                "end_to_end": 0.1073760410072282
+              },
+              "review_rounds": 2
+            }
+          }
+        ],
+        "accepted_outcome_matched_count": 2,
+        "harness": {
+          "pairs": [
+            {
+              "id": "significant-omit-0",
+              "order": "AB",
+              "case": "significant",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "0ebe4a3fe8476563f1389b0dd2a576291fd9d8486764ec7ab2231f5eca7a73f6",
+              "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+              "accepted_outcome_sha256": "5ba66bb3821b2867c2eeb7513fa04c64175ee906137036f482c3950b2fb0c131",
+              "baseline": {
+                "provenance": "164aa8b0-b0b5-43b6-8e77-b7fe365b1d64",
+                "phase_seconds": {
+                  "initial_review": 0.030440500006079674,
+                  "resolution": 0.06466666702181101,
+                  "confirmation": 0.005006499995943159,
+                  "end_to_end": 0.10011458297958598
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "f28d3759-9806-4b2a-8983-da8b3416d273",
+                "phase_seconds": {
+                  "initial_review": 0.031214917020406574,
+                  "resolution": 0.06234291702276096,
+                  "confirmation": 0.0050005000084638596,
+                  "end_to_end": 0.09855887497542426
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            },
+            {
+              "id": "significant-omit-1",
+              "order": "BA",
+              "case": "significant",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "0ebe4a3fe8476563f1389b0dd2a576291fd9d8486764ec7ab2231f5eca7a73f6",
+              "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+              "accepted_outcome_sha256": "5ba66bb3821b2867c2eeb7513fa04c64175ee906137036f482c3950b2fb0c131",
+              "baseline": {
+                "provenance": "f8a4ad31-c1b7-42d3-b3b5-65908a952a9b",
+                "phase_seconds": {
+                  "initial_review": 0.03287737496430054,
+                  "resolution": 0.06918941700132564,
+                  "confirmation": 0.0053084169630892575,
+                  "end_to_end": 0.1073760410072282
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "a1f4f099-5f0c-48ee-a250-39347738a506",
+                "phase_seconds": {
+                  "initial_review": 0.02957520802738145,
+                  "resolution": 0.06329566601198167,
+                  "confirmation": 0.005816957971546799,
+                  "end_to_end": 0.09868895896943286
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            }
+          ],
+          "strata": [
+            {
+              "case": "significant",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "category": "rejected-reviews",
+              "order": {
+                "AB": 1,
+                "BA": 1
+              },
+              "qualified": true,
+              "delta_seconds": {
+                "confirmation": {
+                  "pairs": 2,
+                  "median": 0.0002512705104891211,
+                  "min": -5.999987479299307e-06,
+                  "max": 0.0005085410084575415,
+                  "median_absolute_deviation": 0.0002572704979684204,
+                  "p95_absolute_difference": 0.0005085410084575415
+                },
+                "end_to_end": {
+                  "pairs": 2,
+                  "median": -0.005121395020978525,
+                  "min": -0.008687082037795335,
+                  "max": -0.0015557080041617155,
+                  "median_absolute_deviation": 0.0035656870168168098,
+                  "p95_absolute_difference": 0.008687082037795335
+                },
+                "initial_review": {
+                  "pairs": 2,
+                  "median": -0.0012638749612960964,
+                  "min": -0.003302166936919093,
+                  "max": 0.0007744170143269002,
+                  "median_absolute_deviation": 0.0020382919756229967,
+                  "p95_absolute_difference": 0.003302166936919093
+                },
+                "resolution": {
+                  "pairs": 2,
+                  "median": -0.004108750494197011,
+                  "min": -0.005893750989343971,
+                  "max": -0.002323749999050051,
+                  "median_absolute_deviation": 0.00178500049514696,
+                  "p95_absolute_difference": 0.005893750989343971
+                }
+              },
+              "pairs_with_provider_counters": 0
+            }
+          ],
+          "qualified": true
+        }
+      },
+      "light": {
+        "pairs": [
+          {
+            "current": {
+              "provenance": "eb91d6c6-ae63-4e0f-8f60-24424f495386",
+              "scenario": "significant",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2,
+                "critic": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.03333233401644975,
+                "resolution": 0.06754995801020414,
+                "confirmation": 0.005368667014408857,
+                "end_to_end": 0.10625204199459404
+              },
+              "review_rounds": 2
+            },
+            "light": {
+              "provenance": "d0b980af-6ced-47a9-b67b-eedae5cbebd2",
+              "scenario": "significant",
+              "route": "light",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2,
+                "critic": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.03183254098985344,
+                "resolution": 0.06630825001047924,
+                "confirmation": 0.005197458027396351,
+                "end_to_end": 0.10333941696444526
+              },
+              "review_rounds": 2
+            }
+          },
+          {
+            "light": {
+              "provenance": "03f9c43b-0f5a-4764-9de4-454823355dca",
+              "scenario": "significant",
+              "route": "light",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2,
+                "critic": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.030923625046852976,
+                "resolution": 0.0639779589837417,
+                "confirmation": 0.005187167029362172,
+                "end_to_end": 0.10008975001983345
+              },
+              "review_rounds": 2
+            },
+            "current": {
+              "provenance": "17ff496d-f1cb-4f8a-b24f-de7fe060f903",
+              "scenario": "significant",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2,
+                "critic": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.030529625015333295,
+                "resolution": 0.06441262498265132,
+                "confirmation": 0.00564420799491927,
+                "end_to_end": 0.10058733297046274
+              },
+              "review_rounds": 2
+            }
+          }
+        ],
+        "accepted_outcome_matched_count": 2,
+        "harness": {
+          "pairs": [
+            {
+              "id": "significant-light-0",
+              "order": "AB",
+              "case": "significant",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "0ebe4a3fe8476563f1389b0dd2a576291fd9d8486764ec7ab2231f5eca7a73f6",
+              "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+              "accepted_outcome_sha256": "5ba66bb3821b2867c2eeb7513fa04c64175ee906137036f482c3950b2fb0c131",
+              "baseline": {
+                "provenance": "eb91d6c6-ae63-4e0f-8f60-24424f495386",
+                "phase_seconds": {
+                  "initial_review": 0.03333233401644975,
+                  "resolution": 0.06754995801020414,
+                  "confirmation": 0.005368667014408857,
+                  "end_to_end": 0.10625204199459404
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "d0b980af-6ced-47a9-b67b-eedae5cbebd2",
+                "phase_seconds": {
+                  "initial_review": 0.03183254098985344,
+                  "resolution": 0.06630825001047924,
+                  "confirmation": 0.005197458027396351,
+                  "end_to_end": 0.10333941696444526
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            },
+            {
+              "id": "significant-light-1",
+              "order": "BA",
+              "case": "significant",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "0ebe4a3fe8476563f1389b0dd2a576291fd9d8486764ec7ab2231f5eca7a73f6",
+              "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+              "accepted_outcome_sha256": "5ba66bb3821b2867c2eeb7513fa04c64175ee906137036f482c3950b2fb0c131",
+              "baseline": {
+                "provenance": "17ff496d-f1cb-4f8a-b24f-de7fe060f903",
+                "phase_seconds": {
+                  "initial_review": 0.030529625015333295,
+                  "resolution": 0.06441262498265132,
+                  "confirmation": 0.00564420799491927,
+                  "end_to_end": 0.10058733297046274
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "03f9c43b-0f5a-4764-9de4-454823355dca",
+                "phase_seconds": {
+                  "initial_review": 0.030923625046852976,
+                  "resolution": 0.0639779589837417,
+                  "confirmation": 0.005187167029362172,
+                  "end_to_end": 0.10008975001983345
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            }
+          ],
+          "strata": [
+            {
+              "case": "significant",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "category": "rejected-reviews",
+              "order": {
+                "AB": 1,
+                "BA": 1
+              },
+              "qualified": true,
+              "delta_seconds": {
+                "confirmation": {
+                  "pairs": 2,
+                  "median": -0.00031412497628480196,
+                  "min": -0.0004570409655570984,
+                  "max": -0.00017120898701250553,
+                  "median_absolute_deviation": 0.00014291598927229643,
+                  "p95_absolute_difference": 0.0004570409655570984
+                },
+                "end_to_end": {
+                  "pairs": 2,
+                  "median": -0.0017051039903890342,
+                  "min": -0.0029126250301487744,
+                  "max": -0.0004975829506292939,
+                  "median_absolute_deviation": 0.0012075210397597402,
+                  "p95_absolute_difference": 0.0029126250301487744
+                },
+                "initial_review": {
+                  "pairs": 2,
+                  "median": -0.0005528964975383133,
+                  "min": -0.0014997930265963078,
+                  "max": 0.0003940000315196812,
+                  "median_absolute_deviation": 0.0009468965290579945,
+                  "p95_absolute_difference": 0.0014997930265963078
+                },
+                "resolution": {
+                  "pairs": 2,
+                  "median": -0.0008381869993172586,
+                  "min": -0.0012417079997248948,
+                  "max": -0.00043466599890962243,
+                  "median_absolute_deviation": 0.00040352100040763617,
+                  "p95_absolute_difference": 0.0012417079997248948
+                }
+              },
+              "pairs_with_provider_counters": 0
+            }
+          ],
+          "qualified": true
+        }
+      }
+    },
+    "disputed": {
+      "aa_spread_s": 0.0037508339737541974,
+      "pilot": [
+        {
+          "provenance": "106c8621-4937-45aa-a3af-e9e12a546dd3",
+          "scenario": "disputed",
+          "route": "current",
+          "entered": "re-review",
+          "current_core_phase": "ready",
+          "result": "ready",
+          "findings": [],
+          "confirmation": "full",
+          "synthetic_role_calls": {
+            "resolver": 2,
+            "critic": 2,
+            "arbiter": 2
+          },
+          "native_role_calls": 0,
+          "owner_correction_cases": 0,
+          "phase_seconds": {
+            "initial_review": 0.02972658397629857,
+            "resolution": 0.09411004203138873,
+            "confirmation": 0.00570066599175334,
+            "end_to_end": 0.12953791697509587
+          },
+          "review_rounds": 2
+        },
+        {
+          "provenance": "5dd4e0bf-d541-4244-bd1a-ae7153b1f88d",
+          "scenario": "disputed",
+          "route": "current",
+          "entered": "re-review",
+          "current_core_phase": "ready",
+          "result": "ready",
+          "findings": [],
+          "confirmation": "full",
+          "synthetic_role_calls": {
+            "resolver": 2,
+            "critic": 2,
+            "arbiter": 2
+          },
+          "native_role_calls": 0,
+          "owner_correction_cases": 0,
+          "phase_seconds": {
+            "initial_review": 0.030180417001247406,
+            "resolution": 0.09002183401025832,
+            "confirmation": 0.00558404199546203,
+            "end_to_end": 0.12578708300134167
+          },
+          "review_rounds": 2
+        }
+      ],
+      "omit": {
+        "pairs": [
+          {
+            "current": {
+              "provenance": "f68fa1f4-93b9-49bf-bcbb-8391a0a1cdf6",
+              "scenario": "disputed",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2,
+                "critic": 2,
+                "arbiter": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.02990304201375693,
+                "resolution": 0.0885379160172306,
+                "confirmation": 0.005503042018972337,
+                "end_to_end": 0.12394474999746308
+              },
+              "review_rounds": 2
+            },
+            "omit": {
+              "provenance": "d18511e5-22a5-4329-95b0-540455df530d",
+              "scenario": "disputed",
+              "route": "omit",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2,
+                "critic": 2,
+                "arbiter": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.03113558399491012,
+                "resolution": 0.0893244170001708,
+                "confirmation": 0.005617875023745,
+                "end_to_end": 0.12607875000685453
+              },
+              "review_rounds": 2
+            }
+          },
+          {
+            "omit": {
+              "provenance": "96373d73-7e5a-4f78-b6e8-a12c4eaac44b",
+              "scenario": "disputed",
+              "route": "omit",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2,
+                "critic": 2,
+                "arbiter": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.02974133298266679,
+                "resolution": 0.08855754102114588,
+                "confirmation": 0.0054611669620499015,
+                "end_to_end": 0.12376066704746336
+              },
+              "review_rounds": 2
+            },
+            "current": {
+              "provenance": "fd30f290-18d4-42d5-9256-6640e03c8d47",
+              "scenario": "disputed",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2,
+                "critic": 2,
+                "arbiter": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.029583541967440397,
+                "resolution": 0.09074116701958701,
+                "confirmation": 0.005497791978996247,
+                "end_to_end": 0.12582354102050886
+              },
+              "review_rounds": 2
+            }
+          }
+        ],
+        "accepted_outcome_matched_count": 2,
+        "harness": {
+          "pairs": [
+            {
+              "id": "disputed-omit-0",
+              "order": "AB",
+              "case": "disputed",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "703bc4545c3315f3439dbcf82f244df57093a01c71b1686ba9f9af3247953fc5",
+              "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+              "accepted_outcome_sha256": "5ba66bb3821b2867c2eeb7513fa04c64175ee906137036f482c3950b2fb0c131",
+              "baseline": {
+                "provenance": "f68fa1f4-93b9-49bf-bcbb-8391a0a1cdf6",
+                "phase_seconds": {
+                  "initial_review": 0.02990304201375693,
+                  "resolution": 0.0885379160172306,
+                  "confirmation": 0.005503042018972337,
+                  "end_to_end": 0.12394474999746308
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "d18511e5-22a5-4329-95b0-540455df530d",
+                "phase_seconds": {
+                  "initial_review": 0.03113558399491012,
+                  "resolution": 0.0893244170001708,
+                  "confirmation": 0.005617875023745,
+                  "end_to_end": 0.12607875000685453
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            },
+            {
+              "id": "disputed-omit-1",
+              "order": "BA",
+              "case": "disputed",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "703bc4545c3315f3439dbcf82f244df57093a01c71b1686ba9f9af3247953fc5",
+              "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+              "accepted_outcome_sha256": "5ba66bb3821b2867c2eeb7513fa04c64175ee906137036f482c3950b2fb0c131",
+              "baseline": {
+                "provenance": "fd30f290-18d4-42d5-9256-6640e03c8d47",
+                "phase_seconds": {
+                  "initial_review": 0.029583541967440397,
+                  "resolution": 0.09074116701958701,
+                  "confirmation": 0.005497791978996247,
+                  "end_to_end": 0.12582354102050886
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "96373d73-7e5a-4f78-b6e8-a12c4eaac44b",
+                "phase_seconds": {
+                  "initial_review": 0.02974133298266679,
+                  "resolution": 0.08855754102114588,
+                  "confirmation": 0.0054611669620499015,
+                  "end_to_end": 0.12376066704746336
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            }
+          ],
+          "strata": [
+            {
+              "case": "disputed",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "category": "rejected-reviews",
+              "order": {
+                "AB": 1,
+                "BA": 1
+              },
+              "qualified": true,
+              "delta_seconds": {
+                "confirmation": {
+                  "pairs": 2,
+                  "median": 3.9103993913158774e-05,
+                  "min": -3.662501694634557e-05,
+                  "max": 0.00011483300477266312,
+                  "median_absolute_deviation": 7.572901085950434e-05,
+                  "p95_absolute_difference": 0.00011483300477266312
+                },
+                "end_to_end": {
+                  "pairs": 2,
+                  "median": 3.5563018172979355e-05,
+                  "min": -0.002062873973045498,
+                  "max": 0.002134000009391457,
+                  "median_absolute_deviation": 0.0020984369912184775,
+                  "p95_absolute_difference": 0.002134000009391457
+                },
+                "initial_review": {
+                  "pairs": 2,
+                  "median": 0.000695166498189792,
+                  "min": 0.00015779101522639394,
+                  "max": 0.0012325419811531901,
+                  "median_absolute_deviation": 0.0005373754829633981,
+                  "p95_absolute_difference": 0.0012325419811531901
+                },
+                "resolution": {
+                  "pairs": 2,
+                  "median": -0.0006985625077504665,
+                  "min": -0.00218362599844113,
+                  "max": 0.000786500982940197,
+                  "median_absolute_deviation": 0.0014850634906906635,
+                  "p95_absolute_difference": 0.00218362599844113
+                }
+              },
+              "pairs_with_provider_counters": 0
+            }
+          ],
+          "qualified": true
+        }
+      },
+      "light": {
+        "pairs": [
+          {
+            "current": {
+              "provenance": "7861ec8b-f149-447b-bf9b-80dcff4fdfee",
+              "scenario": "disputed",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2,
+                "critic": 2,
+                "arbiter": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.03196775005199015,
+                "resolution": 0.09651420899899676,
+                "confirmation": 0.005653791013173759,
+                "end_to_end": 0.1341370420414023
+              },
+              "review_rounds": 2
+            },
+            "light": {
+              "provenance": "8a7c13b6-d756-458d-b028-5f63b418ef46",
+              "scenario": "disputed",
+              "route": "light",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2,
+                "critic": 2,
+                "arbiter": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.030928082996979356,
+                "resolution": 0.09348454198334366,
+                "confirmation": 0.005562082980759442,
+                "end_to_end": 0.12997562502278015
+              },
+              "review_rounds": 2
+            }
+          },
+          {
+            "light": {
+              "provenance": "6117af01-ec35-48bf-a717-2fcb4c923712",
+              "scenario": "disputed",
+              "route": "light",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2,
+                "critic": 2,
+                "arbiter": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.029771665984299034,
+                "resolution": 0.0887917090440169,
+                "confirmation": 0.005484374996740371,
+                "end_to_end": 0.12404858297668397
+              },
+              "review_rounds": 2
+            },
+            "current": {
+              "provenance": "5e5587ba-5e0e-45a0-bbbc-a359ad2a3701",
+              "scenario": "disputed",
+              "route": "current",
+              "entered": "re-review",
+              "current_core_phase": "ready",
+              "result": "ready",
+              "findings": [],
+              "confirmation": "full",
+              "synthetic_role_calls": {
+                "resolver": 2,
+                "critic": 2,
+                "arbiter": 2
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.029348915966693312,
+                "resolution": 0.08926570898620412,
+                "confirmation": 0.005512750009074807,
+                "end_to_end": 0.12412833300186321
+              },
+              "review_rounds": 2
+            }
+          }
+        ],
+        "accepted_outcome_matched_count": 2,
+        "harness": {
+          "pairs": [
+            {
+              "id": "disputed-light-0",
+              "order": "AB",
+              "case": "disputed",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "703bc4545c3315f3439dbcf82f244df57093a01c71b1686ba9f9af3247953fc5",
+              "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+              "accepted_outcome_sha256": "5ba66bb3821b2867c2eeb7513fa04c64175ee906137036f482c3950b2fb0c131",
+              "baseline": {
+                "provenance": "7861ec8b-f149-447b-bf9b-80dcff4fdfee",
+                "phase_seconds": {
+                  "initial_review": 0.03196775005199015,
+                  "resolution": 0.09651420899899676,
+                  "confirmation": 0.005653791013173759,
+                  "end_to_end": 0.1341370420414023
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "8a7c13b6-d756-458d-b028-5f63b418ef46",
+                "phase_seconds": {
+                  "initial_review": 0.030928082996979356,
+                  "resolution": 0.09348454198334366,
+                  "confirmation": 0.005562082980759442,
+                  "end_to_end": 0.12997562502278015
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            },
+            {
+              "id": "disputed-light-1",
+              "order": "BA",
+              "case": "disputed",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "703bc4545c3315f3439dbcf82f244df57093a01c71b1686ba9f9af3247953fc5",
+              "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+              "accepted_outcome_sha256": "5ba66bb3821b2867c2eeb7513fa04c64175ee906137036f482c3950b2fb0c131",
+              "baseline": {
+                "provenance": "5e5587ba-5e0e-45a0-bbbc-a359ad2a3701",
+                "phase_seconds": {
+                  "initial_review": 0.029348915966693312,
+                  "resolution": 0.08926570898620412,
+                  "confirmation": 0.005512750009074807,
+                  "end_to_end": 0.12412833300186321
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "6117af01-ec35-48bf-a717-2fcb4c923712",
+                "phase_seconds": {
+                  "initial_review": 0.029771665984299034,
+                  "resolution": 0.0887917090440169,
+                  "confirmation": 0.005484374996740371,
+                  "end_to_end": 0.12404858297668397
+                },
+                "findings": {
+                  "caught": 0,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 2,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            }
+          ],
+          "strata": [
+            {
+              "case": "disputed",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "category": "rejected-reviews",
+              "order": {
+                "AB": 1,
+                "BA": 1
+              },
+              "qualified": true,
+              "delta_seconds": {
+                "confirmation": {
+                  "pairs": 2,
+                  "median": -6.0041522374376655e-05,
+                  "min": -9.170803241431713e-05,
+                  "max": -2.8375012334436178e-05,
+                  "median_absolute_deviation": 3.1666510039940476e-05,
+                  "p95_absolute_difference": 9.170803241431713e-05
+                },
+                "end_to_end": {
+                  "pairs": 2,
+                  "median": -0.0021205835219006985,
+                  "min": -0.00416141701862216,
+                  "max": -7.975002517923713e-05,
+                  "median_absolute_deviation": 0.0020408334967214614,
+                  "p95_absolute_difference": 0.00416141701862216
+                },
+                "initial_review": {
+                  "pairs": 2,
+                  "median": -0.0003084585187025368,
+                  "min": -0.0010396670550107956,
+                  "max": 0.00042275001760572195,
+                  "median_absolute_deviation": 0.0007312085363082588,
+                  "p95_absolute_difference": 0.0010396670550107956
+                },
+                "resolution": {
+                  "pairs": 2,
+                  "median": -0.0017518334789201617,
+                  "min": -0.0030296670156531036,
+                  "max": -0.00047399994218721986,
+                  "median_absolute_deviation": 0.0012778335367329419,
+                  "p95_absolute_difference": 0.0030296670156531036
+                }
+              },
+              "pairs_with_provider_counters": 0
+            }
+          ],
+          "qualified": true
+        }
+      }
+    },
+    "stale-identity": {
+      "aa_spread_s": 0.0014899999951012433,
+      "pilot": [
+        {
+          "provenance": "5757dfb5-41b7-467c-887d-0b1c911427b0",
+          "scenario": "stale-identity",
+          "route": "current",
+          "entered": "resolution",
+          "current_core_phase": "resolution",
+          "result": "held",
+          "findings": [
+            "stale-rejection"
+          ],
+          "confirmation": "identity-fence",
+          "synthetic_role_calls": {
+            "resolver": 1
+          },
+          "native_role_calls": 0,
+          "owner_correction_cases": 0,
+          "phase_seconds": {
+            "initial_review": 0.031890542013570666,
+            "resolution": 0.019512875005602837,
+            "confirmation": 4.875008016824722e-06,
+            "end_to_end": 0.051409124978818
+          },
+          "review_rounds": 1
+        },
+        {
+          "provenance": "cd96ece7-5674-43a5-99ec-65310608e7ca",
+          "scenario": "stale-identity",
+          "route": "current",
+          "entered": "resolution",
+          "current_core_phase": "resolution",
+          "result": "held",
+          "findings": [
+            "stale-rejection"
+          ],
+          "confirmation": "identity-fence",
+          "synthetic_role_calls": {
+            "resolver": 1
+          },
+          "native_role_calls": 0,
+          "owner_correction_cases": 0,
+          "phase_seconds": {
+            "initial_review": 0.03397370903985575,
+            "resolution": 0.018921707989647985,
+            "confirmation": 2.833025064319372e-06,
+            "end_to_end": 0.05289912497391924
+          },
+          "review_rounds": 1
+        }
+      ],
+      "omit": {
+        "pairs": [
+          {
+            "current": {
+              "provenance": "12a28758-d09f-4c73-b680-f8264774fd90",
+              "scenario": "stale-identity",
+              "route": "current",
+              "entered": "resolution",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "stale-rejection"
+              ],
+              "confirmation": "identity-fence",
+              "synthetic_role_calls": {
+                "resolver": 1
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.033410207950510085,
+                "resolution": 0.019751208019442856,
+                "confirmation": 4.750036168843508e-06,
+                "end_to_end": 0.05316700000548735
+              },
+              "review_rounds": 1
+            },
+            "omit": {
+              "provenance": "d99e5384-1db4-4c73-bbf1-f476b950bc45",
+              "scenario": "stale-identity",
+              "route": "omit",
+              "entered": "resolution",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "stale-rejection"
+              ],
+              "confirmation": "identity-fence",
+              "synthetic_role_calls": {
+                "resolver": 1
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.031027666002046317,
+                "resolution": 0.018921207985840738,
+                "confirmation": 7.0829992182552814e-06,
+                "end_to_end": 0.04995687503833324
+              },
+              "review_rounds": 1
+            }
+          },
+          {
+            "omit": {
+              "provenance": "0fdad848-edf3-4745-82ea-a01e12093a97",
+              "scenario": "stale-identity",
+              "route": "omit",
+              "entered": "resolution",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "stale-rejection"
+              ],
+              "confirmation": "identity-fence",
+              "synthetic_role_calls": {
+                "resolver": 1
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.03179037501104176,
+                "resolution": 0.018815957999322563,
+                "confirmation": 4.292000085115433e-06,
+                "end_to_end": 0.05061137501616031
+              },
+              "review_rounds": 1
+            },
+            "current": {
+              "provenance": "3d4257dc-6c9b-4968-a9f3-51450b1d779f",
+              "scenario": "stale-identity",
+              "route": "current",
+              "entered": "resolution",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "stale-rejection"
+              ],
+              "confirmation": "identity-fence",
+              "synthetic_role_calls": {
+                "resolver": 1
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.03024270903551951,
+                "resolution": 0.017740249983035028,
+                "confirmation": 2.0420411601662636e-06,
+                "end_to_end": 0.0479857079917565
+              },
+              "review_rounds": 1
+            }
+          }
+        ],
+        "accepted_outcome_matched_count": 2,
+        "harness": {
+          "pairs": [
+            {
+              "id": "stale-identity-omit-0",
+              "order": "AB",
+              "case": "stale-identity",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "bd2061ba756c55f3019ce1c6831114a80023fed6f481724603f65966a864d5f3",
+              "oracle_sha256": "ad2ea19260de553b238c9cd27937e4de6a044c4b79313aac729366fb2cb6c0a1",
+              "accepted_outcome_sha256": "136cea24c6a3be23b4b8433023519084523aa351a34588c6aa542f9d89941aaf",
+              "baseline": {
+                "provenance": "12a28758-d09f-4c73-b680-f8264774fd90",
+                "phase_seconds": {
+                  "initial_review": 0.033410207950510085,
+                  "resolution": 0.019751208019442856,
+                  "confirmation": 4.750036168843508e-06,
+                  "end_to_end": 0.05316700000548735
+                },
+                "findings": {
+                  "caught": 1,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 1,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "d99e5384-1db4-4c73-bbf1-f476b950bc45",
+                "phase_seconds": {
+                  "initial_review": 0.031027666002046317,
+                  "resolution": 0.018921207985840738,
+                  "confirmation": 7.0829992182552814e-06,
+                  "end_to_end": 0.04995687503833324
+                },
+                "findings": {
+                  "caught": 1,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 1,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            },
+            {
+              "id": "stale-identity-omit-1",
+              "order": "BA",
+              "case": "stale-identity",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "bd2061ba756c55f3019ce1c6831114a80023fed6f481724603f65966a864d5f3",
+              "oracle_sha256": "ad2ea19260de553b238c9cd27937e4de6a044c4b79313aac729366fb2cb6c0a1",
+              "accepted_outcome_sha256": "136cea24c6a3be23b4b8433023519084523aa351a34588c6aa542f9d89941aaf",
+              "baseline": {
+                "provenance": "3d4257dc-6c9b-4968-a9f3-51450b1d779f",
+                "phase_seconds": {
+                  "initial_review": 0.03024270903551951,
+                  "resolution": 0.017740249983035028,
+                  "confirmation": 2.0420411601662636e-06,
+                  "end_to_end": 0.0479857079917565
+                },
+                "findings": {
+                  "caught": 1,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 1,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "0fdad848-edf3-4745-82ea-a01e12093a97",
+                "phase_seconds": {
+                  "initial_review": 0.03179037501104176,
+                  "resolution": 0.018815957999322563,
+                  "confirmation": 4.292000085115433e-06,
+                  "end_to_end": 0.05061137501616031
+                },
+                "findings": {
+                  "caught": 1,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 1,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            }
+          ],
+          "strata": [
+            {
+              "case": "stale-identity",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "category": "rejected-reviews",
+              "order": {
+                "AB": 1,
+                "BA": 1
+              },
+              "qualified": true,
+              "delta_seconds": {
+                "confirmation": {
+                  "pairs": 2,
+                  "median": 2.2914609871804714e-06,
+                  "min": 2.249958924949169e-06,
+                  "max": 2.3329630494117737e-06,
+                  "median_absolute_deviation": 4.150206223130226e-08,
+                  "p95_absolute_difference": 2.3329630494117737e-06
+                },
+                "end_to_end": {
+                  "pairs": 2,
+                  "median": -0.00029222897137515247,
+                  "min": -0.0032101249671541154,
+                  "max": 0.0026256670244038105,
+                  "median_absolute_deviation": 0.002917895995778963,
+                  "p95_absolute_difference": 0.0032101249671541154
+                },
+                "initial_review": {
+                  "pairs": 2,
+                  "median": -0.0004174379864707589,
+                  "min": -0.0023825419484637678,
+                  "max": 0.00154766597552225,
+                  "median_absolute_deviation": 0.001965103961993009,
+                  "p95_absolute_difference": 0.0023825419484637678
+                },
+                "resolution": {
+                  "pairs": 2,
+                  "median": 0.00012285399134270847,
+                  "min": -0.0008300000336021185,
+                  "max": 0.0010757080162875354,
+                  "median_absolute_deviation": 0.000952854024944827,
+                  "p95_absolute_difference": 0.0010757080162875354
+                }
+              },
+              "pairs_with_provider_counters": 0
+            }
+          ],
+          "qualified": true
+        }
+      },
+      "light": {
+        "pairs": [
+          {
+            "current": {
+              "provenance": "da82c7f6-f430-4dd5-a349-190d5b61b026",
+              "scenario": "stale-identity",
+              "route": "current",
+              "entered": "resolution",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "stale-rejection"
+              ],
+              "confirmation": "identity-fence",
+              "synthetic_role_calls": {
+                "resolver": 1
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.0337795420200564,
+                "resolution": 0.01994249998824671,
+                "confirmation": 4.667032044380903e-06,
+                "end_to_end": 0.053727874998003244
+              },
+              "review_rounds": 1
+            },
+            "light": {
+              "provenance": "07449a81-0f6e-48f7-a666-885cac22def9",
+              "scenario": "stale-identity",
+              "route": "light",
+              "entered": "resolution",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "stale-rejection"
+              ],
+              "confirmation": "identity-fence",
+              "synthetic_role_calls": {
+                "resolver": 1
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.03244095901027322,
+                "resolution": 0.017686791019514203,
+                "confirmation": 6.459013093262911e-06,
+                "end_to_end": 0.05013525002868846
+              },
+              "review_rounds": 1
+            }
+          },
+          {
+            "light": {
+              "provenance": "d286f754-da8b-46c0-b87a-65830e3405b4",
+              "scenario": "stale-identity",
+              "route": "light",
+              "entered": "resolution",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "stale-rejection"
+              ],
+              "confirmation": "identity-fence",
+              "synthetic_role_calls": {
+                "resolver": 1
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.03066383395344019,
+                "resolution": 0.017207707976922393,
+                "confirmation": 2.333021257072687e-06,
+                "end_to_end": 0.04787433298770338
+              },
+              "review_rounds": 1
+            },
+            "current": {
+              "provenance": "46bd91c4-42e3-42cd-aa19-3be542d09a1d",
+              "scenario": "stale-identity",
+              "route": "current",
+              "entered": "resolution",
+              "current_core_phase": "resolution",
+              "result": "held",
+              "findings": [
+                "stale-rejection"
+              ],
+              "confirmation": "identity-fence",
+              "synthetic_role_calls": {
+                "resolver": 1
+              },
+              "native_role_calls": 0,
+              "owner_correction_cases": 0,
+              "phase_seconds": {
+                "initial_review": 0.032063082966487855,
+                "resolution": 0.02035708399489522,
+                "confirmation": 5.916983354836702e-06,
+                "end_to_end": 0.052427290997002274
+              },
+              "review_rounds": 1
+            }
+          }
+        ],
+        "accepted_outcome_matched_count": 2,
+        "harness": {
+          "pairs": [
+            {
+              "id": "stale-identity-light-0",
+              "order": "AB",
+              "case": "stale-identity",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "bd2061ba756c55f3019ce1c6831114a80023fed6f481724603f65966a864d5f3",
+              "oracle_sha256": "ad2ea19260de553b238c9cd27937e4de6a044c4b79313aac729366fb2cb6c0a1",
+              "accepted_outcome_sha256": "136cea24c6a3be23b4b8433023519084523aa351a34588c6aa542f9d89941aaf",
+              "baseline": {
+                "provenance": "da82c7f6-f430-4dd5-a349-190d5b61b026",
+                "phase_seconds": {
+                  "initial_review": 0.0337795420200564,
+                  "resolution": 0.01994249998824671,
+                  "confirmation": 4.667032044380903e-06,
+                  "end_to_end": 0.053727874998003244
+                },
+                "findings": {
+                  "caught": 1,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 1,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "07449a81-0f6e-48f7-a666-885cac22def9",
+                "phase_seconds": {
+                  "initial_review": 0.03244095901027322,
+                  "resolution": 0.017686791019514203,
+                  "confirmation": 6.459013093262911e-06,
+                  "end_to_end": 0.05013525002868846
+                },
+                "findings": {
+                  "caught": 1,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 1,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            },
+            {
+              "id": "stale-identity-light-1",
+              "order": "BA",
+              "case": "stale-identity",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "workload_sha256": "bd2061ba756c55f3019ce1c6831114a80023fed6f481724603f65966a864d5f3",
+              "oracle_sha256": "ad2ea19260de553b238c9cd27937e4de6a044c4b79313aac729366fb2cb6c0a1",
+              "accepted_outcome_sha256": "136cea24c6a3be23b4b8433023519084523aa351a34588c6aa542f9d89941aaf",
+              "baseline": {
+                "provenance": "46bd91c4-42e3-42cd-aa19-3be542d09a1d",
+                "phase_seconds": {
+                  "initial_review": 0.032063082966487855,
+                  "resolution": 0.02035708399489522,
+                  "confirmation": 5.916983354836702e-06,
+                  "end_to_end": 0.052427290997002274
+                },
+                "findings": {
+                  "caught": 1,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 1,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              },
+              "candidate": {
+                "provenance": "d286f754-da8b-46c0-b87a-65830e3405b4",
+                "phase_seconds": {
+                  "initial_review": 0.03066383395344019,
+                  "resolution": 0.017207707976922393,
+                  "confirmation": 2.333021257072687e-06,
+                  "end_to_end": 0.04787433298770338
+                },
+                "findings": {
+                  "caught": 1,
+                  "escaped": 0,
+                  "extra": 0
+                },
+                "review_rounds": 1,
+                "owner_corrections": null,
+                "tokens_by_role": null,
+                "token_issues": [
+                  "provider counters unavailable"
+                ]
+              }
+            }
+          ],
+          "strata": [
+            {
+              "case": "stale-identity",
+              "kind": "recorded",
+              "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+              "model": "none",
+              "environment": "local Python 3.15.2",
+              "warmup": "per-case width-independent A/A",
+              "cache": "fresh disposable Core stores",
+              "category": "rejected-reviews",
+              "order": {
+                "AB": 1,
+                "BA": 1
+              },
+              "qualified": true,
+              "delta_seconds": {
+                "confirmation": {
+                  "pairs": 2,
+                  "median": -8.959905244410038e-07,
+                  "min": -3.583962097764015e-06,
+                  "max": 1.7919810488820076e-06,
+                  "median_absolute_deviation": 2.6879715733230114e-06,
+                  "p95_absolute_difference": 3.583962097764015e-06
+                },
+                "end_to_end": {
+                  "pairs": 2,
+                  "median": -0.004072791489306837,
+                  "min": -0.004552958009298891,
+                  "max": -0.003592624969314784,
+                  "median_absolute_deviation": 0.0004801665199920535,
+                  "p95_absolute_difference": 0.004552958009298891
+                },
+                "initial_review": {
+                  "pairs": 2,
+                  "median": -0.001368916011415422,
+                  "min": -0.0013992490130476654,
+                  "max": -0.0013385830097831786,
+                  "median_absolute_deviation": 3.0333001632243395e-05,
+                  "p95_absolute_difference": 0.0013992490130476654
+                },
+                "resolution": {
+                  "pairs": 2,
+                  "median": -0.0027025424933526665,
+                  "min": -0.003149376017972827,
+                  "max": -0.002255708968732506,
+                  "median_absolute_deviation": 0.00044683352462016046,
+                  "p95_absolute_difference": 0.003149376017972827
+                }
+              },
+              "pairs_with_provider_counters": 0
+            }
+          ],
+          "qualified": true
+        }
+      }
+    }
+  },
+  "history": {
+    "core_counts": {
+      "frames": 316,
+      "finding_resolution_frames": 15
+    },
+    "recorded_rejected_core_rounds": [],
+    "publication_counts": {
+      "publications": 86,
+      "review_rounds": 129
+    },
+    "dismissed_only_provider_rounds": [
+      {
+        "publication_id": "be369afcc1d2595c0a57513b8ba9b393",
+        "number": 81,
+        "round": 1,
+        "file_sha256": "000d2fa8775bf314a90de7a8407646a70232f4d38fe25de42694d6fa80d218f7",
+        "findings": 5,
+        "recorded_followup": 0,
+        "changed_followup": null
+      }
+    ]
+  },
+  "recommendation": "Keep full independent confirmation after any rejected finding.",
+  "followup_ids": [],
+  "coverage": {
+    "hosted_review_latency": false,
+    "native_role_calls": 0,
+    "owner_correction_cases": 0,
+    "timing_only_for_matched_outcomes": true
+  }
+}
