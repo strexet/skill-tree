@@ -1796,6 +1796,7 @@ def process(store,payload,*,reviewed_proposal=None):
             run=open_run(state)
             if run and any(tid in run['admitted_task_ids'] for tid in sessions.keys()|reopened.keys()):
                 run['next_action']='Complete the held post-processing clarification before implementation'
+        extras[processing_receipt_path(receipt['id'])]=dump(receipt)
         if dispatch:extras.update(dispatch.extras(store,receipt))
         store.save(text,state,extras)
         return receipt
@@ -1810,6 +1811,42 @@ def processing_application_projection(store, application, before, text, state, r
     if reopened:
         receipt['reopened_clarification_sessions'] = {tid: record['id'] for tid, record in reopened.items()}
     return text, sessions, reopened
+
+
+RELEASED_PENDING_PREREQUISITES = 'released_pending_prerequisites'
+
+
+def lazy_pending_resolutions(store):
+    loaded=[]
+    def resolution(pending_id):
+        if not loaded:loaded.append(recorded_pending_resolutions(store))
+        return loaded[0].get(pending_id)
+    return resolution
+
+
+def processing_receipt_path(receipt_id):
+    return '.skill-tree/history/processing/'+receipt_id.lower()+'.json'
+
+
+def recorded_pending_resolutions(store):
+    """Map each Pending ID that a recorded processing receipt resolved to the receipt ID."""
+    resolved = {}
+    directory = store.base/'history'/'processing'
+    if not directory.is_dir():
+        return resolved
+    for path in sorted(directory.glob('pr-*.json')):
+        label = path.relative_to(store.root).as_posix()
+        try:
+            receipt = json.loads(path.read_text())
+        except (OSError, UnicodeError, ValueError) as error:
+            raise WorkflowError('Unreadable processing receipt: '+label) from error
+        dispositions = receipt.get('dispositions') if isinstance(receipt, dict) else None
+        if not isinstance(dispositions, dict) or not valid_id(receipt.get('id'), 'PR'):
+            raise WorkflowError('Invalid processing receipt: '+label)
+        for pending_id, row in dispositions.items():
+            if isinstance(row, dict) and row.get('status') == 'resolved':
+                resolved.setdefault(pending_id, receipt['id'])
+    return resolved
 
 
 def pending_promotion_proof(tasks, outcomes):
@@ -1871,6 +1908,24 @@ def _processing_proposal(store,payload,text,state,assigned,pr):
             provenance.setdefault(pending_id,[]).append(task_id)
 
     active_pending={task['id'] for task in tasks if task['queue']=='Pending Queue'}
+    resolved_in_pass={p:pr for p,row in dispositions.items() if row['status']=='resolved'}
+    recorded=lazy_pending_resolutions(store)
+    def resolution_for(pending_id):
+        return resolved_in_pass.get(pending_id) or recorded(pending_id)
+    resolved_by={};released_by={}
+    for source in selected:
+        release=dispositions[source['id']].get(RELEASED_PENDING_PREREQUISITES)
+        if release is None:continue
+        if dispositions[source['id']]['status']!='promoted' or not isinstance(release,dict) or not release:
+            raise WorkflowError('Released Pending prerequisites require a promoted disposition with a nonempty map of P-IDs to reasons: '+source['id'])
+        for prerequisite,reason in release.items():
+            if not isinstance(reason,str) or not reason.strip():
+                raise WorkflowError('Released Pending prerequisite requires a reason: '+prerequisite)
+            assert_prose(reason)
+            if prerequisite not in source.get(PENDING_DEPENDENCY_FIELD,[]):
+                raise WorkflowError('Released Pending prerequisite is not a dependency of '+source['id']+': '+prerequisite)
+            if prerequisite in active_pending or prerequisite in provenance or prerequisite in declined:
+                raise WorkflowError('Only a prerequisite that left the queue without promotion can be released: '+prerequisite)
 
     def dependencies(spec,sources):
         values=spec.get('depends_on',[])
@@ -1889,9 +1944,18 @@ def _processing_proposal(store,payload,text,state,assigned,pr):
                 if pending_id in declined:
                     raise WorkflowError('Pending prerequisite has non-completed promotion members: '
                                         +pending_id+' ('+', '.join(sorted(set(declined[pending_id])))+')')
-                if (pending_id in active_pending and dispositions.get(pending_id,{}).get('status')!='promoted'
-                        or pending_id not in provenance):
+                if pending_id in active_pending and dispositions.get(pending_id,{}).get('status') not in {'promoted','resolved'}:
                     raise WorkflowError('Pending prerequisite requires guarded promotion: '+pending_id)
+                if pending_id not in provenance:
+                    release=dispositions[source['id']].get(RELEASED_PENDING_PREREQUISITES) or {}
+                    if pending_id in release:
+                        released_by.setdefault(source['id'],{})[pending_id]=release[pending_id]
+                    elif resolution_for(pending_id):
+                        resolved_by.setdefault(source['id'],{})[pending_id]=resolution_for(pending_id)
+                    else:
+                        raise WorkflowError('Pending prerequisite requires guarded promotion, a recorded resolution or a '
+                                            +RELEASED_PENDING_PREREQUISITES+' entry with a reason: '+pending_id)
+                    continue
                 result.extend(provenance[pending_id])
         return list(dict.fromkeys(result))
     produced=[];reused=[]; consumed=set();run=open_run(state)
@@ -1958,6 +2022,16 @@ def _processing_proposal(store,payload,text,state,assigned,pr):
     completed={outcome['task_id'] for outcome in outcomes if outcome.get('disposition')=='completed'}
     validate_dependencies(parse(text),completed)
     receipt={'id':pr,'pending_contexts':{task['id']:{'semantic_fingerprint':digest(clarification_text_semantics(task['body']).encode()),'content_fingerprint':digest(task['body'].encode())} for task in selected},'selected_ids':[t['id'] for t in selected],'created_ids':produced,'reused_ids':reused,'task_keys':keys,'dispositions':dispositions}
+    resolved_now={p for p,row in dispositions.items() if row['status']=='resolved'}
+    released_dependents={}
+    for task in tasks:
+        if task['queue']=='Pending Queue' and task['id'] not in resolved_now:
+            for prerequisite in task.get(PENDING_DEPENDENCY_FIELD,[]):
+                if prerequisite in resolved_now:
+                    released_dependents.setdefault(prerequisite,[]).append(task['id'])
+    for key,value in (('released_dependents',released_dependents),('resolved_pending_prerequisites',resolved_by),
+                      (RELEASED_PENDING_PREREQUISITES,released_by)):
+        if value:receipt[key]=value
     if run:
         run['processing_results'].append(receipt)
         if not run.get('stop_reason'):run['phase']='dependencies';run['next_action']='Select required task'
@@ -2178,6 +2252,10 @@ def force_process_verify(store, proposal, proposal_hash, preview, preview_hash, 
     remap = lambda task_id: ids.get(task_id, task_id)
     projected_receipt = {**expected, 'id': processing_id, 'created_ids': created,
                          'task_keys': {key: remap(value) for key, value in expected['task_keys'].items()}}
+    if 'resolved_pending_prerequisites' in expected:
+        projected_receipt['resolved_pending_prerequisites'] = {
+            dependent: {prerequisite: remap(receipt_id) for prerequisite, receipt_id in resolved.items()}
+            for dependent, resolved in expected['resolved_pending_prerequisites'].items()}
     if any(receipt.get(key) != value for key, value in projected_receipt.items()):
         raise WorkflowError('Force Process receipt does not match the Preview projection')
     if receipt.get('clarification_sessions') or receipt.get('reopened_clarification_sessions'):
@@ -2220,11 +2298,12 @@ def pending_dependency_context(store, tasks):
     pending = {task['id']: task.get(PENDING_DEPENDENCY_FIELD, [])
                for task in tasks if task['queue'] == 'Pending Queue'}
     promoted, declined = pending_promotion_proof(tasks, store.outcomes())
-    return pending, promoted, declined
+    return pending, promoted, declined, lazy_pending_resolutions(store)
 
 
-def pending_dependency_blockers(ids, selected_ids, pending, promoted, declined):
+def pending_dependency_blockers(ids, selected_ids, pending, promoted, declined, resolved):
     unresolved = set()
+    recorded = set()
     blocked = {}
     visited = set(ids)
     search = list(ids)
@@ -2237,11 +2316,16 @@ def pending_dependency_blockers(ids, selected_ids, pending, promoted, declined):
             elif prerequisite in declined:
                 unresolved.add(prerequisite)
                 blocked[prerequisite] = sorted(set(declined[prerequisite]))
-            elif prerequisite not in promoted:
+            elif prerequisite in promoted:
+                continue
+            elif resolved(prerequisite):
+                recorded.add(prerequisite)
+            else:
                 unresolved.add(prerequisite)
     return {
         'blocking_pending_promotions': blocked,
         'outside_pending_dependencies': sorted(visited - selected_ids),
+        'resolved_pending_dependencies': sorted(recorded),
         'unresolved_pending_dependencies': sorted(unresolved),
     }
 
@@ -2254,10 +2338,10 @@ def pending_task_view(store, selectors):
             task['policy_semantic_fingerprint']=policy_pending_fingerprint(task)
     if not any(task.get(PENDING_DEPENDENCY_FIELD) for task in selected):
         return selected
-    pending, promoted, declined = pending_dependency_context(store, tasks)
+    pending, promoted, declined, resolved = pending_dependency_context(store, tasks)
     selected_ids = {task['id'] for task in selected}
     return [
-        {**task, **pending_dependency_blockers([task['id']], selected_ids, pending, promoted, declined)}
+        {**task, **pending_dependency_blockers([task['id']], selected_ids, pending, promoted, declined, resolved)}
         if task.get(PENDING_DEPENDENCY_FIELD) else task
         for task in selected
     ]
@@ -2314,8 +2398,8 @@ def group_selection(store, payload):
         outside = dependency_scope(tasks,{'snapshot':ids}) - selected_ids
     pending_blockers = {}
     if payload['queue'] == 'pending' and any(task.get(PENDING_DEPENDENCY_FIELD) for task in group):
-        pending, promoted, declined = pending_dependency_context(store, tasks)
-        pending_blockers = pending_dependency_blockers(ids, selected_ids, pending, promoted, declined)
+        pending, promoted, declined, resolved = pending_dependency_context(store, tasks)
+        pending_blockers = pending_dependency_blockers(ids, selected_ids, pending, promoted, declined, resolved)
     result = {
         **pending_blockers,
         'ids': ids,
