@@ -1,0 +1,369 @@
+"""Plan, execute and reopen exact provider attempts without implicit resubmission."""
+
+from datetime import datetime, timezone
+import json
+import math
+import os
+from pathlib import Path
+from queue import Empty, Queue
+import shutil
+import signal
+import subprocess
+import tempfile
+from threading import Thread
+import time
+
+
+ROUTES = {"generate", "image-conditioned", "masked-edit", "crop-only"}
+STATES = {"succeeded", "failed", "interrupted"}
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def verify_crop(root, source, crop, fragment, facts, images, findings, sources):
+    findings.pinned(root, source, "crop source", sources)
+    original_facts, original = images.image(root, source, "crop source", sources)
+    x, y = crop["origin"]
+    width, height = crop["size"]
+    full_width, full_height = original["size"]
+    sources.require(crop["frame"] == "top-left source pixels" and x + width <= full_width and y + height <= full_height
+                    and facts["pixel_format"] == original_facts["pixel_format"]
+                    and facts["color_sha256"] == original_facts["color_sha256"],
+                    "Crop provenance requires a compatible rectangle in top-left source pixels")
+    channels = images.PIXEL_CHANNELS[original["pixel_format"]]
+    for row in range(height):
+        offset = ((y + row) * full_width + x) * channels
+        step = width * channels
+        sources.require(original["pixels"][offset:offset + step] == fragment["pixels"][row * step:(row + 1) * step],
+                        "Materialized crop differs from the declared source rectangle")
+
+
+def normalize(root, spec, images, findings, sources):
+    allowed = {"provider", "route", "prompt", "images", "mask", "settings", "brief", "timeout_seconds"}
+    sources.require(isinstance(spec, dict) and spec.keys() <= allowed and sources.identifier(spec.get("prompt")),
+                    "Provide the exact provider request and prompt")
+    provider = spec.get("provider")
+    sources.require(isinstance(provider, dict) and set(provider) == {"id", "routes", "settings"}
+                    and sources.identifier(provider["id"]) and isinstance(provider["routes"], list)
+                    and all(isinstance(route, str) and route in ROUTES for route in provider["routes"])
+                    and isinstance(provider["settings"], list)
+                    and all(sources.identifier(name) for name in provider["settings"]), "Invalid provider capabilities")
+    sources.require(len(set(provider["routes"])) == len(provider["routes"])
+                    and len(set(provider["settings"])) == len(provider["settings"]), "Duplicate provider capabilities")
+    settings = spec.get("settings", {})
+    sources.require(isinstance(settings, dict) and settings.keys() <= set(provider["settings"]),
+                    "Requested settings exceed the provider capabilities")
+    timeout = spec.get("timeout_seconds", 120)
+    sources.require(type(timeout) is int and 1 <= timeout <= 600, "Provider timeout requires 1–600 seconds")
+    inputs = spec.get("images", [])
+    sources.require(isinstance(inputs, list), "Provide ordered provider image inputs")
+    ordered = []
+    for item in inputs:
+        sources.require(isinstance(item, dict) and item.keys() <= {"role", "file", "crop", "source"}
+                        and sources.identifier(item.get("role")), "Invalid provider image role")
+        pin = item.get("file")
+        findings.pinned(root, pin, item["role"], sources)
+        facts, fragment = images.image(root, pin, item["role"], sources)
+        row = {"role": item["role"], "file": pin, "size": facts["size"]}
+        if "crop" in item:
+            crop = sources.crop_record(item["crop"])
+            sources.require(crop["size"] == facts["size"], "Crop-only inputs must name the materialized crop pixels")
+            row["crop"] = crop
+        if "source" in item:
+            sources.require("crop" in row, "A crop source requires the recorded source rectangle")
+            verify_crop(root, item["source"], row["crop"], fragment, facts, images, findings, sources)
+            row["source"] = item["source"]
+        ordered.append(row)
+    mask = spec.get("mask")
+    if mask is not None:
+        findings.pinned(root, mask, "provider mask", sources)
+        facts, _ = images.image(root, mask, "provider mask", sources)
+        bases = [row for row in ordered if row["role"] == "base" and "crop" not in row]
+        sources.require(len(bases) == 1 and facts["native_png"] and facts["pixel_format"] == "gray"
+                        and facts["size"] == bases[0]["size"], "The provider mask must match a single full-size base")
+        inferred = "masked-edit"
+    elif not ordered:
+        inferred = "generate"
+    elif all("crop" in item for item in ordered):
+        inferred = "crop-only"
+    else:
+        inferred = "image-conditioned"
+    route = spec.get("route", "auto")
+    sources.require(route in ("auto", inferred) and inferred in provider["routes"],
+                    f"The selected provider does not support the required {inferred} route")
+    brief = spec.get("brief")
+    if brief is not None:
+        record = findings.json_record(root, brief, "art brief", sources)
+        sources.require(record.get("kind") == "2d-art-brief" and record.get("ready") is True
+                        and record.get("draft_prompt") == spec["prompt"], "The provider prompt differs from the ready pinned brief")
+        references = record.get("references")
+        sources.require(isinstance(references, list) and all(isinstance(item, dict) for item in references),
+                        "The ready brief requires ordered reference roles")
+        expected = [(item.get("role"), item.get("sha256")) for item in references if "path" in item]
+        supplied = [(item["role"], item.get("source", item["file"])["sha256"]) for item in ordered]
+        route_base = record.get("route", {}).get("source_sha256")
+        sources.require(supplied == expected and (route_base is None or ("base", route_base) in supplied),
+                        "Provider images differ from the ordered inputs of the ready brief")
+    return {"provider": provider, "route": inferred, "prompt": spec["prompt"], "images": ordered,
+            "mask": mask, "settings": settings, "brief": brief, "timeout_seconds": timeout}
+
+
+def attempt_dir(root, attempt, sources):
+    key = sources.identity_key(attempt, "provider attempt")
+    return sources.local_path(root, f".skill-tree/art-2d/provider-attempts/{key}", "provider attempt")
+
+
+def source_pins_current(root, spec, findings, sources):
+    for image in spec["images"]:
+        findings.pinned(root, image["file"], image["role"], sources)
+        if "source" in image:
+            findings.pinned(root, image["source"], "crop source", sources)
+    for name in ("mask", "brief"):
+        if spec[name] is not None:
+            findings.pinned(root, spec[name], name, sources)
+
+
+def read_attempt_record(root, path, label, sources):
+    raw = path.read_bytes()
+    pin = {"path": path.relative_to(root).as_posix(), "sha256": sources.digest(raw)}
+    return sources.object_record(raw, label), pin
+
+
+def prepared(root, path, attempt, sources):
+    record, pin = read_attempt_record(root, path / "request.json", "prepared provider request", sources)
+    sources.require(record.get("kind") == "2d-provider-request" and record.get("attempt") == attempt
+                    and record.get("request_sha256") == sources.digest(encode(record.get("request"))),
+                    "The stored provider request is inconsistent")
+    return record, pin
+
+
+def staged_input(root, directory, source, label, findings, sources):
+    original = findings.pinned(root, source, label, sources)
+    directory.mkdir(parents=True, exist_ok=True)
+    suffix = original.suffix.lower()
+    suffix = suffix if suffix.isascii() and suffix.lstrip(".").isalnum() and len(suffix) <= 8 else ""
+    target = directory / (source["sha256"] + suffix)
+    with tempfile.TemporaryDirectory(dir=directory) as temp:
+        prepared = Path(temp) / "input"
+        shutil.copyfile(original, prepared)
+        sources.require(sources.image_digest(prepared) == source["sha256"], f"Changed bytes while staging {label}")
+        prepared.chmod(0o444)
+        sources.publish_file(target, prepared)
+    return {"path": target.relative_to(root).as_posix(), "sha256": source["sha256"]}
+
+
+def dispatch_file(path):
+    return path / "dispatch.json"
+
+
+def read_dispatch(root, path, record, sources):
+    dispatch, pin = read_attempt_record(root, dispatch_file(path), "provider dispatch", sources)
+    sources.require(dispatch.get("attempt") == record["attempt"] and dispatch.get("request_sha256") == record["request_sha256"]
+                    and dispatch.get("executor") in ("command", "host")
+                    and dispatch.get("execution_sha256") == sources.digest(encode(dispatch.get("execution"))),
+                    "Stored provider dispatch differs from the prepared attempt")
+    return dispatch, pin
+
+
+def reopen(root, path, attempt, findings, sources):
+    record, request_pin = prepared(root, path, attempt, sources)
+    evidence = {"request": request_pin}
+    issues = []
+    try:
+        source_pins_current(root, record["request"], findings, sources)
+    except (OSError, ValueError) as error:
+        issues.append(str(error))
+    if dispatch_file(path).is_file():
+        record["dispatch"], evidence["dispatch"] = read_dispatch(root, path, record, sources)
+        try:
+            source_pins_current(root, record["dispatch"]["execution"], findings, sources)
+        except (OSError, ValueError) as error:
+            issues.append(str(error))
+    outcome_path = path / "outcome.json"
+    if outcome_path.is_file():
+        outcome, evidence["outcome"] = read_attempt_record(root, outcome_path, "provider outcome", sources)
+        sources.require(outcome.get("kind") == "2d-provider-outcome" and outcome.get("attempt") == attempt
+                        and outcome.get("request_sha256") == record["request_sha256"]
+                        and outcome.get("status") in STATES and isinstance(outcome.get("outputs"), list)
+                        and "dispatch" in record and outcome.get("dispatch_sha256") == evidence["dispatch"]["sha256"],
+                        "Provider outcome does not match the prepared attempt and its exact dispatch")
+        for item in outcome["outputs"]:
+            try:
+                findings.pinned(root, item, "provider output", sources)
+            except (OSError, ValueError) as error:
+                issues.append(str(error))
+        record.update(status=outcome["status"], outcome=outcome)
+    else:
+        record["status"] = "in-progress-or-interrupted" if "dispatch" in record else "prepared"
+    if issues:
+        record.update(status="stale", issues=issues)
+    return record | {"evidence": evidence}
+
+
+def claim(root, path, record, reference, executor, findings, sources):
+    sources.require(sources.identifier(reference), "Dispatch requires a traceable executor reference")
+    sources.require(not dispatch_file(path).exists(), "Provider attempt was already dispatched. Reopen the exact attempt.")
+    spec = record["request"]
+    source_pins_current(root, spec, findings, sources)
+    directory = sources.local_path(root, (path / "inputs").relative_to(root).as_posix(), "attempt inputs")
+    inputs = [{key: value for key, value in row.items() if key != "source"}
+              | {"file": staged_input(root, directory, row["file"], row["role"], findings, sources)}
+              for row in spec["images"]]
+    execution = spec | {"images": inputs}
+    for key in ("mask", "brief"):
+        if spec[key] is not None:
+            execution[key] = staged_input(root, directory, spec[key], key, findings, sources)
+    source_pins_current(root, execution, findings, sources)
+    proof = {"attempt": record["attempt"], "request_sha256": record["request_sha256"], "executor": executor,
+             "dispatched_at": now(), "executor_reference": reference, "execution": execution,
+             "execution_sha256": sources.digest(encode(execution))}
+    with tempfile.TemporaryDirectory(dir=path) as temp:
+        prepared = Path(temp) / "dispatch.json"
+        prepared.write_bytes(encode(proof))
+        try:
+            os.link(prepared, dispatch_file(path))
+        except FileExistsError as error:
+            raise ValueError("Provider attempt was already dispatched. Reopen the exact attempt.") from error
+    return proof
+
+
+def record_outcome(root, path, record, response, executor, images, findings, sources):
+    dispatch, dispatch_pin = read_dispatch(root, path, record, sources)
+    sources.require(dispatch["executor"] == executor, "Provider response must use the original dispatch channel")
+    fields = {"status", "outputs", "reference", "usage", "duration_ms", "message"}
+    sources.require(isinstance(response, dict) and response.keys() <= fields
+                    and isinstance(response.get("status"), str) and response["status"] in STATES
+                    and sources.identifier(response.get("reference")), "Invalid provider response")
+    outputs = response.get("outputs", [])
+    status = response["status"]
+    sources.require(isinstance(outputs, list) and (bool(outputs) if status == "succeeded" else not outputs),
+                    "A successful provider attempt requires output images")
+    pins = []
+    for name in outputs:
+        output = sources.file_path(root, name, "provider output")
+        sources.require(output.is_relative_to(path / "outputs"), "Provider outputs belong to the exact attempt directory")
+        pin = sources.file_pin(root, name, "provider output")
+        images.image(root, pin, "provider output", sources)
+        sources.require(pin not in pins, "Provider response repeats an output")
+        pins.append(pin)
+    usage = response.get("usage")
+    sources.require(usage is None or isinstance(usage, dict) and
+                    all(type(value) in (float, int) and 0 <= value and math.isfinite(value) for value in usage.values()),
+                    "Provider usage must contain nonnegative numeric measurements")
+    duration = response.get("duration_ms")
+    sources.require(duration is None or type(duration) is int and duration >= 0, "Invalid provider duration")
+    outcome = {"kind": "2d-provider-outcome", "attempt": record["attempt"], "request_sha256": record["request_sha256"],
+               "dispatch_sha256": dispatch_pin["sha256"], **response, "outputs": pins}
+    sources.publish_record(path / "outcome.json", outcome)
+    return reopen(root, path, record["attempt"], findings, sources)
+
+
+def run_command(adapter, root, payload, timeout):
+    limit = 64 * 1024
+    started = time.monotonic()
+    with tempfile.TemporaryFile() as prompt:
+        prompt.write(encode(payload))
+        prompt.seek(0)
+        process = subprocess.Popen([str(adapter)], cwd=root, stdin=prompt, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, bufsize=0, start_new_session=(os.name == "posix"))
+        result = Queue(maxsize=1)
+
+        def collect():
+            raw = bytearray()
+            try:
+                while len(raw) <= limit:
+                    chunk = process.stdout.read(min(8192, limit + 1 - len(raw)))
+                    if not chunk:
+                        break
+                    raw.extend(chunk)
+                result.put(raw)
+            except OSError as error:
+                result.put(error)
+
+        reader = Thread(target=collect, daemon=True)
+        reader.start()
+        try:
+            try:
+                raw = result.get(timeout=max(0, timeout - (time.monotonic() - started)))
+            except Empty as error:
+                raise subprocess.TimeoutExpired(adapter, timeout) from error
+            if isinstance(raw, OSError):
+                raise raw
+            if len(raw) > limit:
+                raise ValueError("Provider response exceeded the metadata limit")
+            process.wait(timeout=max(0, timeout - (time.monotonic() - started)))
+            if process.returncode:
+                raise ValueError(f"Provider adapter exited with code {process.returncode}")
+            return raw
+        finally:
+            if reader.is_alive() or process.poll() is None:
+                try:
+                    if os.name == "posix":
+                        os.killpg(process.pid, signal.SIGKILL)
+                    else:
+                        process.kill()
+                except ProcessLookupError:
+                    pass
+                try:
+                    process.wait(timeout=0.25)
+                except subprocess.TimeoutExpired:
+                    pass
+            process.stdout.close()
+
+
+def execute(root, path, record, images, findings, sources):
+    choice = os.environ.get("SKILL_TREE_2D_PROVIDER_EXECUTABLE")
+    sources.require(choice and Path(choice).is_absolute(), "Select the provider adapter via SKILL_TREE_2D_PROVIDER_EXECUTABLE")
+    adapter = Path(choice).resolve()
+    sources.require(adapter.is_file() and os.access(adapter, os.X_OK), "The selected provider adapter is unavailable")
+    reference = adapter.name + " sha256:" + sources.image_digest(adapter)
+    dispatch = claim(root, path, record, reference, "command", findings, sources)
+    started = time.monotonic()
+    try:
+        payload = record | {"request": dispatch["execution"], "execution_sha256": dispatch["execution_sha256"]}
+        raw = run_command(adapter, root, payload, record["request"]["timeout_seconds"])
+        response = sources.object_record(raw, "provider adapter response")
+        response.setdefault("reference", reference)
+        response.setdefault("duration_ms", int((time.monotonic() - started) * 1000))
+        return record_outcome(root, path, record, response, "command", images, findings, sources)
+    except subprocess.TimeoutExpired:
+        status, message = "interrupted", "The provider adapter exceeded the dispatch time limit"
+    except (OSError, ValueError) as error:
+        status, message = "failed", str(error)
+    return record_outcome(root, path, record, {"status": status, "reference": reference, "message": message,
+                              "duration_ms": int((time.monotonic() - started) * 1000)}, "command", images, findings, sources)
+
+
+def operate(root, request, images, findings, sources):
+    action = request.get("action")
+    attempt = request.get("attempt")
+    additions = {"prepare": {"spec"}, "execute": {"spec"}, "reopen": set(),
+                 "claim": {"request_sha256", "reference"}, "record": {"request_sha256", "result"}}
+    sources.require(isinstance(action, str) and action in additions
+                    and request.keys() == {"action", "attempt"} | additions[action], "Select an exact provider attempt operation")
+    path = attempt_dir(root, attempt, sources)
+    if action in ("prepare", "execute"):
+        spec = normalize(root, request["spec"], images, findings, sources)
+        path.mkdir(parents=True, exist_ok=True)
+        output = path / "outputs"
+        sources.require(not output.is_symlink(), "Provider attempt output directory cannot be a symlink")
+        output.mkdir(exist_ok=True)
+        record = {"schema": 1, "kind": "2d-provider-request", "attempt": attempt, "request": spec,
+                  "request_sha256": sources.digest(encode(spec)), "output_directory": output.relative_to(root).as_posix()}
+        sources.publish_record(path / "request.json", record)
+        if action == "execute":
+            return execute(root, path, record, images, findings, sources)
+    if action in ("claim", "record"):
+        record, _ = prepared(root, path, attempt, sources)
+        sources.require(request["request_sha256"] == record["request_sha256"], "The declared provider request fingerprint changed")
+        if action == "claim":
+            return record | {"status": "dispatched", "dispatch": claim(root, path, record, request["reference"],
+                                                                     "host", findings, sources)}
+        return record_outcome(root, path, record, request["result"], "host", images, findings, sources)
+    return reopen(root, path, attempt, findings, sources)
