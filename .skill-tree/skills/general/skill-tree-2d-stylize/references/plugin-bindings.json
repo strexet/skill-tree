@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "5e739b559585b973d67270660c35a3715a06d8c2c78bd31c7abaa05cbec8d034",
+  "identity": "6c90f4070c0e45b8cd74ef2fe744a5362599a44b8656a212a1eb80816688ad3f",
   "operation": "skill-tree-2d-stylize",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "888d56f13cfe54c65f4f2570d95c21c99a3f9bbe9dd623bc8f651194215f85e3",
     "agents/openai.yaml": "0a5d886f56010cd6903c8ea2488e9550efa29dbb5d156206346044f8a37ccab2",
-    "references/2d-workflow.md": "2bba2c6849a3b76af10f3269b799bb35a25f5c53b3173d2cf28dbf98fe53c130",
+    "references/2d-workflow.md": "b1b6cb2614750c033cd1e6a8707d476fc5832f24f0261468ea275f792d63f0ec",
     "references/decision-governance.md": "fb19b51337b01f335f572d635b8f0ce9f41abff047fb4f52634fc041e10d3d69",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
@@ -3762,9 +3762,10 @@
     "scripts/2d-findings.py": "bbe16f3d14373957fd4e0575bdcac0858332b851f3e0a8e4a1b4e11c29588168",
     "scripts/2d-images.py": "00520ad9b3baad91c260c852a2885e5dc4870df79ed8045ad2cac36b732ff10a",
     "scripts/2d-pixels.py": "67b4cb769c14ff482232dcb00f3c0924fe1f76314b0b4cb53f7b739045f256c1",
+    "scripts/2d-provider.py": "58046c088cf7a69c80ee55e03ef194c96a843e9d4bcc620bfa362a5aa55c9c01",
     "scripts/2d-regression.py": "aad871fb07d0a633af8f555cf90eca2c335d24ef292630fd7e32d54365a7d9f0",
     "scripts/2d-sources.py": "3da3c5b76120140f6280b988a9b54b523d5cfbb0f5993617de7b6655033d3c1a",
-    "scripts/2d-workflow.py": "483370da0afc2005a51618bc8eb2a2c67e8f970ece75b99f02b9b448397aeb34",
+    "scripts/2d-workflow.py": "fa492467b031c3482fb7af78eb6faba573f272d9e4bbeeca95c61e83537b1dd5",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "527da281631729c8a1696f4a0fc04c3f193253044068ffd300e4147c15a9bb77",
     "scripts/director-dispatch.py": "3d017019f8d24af7a71774d471a25a092c3cbd968b374ab8a6346e446cfefb74",

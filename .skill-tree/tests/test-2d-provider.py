@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Verify provider routing, execution and recoverable attempts through the 2D entry point."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "common/scripts"
+PNG = runpy.run_path(str(SCRIPTS / "2d-regression.py"))["fixture_image"]
+
+
+class ProviderTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.base = PNG(4, 3)
+        self.write("base.png", self.base)
+        self.write("donor.png", PNG(2, 1))
+        self.capabilities = {"id": "fixture", "routes": ["generate", "image-conditioned", "crop-only"],
+                             "settings": ["seed"]}
+        self.spec = {"provider": self.capabilities, "prompt": "Repair only the selected object.",
+                     "settings": {"seed": 8}, "images": [
+                         {"role": "base", "file": self.pin("base.png")},
+                         {"role": "donor", "file": self.pin("donor.png")},
+                     ]}
+
+    def write(self, name, data):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data if isinstance(data, bytes) else json.dumps(data).encode())
+        return path
+
+    def pin(self, name):
+        return {"path": name, "sha256": hashlib.sha256((self.root / name).read_bytes()).hexdigest()}
+
+    def call(self, payload, expected=0, adapter=None):
+        path = self.write("input.json", payload)
+        env = os.environ.copy()
+        if adapter:
+            env["SKILL_TREE_2D_PROVIDER_EXECUTABLE"] = str(adapter)
+        result = subprocess.run([sys.executable, str(SCRIPTS / "2d-workflow.py"), str(self.root),
+                                 "--provider-run", "--input", str(path)], env=env, text=True, capture_output=True)
+        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    def test_exact_local_attempt_and_ordered_input_payload(self):
+        adapter = self.write("adapter", f"""#!{sys.executable}
+import json
+from pathlib import Path
+import sys
+request=json.load(sys.stdin)
+assert request["request"]["settings"] == {{"seed": 8}}
+assert request["request"]["prompt"] == "Repair only the selected object."
+assert [row["role"] for row in request["request"]["images"]] == ["base", "donor"]
+assert request["request"]["route"] == "image-conditioned"
+output=Path(request["output_directory"]) / "response.png"
+output.write_bytes(Path(request["request"]["images"][0]["file"]["path"]).read_bytes())
+print(json.dumps({{"status":"succeeded","outputs":[output.as_posix()],"usage":{{"images":1}}}}))
+""".encode())
+        adapter.chmod(0o700)
+        request = {"action": "execute", "attempt": "edit-1", "spec": self.spec}
+        result = self.call(request, adapter=adapter)
+        self.assertEqual(result["status"], "succeeded")
+        self.assertEqual(result["outcome"]["usage"], {"images": 1})
+        self.assertEqual(result["outcome"]["outputs"][0]["sha256"], self.pin("base.png")["sha256"])
+        opened = self.call({"action": "reopen", "attempt": "edit-1"})
+        self.assertEqual(opened["request"], result["request"])
+        self.assertEqual(opened["outcome"], result["outcome"])
+        self.assertIn("already dispatched", self.call(request, expected=2, adapter=adapter)["error"])
+        self.write(result["outcome"]["outputs"][0]["path"], PNG(3, 3))
+        stale = self.call({"action": "reopen", "attempt": "edit-1"})
+        self.assertEqual(stale["status"], "stale")
+        self.assertIn("Changed bytes for provider output", stale["issues"][0])
+        self.assertEqual(stale["outcome"], result["outcome"])
+
+    def test_prepare_claim_interruption_and_no_implicit_retry(self):
+        request = {"action": "prepare", "attempt": "create-1", "spec": self.spec | {"images": []}}
+        prepared = self.call(request)
+        self.assertEqual(prepared["request"]["route"], "generate")
+        sha = prepared["request_sha256"]
+        self.assertEqual(self.call(request), prepared)
+        claim = {"action": "claim", "attempt": "create-1", "request_sha256": sha, "reference": "fixture-host"}
+        self.assertEqual(self.call(claim)["status"], "dispatched")
+        self.assertEqual(self.call({"action": "reopen", "attempt": "create-1"})["status"], "in-progress-or-interrupted")
+        self.assertIn("already dispatched", self.call(claim, expected=2)["error"])
+        response = {"action": "record", "attempt": "create-1", "request_sha256": sha,
+                    "result": {"status": "interrupted", "reference": "fixture-host-timeout", "duration_ms": 90}}
+        first = self.call(response)
+        self.assertEqual(first["status"], "interrupted")
+        self.assertEqual(self.call(response)["outcome"], first["outcome"])
+
+    def test_crop_only_and_unsupported_or_changed_inputs(self):
+        crop = {"name": "head", "frame": "top-left source pixels", "origin": [1, 1], "size": [2, 1]}
+        spec = self.spec | {"images": [{"role": "donor", "file": self.pin("donor.png"), "crop": crop}]}
+        request = {"action": "prepare", "attempt": "crop-1", "spec": spec}
+        self.assertEqual(self.call(request)["request"]["route"], "crop-only")
+        invalid = spec | {"provider": self.capabilities | {"routes": ["generate"]}}
+        self.assertIn("crop-only route", self.call(request | {"attempt": "bad", "spec": invalid}, expected=2)["error"])
+        self.assertIn("exceed the provider",
+                      self.call(request | {"attempt": "bad", "spec": spec | {"settings": {"wrong": True}}}, expected=2)["error"])
+        self.write("donor.png", PNG(5, 1))
+        stale = self.call({"action": "reopen", "attempt": "crop-1"})
+        self.assertEqual(stale["status"], "stale")
+        self.assertIn("Changed bytes", stale["issues"][0])
+
+    def test_interrupted_and_failed_command_attempts_keep_terminal_evidence(self):
+        for attempt, driver_code, expected in [
+            ("timed", "import time; time.sleep(8)", "interrupted"),
+            ("exited", "raise SystemExit(4)", "failed"),
+        ]:
+            with self.subTest(attempt=attempt):
+                adapter = self.write(attempt + "-adapter", f"#!{sys.executable}\n{driver_code}\n".encode())
+                adapter.chmod(0o700)
+                spec = self.spec | {"images": [], "timeout_seconds": 1}
+                first = self.call({"action": "execute", "attempt": attempt, "spec": spec}, adapter=adapter)
+                self.assertEqual(first["status"], expected)
+                self.assertEqual(self.call({"action": "reopen", "attempt": attempt})["outcome"], first["outcome"])
+
+
+if __name__ == "__main__":
+    unittest.main()

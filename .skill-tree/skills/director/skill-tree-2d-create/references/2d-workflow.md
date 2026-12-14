@@ -93,3 +93,11 @@ Use `--review-art` with `asset`, `view`, `target_use`, `brief`, candidate `revis
 The review reevaluates findings against the candidate. A pinned `visual` verdict names the review identity, including both image hashes and the scope hash. Record pass or fail for target, seam, neighbors, full-frame and thumbnail panels and each affected broad-change property, with pinned evidence. Submit the independent owner `approval` record for the exact candidate revision, brief, asset, target use and image digest.
 
 The report states which checks block promotion and retains the current base and candidate pins. An exact whole-image approval is required to advance the working base. A region approval returns the candidate region as a donor.
+
+## Record provider image requests and attempts
+
+Use `--provider-run` with an `attempt` identity. A `prepare` or `execute` request supplies a `spec` with provider ID, supported routes and setting names, exact prompt, ordered image roles and pins, and optional mask, ready brief pin and settings. The automatically selected route is generation, image conditioning, masked editing or crop-only input. Crop-only requests carry materialized crop pixels and the recorded source rectangle.
+
+For command execution, select an executable via `SKILL_TREE_2D_PROVIDER_EXECUTABLE`. The process receives one prepared JSON request on standard input and returns one JSON response. A response reports `status`, a traceable `reference`, and output paths in the attempt output directory. Optional fields report usage, elapsed milliseconds and a failure message. Record credentials through the adapter environment.
+
+For a host image tool, use `prepare`, then `claim` with the exact request hash and a traceable executor reference, then `record` with the result and the same request hash. The claim reserves the attempt before external dispatch. Use `reopen` to inspect the exact inputs, outputs and failure or interruption evidence. For an explicit retry, reopen the original record and prepare a new attempt identity.
