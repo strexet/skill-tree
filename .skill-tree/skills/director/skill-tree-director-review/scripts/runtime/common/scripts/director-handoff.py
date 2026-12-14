@@ -283,25 +283,7 @@ class DirectorHandoffs:
         return {**result, 'preview_sha256': D._digest(result)}
 
     def _dispatch_blockers(self, child, spec, director_id, plan_sha):
-        task = spec['child'].get('task_id', '')
-        effects = set(spec.get('effects', ()))
-        intake = not task and 'intake' in effects
-        process = (task.startswith('P-') or intake) and 'process' in effects
-        start = (task.startswith('T-') or process) and 'launch' in effects and spec['workspace'] == 'recorded-worktree'
-        if not (intake or process or start):
-            return []
-        helper = D.WF.director_dispatch_helper()
-        envelope = {'schema': 1, 'director_id': director_id, 'assignment_id': spec['id'],
-                    'queue_id': spec['area']['queue_id'], 'plan_sha256': plan_sha}
-        blockers = []
-        for operation, reachable in (('intake', intake), ('process', process), ('start', start)):
-            if reachable:
-                claim = helper.conflicting_plan_claim(self.store, child, operation, envelope)
-                if claim:
-                    blockers.append({'assignment_id': spec['id'], 'operation': operation,
-                                     'queue_id': envelope['queue_id'], 'reason': 'dispatch-identity-already-claimed',
-                                     **claim})
-        return blockers
+        return D.WF.director_dispatch_helper().plan_dispatch_claims(self.store, child, spec, director_id, plan_sha)
 
     def _writers(self, left, right, affected, registry, bindings, request):
         targets = {}

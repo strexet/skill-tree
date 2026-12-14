@@ -262,7 +262,21 @@ class DirectorPlans:
         compiled = self.C.compile_plan(registry, objective, request, sources.qualify, sources.pin, sources.child_task, self.D.WF)
         sources.validate_write_paths(self.registry.root, compiled['plan'])
         preview = {**compiled, 'objective_current': objective['revision']['sha256'] == ledger['current']['sha256']}
+        claims = self._dispatch_claims(registry, bindings, compiled)
+        if claims:
+            # Freeze stays available: an amendment handoff decides carried claims; new work needs fresh assignment IDs.
+            preview['dispatch_claims'] = claims
         return {**preview, 'preview_sha256': self.C.digest({'preview': preview, 'basis': basis})}
+
+    def _dispatch_claims(self, registry, bindings, compiled):
+        helper = self.D.WF.director_dispatch_helper()
+        parent = self.D.WF.Store(self.registry.root, route_queue=False, neutral=True)
+        claims = []
+        for spec in compiled['plan']['assignments']:
+            root = self.O._child_root(registry, bindings, spec['area']['id'])
+            child = self.D.WF.Store(root, route_queue=False, neutral=True)
+            claims.extend(helper.plan_dispatch_claims(parent, child, spec, registry['director_id'], compiled['sha256']))
+        return claims
 
     def freeze(self, payload):
         fields = {'plan_id', 'plan_revision', 'objective_id', 'objective_revision', 'objective_sha256', 'assignments'}

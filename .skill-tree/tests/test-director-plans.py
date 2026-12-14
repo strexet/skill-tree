@@ -275,6 +275,13 @@ class DirectorPlansTests(unittest.TestCase):
         revised = deepcopy(request)
         revised['plan_revision'] = 2
         revised['assignments'][0]['child']['title'] = 'Review the revised carry rule'
+        self.assertNotIn('dispatch_claims', self.cli('plan-preview', request))
+        claimed = self.cli('plan-preview', revised)['dispatch_claims']
+        self.assertEqual([(row['assignment_id'], row['operation'], row['reason'], row['claim_kind'])
+                          for row in claimed], [
+            ('draft-carry', 'intake', 'dispatch-identity-already-claimed', 'child-receipt'),
+            ('planned-art', 'intake', 'dispatch-identity-already-claimed', 'parent-intent'),
+        ])
         amendment = {'previous': original, 'next': freeze(revised)}
         before = self.files(self.parent), self.files(self.child)
         impact = self.cli('impact-preview', amendment)
