@@ -79,3 +79,9 @@ Use `--pixels` with `action` set to `compose` or `verify`, a pinned `base` image
 For composition, pin the `candidate` and select a distinct lossless `output` path. Supply a full-frame candidate or declare a `fragment` with `source_origin`, `size` and `destination`. The placement preserves the native fragment resolution. For verification, pin the decoded `export`. Carry the recorded `scope_sha256` to bind a later verification to the same base, mask and geometry. A protected mismatch returns a failing command result and includes the count and example coordinates in the report.
 
 The report pins the full frame and provides region and seam review rectangles in top-left output pixels. Review the appearance and target change against the accepted brief before promoting the result.
+
+## Carry accepted visual fixes forward
+
+Use `--findings` with a pinned `candidate`, a `scope` containing the asset and view, and the current `brief` revision. Each new entry in `new` records an ID, asset, view, region, severity, brief and pinned before and after evidence. Set severity to `blocking` or `advisory`. An `exact-region` check compares the named `rectangle` against the after image. A `visual` check names a criterion and requires an exact visual observation to produce a verdict.
+
+Save the findings report and supply its exact file pin as `prior` when evaluating the next candidate. The report distinguishes new, persistent and reopened failures and records unverified blocking findings. A renamed or revised brief keeps prior findings applicable in the same asset and view. Supply a pinned owner exception for the original finding, affected region, old and new brief and exact candidate to apply a scoped intentional change. An exception retains the original finding and verified-fix history.
