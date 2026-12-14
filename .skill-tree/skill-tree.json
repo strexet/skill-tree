@@ -7366,7 +7366,7 @@
     ".skill-tree/common/scripts/director-plan-adapters.py": "0e9c3935fd37890c3191d2f5d0ef8e868777897ff118cf73a58de034d99dcfb1",
     ".skill-tree/common/scripts/director-plans.py": "305be9e2295289cf1e8b6bad8923497356981b2120dbe3ae56da7c9b3d1ce0b6",
     ".skill-tree/common/scripts/director-project-routing.py": "b64542f515ce489aab66368d92c862f91d70e84ca9f43b5edb60d598ef59f620",
-    ".skill-tree/common/scripts/director-project-setup.py": "f0e6f1062352e984b454615f90d36a361518622c892361391daa1625fecc38b7",
+    ".skill-tree/common/scripts/director-project-setup.py": "b5fb9b1d4c430779eb4f30a29dcd90f2fb99cd948f38c504c57a9be682df2c1d",
     ".skill-tree/common/scripts/director-questions.py": "f10e8d3fb1830bb5a3289148aa94067574e257676a77fc349eafa9a2f8696b34",
     ".skill-tree/common/scripts/director-release-package.py": "3ce7669d818a26b581066daa94195d0d421d9fff4b1ae9e5a98e422022eefc42",
     ".skill-tree/common/scripts/director-run.py": "a63bb884413665c60ab56a344beeee493112e453912ea1c7fd7c1c19aa3a013b",

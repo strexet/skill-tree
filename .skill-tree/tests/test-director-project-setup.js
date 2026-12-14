@@ -358,7 +358,8 @@ test('installed Setup registers existing, default and custom projects with selec
         impact: 'Validation needs a retry.', recovery_status: 'recovered', evidence: ['Fixture observation']
       };
       const scopedError = {project_id: 'site', queue_id: result.queue_id, report: errorReport};
-      assert.throws(() => invoke('project-capture-error', {...scopedError, queue_id: 'wrong'}), /queue ownership changed/);
+      assert.throws(() => invoke('project-capture-error', {...scopedError, queue_id: 'wrong'}),
+        new RegExp('queue wrong does not belong to site, which owns ' + result.queue_id + '\\. Select the project that owns the queue'));
       fs.writeFileSync(registryPath, JSON.stringify(restricted));
       try {
         assert.throws(() => invoke('project-capture-error', scopedError), /does not allow Pending intake/);
