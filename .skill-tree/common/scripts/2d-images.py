@@ -1,5 +1,6 @@
 """Decode and validate pinned still images and the evidence used to compare them."""
 
+from bisect import bisect_right
 import json
 import re
 import struct
@@ -320,6 +321,30 @@ def image(root, spec, label, sources):
     return facts | {"regions": regions}, decoded
 
 
+def escaped_at(text, position):
+    start = position
+    while start and text[start - 1] == "\\":
+        start -= 1
+    return (position - start) % 2 == 1
+
+
+def inline_code_spans(text):
+    runs = [match.span() for match in re.finditer(r"\x60+", text)]
+    by_length = {}
+    for index, (start, end) in enumerate(runs):
+        by_length.setdefault(end - start, []).append(index)
+    index = 0
+    while index < len(runs):
+        start, end = runs[index]
+        opener = start + escaped_at(text, start)
+        closers = by_length.get(end - opener, ())
+        following = bisect_right(closers, index)
+        if following < len(closers):
+            index = closers[following]
+            yield opener, runs[index][1]
+        index += 1
+
+
 def rendered_markdown_anchors(body):
     visible = []
     headings = set()
@@ -363,13 +388,12 @@ def rendered_markdown_anchors(body):
             headings.add(slug)
     explicit = set()
     for paragraph in re.split(r"\n[ \t]*\n", "\n".join(visible)):
-        spans = re.finditer(r"(?<!\\)(?<!\x60)(\x60+)(?!\x60).*?(?<!\x60)\1(?!\x60)",
-                            paragraph, flags=re.DOTALL)
+        spans = inline_code_spans(paragraph)
         code = next(spans, None)
-        for anchor in re.finditer(r"""(?<!\\)<a\s+(?:id|name)=(["'])([^"']+)\1\s*>""", paragraph):
-            while code is not None and code.end() <= anchor.start():
+        for anchor in re.finditer(r"""<a\s+(?:id|name)=(["'])([^"']+)\1\s*>""", paragraph):
+            while code is not None and code[1] <= anchor.start():
                 code = next(spans, None)
-            if code is None or anchor.end() <= code.start():
+            if (code is None or anchor.end() <= code[0]) and not escaped_at(paragraph, anchor.start()):
                 explicit.add(anchor[2])
     return explicit | headings
 

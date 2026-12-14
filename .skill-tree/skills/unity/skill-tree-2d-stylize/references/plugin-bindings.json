@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "d519d5136f6062e72a4ae14ec24c94b0dd5c38d9f4048b7ad4dcbc48704809ed",
+  "identity": "6891ebdaae0dc47da4a4d2f3a0c26ec84c7d5bedbb4598cafe0437a87b122a3d",
   "operation": "skill-tree-2d-stylize",
   "operations": {
     "skill-tree-2d": {
@@ -3761,7 +3761,7 @@
     "references/validation-policy.md": "3b18f5875bbb8ec01867abe525c71874be17ff5dd093c4a7d738d1a246962a06",
     "scripts/2d-brief.py": "370ad1bc19936f68e7296dcabf123f1d0a3a4715004d4fb19730e7297b6e556b",
     "scripts/2d-canon.py": "3e6f19f9adc5fe1b89152bbcb5e119dc7d35370a0b585a9585f3ed5d5c6b3d36",
-    "scripts/2d-images.py": "a8374e9b4338d0b63dd51521732faf0f392cac58b94fe8d8eed383d9725afa3d",
+    "scripts/2d-images.py": "00520ad9b3baad91c260c852a2885e5dc4870df79ed8045ad2cac36b732ff10a",
     "scripts/2d-pixels.py": "67b4cb769c14ff482232dcb00f3c0924fe1f76314b0b4cb53f7b739045f256c1",
     "scripts/2d-regression.py": "aad871fb07d0a633af8f555cf90eca2c335d24ef292630fd7e32d54365a7d9f0",
     "scripts/2d-sources.py": "3da3c5b76120140f6280b988a9b54b523d5cfbb0f5993617de7b6655033d3c1a",

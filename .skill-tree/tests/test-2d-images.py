@@ -150,13 +150,17 @@ class ImageValidationTests(unittest.TestCase):
             "| Case | Finding |\n| --- | --- |\n| <a id='r14'></a>R14 | Reopened fix |\n\n"
             "Literal `<a id='inside-inline-code'>` stays text.\n\n"
             "Literal `` begins on one line\n<a id='inside-multiline-code'>\nthen ends ``.\n"
+            + "\nEven escaping: " + chr(92) * 2 + "`<a id='escaped-code'>` stays code.\n\n"
+            + "Odd escaping: " + chr(92) + "`<a id='real-after-escape'>` is an anchor.\n\n"
+            + "Escaped tag: " + chr(92) + "<a id='escaped-tag'> is literal.\n\n"
+            + "Even escaping: " + chr(92) * 2 + "<a id='real-after-slashes'> is an anchor.\n"
         )
         request = {"images": {"base": {"path": "base.png"}}}
-        for anchor in ["pose", "pose-1", "evidence-note", "r14"]:
+        for anchor in ["pose", "pose-1", "evidence-note", "r14", "real-after-escape", "real-after-slashes"]:
             with self.subTest(anchor=anchor):
                 code, result = self.run_request(request | {"evidence": [{"path": "review.md", "anchor": anchor}]})
                 self.assertEqual(code, 0, result)
-        for anchor in ["hidden-by-fence", "inside-fence", "hidden-by-comment", "inside-inline-code", "inside-multiline-code"]:
+        for anchor in ["hidden-by-fence", "inside-fence", "hidden-by-comment", "inside-inline-code", "inside-multiline-code", "escaped-code", "escaped-tag"]:
             with self.subTest(anchor=anchor):
                 code, error = self.run_request(request | {"evidence": [{"path": "review.md", "anchor": anchor}]})
                 self.assertEqual(code, 2, error)
