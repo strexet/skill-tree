@@ -7808,6 +7808,15 @@ def check_reconciliation_target(store,state,payload,run_id):
     return task,slot,attempt,local_check_origin(run_id,selection,attempt)
 
 
+def unlaunched_local_attempt(slot, attempt):
+    """A static or unit attempt that no Core runner ever launched, bound or retained."""
+    recipe=attempt['recipe']
+    return (recipe.get('lane') in LOCAL_CHECK_RUNNER_LANES and not recipe.get('execution_binding')
+            and not attempt.get('launch') and not attempt.get('local_launch')
+            and attempt['attempt_id'] not in slot.get('runner_bindings',{})
+            and attempt['attempt_id'] not in slot.get('runner_results',{}))
+
+
 def local_check_origin(run_id, selection, attempt):
     return {**selection,'attempt_id':attempt['attempt_id'],'run_id':run_id,
             'expected_key':attempt['key'],'expected_definition':attempt['definition'],
@@ -8156,6 +8165,8 @@ def reconcile_check(store,payload):
         observed,stale=check_drift(store,state,task,payload['check_id'],attempt)
         result={**origin,'observed':observed,'stale':stale,
                 'runner_binding':slot.get('runner_bindings',{}).get(attempt['attempt_id'])}
+        if unlaunched_local_attempt(slot,attempt):
+            result['unlaunched']=True
         browser = browser_execution_identity(attempt)
         if browser is not None:
             result.update(browser_execution=browser,browser_execution_sha256=digest(dump(browser).encode()))
@@ -8214,6 +8225,23 @@ def reconcile_check(store,payload):
             prior = slot.pop('result',None)
             if prior is not None and prior['attempt_id'] not in slot.get('receipts',{}):
                 receipt['prior_result'] = prior
+            slot.setdefault('receipts',{})[attempt['attempt_id']]=receipt
+            store.expect_unchanged(reference,None)
+            store.save(text,state,{reference:dump(receipt)},update_navigation=False)
+            return receipt
+        if action=='cancel' and unlaunched_local_attempt(slot,attempt):
+            reason=payload['cleanup']
+            if not isinstance(reason,str) or not reason.strip():
+                raise WorkflowError('Cancelling an unlaunched check attempt requires the actual reason no result exists')
+            observed,_=check_drift(store,state,task,payload['check_id'],attempt)
+            if observed!=payload['observed']:
+                raise WorkflowError('Reconciliation requires the exact current check observation')
+            receipt={**origin,'status':'cancelled-no-result','original_attempt':deepcopy(attempt),
+                     'observed':observed,'cleanup':reason.strip(),'cancellation_reason':'unlaunched-attempt-withdrawn',
+                     'request_digest':request_digest,'recorded_at':now()}
+            prior=slot.pop('result',None)
+            if prior is not None and prior['attempt_id'] not in slot.get('receipts',{}):
+                receipt['prior_result']=prior
             slot.setdefault('receipts',{})[attempt['attempt_id']]=receipt
             store.expect_unchanged(reference,None)
             store.save(text,state,{reference:dump(receipt)},update_navigation=False)

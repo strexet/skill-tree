@@ -419,6 +419,59 @@ class ValidationProgressTests(unittest.TestCase):
         self.assertNotIn('Launch a fresh attempt',replay['next_action'])
         self.reconcile_fixture_deadline(tid,second)
 
+    def test_unlaunched_static_attempt_cancels_without_a_result(self):
+        tid=self.task()
+        self.progress(tid)
+        attempt=wf.prepare_check(self.store,{'task_id':tid,'check_id':'behavior'})
+        identity={'task_id':tid,'check_id':'behavior','attempt_id':attempt['attempt_id']}
+        inspected=wf.reconcile_check(self.store,{**identity,'action':'inspect'})
+        self.assertTrue(inspected['unlaunched'])
+        request={**identity,'action':'cancel','expected_key':inspected['expected_key'],
+                 'expected_definition':inspected['expected_definition'],'observed':inspected['observed'],
+                 'cleanup':'The owner narrowed the criterion before the static assertion ran.'}
+        before=self.store.state.read_bytes()
+        with self.assertRaisesRegex(wf.WorkflowError,'actual reason no result exists'):
+            wf.reconcile_check(self.store,{**request,'cleanup':' '})
+        with self.assertRaisesRegex(wf.WorkflowError,'exact current check observation'):
+            wf.reconcile_check(self.store,{**request,'observed':{**inspected['observed'],'key':'0'*64}})
+        self.assertEqual(self.store.state.read_bytes(),before)
+        receipt=wf.reconcile_check(self.store,request)
+        self.assertEqual(receipt['status'],'cancelled-no-result')
+        self.assertEqual(receipt['cancellation_reason'],'unlaunched-attempt-withdrawn')
+        self.assertEqual(receipt['cleanup'],request['cleanup'])
+        self.assertEqual(wf.reconcile_check(self.store,request),receipt)
+        slot=self.store.load()['task_progress'][tid]['checks']['behavior']
+        self.assertIsNone(wf.pending_check_attempt(slot))
+        self.assertNotIn('result',slot)
+        with self.assertRaisesRegex(wf.WorkflowError,'cancelled without a result'):
+            wf.record_check(self.store,{**identity,'result':'pass','actual_lane':'static','classification':'executed-control',
+                                        'environment_identity':attempt['environment_identity'],
+                                        'assertions':[{'assertion':'The value remains observable.','result':'pass'}],
+                                        'evidence':['report.json'],'cleanup':'No product process was launched.'})
+        self.assertEqual(self.passed(tid)['result'],'pass')
+
+    def test_bound_or_launched_static_attempt_keeps_the_runner_cancel_rules(self):
+        tid=self.task()
+        self.progress(tid)
+        attempt=wf.prepare_check(self.store,{'task_id':tid,'check_id':'behavior'})
+        slot=self.store.load()['task_progress'][tid]['checks']['behavior']
+        self.assertTrue(wf.unlaunched_local_attempt(slot,slot['attempt']))
+        bound={**slot,'runner_bindings':{attempt['attempt_id']:{'process_group':1}}}
+        self.assertFalse(wf.unlaunched_local_attempt(bound,slot['attempt']))
+        launched={**slot['attempt'],'launch':{'deadline_utc':wf.now()}}
+        self.assertFalse(wf.unlaunched_local_attempt(slot,launched))
+        browser={**slot['attempt'],'recipe':{**slot['attempt']['recipe'],'lane':'browser'}}
+        self.assertFalse(wf.unlaunched_local_attempt(slot,browser))
+        identity={'task_id':tid,'check_id':'behavior','attempt_id':attempt['attempt_id']}
+        inspected=wf.reconcile_check(self.store,{**identity,'action':'inspect'})
+        state=self.store.load()
+        state['task_progress'][tid]['checks']['behavior']['runner_results']={attempt['attempt_id']:'0'*64}
+        self.store.save(self.store.text(),state)
+        with self.assertRaisesRegex(wf.WorkflowError,'verified live runner binding'):
+            wf.reconcile_check(self.store,{**identity,'action':'cancel','expected_key':inspected['expected_key'],
+                                           'expected_definition':inspected['expected_definition'],
+                                           'observed':inspected['observed'],'cleanup':'Never ran.'})
+
     def test_launch_deadline_fallback_ignores_a_retained_result(self):
         past={'local_launch':True,'launch':{'deadline_utc':(datetime.now(timezone.utc)-timedelta(seconds=60)).isoformat(),
                                             'cleanup_seconds':2}}
