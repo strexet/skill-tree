@@ -186,6 +186,10 @@ def main(argv=None):
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--sources", choices=("register", "reopen"))
     modes.add_argument("--canon", action="store_true")
+    modes.add_argument("--regression", action="store_true")
+    modes.add_argument("--validate-images", action="store_true")
+    modes.add_argument("--brief", action="store_true")
+    modes.add_argument("--pixels", action="store_true")
     parser.add_argument("--resume")
     parser.add_argument("--save")
     args = parser.parse_args(argv)
@@ -193,7 +197,20 @@ def main(argv=None):
         root = args.root.resolve(strict=True)
         require(root.is_dir(), "Select a project directory")
         request = object_record(args.input.read_bytes(), "2D request")
-        if args.sources:
+        if args.pixels:
+            require(not (args.operation or args.resume), "Select pixel protection separately from a stage handoff")
+            response = load_resource("2d-pixels").operate(root, request, load_resource("2d-images"), sources)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "pixel check report"), response)
+        elif args.validate_images:
+            require(not (args.operation or args.resume), "Select image validation separately from a stage handoff")
+            response = load_resource("2d-images").validate(root, request, sources)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "image validation output"), response)
+        elif args.regression:
+            require(not (args.operation or args.resume or args.save), "Select a separate regression corpus operation")
+            response = load_resource("2d-regression").materialize(root, request, sources)
+        elif args.sources:
             require(not (args.operation or args.resume or args.save), "Select a source operation separately from a stage handoff")
             action = sources.register if args.sources == "register" else sources.reopen
             response = action(root, request)
@@ -201,7 +218,10 @@ def main(argv=None):
             saved = None
             if args.resume:
                 saved = object_record(file_path(root, args.resume, "saved session").read_bytes(), "saved session")
-            if args.canon:
+            if args.brief:
+                response = load_resource("2d-brief").open_brief(
+                    root, request, saved, args.operation, route, load_resource("2d-canon").resolve, sources)
+            elif args.canon:
                 require(args.operation is None, "Select visual canon separately from a stage handoff")
                 canon = load_resource("2d-canon")
                 if saved is not None:
@@ -217,7 +237,7 @@ def main(argv=None):
         print(json.dumps({"error": str(error)}))
         return 2
     print(json.dumps(response, sort_keys=True, ensure_ascii=False))
-    return 0
+    return 2 if args.pixels and not response["preserved"] else 0
 
 
 if __name__ == "__main__":

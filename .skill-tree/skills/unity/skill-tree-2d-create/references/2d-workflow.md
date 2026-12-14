@@ -46,3 +46,36 @@ Each fact declares one `property`, a JSON `value` and an `authority` of `accepte
 More specific accepted facts can override a broader default when the narrower scope preserves every constraint of the broader scope. An accepted fact with an exact subject and state can name a baseline decision in `exception_of` for the same property. The resolver reports conflicts with the exact applicable evidence. An unavailable source for an effective decision leaves the property unknown. Conflicting accepted values still produce a question about the selected property. Proposed and observed facts appear as alternatives, and separate properties retain independent results.
 
 Use `--canon --save <project-relative-resolution.json>` to store the derived resolution. Reopen with `--canon --resume <project-relative-resolution.json>` and an empty request. Keep the referenced files at exact versioned paths. A later exception belongs in a separately selected record file, so an earlier saved resolution can still verify the original evidence.
+
+## Prepare a regression corpus
+
+Run the 2D entry point with `--regression` and an `output` field that names a project-relative directory. The operation writes deterministic synthetic PNGs and a manifest with exact SHA-256 values, allowed rectangles, required protections and expected classifications. The manifest identifies historical BOAT image revisions separately. The portable fixtures use no project artwork.
+
+Use the frozen pilot cases, controlled inputs, per-arm budget and outcome definitions before running any attempts. Report the listed unavailable historical denominators separately from results measured on the paired pilot.
+
+## Validate working images and comparison inputs
+
+Run the 2D entry point with `--validate-images`. The request contains an `images` object keyed by role. Each image supplies a project-relative `path`. Expected `sha256`, `size`, `alpha`, `native_png` and `color_sha256` can pin previously accepted evidence. Optional `regions` use the crop record described above and the literal frame `top-left source pixels`.
+
+The validator uses FFmpeg and FFprobe on PATH to decode a single PNG, JPEG or WebP frame. The report records orientation, decoded dimensions, sample representation, alpha, color metadata, embedded ICC profiles and content hashes. The native PNG flag identifies 8-bit grayscale, grayscale with alpha, RGB and RGBA PNGs with an exact decoded sample representation. Normalize rotated inputs before validation. Include expected dimensions when checking export output.
+
+An optional `compatible` list names pairs of image keys. Each pair must have matching dimensions, sample format, alpha, orientation and color metadata before a same-size comparison. An optional `evidence` list supplies project-relative paths and expected `sha256` and Markdown `anchor` values. Use a rendered ATX heading or an explicit HTML anchor outside code. Inline anchors in evidence tables are supported. Save the validation report with `--save` to retain the observed input evidence.
+
+## Inspect a creation or edit brief
+
+Use `--brief` with a `revision`, a routable `intent` and `direction`. Direction records `subject`, `scene` or action, `composition`, `camera`, target `size` and visual `priorities`. The optional `canon` supplies the visual canon request described above. Match the canon subject ID to the asset ID or declare the exact `{kind, id}` pair in `direction.canon_subject` for a named variant. An ordered `references` list names base, master, material, style, composition, donor or annotation roles. The base follows the selected working revision. Master and donor roles use the approvals recorded by the router. A donor supplies a named approved region. An annotation is a target locator. Other reference roles can provide a project-relative `path`, a saved `revision` or a `missing` reason.
+
+Use `scope.allowed` and `scope.protected` for the relevant regions or properties. `scope.criterion` states the observable outcome. `scope.property` identifies the requested property when asking for a criterion. The handoff includes a draft prompt, exact input hashes and specific questions when the selected intent lacks evidence or scope.
+
+Save a brief with `--save` and reopen with `--brief --resume` and an empty request. A changed scope uses a new brief revision linked by the project-relative `previous` path. Reopening verifies the exact saved inputs and draft.
+
+## Preserve pixels in strict edits
+
+Use `--pixels` with `action` set to `compose` or `verify`, a pinned `base` image and the exact output `canvas` as `[width, height]`. Image and mask pins contain project-relative `path` and `sha256`. The base, candidate and export use matching native 8-bit PNG sample formats and color metadata.
+
+- Set `mode` to `masked` for an equal-size edit. The approved `mask` is an 8-bit grayscale PNG at the output size. The value 255 permits a change and zero protects a pixel. An optional `coverage` supplies soft blend weights. Every nonzero weight must fall inside the approved mask.
+- Set `mode` to `expand` for a larger canvas. A required integer `base_offset` gives the top-left position of the unscaled original. The whole original rectangle is protected. The editable area is the added margin.
+
+For composition, pin the `candidate` and select a distinct lossless `output` path. Supply a full-frame candidate or declare a `fragment` with `source_origin`, `size` and `destination`. The placement preserves the native fragment resolution. For verification, pin the decoded `export`. Carry the recorded `scope_sha256` to bind a later verification to the same base, mask and geometry. A protected mismatch returns a failing command result and includes the count and example coordinates in the report.
+
+The report pins the full frame and provides region and seam review rectangles in top-left output pixels. Review the appearance and target change against the accepted brief before promoting the result.
