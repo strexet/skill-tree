@@ -127,12 +127,15 @@ def validate_child_intake(child, core=None):
         core = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(core)
     request = core.director_intake_request(child)
+    failures = []
     for item in request.get('items', [request]):
         try:
             core.intake_prose(item)
         except core.WorkflowError as error:
-            label = item.get('key', 'child')
-            raise PlanError(f'Intake prose for {label}: {error}') from error
+            failures.append(f"Intake prose for {item.get('key', 'child')}: {error}")
+    # Every failing item is reported together so one revision can repair the whole batch.
+    if failures:
+        raise PlanError(' | '.join(failures))
 
 
 def compile_child_batch(child, effects, core=None):

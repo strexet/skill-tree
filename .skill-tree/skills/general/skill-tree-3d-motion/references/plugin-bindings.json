@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "550f76f0fa71d456f8dc99ff9a3c749558b9b8e93c4a375acf5f0ef24f1bdc24",
+  "identity": "da5041048300ed9af61114fcbbab75073a040ac85baf6ddb5ae70aee6b9baf8d",
   "operation": "skill-tree-3d-motion",
   "operations": {
     "skill-tree-2d": {
@@ -3765,7 +3765,7 @@
     "references/project-profile.md": "55a7e05f49e8f66a3f716b3f6ee90cd64edf2bbf87a2764df75b9250d4f305b8",
     "references/run-workspaces.md": "e675a9c66e180378df80b0b9662e1bbbfb1aa951282f8d37f3304939b6b9802c",
     "references/validation-policy.md": "3658cf7ce1a08fe31c6e9ef4e1d7360dd9aa5cbcdefae3321671b7f606e73afe",
-    "references/workflow-metadata.md": "8ed4c9f7474036389553a835baa5e0695a464b6b1637a263dbb944b4268fde39",
+    "references/workflow-metadata.md": "2798e6b86a136f695721073cf8dd3eb2f53b0ec976d4e5ab045c33272f89e2ba",
     "scripts/3d-model-providers.py": "abcefbf96fb74849888a3688a5f3d3d8bff396e25fc22849f365267e10b634cf",
     "scripts/3d-provider-blender.py": "ae91c24ef30695b5c24d65b6861318edb50b3e6690876289628f26e99e6fd538",
     "scripts/3d-review/evidence.py": "5ac272ec3fc1b80efb6ad033b51247c2281271ed4689b9ac1df493f855f988d9",
@@ -3791,7 +3791,7 @@
     "scripts/run-workspaces.py": "c0d2453ba1e57a269e083bd01abbe46bea58ba77a6f79de522bd57bda126123e",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
-    "scripts/workflow-state.py": "6a7694d586e95dc7cc4ba5de0190e2c24ab921427680a1a54c5561a28f9f1eeb"
+    "scripts/workflow-state.py": "3b727903c86238ac887d6536155f319c59f1c72588ed8271a64d707fff0fdb82"
   },
   "packages": {},
   "parameter_defaults": {},

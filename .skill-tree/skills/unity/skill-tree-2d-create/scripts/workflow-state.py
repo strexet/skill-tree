@@ -1113,8 +1113,28 @@ def intake_prose(payload, *, automatic_defect=False):
         if payload.get(field): body+='\n\n'+label+':\n'+intake_bullets(payload[field])
     if automatic_defect and not payload.get('priority_reason'):
         body+='\n\nPriority rationale:\n- Defect intake receives the highest open Pending, Prioritized or Backlog priority plus one; an empty queue uses the default-100 baseline.'
-    assert_prose(payload['title']+'\n'+body)
+    text=payload['title']+'\n'+body
+    if not isinstance(text,str):raise WorkflowError('Generated prose requires a string')
+    errors=[item['message'] for item in prose_diagnostics(text) if item['severity']=='error']
+    if errors:
+        located=['{field} line {line}: {message} ({excerpt})'.format(**row) for row in intake_prose_errors(payload)]
+        raise WorkflowError('Generated prose violates document rules: '+('; '.join(located) if located else ', '.join(errors)))
     return body
+
+
+INTAKE_PROSE_FIELDS=('title','description','expected_behavior','context','source','priority_reason')
+
+
+def intake_prose_errors(payload):
+    """Locate document-rule errors by intake field so a caller can repair every field in one pass."""
+    rows=[]
+    for field in INTAKE_PROSE_FIELDS:
+        value=payload.get(field)
+        if not isinstance(value,str) or not value.strip():continue
+        for item in prose_diagnostics(value):
+            if item['severity']=='error':
+                rows.append({'field':field,'line':item['line'],'message':item['message'],'excerpt':item.get('excerpt','')})
+    return rows
 
 
 def open_run(state):
