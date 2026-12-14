@@ -9365,6 +9365,61 @@ def resume_task(store,payload):
                 run.update({'stop_reason':None,'next_action':'Resume the recorded check or implementation step'});run.pop('stop_task_id',None)
         store.save(text,state);return {'stage':entry['stage'],'task_id':payload['task_id']}
 
+def admit_task(store,payload):
+    """Admit an existing Ready main task into the active Implement All run on an owner instruction."""
+    fields={'task_id','instruction','owner_evidence'}
+    if (not isinstance(payload,dict) or not fields<=set(payload)<=fields|{'after','expected_source_hash'}
+            or not valid_id(payload.get('task_id'),'T')
+            or not isinstance(payload.get('instruction'),str) or not payload['instruction'].strip()):
+        raise WorkflowError('Task admission requires the exact task_id, the owner instruction and owner_evidence')
+    evidence=payload['owner_evidence']
+    if (not isinstance(evidence,dict) or set(evidence)!={'kind','reference'} or evidence['kind'] not in {'owner-message','submitted-answer'}
+            or not isinstance(evidence['reference'],str) or not evidence['reference'].strip()):
+        raise WorkflowError('Task admission requires traceable owner evidence, never an agent recommendation')
+    after=payload.get('after',[])
+    if not isinstance(after,list) or len(set(after))!=len(after) or any(not valid_id(item,'T') for item in after):
+        raise WorkflowError('Admission ordering requires distinct exact task IDs')
+    tid=payload['task_id']
+    prepare_hook_admission(store,scope=tid)
+    with store.lock():
+        text=store.text();state=store.load(text)
+        store.guard(payload.get('expected_source_hash'))
+        run=state['active_run'];registry=state.get('run_registry')
+        if not run or not registry:raise WorkflowError('Task admission requires the active registered controller')
+        if run['mode']!='all' or run.get('full_cycle_wave') or run.get('maintenance'):
+            raise WorkflowError('Task admission applies only to an Implement All controller without a wave or maintenance focus')
+        if run.get('phase') in {'completed','cancelled'} or run.get('finished_at'):raise WorkflowError('Task admission requires an unfinished controller')
+        task=resolve(parse(text),[tid],'Prioritized Next Changes')[0]
+        if task['status']!='Ready':raise WorkflowError('Only a Ready task can join the controller')
+        if task['relation']!='main':raise WorkflowError('Blocker and subtask work joins through processing of the admitted parent')
+        if tid in run['admitted_task_ids']:raise WorkflowError('Task is already admitted by the controller')
+        completed={item['task_id']:item for item in store.outcomes() if item['disposition']=='completed'}
+        if tid in completed:raise WorkflowError('Task already has a completed outcome')
+        for item in after:
+            if item not in run['admitted_task_ids']:raise WorkflowError('Admission ordering names only tasks the controller admitted: '+item)
+        if after:
+            text=rewrite_meta(text,tid,{'depends_on':list(dict.fromkeys(task['depends_on']+after))})
+        tasks=parse(text)
+        validate_dependencies(tasks,completed.keys())
+        closure=verified_dependency_scope(store,tasks,{'snapshot':[tid]},completed)
+        added=sorted(closure-set(run['admitted_task_ids'])-completed.keys())
+        conflicts={item:registry['claims'][item] for item in added if registry['claims'].get(item) not in {None,run['id']}}
+        if conflicts:raise WorkflowError('Required task claims conflict: '+dump(conflicts))
+        for item in added:clarification_admission(store,item)
+        run['snapshot'].append(tid)
+        run['admitted_task_ids']=sorted(set(run['admitted_task_ids'])|closure)
+        run['required_ids']=list(dict.fromkeys(run['required_ids']+added))
+        newly_required=[completed[item] for item in sorted(closure & completed.keys()) if item not in run['completed_ids']]
+        run['admitted_groups']=admitted_groups(tasks,run,newly_required)
+        record={'task_id':tid,'admitted_ids':added,'after':after,'instruction':payload['instruction'].strip(),
+                'owner_evidence':deepcopy(evidence),'recorded_at':now()}
+        run.setdefault('owner_admissions',[]).append(record)
+        if not run.get('stop_reason'):run['next_action']='Select required task'
+        validate_run(run)
+        store.save(text,state)
+        return {**record,'run_id':run['id'],'snapshot':list(run['snapshot'])}
+
+
 def rebaseline_task(store,payload):
     """Move an unfinished scoped task baseline over intervening commits that leave the task paths untouched."""
     fields={'task_id','reason','expected_baseline_head','expected_head'}
@@ -11918,7 +11973,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','admit-task','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
@@ -12088,6 +12143,7 @@ def main(argv=None):
         elif cmd=='focus-maintenance':result=focus_maintenance(store,payload)
         elif cmd=='resume-task':result=resume_task(store,payload)
         elif cmd=='rebaseline-task':result=rebaseline_task(store,payload)
+        elif cmd=='admit-task':result=admit_task(store,payload)
         elif cmd=='accept-revalidation':result=accept_revalidation(store,payload)
         elif cmd=='process':
             if args.preflight:
