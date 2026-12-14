@@ -68,3 +68,14 @@ Use `--brief` with a `revision`, a routable `intent` and `direction`. Direction 
 Use `scope.allowed` and `scope.protected` for the relevant regions or properties. `scope.criterion` states the observable outcome. `scope.property` identifies the requested property when asking for a criterion. The handoff includes a draft prompt, exact input hashes and specific questions when the selected intent lacks evidence or scope.
 
 Save a brief with `--save` and reopen with `--brief --resume` and an empty request. A changed scope uses a new brief revision linked by the project-relative `previous` path. Reopening verifies the exact saved inputs and draft.
+
+## Preserve pixels in strict edits
+
+Use `--pixels` with `action` set to `compose` or `verify`, a pinned `base` image and the exact output `canvas` as `[width, height]`. Image and mask pins contain project-relative `path` and `sha256`. The base, candidate and export use matching native 8-bit PNG sample formats and color metadata.
+
+- Set `mode` to `masked` for an equal-size edit. The approved `mask` is an 8-bit grayscale PNG at the output size. The value 255 permits a change and zero protects a pixel. An optional `coverage` supplies soft blend weights. Every nonzero weight must fall inside the approved mask.
+- Set `mode` to `expand` for a larger canvas. A required integer `base_offset` gives the top-left position of the unscaled original. The whole original rectangle is protected. The editable area is the added margin.
+
+For composition, pin the `candidate` and select a distinct lossless `output` path. Supply a full-frame candidate or declare a `fragment` with `source_origin`, `size` and `destination`. The placement preserves the native fragment resolution. For verification, pin the decoded `export`. Carry the recorded `scope_sha256` to bind a later verification to the same base, mask and geometry. A protected mismatch returns a failing command result and includes the count and example coordinates in the report.
+
+The report pins the full frame and provides region and seam review rectangles in top-left output pixels. Review the appearance and target change against the accepted brief before promoting the result.

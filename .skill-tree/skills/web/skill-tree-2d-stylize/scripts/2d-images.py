@@ -175,7 +175,7 @@ def pinned_bytes(root, spec, label, sources):
 
 
 def image(root, spec, label, sources):
-    require(isinstance(spec, dict) and spec.keys() <= {"path", "sha256", "size", "alpha", "native_png", "color_sha256", "regions"},
+    require(isinstance(spec, dict) and spec.keys() <= {"path", "sha256", "size", "alpha", "native_png", "pixel_format", "color_sha256", "regions"},
             f"{label} has unknown image constraints")
     raw, sha = pinned_bytes(root, spec, label, sources)
     decoded = decode(raw, label)
@@ -187,6 +187,7 @@ def image(root, spec, label, sources):
         "size": pair(spec.get("size"), 1),
         "alpha": type(spec.get("alpha")) is bool,
         "native_png": type(spec.get("native_png")) is bool,
+        "pixel_format": isinstance(spec.get("pixel_format"), str),
         "color_sha256": isinstance(spec.get("color_sha256"), str),
     }
     for key, valid in supported_constraints.items():
