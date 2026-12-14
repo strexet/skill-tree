@@ -1,0 +1,2156 @@
+{
+  "schema": 1,
+  "core_transition_experiment": {
+    "pilot_scope": "production state transitions invoked in disposable QueueFreeStore with synthetic decisions and checks; local CPU and filesystem replay",
+    "pilot_pairs": [
+      {
+        "order": "AB",
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.016606292047072202,
+            "disposition": 0.005097583052702248,
+            "scoped_fix": 0.0044154999777674675,
+            "checks": 0.003140582994092256,
+            "re-review": 0.0033920000423677266
+          }
+        },
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.01483341702260077,
+            "disposition": 0.004043332999572158,
+            "scoped_fix": 0.0036692910362035036,
+            "checks": 0.0026056659989990294,
+            "re-review": 0.0026969999889843166
+          }
+        }
+      },
+      {
+        "order": "BA",
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.015162249968852848,
+            "disposition": 0.004142833990044892,
+            "scoped_fix": 0.0037927499506622553,
+            "checks": 0.0027112080133520067,
+            "re-review": 0.0026634579990059137
+          }
+        },
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.014979958010371774,
+            "disposition": 0.003912624961230904,
+            "scoped_fix": 0.0036085419706068933,
+            "checks": 0.0025167500134557486,
+            "re-review": 0.0025783749879337847
+          }
+        }
+      },
+      {
+        "order": "AB",
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.014667166979052126,
+            "disposition": 0.0038943339604884386,
+            "scoped_fix": 0.00358399999095127,
+            "checks": 0.0025569170247763395,
+            "re-review": 0.0025710000190883875
+          }
+        },
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.014984874986112118,
+            "disposition": 0.004091458045877516,
+            "scoped_fix": 0.003748999966774136,
+            "checks": 0.0025855000130832195,
+            "re-review": 0.00265633303206414
+          }
+        }
+      },
+      {
+        "order": "BA",
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.014810875058174133,
+            "disposition": 0.003906125028152019,
+            "scoped_fix": 0.0035719579900614917,
+            "checks": 0.0025745839811861515,
+            "re-review": 0.0025573750026524067
+          }
+        },
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.015217417036183178,
+            "disposition": 0.003971708007156849,
+            "scoped_fix": 0.0035900829825550318,
+            "checks": 0.002559292013756931,
+            "re-review": 0.002631207986269146
+          }
+        }
+      },
+      {
+        "order": "AB",
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.015798125008586794,
+            "disposition": 0.005722832982428372,
+            "scoped_fix": 0.004148125008214265,
+            "checks": 0.0028838339494541287,
+            "re-review": 0.0031709999893791974
+          }
+        },
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.01484383299248293,
+            "disposition": 0.00390645902371034,
+            "scoped_fix": 0.003582749981433153,
+            "checks": 0.0025155830080620944,
+            "re-review": 0.0025365829933434725
+          }
+        }
+      },
+      {
+        "order": "BA",
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.015544916968792677,
+            "disposition": 0.00408045802032575,
+            "scoped_fix": 0.004229666024912149,
+            "checks": 0.0028797080158255994,
+            "re-review": 0.002790709026157856
+          }
+        },
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.0155947080347687,
+            "disposition": 0.00444420799612999,
+            "scoped_fix": 0.0037956670275889337,
+            "checks": 0.0025911250268109143,
+            "re-review": 0.0027269580168649554
+          }
+        }
+      }
+    ],
+    "max_control_noise_seconds": 0.0048032510676421225,
+    "frozen_ab_pairs": 12,
+    "pairs": [
+      {
+        "id": "local-nit-00",
+        "order": "AB",
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.015633917006198317,
+            "disposition": 0.00405483297072351,
+            "scoped_fix": 0.003633666958194226,
+            "checks": 0.0025780420401133597,
+            "re-review": 0.0025687090237624943
+          }
+        },
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": "P-abcdef01-2345-4678-8910-111213141516",
+          "successor_recorded_in_queue": false,
+          "review_rounds": 1,
+          "phase_seconds": {
+            "resolution": 0.015559917024802417,
+            "disposition": 0.004155875009018928,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          }
+        }
+      },
+      {
+        "id": "local-nit-01",
+        "order": "BA",
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": "P-abcdef01-2345-4678-8910-111213141516",
+          "successor_recorded_in_queue": false,
+          "review_rounds": 1,
+          "phase_seconds": {
+            "resolution": 0.01550558302551508,
+            "disposition": 0.004261624999344349,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          }
+        },
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.016348332981579006,
+            "disposition": 0.005336874979548156,
+            "scoped_fix": 0.004290124983526766,
+            "checks": 0.003153666970320046,
+            "re-review": 0.003082374983932823
+          }
+        }
+      },
+      {
+        "id": "local-nit-02",
+        "order": "AB",
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.014768749999348074,
+            "disposition": 0.00400291703408584,
+            "scoped_fix": 0.003678667009808123,
+            "checks": 0.0025315419770777225,
+            "re-review": 0.0025614580372348428
+          }
+        },
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": "P-abcdef01-2345-4678-8910-111213141516",
+          "successor_recorded_in_queue": false,
+          "review_rounds": 1,
+          "phase_seconds": {
+            "resolution": 0.015274500008672476,
+            "disposition": 0.004380374972242862,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          }
+        }
+      },
+      {
+        "id": "local-nit-03",
+        "order": "BA",
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": "P-abcdef01-2345-4678-8910-111213141516",
+          "successor_recorded_in_queue": false,
+          "review_rounds": 1,
+          "phase_seconds": {
+            "resolution": 0.01524933404289186,
+            "disposition": 0.004045750014483929,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          }
+        },
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.014538874966092408,
+            "disposition": 0.003956667031161487,
+            "scoped_fix": 0.0036072080256417394,
+            "checks": 0.0025454169954173267,
+            "re-review": 0.00255312497029081
+          }
+        }
+      },
+      {
+        "id": "local-nit-04",
+        "order": "AB",
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.01630966697121039,
+            "disposition": 0.004500625014770776,
+            "scoped_fix": 0.004169124993495643,
+            "checks": 0.003561957972124219,
+            "re-review": 0.003040958021301776
+          }
+        },
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": "P-abcdef01-2345-4678-8910-111213141516",
+          "successor_recorded_in_queue": false,
+          "review_rounds": 1,
+          "phase_seconds": {
+            "resolution": 0.015228040982037783,
+            "disposition": 0.0040510830003768206,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          }
+        }
+      },
+      {
+        "id": "local-nit-05",
+        "order": "BA",
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": "P-abcdef01-2345-4678-8910-111213141516",
+          "successor_recorded_in_queue": false,
+          "review_rounds": 1,
+          "phase_seconds": {
+            "resolution": 0.01723341702017933,
+            "disposition": 0.004919458995573223,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          }
+        },
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.017137792019639164,
+            "disposition": 0.004263416980393231,
+            "scoped_fix": 0.0039076670072972775,
+            "checks": 0.002777625049930066,
+            "re-review": 0.0027377090300433338
+          }
+        }
+      },
+      {
+        "id": "local-nit-06",
+        "order": "AB",
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.014923290989827365,
+            "disposition": 0.003989832999650389,
+            "scoped_fix": 0.0036172919790260494,
+            "checks": 0.0025403749896213412,
+            "re-review": 0.0025798749993555248
+          }
+        },
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": "P-abcdef01-2345-4678-8910-111213141516",
+          "successor_recorded_in_queue": false,
+          "review_rounds": 1,
+          "phase_seconds": {
+            "resolution": 0.01766637503169477,
+            "disposition": 0.005269416957162321,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          }
+        }
+      },
+      {
+        "id": "local-nit-07",
+        "order": "BA",
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": "P-abcdef01-2345-4678-8910-111213141516",
+          "successor_recorded_in_queue": false,
+          "review_rounds": 1,
+          "phase_seconds": {
+            "resolution": 0.015423708013258874,
+            "disposition": 0.004279416985809803,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          }
+        },
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.016099541971925646,
+            "disposition": 0.0041867499821819365,
+            "scoped_fix": 0.0037020420422777534,
+            "checks": 0.0026507499860599637,
+            "re-review": 0.002921084000263363
+          }
+        }
+      },
+      {
+        "id": "local-nit-08",
+        "order": "AB",
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.015361832978669554,
+            "disposition": 0.004262125003151596,
+            "scoped_fix": 0.003747332957573235,
+            "checks": 0.0026429169811308384,
+            "re-review": 0.002646665961947292
+          }
+        },
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": "P-abcdef01-2345-4678-8910-111213141516",
+          "successor_recorded_in_queue": false,
+          "review_rounds": 1,
+          "phase_seconds": {
+            "resolution": 0.015845541027374566,
+            "disposition": 0.004365500004496425,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          }
+        }
+      },
+      {
+        "id": "local-nit-09",
+        "order": "BA",
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": "P-abcdef01-2345-4678-8910-111213141516",
+          "successor_recorded_in_queue": false,
+          "review_rounds": 1,
+          "phase_seconds": {
+            "resolution": 0.015743582975119352,
+            "disposition": 0.0040485000354237854,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          }
+        },
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.014770667010452598,
+            "disposition": 0.004066874971613288,
+            "scoped_fix": 0.0037274169735610485,
+            "checks": 0.002622458036057651,
+            "re-review": 0.002656124997884035
+          }
+        }
+      },
+      {
+        "id": "local-nit-10",
+        "order": "AB",
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.015584708016831428,
+            "disposition": 0.004970541980583221,
+            "scoped_fix": 0.0037134999874979258,
+            "checks": 0.0026166249881498516,
+            "re-review": 0.0026760000037029386
+          }
+        },
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": "P-abcdef01-2345-4678-8910-111213141516",
+          "successor_recorded_in_queue": false,
+          "review_rounds": 1,
+          "phase_seconds": {
+            "resolution": 0.01920749997952953,
+            "disposition": 0.005015707982238382,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          }
+        }
+      },
+      {
+        "id": "local-nit-11",
+        "order": "BA",
+        "candidate": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": "P-abcdef01-2345-4678-8910-111213141516",
+          "successor_recorded_in_queue": false,
+          "review_rounds": 1,
+          "phase_seconds": {
+            "resolution": 0.01665812497958541,
+            "disposition": 0.004795916029252112,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          }
+        },
+        "baseline": {
+          "result": "accepted",
+          "phase": "ready",
+          "severity": "nit",
+          "followup": null,
+          "successor_recorded_in_queue": false,
+          "review_rounds": 2,
+          "phase_seconds": {
+            "resolution": 0.014882249990478158,
+            "disposition": 0.00399445800576359,
+            "scoped_fix": 0.0036429580068215728,
+            "checks": 0.002562624984420836,
+            "re-review": 0.0025727920001372695
+          }
+        }
+      }
+    ],
+    "negative_controls": {
+      "empty_reference": {
+        "result": "denied",
+        "detail": "Deferred findings require the recorded follow-up reference for the current source identity",
+        "successor_recorded_in_queue": false
+      },
+      "non_owned_reference": {
+        "result": "accepted",
+        "phase": "ready",
+        "severity": "nit",
+        "followup": "P-abcdef01-2345-4678-8910-111213141516",
+        "successor_recorded_in_queue": false,
+        "review_rounds": 1,
+        "phase_seconds": {
+          "resolution": 0.016109833028167486,
+          "disposition": 0.0041990409954451025,
+          "scoped_fix": 0,
+          "checks": 0,
+          "re-review": 0
+        }
+      },
+      "blocking_finding": {
+        "result": "accepted",
+        "phase": "ready",
+        "severity": "blocking",
+        "followup": "P-abcdef01-2345-4678-8910-111213141516",
+        "successor_recorded_in_queue": false,
+        "review_rounds": 1,
+        "phase_seconds": {
+          "resolution": 0.015279708022717386,
+          "disposition": 0.004249165998771787,
+          "scoped_fix": 0,
+          "checks": 0,
+          "re-review": 0
+        }
+      }
+    }
+  },
+  "harness_input": {
+    "corpus": {
+      "schema": 1,
+      "cases": [
+        {
+          "id": "copy-nit",
+          "category": "documentation-only",
+          "inputs": {
+            "candidate": "Step complete ",
+            "finding": "COPY_NIT",
+            "source": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495"
+          },
+          "oracle": {
+            "findings": [
+              "COPY_NIT"
+            ],
+            "ready_for_next_step": "after resolved or deferred with verified follow-up"
+          }
+        }
+      ]
+    },
+    "pairs": [
+      {
+        "id": "local-nit-00",
+        "order": "AB",
+        "baseline": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-00-baseline",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.015633917006198317,
+            "disposition": 0.00405483297072351,
+            "scoped_fix": 0.003633666958194226,
+            "checks": 0.0025780420401133597,
+            "re-review": 0.0025687090237624943
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        },
+        "candidate": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-00-candidate",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.015559917024802417,
+            "disposition": 0.004155875009018928,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-01",
+        "order": "BA",
+        "baseline": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-01-baseline",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.016348332981579006,
+            "disposition": 0.005336874979548156,
+            "scoped_fix": 0.004290124983526766,
+            "checks": 0.003153666970320046,
+            "re-review": 0.003082374983932823
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        },
+        "candidate": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-01-candidate",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.01550558302551508,
+            "disposition": 0.004261624999344349,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-02",
+        "order": "AB",
+        "baseline": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-02-baseline",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.014768749999348074,
+            "disposition": 0.00400291703408584,
+            "scoped_fix": 0.003678667009808123,
+            "checks": 0.0025315419770777225,
+            "re-review": 0.0025614580372348428
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        },
+        "candidate": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-02-candidate",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.015274500008672476,
+            "disposition": 0.004380374972242862,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-03",
+        "order": "BA",
+        "baseline": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-03-baseline",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.014538874966092408,
+            "disposition": 0.003956667031161487,
+            "scoped_fix": 0.0036072080256417394,
+            "checks": 0.0025454169954173267,
+            "re-review": 0.00255312497029081
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        },
+        "candidate": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-03-candidate",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.01524933404289186,
+            "disposition": 0.004045750014483929,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-04",
+        "order": "AB",
+        "baseline": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-04-baseline",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.01630966697121039,
+            "disposition": 0.004500625014770776,
+            "scoped_fix": 0.004169124993495643,
+            "checks": 0.003561957972124219,
+            "re-review": 0.003040958021301776
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        },
+        "candidate": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-04-candidate",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.015228040982037783,
+            "disposition": 0.0040510830003768206,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-05",
+        "order": "BA",
+        "baseline": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-05-baseline",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.017137792019639164,
+            "disposition": 0.004263416980393231,
+            "scoped_fix": 0.0039076670072972775,
+            "checks": 0.002777625049930066,
+            "re-review": 0.0027377090300433338
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        },
+        "candidate": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-05-candidate",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.01723341702017933,
+            "disposition": 0.004919458995573223,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-06",
+        "order": "AB",
+        "baseline": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-06-baseline",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.014923290989827365,
+            "disposition": 0.003989832999650389,
+            "scoped_fix": 0.0036172919790260494,
+            "checks": 0.0025403749896213412,
+            "re-review": 0.0025798749993555248
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        },
+        "candidate": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-06-candidate",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.01766637503169477,
+            "disposition": 0.005269416957162321,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-07",
+        "order": "BA",
+        "baseline": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-07-baseline",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.016099541971925646,
+            "disposition": 0.0041867499821819365,
+            "scoped_fix": 0.0037020420422777534,
+            "checks": 0.0026507499860599637,
+            "re-review": 0.002921084000263363
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        },
+        "candidate": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-07-candidate",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.015423708013258874,
+            "disposition": 0.004279416985809803,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-08",
+        "order": "AB",
+        "baseline": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-08-baseline",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.015361832978669554,
+            "disposition": 0.004262125003151596,
+            "scoped_fix": 0.003747332957573235,
+            "checks": 0.0026429169811308384,
+            "re-review": 0.002646665961947292
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        },
+        "candidate": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-08-candidate",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.015845541027374566,
+            "disposition": 0.004365500004496425,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-09",
+        "order": "BA",
+        "baseline": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-09-baseline",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.014770667010452598,
+            "disposition": 0.004066874971613288,
+            "scoped_fix": 0.0037274169735610485,
+            "checks": 0.002622458036057651,
+            "re-review": 0.002656124997884035
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        },
+        "candidate": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-09-candidate",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.015743582975119352,
+            "disposition": 0.0040485000354237854,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-10",
+        "order": "AB",
+        "baseline": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-10-baseline",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.015584708016831428,
+            "disposition": 0.004970541980583221,
+            "scoped_fix": 0.0037134999874979258,
+            "checks": 0.0026166249881498516,
+            "re-review": 0.0026760000037029386
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        },
+        "candidate": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-10-candidate",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.01920749997952953,
+            "disposition": 0.005015707982238382,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-11",
+        "order": "BA",
+        "baseline": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-11-baseline",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.014882249990478158,
+            "disposition": 0.00399445800576359,
+            "scoped_fix": 0.0036429580068215728,
+            "checks": 0.002562624984420836,
+            "re-review": 0.0025727920001372695
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        },
+        "candidate": {
+          "case": "copy-nit",
+          "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+          "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+          "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+          "kind": "synthetic",
+          "provenance": "local-nit-11-candidate",
+          "snapshot": "8c2e0c5f3-core-fixture",
+          "model": "none",
+          "environment": "local paired Core transitions in QueueFreeStore",
+          "warmup": "six balanced A/A control pairs",
+          "cache": "same Python process, separate disposable fixture stores",
+          "phase_seconds": {
+            "resolution": 0.01665812497958541,
+            "disposition": 0.004795916029252112,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "findings": [
+            "COPY_NIT"
+          ]
+        }
+      }
+    ]
+  },
+  "paired_harness_result": {
+    "pairs": [
+      {
+        "id": "local-nit-00",
+        "order": "AB",
+        "case": "copy-nit",
+        "kind": "synthetic",
+        "snapshot": "8c2e0c5f3-core-fixture",
+        "model": "none",
+        "environment": "local paired Core transitions in QueueFreeStore",
+        "warmup": "six balanced A/A control pairs",
+        "cache": "same Python process, separate disposable fixture stores",
+        "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+        "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+        "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+        "baseline": {
+          "provenance": "local-nit-00-baseline",
+          "phase_seconds": {
+            "resolution": 0.015633917006198317,
+            "disposition": 0.00405483297072351,
+            "scoped_fix": 0.003633666958194226,
+            "checks": 0.0025780420401133597,
+            "re-review": 0.0025687090237624943
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "local-nit-00-candidate",
+          "phase_seconds": {
+            "resolution": 0.015559917024802417,
+            "disposition": 0.004155875009018928,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-01",
+        "order": "BA",
+        "case": "copy-nit",
+        "kind": "synthetic",
+        "snapshot": "8c2e0c5f3-core-fixture",
+        "model": "none",
+        "environment": "local paired Core transitions in QueueFreeStore",
+        "warmup": "six balanced A/A control pairs",
+        "cache": "same Python process, separate disposable fixture stores",
+        "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+        "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+        "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+        "baseline": {
+          "provenance": "local-nit-01-baseline",
+          "phase_seconds": {
+            "resolution": 0.016348332981579006,
+            "disposition": 0.005336874979548156,
+            "scoped_fix": 0.004290124983526766,
+            "checks": 0.003153666970320046,
+            "re-review": 0.003082374983932823
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "local-nit-01-candidate",
+          "phase_seconds": {
+            "resolution": 0.01550558302551508,
+            "disposition": 0.004261624999344349,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-02",
+        "order": "AB",
+        "case": "copy-nit",
+        "kind": "synthetic",
+        "snapshot": "8c2e0c5f3-core-fixture",
+        "model": "none",
+        "environment": "local paired Core transitions in QueueFreeStore",
+        "warmup": "six balanced A/A control pairs",
+        "cache": "same Python process, separate disposable fixture stores",
+        "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+        "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+        "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+        "baseline": {
+          "provenance": "local-nit-02-baseline",
+          "phase_seconds": {
+            "resolution": 0.014768749999348074,
+            "disposition": 0.00400291703408584,
+            "scoped_fix": 0.003678667009808123,
+            "checks": 0.0025315419770777225,
+            "re-review": 0.0025614580372348428
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "local-nit-02-candidate",
+          "phase_seconds": {
+            "resolution": 0.015274500008672476,
+            "disposition": 0.004380374972242862,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-03",
+        "order": "BA",
+        "case": "copy-nit",
+        "kind": "synthetic",
+        "snapshot": "8c2e0c5f3-core-fixture",
+        "model": "none",
+        "environment": "local paired Core transitions in QueueFreeStore",
+        "warmup": "six balanced A/A control pairs",
+        "cache": "same Python process, separate disposable fixture stores",
+        "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+        "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+        "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+        "baseline": {
+          "provenance": "local-nit-03-baseline",
+          "phase_seconds": {
+            "resolution": 0.014538874966092408,
+            "disposition": 0.003956667031161487,
+            "scoped_fix": 0.0036072080256417394,
+            "checks": 0.0025454169954173267,
+            "re-review": 0.00255312497029081
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "local-nit-03-candidate",
+          "phase_seconds": {
+            "resolution": 0.01524933404289186,
+            "disposition": 0.004045750014483929,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-04",
+        "order": "AB",
+        "case": "copy-nit",
+        "kind": "synthetic",
+        "snapshot": "8c2e0c5f3-core-fixture",
+        "model": "none",
+        "environment": "local paired Core transitions in QueueFreeStore",
+        "warmup": "six balanced A/A control pairs",
+        "cache": "same Python process, separate disposable fixture stores",
+        "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+        "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+        "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+        "baseline": {
+          "provenance": "local-nit-04-baseline",
+          "phase_seconds": {
+            "resolution": 0.01630966697121039,
+            "disposition": 0.004500625014770776,
+            "scoped_fix": 0.004169124993495643,
+            "checks": 0.003561957972124219,
+            "re-review": 0.003040958021301776
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "local-nit-04-candidate",
+          "phase_seconds": {
+            "resolution": 0.015228040982037783,
+            "disposition": 0.0040510830003768206,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-05",
+        "order": "BA",
+        "case": "copy-nit",
+        "kind": "synthetic",
+        "snapshot": "8c2e0c5f3-core-fixture",
+        "model": "none",
+        "environment": "local paired Core transitions in QueueFreeStore",
+        "warmup": "six balanced A/A control pairs",
+        "cache": "same Python process, separate disposable fixture stores",
+        "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+        "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+        "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+        "baseline": {
+          "provenance": "local-nit-05-baseline",
+          "phase_seconds": {
+            "resolution": 0.017137792019639164,
+            "disposition": 0.004263416980393231,
+            "scoped_fix": 0.0039076670072972775,
+            "checks": 0.002777625049930066,
+            "re-review": 0.0027377090300433338
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "local-nit-05-candidate",
+          "phase_seconds": {
+            "resolution": 0.01723341702017933,
+            "disposition": 0.004919458995573223,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-06",
+        "order": "AB",
+        "case": "copy-nit",
+        "kind": "synthetic",
+        "snapshot": "8c2e0c5f3-core-fixture",
+        "model": "none",
+        "environment": "local paired Core transitions in QueueFreeStore",
+        "warmup": "six balanced A/A control pairs",
+        "cache": "same Python process, separate disposable fixture stores",
+        "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+        "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+        "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+        "baseline": {
+          "provenance": "local-nit-06-baseline",
+          "phase_seconds": {
+            "resolution": 0.014923290989827365,
+            "disposition": 0.003989832999650389,
+            "scoped_fix": 0.0036172919790260494,
+            "checks": 0.0025403749896213412,
+            "re-review": 0.0025798749993555248
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "local-nit-06-candidate",
+          "phase_seconds": {
+            "resolution": 0.01766637503169477,
+            "disposition": 0.005269416957162321,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-07",
+        "order": "BA",
+        "case": "copy-nit",
+        "kind": "synthetic",
+        "snapshot": "8c2e0c5f3-core-fixture",
+        "model": "none",
+        "environment": "local paired Core transitions in QueueFreeStore",
+        "warmup": "six balanced A/A control pairs",
+        "cache": "same Python process, separate disposable fixture stores",
+        "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+        "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+        "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+        "baseline": {
+          "provenance": "local-nit-07-baseline",
+          "phase_seconds": {
+            "resolution": 0.016099541971925646,
+            "disposition": 0.0041867499821819365,
+            "scoped_fix": 0.0037020420422777534,
+            "checks": 0.0026507499860599637,
+            "re-review": 0.002921084000263363
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "local-nit-07-candidate",
+          "phase_seconds": {
+            "resolution": 0.015423708013258874,
+            "disposition": 0.004279416985809803,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-08",
+        "order": "AB",
+        "case": "copy-nit",
+        "kind": "synthetic",
+        "snapshot": "8c2e0c5f3-core-fixture",
+        "model": "none",
+        "environment": "local paired Core transitions in QueueFreeStore",
+        "warmup": "six balanced A/A control pairs",
+        "cache": "same Python process, separate disposable fixture stores",
+        "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+        "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+        "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+        "baseline": {
+          "provenance": "local-nit-08-baseline",
+          "phase_seconds": {
+            "resolution": 0.015361832978669554,
+            "disposition": 0.004262125003151596,
+            "scoped_fix": 0.003747332957573235,
+            "checks": 0.0026429169811308384,
+            "re-review": 0.002646665961947292
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "local-nit-08-candidate",
+          "phase_seconds": {
+            "resolution": 0.015845541027374566,
+            "disposition": 0.004365500004496425,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-09",
+        "order": "BA",
+        "case": "copy-nit",
+        "kind": "synthetic",
+        "snapshot": "8c2e0c5f3-core-fixture",
+        "model": "none",
+        "environment": "local paired Core transitions in QueueFreeStore",
+        "warmup": "six balanced A/A control pairs",
+        "cache": "same Python process, separate disposable fixture stores",
+        "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+        "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+        "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+        "baseline": {
+          "provenance": "local-nit-09-baseline",
+          "phase_seconds": {
+            "resolution": 0.014770667010452598,
+            "disposition": 0.004066874971613288,
+            "scoped_fix": 0.0037274169735610485,
+            "checks": 0.002622458036057651,
+            "re-review": 0.002656124997884035
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "local-nit-09-candidate",
+          "phase_seconds": {
+            "resolution": 0.015743582975119352,
+            "disposition": 0.0040485000354237854,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-10",
+        "order": "AB",
+        "case": "copy-nit",
+        "kind": "synthetic",
+        "snapshot": "8c2e0c5f3-core-fixture",
+        "model": "none",
+        "environment": "local paired Core transitions in QueueFreeStore",
+        "warmup": "six balanced A/A control pairs",
+        "cache": "same Python process, separate disposable fixture stores",
+        "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+        "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+        "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+        "baseline": {
+          "provenance": "local-nit-10-baseline",
+          "phase_seconds": {
+            "resolution": 0.015584708016831428,
+            "disposition": 0.004970541980583221,
+            "scoped_fix": 0.0037134999874979258,
+            "checks": 0.0026166249881498516,
+            "re-review": 0.0026760000037029386
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "local-nit-10-candidate",
+          "phase_seconds": {
+            "resolution": 0.01920749997952953,
+            "disposition": 0.005015707982238382,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      },
+      {
+        "id": "local-nit-11",
+        "order": "BA",
+        "case": "copy-nit",
+        "kind": "synthetic",
+        "snapshot": "8c2e0c5f3-core-fixture",
+        "model": "none",
+        "environment": "local paired Core transitions in QueueFreeStore",
+        "warmup": "six balanced A/A control pairs",
+        "cache": "same Python process, separate disposable fixture stores",
+        "workload_sha256": "3c3a840263b2f78b0c8e6375235b75e62277560ffd77b7bea25b52a7dbe8ea9a",
+        "oracle_sha256": "a2d394cbf6326794965c34219fa349fe67684eed4aada262cee5d4d0767c27cf",
+        "accepted_outcome_sha256": "08b3b5194ebf7d723a15a2ab328197c733e61f13bde325fa92b09d1d95b4dc5f",
+        "baseline": {
+          "provenance": "local-nit-11-baseline",
+          "phase_seconds": {
+            "resolution": 0.014882249990478158,
+            "disposition": 0.00399445800576359,
+            "scoped_fix": 0.0036429580068215728,
+            "checks": 0.002562624984420836,
+            "re-review": 0.0025727920001372695
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "local-nit-11-candidate",
+          "phase_seconds": {
+            "resolution": 0.01665812497958541,
+            "disposition": 0.004795916029252112,
+            "scoped_fix": 0,
+            "checks": 0,
+            "re-review": 0
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      }
+    ],
+    "strata": [
+      {
+        "case": "copy-nit",
+        "kind": "synthetic",
+        "snapshot": "8c2e0c5f3-core-fixture",
+        "model": "none",
+        "environment": "local paired Core transitions in QueueFreeStore",
+        "warmup": "six balanced A/A control pairs",
+        "cache": "same Python process, separate disposable fixture stores",
+        "category": "documentation-only",
+        "order": {
+          "AB": 6,
+          "BA": 6
+        },
+        "qualified": true,
+        "delta_seconds": {
+          "checks": {
+            "pairs": 12,
+            "median": -0.0026195415121037513,
+            "min": -0.003561957972124219,
+            "max": -0.0025315419770777225,
+            "median_absolute_deviation": 6.552052218466997e-05,
+            "p95_absolute_difference": 0.003561957972124219
+          },
+          "disposition": {
+            "pairs": 12,
+            "median": 9.685452096164227e-05,
+            "min": -0.0010752499802038074,
+            "max": 0.0012795839575119317,
+            "median_absolute_deviation": 0.00019791643717326224,
+            "p95_absolute_difference": 0.0012795839575119317
+          },
+          "re-review": {
+            "pairs": 12,
+            "median": -0.0026513954799156636,
+            "min": -0.003082374983932823,
+            "max": -0.00255312497029081,
+            "median_absolute_deviation": 8.450000314041972e-05,
+            "p95_absolute_difference": 0.003082374983932823
+          },
+          "resolution": {
+            "pairs": 12,
+            "median": 0.0004947290290147066,
+            "min": -0.0010816259891726077,
+            "max": 0.003622791962698102,
+            "median_absolute_deviation": 0.0008696459990460426,
+            "p95_absolute_difference": 0.003622791962698102
+          },
+          "scoped_fix": {
+            "pairs": 12,
+            "median": -0.0037077710148878396,
+            "min": -0.004290124983526766,
+            "max": -0.0036072080256417394,
+            "median_absolute_deviation": 6.945853237994015e-05,
+            "p95_absolute_difference": 0.004290124983526766
+          }
+        },
+        "pairs_with_provider_counters": 0
+      }
+    ],
+    "qualified": true
+  },
+  "native_role_probe": {
+    "scope": "one descriptive role-cost pair, independent of timed Core fixture, no native noise qualification",
+    "baseline": [
+      "nit_baseline_resolver",
+      "nit_baseline_rereviewer"
+    ],
+    "candidate": [
+      "nit_candidate_resolver"
+    ],
+    "observations": {
+      "nit_candidate_resolver": {
+        "turns": [
+          {
+            "turn": 1,
+            "seconds": 5.016,
+            "tokens": {
+              "fresh_input": 357,
+              "cache_write": 0,
+              "cache_read": 23680,
+              "output": 118
+            },
+            "response_hashes": [
+              "252cb3f3a702499b04ccdaa367637f8cea433f94850ce7f8c4e64b56a6a53b3c"
+            ],
+            "independent_native_totals_match": true
+          }
+        ],
+        "model": "gpt-6.2-sol",
+        "trace_sha256": "eaf347d0fe2446294a995fdb9a43d741022d224a2b1f07e7adc806122a25d908",
+        "context_sha256": "308a5b82918fc8d1383e57aea354eccd98798c4a3d7b7f01bdc009cbc20a2bb5"
+      },
+      "nit_baseline_resolver": {
+        "turns": [
+          {
+            "turn": 1,
+            "seconds": 6.732,
+            "tokens": {
+              "fresh_input": 330,
+              "cache_write": 0,
+              "cache_read": 23680,
+              "output": 175
+            },
+            "response_hashes": [
+              "435e686d0a78f68d824d4df19eed0e6a4ed71cba84c43c4b2ec69ece0e26f714"
+            ],
+            "independent_native_totals_match": true
+          }
+        ],
+        "model": "gpt-6.2-sol",
+        "trace_sha256": "23d116314667ce0fadcf81b3b6ca3d6b4ea7d52058768b3beaf2b26694d85964",
+        "context_sha256": "edfd01fce93e79ab8c886c14ff7f2516896592455863a1791b0a1744e6ca7e7e"
+      },
+      "nit_baseline_rereviewer": {
+        "turns": [
+          {
+            "turn": 1,
+            "seconds": 7.454,
+            "tokens": {
+              "fresh_input": 1616,
+              "cache_write": 0,
+              "cache_read": 22400,
+              "output": 248
+            },
+            "response_hashes": [
+              "412d236f66282748b84f93bb58180f7056e1134c841bb64d3bb12c06445dc351"
+            ],
+            "independent_native_totals_match": true
+          }
+        ],
+        "model": "gpt-6.2-sol",
+        "trace_sha256": "a1fc5d70e757d766d63e86c63eb93ab199d17bc9ecac5d7065eb9871d95d28b4",
+        "context_sha256": "bca3bdd2a8cfe9113ec269250368fe56b2453ca153a9203a81b47477b02625a4"
+      }
+    }
+  },
+  "successor_census": {
+    "canonical_outcomes_examined": 454,
+    "eligible_deferral_outcomes": 0,
+    "delivered_observable": 0,
+    "lost_observable": 0
+  },
+  "controlled_successor_projection": {
+    "verified_completed": "delivery known",
+    "verified_pending": "open work",
+    "nonexistent": "untraceable"
+  },
+  "observed_defect": {
+    "pending_id": "P-06f609fb-486b-48b5-9763-ff4ba9e8e274",
+    "occurrence_id": "ER-327021bb-8e35-4d5c-8764-e7b486423103",
+    "source_control_sha256": "b7d22c37729e9f093f0bf9c20a4de0206153b78da5239f979fae898a43cc13e0"
+  },
+  "disposition": "Retain the current review obligations and repair the deferral guard. No optimization recommendation based on the present deferral behavior."
+}
