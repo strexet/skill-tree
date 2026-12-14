@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "c8a059a02d0a8c7ff53b60dd7753ffa105c95af340fdb41615c88be5f5d0f0a8",
+  "identity": "1e560c4a5d83933f3411e7d542ed75fef109023b6824100ef26b99aeb8ac26a8",
   "operation": "skill-tree-director-plan",
   "operations": {
     "skill-tree-2d": {
@@ -3753,7 +3753,7 @@
     "references/decision-governance.md": "b22c4e3581badb27b6f23294f0079e7a63669abd99e0e6c5a2617a5097d785d3",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/director-capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
-    "references/director-workflow.md": "6efa3a93e96b5122ce38666fd7db99f04b9bc7ed6bd638e3e4e927cea0dcdb98",
+    "references/director-workflow.md": "e591511ccc89d030ba92211ca0fabca8e61b8bcfe29e1ef73adbdbdd258afd0c",
     "references/document-rules.md": "6a8500da7426257490a1c7f1234f4f4f4cb705e02e5271b947fb961b38872b69",
     "references/future-workflow.md": "5c83e0d99ab402946225279ddb35f072cbf4e4a49872daf6dc74361d752a2a91",
     "references/history-retention.md": "e1d3c3f0a876441b6fbfecaf4394ae6216cf735905205ee5549a0846fb72aedb",
@@ -3785,7 +3785,7 @@
     "scripts/runtime/common/scripts/director-plan-adapters.py": "0e9c3935fd37890c3191d2f5d0ef8e868777897ff118cf73a58de034d99dcfb1",
     "scripts/runtime/common/scripts/director-plans.py": "305be9e2295289cf1e8b6bad8923497356981b2120dbe3ae56da7c9b3d1ce0b6",
     "scripts/runtime/common/scripts/director-questions.py": "f10e8d3fb1830bb5a3289148aa94067574e257676a77fc349eafa9a2f8696b34",
-    "scripts/runtime/common/scripts/director-run.py": "1a1f1e5977fe3b6bba4e427b0b9dd6dc0d88ae658e63717f95b8036a145c10a1",
+    "scripts/runtime/common/scripts/director-run.py": "205d2fefd5243c908d9883b4f96ef8ebe2d21f2f51603b0ed3ab89a3fcc9599a",
     "scripts/runtime/common/scripts/director-state.py": "c3238f2f79dc8b662562ab62d54b6e8bec500ad2428a6626c1ee107cdde72fc3",
     "scripts/runtime/common/scripts/narrative-state.py": "ad6618d06fc1b2cac79694a64ff5733bdd03a330e0714851e04e185d108c1388",
     "scripts/runtime/common/scripts/parallel-preview.py": "c224707a26e36a829657f165c15a657cd504d5f640e1c7ab15e2914c20283ffc",
