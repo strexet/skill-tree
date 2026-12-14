@@ -64,8 +64,12 @@ def publish_file(path, prepared):
                 f"{path.name} already exists with different content")
 
 
+def record_content(response):
+    return (json.dumps(response, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
 def publish_record(path, response):
-    content = (json.dumps(response, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    content = record_content(response)
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=path.parent) as directory:
         prepared = Path(directory) / "record.json"
@@ -190,7 +194,25 @@ def pin_input(root, item, index, previous):
     return entry
 
 
-def register(root, request):
+def verified_whole_approval(root, record, supplied=None):
+    if supplied is not None:
+        require(isinstance(supplied, dict) and set(supplied) == {"path", "sha256"},
+                "A base approval requires an exact record pin")
+        options = [supplied]
+    else:
+        options = [item["file"] for item in record["inputs"] if item.get("role") == "owner-approval" and "file" in item]
+    expected = {key: record[key] for key in ("asset", "target_use", "revision")}
+    expected.update(kind="owner-approval", scope="whole-image", image_sha256=record["image"]["sha256"])
+    for item in options:
+        raw = file_path(root, item["path"], "owner approval").read_bytes()
+        require(digest(raw) == item["sha256"], "Indexed owner approval bytes changed")
+        decision = object_record(raw, "owner approval")
+        if all(decision.get(key) == value for key, value in expected.items()):
+            return {key: item[key] for key in ("path", "sha256")}
+    raise ValueError("An accepted base requires exact whole-image approval")
+
+
+def register(root, request, *, expected=None):
     required = {"asset", "revision", "status", "target_use", "image"}
     require(required <= request.keys() <= required | {"aliases", "parent", "prompt", "inputs"},
             "Registration requires asset, revision, status, target_use and image")
@@ -217,6 +239,12 @@ def register(root, request):
         "parent": revision_reference(root, {"asset": asset, "revision": parent})[0] if parent is not None else None,
         "inputs": pinned,
     }
+    if expected is not None:
+        observed = {"image": record["image"]["sha256"], "parent": record["parent"]["sha256"],
+                    "inputs": {item["role"]: item["file"]["sha256"] for item in record["inputs"]}}
+        observed.update({item["role"]: item["source_revision"]["sha256"] for item in record["inputs"]
+                         if "source_revision" in item})
+        require(observed == expected, "Accepted revision bytes differ from the reviewed image, parent or evidence")
     publish_record(path, record)
     return reopen(root, {"asset": asset, "revision": revision})
 

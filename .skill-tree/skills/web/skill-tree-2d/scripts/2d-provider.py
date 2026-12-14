@@ -26,6 +26,24 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
 
 
+def verify_crop(root, source, crop, fragment, facts, images, findings, sources):
+    findings.pinned(root, source, "crop source", sources)
+    original_facts, original = images.image(root, source, "crop source", sources)
+    x, y = crop["origin"]
+    width, height = crop["size"]
+    full_width, full_height = original["size"]
+    sources.require(crop["frame"] == "top-left source pixels" and x + width <= full_width and y + height <= full_height
+                    and facts["pixel_format"] == original_facts["pixel_format"]
+                    and facts["color_sha256"] == original_facts["color_sha256"],
+                    "Crop provenance requires a compatible rectangle in top-left source pixels")
+    channels = images.PIXEL_CHANNELS[original["pixel_format"]]
+    for row in range(height):
+        offset = ((y + row) * full_width + x) * channels
+        step = width * channels
+        sources.require(original["pixels"][offset:offset + step] == fragment["pixels"][row * step:(row + 1) * step],
+                        "Materialized crop differs from the declared source rectangle")
+
+
 def normalize(root, spec, images, findings, sources):
     allowed = {"provider", "route", "prompt", "images", "mask", "settings", "brief", "timeout_seconds"}
     sources.require(isinstance(spec, dict) and spec.keys() <= allowed and sources.identifier(spec.get("prompt")),
@@ -47,16 +65,20 @@ def normalize(root, spec, images, findings, sources):
     sources.require(isinstance(inputs, list), "Provide ordered provider image inputs")
     ordered = []
     for item in inputs:
-        sources.require(isinstance(item, dict) and item.keys() <= {"role", "file", "crop"}
+        sources.require(isinstance(item, dict) and item.keys() <= {"role", "file", "crop", "source"}
                         and sources.identifier(item.get("role")), "Invalid provider image role")
         pin = item.get("file")
         findings.pinned(root, pin, item["role"], sources)
-        facts, _ = images.image(root, pin, item["role"], sources)
+        facts, fragment = images.image(root, pin, item["role"], sources)
         row = {"role": item["role"], "file": pin, "size": facts["size"]}
         if "crop" in item:
             crop = sources.crop_record(item["crop"])
             sources.require(crop["size"] == facts["size"], "Crop-only inputs must name the materialized crop pixels")
             row["crop"] = crop
+        if "source" in item:
+            sources.require("crop" in row, "A crop source requires the recorded source rectangle")
+            verify_crop(root, item["source"], row["crop"], fragment, facts, images, findings, sources)
+            row["source"] = item["source"]
         ordered.append(row)
     mask = spec.get("mask")
     if mask is not None:
@@ -84,7 +106,7 @@ def normalize(root, spec, images, findings, sources):
         sources.require(isinstance(references, list) and all(isinstance(item, dict) for item in references),
                         "The ready brief requires ordered reference roles")
         expected = [(item.get("role"), item.get("sha256")) for item in references if "path" in item]
-        supplied = [(item["role"], item["file"]["sha256"]) for item in ordered]
+        supplied = [(item["role"], item.get("source", item["file"])["sha256"]) for item in ordered]
         route_base = record.get("route", {}).get("source_sha256")
         sources.require(supplied == expected and (route_base is None or ("base", route_base) in supplied),
                         "Provider images differ from the ordered inputs of the ready brief")
@@ -100,6 +122,8 @@ def attempt_dir(root, attempt, sources):
 def source_pins_current(root, spec, findings, sources):
     for image in spec["images"]:
         findings.pinned(root, image["file"], image["role"], sources)
+        if "source" in image:
+            findings.pinned(root, image["source"], "crop source", sources)
     for name in ("mask", "brief"):
         if spec[name] is not None:
             findings.pinned(root, spec[name], name, sources)
@@ -180,7 +204,8 @@ def claim(root, path, record, reference, executor, findings, sources):
     spec = record["request"]
     source_pins_current(root, spec, findings, sources)
     directory = sources.local_path(root, (path / "inputs").relative_to(root).as_posix(), "attempt inputs")
-    inputs = [row | {"file": staged_input(root, directory, row["file"], row["role"], findings, sources)}
+    inputs = [{key: value for key, value in row.items() if key != "source"}
+              | {"file": staged_input(root, directory, row["file"], row["role"], findings, sources)}
               for row in spec["images"]]
     execution = spec | {"images": inputs}
     for key in ("mask", "brief"):

@@ -74,6 +74,8 @@ def inherited_findings(root, request, identity, findings, sources):
         sources.require(opened["reproducible"] and record["status"] in {"working", "accepted"}
                         and record["target_use"] == identity["target_use"]
                         and record["image"]["sha256"] == identity["base_sha256"], "Indexed review base differs from the selected input")
+        if record["status"] == "accepted":
+            sources.verified_whole_approval(root, record, request.get("base_approval"))
         inputs = [row["file"] for row in record["inputs"] if row["role"] == "accepted-findings"]
         sources.require(len(inputs) <= 1, "The indexed base has more than one accepted findings report")
         if inputs:
@@ -90,7 +92,7 @@ def inherited_findings(root, request, identity, findings, sources):
 
 def review(root, request, images, pixels, findings, sources):
     allowed = {"mode", "asset", "view", "target_use", "brief", "revision", "base", "candidate", "protection",
-               "change", "findings", "visual", "approval", "base_revision", "plan_sha256"}
+               "change", "findings", "visual", "approval", "base_revision", "base_approval", "plan_sha256"}
     mode = request.get("mode")
     names = ("asset", "view", "target_use", "brief", "revision")
     sources.require(request.keys() <= allowed and mode in ("strict", "broad")

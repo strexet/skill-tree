@@ -53,9 +53,16 @@ def edit_plan(root, request, directory, images, pixels, findings, sources):
     common = names | {"mode", "base"}
     mode = request.get("mode")
     extra = {"insert": {"destination", "donor", "placement"}, "repair": {"destination"}, "broad": {"change"}}
-    sources.require(isinstance(mode, str) and mode in extra and request.keys() == common | extra[mode]
+    sources.require(isinstance(mode, str) and mode in extra and common | extra[mode] <= request.keys()
+                    <= common | extra[mode] | {"base_approval"}
                     and all(sources.identifier(request[name]) for name in names), "Supply the exact edit plan for one operation")
     base = indexed(root, request["base"], {"working", "accepted"}, sources)
+    if base["status"] == "accepted":
+        record, fingerprint = sources.read_revision(root, base["selection"]["asset"], base["selection"]["revision"])
+        sources.require(fingerprint == base["record_sha256"], "Indexed base changed while preparing the edit")
+        base["approval"] = sources.verified_whole_approval(root, record, request.get("base_approval"))
+    else:
+        sources.require("base_approval" not in request, "Base approval applies to an accepted revision")
     sources.require(request["revision"] != base["selection"]["revision"], "The candidate requires a separate revision")
     facts, image = images.image(root, base["image"], "edit base", sources)
     result = request | {"base": base}
@@ -206,6 +213,56 @@ def provider_output(root, selection, plan, provider, findings, sources):
     return outputs[selection["output"]]
 
 
+def register_promotion(root, plan, candidate, result_path, decision, decision_path, provider, sources):
+    base = plan["base"]
+    report = decision["findings"]
+    findings_path = decision_path.with_name("findings-" + identity(report, sources) + ".json")
+    sources.publish_record(findings_path, report)
+    inputs = []
+    expected = {"image": candidate["candidate"]["sha256"], "parent": base["record_sha256"], "inputs": {}}
+
+    def add(role, artifact, *, retain=False, **provenance):
+        inputs.append({"role": role, "path": artifact["path"], "retain": retain, **provenance})
+        expected["inputs"][role] = artifact["sha256"]
+
+    def report_pin(path, data):
+        return {"path": path.relative_to(root).as_posix(), "sha256": sources.digest(sources.record_content(data))}
+
+    add("accepted-findings", report_pin(findings_path, report))
+    add("edit-plan", candidate["plan"])
+    add("edit-review", report_pin(decision_path, decision))
+    add("edit-candidate-record", report_pin(result_path, candidate))
+    add("candidate-input", candidate["input"], retain=True)
+    add("owner-approval", decision["approval"]["evidence"], retain=True)
+    add("visual-review", decision["visual"]["evidence"], retain=True)
+    for index, panel in enumerate(decision["visual"]["panels"], 1):
+        add(f"visual-panel-{index}", panel, retain=True)
+    if candidate["placement_confirmation"] is not None:
+        add("placement-confirmation", candidate["placement_confirmation"], retain=True)
+    if "protection" in plan:
+        add("destination-mask", plan["protection"]["mask"], retain=True)
+    if plan["mode"] == "insert":
+        donor = plan["donor"]
+        add("donor-source", donor["indexed"]["image"], retain=True, source_revision=donor["revision"])
+        expected["donor-source"] = donor["indexed"]["record_sha256"]
+        if donor["mask"] is not None:
+            add("donor-object-mask", donor["mask"], retain=True)
+        if "approval" in donor:
+            add("donor-region-approval", donor["approval"], retain=True)
+        if "occlusion" in plan["placement"]:
+            add("destination-occlusion", plan["placement"]["occlusion"], retain=True)
+    if candidate["provider"] is not None:
+        directory = provider.attempt_dir(root, candidate["provider"]["attempt"], sources)
+        for name in ("request", "dispatch", "outcome"):
+            path = (directory / (name + ".json")).relative_to(root).as_posix()
+            add("provider-" + name, sources.file_pin(root, path, "provider " + name), retain=True)
+
+    registration = {"asset": base["selection"]["asset"], "revision": plan["revision"], "status": "accepted",
+                    "target_use": base["target_use"], "image": candidate["candidate"]["path"],
+                    "parent": base["selection"]["revision"], "inputs": inputs}
+    return sources.register(root, registration, expected=expected)
+
+
 def operate(root, request, modules, sources):
     images, pixels, findings, review, provider = modules
     action, edit = request.get("action"), request.get("edit")
@@ -287,20 +344,13 @@ def operate(root, request, modules, sources):
     key = "change" if mode == "broad" else "protection"
     gate_input[key] = plan[key]
     gate_input.update({key: request[key] for key in ("findings", "visual", "approval") if key in request})
+    if "approval" in base:
+        gate_input["base_approval"] = base["approval"]
     decision = review.review(root, gate_input, images, pixels, findings, sources)
     decision_path = directory / ("review-" + identity(decision, sources) + ".json")
     sources.publish_record(decision_path, decision)
     result = decision | {"review_file": sources.file_pin(root, decision_path.relative_to(root).as_posix(), "edit review")}
     if decision["promotable"]:
-        findings_path = decision_path.with_name("findings-" + identity(decision["findings"], sources) + ".json")
-        sources.publish_record(findings_path, decision["findings"])
-        registration = {"asset": gate_input["asset"], "revision": plan["revision"], "status": "accepted",
-                        "target_use": base["target_use"], "image": candidate["candidate"]["path"],
-                        "parent": base["selection"]["revision"], "inputs": [
-                            {"role": "accepted-findings", "path": findings_path.relative_to(root).as_posix()},
-                            {"role": "edit-plan", "path": stored["path"]},
-                            {"role": "edit-review", "path": decision_path.relative_to(root).as_posix()},
-                            {"role": "owner-approval", "path": decision["approval"]["evidence"]["path"], "retain": True},
-                        ]}
-        result["registered"] = sources.register(root, registration)
+        result["registered"] = register_promotion(root, plan, candidate, result_path, decision, decision_path,
+                                                  provider, sources)
     return result

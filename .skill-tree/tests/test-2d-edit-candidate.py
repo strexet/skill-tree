@@ -105,6 +105,11 @@ class EditTests(unittest.TestCase):
         route = self.call(("--operation", "edit"), {"asset": "merchant", "target_use": "model",
                            "indexed_revision": "v2", "change_request": "Adjust another detail."})
         self.assertEqual(route["source_sha256"], artifact["candidate"]["sha256"])
+        self.write("donor.png", PNG(4, 2))
+        reopened = self.call(("--sources", "reopen"), self.base_revision | {"revision": "v2"})
+        self.assertFalse(reopened["reproducible"])
+        self.assertIn("donor-source", " ".join(reopened["issues"]))
+        self.assertIn("Changed bytes for revision image", self.edit("reopen", status=2, plan=plan)["error"])
 
     def test_provider_repair_on_disjoint_mask_and_inherited_regression(self):
         mask = self.gray("mask.png", {(0, 0), (3, 1)})
@@ -137,6 +142,33 @@ class EditTests(unittest.TestCase):
         self.assertEqual(result["findings"]["findings"][0]["state"], "reopened")
         self.assertEqual(result["blockers"], ["visual-regressions"])
         self.assertEqual(result["next_base"], artifact["candidate"])
+
+    def test_legacy_accepted_base_requires_matching_whole_image_approval(self):
+        base = self.base_revision | {"revision": "legacy"}
+        self.call(("--sources", "register"), base | {"status": "accepted", "image": "base.png", "target_use": "model"})
+        spec = self.spec | {"base": base, "destination": {"mask": self.gray("mask.png", {(1, 0)})}}
+        self.assertIn("requires exact whole-image approval", self.edit("plan", status=2, spec=spec)["error"])
+        decision = base | {"kind": "owner-approval", "target_use": "model", "image_sha256": self.base["sha256"]}
+        wrong = self.write("legacy-region.json", decision | {"scope": {"region": "clasp"}})
+        self.assertIn("requires exact whole-image approval",
+                      self.edit("plan", status=2, spec=spec | {"base_approval": wrong})["error"])
+        approved = self.write("legacy-whole.json", decision | {"scope": "whole-image"})
+        self.assertEqual(self.edit("plan", spec=spec | {"base_approval": approved})["plan"]["base"]["approval"], approved)
+
+    def test_promotion_registers_only_the_reviewed_fingerprints(self):
+        index = runpy.run_path(str(SCRIPTS / "2d-sources.py"))
+        opened = self.call(("--sources", "reopen"), self.base_revision)
+        replacement = self.write("replacement.png", PNG(6, 4))
+        evidence = self.write("evidence.md", b"reviewed evidence")
+        registration = {"asset": "merchant", "revision": "v2", "status": "accepted", "target_use": "model",
+                        "image": replacement["path"], "parent": "v1",
+                        "inputs": [{"role": "edit-review", "path": evidence["path"]}]}
+        expected = {"image": self.base["sha256"], "parent": opened["record_sha256"],
+                    "inputs": {"edit-review": evidence["sha256"]}}
+        with self.assertRaisesRegex(ValueError, "differ from the reviewed image"):
+            index["register"](self.root.resolve(), registration, expected=expected)
+        self.assertIn("Missing indexed revision", self.call(("--sources", "reopen"),
+                      self.base_revision | {"revision": "v2"}, status=2)["error"])
 
     def test_broad_change_and_changed_pinned_inputs(self):
         plan = self.edit("plan", spec=self.spec | {"mode": "broad", "brief": "b2",

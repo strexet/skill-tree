@@ -147,6 +147,26 @@ print(json.dumps({{"status":"succeeded","outputs":[output.as_posix()],"usage":{{
         request.update(attempt="brief-mismatch", spec=spec | {"images": list(reversed(spec["images"]))})
         self.assertIn("ordered inputs", self.call(request, expected=2)["error"])
 
+    def test_ready_brief_accepts_verified_crop_without_dispatching_full_source(self):
+        crop = {"name": "clasp", "frame": "top-left source pixels", "origin": [1, 0], "size": [2, 1]}
+        original = self.pin("base.png")
+        self.write("crop.png", PNG(2, 1, (([0, 0, 1, 1], [19, 51, 110, 255]), ([1, 0, 2, 1], [20, 51, 110, 255]))))
+        cropped = {"role": "base", "file": self.pin("crop.png"), "crop": crop, "source": original}
+        self.write("brief.json", {"kind": "2d-art-brief", "ready": True, "draft_prompt": self.spec["prompt"],
+                                 "references": [original | {"role": "base"}], "route": {"source_sha256": original["sha256"]}})
+        spec = self.spec | {"brief": self.pin("brief.json"), "images": [cropped]}
+        prepared = self.call({"action": "prepare", "attempt": "verified-crop", "spec": spec})
+        self.assertEqual(prepared["request"]["route"], "crop-only")
+        self.assertEqual(prepared["request"]["images"][0]["source"], original)
+        claimed = self.call({"action": "claim", "attempt": "verified-crop", "reference": "fixture",
+                             "request_sha256": prepared["request_sha256"]})
+        execution = claimed["dispatch"]["execution"]["images"][0]
+        self.assertEqual(execution["file"]["sha256"], cropped["file"]["sha256"])
+        self.assertNotIn("source", execution)
+        bad = cropped | {"file": self.pin("donor.png")}
+        self.assertIn("declared source rectangle",
+                      self.call({"action": "prepare", "attempt": "bad-crop", "spec": spec | {"images": [bad]}}, expected=2)["error"])
+
     def test_interrupted_and_failed_command_attempts_keep_terminal_evidence(self):
         for attempt, driver_code, expected in [
             ("timed", "import time; time.sleep(8)", "interrupted"),
