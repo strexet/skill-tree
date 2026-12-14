@@ -201,12 +201,23 @@ class DirectedRecovery(unittest.TestCase):
         publication['operations']['merge']['request_digest'] = pr_helper.digest(merge_request)
         record.write_text(json.dumps(publication))
         closed = case.run.complete_assignment({**request, 'publication_id': pub_id})
+        self.assertEqual(case.run.status(key)['phase'], 'running')
         publication['operations']['arbitrary-original-key'] = publication['operations'].pop('merge')
         record.write_text(json.dumps(publication))
         replay = case.run.complete_assignment({**request, 'expected_run_sha256': closed['run_sha256'], 'publication_id': pub_id})
         self.assertEqual(closed, replay)
         self.assertEqual(closed['receipt']['outcome_id'], outcome['id'])
         self.assertEqual(closed['receipt']['child_run_id'], run['id'])
+
+    def test_unmanaged_run_completes_only_when_every_assignment_completes(self):
+        run_module = WF.owned_module('director_run_completion_rule', Path(WF.__file__).with_name('director-run.py'))
+        receipt = {'kind': 'child-outcome'}
+        open_state = {'assignments': {'lantern': {'completed': receipt}, 'independent': {}}}
+        self.assertFalse(run_module._assignments_complete(open_state))
+        done = {'assignments': {'lantern': {'completed': receipt}, 'independent': {'completed': receipt}}}
+        self.assertTrue(run_module._assignments_complete(done))
+        self.assertFalse(run_module._assignments_complete({**done, 'implement_all': {}}))
+        self.assertFalse(run_module._assignments_complete({'assignments': {}}))
 
 
 if __name__ == '__main__':

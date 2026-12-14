@@ -106,6 +106,12 @@ def _batch_run_complete(state):
                for item in state['assignments'].values())
 
 
+def _assignments_complete(state):
+    """An unmanaged run ends when every planned assignment has a verified completion receipt."""
+    return ('implement_all' not in state and bool(state['assignments'])
+            and all(item.get('completed') for item in state['assignments'].values()))
+
+
 def _event(run, event, **fields):
     timeline = run.setdefault('timeline', [])
     timeline.append({'sequence': len(timeline) + 1, 'recorded_at': D.WF.now(), 'event': event, **fields})
@@ -1246,7 +1252,7 @@ class DirectorRun:
                        'Director run is not in a resumable phase')
             plan = self._plan_for(state)
             if target == 'running':
-                if _batch_run_complete(state):
+                if _batch_run_complete(state) or _assignments_complete(state):
                     target = 'completed'
                 else:
                     self.current_plan(plan)
@@ -1759,6 +1765,9 @@ class DirectorRun:
                 target['completed'] = completed
                 _event(state, 'assignment-completed', assignment_id=name, child_run_id=actual['id'],
                        task_id=task_id, outcome_id=payload['outcome_id'])
+                if state['phase'] == 'running' and _assignments_complete(state):
+                    state['phase'] = 'completed'
+                    _event(state, 'run-completed', phase='completed')
                 sha = self._write(rel, state, sha)
             return {'status': 'completed', 'receipt': completed, 'run_sha256': sha}
 

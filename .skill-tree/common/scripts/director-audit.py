@@ -403,7 +403,7 @@ def _parent_timeline(director):
     events = {'run-started', 'run-paused', 'run-resumed', 'run-cancelled', 'dispatch-prepared', 'dispatch-invoking',
               'dispatch-recorded', 'dispatch-failed', 'question-prepared', 'question-held', 'answer-recorded',
               'answer-delivered', 'question-failed', 'assignment-completed', 'queue-effects-completed',
-              'batch-queue-effects-completed', 'batch-run-completed'}
+              'batch-queue-effects-completed', 'batch-run-completed', 'run-completed'}
     codes = {'operation': {'intake', 'process', 'start'}, 'origin': {'owner', 'approved-default'},
              'phase': {'running', 'paused', 'cancelled', 'preparing', 'waiting', 'answer-recorded', 'delivered', 'completed'},
              'disposition': {'resolved'},
