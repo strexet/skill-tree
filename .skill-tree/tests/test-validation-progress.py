@@ -472,6 +472,47 @@ class ValidationProgressTests(unittest.TestCase):
                                            'expected_definition':inspected['expected_definition'],
                                            'observed':inspected['observed'],'cleanup':'Never ran.'})
 
+    def test_owner_deferred_criterion_passes_the_check_and_completes_as_deferred(self):
+        tid=self.task();successor=self.task('Stand run follow-up')
+        self.progress(tid)
+        attempt=wf.prepare_check(self.store,{'task_id':tid,'check_id':'behavior'})
+        base={'task_id':tid,'check_id':'behavior','attempt_id':attempt['attempt_id'],'result':'pass','actual_lane':'static',
+              'environment_identity':attempt['environment_identity'],'classification':'executed-control',
+              'evidence':['report.json'],'cleanup':'No product process was launched.',
+              'assertions':[{'assertion':'The value remains observable.','result':'deferred'}]}
+        deferral={'criterion':'Preserve the value.','task_id':successor,
+                  'reason':'The stand run is blocked by a graph defect that the successor task owns.',
+                  'owner_evidence':{'kind':'owner-message','reference':'Coordinator decision C4-1.'}}
+        before=self.store.state.read_bytes()
+        with self.assertRaisesRegex(wf.WorkflowError,'recorded as deferred only with deferred_criteria'):
+            wf.record_check(self.store,base)
+        for invalid in ({**deferral,'task_id':tid},{**deferral,'criterion':'Another criterion.'},
+                        {**deferral,'owner_evidence':{'kind':'agent','reference':'Recommendation.'}},
+                        {key:value for key,value in deferral.items() if key!='reason'}):
+            with self.assertRaises(wf.WorkflowError):
+                wf.record_check(self.store,{**base,'deferred_criteria':[invalid]})
+        with self.assertRaisesRegex(wf.WorkflowError,'passing'):
+            wf.record_check(self.store,{**base,'result':'fail','failure_signature':'stand','deferred_criteria':[deferral]})
+        self.assertEqual(self.store.state.read_bytes(),before)
+        record=wf.record_check(self.store,{**base,'deferred_criteria':[deferral]})
+        self.assertEqual(record['deferred_criteria'],[{**deferral,'check_id':'behavior'}])
+        completion={'task_id':tid,'outcome':'The value contract holds; the stand run moves to the successor task.',
+                    'acceptance':[{'criterion':'Preserve the value.','result':'pass','evidence':['report.json']}],
+                    'source_fingerprints':wf.fingerprints(self.store,['source.py'])}
+        with self.assertRaisesRegex(wf.WorkflowError,'deferred exactly when'):
+            wf.complete(self.store,completion)
+        outcome=wf.complete(self.store,{**completion,'acceptance':[{**completion['acceptance'][0],'result':'deferred'}]})
+        self.assertEqual(outcome['deferred_criteria'],[{**deferral,'check_id':'behavior'}])
+        self.assertEqual(outcome['acceptance'][0]['result'],'deferred')
+
+    def test_completion_cannot_claim_a_deferred_result_without_a_check_deferral(self):
+        tid=self.task();self.progress(tid);self.passed(tid)
+        completion={'task_id':tid,'outcome':'The observable value remains preserved.',
+                    'acceptance':[{'criterion':'Preserve the value.','result':'deferred','evidence':['report.json']}],
+                    'source_fingerprints':wf.fingerprints(self.store,['source.py'])}
+        with self.assertRaisesRegex(wf.WorkflowError,'deferred exactly when'):
+            wf.complete(self.store,completion)
+
     def test_launch_deadline_fallback_ignores_a_retained_result(self):
         past={'local_launch':True,'launch':{'deadline_utc':(datetime.now(timezone.utc)-timedelta(seconds=60)).isoformat(),
                                             'cleanup_seconds':2}}

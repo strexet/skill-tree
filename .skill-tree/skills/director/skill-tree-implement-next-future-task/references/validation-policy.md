@@ -42,6 +42,8 @@ Select the smallest sufficient lane from the unverified assertion. Documentation
 
 Reports record actual assertions/artifacts or nonzero expected/discovered test counts, required skips, failures, environment identity and cleanup. Missing, stale, skipped or unavailable mandatory evidence blocks completion. Expected behavioral Red establishes test validity without counting as an unresolved failure. Executed-control, prerequisite-wait, transport-uncertainty and host-policy-rejection classifications preserve the existing circuit breaker.
 
+An owner can defer an acceptance criterion that a check cannot meet in the current task to another open prioritized task. Record the passing check with `deferred_criteria`, one row per criterion: the mapped `criterion`, the successor `task_id`, the actual `reason` and `owner_evidence` with kind `owner-message` or `submitted-answer` and a traceable `reference`. A static or visual assertion that the run does not meet takes the result `deferred`, and every other assertion passes. Completion then reports that criterion with result `deferred` and lists the rows as `deferred_criteria` in the outcome. A `deferred` acceptance result without a current check deferral and a `pass` result for a deferred criterion both fail. An agent recommendation never authorizes a deferral.
+
 ## Progress and groups
 
 `future.json.task_progress` owns standalone and controller implementation/check progress. Stages are implementing, awaiting-validation and blocked; absence means not-started. Only matching passing required results permit terminal completion. Awaiting-validation preserves the specification and prevents repeated implementation. Refresh preserves progress. Terminal receipts precede queue/progress removal through recoverable writes.

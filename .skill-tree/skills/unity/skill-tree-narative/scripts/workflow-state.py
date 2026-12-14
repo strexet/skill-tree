@@ -3012,7 +3012,7 @@ def complete(store,payload):
             if any(t['queue']=='Pending Queue' and t['related_task_id']==task['id'] and t['relation'] in {'blocker','subtask'} for t in tasks):raise WorkflowError('Required Pending work remains unprocessed')
             checks=payload.get('acceptance',[])
             if not checks or any(not c.get('criterion') or not c.get('result') for c in checks):raise WorkflowError('Completion requires individual acceptance results')
-            if any(c.get('required',True) is not True or c['result']!='pass' or not c.get('evidence') for c in checks):raise WorkflowError('Mandatory acceptance requires passing matching evidence')
+            if any(c.get('required',True) is not True or c['result'] not in {'pass','deferred'} or not c.get('evidence') for c in checks):raise WorkflowError('Mandatory acceptance requires passing matching evidence')
             if not payload.get('source_fingerprints'):raise WorkflowError('Completion requires recorded source fingerprints')
             if any(v is None for v in payload['source_fingerprints'].values()) or fingerprints(store,list(payload['source_fingerprints']))!=payload['source_fingerprints']:raise WorkflowError('Completion source fingerprints do not match current repository')
             expected=acceptance_criteria(task)
@@ -3024,13 +3024,17 @@ def complete(store,payload):
             checks_by_criterion = {check['criterion']: check for check in checks}
             payload['acceptance'] = [checks_by_criterion[criterion] for criterion in expected]
         validation_records=validate_task_checks(store,task['id'],state) if disposition=='completed' else []
+        deferred_criteria=deferred_task_criteria(validation_records)
         if disposition=='completed':
             for accepted in payload['acceptance']:
                 required_refs={ref['path'] for item in validation_records if accepted['criterion'] in item['check']['criteria'] for ref in item['result']['evidence']}
                 if not required_refs.issubset({ref['path'] for ref in accepted['evidence']}):raise WorkflowError('Acceptance evidence does not match the required check receipts')
+                if (accepted['result']=='deferred')!=(accepted['criterion'] in deferred_criteria):
+                    raise WorkflowError('An acceptance result is deferred exactly when a current check receipt defers the criterion: '+accepted['criterion'])
         task_context={'semantic_fingerprint':clarification_fingerprints(clarification_baselines([task]))[task['id']],'content_fingerprint':digest(task['body'].encode())}
         record={'task_context':task_context,'run_id':state['active_run']['id'] if state['active_run'] else None,'validation_group_id':task.get('validation_group_id'),'boundary_validation':task.get('boundary_validation','not-required'),'validation_plan':check_specs(task),'validation_signature':task_signature(task),'check_results':validation_records,'depends_on':task['depends_on'],'id':identity('O'),'task_id':task['id'],'title':task['title'],'root_task_id':task['root_task_id'],'related_task_id':task['related_task_id'],'parent_pending_ids':task['parent_pending_ids'],'disposition':disposition,'outcome':payload['outcome'],'acceptance':payload.get('acceptance',[]),'limitations':payload.get('limitations',[]),'followup_ids':payload.get('followup_ids',[]),'source_fingerprints':payload.get('source_fingerprints',{}),'commits':payload.get('commits',[]),'evidence':[evidence_pointer(store,e) for e in payload.get('evidence',[])],'recorded_at':now()}
         record.update(grouping_fields(task))
+        if deferred_criteria:record['deferred_criteria']=[row for criterion in acceptance_criteria(task) for row in deferred_criteria.get(criterion,[])]
         invariants=policy_invariants(task)
         if invariants:record[POLICY_INVARIANTS]=invariants
         if disposition=='completed':
@@ -9060,6 +9064,39 @@ def run_check(store,payload):
     return response
 
 
+def deferred_check_criteria(store,task,check,value,result):
+    """Validate owner-authorized criteria that a passing check leaves to another open task."""
+    if value is None:return []
+    if result!='pass':raise WorkflowError('Deferred criteria belong to a passing check record')
+    if not isinstance(value,list) or not value:raise WorkflowError('Deferred criteria require a nonempty list')
+    open_tasks={item['id']:item for item in parse(store.text()) if item['queue']=='Prioritized Next Changes'}
+    rows=[];seen=set()
+    for row in value:
+        if (not isinstance(row,dict) or set(row)!={'criterion','task_id','reason','owner_evidence'}
+                or row['criterion'] not in check['criteria'] or row['criterion'] in seen):
+            raise WorkflowError('Each deferred criterion requires one distinct mapped criterion, task_id, reason and owner_evidence')
+        seen.add(row['criterion'])
+        if row['task_id']==task['id'] or row['task_id'] not in open_tasks:
+            raise WorkflowError('A deferred criterion requires another open prioritized task that takes the criterion over')
+        if not isinstance(row['reason'],str) or not row['reason'].strip():raise WorkflowError('A deferred criterion requires the actual reason')
+        assert_prose(row['reason'])
+        evidence=row['owner_evidence']
+        if (not isinstance(evidence,dict) or set(evidence)!={'kind','reference'} or evidence['kind'] not in {'owner-message','submitted-answer'}
+                or not isinstance(evidence['reference'],str) or not evidence['reference'].strip()):
+            raise WorkflowError('A deferred criterion requires traceable owner evidence, never an agent recommendation')
+        rows.append({**deepcopy(row),'check_id':check['id']})
+    return rows
+
+
+def deferred_task_criteria(records):
+    """Map each criterion that a current check receipt deferred to the deferral rows."""
+    result={}
+    for item in records:
+        for row in item['result'].get('deferred_criteria',[]):
+            result.setdefault(row['criterion'],[]).append(row)
+    return result
+
+
 def record_check(store,payload):
     with store.lock():
         text=store.text()
@@ -9111,11 +9148,18 @@ def record_check_result(store,state,payload, *, bound_runner=False):
             if result=='red' and (not counts['failed'] or counts['skipped'] or payload.get('failure_category')!='expected-behavior'):raise WorkflowError('Red requires the intended runnable behavioral failure')
         else:
             assertions=payload.get('assertions',[])
-            if not assertions or not any(a.get('assertion')==check['assertion'] for a in assertions) or any(a.get('result')!='pass' for a in assertions):raise WorkflowError('Static/visual checks require actual matching assertions')
+            allowed={'pass','deferred'} if payload.get('deferred_criteria') else {'pass'}
+            if (not assertions or not all(isinstance(a,dict) for a in assertions)
+                    or not any(a.get('assertion')==check['assertion'] for a in assertions)
+                    or any(a.get('result') not in allowed for a in assertions)):
+                raise WorkflowError('Static/visual checks require actual matching assertions; an assertion that is not met is recorded as deferred only with deferred_criteria')
+            if any(a.get('result')=='deferred' for a in assertions) and result!='pass':raise WorkflowError('Deferred assertions belong to a passing record')
             if result=='red':raise WorkflowError('Static/visual observations cannot establish behavioral Red')
+    deferred=deferred_check_criteria(store,task,check,payload.get('deferred_criteria'),result)
     timings=payload.get('timing',{})
     if not isinstance(timings,dict) or any(key not in {'active_controller_seconds','tool_wall_seconds','prerequisite_wait_seconds'} or type(value) not in {int,float} or value<0 for key,value in timings.items()):raise WorkflowError('Operation timings require separate nonnegative controller, tool and prerequisite observations')
     record={key:deepcopy(payload[key]) for key in ['result','classification','actual_lane','counts','assertions','failure_category','cleanup','timing'] if key in payload}
+    if deferred:record['deferred_criteria']=deferred
     record.update({key:attempt[key] for key in ['key','definition','sources','environment_identity','attempt_id']})
     record.update({'evidence':evidence,'recorded_at':now(),
                    'execution_sessions':deepcopy(sessions if browser else entry.get('execution_sessions',{}))})
