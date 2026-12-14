@@ -2922,9 +2922,12 @@ def verified_implementation_review(store, review_id, identity, scope):
 def deferred_review_findings(frame):
     """Review findings that an accepted resolver decision deferred, in review order."""
     deferred=frame.get('deferred_findings') or {}
+    if not isinstance(deferred,dict):
+        return []
+    findings=(frame.get('review') or {}).get('findings') or []
     return [{'id':row['id'],'description':row['description'],'reference':deferred[row['id']]['reference'],
              'review_id':deferred[row['id']]['review_id']}
-            for row in frame['review']['findings'] if deferred.get(row['id'],{}).get('digest')==row['digest']]
+            for row in findings if deferred.get(row['id'],{}).get('digest')==row['digest']]
 
 
 COMMIT_TRAILER=re.compile(r'([A-Za-z][A-Za-z0-9-]{0,63}): (\S[^\r\n]{0,255})')
