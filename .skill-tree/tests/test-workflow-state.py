@@ -925,6 +925,18 @@ class WorkflowStateTests(unittest.TestCase):
                                  command, str(self.root), *options], capture_output=True, text=True, timeout=20)
         return result.returncode, json.loads(result.stdout)
 
+    def test_check_criterion_mismatch_names_the_check_and_criterion(self):
+        criterion = 'Keep the scoped fixture behavior available.'
+        def body(criteria):
+            check = {'id': 'state', 'recipe_id': 'static-inspection', 'criteria': criteria,
+                     'sources': ['evidence.json'], 'parameters': {}, 'assertion': criterion, 'timing': 'immediate'}
+            return ('Goal:\n- Inspect the scoped fixture.\n\nTouch:\n- evidence.json\n\n'
+                    'Validation:\n```json\n' + json.dumps({'checks': [check]}) + '\n```\n\n'
+                    'Acceptance:\n- ' + criterion)
+        self.assertEqual([c['id'] for c in wf.check_specs({'body': body([criterion])})], ['state'])
+        with self.assertRaisesRegex(wf.WorkflowError, 'check state names "Keep the scoped fixture behavior available", which is not an exact Acceptance bullet'):
+            wf.check_specs({'body': body([criterion.rstrip('.')])})
+
     def test_read_only_run_listing_names_the_route_without_standalone(self):
         for command in ('runs', 'index'):
             code, output = self.future_command(command, '--standalone')

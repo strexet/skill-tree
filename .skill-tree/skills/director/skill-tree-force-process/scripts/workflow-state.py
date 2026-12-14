@@ -5899,7 +5899,12 @@ def check_specs(task, *, boundary_issues=None):
             if not isinstance(check.get(key),str) or not re.fullmatch(r'[a-z][a-z0-9-]*',check[key]):raise WorkflowError('Check requires stable '+key)
         if check['id'] in seen:raise WorkflowError('Duplicate check identity')
         seen.add(check['id'])
-        if not isinstance(check.get('criteria'),list) or not check['criteria'] or not set(check['criteria']).issubset(criteria):raise WorkflowError('Check criterion mapping does not match acceptance')
+        if not isinstance(check.get('criteria'),list) or not check['criteria']:raise WorkflowError('Check criterion mapping does not match acceptance: check '+check['id']+' names no criteria')
+        unmatched=[item for item in check['criteria'] if item not in criteria]
+        if unmatched:
+            raise WorkflowError('Check criterion mapping does not match acceptance: check '+check['id']
+                                +' names '+json.dumps(unmatched[0],ensure_ascii=False)
+                                +', which is not an exact Acceptance bullet')
         covered.update(check['criteria'])
         if not isinstance(check.get('sources'),list) or not check['sources'] or len(set(check['sources']))!=len(check['sources']):raise WorkflowError('Check requires explicit relevant source/test paths')
         for rel in check['sources']:
