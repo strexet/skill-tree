@@ -168,6 +168,11 @@ class OrchestrationTests(unittest.TestCase):
                 with self.assertRaisesRegex(wf.WorkflowError, 'current clean implementation review'):
                     wf.verified_implementation_review(SimpleNamespace(root=canonical, source_root=linked),
                                                       wf.identity('DO'), identity, {'kind':'task','task_ids':[task_id]})
+                review['phase'] = 're-review'
+                store = SimpleNamespace(root=canonical, source_root=canonical)
+                with self.assertRaisesRegex(wf.WorkflowError, 'phase re-review: record a review of the current identity'):
+                    wf.verified_implementation_review(store, wf.identity('DO'), identity,
+                                                      {'kind':'task','task_ids':[task_id]})
 
     def test_claimed_task_run_pins_the_run_profile_for_a_frame_without_run_id(self):
         canonical, linked = self.profile_checkouts()
@@ -477,6 +482,87 @@ class OrchestrationTests(unittest.TestCase):
         finding=self.finding();frame=self.reviewed([finding]);question=self.question(options=[{'id':'fix','text':'Fix the finding.'},{'id':'reject','text':'Reject with current evidence.'}],recommendation='reject');frame=self.decision(frame,'finding-resolution',question,finding_id=finding['id'],answer='reject');before=self.snapshot()
         with self.assertRaises(flow.OrchestrationError):self.change(frame,'resolve',finding_id=finding['id'],disposition='reject',decision_receipt=frame['acceptance'],reference='An unsupported dismissal.')
         self.assertEqual(self.snapshot(),before);frame=self.change(frame,'resolve',finding_id=finding['id'],disposition='reject',decision_receipt=frame['acceptance'],reference='Synthetic source-backed rejection.',evidence={'identity':self.identity(),'reference':'Synthetic exact fixture condition already satisfies the requirement.'});self.assertEqual(frame['phase'],'re-review');frame=self.change(frame,'review',identity=self.identity(),review_id='review-after-rejection',findings=[],reference='Synthetic clean review confirms rejection evidence.');self.assertEqual(frame['phase'],'ready');self.assertFalse(any(row['event']=='fix' for row in frame['history']));self.assertEqual(frame['identity'],self.identity())
+
+    def resolution_question(self,recommendation):
+        return self.question(options=[{'id':'fix','text':'Fix the finding.'},{'id':'reject','text':'Reject with current evidence.'},
+                                      {'id':'defer','text':'Keep the nit open in a recorded follow-up.'}],recommendation=recommendation)
+
+    def test_deferred_nit_reaches_ready_and_stays_carried_across_reviews(self):
+        nit=self.finding();blocking={**self.finding(),'id':'finding-two','digest':sha('finding two'),'description':'A blocking gap.'}
+        frame=self.reviewed([nit]);frame=self.decision(frame,'finding-resolution',self.resolution_question('defer'),finding_id=nit['id'],answer='defer');before=self.snapshot()
+        with self.assertRaisesRegex(flow.OrchestrationError,'recorded follow-up reference'):
+            self.change(frame,'resolve',finding_id=nit['id'],disposition='defer',decision_receipt=frame['acceptance'],reference='Deferred.')
+        with self.assertRaisesRegex(flow.OrchestrationError,'differs from the actual accepted decision'):
+            self.change(frame,'resolve',finding_id=nit['id'],disposition='reject',decision_receipt=frame['acceptance'],reference='Deferred.',
+                        evidence={'identity':self.identity(),'reference':'Owner scope note R1.'})
+        self.assertEqual(self.snapshot(),before)
+        frame=self.change(frame,'resolve',finding_id=nit['id'],disposition='defer',decision_receipt=frame['acceptance'],reference='Owner scoped the cosmetic nit out.',
+                          evidence={'identity':self.identity(),'reference':'Follow-up P-fixture records the nit.'})
+        self.assertEqual(frame['phase'],'ready')
+        self.assertEqual(frame['deferred_findings'][nit['id']]['reference'],'Follow-up P-fixture records the nit.')
+        self.assertEqual(flow.open_findings(frame),[])
+        self.assertFalse(any(row['event']=='fix' for row in frame['history']))
+        frame=self.change(frame,'review',identity=self.identity(),review_id='review-two',findings=[nit,blocking],reference='Synthetic second review.')
+        self.assertEqual(frame['phase'],'resolution')
+        self.assertEqual([row['id'] for row in flow.open_findings(frame)],[blocking['id']])
+        frame=self.decision(frame,'finding-resolution',self.resolution_question('reject'),finding_id=blocking['id'],answer='reject')
+        with self.assertRaisesRegex(flow.OrchestrationError,'Only an open current review finding'):
+            self.change(frame,'resolve',finding_id=nit['id'],disposition='reject',decision_receipt=frame['acceptance'],reference='Wrong.',
+                        evidence={'identity':self.identity(),'reference':'Wrong.'})
+        frame=self.change(frame,'resolve',finding_id=blocking['id'],disposition='reject',decision_receipt=frame['acceptance'],reference='Evidenced.',
+                          evidence={'identity':self.identity(),'reference':'The fixture already satisfies the condition.'})
+        self.assertEqual(frame['phase'],'re-review')
+        frame=self.change(frame,'review',identity=self.identity(),review_id='review-three',findings=[nit],reference='Synthetic review keeps the nit.')
+        self.assertEqual(frame['phase'],'ready')
+        changed={**nit,'digest':sha('changed nit')}
+        frame=self.change(frame,'review',identity=self.identity(),review_id='review-four',findings=[changed],reference='Synthetic review changes the nit.')
+        self.assertEqual(frame['phase'],'resolution')
+
+    def test_evidence_only_fix_keeps_identity_and_requires_current_artifacts(self):
+        finding=self.finding();frame=self.reviewed([finding])
+        frame=self.decision(frame,'finding-resolution',self.resolution_question('fix'),finding_id=finding['id'],answer='fix')
+        frame=self.change(frame,'resolve',finding_id=finding['id'],disposition='fix',decision_receipt=frame['acceptance'],reference='Correct the evidence label.')
+        self.assertEqual(frame['phase'],'fix')
+        evidence=self.root/'evidence/images.txt';evidence.parent.mkdir();evidence.write_text('Corrected label.\n')
+        row={'path':'evidence/images.txt','sha256':sha('Corrected label.\n')}
+        before=self.snapshot()
+        with self.assertRaisesRegex(flow.OrchestrationError,'names evidence_artifacts'):
+            self.change(frame,'fix',fixed_ids=[finding['id']],identity=self.identity(),reference='Evidence fix.')
+        for invalid in ([],[{'path':'../outside.txt','sha256':row['sha256']}],[{**row,'sha256':sha('other')}],[{'path':'evidence/missing.txt','sha256':row['sha256']}]):
+            with self.assertRaises(flow.OrchestrationError):
+                self.change(frame,'fix',fixed_ids=[finding['id']],identity=self.identity(),reference='Evidence fix.',evidence_artifacts=invalid)
+        with self.assertRaisesRegex(flow.OrchestrationError,'keeps the reviewed source identity'):
+            self.change(frame,'fix',fixed_ids=[finding['id']],identity=self.identity(2),reference='Evidence fix.',evidence_artifacts=[row])
+        self.assertEqual(self.snapshot(),before)
+        frame=self.change(frame,'fix',fixed_ids=[finding['id']],identity=self.identity(),reference='Corrected evidence label.',evidence_artifacts=[row])
+        self.assertEqual((frame['phase'],frame['identity']),('re-review',self.identity()))
+        self.assertTrue(frame['checks']['passed'])
+        self.assertEqual(frame['history'][-1]['detail']['evidence_artifacts'],[row])
+        frame=self.change(frame,'review',identity=self.identity(),review_id='review-after-evidence',findings=[],reference='Clean re-review.')
+        self.assertEqual(frame['phase'],'ready')
+
+    def test_owner_carries_an_accepted_plan_across_a_narrowed_authority(self):
+        frame=self.plan_ready();frame=self.change(frame,'implement',identity=self.identity(),reference='Synthetic implementation.')
+        narrowed=self.authority(revision=2,constraints=['Isolated fixture decisions only; the stand half of criterion two moves to a successor task.'])
+        owner={'kind':'owner-message','reference':'Owner narrowed one acceptance line and keeps the plan.'}
+        before=self.snapshot()
+        with self.assertRaisesRegex(flow.OrchestrationError,'traceable owner evidence'):
+            self.change(frame,'switch-mode',mode=frame['mode'],authority=narrowed,retain_plan_acceptance=True)
+        with self.assertRaisesRegex(flow.OrchestrationError,'keeps the decision mode'):
+            self.change(frame,'switch-mode',mode='manual',authority=narrowed,evidence=owner,retain_plan_acceptance=True)
+        with self.assertRaisesRegex(flow.OrchestrationError,'explicit Boolean'):
+            self.change(frame,'switch-mode',mode=frame['mode'],authority=narrowed,evidence=owner,retain_plan_acceptance='yes')
+        self.assertEqual(self.snapshot(),before)
+        carried=self.change(frame,'switch-mode',mode=frame['mode'],authority=narrowed,evidence=owner,retain_plan_acceptance=True)
+        self.assertEqual((carried['phase'],carried['authority']),('checks',narrowed))
+        self.assertEqual(carried['plan_acceptance'],frame['plan_acceptance'])
+        self.assertEqual(carried['history'][-1]['detail']['retained_plan_acceptance']['evidence'],owner)
+        self.assertEqual(self.action(carried)['action'],'phase')
+        ready=self.change(carried,'checks',identity=self.identity(),results=[{'id':'unit','status':'passed','reference':'Synthetic test evidence.'}])
+        ready=self.change(ready,'review',identity=self.identity(),review_id='review-after-narrowing',findings=[],reference='Clean review.')
+        self.assertEqual(ready['phase'],'ready');flow.fresh_plan(self.store,ready)
+        reset=self.change(ready,'switch-mode',mode=frame['mode'],authority=self.authority(revision=3),evidence=owner)
+        self.assertEqual(reset['phase'],'plan-review');self.assertIsNone(reset['plan_acceptance'])
 
     def test_resume_refreshes_actor_bytes_and_invalidates_changed_source_evidence(self):
         frame=self.change(self.start(),'question',question=self.question(),purpose='decision');context={**self.context(),'content_fingerprint':sha('formatted bytes')};frame=self.change(frame,'resume',context=context);self.assertEqual(self.action(frame)['input']['context']['content_fingerprint'],context['content_fingerprint']);frame=self.prepare(frame);before=self.snapshot()

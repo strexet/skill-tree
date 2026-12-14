@@ -58,6 +58,13 @@ for (const webFirst of [true, false]) {
     if (webFirst) assert.equal(read(root,receipt),before);
     else {
       assert.deepEqual(fs.readdirSync(path.join(root,'.agents/skills')),['skill-tree-director']);
+      assert.match(launch('--target',root,'--verify'),/Director verified/);
+      const empty = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'director-verify-empty-')));
+      t.after(() => fs.rmSync(empty, {recursive:true, force:true}));
+      const refused = spawnSync(process.execPath, [path.join(source, '.skill-tree/bin/install.js'), '--only','codex','--target',empty,'--verify'], {cwd:empty, encoding:'utf8', timeout:120000});
+      assert.notEqual(refused.status, 0);
+      assert.match(refused.stdout + refused.stderr, /No installed Skill Tree profile to verify/);
+      assert.doesNotMatch(refused.stdout + refused.stderr, /Fresh noninteractive installation/);
       web();
     }
     assert.equal(JSON.parse(read(root,receipt)).flavor,'web');

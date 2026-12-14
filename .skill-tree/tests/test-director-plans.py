@@ -275,6 +275,13 @@ class DirectorPlansTests(unittest.TestCase):
         revised = deepcopy(request)
         revised['plan_revision'] = 2
         revised['assignments'][0]['child']['title'] = 'Review the revised carry rule'
+        self.assertNotIn('dispatch_claims', self.cli('plan-preview', request))
+        claimed = self.cli('plan-preview', revised)['dispatch_claims']
+        self.assertEqual([(row['assignment_id'], row['operation'], row['reason'], row['claim_kind'])
+                          for row in claimed], [
+            ('draft-carry', 'intake', 'dispatch-identity-already-claimed', 'child-receipt'),
+            ('planned-art', 'intake', 'dispatch-identity-already-claimed', 'parent-intent'),
+        ])
         amendment = {'previous': original, 'next': freeze(revised)}
         before = self.files(self.parent), self.files(self.child)
         impact = self.cli('impact-preview', amendment)
@@ -423,6 +430,38 @@ class DirectorPlansTests(unittest.TestCase):
         request['assignments'][1]['pins'][0].update(strength='optional', adapter='artworkshop-stage')
         optional = self.plans.preview(request)
         self.assertEqual(optional['plan']['assignments'][0]['pins'][0]['status'], 'unsupported')
+
+    def test_child_intake_reports_every_failing_item_with_field_and_excerpt(self):
+        plans = load('director_plans_intake_prose_test', CORE / 'common/scripts/director-plans.py')
+        def item(key, description, acceptance):
+            return {'key': key, 'title': 'Repair the ' + key + ' fixture', 'description': description,
+                    'acceptance': acceptance}
+        child = {'intake_batch_id': 'IB-00000000-0000-4000-8000-000000000000', 'items': [
+            item('first', 'Fix the fixture so its output stays stable.', ['The fixture output stays stable.']),
+            item('second', 'Keep the fixture output stable.', ['The fixture output stays stable.']),
+            item('third', 'Keep the fixture output stable.', ['The parser keeps them sorted.'])]}
+        with self.assertRaises(plans.PlanError) as raised:
+            plans.validate_child_intake(child)
+        message = str(raised.exception)
+        self.assertIn('Intake prose for first: Generated prose violates document rules: '
+                      'description line 1: Explicit entity required: its (its)', message)
+        self.assertIn('Intake prose for third: Generated prose violates document rules: '
+                      'expected_behavior line 1: Explicit entity required: them (them)', message)
+        self.assertNotIn('second', message)
+
+    def test_area_choice_distinguishes_no_qualified_area_from_several(self):
+        plans = load('director_plans_area_choice_test', CORE / 'common/scripts/director-plans.py')
+        evidence = {'head': 'a' * 40, 'profile_sha256': 'b' * 64, 'qualification_sha256': 'c' * 64}
+        areas = {name: {'id': name, 'queue_id': 'Q-' + name, 'repo_id': 'R-' + name, 'scope': '.',
+                        'role': 'general', 'capabilities': ['core-task']} for name in ('china-graph', 'zavod')}
+        assignment = {'id': 'A1', 'role': 'general', 'capability': 'core-task'}
+        with self.assertRaisesRegex(ValueError, 'several qualified areas: china-graph, zavod; supply area_id'):
+            plans.choose_area(areas, assignment, lambda area, capability: dict(evidence))
+        with self.assertRaisesRegex(ValueError, 'no positively qualified area for role general'):
+            plans.choose_area(areas, assignment, lambda area, capability: None)
+        chosen, identity = plans.choose_area(areas, {**assignment, 'area_id': 'zavod'},
+                                             lambda area, capability: dict(evidence))
+        self.assertEqual((chosen['id'], identity['id']), ('zavod', 'zavod'))
 
     def test_freeze_rechecks_child_source_and_installed_profile(self):
         preview = self.plans.preview(self.request)

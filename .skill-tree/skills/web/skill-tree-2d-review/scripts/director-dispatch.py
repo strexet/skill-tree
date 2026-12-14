@@ -117,6 +117,26 @@ def conflicting_plan_claim(parent, child, operation, candidate):
     return None
 
 
+def plan_dispatch_claims(parent, child, spec, director_id, plan_sha):
+    """List dispatch keys of one planned assignment that another plan revision already claimed."""
+    task = spec['child'].get('task_id', '')
+    effects = set(spec.get('effects', ()))
+    intake = not task and 'intake' in effects
+    process = (task.startswith('P-') or intake) and 'process' in effects
+    start = (task.startswith('T-') or process) and 'launch' in effects and spec['workspace'] == 'recorded-worktree'
+    envelope_value = {'schema': 1, 'director_id': director_id, 'assignment_id': spec['id'],
+                      'queue_id': spec['area']['queue_id'], 'plan_sha256': plan_sha}
+    claims = []
+    for operation, reachable in (('intake', intake), ('process', process), ('start', start)):
+        if reachable:
+            claim = conflicting_plan_claim(parent, child, operation, envelope_value)
+            if claim:
+                claims.append({'assignment_id': spec['id'], 'operation': operation,
+                               'queue_id': envelope_value['queue_id'], 'reason': 'dispatch-identity-already-claimed',
+                               **claim})
+    return claims
+
+
 def require_available_plan_claim(parent, child, operation, candidate):
     """Diagnose a retained key without changing the original intent or dispatch."""
     identity, key = envelope(operation, candidate)

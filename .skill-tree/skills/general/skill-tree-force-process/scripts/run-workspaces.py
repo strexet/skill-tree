@@ -1854,9 +1854,12 @@ def require_committed_check_inputs(root, owned, sources, *, ignored_directories=
 
 def require_task_checkout(root, baseline, recovery_head=None):
     identity=checked_out_branch(root)
-    if (identity['ref']!=baseline['ref'] or identity['checkout']!=baseline['checkout']
-            or identity['head'] not in {baseline['head'],recovery_head}):
+    if identity['ref']!=baseline['ref'] or identity['checkout']!=baseline['checkout']:
         raise RunError('The scoped task checkout, branch or original head changed')
+    if identity['head'] not in {baseline['head'],recovery_head}:
+        raise RunError('The scoped task checkout, branch or original head changed: the head moved from '
+                       +baseline['head']+' to '+identity['head']+'. When the intervening commits leave the task paths '
+                       'untouched, record the move with rebaseline-task')
 
 
 def task_commit_candidate(root, baseline, paths, *, recovery_head=None):
@@ -1904,9 +1907,9 @@ def task_review_identity(baseline, candidate, task_content):
             'source_digest': hashlib.sha256((candidate['tree']+'\n'+task_content).encode()).hexdigest()}
 
 
-def create_task_commit(root, baseline, candidate, task_id, title):
+def create_task_commit(root, baseline, candidate, task_id, title, trailers=()):
     signing=local_git_policy(root, merge=False, signed=True)
-    message = f'{title}\n\nSkill-Tree-Task: {task_id}'
+    message = f'{title}\n\nSkill-Tree-Task: {task_id}' + ''.join('\n' + trailer for trailer in trailers)
     return local_git_text(root, 'commit-tree', candidate['tree'], signing, '-p', baseline['head'], '-m', message)
 
 

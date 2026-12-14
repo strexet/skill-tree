@@ -565,6 +565,9 @@ def unresolved_findings(record, snapshot, store=None, enabled=None):
             and not finding_verified(finding, snapshot)]
 
 
+PR_METADATA_SURFACES=frozenset({'pr-title','pr-description'})
+
+
 def reviewed(record,snapshot,payload,*,store=None):
     record=inspected(record,snapshot,payload)
     if record['status']=='merged':return record
@@ -587,9 +590,13 @@ def reviewed(record,snapshot,payload,*,store=None):
             if not finding_policy(previous) or finding.get('status') not in {'verified-fixed', 'dismissed'} or finding['id'] in observed:
                 raise ReviewError('A previous policy finding requires current-head resolution evidence')
             finding.update({key: previous[key] for key in ('development_policy', 'path', 'line', 'source_line', 'observed_head')})
+        elif 'surface' in finding:
+            if finding['surface'] not in PR_METADATA_SURFACES or 'path' in finding or 'line' in finding:
+                raise ReviewError('A PR metadata finding names exactly one surface: ' + ', '.join(sorted(PR_METADATA_SURFACES))
+                                  + ', without a file location')
         elif (finding.get('path') not in snapshot['changed_files'] or
               type(finding.get('line')) is not int or finding['line'] < 1):
-            raise ReviewError('Actionable finding requires a current changed-file location')
+            raise ReviewError('Actionable finding requires a current changed-file location or a PR metadata surface')
         if any(not finding.get(key) for key in ['id','cause','consequence','severity']):
             raise ReviewError('Actionable finding requires location, cause, consequence and severity')
         if finding.get('status') in {'verified-fixed','dismissed'} and (finding.get('verified_head')!=snapshot['head'] or not finding.get('verification_evidence')):

@@ -324,7 +324,7 @@ def run(raw_root, command, request):
             routing = D.WF.owned_module('director_workspace_routing', Path(__file__).with_name('director-project-routing.py'))
             return routing.preview(D, root, workspace, settings, pkg, products, request)
         return {'director':str(root), 'workspace':str(workspace), 'providers':hosts, 'projects':products,
-                'choices':['intake','status','audit','setup'] if products else ['existing','new','later'],
+                'choices':['intake','status','audit','setup','package-update'] if products else ['existing','new','later'],
                 'package_update': {'operation':'package-update', 'command':'update-preview',
                                    'entry':str(root / settings['setup_entry']), 'director':str(root)}}
     if command == 'project-capture-error':
@@ -337,14 +337,15 @@ def run(raw_root, command, request):
             D._require('intake' in area['allowed_effects'],
                        'The registered project does not allow Pending intake')
             queue_id = area['queue_id']
-            D._require(request['queue_id'] == queue_id, 'Workflow error queue ownership changed')
             checkout = D._objective_helper()._child_root(registry, bindings, project_id)
         elif project_id == 'coordinator':
             queue_id, _, _ = D._inspect_owner(root)
             checkout = root
         else:
             raise D.DirectorError('Select an available registered Director area')
-        D._require(request['queue_id'] == queue_id, 'Workflow error queue ownership changed')
+        D._require(request['queue_id'] == queue_id,
+                   f"Workflow error queue {request['queue_id']} does not belong to {project_id}, "
+                   f"which owns {queue_id}. Select the project that owns the queue")
         store = D.WF.Store(checkout, allow_unselected=True, neutral=True)
         receipt = D.WF.capture_error(store, request['report'], expected_queue_id=queue_id,
                                      recording_route='director-project-capture-error')

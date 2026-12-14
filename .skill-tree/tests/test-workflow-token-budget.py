@@ -104,10 +104,17 @@ class WorkflowBudget(unittest.TestCase):
     def test_material_drift_requires_original_reconciliation_and_a_current_plan(self):
         frame = self.prepare(self.question(self.plan()))
         old = self.drive(frame)
+        recorded_digest = self.call('read', {'orchestration_id': frame['id']})['plan']['digest']
         (self.root / 'plan.txt').write_text('revised evidence')
-        for cmd, payload in [('drive', {}), ('handoff', {'input_digest': old['input_digest']})]:
-            with self.assertRaisesRegex(wf.WorkflowError, 'Referenced plan bytes changed'):
-                self.call(cmd, {'orchestration_id': frame['id'], **payload})
+        before = self.call('read', {'orchestration_id': frame['id']})
+        for cmd in ('next', 'drive'):
+            inspected = self.call(cmd, {'orchestration_id': frame['id']})
+            self.assertEqual(inspected['action'], 'prerequisite')
+            self.assertEqual(inspected['plan_superseded'], {'plan_digest': recorded_digest, 'reference': 'sha256-file:plan.txt'})
+            self.assertIn('submit the current plan with orchestration-plan', inspected['prerequisites'][0])
+        self.assertEqual(self.call('read', {'orchestration_id': frame['id']}), before)
+        with self.assertRaisesRegex(wf.WorkflowError, 'Referenced plan bytes changed'):
+            self.call('handoff', {'orchestration_id': frame['id'], 'input_digest': old['input_digest']})
         frame = self.change(frame, 'reconcile-actor', expected_decision_hash=old['decision_hash'],
                             attempt_id=old['attempt_id'], status='cancelled',
                             evidence={'kind': 'actor-reconciliation', 'reference': 'fixture observed termination'})
@@ -115,6 +122,10 @@ class WorkflowBudget(unittest.TestCase):
                             reference='sha256-file:plan.txt', required_checks=['unit'])
         self.assertIsNone(frame['plan_acceptance'])
         self.assertEqual(self.call('read', {'orchestration_id': frame['id']})['phase'], 'plan-review')
+        closed = frame['history'][-1]['detail']['superseded_decision']
+        self.assertEqual((closed['decision_id'], closed['question_purpose'], closed['superseded_plan_digest'],
+                          closed['replacement_plan_digest']),
+                         (before['question_decision_id'], 'plan', recorded_digest, wf.file_hash(self.root / 'plan.txt')))
         with self.assertRaises(wf.WorkflowError):
             self.call('handoff', {'orchestration_id': frame['id'], 'input_digest': old['input_digest']})
 

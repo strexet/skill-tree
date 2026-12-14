@@ -4,7 +4,7 @@
     "check": "inspect-design-rule",
     "check_key": "868293309ca3683ea13dadcdda24fd8bc67ac5878274ec81d79582e960c153f8",
     "evidence_sha256": "b74ba7c916312c94b14c1fe130369a63516245a914faf65c0abc86464bd8cc6c",
-    "outcome_sha256": "d1d9457bd7f61d1b8403eaeb25a4894e25dfe84c1e46eef7f6dd83b4044f3f01",
+    "outcome_sha256": "0b54f5dbbdb2859e65b302621b064149a82c819c12f1f096152900fe35ff78f1",
     "source": "game/observed-rule.json"
   },
   "controls": {
@@ -52,16 +52,16 @@
   "environment": {
     "git": "git version 2.54.0 (Apple Git-157)",
     "node": "v24.23.0",
-    "python": "3.11.5",
+    "python": "3.15.2",
     "system": "Darwin"
   },
   "omissions": [
     "Live GDD adoption and private source input remain outside the fixture."
   ],
-  "prior_acceptance_sha256": "9b16ca57a4fc46f4e15e1c3b534c14279ce8a0d223904255e172b6ebbf6d2392",
+  "prior_acceptance_sha256": "a3ebaf3b44375a11bcd4ff8050fa04642168f8ad39a5ccb23f622dd0af7f52ef",
   "producer": {
     "area": "fixture-design",
-    "queue": "Q-6402946b-cc54-4cfe-9e28-5f75591fcd98",
+    "queue": "Q-1ca90324-7ea8-41b6-9aaa-0ea411339c50",
     "record": "lantern-release",
     "revision": "r001",
     "sha256": "09195c4ce430a8f3ffae915d38d4cb47103def46afd652f8057e0ecd144bc51f"
@@ -70,7 +70,7 @@
   "scope": "disposable-source-fixture",
   "source_digests": {
     "common/scripts/director-evidence.py": "10aa47af295a75cbd83e596e7181c38868e28e16fa27e77be5bbbad67ea4cd5e",
-    "common/scripts/director-plan-adapters.py": "7408f8d58663dc9b4c9e4078af56127ccf648ccf4a092a0b637e52b290b424d1",
+    "common/scripts/director-plan-adapters.py": "0e9c3935fd37890c3191d2f5d0ef8e868777897ff118cf73a58de034d99dcfb1",
     "domains/director/capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
     "tests/fixtures/director/gdd-evidence/accepted-rule.json": "09195c4ce430a8f3ffae915d38d4cb47103def46afd652f8057e0ecd144bc51f",
     "tests/test-director-gdd-evidence-fixture.py": "1fc9637111a56dcd9aaa414ad39c63fff64280d11433b7d298ab2245b36dca10"
@@ -91,5 +91,5 @@
       "status": "unsupported"
     }
   },
-  "unaffected_acceptance_sha256": "02d2f285f5b1963d1e5b07247eaf222b5c4ed7e66dd7173404423c5f7f5aba18"
+  "unaffected_acceptance_sha256": "8b002dfb74a3d194560eae2667fe092b8c0f48786ef92c8c2d69f0f7306df7e7"
 }

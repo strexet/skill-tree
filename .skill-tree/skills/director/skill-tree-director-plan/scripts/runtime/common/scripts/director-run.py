@@ -106,6 +106,12 @@ def _batch_run_complete(state):
                for item in state['assignments'].values())
 
 
+def _assignments_complete(state):
+    """An unmanaged run ends when every planned assignment has a verified completion receipt."""
+    return ('implement_all' not in state and bool(state['assignments'])
+            and all(item.get('completed') for item in state['assignments'].values()))
+
+
 def _event(run, event, **fields):
     timeline = run.setdefault('timeline', [])
     timeline.append({'sequence': len(timeline) + 1, 'recorded_at': D.WF.now(), 'event': event, **fields})
@@ -739,13 +745,27 @@ class DirectorRun:
                    f"Original dispatch receipt changed for {spec['id']}/{operation}")
         return receipt
 
+    def _observed_gate(self, state, plan):
+        """Recompute the managed frontier without dispatching, incorporating or writing."""
+        try:
+            self.current_plan(plan)
+            remaining, holds, eligible, _ = self._advance_managed_frontier(deepcopy(state), plan)
+        except RECOVERABLE_EFFECT_ERRORS as error:
+            return {'gate': str(error)}
+        return {'gate': None, 'remaining_ids': remaining, 'frontier': holds, 'eligible_assignment_ids': eligible}
+
     def status(self, payload, *, compact_receipts=None):
-        D._object(payload, {'director_run_id'}, {'expected_run_sha256', 'assignment_id', 'dispatch_receipt_sha256'})
+        D._object(payload, {'director_run_id'}, {'expected_run_sha256', 'assignment_id', 'dispatch_receipt_sha256', 'recheck'})
         _, state, sha = self._load(payload['director_run_id'])
         if 'expected_run_sha256' in payload:
             _same_guard(sha, payload['expected_run_sha256'])
         plan = self._plan_for(state)
         view = self._profile_setup_view(state, self._view(state, sha, plan), plan)
+        if 'recheck' in payload:
+            D._require(payload['recheck'] is True and 'implement_all' in state and compact_receipts is None
+                       and not {'assignment_id', 'dispatch_receipt_sha256'} & payload.keys(),
+                       'A gate recheck applies to the full status of a managed Implement All run')
+            return {**view, 'observed_gate': self._observed_gate(state, plan)}
         fields = {key: view[key] for key in ('director_run_id', 'plan_sha256', 'phase', 'run_sha256')}
         if 'assignment_id' in payload or 'dispatch_receipt_sha256' in payload:
             name = payload.get('assignment_id')
@@ -1246,7 +1266,7 @@ class DirectorRun:
                        'Director run is not in a resumable phase')
             plan = self._plan_for(state)
             if target == 'running':
-                if _batch_run_complete(state):
+                if _batch_run_complete(state) or _assignments_complete(state):
                     target = 'completed'
                 else:
                     self.current_plan(plan)
@@ -1759,6 +1779,9 @@ class DirectorRun:
                 target['completed'] = completed
                 _event(state, 'assignment-completed', assignment_id=name, child_run_id=actual['id'],
                        task_id=task_id, outcome_id=payload['outcome_id'])
+                if state['phase'] == 'running' and _assignments_complete(state):
+                    state['phase'] = 'completed'
+                    _event(state, 'run-completed', phase='completed')
                 sha = self._write(rel, state, sha)
             return {'status': 'completed', 'receipt': completed, 'run_sha256': sha}
 

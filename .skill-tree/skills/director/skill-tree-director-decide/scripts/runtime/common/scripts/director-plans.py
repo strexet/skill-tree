@@ -83,7 +83,10 @@ def choose_area(areas, assignment, resolve_area):
                     'Unusable area qualification')
             identity = {k: candidate[k] for k in ('id', 'queue_id', 'repo_id', 'scope')}
             qualified.append((candidate, {**identity, 'qualification': deepcopy(evidence)}))
-    require(len(qualified) == 1, f"Assignment {assignment['id']} requires one positively qualified area")
+    require(qualified, f"Assignment {assignment['id']} has no positively qualified area"
+            f" for role {assignment['role']} and capability {assignment['capability']}")
+    require(len(qualified) == 1, f"Assignment {assignment['id']} matches several qualified areas: "
+            + ', '.join(candidate['id'] for candidate, _ in qualified) + '; supply area_id to select one')
     return qualified[0]
 
 
@@ -124,12 +127,15 @@ def validate_child_intake(child, core=None):
         core = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(core)
     request = core.director_intake_request(child)
+    failures = []
     for item in request.get('items', [request]):
         try:
             core.intake_prose(item)
         except core.WorkflowError as error:
-            label = item.get('key', 'child')
-            raise PlanError(f'Intake prose for {label}: {error}') from error
+            failures.append(f"Intake prose for {item.get('key', 'child')}: {error}")
+    # Every failing item is reported together so one revision can repair the whole batch.
+    if failures:
+        raise PlanError(' | '.join(failures))
 
 
 def compile_child_batch(child, effects, core=None):

@@ -680,6 +680,22 @@ class WorkflowStateTests(unittest.TestCase):
         task=wf.resolve(wf.parse(self.store.text()),[receipt['task_keys']['consumer']])[0]
         self.assertEqual(task['depends_on'],[existing['id']])
 
+    def test_multi_line_intake_fields_render_one_bullet_per_line(self):
+        request=wf.director_intake_request({'title':'Graph outcome publication','description':'Publish the graph outcome.',
+                                            'acceptance':['The outcome opens one pull request.','Logs show:',
+                                                          'The pull request names the graph run.']})
+        self.assertEqual(request['expected_behavior'],
+                         'The outcome opens one pull request.\nLogs show:\nThe pull request names the graph run.')
+        item=wf.intake(self.store,request)
+        task=wf.resolve(wf.parse(self.store.text()),[item['id']])[0]
+        self.assertEqual(wf.section_body(task['body'],'Expected behavior').strip().splitlines(),
+                         ['- The outcome opens one pull request.','- Logs show:','- The pull request names the graph run.'])
+        single=self.pending('Single line',context='The current branch keeps one owner.')
+        single_body=wf.resolve(wf.parse(self.store.text()),[single['id']])[0]['body']
+        self.assertIn('Expected behavior:\n- The selected behavior preserves isolated state.\n',single_body)
+        self.assertIn('Current context:\n- The current branch keeps one owner.',single_body)
+        self.assertEqual(wf.intake_bullets('- Already a bullet.\n\n  Second line.\n'),'- Already a bullet.\n- Second line.')
+
     def test_intake_priority_ids_and_minimal_index(self):
         a=self.pending('Normal');b=self.pending('Low',low_priority=True)
         self.assertEqual((a['priority'],b['priority']),(100,25));self.assertTrue(wf.valid_id(a['id'],'P'))
@@ -908,6 +924,26 @@ class WorkflowStateTests(unittest.TestCase):
         result = subprocess.run([sys.executable, '-B', str(ROOT/'common/scripts/workflow-state.py'),
                                  command, str(self.root), *options], capture_output=True, text=True, timeout=20)
         return result.returncode, json.loads(result.stdout)
+
+    def test_check_criterion_mismatch_names_the_check_and_criterion(self):
+        criterion = 'Keep the scoped fixture behavior available.'
+        def body(criteria):
+            check = {'id': 'state', 'recipe_id': 'static-inspection', 'criteria': criteria,
+                     'sources': ['evidence.json'], 'parameters': {}, 'assertion': criterion, 'timing': 'immediate'}
+            return ('Goal:\n- Inspect the scoped fixture.\n\nTouch:\n- evidence.json\n\n'
+                    'Validation:\n```json\n' + json.dumps({'checks': [check]}) + '\n```\n\n'
+                    'Acceptance:\n- ' + criterion)
+        self.assertEqual([c['id'] for c in wf.check_specs({'body': body([criterion])})], ['state'])
+        with self.assertRaisesRegex(wf.WorkflowError, 'check state names "Keep the scoped fixture behavior available", which is not an exact Acceptance bullet'):
+            wf.check_specs({'body': body([criterion.rstrip('.')])})
+
+    def test_read_only_run_listing_names_the_route_without_standalone(self):
+        for command in ('runs', 'index'):
+            code, output = self.future_command(command, '--standalone')
+            self.assertNotEqual(code, 0)
+            self.assertIn('omit --standalone', output['error'])
+        code, output = self.future_command('runs')
+        self.assertEqual(code, 0, output)
 
     def test_future_refresh_preserves_surviving_files_after_loss(self):
         empty_queue = self.store.future.read_bytes()

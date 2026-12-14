@@ -1441,6 +1441,10 @@ raise SystemExit(entry['main'](sys.argv[3:]))
 
         self.git(self.external, '-c', 'user.name=Director Fixture', '-c', 'user.email=fixture@example.invalid',
                  'commit', '--allow-empty', '-m', 'Advance outside the managed run')
+        rechecked = self.director('run-status', {**key, 'recheck': True}, family='run')
+        self.assertEqual(rechecked['run_sha256'], second['run_sha256'])
+        self.assertIsNone(rechecked['implement_all']['gate'])
+        self.assertIn('outside the checked Implement All child receipts', rechecked['observed_gate']['gate'])
         drift = self.director('run-advance-all', {**key, 'expected_run_sha256': second['run_sha256']}, family='run')
         self.assertEqual(drift['launches'], [])
         self.assertIn('outside the checked Implement All child receipts', drift['implement_all']['gate'])

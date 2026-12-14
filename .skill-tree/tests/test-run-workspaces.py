@@ -1233,6 +1233,41 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
         with self.assertRaisesRegex(wf.WorkflowError,'claims conflict'):self.start(b)
         self.assertEqual(before,self.store.state.read_bytes());self.assertEqual(len(ws.runtime(self.root)['worktrees']),1)
         self.assertIn(shared,wf.Store(self.root,first['id']).load()['run_registry']['claims'])
+    def test_owner_admits_an_existing_ready_main_task_into_implement_all(self):
+        a=self.task('Selected root',priority=100);dep=self.task('Successor prerequisite',priority=40)
+        later=self.task('Existing successor',[dep],priority=50);claimed=self.task('Claimed elsewhere',touch='other.py')
+        run=wf.start(wf.Store(self.root,allow_unselected=True),'all',workspace={'snapshot_ids':[a]})
+        other=self.start(claimed)
+        store=wf.Store(self.location(run),run['id'])
+        owner={'kind':'owner-message','reference':'Owner instruction: admit the successor into WR.'}
+        request={'task_id':later,'instruction':'Admit the successor task into the active run.','owner_evidence':owner,'after':[a]}
+        queue=self.store.future.read_bytes()
+        for invalid,message in (({**request,'owner_evidence':{'kind':'agent','reference':'Recommendation.'}},'owner evidence'),
+                                ({**request,'after':[claimed]},'names only tasks the controller admitted'),
+                                ({key:value for key,value in request.items() if key!='instruction'},'owner instruction'),
+                                ({**request,'task_id':claimed},'claims conflict'),
+                                ({**request,'task_id':a},'already admitted')):
+            with self.assertRaisesRegex(wf.WorkflowError,message):
+                wf.admit_task(store,invalid)
+        self.assertEqual(self.store.future.read_bytes(),queue)
+        result=wf.admit_task(store,request)
+        self.assertEqual((result['admitted_ids'],result['snapshot']),(sorted([later,dep]),[a,later]))
+        active=wf.Store(self.location(run),run['id']).load()
+        self.assertEqual(set(active['active_run']['admitted_task_ids']),{a,dep,later})
+        self.assertEqual(active['run_registry']['claims'],{a:run['id'],dep:run['id'],later:run['id'],claimed:other['id']})
+        self.assertEqual(active['active_run']['owner_admissions'][0]['owner_evidence'],owner)
+        task=wf.resolve(wf.parse(wf.Store(self.location(run),run['id']).text()),[later])[0]
+        self.assertEqual(task['depends_on'],[dep,a])
+        with self.assertRaisesRegex(wf.WorkflowError,'already admitted'):
+            wf.admit_task(store,request)
+
+    def test_task_admission_refuses_next_mode_controllers(self):
+        a=self.task('Selected root');later=self.task('Existing successor')
+        run=self.start(a)
+        with self.assertRaisesRegex(wf.WorkflowError,'only to an Implement All controller'):
+            wf.admit_task(wf.Store(self.location(run),run['id']),{'task_id':later,'instruction':'Admit.',
+                          'owner_evidence':{'kind':'owner-message','reference':'Owner.'}})
+
     def test_implement_all_has_one_workspace_for_the_snapshot(self):
         a=self.task('First');b=self.task('Second');run=wf.start(wf.Store(self.root,allow_unselected=True),'all',workspace={})
         self.assertEqual(set(run['snapshot']),{a,b});self.assertEqual(len(ws.runtime(self.root)['worktrees']),1)

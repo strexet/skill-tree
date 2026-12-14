@@ -419,6 +419,100 @@ class ValidationProgressTests(unittest.TestCase):
         self.assertNotIn('Launch a fresh attempt',replay['next_action'])
         self.reconcile_fixture_deadline(tid,second)
 
+    def test_unlaunched_static_attempt_cancels_without_a_result(self):
+        tid=self.task()
+        self.progress(tid)
+        attempt=wf.prepare_check(self.store,{'task_id':tid,'check_id':'behavior'})
+        identity={'task_id':tid,'check_id':'behavior','attempt_id':attempt['attempt_id']}
+        inspected=wf.reconcile_check(self.store,{**identity,'action':'inspect'})
+        self.assertTrue(inspected['unlaunched'])
+        request={**identity,'action':'cancel','expected_key':inspected['expected_key'],
+                 'expected_definition':inspected['expected_definition'],'observed':inspected['observed'],
+                 'cleanup':'The owner narrowed the criterion before the static assertion ran.'}
+        before=self.store.state.read_bytes()
+        with self.assertRaisesRegex(wf.WorkflowError,'actual reason no result exists'):
+            wf.reconcile_check(self.store,{**request,'cleanup':' '})
+        with self.assertRaisesRegex(wf.WorkflowError,'exact current check observation'):
+            wf.reconcile_check(self.store,{**request,'observed':{**inspected['observed'],'key':'0'*64}})
+        self.assertEqual(self.store.state.read_bytes(),before)
+        receipt=wf.reconcile_check(self.store,request)
+        self.assertEqual(receipt['status'],'cancelled-no-result')
+        self.assertEqual(receipt['cancellation_reason'],'unlaunched-attempt-withdrawn')
+        self.assertEqual(receipt['cleanup'],request['cleanup'])
+        self.assertEqual(wf.reconcile_check(self.store,request),receipt)
+        slot=self.store.load()['task_progress'][tid]['checks']['behavior']
+        self.assertIsNone(wf.pending_check_attempt(slot))
+        self.assertNotIn('result',slot)
+        with self.assertRaisesRegex(wf.WorkflowError,'cancelled without a result'):
+            wf.record_check(self.store,{**identity,'result':'pass','actual_lane':'static','classification':'executed-control',
+                                        'environment_identity':attempt['environment_identity'],
+                                        'assertions':[{'assertion':'The value remains observable.','result':'pass'}],
+                                        'evidence':['report.json'],'cleanup':'No product process was launched.'})
+        self.assertEqual(self.passed(tid)['result'],'pass')
+
+    def test_bound_or_launched_static_attempt_keeps_the_runner_cancel_rules(self):
+        tid=self.task()
+        self.progress(tid)
+        attempt=wf.prepare_check(self.store,{'task_id':tid,'check_id':'behavior'})
+        slot=self.store.load()['task_progress'][tid]['checks']['behavior']
+        self.assertTrue(wf.unlaunched_local_attempt(slot,slot['attempt']))
+        bound={**slot,'runner_bindings':{attempt['attempt_id']:{'process_group':1}}}
+        self.assertFalse(wf.unlaunched_local_attempt(bound,slot['attempt']))
+        launched={**slot['attempt'],'launch':{'deadline_utc':wf.now()}}
+        self.assertFalse(wf.unlaunched_local_attempt(slot,launched))
+        browser={**slot['attempt'],'recipe':{**slot['attempt']['recipe'],'lane':'browser'}}
+        self.assertFalse(wf.unlaunched_local_attempt(slot,browser))
+        identity={'task_id':tid,'check_id':'behavior','attempt_id':attempt['attempt_id']}
+        inspected=wf.reconcile_check(self.store,{**identity,'action':'inspect'})
+        state=self.store.load()
+        state['task_progress'][tid]['checks']['behavior']['runner_results']={attempt['attempt_id']:'0'*64}
+        self.store.save(self.store.text(),state)
+        with self.assertRaisesRegex(wf.WorkflowError,'verified live runner binding'):
+            wf.reconcile_check(self.store,{**identity,'action':'cancel','expected_key':inspected['expected_key'],
+                                           'expected_definition':inspected['expected_definition'],
+                                           'observed':inspected['observed'],'cleanup':'Never ran.'})
+
+    def test_owner_deferred_criterion_passes_the_check_and_completes_as_deferred(self):
+        tid=self.task();successor=self.task('Stand run follow-up')
+        self.progress(tid)
+        attempt=wf.prepare_check(self.store,{'task_id':tid,'check_id':'behavior'})
+        base={'task_id':tid,'check_id':'behavior','attempt_id':attempt['attempt_id'],'result':'pass','actual_lane':'static',
+              'environment_identity':attempt['environment_identity'],'classification':'executed-control',
+              'evidence':['report.json'],'cleanup':'No product process was launched.',
+              'assertions':[{'assertion':'The value remains observable.','result':'deferred'}]}
+        deferral={'criterion':'Preserve the value.','task_id':successor,
+                  'reason':'The stand run is blocked by a graph defect that the successor task owns.',
+                  'owner_evidence':{'kind':'owner-message','reference':'Coordinator decision C4-1.'}}
+        before=self.store.state.read_bytes()
+        with self.assertRaisesRegex(wf.WorkflowError,'recorded as deferred only with deferred_criteria'):
+            wf.record_check(self.store,base)
+        for invalid in ({**deferral,'task_id':tid},{**deferral,'criterion':'Another criterion.'},
+                        {**deferral,'owner_evidence':{'kind':'agent','reference':'Recommendation.'}},
+                        {key:value for key,value in deferral.items() if key!='reason'}):
+            with self.assertRaises(wf.WorkflowError):
+                wf.record_check(self.store,{**base,'deferred_criteria':[invalid]})
+        with self.assertRaisesRegex(wf.WorkflowError,'passing'):
+            wf.record_check(self.store,{**base,'result':'fail','failure_signature':'stand','deferred_criteria':[deferral]})
+        self.assertEqual(self.store.state.read_bytes(),before)
+        record=wf.record_check(self.store,{**base,'deferred_criteria':[deferral]})
+        self.assertEqual(record['deferred_criteria'],[{**deferral,'check_id':'behavior'}])
+        completion={'task_id':tid,'outcome':'The value contract holds; the stand run moves to the successor task.',
+                    'acceptance':[{'criterion':'Preserve the value.','result':'pass','evidence':['report.json']}],
+                    'source_fingerprints':wf.fingerprints(self.store,['source.py'])}
+        with self.assertRaisesRegex(wf.WorkflowError,'deferred exactly when'):
+            wf.complete(self.store,completion)
+        outcome=wf.complete(self.store,{**completion,'acceptance':[{**completion['acceptance'][0],'result':'deferred'}]})
+        self.assertEqual(outcome['deferred_criteria'],[{**deferral,'check_id':'behavior'}])
+        self.assertEqual(outcome['acceptance'][0]['result'],'deferred')
+
+    def test_completion_cannot_claim_a_deferred_result_without_a_check_deferral(self):
+        tid=self.task();self.progress(tid);self.passed(tid)
+        completion={'task_id':tid,'outcome':'The observable value remains preserved.',
+                    'acceptance':[{'criterion':'Preserve the value.','result':'deferred','evidence':['report.json']}],
+                    'source_fingerprints':wf.fingerprints(self.store,['source.py'])}
+        with self.assertRaisesRegex(wf.WorkflowError,'deferred exactly when'):
+            wf.complete(self.store,completion)
+
     def test_launch_deadline_fallback_ignores_a_retained_result(self):
         past={'local_launch':True,'launch':{'deadline_utc':(datetime.now(timezone.utc)-timedelta(seconds=60)).isoformat(),
                                             'cleanup_seconds':2}}
@@ -1065,7 +1159,7 @@ sys.stdin.readline()
             'orchestration_id':frame['id'],'expected_orchestration_hash':frame['orchestration_hash'],
             'expected_orchestration_revision':frame['revision'],'expected_source_hash':wf.file_hash(self.store.future),**payload})
 
-    def review_frame(self,scope,identity):
+    def review_frame(self,scope,identity,kinds=('specification-acceptance',)):
         fingerprint=wf.digest(wf.dump(scope).encode())
         context={**scope,'id':'review-fixture-'+fingerprint,'semantic_fingerprint':fingerprint,
                  'content_fingerprint':fingerprint}
@@ -1073,7 +1167,7 @@ sys.stdin.readline()
         frame=wf.orchestration_action(self.store,'orchestration-start',{
             'request_id':wf.identity('fixture'),'context':context,'mode':'manual','executor':{'id':'fixture-executor','context_id':'fixture-executor-context'},
             'authority':{'id':'fixture-authorization','revision':1,'context_id':context['id'],
-                         'allowed_kinds':['specification-acceptance'],'constraints':['Only synthetic fixture decisions.'],
+                         'allowed_kinds':list(kinds),'constraints':['Only synthetic fixture decisions.'],
                          'evidence':{'kind':'owner-message','reference':'Synthetic fixture authority.'}},
             'expected_source_hash':wf.file_hash(self.store.future)})
         frame=self.review_change(frame,'research',reference='Fixture scope inspected.')
@@ -1093,6 +1187,71 @@ sys.stdin.readline()
         frame=self.review_change(frame,'accept-decision')
         frame=self.review_change(frame,'accept-plan',decision_receipt=frame['acceptance'])
         return self.review_change(frame,'implement',identity=identity,reference='Current Git fixture candidate.')
+
+    def intervening_commit(self,path,content):
+        source=self.store.source_root
+        (source/path).parent.mkdir(parents=True,exist_ok=True)
+        (source/path).write_text(content)
+        self.git('add','--',path,cwd=source)
+        self.git('commit','-qm','Intervening task commit','--',path,cwd=source)
+        return self.git('rev-parse','HEAD',cwd=source)
+
+    def test_rebaseline_moves_an_unfinished_task_over_an_unrelated_commit(self):
+        tid=self.task()
+        identity,_=self.review_candidate(tid,controller=True,record_result=False)
+        entry=self.store.load()['task_progress'][tid]
+        baseline=entry['task_git_baseline']['head']
+        with self.assertRaisesRegex(wf.WorkflowError,'already matches'):
+            wf.rebaseline_task(self.store,{'task_id':tid,'reason':'Fixture','expected_baseline_head':baseline,'expected_head':baseline})
+        head=self.intervening_commit('docs/other.md','Unrelated task output.\n')
+        with self.assertRaisesRegex(wf.workspaces.RunError,'head moved from '+baseline+' to '+head+'.*rebaseline-task'):
+            wf.mark_implemented(self.store,{'task_id':tid,'changed_files':['source.py']})
+        request={'task_id':tid,'reason':'Task T-other committed unrelated docs in the shared worktree.',
+                 'expected_baseline_head':baseline,'expected_head':head}
+        before=self.store.state.read_bytes()
+        for invalid in ({**request,'reason':' '},{**request,'expected_head':baseline},
+                        {**request,'expected_baseline_head':head},{**request,'extra':True}):
+            with self.assertRaises(wf.WorkflowError):
+                wf.rebaseline_task(self.store,invalid)
+        self.assertEqual(self.store.state.read_bytes(),before)
+        result=wf.rebaseline_task(self.store,request)
+        self.assertEqual((result['previous_head'],result['head'],result['stage']),(baseline,head,'implementing'))
+        self.assertEqual(result['intervening_paths'],['docs/other.md'])
+        entry=self.store.load()['task_progress'][tid]
+        self.assertEqual(entry['task_git_baseline']['head'],head)
+        self.assertNotIn('task_git_candidate',entry)
+        self.assertEqual(entry['task_git_rebaselines'][0]['reason'],request['reason'])
+        marked=wf.mark_implemented(self.store,{'task_id':tid,'changed_files':['source.py']})
+        self.assertEqual(marked['git_review_identity']['head'],head)
+        self.assertNotEqual(marked['git_review_identity'],identity)
+        self.assertEqual(self.passed(tid)['result'],'pass')
+
+    def test_rebaseline_refuses_overlap_pending_checks_and_unrelated_history(self):
+        tid=self.task()
+        self.review_candidate(tid,controller=True,record_result=False)
+        baseline=self.store.load()['task_progress'][tid]['task_git_baseline']['head']
+        source=self.store.source_root
+        attempt=wf.prepare_check(self.store,{'task_id':tid,'check_id':'behavior'})
+        head=self.intervening_commit('docs/other.md','Unrelated.\n')
+        request={'task_id':tid,'reason':'Fixture','expected_baseline_head':baseline,'expected_head':head}
+        with self.assertRaisesRegex(wf.WorkflowError,'pending check attempts before re-baselining: behavior'):
+            wf.rebaseline_task(self.store,request)
+        self.git('reset','-q','--keep',baseline,cwd=source)
+        identity={'task_id':tid,'check_id':'behavior','attempt_id':attempt['attempt_id']}
+        inspected=wf.reconcile_check(self.store,{**identity,'action':'inspect'})
+        wf.reconcile_check(self.store,{**identity,'action':'cancel','expected_key':inspected['expected_key'],
+                                       'expected_definition':inspected['expected_definition'],'observed':inspected['observed'],
+                                       'cleanup':'Fixture attempt withdrawn before execution.'})
+        before=self.store.state.read_bytes()
+        overlapping=self.intervening_commit('source.py','value = 5\n')
+        with self.assertRaisesRegex(wf.WorkflowError,'change scoped task paths.*source.py'):
+            wf.rebaseline_task(self.store,{**request,'expected_head':overlapping})
+        tree=self.git('rev-parse',baseline+'^{tree}',cwd=source)
+        unrelated=self.git('commit-tree',tree,'-m','Unrelated root',cwd=source)
+        self.git('reset','-q','--hard',unrelated,cwd=source)
+        with self.assertRaisesRegex(wf.WorkflowError,'does not descend'):
+            wf.rebaseline_task(self.store,{**request,'expected_head':unrelated})
+        self.assertEqual(self.store.state.read_bytes(),before)
 
     def test_compatible_worktree_refresh_preserves_the_selected_checkpoint(self):
         self.git('init','-q','-b','develop')
@@ -1231,6 +1390,13 @@ sys.stdin.readline()
         self.assertEqual(brief['task_id'],tid)
         self.assertEqual(brief['run_id'],state['active_run']['id'])
         self.assertEqual(brief['checkout'],str(self.root.resolve()))
+        self.assertEqual(brief['commit_model'],{'kind':'external-commit',
+                                                'instruction':wf.WORKER_COMMIT_MODELS['external-commit']})
+        self.assertEqual(wf.worker_commit_model({'implementation_operation':'implement-all'},{})['kind'],
+                         'core-scoped-commit')
+        self.assertEqual(wf.worker_commit_model({},{'task_git_baseline':{}})['kind'],'core-scoped-commit')
+        self.assertEqual(wf.worker_commit_model({'implementation_operation':'implement-all'},
+                                                {'stage':'implementing'})['kind'],'external-commit')
         self.assertEqual(brief['runtime_resource_claims'],
                          [{'resource':'browser:test','status':'unclaimed','holder_run_id':None}])
         rows = {row['check_id']:row for row in brief['checks']}
@@ -1789,6 +1955,94 @@ sys.stdin.readline()
         self.assertNotEqual(head,identity['head'])
         self.assertEqual(self.store.load()['task_progress'][tid]['task_git_attempt']['commit'],head)
         self.assertEqual(wf.complete(self.store,completion)['task_git_commit']['commit'],head)
+
+    def decision_bytes(self):
+        return {path.name:path.read_bytes() for path in sorted((self.store.root/'.skill-tree/decisions').glob('*.json'))}
+
+    def test_orchestration_dry_run_validates_a_review_without_writing(self):
+        tid=self.task();identity,receipt=self.review_candidate(tid)
+        frame=self.review_frame({'kind':'task','task_ids':[tid]},identity)
+        request={'id':'behavior','task_id':tid,'check_id':'behavior','attempt_id':receipt['attempt_id']}
+        frame=self.review_change(frame,'checks',identity=identity,reused_checks=[request])
+        before=self.decision_bytes()
+        with self.assertRaisesRegex(wf.WorkflowError,'exact findings and actual evidence'):
+            self.review_change(frame,'review',identity=identity,review_id='RV-placeholder',findings=[{'id':'N1'}],
+                               reference='Probe.',dry_run=True)
+        with self.assertRaisesRegex(wf.WorkflowError,'Dry run requires dry_run true'):
+            self.review_change(frame,'review',identity=identity,review_id='RV-placeholder',findings=[],
+                               reference='Probe.',dry_run='yes')
+        preview=self.review_change(frame,'review',identity=identity,review_id='RV-placeholder',findings=[],
+                                   reference='Probe.',dry_run=True)
+        self.assertTrue(preview['dry_run'] and preview['changed'])
+        self.assertEqual((preview['phase'],preview['revision']),('ready',frame['revision']+1))
+        self.assertEqual(preview['frame']['review']['id'],'RV-placeholder')
+        self.assertTrue(all(path.startswith('.skill-tree/decisions/') for path in preview['writes']))
+        self.assertEqual(self.decision_bytes(),before)
+        self.assertEqual(wf.orchestration_action(self.store,'orchestration-read',{'orchestration_id':frame['id']}),frame)
+        recorded=self.review_change(frame,'review',identity=identity,review_id='RV-placeholder',findings=[],reference='Fixture review.')
+        corrected=self.review_change(recorded,'review',identity=identity,review_id='RV-reviewer-a1',findings=[],reference='Fixture review.')
+        self.assertEqual(corrected['review']['id'],'RV-reviewer-a1')
+        self.assertEqual(corrected['history'][-1]['detail']['previous_review']['id'],'RV-placeholder')
+
+    def owner_decision(self,frame,answer,**question):
+        frame=self.review_change(frame,'question',**question)
+        step=wf.orchestration_action(self.store,'orchestration-next',{'orchestration_id':frame['id']})
+        actor={'id':'fixture-owner','context_id':'fixture-owner-context'}
+        frame=self.review_change(frame,'prepare-actor',actor=actor,input_digest=step['input_digest'],expected_decision_hash=step['decision_hash'])
+        step=wf.orchestration_action(self.store,'orchestration-next',{'orchestration_id':frame['id']})
+        frame=self.review_change(frame,'record-actor',attempt_id=frame['prepared_actor']['attempt_id'],
+            input_digest=step['input_digest'],expected_decision_hash=step['decision_hash'],
+            result={'status':'answered','answer':answer,'rationale':'Synthetic owner disposition.'},
+            evidence={'kind':'submitted-answer','reference':'Fixture answer.','actor_id':actor['id'],'actor_context_id':actor['context_id']})
+        return self.review_change(frame,'accept-decision')
+
+    def test_task_completion_records_a_deferred_review_nit(self):
+        tid=self.task();identity,receipt=self.review_candidate(tid)
+        frame=self.review_frame({'kind':'task','task_ids':[tid]},identity,kinds=('specification-acceptance','technical'))
+        request={'id':'behavior','task_id':tid,'check_id':'behavior','attempt_id':receipt['attempt_id']}
+        frame=self.review_change(frame,'checks',identity=identity,reused_checks=[request])
+        nit={'id':'N1','description':'The evidence label names the wrong image list.','digest':wf.digest(b'nit')}
+        frame=self.review_change(frame,'review',identity=identity,review_id='RV-fixture',findings=[nit],reference='Fixture review.')
+        completion={'task_id':tid,'review_id':frame['id'],'outcome':'The observable value remains preserved.',
+                    'acceptance':[{'criterion':'Preserve the value.','result':'pass','evidence':['report.json']}],
+                    'source_fingerprints':wf.fingerprints(self.store,['source.py'])}
+        with self.assertRaisesRegex(wf.WorkflowError,'current clean implementation review'):
+            wf.complete(self.store,completion)
+        frame=self.owner_decision(frame,'defer',purpose='finding-resolution',finding_id='N1',question={
+            'id':'n1','kind':'technical','text':'Resolve N1?','recommendation':'defer',
+            'options':[{'id':'fix','text':'Fix.'},{'id':'reject','text':'Reject.'},{'id':'defer','text':'Defer to the follow-up.'}]})
+        frame=self.review_change(frame,'resolve',finding_id='N1',disposition='defer',decision_receipt=frame['acceptance'],
+                                 reference='Owner scoped the label out.',evidence={'identity':identity,'reference':'Follow-up P-fixture.'})
+        self.assertEqual(frame['phase'],'ready')
+        outcome=wf.complete(self.store,completion)
+        self.assertEqual(outcome['deferred_review_findings'],[{'id':'N1','description':nit['description'],
+                                                                'reference':'Follow-up P-fixture.','review_id':'RV-fixture'}])
+        self.assertEqual(outcome['task_git_commit']['deferred_review_findings'],outcome['deferred_review_findings'])
+
+    def test_task_completion_commit_carries_validated_caller_trailers(self):
+        tid=self.task();identity,receipt=self.review_candidate(tid)
+        frame=self.review_frame({'kind':'task','task_ids':[tid]},identity)
+        request={'id':'behavior','task_id':tid,'check_id':'behavior','attempt_id':receipt['attempt_id']}
+        frame=self.review_change(frame,'checks',identity=identity,reused_checks=[request])
+        frame=self.review_change(frame,'review',identity=identity,review_id='fixture-review',findings=[],reference='Independent fixture review.')
+        completion={'task_id':tid,'review_id':frame['id'],'outcome':'The observable value remains preserved.',
+                    'acceptance':[{'criterion':'Preserve the value.','result':'pass','evidence':['report.json']}],
+                    'source_fingerprints':wf.fingerprints(self.store,['source.py'])}
+        before=self.store.state.read_bytes()
+        for invalid in (['Skill-Tree-Task: T-other'],['No separator'],['Token: value\nInjected: line'],
+                        ['Same: value','Same: value'],'Co-Authored-By: Fixture'):
+            with self.assertRaisesRegex(wf.WorkflowError,'Commit trailers require'):
+                wf.complete(self.store,{**completion,'commit_trailers':invalid})
+        self.assertEqual(self.store.state.read_bytes(),before)
+        self.assertEqual(self.git('rev-parse','HEAD'),identity['head'])
+        trailer='Co-Authored-By: Fixture Agent <agent@example.invalid>'
+        outcome=wf.complete(self.store,{**completion,'commit_trailers':[trailer]})
+        message=self.git('log','-1','--format=%B')
+        self.assertEqual(message,'Feature\n\nSkill-Tree-Task: '+tid+'\n'+trailer)
+        self.assertEqual(self.git('log','-1','--format=%(trailers:key=Co-Authored-By,valueonly)'),
+                         'Fixture Agent <agent@example.invalid>')
+        self.assertEqual(outcome['task_git_commit']['commit'],self.git('rev-parse','HEAD'))
+        self.assertEqual(wf.commit_trailers(None),[])
 
     def controller_with_accepted_leaf(self):
         tid=self.task();identity,receipt=self.review_candidate(tid,controller=True)
