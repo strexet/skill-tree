@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -261,6 +262,29 @@ def clear_decision(store,frame):
         dg.acceptance_reference(store,reference(decision['acceptance']),{'context':decision['context'],'mode':frame['mode'],'authority_digest':digest(frame['authority']),'kind':decision['question']['kind']})
 
 
+def deferred_findings(frame):
+    return frame.get('deferred_findings') or {}
+
+
+def open_findings(frame):
+    """Current review findings that no earlier accepted deferral carries with the same digest."""
+    deferred=deferred_findings(frame)
+    return [row for row in (frame['review'] or {}).get('findings',[]) if deferred.get(row['id'],{}).get('digest')!=row['digest']]
+
+
+def evidence_artifacts(store,value):
+    require(isinstance(value,list) and value and all(isinstance(row,dict) and set(row)=={'path','sha256'} for row in value)
+            and len({row['path'] for row in value})==len(value),'An evidence-only fix requires distinct changed evidence paths and SHA-256 digests')
+    root=Path(store.root).resolve()
+    for row in value:
+        relative=row['path']
+        require(text(relative) and not Path(relative).is_absolute() and '..' not in Path(relative).parts and isinstance(row['sha256'],str) and dg.SHA.fullmatch(row['sha256']),'An evidence-only fix requires repository-relative evidence paths and SHA-256 digests')
+        target=(root/relative).resolve()
+        require(target.is_relative_to(root) and target.is_file() and not (root/relative).is_symlink(),'Evidence-only fix artifact is unavailable: '+relative)
+        require(hashlib.sha256(target.read_bytes()).hexdigest()==row['sha256'],'Evidence-only fix artifact differs from the recorded digest: '+relative)
+    return deepcopy(value)
+
+
 def review_obligations(frame):
     return digest({'identity':frame['review']['identity'],'findings':frame['review']['findings']}) if frame['review'] else None
 
@@ -454,7 +478,7 @@ def mutate(store,command,payload):
                     plan['processing_preflight'] = deepcopy(payload['processing_preflight'])
                 if (frame['plan'] and frame['plan']['digest']==plan['digest'] and frame['plan']['required_checks']==checks
                         and frame['plan'].get('processing_preflight') == plan.get('processing_preflight')):return deepcopy(frame)
-                detail={'previous_plan':deepcopy(frame['plan']),'previous_acceptance':deepcopy(frame['plan_acceptance'])};frame.update(plan=deepcopy(plan),phase='plan-review',plan_acceptance=None,checks=None,review=None,resolutions={},question_decision_id=None,question_context=None,acceptance=None,prepared_actor=None);progress(frame)
+                detail={'previous_plan':deepcopy(frame['plan']),'previous_acceptance':deepcopy(frame['plan_acceptance'])};frame.update(plan=deepcopy(plan),phase='plan-review',plan_acceptance=None,checks=None,review=None,resolutions={},deferred_findings={},question_decision_id=None,question_context=None,acceptance=None,prepared_actor=None);progress(frame)
             elif command=='accept-plan':
                 clear_decision(store,frame);require(frame['phase']=='plan-review','Only the current plan-review phase accepts a plan');receipt=accepted(store,frame,payload.get('decision_receipt'),'plan','specification-acceptance');require(receipt['answer']=='accept','A request to revise cannot accept a plan');frame.update(plan_acceptance=receipt,phase='implement');progress(frame)
             elif command=='implement':
@@ -469,22 +493,34 @@ def mutate(store,command,payload):
                 findings=payload.get('findings');require(isinstance(findings,list) and all(isinstance(v,dict) and text(v.get('id')) and text(v.get('description')) and isinstance(v.get('digest'),str) and dg.SHA.fullmatch(v['digest']) for v in findings) and len({v['id'] for v in findings})==len(findings) and text(payload.get('review_id')) and text(payload.get('reference')),'A current full review requires exact findings and actual evidence')
                 review={'id':payload['review_id'],'identity':current,'findings':deepcopy(findings),'reference':payload['reference']};review['digest']=digest({k:v for k,v in review.items() if k!='reference'})
                 if frame['review']:
-                    retained={(v['id'],v['digest']) for v in findings};required={(v['id'],v['digest']) for v in frame['review']['findings'] if frame['resolutions'].get(v['id'],{}).get('disposition')!='reject'};require(required<=retained,'A repeated same-source review cannot erase unresolved or unfixed findings')
+                    retained={(v['id'],v['digest']) for v in findings};required={(v['id'],v['digest']) for v in open_findings(frame) if frame['resolutions'].get(v['id'],{}).get('disposition') not in {'reject','defer'}};require(required<=retained,'A repeated same-source review cannot erase unresolved or unfixed findings')
                     if review['digest']==frame['review']['digest']:return deepcopy(frame)
-                meaningful=not frame['review'] or digest({'identity':current,'findings':findings})!=review_obligations(frame);detail={'previous_review':deepcopy(frame['review']),'previous_resolutions':deepcopy(frame['resolutions'])};frame.update(review=review,resolutions={},phase='resolution' if findings else 'ready',question_decision_id=None,question_context=None,acceptance=None,prepared_actor=None)
+                meaningful=not frame['review'] or digest({'identity':current,'findings':findings})!=review_obligations(frame);detail={'previous_review':deepcopy(frame['review']),'previous_resolutions':deepcopy(frame['resolutions'])};frame.update(review=review,resolutions={},question_decision_id=None,question_context=None,acceptance=None,prepared_actor=None);frame['phase']='resolution' if open_findings(frame) else 'ready'
                 if meaningful:progress(frame)
             elif command=='resolve':
-                clear_decision(store,frame);fresh_plan(store,frame);require(frame['phase']=='resolution' and text(payload.get('reference')),'Current finding resolution requires evidence');finding_id=payload.get('finding_id');disposition=payload.get('disposition');require(disposition in {'fix','reject'},'A finding requires explicit fix or evidenced rejection');receipt=accepted(store,frame,payload.get('decision_receipt'),'finding-resolution','technical',finding_id);require(receipt['answer']==disposition,'Finding disposition differs from the actual accepted decision')
+                clear_decision(store,frame);fresh_plan(store,frame);require(frame['phase']=='resolution' and text(payload.get('reference')),'Current finding resolution requires evidence');finding_id=payload.get('finding_id');disposition=payload.get('disposition');require(disposition in {'fix','reject','defer'},'A finding requires explicit fix, evidenced rejection or recorded deferral');finding=next((v for v in open_findings(frame) if v['id']==finding_id),None);require(finding is not None,'Only an open current review finding requires resolution');receipt=accepted(store,frame,payload.get('decision_receipt'),'finding-resolution','technical',finding_id);require(receipt['answer']==disposition,'Finding disposition differs from the actual accepted decision')
                 if disposition=='reject':require(isinstance(payload.get('evidence'),dict) and text(payload['evidence'].get('reference')) and payload['evidence'].get('identity')==frame['identity'],'Rejected findings require concrete evidence for the current source identity')
+                if disposition=='defer':require(isinstance(payload.get('evidence'),dict) and text(payload['evidence'].get('reference')) and payload['evidence'].get('identity')==frame['identity'],'Deferred findings require the recorded follow-up reference for the current source identity')
                 resolution={'disposition':disposition,'receipt':receipt,'reference':payload['reference'],'evidence':deepcopy(payload.get('evidence'))};previous=frame['resolutions'].get(finding_id)
                 if previous:
                     require(previous['disposition']==disposition and previous['receipt']==receipt and previous['evidence']==resolution['evidence'],'A settled finding cannot be overwritten within the current review');return deepcopy(frame)
                 frame['resolutions'][finding_id]=resolution
-                if len(frame['resolutions'])==len(frame['review']['findings']):frame['phase']='fix' if any(v['disposition']=='fix' for v in frame['resolutions'].values()) else 're-review'
+                if len(frame['resolutions'])==len(open_findings(frame)):
+                    dispositions={v['disposition'] for v in frame['resolutions'].values()}
+                    for key,value in frame['resolutions'].items():
+                        if value['disposition']=='defer':
+                            row=next(v for v in frame['review']['findings'] if v['id']==key)
+                            frame['deferred_findings']={**deferred_findings(frame),key:{'digest':row['digest'],'description':row['description'],'reference':value['evidence']['reference'],'receipt':deepcopy(value['receipt']),'review_id':frame['review']['id']}}
+                    frame['phase']='fix' if 'fix' in dispositions else 're-review' if 'reject' in dispositions else 'ready'
                 obligation=digest({'review':review_obligations(frame),'finding':finding_id,'disposition':disposition})
                 if obligation not in frame['resolved_obligations']:frame['resolved_obligations'].append(obligation);progress(frame)
             elif command=='fix':
-                clear_decision(store,frame);fresh_plan(store,frame);fresh_resolutions(store,frame);require(frame['phase']=='fix' and text(payload.get('reference')),'Only accepted current findings authorize the fix phase');ids=payload.get('fixed_ids');require(isinstance(ids,list) and len(ids)==len(set(ids)) and set(ids)=={key for key,value in frame['resolutions'].items() if value['disposition']=='fix'},'Fix evidence must cover exactly the accepted findings');current=identity(payload.get('identity'));require(current['source_digest']!=frame['identity']['source_digest'],'A claimed fix requires a changed current source digest');detail={'review':deepcopy(frame['review']),'resolutions':deepcopy(frame['resolutions'])};frame.update(identity=current,checks=None,review=None,resolutions={},phase='checks',phase_after_checks='re-review',question_decision_id=None,question_context=None,acceptance=None,prepared_actor=None);progress(frame)
+                clear_decision(store,frame);fresh_plan(store,frame);fresh_resolutions(store,frame);require(frame['phase']=='fix' and text(payload.get('reference')),'Only accepted current findings authorize the fix phase');ids=payload.get('fixed_ids');require(isinstance(ids,list) and len(ids)==len(set(ids)) and set(ids)=={key for key,value in frame['resolutions'].items() if value['disposition']=='fix'},'Fix evidence must cover exactly the accepted findings');current=identity(payload.get('identity'));detail={'review':deepcopy(frame['review']),'resolutions':deepcopy(frame['resolutions'])}
+                if 'evidence_artifacts' in payload:
+                    require(current==frame['identity'],'An evidence-only fix keeps the reviewed source identity; a source change uses the ordinary fix');detail['evidence_artifacts']=evidence_artifacts(store,payload['evidence_artifacts'])
+                    frame.update(review=None,resolutions={},phase='re-review',question_decision_id=None,question_context=None,acceptance=None,prepared_actor=None);progress(frame)
+                else:
+                    require(current['source_digest']!=frame['identity']['source_digest'],'A claimed fix requires a changed current source digest; a fix outside the reviewed source names evidence_artifacts');frame.update(identity=current,checks=None,review=None,resolutions={},phase='checks',phase_after_checks='re-review',question_decision_id=None,question_context=None,acceptance=None,prepared_actor=None);progress(frame)
             elif command=='resume':
                 no_pending(store,frame);context=dg.validate_context(payload.get('context',frame['context']));parent_policy=payload.get('parent_policy_reconciliation');detail={'previous_context':deepcopy(frame['context'])}
                 if parent_policy is not None:
@@ -503,7 +539,7 @@ def mutate(store,command,payload):
                     updated_context={**target['context'],'content_fingerprint':context['content_fingerprint'],'semantic_fingerprint':context['semantic_fingerprint']};changes={'context':updated_context}
                     if snapshot_changed:changes['question']={**target['question'],'execution_snapshot_digest':digest(snapshot)}
                     updated=dg_change(buffer,target,'resume',changes)
-                if context['semantic_fingerprint']!=frame['context']['semantic_fingerprint']:frame.update(plan=None,plan_acceptance=None,checks=None,review=None,resolutions={},question_decision_id=None,question_context=None,acceptance=None,prepared_actor=None,phase='research')
+                if context['semantic_fingerprint']!=frame['context']['semantic_fingerprint']:frame.update(plan=None,plan_acceptance=None,checks=None,review=None,resolutions={},deferred_findings={},question_decision_id=None,question_context=None,acceptance=None,prepared_actor=None,phase='research')
                 elif original and updated:frame['question_context']=deepcopy(updated['context'])
                 frame['context']=context
                 if 'identity' in payload:

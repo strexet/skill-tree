@@ -2906,10 +2906,18 @@ def verified_implementation_review(store, review_id, identity, scope):
     if (review['phase']!='ready' or review['identity']!=identity
             or any(review['context'].get(key)!=value for key,value in scope.items())
             or review['execution_snapshot']!=orchestration_execution_snapshot(store,review['context'])
-            or not review['checks']['passed'] or review['review']['findings']):
+            or not review['checks']['passed'] or len(review['review']['findings'])!=len(deferred_review_findings(review))):
         raise WorkflowError('A current clean implementation review must cover the exact scoped Git identity')
     guard_reused_review_checks(store,review)
     return review
+
+
+def deferred_review_findings(frame):
+    """Review findings that an accepted resolver decision deferred, in review order."""
+    deferred=frame.get('deferred_findings') or {}
+    return [{'id':row['id'],'description':row['description'],'reference':deferred[row['id']]['reference'],
+             'review_id':deferred[row['id']]['review_id']}
+            for row in frame['review']['findings'] if deferred.get(row['id'],{}).get('digest')==row['digest']]
 
 
 COMMIT_TRAILER=re.compile(r'([A-Za-z][A-Za-z0-9-]{0,63}): (\S[^\r\n]{0,255})')
@@ -2949,7 +2957,9 @@ def complete_task_commit(store, text, state, task, payload, request_hash, check_
         if actual!=candidate:
             raise WorkflowError('The scoped task candidate changed after review')
         commit=workspaces.create_task_commit(store.source_root,baseline,candidate,task['id'],task['title'],trailers)
-        attempt={'commit':commit,'request_sha256':request_hash,'review_id':payload['review_id'],
+        deferred=deferred_review_findings(frame)
+        attempt={**({'deferred_review_findings':deferred} if deferred else {}),
+                 'commit':commit,'request_sha256':request_hash,'review_id':payload['review_id'],
                  'review_hash':frame.get('orchestration_hash'),'tree':candidate['tree'],
                  'parent':baseline['head'],'ref':baseline['ref'],'checkout':baseline['checkout'],
                  'paths':candidate['paths']}
@@ -3038,6 +3048,8 @@ def complete(store,payload):
             git_receipt=complete_task_commit(store,text,state,task,payload,request_hash,sorted(check_inputs))
             if git_receipt:
                 record.update(commits=[git_receipt['commit']],task_git_commit=git_receipt)
+                if git_receipt.get('deferred_review_findings'):
+                    record['deferred_review_findings']=git_receipt['deferred_review_findings']
         elif state['task_progress'].get(task['id'],{}).get('task_git_attempt'):
             raise WorkflowError('Recover the prepared task commit before a terminal disposition')
         ledger=''.join(json.dumps(o,ensure_ascii=False,sort_keys=True)+'\n' for o in outcomes+[record])

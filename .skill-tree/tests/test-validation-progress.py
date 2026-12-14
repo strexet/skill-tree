@@ -1118,7 +1118,7 @@ sys.stdin.readline()
             'orchestration_id':frame['id'],'expected_orchestration_hash':frame['orchestration_hash'],
             'expected_orchestration_revision':frame['revision'],'expected_source_hash':wf.file_hash(self.store.future),**payload})
 
-    def review_frame(self,scope,identity):
+    def review_frame(self,scope,identity,kinds=('specification-acceptance',)):
         fingerprint=wf.digest(wf.dump(scope).encode())
         context={**scope,'id':'review-fixture-'+fingerprint,'semantic_fingerprint':fingerprint,
                  'content_fingerprint':fingerprint}
@@ -1126,7 +1126,7 @@ sys.stdin.readline()
         frame=wf.orchestration_action(self.store,'orchestration-start',{
             'request_id':wf.identity('fixture'),'context':context,'mode':'manual','executor':{'id':'fixture-executor','context_id':'fixture-executor-context'},
             'authority':{'id':'fixture-authorization','revision':1,'context_id':context['id'],
-                         'allowed_kinds':['specification-acceptance'],'constraints':['Only synthetic fixture decisions.'],
+                         'allowed_kinds':list(kinds),'constraints':['Only synthetic fixture decisions.'],
                          'evidence':{'kind':'owner-message','reference':'Synthetic fixture authority.'}},
             'expected_source_hash':wf.file_hash(self.store.future)})
         frame=self.review_change(frame,'research',reference='Fixture scope inspected.')
@@ -1935,6 +1935,41 @@ sys.stdin.readline()
         corrected=self.review_change(recorded,'review',identity=identity,review_id='RV-reviewer-a1',findings=[],reference='Fixture review.')
         self.assertEqual(corrected['review']['id'],'RV-reviewer-a1')
         self.assertEqual(corrected['history'][-1]['detail']['previous_review']['id'],'RV-placeholder')
+
+    def owner_decision(self,frame,answer,**question):
+        frame=self.review_change(frame,'question',**question)
+        step=wf.orchestration_action(self.store,'orchestration-next',{'orchestration_id':frame['id']})
+        actor={'id':'fixture-owner','context_id':'fixture-owner-context'}
+        frame=self.review_change(frame,'prepare-actor',actor=actor,input_digest=step['input_digest'],expected_decision_hash=step['decision_hash'])
+        step=wf.orchestration_action(self.store,'orchestration-next',{'orchestration_id':frame['id']})
+        frame=self.review_change(frame,'record-actor',attempt_id=frame['prepared_actor']['attempt_id'],
+            input_digest=step['input_digest'],expected_decision_hash=step['decision_hash'],
+            result={'status':'answered','answer':answer,'rationale':'Synthetic owner disposition.'},
+            evidence={'kind':'submitted-answer','reference':'Fixture answer.','actor_id':actor['id'],'actor_context_id':actor['context_id']})
+        return self.review_change(frame,'accept-decision')
+
+    def test_task_completion_records_a_deferred_review_nit(self):
+        tid=self.task();identity,receipt=self.review_candidate(tid)
+        frame=self.review_frame({'kind':'task','task_ids':[tid]},identity,kinds=('specification-acceptance','technical'))
+        request={'id':'behavior','task_id':tid,'check_id':'behavior','attempt_id':receipt['attempt_id']}
+        frame=self.review_change(frame,'checks',identity=identity,reused_checks=[request])
+        nit={'id':'N1','description':'The evidence label names the wrong image list.','digest':wf.digest(b'nit')}
+        frame=self.review_change(frame,'review',identity=identity,review_id='RV-fixture',findings=[nit],reference='Fixture review.')
+        completion={'task_id':tid,'review_id':frame['id'],'outcome':'The observable value remains preserved.',
+                    'acceptance':[{'criterion':'Preserve the value.','result':'pass','evidence':['report.json']}],
+                    'source_fingerprints':wf.fingerprints(self.store,['source.py'])}
+        with self.assertRaisesRegex(wf.WorkflowError,'current clean implementation review'):
+            wf.complete(self.store,completion)
+        frame=self.owner_decision(frame,'defer',purpose='finding-resolution',finding_id='N1',question={
+            'id':'n1','kind':'technical','text':'Resolve N1?','recommendation':'defer',
+            'options':[{'id':'fix','text':'Fix.'},{'id':'reject','text':'Reject.'},{'id':'defer','text':'Defer to the follow-up.'}]})
+        frame=self.review_change(frame,'resolve',finding_id='N1',disposition='defer',decision_receipt=frame['acceptance'],
+                                 reference='Owner scoped the label out.',evidence={'identity':identity,'reference':'Follow-up P-fixture.'})
+        self.assertEqual(frame['phase'],'ready')
+        outcome=wf.complete(self.store,completion)
+        self.assertEqual(outcome['deferred_review_findings'],[{'id':'N1','description':nit['description'],
+                                                                'reference':'Follow-up P-fixture.','review_id':'RV-fixture'}])
+        self.assertEqual(outcome['task_git_commit']['deferred_review_findings'],outcome['deferred_review_findings'])
 
     def test_task_completion_commit_carries_validated_caller_trailers(self):
         tid=self.task();identity,receipt=self.review_candidate(tid)
