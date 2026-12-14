@@ -1907,9 +1907,9 @@ def task_review_identity(baseline, candidate, task_content):
             'source_digest': hashlib.sha256((candidate['tree']+'\n'+task_content).encode()).hexdigest()}
 
 
-def create_task_commit(root, baseline, candidate, task_id, title):
+def create_task_commit(root, baseline, candidate, task_id, title, trailers=()):
     signing=local_git_policy(root, merge=False, signed=True)
-    message = f'{title}\n\nSkill-Tree-Task: {task_id}'
+    message = f'{title}\n\nSkill-Tree-Task: {task_id}' + ''.join('\n' + trailer for trailer in trailers)
     return local_git_text(root, 'commit-tree', candidate['tree'], signing, '-p', baseline['head'], '-m', message)
 
 

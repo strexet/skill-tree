@@ -2912,10 +2912,27 @@ def verified_implementation_review(store, review_id, identity, scope):
     return review
 
 
+COMMIT_TRAILER=re.compile(r'([A-Za-z][A-Za-z0-9-]{0,63}): (\S[^\r\n]{0,255})')
+
+
+def commit_trailers(value):
+    """Validate caller trailers appended after the Core Skill-Tree-Task trailer."""
+    if value is None:
+        return []
+    if (not isinstance(value,list) or len(value)>8 or len(set(value))!=len(value)
+            or any(not isinstance(item,str) or not COMMIT_TRAILER.fullmatch(item)
+                   or item.split(':',1)[0].casefold()=='skill-tree-task' for item in value)):
+        raise WorkflowError('Commit trailers require up to eight distinct single-line "Token: value" entries other than Skill-Tree-Task')
+    return list(value)
+
+
 def complete_task_commit(store, text, state, task, payload, request_hash, check_inputs):
     entry=state['task_progress'].get(task['id'],{})
     baseline=entry.get('task_git_baseline')
+    trailers=commit_trailers(payload.get('commit_trailers'))
     if baseline is None:
+        if trailers:
+            raise WorkflowError('Commit trailers apply only to a Core scoped task commit')
         return None
     if 'commits' in payload:
         raise WorkflowError('Scoped task completion records the actual Git commit, without caller-supplied refs')
@@ -2931,7 +2948,7 @@ def complete_task_commit(store, text, state, task, payload, request_hash, check_
         actual=workspaces.task_commit_candidate(store.source_root,baseline,candidate['paths'])
         if actual!=candidate:
             raise WorkflowError('The scoped task candidate changed after review')
-        commit=workspaces.create_task_commit(store.source_root,baseline,candidate,task['id'],task['title'])
+        commit=workspaces.create_task_commit(store.source_root,baseline,candidate,task['id'],task['title'],trailers)
         attempt={'commit':commit,'request_sha256':request_hash,'review_id':payload['review_id'],
                  'review_hash':frame.get('orchestration_hash'),'tree':candidate['tree'],
                  'parent':baseline['head'],'ref':baseline['ref'],'checkout':baseline['checkout'],

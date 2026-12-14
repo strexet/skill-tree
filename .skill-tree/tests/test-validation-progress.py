@@ -1908,6 +1908,31 @@ sys.stdin.readline()
         self.assertEqual(self.store.load()['task_progress'][tid]['task_git_attempt']['commit'],head)
         self.assertEqual(wf.complete(self.store,completion)['task_git_commit']['commit'],head)
 
+    def test_task_completion_commit_carries_validated_caller_trailers(self):
+        tid=self.task();identity,receipt=self.review_candidate(tid)
+        frame=self.review_frame({'kind':'task','task_ids':[tid]},identity)
+        request={'id':'behavior','task_id':tid,'check_id':'behavior','attempt_id':receipt['attempt_id']}
+        frame=self.review_change(frame,'checks',identity=identity,reused_checks=[request])
+        frame=self.review_change(frame,'review',identity=identity,review_id='fixture-review',findings=[],reference='Independent fixture review.')
+        completion={'task_id':tid,'review_id':frame['id'],'outcome':'The observable value remains preserved.',
+                    'acceptance':[{'criterion':'Preserve the value.','result':'pass','evidence':['report.json']}],
+                    'source_fingerprints':wf.fingerprints(self.store,['source.py'])}
+        before=self.store.state.read_bytes()
+        for invalid in (['Skill-Tree-Task: T-other'],['No separator'],['Token: value\nInjected: line'],
+                        ['Same: value','Same: value'],'Co-Authored-By: Fixture'):
+            with self.assertRaisesRegex(wf.WorkflowError,'Commit trailers require'):
+                wf.complete(self.store,{**completion,'commit_trailers':invalid})
+        self.assertEqual(self.store.state.read_bytes(),before)
+        self.assertEqual(self.git('rev-parse','HEAD'),identity['head'])
+        trailer='Co-Authored-By: Fixture Agent <agent@example.invalid>'
+        outcome=wf.complete(self.store,{**completion,'commit_trailers':[trailer]})
+        message=self.git('log','-1','--format=%B')
+        self.assertEqual(message,'Feature\n\nSkill-Tree-Task: '+tid+'\n'+trailer)
+        self.assertEqual(self.git('log','-1','--format=%(trailers:key=Co-Authored-By,valueonly)'),
+                         'Fixture Agent <agent@example.invalid>')
+        self.assertEqual(outcome['task_git_commit']['commit'],self.git('rev-parse','HEAD'))
+        self.assertEqual(wf.commit_trailers(None),[])
+
     def controller_with_accepted_leaf(self):
         tid=self.task();identity,receipt=self.review_candidate(tid,controller=True)
         neutral=wf.Store(self.store.source_root,allow_unselected=True,neutral=True)
