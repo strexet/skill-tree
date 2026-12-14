@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "4f2bbf21723778d3c7bea3e6fb3fd9ea9dca2119fb994dc36c17fc4a3d92d0be",
+  "identity": "6d87658097044a66e797c3b284117af40e6e2ffb381158125f158cab37ec474f",
   "operation": "skill-tree-director-setup",
   "operations": {
     "skill-tree-2d": {
@@ -3753,7 +3753,7 @@
     "references/decision-governance.md": "fb19b51337b01f335f572d635b8f0ce9f41abff047fb4f52634fc041e10d3d69",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/director-capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
-    "references/director-workflow.md": "fb63a69e3ee4a8aa64df5def63569cdd86e1439b1b7c9e6fed3c3166ba86bec7",
+    "references/director-workflow.md": "a441d7744e9223cae8d0cd63c91c6af82f03978fe2e57da5fa681cc8232904ea",
     "references/document-rules.md": "6a8500da7426257490a1c7f1234f4f4f4cb705e02e5271b947fb961b38872b69",
     "references/future-workflow.md": "5c83e0d99ab402946225279ddb35f072cbf4e4a49872daf6dc74361d752a2a91",
     "references/history-retention.md": "e1d3c3f0a876441b6fbfecaf4394ae6216cf735905205ee5549a0846fb72aedb",
@@ -3788,7 +3788,7 @@
     "scripts/runtime/common/scripts/director-plan-adapters.py": "7408f8d58663dc9b4c9e4078af56127ccf648ccf4a092a0b637e52b290b424d1",
     "scripts/runtime/common/scripts/director-plans.py": "345c607e333d82f33e666388c402d015d7df6172f4435e7b743ec6fbea227cda",
     "scripts/runtime/common/scripts/director-project-routing.py": "b64542f515ce489aab66368d92c862f91d70e84ca9f43b5edb60d598ef59f620",
-    "scripts/runtime/common/scripts/director-project-setup.py": "93fe41b82b4e33edcc36869155d820ce8ab1d49a6768471c8c1267a12d68a481",
+    "scripts/runtime/common/scripts/director-project-setup.py": "f0e6f1062352e984b454615f90d36a361518622c892361391daa1625fecc38b7",
     "scripts/runtime/common/scripts/director-questions.py": "f10e8d3fb1830bb5a3289148aa94067574e257676a77fc349eafa9a2f8696b34",
     "scripts/runtime/common/scripts/director-release-package.py": "3ce7669d818a26b581066daa94195d0d421d9fff4b1ae9e5a98e422022eefc42",
     "scripts/runtime/common/scripts/director-run.py": "a63bb884413665c60ab56a344beeee493112e453912ea1c7fd7c1c19aa3a013b",

@@ -48,7 +48,7 @@ The controller verifies the target's first-parent history from the recorded laun
 
 ## Shared workspace entry
 
-Run the local `skill-tree-director` launcher. The menu offers project registration before setup and objective intake, status, audit and setup once projects are registered. The service directory is excluded from ordinary product Git staging through a local Git rule. Existing product rules retain priority.
+Run the local `skill-tree-director` launcher. The menu offers project registration before setup and objective intake, status, audit, setup and `package-update` once projects are registered. The `package-update` choice uses the returned `package_update` route. The service directory is excluded from ordinary product Git staging through a local Git rule. Existing product rules retain priority.
 
 Run `project-route` through the installed Director Setup entry before a project operation. Set `operation` to a registered skill identifier or a workspace action. Common actions include `discovery`, `project-read`, `status`, `workspace-status`, `audit`, `diagnose`, `setup`, `intake`, `process`, `implement-next` and `implement-all`. Discovery shows the installed operation catalog and the registered projects. Use the returned Director entry, command and input, or the exact child skill. A child-skill preview exposes requirements for scoped delegation and grants no new effect.
 

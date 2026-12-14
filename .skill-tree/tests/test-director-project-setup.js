@@ -142,7 +142,8 @@ test('installed Setup registers existing, default and custom projects with selec
         fs.writeFileSync(replayRegistryPath,registryBefore);
       }
       const menu=invoke('project-menu');
-      assert.deepEqual(menu.choices,['intake','status','audit','setup']);
+      assert.deepEqual(menu.choices,['intake','status','audit','setup','package-update']);
+      assert.equal(menu.package_update.operation,'package-update');
       assert.deepEqual(menu.projects.map(project=>project.id),['site']);
       assert.equal(menu.projects[0].queue_id,result.queue_id);
       assert.equal(menu.projects[0].core_routing,'guarded');
