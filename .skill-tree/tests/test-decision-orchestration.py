@@ -168,6 +168,11 @@ class OrchestrationTests(unittest.TestCase):
                 with self.assertRaisesRegex(wf.WorkflowError, 'current clean implementation review'):
                     wf.verified_implementation_review(SimpleNamespace(root=canonical, source_root=linked),
                                                       wf.identity('DO'), identity, {'kind':'task','task_ids':[task_id]})
+                review['phase'] = 're-review'
+                store = SimpleNamespace(root=canonical, source_root=canonical)
+                with self.assertRaisesRegex(wf.WorkflowError, 'phase re-review: record a review of the current identity'):
+                    wf.verified_implementation_review(store, wf.identity('DO'), identity,
+                                                      {'kind':'task','task_ids':[task_id]})
 
     def test_claimed_task_run_pins_the_run_profile_for_a_frame_without_run_id(self):
         canonical, linked = self.profile_checkouts()

@@ -2922,6 +2922,15 @@ def checkpoint(store,payload):
             budget['used_seconds']=used
         run.update({k:v for k,v in payload.items() if k not in {'validation_consumed','task_budget_used_seconds'}});validate_run(run);store.save(text,state);return run
 
+REVIEW_PHASE_STEPS={
+    're-review':'record a review of the current identity with orchestration-review',
+    'resolution':'record a resolver decision for each open finding with orchestration-resolve',
+    'fix':'record the fix with orchestration-fix and then a re-review',
+    'checks':'record current check evidence with orchestration-checks',
+    'review':'record the implementation review with orchestration-review',
+}
+
+
 def verified_implementation_review(store, review_id, identity, scope):
     helper=owned_module('skill_tree_decision_orchestration',Path(__file__).with_name('decision-orchestration.py'))
     try:
@@ -2934,7 +2943,9 @@ def verified_implementation_review(store, review_id, identity, scope):
             or any(review['context'].get(key)!=value for key,value in scope.items())
             or review['execution_snapshot']!=orchestration_execution_snapshot(store,review['context'])
             or not review['checks']['passed'] or len(review['review']['findings'])!=len(deferred_review_findings(review))):
-        raise WorkflowError('A current clean implementation review must cover the exact scoped Git identity')
+        step=REVIEW_PHASE_STEPS.get(review['phase'])
+        raise WorkflowError('A current clean implementation review must cover the exact scoped Git identity'
+                            +(f"; the review frame is in phase {review['phase']}: {step}" if step else ''))
     guard_reused_review_checks(store,review)
     return review
 
