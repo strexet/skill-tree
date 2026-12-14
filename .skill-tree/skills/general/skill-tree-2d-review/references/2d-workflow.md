@@ -85,3 +85,11 @@ The report pins the full frame and provides region and seam review rectangles in
 Use `--findings` with a pinned `candidate`, a `scope` containing the asset and view, and the current `brief` revision. Each new entry in `new` records an ID, asset, view, region, severity, brief and pinned before and after evidence. Set severity to `blocking` or `advisory`. An `exact-region` check compares the named `rectangle` against the after image. A `visual` check names a criterion and requires an exact visual observation to produce a verdict.
 
 Save the findings report and supply its exact file pin as `prior` when evaluating the next candidate. The report distinguishes new, persistent and reopened failures and records unverified blocking findings. A renamed or revised brief keeps prior findings applicable in the same asset and view. Supply a pinned owner exception for the original finding, affected region, old and new brief and exact candidate to apply a scoped intentional change. An exception retains the original finding and verified-fix history.
+
+## Review a candidate before promotion
+
+Use `--review-art` with `asset`, `view`, `target_use`, `brief`, candidate `revision` and pinned `base` and `candidate` images. Select `strict` mode and carry the recorded pixel `protection` settings and `scope_sha256` for masked edits and canvas expansion. For an intentional `broad` change, supply the previous brief, a reason and the affected properties in `change`.
+
+The review reevaluates findings against the candidate. A pinned `visual` verdict names the review identity, including both image hashes and the scope hash. Record pass or fail for target, seam, neighbors, full-frame and thumbnail panels and each affected broad-change property, with pinned evidence. Submit the independent owner `approval` record for the exact candidate revision, brief, asset, target use and image digest.
+
+The report states which checks block promotion and retains the current base and candidate pins. An exact whole-image approval is required to advance the working base. A region approval returns the candidate region as a donor.
