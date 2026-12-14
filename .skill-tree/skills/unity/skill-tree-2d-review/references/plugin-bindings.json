@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "091a761bd65635f2a102cfbfb74e2d6d646feeedc5fae1603affc41d09bca299",
+  "identity": "0dfb62aeb80cf461a8465bb153616a7af77fb33fe59b5fba289f9b5aa6c05fa2",
   "operation": "skill-tree-2d-review",
   "operations": {
     "skill-tree-2d": {
@@ -3762,11 +3762,11 @@
     "scripts/2d-art-review.py": "86205735e9db78c380e17a892cb21db27cb71a0129d2b8adb7bf80d57b3fc99f",
     "scripts/2d-brief.py": "370ad1bc19936f68e7296dcabf123f1d0a3a4715004d4fb19730e7297b6e556b",
     "scripts/2d-canon.py": "3e6f19f9adc5fe1b89152bbcb5e119dc7d35370a0b585a9585f3ed5d5c6b3d36",
-    "scripts/2d-edit-candidate.py": "c94d8131c37f66fc90e0ca2280eaba79bc732cef933c38e8e06d9448811afd23",
+    "scripts/2d-edit-candidate.py": "1ca12b1052134175cc4e03f8c23dfc19727e051fbc731f1808c9c3195ea12e2c",
     "scripts/2d-findings.py": "b230879e370ff2edeeb77d8e7650a038fad06c9999de01cc43ca324f29ad65f7",
     "scripts/2d-images.py": "00520ad9b3baad91c260c852a2885e5dc4870df79ed8045ad2cac36b732ff10a",
     "scripts/2d-pixels.py": "67b4cb769c14ff482232dcb00f3c0924fe1f76314b0b4cb53f7b739045f256c1",
-    "scripts/2d-provider.py": "64645ea564cfaaa33ac05643efe8750a17a2045047ecf18ec6686f2acd1a4ae2",
+    "scripts/2d-provider.py": "869952641f74c8c322bd995f381e9eeb306f83839ed01be2990c6a46feb5b828",
     "scripts/2d-regression.py": "aad871fb07d0a633af8f555cf90eca2c335d24ef292630fd7e32d54365a7d9f0",
     "scripts/2d-sources.py": "7a7f211b3a5980027e14def8ba378c616c6461805a2be444c6e6f1862c76f384",
     "scripts/2d-workflow.py": "87bafd40c8a1689701d46483b3cfe33c5c578aac01c231f533c348d458f5ec2b",

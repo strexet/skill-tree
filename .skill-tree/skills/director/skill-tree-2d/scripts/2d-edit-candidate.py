@@ -202,18 +202,19 @@ def provider_output(root, selection, plan, provider, findings, sources):
     sources.require(record["status"] == "succeeded" and record["request_sha256"] == selection["request_sha256"],
                     "Edit requires a current successful provider attempt")
     spec = record["request"]
-    bases = [row for row in spec["images"] if row["role"] == "base" and "crop" not in row]
-    sources.require(len(bases) == 1 and bases[0]["file"]["sha256"] == plan["base"]["image"]["sha256"],
+    bases = [row.get("source", row["file"]) for row in spec["images"]
+             if row["role"] == "base" and ("crop" not in row or "source" in row)]
+    sources.require(len(bases) == 1 and bases[0]["sha256"] == plan["base"]["image"]["sha256"],
                     "Provider attempt used a different base")
     if spec["mask"] is not None:
         sources.require(plan.get("protection", {}).get("mask", {}).get("sha256") == spec["mask"]["sha256"],
                         "Provider attempt used a different mask")
     outputs = record["outcome"]["outputs"]
     sources.require(selection["output"] < len(outputs), "Provider output index is outside the recorded attempt")
-    return outputs[selection["output"]]
+    return outputs[selection["output"]], record["evidence"]
 
 
-def register_promotion(root, plan, candidate, result_path, decision, decision_path, provider, sources):
+def register_promotion(root, plan, candidate, result_path, decision, decision_path, sources):
     base = plan["base"]
     report = decision["findings"]
     findings_path = decision_path.with_name("findings-" + identity(report, sources) + ".json")
@@ -251,11 +252,8 @@ def register_promotion(root, plan, candidate, result_path, decision, decision_pa
             add("donor-region-approval", donor["approval"], retain=True)
         if "occlusion" in plan["placement"]:
             add("destination-occlusion", plan["placement"]["occlusion"], retain=True)
-    if candidate["provider"] is not None:
-        directory = provider.attempt_dir(root, candidate["provider"]["attempt"], sources)
-        for name in ("request", "dispatch", "outcome"):
-            path = (directory / (name + ".json")).relative_to(root).as_posix()
-            add("provider-" + name, sources.file_pin(root, path, "provider " + name), retain=True)
+    for name, evidence in candidate["provider_evidence"].items():
+        add("provider-" + name, evidence, retain=True)
 
     registration = {"asset": base["selection"]["asset"], "revision": plan["revision"], "status": "accepted",
                     "target_use": base["target_use"], "image": candidate["candidate"]["path"],
@@ -300,16 +298,17 @@ def operate(root, request, modules, sources):
         candidate = request.get("candidate")
         attempt = request.get("provider")
         fragment = request.get("fragment")
+        provider_evidence = {}
         if mode == "insert":
             sources.require(candidate is None and attempt is None and fragment is None, "Insertion uses the selected whole donor object")
             candidate = insert_object(root, plan, directory, images, pixels, sources)
         else:
             sources.require((candidate is None) != (attempt is None), "Select one exact candidate file or provider output")
             if attempt is not None:
-                candidate = provider_output(root, attempt, plan, provider, findings, sources)
+                candidate, provider_evidence = provider_output(root, attempt, plan, provider, findings, sources)
         input_path = findings.pinned(root, candidate, "candidate input", sources)
         artifact = {"kind": "2d-edit-candidate", "plan": stored, "input": candidate, "provider": attempt,
-                    "placement_confirmation": confirmation, "fragment": fragment}
+                    "provider_evidence": provider_evidence, "placement_confirmation": confirmation, "fragment": fragment}
         if mode == "broad":
             sources.require(fragment is None, "A broad candidate requires a full image")
             images.image(root, candidate, "broad candidate", sources)
@@ -330,8 +329,9 @@ def operate(root, request, modules, sources):
     findings.pinned(root, candidate["candidate"], "stored candidate", sources)
     findings.pinned(root, candidate["input"], "original candidate", sources)
     if candidate["provider"] is not None:
-        sources.require(provider_output(root, candidate["provider"], plan, provider, findings, sources) == candidate["input"],
-                        "The recorded provider output changed")
+        observed = provider_output(root, candidate["provider"], plan, provider, findings, sources)
+        sources.require(observed == (candidate["input"], candidate["provider_evidence"]),
+                        "The recorded provider output or execution evidence changed")
     if candidate["placement_confirmation"] is not None:
         findings.pinned(root, candidate["placement_confirmation"], "owner placement confirmation", sources)
     if action == "reopen":
@@ -352,5 +352,5 @@ def operate(root, request, modules, sources):
     result = decision | {"review_file": sources.file_pin(root, decision_path.relative_to(root).as_posix(), "edit review")}
     if decision["promotable"]:
         result["registered"] = register_promotion(root, plan, candidate, result_path, decision, decision_path,
-                                                  provider, sources)
+                                                  sources)
     return result

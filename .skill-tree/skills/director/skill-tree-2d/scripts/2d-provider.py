@@ -129,12 +129,18 @@ def source_pins_current(root, spec, findings, sources):
             findings.pinned(root, spec[name], name, sources)
 
 
+def read_attempt_record(root, path, label, sources):
+    raw = path.read_bytes()
+    pin = {"path": path.relative_to(root).as_posix(), "sha256": sources.digest(raw)}
+    return sources.object_record(raw, label), pin
+
+
 def prepared(root, path, attempt, sources):
-    record = sources.object_record((path / "request.json").read_bytes(), "prepared provider request")
+    record, pin = read_attempt_record(root, path / "request.json", "prepared provider request", sources)
     sources.require(record.get("kind") == "2d-provider-request" and record.get("attempt") == attempt
                     and record.get("request_sha256") == sources.digest(encode(record.get("request"))),
                     "The stored provider request is inconsistent")
-    return record
+    return record, pin
 
 
 def staged_input(root, directory, source, label, findings, sources):
@@ -156,35 +162,37 @@ def dispatch_file(path):
     return path / "dispatch.json"
 
 
-def read_dispatch(path, record, sources):
-    dispatch = sources.object_record(dispatch_file(path).read_bytes(), "provider dispatch")
+def read_dispatch(root, path, record, sources):
+    dispatch, pin = read_attempt_record(root, dispatch_file(path), "provider dispatch", sources)
     sources.require(dispatch.get("attempt") == record["attempt"] and dispatch.get("request_sha256") == record["request_sha256"]
                     and dispatch.get("executor") in ("command", "host")
                     and dispatch.get("execution_sha256") == sources.digest(encode(dispatch.get("execution"))),
                     "Stored provider dispatch differs from the prepared attempt")
-    return dispatch
+    return dispatch, pin
 
 
 def reopen(root, path, attempt, findings, sources):
-    record = prepared(root, path, attempt, sources)
+    record, request_pin = prepared(root, path, attempt, sources)
+    evidence = {"request": request_pin}
     issues = []
     try:
         source_pins_current(root, record["request"], findings, sources)
     except (OSError, ValueError) as error:
         issues.append(str(error))
     if dispatch_file(path).is_file():
-        record["dispatch"] = read_dispatch(path, record, sources)
+        record["dispatch"], evidence["dispatch"] = read_dispatch(root, path, record, sources)
         try:
             source_pins_current(root, record["dispatch"]["execution"], findings, sources)
         except (OSError, ValueError) as error:
             issues.append(str(error))
     outcome_path = path / "outcome.json"
     if outcome_path.is_file():
-        outcome = sources.object_record(outcome_path.read_bytes(), "provider outcome")
+        outcome, evidence["outcome"] = read_attempt_record(root, outcome_path, "provider outcome", sources)
         sources.require(outcome.get("kind") == "2d-provider-outcome" and outcome.get("attempt") == attempt
                         and outcome.get("request_sha256") == record["request_sha256"]
                         and outcome.get("status") in STATES and isinstance(outcome.get("outputs"), list)
-                        and "dispatch" in record, "Provider outcome does not match the prepared attempt")
+                        and "dispatch" in record and outcome.get("dispatch_sha256") == evidence["dispatch"]["sha256"],
+                        "Provider outcome does not match the prepared attempt and its exact dispatch")
         for item in outcome["outputs"]:
             try:
                 findings.pinned(root, item, "provider output", sources)
@@ -195,7 +203,7 @@ def reopen(root, path, attempt, findings, sources):
         record["status"] = "in-progress-or-interrupted" if "dispatch" in record else "prepared"
     if issues:
         record.update(status="stale", issues=issues)
-    return record
+    return record | {"evidence": evidence}
 
 
 def claim(root, path, record, reference, executor, findings, sources):
@@ -226,7 +234,7 @@ def claim(root, path, record, reference, executor, findings, sources):
 
 
 def record_outcome(root, path, record, response, executor, images, findings, sources):
-    dispatch = read_dispatch(path, record, sources)
+    dispatch, dispatch_pin = read_dispatch(root, path, record, sources)
     sources.require(dispatch["executor"] == executor, "Provider response must use the original dispatch channel")
     fields = {"status", "outputs", "reference", "usage", "duration_ms", "message"}
     sources.require(isinstance(response, dict) and response.keys() <= fields
@@ -251,7 +259,7 @@ def record_outcome(root, path, record, response, executor, images, findings, sou
     duration = response.get("duration_ms")
     sources.require(duration is None or type(duration) is int and duration >= 0, "Invalid provider duration")
     outcome = {"kind": "2d-provider-outcome", "attempt": record["attempt"], "request_sha256": record["request_sha256"],
-               **response, "outputs": pins}
+               "dispatch_sha256": dispatch_pin["sha256"], **response, "outputs": pins}
     sources.publish_record(path / "outcome.json", outcome)
     return reopen(root, path, record["attempt"], findings, sources)
 
@@ -352,7 +360,7 @@ def operate(root, request, images, findings, sources):
         if action == "execute":
             return execute(root, path, record, images, findings, sources)
     if action in ("claim", "record"):
-        record = prepared(root, path, attempt, sources)
+        record, _ = prepared(root, path, attempt, sources)
         sources.require(request["request_sha256"] == record["request_sha256"], "The declared provider request fingerprint changed")
         if action == "claim":
             return record | {"status": "dispatched", "dispatch": claim(root, path, record, request["reference"],

@@ -143,6 +143,29 @@ class EditTests(unittest.TestCase):
         self.assertEqual(result["blockers"], ["visual-regressions"])
         self.assertEqual(result["next_base"], artifact["candidate"])
 
+    def test_cropped_provider_handoff_and_replaced_outcome_record(self):
+        plan = self.edit("plan", spec=self.spec | {"destination": {"mask": self.gray("mask.png", {(2, 1)})}})["file"]
+        crop_pin = self.write("crop.png", PNG(1, 1, (([0, 0, 1, 1], [20, 52, 110, 255]),)))
+        crop = {"name": "clasp", "frame": "top-left source pixels", "origin": [2, 1], "size": [1, 1]}
+        spec = {"provider": {"id": "fixture", "routes": ["crop-only"], "settings": []}, "prompt": "Repair a clasp.",
+                "images": [{"role": "base", "file": crop_pin, "source": self.base, "crop": crop}]}
+        prepared = self.call(("--provider-run",), {"action": "prepare", "attempt": "crop1", "spec": spec})
+        selection = {"attempt": "crop1", "request_sha256": prepared["request_sha256"]}
+        self.call(("--provider-run",), selection | {"action": "claim", "reference": "fixture-host"})
+        raw = prepared["output_directory"] + "/fixture.png"
+        changed = [80, 90, 50, 255]
+        self.write(raw, PNG(1, 1, (([0, 0, 1, 1], changed),)))
+        recorded = self.call(("--provider-run",), selection | {"action": "record",
+                             "result": {"status": "succeeded", "reference": "fixture-host", "outputs": [raw]}})
+        fragment = {"source_origin": [0, 0], "size": [1, 1], "destination": [2, 1]}
+        result = self.edit("compose", plan=plan, provider=selection | {"output": 0}, fragment=fragment)
+        self.assertEqual(self.rgba(result["candidate"]["path"])[28:32], bytes(changed))
+        self.assertEqual(result["provider_evidence"], recorded["evidence"])
+        outcome = recorded["evidence"]["outcome"]["path"]
+        self.write(outcome, recorded["outcome"] | {"reference": "replacement-record"})
+        self.assertIn("provider output or execution evidence changed",
+                      self.edit("reopen", plan=plan, status=2)["error"])
+
     def test_legacy_accepted_base_requires_matching_whole_image_approval(self):
         base = self.base_revision | {"revision": "legacy"}
         self.call(("--sources", "register"), base | {"status": "accepted", "image": "base.png", "target_use": "model"})
