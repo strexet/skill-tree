@@ -182,6 +182,12 @@ test('installed Setup registers existing, default and custom projects with selec
       assert.equal(fullCycle.execution, 'project-skill');
       assert.equal(fullCycle.child_skill, path.join(root,'.agents/skills/skill-tree-full-cycle/SKILL.md'));
       assert.deepEqual(fs.readFileSync(path.join(root,'.skill-tree/documents/future.md')), beforeFullCycle);
+      assert.throws(() => invoke('project-route',{operation:'skill-tree-full-cycle',project_id:'site',
+        task_ids:['T-00000000-0000-4000-8000-000000000000']}), /Full Cycle starts from a fresh intake\. Route an existing Ready task through implement-next/);
+      const next = invoke('project-route',{operation:'implement-next',project_id:'site'});
+      assert.ok(next.limitations.includes('director-dispatch-external-commit-separate-pr-delivery'), JSON.stringify(next));
+      assert.ok(!invoke('project-route',{operation:'implement-next',project_id:'site',route:'direct'}).limitations
+        .includes('director-dispatch-external-commit-separate-pr-delivery'));
       assert.equal(git(root,'rev-parse','HEAD'),head);
       assert.equal(invoke('project-route',{operation:'intake',project_id:'site'}).project.id, 'site');
       assert.equal(invoke('project-route',{operation:'project-read'}).project.id, 'site');
