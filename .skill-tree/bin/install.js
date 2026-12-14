@@ -556,6 +556,14 @@ async function main(argv = process.argv.slice(2), {promptFactory} = {}) {
     const composer = require(path.join(source, "lib/composer.js"));
     const flavors = flavorNames(source);
     const prior = manager.receipt(target);
+    if (args.verify && !args.flavor && !prior) {
+      if (!rawOptions && directorRuntime.workspaceDescriptor(target)) {
+        const providers = !args.only.length && !args.all ? [] : selectedProviders(args, matrix);
+        console.log(directorRuntime.installDirector(target, source, providers, {dryRun: args.dryRun, verify: true}));
+        return 0;
+      }
+      throw Error("No installed Skill Tree profile to verify at the target. Pass --flavor <name> for a direct profile or --flavor director for a Director workspace.");
+    }
     if (args.uninstall && namedDirector && prior && prior.flavor !== "director") {
       throw Error("The selected direct profile is " + prior.flavor + ". Director has no ownership to uninstall at this target.");
     }

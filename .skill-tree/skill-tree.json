@@ -7231,7 +7231,7 @@
   "role": "source",
   "source_digests": {
     ".skill-tree/bin/compose.js": "a76cc67f569a0eed011baff1fa3f0a75354263af8ab67493a09005a399f134b4",
-    ".skill-tree/bin/install.js": "f77be070a4200d6ad0b7c6b81e99311b952e7b7eb53b9b352e592830fd30a99e",
+    ".skill-tree/bin/install.js": "bd5f55e9b4881dab71e4d909354835f8f4d57b00f47af99756fe3491fa4434ce",
     ".skill-tree/common/references/2d-workflow.md": "5d9d4b845fcb4cd9fa90cd49d39322873d75b0dfc72530fb15dbda33d5ab6817",
     ".skill-tree/common/references/3d-authoring-roles.md": "9983b41a3b78f7a359cf10572ba42a30bae63629661f7ee13c5a471d572306f9",
     ".skill-tree/common/references/3d-stages.md": "4c829938e698b50fbbcaf87f79647382d9091fc8f7061eb12cf8b0e96efcb10f",
@@ -7418,7 +7418,7 @@
     ".skill-tree/documents/features.md": "f6fcab1b248f9cada31199949a70f233845f03ae852aa98a4962640ff39c30bf",
     ".skill-tree/documents/future.md": "05a1f55b7a7202ce1a56bb01919c016110a355ca8de0fe746183d6e62853e634",
     ".skill-tree/documents/implementation-plan.md": "4a5f573aed129e25d7596c82168778a378fac6a90c5762b98a6646c537bba02e",
-    ".skill-tree/documents/install.md": "d457cdc41b01d9e7ddbdf692e52a5b8b28acb439c9cc390904a09c561102c087",
+    ".skill-tree/documents/install.md": "8c923834adec4a99a9faf3d84cd3f15e3b84e096a8ce3104a5faad5c07dba6c5",
     ".skill-tree/documents/installation-architecture.md": "e9d4d44c27100e84b39924bcfd532eda8b64dd10e6e4afe969912effb87a0cb1",
     ".skill-tree/documents/manual-target-update.md": "d519eb7d0b4593bb820a5a79fa4025c3a663439baf3f018638da8069f03ffa2a",
     ".skill-tree/documents/matched-workflow-latency.md": "3fb6eb1e5bac83aa28e578c7103b820189cde586c94ab31ec2581bfaca8ec1da",
