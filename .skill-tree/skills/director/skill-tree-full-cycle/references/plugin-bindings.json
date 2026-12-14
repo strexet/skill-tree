@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "1872fd5e92e36549e8ba2c959f07a8bf489d12be7f1d77ef4779a99bbe4dddc3",
+  "identity": "46ecbda5369371d2a5ea23ab9950883848b2971e4fc063268d21ed696bbff46c",
   "operation": "skill-tree-full-cycle",
   "operations": {
     "skill-tree-2d": {
@@ -3754,7 +3754,7 @@
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/document-rules.md": "6a8500da7426257490a1c7f1234f4f4f4cb705e02e5271b947fb961b38872b69",
     "references/full-cycle.md": "377836945b5fa8dc11149adcd2dc7845ce48e969d16b138f0f370c018c309045",
-    "references/future-workflow.md": "5c83e0d99ab402946225279ddb35f072cbf4e4a49872daf6dc74361d752a2a91",
+    "references/future-workflow.md": "c7135f4dd0d35635cae166a510002faedecd686ef59d088f6c3ed15a06bcb6cf",
     "references/history-retention.md": "e1d3c3f0a876441b6fbfecaf4394ae6216cf735905205ee5549a0846fb72aedb",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/orchestration.md": "83cebbc9deabf318e70a4386b6ebb2cd2cda9d532d3f3233d7dda518f03ccd3b",
@@ -3765,7 +3765,7 @@
     "references/project-profile.md": "8a0491ebe4a2533de0f799a73d95866516d24591572eb291fa05d2e88379f497",
     "references/run-workspaces.md": "e675a9c66e180378df80b0b9662e1bbbfb1aa951282f8d37f3304939b6b9802c",
     "references/validation-policy.md": "3658cf7ce1a08fe31c6e9ef4e1d7360dd9aa5cbcdefae3321671b7f606e73afe",
-    "references/workflow-metadata.md": "725687420f74c799f5e9e90c4608da5ae0b52295305cca129f0a7c15b9a530aa",
+    "references/workflow-metadata.md": "af751cb47e199f63dfd0079f364d3f0abcaa7522938935b9388cd92c18213b1b",
     "scripts/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "f62178b41469fa6329a0415901e4b71a070bcee6c5b9ecbfa0d578e2809593dd",
@@ -3787,7 +3787,7 @@
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
     "scripts/validate-future-document.py": "54647bb7dc7b7ec670d29a2f395b3bee53b90ff37bc646ce5d3aa98d562518d5",
-    "scripts/workflow-state.py": "392489e97df934833682c94c2aa098966038776aac5ad7a369eca1dc2b706ac7",
+    "scripts/workflow-state.py": "eb26b9371ec634d32443352c9374f2723f4d98c9149589b6bbdc66847a4e5b04",
     "scripts/workflow-usage.py": "be2519264aef82b6dbdc3656743049bb66fb61faa20548968f200250e7899113"
   },
   "packages": {},

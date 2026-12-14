@@ -605,7 +605,7 @@ class WorkflowStateTests(unittest.TestCase):
         actual = self.promote(consumer,'Consumer implementation')
         self.assertEqual(actual['depends_on'],[accepted['id']])
 
-    def test_group_preview_displays_missing_pending_promotion_evidence(self):
+    def test_group_preview_displays_recorded_pending_resolution(self):
         payload = self.pending_hint_batch([
             {**self.pending_hint_item('Dependent request','followup',['@earlier']),'topic':'dependent'},
             self.pending_hint_item('Prerequisite request','earlier'),
@@ -615,16 +615,17 @@ class WorkflowStateTests(unittest.TestCase):
             'dispositions':{prerequisite['id']:{'status':'resolved','reason':'Archive the earlier request.'}},'tasks':[]})
         preview = wf.group_selection(self.store,{'queue':'pending','topic':'dependent'})
         self.assertEqual(preview['outside_pending_dependencies'],[])
-        self.assertEqual(preview['unresolved_pending_dependencies'],[prerequisite['id']])
+        self.assertEqual(preview['unresolved_pending_dependencies'],[])
+        self.assertEqual(preview['resolved_pending_dependencies'],[prerequisite['id']])
         self.assertEqual(preview['ids'],[consumer['id']])
         legacy = self.pending('Independent legacy request')
         code, rows = self.future_command('pending','--names',consumer['id'],legacy['id'])
         self.assertEqual(code,0)
         by_id = {row['id']:row for row in rows}
-        self.assertEqual(by_id[consumer['id']]['unresolved_pending_dependencies'],[prerequisite['id']])
+        self.assertEqual(by_id[consumer['id']]['resolved_pending_dependencies'],[prerequisite['id']])
+        self.assertEqual(by_id[consumer['id']]['unresolved_pending_dependencies'],[])
         self.assertNotIn('unresolved_pending_dependencies',by_id[legacy['id']])
-        with self.assertRaisesRegex(wf.WorkflowError,'Pending prerequisite'):
-            self.promote(consumer,'Dependent implementation')
+        self.assertEqual(self.promote(consumer,'Dependent implementation')['depends_on'],[])
 
 
     def pending_split_fixture(self):
