@@ -536,6 +536,29 @@ class OrchestrationTests(unittest.TestCase):
         frame=self.change(frame,'review',identity=self.identity(),review_id='review-after-evidence',findings=[],reference='Clean re-review.')
         self.assertEqual(frame['phase'],'ready')
 
+    def test_owner_carries_an_accepted_plan_across_a_narrowed_authority(self):
+        frame=self.plan_ready();frame=self.change(frame,'implement',identity=self.identity(),reference='Synthetic implementation.')
+        narrowed=self.authority(revision=2,constraints=['Isolated fixture decisions only; the stand half of criterion two moves to a successor task.'])
+        owner={'kind':'owner-message','reference':'Owner narrowed one acceptance line and keeps the plan.'}
+        before=self.snapshot()
+        with self.assertRaisesRegex(flow.OrchestrationError,'traceable owner evidence'):
+            self.change(frame,'switch-mode',mode=frame['mode'],authority=narrowed,retain_plan_acceptance=True)
+        with self.assertRaisesRegex(flow.OrchestrationError,'keeps the decision mode'):
+            self.change(frame,'switch-mode',mode='manual',authority=narrowed,evidence=owner,retain_plan_acceptance=True)
+        with self.assertRaisesRegex(flow.OrchestrationError,'explicit Boolean'):
+            self.change(frame,'switch-mode',mode=frame['mode'],authority=narrowed,evidence=owner,retain_plan_acceptance='yes')
+        self.assertEqual(self.snapshot(),before)
+        carried=self.change(frame,'switch-mode',mode=frame['mode'],authority=narrowed,evidence=owner,retain_plan_acceptance=True)
+        self.assertEqual((carried['phase'],carried['authority']),('checks',narrowed))
+        self.assertEqual(carried['plan_acceptance'],frame['plan_acceptance'])
+        self.assertEqual(carried['history'][-1]['detail']['retained_plan_acceptance']['evidence'],owner)
+        self.assertEqual(self.action(carried)['action'],'phase')
+        ready=self.change(carried,'checks',identity=self.identity(),results=[{'id':'unit','status':'passed','reference':'Synthetic test evidence.'}])
+        ready=self.change(ready,'review',identity=self.identity(),review_id='review-after-narrowing',findings=[],reference='Clean review.')
+        self.assertEqual(ready['phase'],'ready');flow.fresh_plan(self.store,ready)
+        reset=self.change(ready,'switch-mode',mode=frame['mode'],authority=self.authority(revision=3),evidence=owner)
+        self.assertEqual(reset['phase'],'plan-review');self.assertIsNone(reset['plan_acceptance'])
+
     def test_resume_refreshes_actor_bytes_and_invalidates_changed_source_evidence(self):
         frame=self.change(self.start(),'question',question=self.question(),purpose='decision');context={**self.context(),'content_fingerprint':sha('formatted bytes')};frame=self.change(frame,'resume',context=context);self.assertEqual(self.action(frame)['input']['context']['content_fingerprint'],context['content_fingerprint']);frame=self.prepare(frame);before=self.snapshot()
         with self.assertRaises(flow.OrchestrationError):self.change(frame,'resume',context={**context,'content_fingerprint':sha('new bytes while actor pending')})

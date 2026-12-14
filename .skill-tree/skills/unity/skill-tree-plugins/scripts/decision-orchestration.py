@@ -250,8 +250,19 @@ def no_pending(store,frame):
     require(not decision or not dg._pending(decision),'Reconcile the original pending actor before changing phases or inputs')
 
 
+def carried_plan(frame):
+    """An owner kept the accepted plan across an authority change of the same mode."""
+    carried=frame.get('plan_reaffirmation')
+    return bool(carried and frame['plan'] and frame['plan_acceptance'] is not None
+                and carried['plan_digest']==frame['plan']['digest'] and carried['mode']==frame['mode']
+                and carried['authority_digest']==digest(frame['authority'])
+                and carried['previous_plan_acceptance']==frame['plan_acceptance'])
+
+
 def fresh_plan(store,frame):
-    require(frame['plan_acceptance'] is not None,'A current accepted plan is required');accepted(store,frame,frame['plan_acceptance'],'plan','specification-acceptance')
+    require(frame['plan_acceptance'] is not None,'A current accepted plan is required')
+    if carried_plan(frame):return
+    accepted(store,frame,frame['plan_acceptance'],'plan','specification-acceptance')
 
 
 def clear_decision(store,frame):
@@ -453,10 +464,22 @@ def mutate(store,command,payload):
                 if mode==frame['mode'] and authority==frame['authority']:return deepcopy(frame)
                 evidence=payload.get('evidence')
                 if evidence is not None:require(isinstance(evidence,dict) and evidence.get('kind') in {'owner-message','submitted-answer'} and text(evidence.get('reference')),'Explicit mode evidence requires a traceable submitted owner input')
+                retain=payload.get('retain_plan_acceptance',False);require(type(retain) is bool,'Plan carry-forward requires an explicit Boolean')
                 detail={'previous_mode':frame['mode'],'previous_authority':deepcopy(frame['authority']),'previous_acceptance':deepcopy(frame['acceptance']),'previous_plan_acceptance':deepcopy(frame['plan_acceptance']),'evidence':deepcopy(evidence),'source':'submitted-owner-input' if evidence is not None else 'explicit-host-api'};decision=ledger(store,frame)
-                if decision:dg_change(buffer,decision,'switch',{'mode':mode,'authority':authority})
-                frame.update(mode=mode,authority=authority,acceptance=None,plan_acceptance=None,prerequisites=[])
-                if frame['plan']:frame['phase']='plan-review'
+                if retain:
+                    require(evidence is not None,'Keeping the accepted plan across an authority change requires traceable owner evidence')
+                    require(mode==frame['mode'],'Plan carry-forward keeps the decision mode; a mode change returns to plan review')
+                    require(frame['plan'] is not None and frame['plan_acceptance'] is not None and frame['phase'] not in {'research','plan','plan-review'},'Plan carry-forward requires a currently accepted plan')
+                    require(not frame['resolutions'] and not frame['prerequisites'],'Settle current finding resolutions and prerequisites before carrying the plan forward')
+                    require(not decision or decision['acceptance'] is not None,'Answer or reconcile the open question before carrying the plan forward')
+                    fresh_plan(store,frame)
+                    frame['plan_reaffirmation']={'plan_digest':frame['plan']['digest'],'mode':mode,'authority_digest':digest(authority),'previous_authority_digest':digest(frame['authority']),'previous_plan_acceptance':deepcopy(frame['plan_acceptance']),'evidence':deepcopy(evidence)}
+                    detail['retained_plan_acceptance']=deepcopy(frame['plan_reaffirmation'])
+                    frame.update(authority=authority,question_decision_id=None,question_context=None,acceptance=None,prepared_actor=None)
+                else:
+                    if decision:dg_change(buffer,decision,'switch',{'mode':mode,'authority':authority})
+                    frame.update(mode=mode,authority=authority,acceptance=None,plan_acceptance=None,prerequisites=[])
+                    if frame['plan']:frame['phase']='plan-review'
             elif command=='accept-decision':
                 decision=ledger(store,frame);require(decision is not None,'A current question is required');updated=dg_change(buffer,decision,'accept',{})
                 if frame['acceptance']==updated['acceptance']:return deepcopy(frame)
