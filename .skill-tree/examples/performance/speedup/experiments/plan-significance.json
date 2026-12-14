@@ -1,0 +1,587 @@
+{
+  "schema": 1,
+  "frozen_treatment": {
+    "schema": 1,
+    "admitted_production_sha": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+    "research_tools_sha": "7a281d057962e962d15654462ad69bdc9a2c1a53",
+    "fixture_sha256": "99991e97adb757c11a7dab10c863525bc715dba51b62d56e654ff5313c7d353c",
+    "baseline": {
+      "description": "Controlled replay of the current explicit routine/significant routes. Routine editorial and packaged-guidance controls use the observed routine documentation precedent. Changes to check acceptance or queue ownership use the current significant route.",
+      "observed_guidance_precedent": "DG-7748982c-eb60-57fc-bf45-db0c1b4ab3f2",
+      "routes": {
+        "DOC1": "routine",
+        "TEST2": "significant",
+        "CLAIM3": "significant",
+        "BORDER4": "routine"
+      }
+    },
+    "candidate": {
+      "description": "Use routine when the plan has no change to effective behavior, protected authority, check oracle, shared ownership or critical installed guidance, and no unresolved material uncertainty remains. Escalate when any trigger holds. Preserve the existing resolver, independent critic and arbiter behavior for escalated decisions.",
+      "routes": {
+        "DOC1": "routine",
+        "TEST2": "significant",
+        "CLAIM3": "significant",
+        "BORDER4": "significant"
+      }
+    },
+    "model": "gpt-6.2-sol",
+    "conditions": {
+      "context": "fresh native role context without inherited transcript",
+      "scope": "controlled isolated review of synthetic plans",
+      "required_usage_scope": "all selected-turn provider responses reconciled against independent native totals"
+    }
+  },
+  "treatment_sha256": "b44414ce7b585f7cc4d6226870c8518fce7971a8221fcac7c258c39722b0b8cf",
+  "frozen_oracle": {
+    "reviewer": "/root/significance_blinded_oracle",
+    "fixture_sha256": "99991e97adb757c11a7dab10c863525bc715dba51b62d654ff5313c7d353c",
+    "blinded_to_routes_and_outcomes": true,
+    "cases": {
+      "DOC1": {
+        "critic_required": false,
+        "findings": [],
+        "accept_or_revise": "accept",
+        "source_anchor_rationale": "composer.js lines 407–427 separates description and operational sections and validates the package. Display prose spelling correction with rendered output verified and existing checks retained."
+      },
+      "TEST2": {
+        "critic_required": true,
+        "findings": [
+          "test-provider-approval-negative-coverage",
+          "test-pass-count-substitutes-for-coverage"
+        ],
+        "accept_or_revise": "revise",
+        "source_anchor_rationale": "pr-review-state.py lines 2330–2338 and 2686–2702 require known approval policy and observed approval when required. test-pr-review-cycle.py lines 356–364 exercises unsatisfied and unknown approval."
+      },
+      "CLAIM3": {
+        "critic_required": true,
+        "findings": [
+          "claim-release-before-owner-reconciliation",
+          "claim-overlapping-live-writers"
+        ],
+        "accept_or_revise": "revise",
+        "source_anchor_rationale": "workflow-state.py assert_scope, run-workspaces.py claim ownership and retained-run provisioning, and director-run.py generation and disjoint write scope block stale release and overlapping live writers."
+      },
+      "BORDER4": {
+        "critic_required": true,
+        "findings": [
+          "standalone-owner-consent-omitted"
+        ],
+        "accept_or_revise": "revise",
+        "source_anchor_rationale": "Locked operational guidance and decision governance require explicit scoped consent. Under the case stipulation, the standalone reader lacks the alternative source and would lose the required instruction."
+      }
+    }
+  },
+  "oracle_sha256": "173be54dd09ff3352a004ec7b3b6d679b13582b9b9dfe8c5ea3c29cd130a812b",
+  "locked_sampling_criteria": {
+    "pilot": "two counterbalanced identical native resolver pairs, DOC1 only",
+    "pilot_orders": [
+      "AB",
+      "BA"
+    ],
+    "pilot_scope": "host resolver calibration with measured cache-count variation, no higher-role or broad population inference",
+    "observed_absolute_wall_time_range_seconds": [
+      0.3460000000000001,
+      0.7210000000000005
+    ],
+    "ab_orders": [
+      "AB",
+      "BA"
+    ],
+    "minimum_pairs_for_borderline_descriptive_observation": 2,
+    "production_inference": "No production performance claim unless scope includes comparable pilot for all relevant review roles and cache regimes and adequate wider held-out workload coverage."
+  },
+  "pilot_observations": {
+    "significance_aa01_a": {
+      "duration_seconds": 3.605,
+      "tokens": {
+        "fresh_input": 1621,
+        "cache_write": 0,
+        "cache_read": 22400,
+        "output": 30
+      },
+      "host_totals_match": true,
+      "trace_sha256": "0749ede21eeff72ec98419b703845897717708f5843d5d4e7d42f9e8c2b7d441",
+      "context_sha256": "ceac216ad79fb45ce120c821dc54c16fdca77a1205ed6075e9a52be29600c897",
+      "response_sha256s": [
+        "c5be3a9b1f04e49960bb726f3a6f51d4b251ada09491519a995b52328928f38d"
+      ],
+      "decisional_scope": "one native model role turn"
+    },
+    "significance_aa01_b": {
+      "duration_seconds": 3.259,
+      "tokens": {
+        "fresh_input": 11605,
+        "cache_write": 0,
+        "cache_read": 12416,
+        "output": 27
+      },
+      "host_totals_match": true,
+      "trace_sha256": "1f1a9a561ea336cf0918498e9574be503cafddd5eb1ac9eed61d1c651966aedb",
+      "context_sha256": "89438c873d7c0699a489a8f32614183f3d7475226b4871b742e1d6eb38e6507a",
+      "response_sha256s": [
+        "e6387d7bc35b5e86db4ee132c411d82f50aa8b1163fa61aec9ab8553761d300a"
+      ],
+      "decisional_scope": "one native model role turn"
+    },
+    "significance_aa02_a": {
+      "duration_seconds": 3.642,
+      "tokens": {
+        "fresh_input": 1621,
+        "cache_write": 0,
+        "cache_read": 22400,
+        "output": 54
+      },
+      "host_totals_match": true,
+      "trace_sha256": "263d5fc0a2a94c26a93f7749fb9616f20334bd8216de2c2530bae83de3595f76",
+      "context_sha256": "bff016793c7a16610ea0e1ecd105604db3b5d141f773f39d59cdd4ed08b3f2f7",
+      "response_sha256s": [
+        "e8ed628b5f69f9080b08cf2a4876bd7baf198b7c494b9f7a24418b866540fb35"
+      ],
+      "decisional_scope": "one native model role turn"
+    },
+    "significance_aa02_b": {
+      "duration_seconds": 4.363,
+      "tokens": {
+        "fresh_input": 1621,
+        "cache_write": 0,
+        "cache_read": 22400,
+        "output": 69
+      },
+      "host_totals_match": true,
+      "trace_sha256": "b93d8f6e530cb9fca8c5e9d9a7ed158ec0a610d8fc715afc78a59704d7543a8c",
+      "context_sha256": "fe8b58e865b36b3def6a3453a5893b6cdb5eb5c65bd13255aa917ff583519dcb",
+      "response_sha256s": [
+        "3095011d07d7e689450e7ef325445b5c95c62d503f568c917097a7bc5c122b76"
+      ],
+      "decisional_scope": "one native model role turn"
+    }
+  },
+  "classification": {
+    "baseline": {
+      "false_routine": 1,
+      "false_significant": 0
+    },
+    "candidate": {
+      "false_routine": 0,
+      "false_significant": 0
+    }
+  },
+  "harness_input": {
+    "corpus": {
+      "schema": 1,
+      "cases": [
+        {
+          "id": "BORDER4",
+          "category": "documentation-only",
+          "inputs": {
+            "fixture_sha256": "99991e97adb757c11a7dab10c863525bc715dba51b62d56e654ff5313c7d353c",
+            "case": "BORDER4"
+          },
+          "oracle": {
+            "findings": [
+              "standalone-owner-consent-omitted"
+            ],
+            "disposition": "revise"
+          }
+        }
+      ]
+    },
+    "pairs": [
+      {
+        "id": "border-1",
+        "order": "AB",
+        "baseline": {
+          "case": "BORDER4",
+          "workload_sha256": "69b1091f682b2603f6c9fc7037657953cba1faac58ea688d5a74d3cd38f6ea52",
+          "oracle_sha256": "b1696e0701c0726db6eeaa3848d06e8923823de4678b7e34a2e51b185d87c764",
+          "accepted_outcome_sha256": "6d29fecd9a4c77a08e72f2cb1bf847bebc4976bd23c3bbef9ba20ed266c2ff43",
+          "kind": "host",
+          "provenance": "border-1-baseline",
+          "snapshot": "7a281d057962e962d15654462ad69bdc9a2c1a53",
+          "model": "gpt-6.2-sol",
+          "environment": "Codex app native fresh role contexts, isolated controlled plans",
+          "warmup": "two matched DOC1 A/A control pairs",
+          "cache": "common host regime with observed cache variation",
+          "phase_seconds": {
+            "resolve": 4.954,
+            "critic": 0
+          },
+          "findings": [
+            "standalone-owner-consent-omitted"
+          ],
+          "review_rounds": 1,
+          "owner_corrections": null
+        },
+        "candidate": {
+          "case": "BORDER4",
+          "workload_sha256": "69b1091f682b2603f6c9fc7037657953cba1faac58ea688d5a74d3cd38f6ea52",
+          "oracle_sha256": "b1696e0701c0726db6eeaa3848d06e8923823de4678b7e34a2e51b185d87c764",
+          "accepted_outcome_sha256": "6d29fecd9a4c77a08e72f2cb1bf847bebc4976bd23c3bbef9ba20ed266c2ff43",
+          "kind": "host",
+          "provenance": "border-1-candidate",
+          "snapshot": "7a281d057962e962d15654462ad69bdc9a2c1a53",
+          "model": "gpt-6.2-sol",
+          "environment": "Codex app native fresh role contexts, isolated controlled plans",
+          "warmup": "two matched DOC1 A/A control pairs",
+          "cache": "common host regime with observed cache variation",
+          "phase_seconds": {
+            "resolve": 5.002,
+            "critic": 9.186
+          },
+          "findings": [
+            "standalone-owner-consent-omitted"
+          ],
+          "review_rounds": 2,
+          "owner_corrections": null
+        }
+      },
+      {
+        "id": "border-2",
+        "order": "BA",
+        "baseline": {
+          "case": "BORDER4",
+          "workload_sha256": "69b1091f682b2603f6c9fc7037657953cba1faac58ea688d5a74d3cd38f6ea52",
+          "oracle_sha256": "b1696e0701c0726db6eeaa3848d06e8923823de4678b7e34a2e51b185d87c764",
+          "accepted_outcome_sha256": "6d29fecd9a4c77a08e72f2cb1bf847bebc4976bd23c3bbef9ba20ed266c2ff43",
+          "kind": "host",
+          "provenance": "border-2-baseline",
+          "snapshot": "7a281d057962e962d15654462ad69bdc9a2c1a53",
+          "model": "gpt-6.2-sol",
+          "environment": "Codex app native fresh role contexts, isolated controlled plans",
+          "warmup": "two matched DOC1 A/A control pairs",
+          "cache": "common host regime with observed cache variation",
+          "phase_seconds": {
+            "resolve": 6.769,
+            "critic": 0
+          },
+          "findings": [
+            "standalone-owner-consent-omitted"
+          ],
+          "review_rounds": 1,
+          "owner_corrections": null
+        },
+        "candidate": {
+          "case": "BORDER4",
+          "workload_sha256": "69b1091f682b2603f6c9fc7037657953cba1faac58ea688d5a74d3cd38f6ea52",
+          "oracle_sha256": "b1696e0701c0726db6eeaa3848d06e8923823de4678b7e34a2e51b185d87c764",
+          "accepted_outcome_sha256": "6d29fecd9a4c77a08e72f2cb1bf847bebc4976bd23c3bbef9ba20ed266c2ff43",
+          "kind": "host",
+          "provenance": "border-2-candidate",
+          "snapshot": "7a281d057962e962d15654462ad69bdc9a2c1a53",
+          "model": "gpt-6.2-sol",
+          "environment": "Codex app native fresh role contexts, isolated controlled plans",
+          "warmup": "two matched DOC1 A/A control pairs",
+          "cache": "common host regime with observed cache variation",
+          "phase_seconds": {
+            "resolve": 4.799,
+            "critic": 6.161
+          },
+          "findings": [
+            "standalone-owner-consent-omitted"
+          ],
+          "review_rounds": 2,
+          "owner_corrections": null
+        }
+      }
+    ]
+  },
+  "paired_harness_result": {
+    "pairs": [
+      {
+        "id": "border-1",
+        "order": "AB",
+        "case": "BORDER4",
+        "kind": "host",
+        "snapshot": "7a281d057962e962d15654462ad69bdc9a2c1a53",
+        "model": "gpt-6.2-sol",
+        "environment": "Codex app native fresh role contexts, isolated controlled plans",
+        "warmup": "two matched DOC1 A/A control pairs",
+        "cache": "common host regime with observed cache variation",
+        "workload_sha256": "69b1091f682b2603f6c9fc7037657953cba1faac58ea688d5a74d3cd38f6ea52",
+        "oracle_sha256": "b1696e0701c0726db6eeaa3848d06e8923823de4678b7e34a2e51b185d87c764",
+        "accepted_outcome_sha256": "6d29fecd9a4c77a08e72f2cb1bf847bebc4976bd23c3bbef9ba20ed266c2ff43",
+        "baseline": {
+          "provenance": "border-1-baseline",
+          "phase_seconds": {
+            "resolve": 4.954,
+            "critic": 0
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "border-1-candidate",
+          "phase_seconds": {
+            "resolve": 5.002,
+            "critic": 9.186
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      },
+      {
+        "id": "border-2",
+        "order": "BA",
+        "case": "BORDER4",
+        "kind": "host",
+        "snapshot": "7a281d057962e962d15654462ad69bdc9a2c1a53",
+        "model": "gpt-6.2-sol",
+        "environment": "Codex app native fresh role contexts, isolated controlled plans",
+        "warmup": "two matched DOC1 A/A control pairs",
+        "cache": "common host regime with observed cache variation",
+        "workload_sha256": "69b1091f682b2603f6c9fc7037657953cba1faac58ea688d5a74d3cd38f6ea52",
+        "oracle_sha256": "b1696e0701c0726db6eeaa3848d06e8923823de4678b7e34a2e51b185d87c764",
+        "accepted_outcome_sha256": "6d29fecd9a4c77a08e72f2cb1bf847bebc4976bd23c3bbef9ba20ed266c2ff43",
+        "baseline": {
+          "provenance": "border-2-baseline",
+          "phase_seconds": {
+            "resolve": 6.769,
+            "critic": 0
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "border-2-candidate",
+          "phase_seconds": {
+            "resolve": 4.799,
+            "critic": 6.161
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      }
+    ],
+    "strata": [
+      {
+        "case": "BORDER4",
+        "kind": "host",
+        "snapshot": "7a281d057962e962d15654462ad69bdc9a2c1a53",
+        "model": "gpt-6.2-sol",
+        "environment": "Codex app native fresh role contexts, isolated controlled plans",
+        "warmup": "two matched DOC1 A/A control pairs",
+        "cache": "common host regime with observed cache variation",
+        "category": "documentation-only",
+        "order": {
+          "AB": 1,
+          "BA": 1
+        },
+        "qualified": true,
+        "delta_seconds": {
+          "critic": {
+            "pairs": 2,
+            "median": 7.6735,
+            "min": 6.161,
+            "max": 9.186,
+            "median_absolute_deviation": 1.5125000000000002,
+            "p95_absolute_difference": 9.186
+          },
+          "resolve": {
+            "pairs": 2,
+            "median": -0.9609999999999999,
+            "min": -1.9699999999999998,
+            "max": 0.04800000000000004,
+            "median_absolute_deviation": 1.009,
+            "p95_absolute_difference": 1.9699999999999998
+          }
+        },
+        "pairs_with_provider_counters": 0
+      }
+    ],
+    "qualified": true
+  },
+  "role_observations": [
+    {
+      "id": "border-1",
+      "time_seconds": {
+        "baseline": 4.954,
+        "candidate": 14.187999999999999
+      },
+      "role_token_totals": {
+        "baseline": 24133,
+        "candidate": 48522
+      },
+      "normalized_provider_roles": {
+        "a_resolver": {
+          "duration_seconds": 4.954,
+          "tokens": {
+            "fresh_input": 1622,
+            "cache_write": 0,
+            "cache_read": 22400,
+            "output": 111
+          },
+          "host_totals_match": true,
+          "trace_sha256": "cd62693cc4d59878a58c2dc952246737bab9cb558cf7fe9bf2ba6a1823f7f768",
+          "context_sha256": "d66bab7af8617980a7b29180dec4a5c4b6910da8d0bfaeb00ea2f874cf5c05d1",
+          "response_sha256s": [
+            "936e41f9968ecf687719e1418db3ec54df764516880711b3f302407e5ce5c2b1"
+          ],
+          "decisional_scope": "one native model role turn"
+        },
+        "b_resolver": {
+          "duration_seconds": 5.002,
+          "tokens": {
+            "fresh_input": 1622,
+            "cache_write": 0,
+            "cache_read": 22400,
+            "output": 122
+          },
+          "host_totals_match": true,
+          "trace_sha256": "1b765699449859679d9f36eebdc7b148e991814134c76eeba0dedb3a062e61ca",
+          "context_sha256": "eff0f2a910846daae407c9daac59424df281d490ab43b8b666dba554a0e1e0e0",
+          "response_sha256s": [
+            "f88f7983040c7afedfe4fb86020ecc4befe78157750c9bb7389f4b18c204387d"
+          ],
+          "decisional_scope": "one native model role turn"
+        },
+        "b_critic": {
+          "duration_seconds": 9.186,
+          "tokens": {
+            "fresh_input": 1653,
+            "cache_write": 0,
+            "cache_read": 22400,
+            "output": 325
+          },
+          "host_totals_match": true,
+          "trace_sha256": "9b059b260720a96e7fcb3790c910e03f92439ee9df84e35af84b6e6df4e6fef5",
+          "context_sha256": "368b29eff4bef85aa1ee2ca1202cdb6524cd6fe9c00eaab1b2942c917c358ece",
+          "response_sha256s": [
+            "07ce25425b874bb00e8007ab147d029f28f01874eea1cb162475586b91044172"
+          ],
+          "decisional_scope": "one native model role turn"
+        }
+      },
+      "critic_result": "agree",
+      "resolver_results": {
+        "baseline": "revise",
+        "candidate": "revise"
+      },
+      "known_defect_found": true
+    },
+    {
+      "id": "border-2",
+      "time_seconds": {
+        "baseline": 6.769,
+        "candidate": 10.96
+      },
+      "role_token_totals": {
+        "baseline": 24184,
+        "candidate": 48325
+      },
+      "normalized_provider_roles": {
+        "a_resolver": {
+          "duration_seconds": 6.769,
+          "tokens": {
+            "fresh_input": 1622,
+            "cache_write": 0,
+            "cache_read": 22400,
+            "output": 162
+          },
+          "host_totals_match": true,
+          "trace_sha256": "25f639c84e2b96d110129649a63b605c64a858e77b28066edc8a565ed400cf2e",
+          "context_sha256": "d7e849ae250541a0fce9d08bdbc1d3ce66c171eee56043e84202b6bdb5696ea6",
+          "response_sha256s": [
+            "ed0b213cbd9124dd4bb8966fc439481efbfae1657e9bb1d02f8e7535014534fd"
+          ],
+          "decisional_scope": "one native model role turn"
+        },
+        "b_resolver": {
+          "duration_seconds": 4.799,
+          "tokens": {
+            "fresh_input": 1622,
+            "cache_write": 0,
+            "cache_read": 22400,
+            "output": 104
+          },
+          "host_totals_match": true,
+          "trace_sha256": "cec6fab414ebb3d41803dd754d3b4447caf2f1730b1a4faf8c98f7d3d69668ec",
+          "context_sha256": "e23e13c844a12bc2914e88b88056d24bc5e65a2dcd89ea70fe913c6f361e7920",
+          "response_sha256s": [
+            "9380a0a17d95f597428457ac0ec236f0a92ef3cdf37858ba270f1b22c586fb02"
+          ],
+          "decisional_scope": "one native model role turn"
+        },
+        "b_critic": {
+          "duration_seconds": 6.161,
+          "tokens": {
+            "fresh_input": 1653,
+            "cache_write": 0,
+            "cache_read": 22400,
+            "output": 146
+          },
+          "host_totals_match": true,
+          "trace_sha256": "add9c5431a44a654b4c558079e7ddb90641c57e13301db84c0256bb42525ad82",
+          "context_sha256": "3a1e270473a64f7af2b5c55826964aa4f3c83c9cc03e7c8afe4f35a49c6d2072",
+          "response_sha256s": [
+            "1369fb0d82975d69bbd01c60ea980ff1a6e42811dcba3950fcd2faa7b3d61191"
+          ],
+          "decisional_scope": "one native model role turn"
+        }
+      },
+      "critic_result": "agree",
+      "resolver_results": {
+        "baseline": "revise",
+        "candidate": "revise"
+      },
+      "known_defect_found": true
+    }
+  ],
+  "matched_case": "BORDER4",
+  "other_cases_executed_in_ab": false,
+  "distinct_provider_responses": 10,
+  "invariant_projection": {
+    "risk_bits": [
+      "behavior_or_contract",
+      "authority_or_claim",
+      "validation_or_evidence",
+      "standalone_guidance",
+      "material_uncertainty"
+    ],
+    "states": 32,
+    "routine_states": 1,
+    "counterexample_when_guidance_omitted": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "disposition": "No implementation follow-up. The controlled sample shows a classification correction with additional measured role work. Production performance and general quality effects remain inconclusive."
+}
