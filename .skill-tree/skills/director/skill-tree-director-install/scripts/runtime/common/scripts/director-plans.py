@@ -83,7 +83,10 @@ def choose_area(areas, assignment, resolve_area):
                     'Unusable area qualification')
             identity = {k: candidate[k] for k in ('id', 'queue_id', 'repo_id', 'scope')}
             qualified.append((candidate, {**identity, 'qualification': deepcopy(evidence)}))
-    require(len(qualified) == 1, f"Assignment {assignment['id']} requires one positively qualified area")
+    require(qualified, f"Assignment {assignment['id']} has no positively qualified area"
+            f" for role {assignment['role']} and capability {assignment['capability']}")
+    require(len(qualified) == 1, f"Assignment {assignment['id']} matches several qualified areas: "
+            + ', '.join(candidate['id'] for candidate, _ in qualified) + '; supply area_id to select one')
     return qualified[0]
 
 

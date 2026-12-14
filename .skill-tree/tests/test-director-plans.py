@@ -424,6 +424,20 @@ class DirectorPlansTests(unittest.TestCase):
         optional = self.plans.preview(request)
         self.assertEqual(optional['plan']['assignments'][0]['pins'][0]['status'], 'unsupported')
 
+    def test_area_choice_distinguishes_no_qualified_area_from_several(self):
+        plans = load('director_plans_area_choice_test', CORE / 'common/scripts/director-plans.py')
+        evidence = {'head': 'a' * 40, 'profile_sha256': 'b' * 64, 'qualification_sha256': 'c' * 64}
+        areas = {name: {'id': name, 'queue_id': 'Q-' + name, 'repo_id': 'R-' + name, 'scope': '.',
+                        'role': 'general', 'capabilities': ['core-task']} for name in ('china-graph', 'zavod')}
+        assignment = {'id': 'A1', 'role': 'general', 'capability': 'core-task'}
+        with self.assertRaisesRegex(ValueError, 'several qualified areas: china-graph, zavod; supply area_id'):
+            plans.choose_area(areas, assignment, lambda area, capability: dict(evidence))
+        with self.assertRaisesRegex(ValueError, 'no positively qualified area for role general'):
+            plans.choose_area(areas, assignment, lambda area, capability: None)
+        chosen, identity = plans.choose_area(areas, {**assignment, 'area_id': 'zavod'},
+                                             lambda area, capability: dict(evidence))
+        self.assertEqual((chosen['id'], identity['id']), ('zavod', 'zavod'))
+
     def test_freeze_rechecks_child_source_and_installed_profile(self):
         preview = self.plans.preview(self.request)
         request = {**self.request, 'expected_preview_sha256': preview['preview_sha256']}
