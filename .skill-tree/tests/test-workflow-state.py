@@ -680,6 +680,22 @@ class WorkflowStateTests(unittest.TestCase):
         task=wf.resolve(wf.parse(self.store.text()),[receipt['task_keys']['consumer']])[0]
         self.assertEqual(task['depends_on'],[existing['id']])
 
+    def test_multi_line_intake_fields_render_one_bullet_per_line(self):
+        request=wf.director_intake_request({'title':'Graph outcome publication','description':'Publish the graph outcome.',
+                                            'acceptance':['The outcome opens one pull request.','Logs show:',
+                                                          'The pull request names the graph run.']})
+        self.assertEqual(request['expected_behavior'],
+                         'The outcome opens one pull request.\nLogs show:\nThe pull request names the graph run.')
+        item=wf.intake(self.store,request)
+        task=wf.resolve(wf.parse(self.store.text()),[item['id']])[0]
+        self.assertEqual(wf.section_body(task['body'],'Expected behavior').strip().splitlines(),
+                         ['- The outcome opens one pull request.','- Logs show:','- The pull request names the graph run.'])
+        single=self.pending('Single line',context='The current branch keeps one owner.')
+        single_body=wf.resolve(wf.parse(self.store.text()),[single['id']])[0]['body']
+        self.assertIn('Expected behavior:\n- The selected behavior preserves isolated state.\n',single_body)
+        self.assertIn('Current context:\n- The current branch keeps one owner.',single_body)
+        self.assertEqual(wf.intake_bullets('- Already a bullet.\n\n  Second line.\n'),'- Already a bullet.\n- Second line.')
+
     def test_intake_priority_ids_and_minimal_index(self):
         a=self.pending('Normal');b=self.pending('Low',low_priority=True)
         self.assertEqual((a['priority'],b['priority']),(100,25));self.assertTrue(wf.valid_id(a['id'],'P'))

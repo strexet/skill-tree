@@ -1096,15 +1096,21 @@ def director_intake_request(work):
             'expected_behavior': '\n'.join(work['acceptance'])}
 
 
+def intake_bullets(value):
+    """Render every nonblank line of one intake field as its own bullet."""
+    lines=[line.rstrip() for line in value.strip().splitlines() if line.strip()]
+    return '\n'.join(line if line.startswith('- ') else '- '+line.lstrip() for line in lines)
+
+
 def intake_prose(payload, *, automatic_defect=False):
     classification = payload.get('classification')
     for field in ['description','expected_behavior']:
         if not isinstance(payload.get(field),str) or not payload[field].strip(): raise WorkflowError('Intake requires understood '+field)
-    body='Description:\n- '+payload['description']+'\n\nExpected behavior:\n- '+payload['expected_behavior']
+    body='Description:\n'+intake_bullets(payload['description'])+'\n\nExpected behavior:\n'+intake_bullets(payload['expected_behavior'])
     if classification is not None:
         body+='\n\nRequest classification:\n- '+classification['kind']+': '+classification['reason']
     for field,label in [('context','Current context'),('source','Source'),('priority_reason','Priority rationale')]:
-        if payload.get(field): body+='\n\n'+label+':\n- '+payload[field]
+        if payload.get(field): body+='\n\n'+label+':\n'+intake_bullets(payload[field])
     if automatic_defect and not payload.get('priority_reason'):
         body+='\n\nPriority rationale:\n- Defect intake receives the highest open Pending, Prioritized or Backlog priority plus one; an empty queue uses the default-100 baseline.'
     assert_prose(payload['title']+'\n'+body)

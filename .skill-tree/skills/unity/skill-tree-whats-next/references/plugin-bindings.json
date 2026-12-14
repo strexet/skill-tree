@@ -16,14 +16,14 @@
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
     "references/validation-policy.md": "3b18f5875bbb8ec01867abe525c71874be17ff5dd093c4a7d738d1a246962a06",
     "references/whats-next.md": "f588ec1563e6b577837b166df089c7f3c9b7d8503935467597da18ce95be5ec0",
-    "references/workflow-metadata.md": "8c5bce0a09a41a1468f44a3b835477f6489ec5f5a66c17d214c2537837327da8",
+    "references/workflow-metadata.md": "3a5e10a65481f0e82b365ac4db9fdab8ce14eab0cb09cd4ae8b4c9b61502d075",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "527da281631729c8a1696f4a0fc04c3f193253044068ffd300e4147c15a9bb77",
     "scripts/inspect-unity-repository.py": "794230aca0f338a9d5a6ce7dd62df2016c9d13fb9622174429f9188225fb78e9",
     "scripts/run-workspaces.py": "dbf28cef896f734a1eaccf5df894d79c5f8c5dd7e6cd25b1125fd0767e4677e6",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
     "scripts/whats-next.py": "eb1e4f5bc5c5f5c3d70fb312edec043cb57408f84263f3308c00aed8bb0ff502",
-    "scripts/workflow-state.py": "427d1fe3fce5799953b9feae36c62184dc3e3cd07f3908bccdab749ab15c7fd2"
+    "scripts/workflow-state.py": "26319cefe38fa0ed6d35d10264e6d88e2c42cacaefb50f9f730106cb8ca3e6e5"
   },
   "schema": 1
 }
