@@ -10735,13 +10735,17 @@ def orchestration_action(store,command,payload):
                 if authority is None or executor is None:raise WorkflowError('The current parent cleared the bounded grant or executor; restore explicit policy before resuming the frame')
                 payload={**payload,'parent_policy_reconciliation':{'mode':clarification_decision_mode(parent),'authority':authority,'executor':executor,'switches':deepcopy(switches)}}
         cleanup=command=='orchestration-reconcile-actor'
-        def scope_guard():
+        def scope_guard(stale_plan=None):
             decision_context_guard(store,context,allow_stale=cleanup)
             if cleanup:return
             if command=='orchestration-plan':
                 orchestration_plan_file(store,context,{'reference':payload.get('reference') or '', 'digest':payload.get('plan_digest')})
             elif frame and command not in {'orchestration-resume','orchestration-switch-mode','orchestration-usage-scope'}:
-                orchestration_plan_file(store,context,frame.get('plan'))
+                try:
+                    orchestration_plan_file(store,context,frame.get('plan'))
+                except WorkflowError:
+                    if stale_plan is None:raise
+                    stale_plan.append({'plan_digest':frame['plan']['digest'],'reference':frame['plan']['reference']})
             if context.get('session_id'):
                 parent=clarification_read(store,context['session_id'])
                 if parent['state']=='cancelled':raise WorkflowError('Cancelled clarification permits only original actor cleanup')
@@ -10774,8 +10778,15 @@ def orchestration_action(store,command,payload):
                 return {'input_digest':action['input_digest'],'plan_digest':plan['digest'],'text':text_value}
             return {'input':action['input'],'input_digest':action['input_digest'],'attempt_id':action['attempt_id']}
         if command=='orchestration-next':
-            scope_guard()
+            stale_plan=[]
+            scope_guard(stale_plan)
             result = helper.next_action(store,payload['orchestration_id'])
+            if stale_plan:
+                # Read-only inspection reports the superseded plan; actor delivery stays withheld.
+                result.update(action='prerequisite',plan_superseded=stale_plan[0],
+                              prerequisites=['The referenced plan file no longer matches the recorded plan digest. '
+                                             'Reconcile any pending actor and submit the current plan with orchestration-plan'])
+                return result
             members = context.get('task_ids', [])
             if (store.run_id and context.get('run_id',store.run_id)==store.run_id
                     and context.get('kind')=='task' and len(members)==1

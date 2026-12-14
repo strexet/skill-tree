@@ -490,9 +490,16 @@ def mutate(store,command,payload):
                 clear_decision(store,frame);require(frame['phase']=='research' and text(payload.get('reference')),'Research evidence is required before drafting a plan');frame.update(phase='plan',research_reference=payload['reference']);progress(frame)
             elif command=='plan':
                 replaces = getattr(store, 'replaces_stale_plan', None)
+                superseded = None
                 if replaces and replaces(frame, payload):
                     no_pending(store, frame)
                     require(not frame['prerequisites'], 'Reconcile the original decision prerequisite before replacing the plan')
+                    open_decision = frame['question_decision_id'] and dg.read(store, frame['question_decision_id'])
+                    if open_decision and open_decision.get('acceptance') is None:
+                        # The frame history keeps why the open question on the stale plan never reached an answer.
+                        superseded = {'decision_id': open_decision['id'], 'decision_hash': open_decision['decision_hash'],
+                                      'question_purpose': frame['question_purpose'], 'superseded_plan_digest': frame['plan']['digest'],
+                                      'replacement_plan_digest': payload.get('plan_digest')}
                 else:
                     clear_decision(store, frame)
                 require(frame['phase']!='research','Research precedes the draft plan');checks=payload.get('required_checks');require(isinstance(checks,list) and checks and all(text(v) for v in checks) and len(checks)==len(set(checks)) and isinstance(payload.get('plan_digest'),str) and dg.SHA.fullmatch(payload['plan_digest']) and text(payload.get('reference')),'A plan requires a content digest, reference and exact required checks')
@@ -501,7 +508,7 @@ def mutate(store,command,payload):
                     plan['processing_preflight'] = deepcopy(payload['processing_preflight'])
                 if (frame['plan'] and frame['plan']['digest']==plan['digest'] and frame['plan']['required_checks']==checks
                         and frame['plan'].get('processing_preflight') == plan.get('processing_preflight')):return deepcopy(frame)
-                detail={'previous_plan':deepcopy(frame['plan']),'previous_acceptance':deepcopy(frame['plan_acceptance'])};frame.update(plan=deepcopy(plan),phase='plan-review',plan_acceptance=None,checks=None,review=None,resolutions={},deferred_findings={},question_decision_id=None,question_context=None,acceptance=None,prepared_actor=None);progress(frame)
+                detail={'previous_plan':deepcopy(frame['plan']),'previous_acceptance':deepcopy(frame['plan_acceptance']),**({'superseded_decision':superseded} if superseded else {})};frame.update(plan=deepcopy(plan),phase='plan-review',plan_acceptance=None,checks=None,review=None,resolutions={},deferred_findings={},question_decision_id=None,question_context=None,acceptance=None,prepared_actor=None);progress(frame)
             elif command=='accept-plan':
                 clear_decision(store,frame);require(frame['phase']=='plan-review','Only the current plan-review phase accepts a plan');receipt=accepted(store,frame,payload.get('decision_receipt'),'plan','specification-acceptance');require(receipt['answer']=='accept','A request to revise cannot accept a plan');frame.update(plan_acceptance=receipt,phase='implement');progress(frame)
             elif command=='implement':
