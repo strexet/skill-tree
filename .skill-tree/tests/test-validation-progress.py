@@ -1908,6 +1908,34 @@ sys.stdin.readline()
         self.assertEqual(self.store.load()['task_progress'][tid]['task_git_attempt']['commit'],head)
         self.assertEqual(wf.complete(self.store,completion)['task_git_commit']['commit'],head)
 
+    def decision_bytes(self):
+        return {path.name:path.read_bytes() for path in sorted((self.store.root/'.skill-tree/decisions').glob('*.json'))}
+
+    def test_orchestration_dry_run_validates_a_review_without_writing(self):
+        tid=self.task();identity,receipt=self.review_candidate(tid)
+        frame=self.review_frame({'kind':'task','task_ids':[tid]},identity)
+        request={'id':'behavior','task_id':tid,'check_id':'behavior','attempt_id':receipt['attempt_id']}
+        frame=self.review_change(frame,'checks',identity=identity,reused_checks=[request])
+        before=self.decision_bytes()
+        with self.assertRaisesRegex(wf.WorkflowError,'exact findings and actual evidence'):
+            self.review_change(frame,'review',identity=identity,review_id='RV-placeholder',findings=[{'id':'N1'}],
+                               reference='Probe.',dry_run=True)
+        with self.assertRaisesRegex(wf.WorkflowError,'Dry run requires dry_run true'):
+            self.review_change(frame,'review',identity=identity,review_id='RV-placeholder',findings=[],
+                               reference='Probe.',dry_run='yes')
+        preview=self.review_change(frame,'review',identity=identity,review_id='RV-placeholder',findings=[],
+                                   reference='Probe.',dry_run=True)
+        self.assertTrue(preview['dry_run'] and preview['changed'])
+        self.assertEqual((preview['phase'],preview['revision']),('ready',frame['revision']+1))
+        self.assertEqual(preview['frame']['review']['id'],'RV-placeholder')
+        self.assertTrue(all(path.startswith('.skill-tree/decisions/') for path in preview['writes']))
+        self.assertEqual(self.decision_bytes(),before)
+        self.assertEqual(wf.orchestration_action(self.store,'orchestration-read',{'orchestration_id':frame['id']}),frame)
+        recorded=self.review_change(frame,'review',identity=identity,review_id='RV-placeholder',findings=[],reference='Fixture review.')
+        corrected=self.review_change(recorded,'review',identity=identity,review_id='RV-reviewer-a1',findings=[],reference='Fixture review.')
+        self.assertEqual(corrected['review']['id'],'RV-reviewer-a1')
+        self.assertEqual(corrected['history'][-1]['detail']['previous_review']['id'],'RV-placeholder')
+
     def test_task_completion_commit_carries_validated_caller_trailers(self):
         tid=self.task();identity,receipt=self.review_candidate(tid)
         frame=self.review_frame({'kind':'task','task_ids':[tid]},identity)

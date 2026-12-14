@@ -10505,6 +10505,12 @@ def orchestration_action(store,command,payload):
                     'check_attempt_envelopes': interval_statistics(list(checks.values()))}
             return result
         if command=='orchestration-read':return helper.read(store,payload.get('orchestration_id'))
+        dry_run=isinstance(payload,dict) and payload.get('dry_run') is True
+        if isinstance(payload,dict) and 'dry_run' in payload:
+            if not dry_run or command in {'orchestration-start','orchestration-next','orchestration-handoff',
+                                          'orchestration-usage-scope','orchestration-check-evidence'}:
+                raise WorkflowError('Dry run requires dry_run true on an orchestration mutation')
+            payload={key:value for key,value in payload.items() if key!='dry_run'}
         frame=None if command=='orchestration-start' else helper.read(store,payload.get('orchestration_id'))
         selected_run = None
         context = frame['context'] if frame else payload.get('context', {})
@@ -10631,6 +10637,7 @@ def orchestration_action(store,command,payload):
                 raise WorkflowError('Core check evidence must be incorporated from a verified receipt')
         class BoundStore:
             verified_reuse=None
+            preview=None
             def __getattr__(self,key):return getattr(store,key)
             def replaces_stale_plan(self, current, proposed):
                 old = current.get('plan')
@@ -10660,8 +10667,17 @@ def orchestration_action(store,command,payload):
             def lock(self):
                 with store.lock():self.guard();yield
             def commit(self,writes):
-                self.guard();return store.commit(writes)
+                self.guard()
+                if dry_run:
+                    self.preview=sorted(writes)
+                    return None
+                return store.commit(writes)
         bound=BoundStore()
+        if dry_run:
+            # The helper validates and builds every write; the bound store keeps the writes in memory.
+            would=helper.mutate(bound,command,payload)
+            return {'dry_run':True,'changed':bound.preview is not None,'writes':bound.preview or [],
+                    'phase':would['phase'],'revision':would['revision'],'frame':would}
         return helper.start(bound,payload) if frame is None else helper.mutate(bound,command,payload)
     except helper.OrchestrationError as error:raise WorkflowError(str(error)) from error
 
