@@ -52,3 +52,11 @@ Use `--canon --save <project-relative-resolution.json>` to store the derived res
 Run the 2D entry point with `--regression` and an `output` field that names a project-relative directory. The operation writes deterministic synthetic PNGs and a manifest with exact SHA-256 values, allowed rectangles, required protections and expected classifications. The manifest identifies historical BOAT image revisions separately. The portable fixtures use no project artwork.
 
 Use the frozen pilot cases, controlled inputs, per-arm budget and outcome definitions before running any attempts. Report the listed unavailable historical denominators separately from results measured on the paired pilot.
+
+## Validate working images and comparison inputs
+
+Run the 2D entry point with `--validate-images`. The request contains an `images` object keyed by role. Each image supplies a project-relative `path`. Expected `sha256`, `size`, `alpha`, `native_png` and `color_sha256` can pin previously accepted evidence. Optional `regions` use the crop record described above and the literal frame `top-left source pixels`.
+
+The validator uses FFmpeg and FFprobe on PATH to decode a single PNG, JPEG or WebP frame. The report records orientation, decoded dimensions, sample representation, alpha, color metadata and content hashes. The native PNG flag identifies 8-bit grayscale, grayscale with alpha, RGB and RGBA PNGs with an exact decoded sample representation. Normalize rotated inputs before validation. Include expected dimensions when checking export output.
+
+An optional `compatible` list names pairs of image keys. Each pair must have matching dimensions, sample format, alpha, orientation and color metadata before a same-size comparison. An optional `evidence` list supplies project-relative paths and expected `sha256` and Markdown `anchor` values. Save the validation report with `--save` to retain the observed input evidence.

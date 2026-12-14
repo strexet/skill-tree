@@ -187,6 +187,7 @@ def main(argv=None):
     modes.add_argument("--sources", choices=("register", "reopen"))
     modes.add_argument("--canon", action="store_true")
     modes.add_argument("--regression", action="store_true")
+    modes.add_argument("--validate-images", action="store_true")
     parser.add_argument("--resume")
     parser.add_argument("--save")
     args = parser.parse_args(argv)
@@ -194,7 +195,12 @@ def main(argv=None):
         root = args.root.resolve(strict=True)
         require(root.is_dir(), "Select a project directory")
         request = object_record(args.input.read_bytes(), "2D request")
-        if args.regression:
+        if args.validate_images:
+            require(not (args.operation or args.resume), "Select image validation separately from a stage handoff")
+            response = load_resource("2d-images").validate(root, request, sources)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "image validation output"), response)
+        elif args.regression:
             require(not (args.operation or args.resume or args.save), "Select a separate regression corpus operation")
             response = load_resource("2d-regression").materialize(root, request, sources)
         elif args.sources:
