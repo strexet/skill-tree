@@ -7111,6 +7111,23 @@ def validation_requirements(store, check, recipe, environment):
     return response
 
 
+WORKER_COMMIT_MODELS={
+    'core-scoped-commit':'Leave the task edits uncommitted and unstaged. Complete creates the scoped task commit; pass extra trailers through commit_trailers.',
+    'external-commit':'Core records no task Git baseline. Commit the reviewed task change outside Core before complete.',
+}
+
+
+def worker_commit_model(run, progress):
+    """Name who commits the task change, using the same rule as begin."""
+    if 'task_git_baseline' in progress:
+        kind='core-scoped-commit'
+    elif progress:
+        kind='external-commit'
+    else:
+        kind='core-scoped-commit' if run.get('implementation_operation') or run.get('full_cycle_wave') else 'external-commit'
+    return {'kind':kind,'instruction':WORKER_COMMIT_MODELS[kind]}
+
+
 def focused_worker_brief(store, state, task, checks):
     """Project the exact implementation handoff without preparing or launching checks."""
     run = state['active_run']
@@ -7129,6 +7146,7 @@ def focused_worker_brief(store, state, task, checks):
         'profile_identity': run.get('admission', {}).get('identity'),
         'semantic_fingerprint': clarification_fingerprints(baseline)[task['id']],
         'content_fingerprint': baseline[task['id']]['content_hash'],
+        'commit_model': worker_commit_model(run, progress),
         'checks': [],
     }
     try:

@@ -1390,6 +1390,13 @@ sys.stdin.readline()
         self.assertEqual(brief['task_id'],tid)
         self.assertEqual(brief['run_id'],state['active_run']['id'])
         self.assertEqual(brief['checkout'],str(self.root.resolve()))
+        self.assertEqual(brief['commit_model'],{'kind':'external-commit',
+                                                'instruction':wf.WORKER_COMMIT_MODELS['external-commit']})
+        self.assertEqual(wf.worker_commit_model({'implementation_operation':'implement-all'},{})['kind'],
+                         'core-scoped-commit')
+        self.assertEqual(wf.worker_commit_model({},{'task_git_baseline':{}})['kind'],'core-scoped-commit')
+        self.assertEqual(wf.worker_commit_model({'implementation_operation':'implement-all'},
+                                                {'stage':'implementing'})['kind'],'external-commit')
         self.assertEqual(brief['runtime_resource_claims'],
                          [{'resource':'browser:test','status':'unclaimed','holder_run_id':None}])
         rows = {row['check_id']:row for row in brief['checks']}
