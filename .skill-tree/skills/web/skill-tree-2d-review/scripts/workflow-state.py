@@ -2464,6 +2464,9 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
         scope = dependency_scope(tasks,run) if dispatch else verified_dependency_scope(store,tasks,run,completed)
         run['admitted_task_ids']=sorted(scope);run['required_ids']=list(run['admitted_task_ids'])
         run['admitted_groups']=admitted_groups(tasks,run,[completed[task_id] for task_id in sorted(scope & completed.keys())])
+        if any(dep not in completed for dep in chosen['depends_on']):
+            # The root waits for prerequisites; advance names the first actionable task.
+            run['current_task_id']=None;run['next_action']=START_PREREQUISITE_ACTION
         if registry:
             if operation:
                 run['implementation_operation']=operation
@@ -2543,6 +2546,9 @@ def declared_task_paths(task):
     return paths
 
 
+START_PREREQUISITE_ACTION='Advance to select the first actionable prerequisite'
+
+
 def next_task(store):
     state=store.load();run=state['active_run']
     if not run:raise WorkflowError('No active run')
@@ -2551,7 +2557,7 @@ def next_task(store):
         if handoff is None:
             raise WorkflowError('Recover the original reserved Git worktree before initial profile setup')
         workspaces.initial_profile_context(store,state,store.source_root)
-        return {'phase':'refresh-profile','root_task_id':run['root_task_id'],'task_id':run['current_task_id'],
+        return {'phase':'refresh-profile','root_task_id':run['root_task_id'],'task_id':run['current_task_id'] or run['root_task_id'],
                 'profile_handoff':handoff}
     workspaces.ensure_workspace(store,run)
     enforce_limits(execution_run(run));assert_admission(store,state)

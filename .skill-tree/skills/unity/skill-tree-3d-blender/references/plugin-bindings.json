@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "641e62b2a0a283888318c64eadd8ae4bafe58787576bc4fd5c5dfeae9b27a023",
+  "identity": "30e0e9e4c3835f65c3678a908ae1d9fec117a7b24e0d3cedad3f52df8f2e2985",
   "operation": "skill-tree-3d-blender",
   "operations": {
     "skill-tree-2d": {
@@ -3768,7 +3768,7 @@
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
     "references/validation-policy.md": "04a4f46cc00ac849adfd839fab765122233f8b606474a9e3ab288ab39a6a9869",
-    "references/workflow-metadata.md": "7726d5265a8d294bc99823f9cb11667204ed601ba642c8abcc8aab924052478d",
+    "references/workflow-metadata.md": "8ed4c9f7474036389553a835baa5e0695a464b6b1637a263dbb944b4268fde39",
     "scripts/3d-model-providers.py": "abcefbf96fb74849888a3688a5f3d3d8bff396e25fc22849f365267e10b634cf",
     "scripts/3d-neutral-symmetry.py": "110ddf58e7847e0ac56d10e0a2fcfc6baf81ee2bca3155548356f96411b1565f",
     "scripts/3d-provider-blender.py": "ae91c24ef30695b5c24d65b6861318edb50b3e6690876289628f26e99e6fd538",
@@ -3796,7 +3796,7 @@
     "scripts/run-workspaces.py": "c0d2453ba1e57a269e083bd01abbe46bea58ba77a6f79de522bd57bda126123e",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
-    "scripts/workflow-state.py": "9bbeebe8cedc6fdf46f45f544738729c583550ff011ffd69bfff1cb9b8dcc524"
+    "scripts/workflow-state.py": "8c4b4a4ea88a66ee94e24e1df0dc125c498df0e6f9998e123bb605894f25ca72"
   },
   "packages": {},
   "parameter_defaults": {},

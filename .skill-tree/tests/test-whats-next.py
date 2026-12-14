@@ -114,6 +114,25 @@ class WhatsNextTests(unittest.TestCase):
         self.assertIn(blocker['id'], row['prerequisite'])
         self.assertEqual(result['recommendation']['task_id'], ready)
 
+    def test_started_root_with_prerequisites_names_no_current_task_until_advance(self):
+        leaf = self.add('Prerequisite fixture implementation', 50)
+        root = self.add('Root fixture implementation', 100, [leaf])
+        run = workflow.start(self.store, 'next', root)
+        state = self.store.load()['active_run']
+        self.assertEqual((state['root_task_id'], state['current_task_id']), (root, None))
+        self.assertEqual(state['next_action'], workflow.START_PREREQUISITE_ACTION)
+        self.assertEqual(workflow.next_task(self.store)['task_id'], leaf)
+        workflow.advance(self.store)
+        self.assertEqual(self.store.load()['active_run']['current_task_id'], leaf)
+        self.assertEqual(run['id'], self.store.load()['active_run']['id'])
+
+    def test_started_root_without_prerequisites_remains_the_current_task(self):
+        root = self.add('Independent fixture implementation', 100)
+        workflow.start(self.store, 'next', root)
+        state = self.store.load()['active_run']
+        self.assertEqual(state['current_task_id'], root)
+        self.assertEqual(state['next_action'], 'Implement selected task')
+
     def test_paused_controller_reports_exact_frontier_without_changes(self):
         task = self.add('Current fixture implementation', 100)
         run = workflow.start(self.store, 'next', task)
