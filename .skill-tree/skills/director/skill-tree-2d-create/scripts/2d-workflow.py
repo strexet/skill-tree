@@ -186,6 +186,7 @@ def main(argv=None):
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--sources", choices=("register", "reopen"))
     modes.add_argument("--canon", action="store_true")
+    modes.add_argument("--regression", action="store_true")
     parser.add_argument("--resume")
     parser.add_argument("--save")
     args = parser.parse_args(argv)
@@ -193,7 +194,10 @@ def main(argv=None):
         root = args.root.resolve(strict=True)
         require(root.is_dir(), "Select a project directory")
         request = object_record(args.input.read_bytes(), "2D request")
-        if args.sources:
+        if args.regression:
+            require(not (args.operation or args.resume or args.save), "Select a separate regression corpus operation")
+            response = load_resource("2d-regression").materialize(root, request, sources)
+        elif args.sources:
             require(not (args.operation or args.resume or args.save), "Select a source operation separately from a stage handoff")
             action = sources.register if args.sources == "register" else sources.reopen
             response = action(root, request)

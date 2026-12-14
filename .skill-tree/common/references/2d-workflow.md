@@ -46,3 +46,9 @@ Each fact declares one `property`, a JSON `value` and an `authority` of `accepte
 More specific accepted facts can override a broader default when the narrower scope preserves every constraint of the broader scope. An accepted fact with an exact subject and state can name a baseline decision in `exception_of` for the same property. The resolver reports conflicts with the exact applicable evidence. An unavailable source for an effective decision leaves the property unknown. Conflicting accepted values still produce a question about the selected property. Proposed and observed facts appear as alternatives, and separate properties retain independent results.
 
 Use `--canon --save <project-relative-resolution.json>` to store the derived resolution. Reopen with `--canon --resume <project-relative-resolution.json>` and an empty request. Keep the referenced files at exact versioned paths. A later exception belongs in a separately selected record file, so an earlier saved resolution can still verify the original evidence.
+
+## Prepare a regression corpus
+
+Run the 2D entry point with `--regression` and an `output` field that names a project-relative directory. The operation writes deterministic synthetic PNGs and a manifest with exact SHA-256 values, allowed rectangles, required protections and expected classifications. The manifest identifies historical BOAT image revisions separately. The portable fixtures use no project artwork.
+
+Use the frozen pilot cases, controlled inputs, per-arm budget and outcome definitions before running any attempts. Report the listed unavailable historical denominators separately from results measured on the paired pilot.
