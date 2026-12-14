@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "common/scripts"
@@ -94,6 +95,118 @@ class ImageValidationTests(unittest.TestCase):
                                                                            "size": [4, 3]}}})
                 self.assertEqual(code, 0, result)
                 self.assertFalse(result["images"]["reference"]["native_png"])
+
+    def test_exact_png_stream_and_critical_chunks(self):
+        size, = struct.unpack_from(">I", self.base, 33)
+        compressed = self.base[41:41 + size]
+        end = self.base[45 + size:]
+        cases = {
+            "missing-trailer": (self.base[:33] + CHUNK(b"IDAT", compressed[:-4]) + end, "incomplete PNG data"),
+            "extra-scanlines": (self.base[:33] + CHUNK(b"IDAT", zlib.compress(zlib.decompress(compressed) * 2)) + end,
+                                "excess PNG data"),
+            "extra-stream": (self.base[:33] + CHUNK(b"IDAT", compressed * 2) + end, "excess PNG data"),
+            "unknown-critical": (self.base[:33] + CHUNK(b"ABCD", b"odd") + self.base[33:], "unknown critical PNG"),
+        }
+        for name, (content, message) in cases.items():
+            with self.subTest(case=name):
+                (self.root / (name + ".png")).write_bytes(content)
+                code, error = self.run_request({"images": {"input": {"path": name + ".png"}}})
+                self.assertEqual(code, 2, error)
+                self.assertIn(message, error["error"])
+        split = len(compressed) // 2
+        (self.root / "split.png").write_bytes(self.base[:33] + CHUNK(b"IDAT", compressed[:split])
+                                             + CHUNK(b"IDAT", compressed[split:]) + end)
+        code, result = self.run_request({"images": {"input": {"path": "split.png", "size": [4, 3]}}})
+        self.assertEqual(code, 0, result)
+
+    def test_interlaced_png_exact_scanline_length(self):
+        header = struct.pack(">IIBBBBB", 3, 2, 8, 6, 0, 0, 1)
+        opaque = bytes([4, 8, 12, 255])
+        passes = b"".join(b"\x00" + opaque * count for count in (1, 1, 1, 3))
+        data = (b"\x89PNG\r\n\x1a\n" + CHUNK(b"IHDR", header)
+                + CHUNK(b"IDAT", zlib.compress(passes)) + CHUNK(b"IEND", b""))
+        (self.root / "interlaced.png").write_bytes(data)
+        code, result = self.run_request({"images": {"input": {
+            "path": "interlaced.png", "size": [3, 2], "alpha": True, "native_png": True}}})
+        self.assertEqual(code, 0, result)
+
+    def test_palette_alpha_describes_source_transparency(self):
+        header = struct.pack(">IIBBBBB", 2, 1, 1, 3, 0, 0, 0)
+        prefix = b"\x89PNG\r\n\x1a\n" + CHUNK(b"IHDR", header) + CHUNK(b"PLTE", b"\x00\x22\xff\xff\x22\x00")
+        pixels = CHUNK(b"IDAT", zlib.compress(b"\x00\x40")) + CHUNK(b"IEND", b"")
+        for transparency, expected in [(None, False), (b"\xff\xff", False), (b"\xff\x00", True)]:
+            with self.subTest(transparency=transparency):
+                chunk = b"" if transparency is None else CHUNK(b"tRNS", transparency)
+                (self.root / "palette.png").write_bytes(prefix + chunk + pixels)
+                code, result = self.run_request({"images": {"input": {"path": "palette.png", "alpha": expected}}})
+                self.assertEqual(code, 0, result)
+                self.assertEqual(result["images"]["input"]["pixel_format"], "rgba" if expected else "rgb24")
+
+    def test_only_rendered_markdown_anchors_are_evidence(self):
+        (self.root / "review.md").write_text(
+            "# Pose\n\n```markdown\n# Hidden by fence\n<!-- sample text with no end\n```\n\n"
+            "~~~\n<a id='inside-fence'>\n~~~\n\n<!--\n# Hidden by comment\n-->\n"
+            "# Pose\n<a id='evidence-note'>\n"
+        )
+        request = {"images": {"base": {"path": "base.png"}}}
+        for anchor in ["pose", "pose-1", "evidence-note"]:
+            with self.subTest(anchor=anchor):
+                code, result = self.run_request(request | {"evidence": [{"path": "review.md", "anchor": anchor}]})
+                self.assertEqual(code, 0, result)
+        for anchor in ["hidden-by-fence", "inside-fence", "hidden-by-comment"]:
+            with self.subTest(anchor=anchor):
+                code, error = self.run_request(request | {"evidence": [{"path": "review.md", "anchor": anchor}]})
+                self.assertEqual(code, 2, error)
+                self.assertIn("Missing evidence anchor", error["error"])
+
+    def test_embedded_jpeg_and_webp_profiles_are_color_constraints(self):
+        profile = bytearray(132)
+        profile[:4] = struct.pack(">I", len(profile))
+        profile[8:12] = b"\x04\x30\x00\x00"
+        profile[12:24] = b"mntrRGB XYZ "
+        profile[36:40] = b"acsp"
+        a = bytes(profile)
+        profile[80:84] = b"othr"
+        b = bytes(profile)
+
+        def jpeg_with_profile(raw, icc):
+            parts = [icc[:66], icc[66:]]
+            encoded = []
+            for sequence in [2, 1]:
+                payload = b"ICC_PROFILE\x00" + bytes([sequence, 2]) + parts[sequence - 1]
+                encoded.append(b"\xff\xe2" + struct.pack(">H", len(payload) + 2) + payload)
+            return raw[:2] + b"".join(encoded) + raw[2:]
+
+        def webp_with_profile(raw, icc):
+            chunk = b"ICCP" + struct.pack("<I", len(icc)) + icc
+            if raw[12:16] == b"VP8X":
+                extended = bytes([raw[20] | 0x20]) + raw[21:30]
+                frames = raw[30:]
+            else:
+                extended = b"\x20\x00\x00\x00\x03\x00\x00\x02\x00\x00"
+                frames = raw[12:]
+            contents = b"WEBPVP8X" + struct.pack("<I", len(extended)) + extended + chunk + frames
+            return b"RIFF" + struct.pack("<I", len(contents)) + contents
+
+        for extension, encoder, add_profile in [
+            ("jpeg", "mjpeg", jpeg_with_profile), ("webp", "libwebp", webp_with_profile),
+        ]:
+            with self.subTest(extension=extension):
+                raw_path = self.root / ("raw." + extension)
+                subprocess.run(["ffmpeg", "-v", "error", "-i", str(self.root / "base.png"), "-frames:v", "1",
+                                "-c:v", encoder, str(raw_path)], check=True)
+                payload = raw_path.read_bytes()
+                left, right = "a." + extension, "b." + extension
+                (self.root / left).write_bytes(add_profile(payload, a))
+                (self.root / right).write_bytes(add_profile(payload, b))
+                request = {"images": {"left": {"path": left}, "right": {"path": right}}}
+                code, result = self.run_request(request)
+                self.assertEqual(code, 0, result)
+                self.assertEqual(result["images"]["left"]["embedded_icc_sha256"], hashlib.sha256(a).hexdigest())
+                self.assertEqual(result["images"]["right"]["embedded_icc_sha256"], hashlib.sha256(b).hexdigest())
+                code, error = self.run_request(request | {"compatible": [["left", "right"]]})
+                self.assertEqual(code, 2, error)
+                self.assertIn("Incompatible comparison color_sha256", error["error"])
 
 
 if __name__ == "__main__":

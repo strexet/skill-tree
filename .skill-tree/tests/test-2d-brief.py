@@ -106,6 +106,30 @@ class BriefTests(unittest.TestCase):
         self.assertEqual(brief["scope"]["protected"], ["eyes", "scales"])
         self.assertEqual(brief["route"]["source_image"], "v8.png")
 
+    def test_canon_matches_the_selected_subject_or_an_explicit_variant_binding(self):
+        request = self.fixture_edit()
+        (self.root / "visual.json").write_text(json.dumps({
+            "kind": "project-visual-facts", "work": "boat", "revision": "captain-r1",
+            "facts": [{"property": "material", "value": "copper", "authority": "accepted",
+                       "decision": "captain-only", "scope": {"subject": {"kind": "character", "id": "captain"}}}],
+        }))
+        request["canon"] = {"work": "boat", "period": "sail", "subject": {"kind": "character", "id": "captain"},
+                            "properties": ["material"], "records": ["visual.json"]}
+        error = self.run_brief(request, "--operation", "edit", expected=2)
+        self.assertIn("Canon subject must match", error["error"])
+        request = {"intent": self.intent | {"asset": "captain-neutral"}, "direction": self.direction | {
+            "subject": "captain-neutral", "canon_subject": {"kind": "character", "id": "captain"}},
+            "revision": "neutral-1", "canon": request["canon"], "scope": {"criterion": "Both hands are visible."}}
+        self.assertIn('Canon material: "copper"', self.run_brief(request, "--operation", "create")["draft_prompt"])
+
+    def test_edit_requires_an_explicit_requested_change(self):
+        request = self.fixture_edit()
+        del request["intent"]["change_request"]
+        brief = self.run_brief(request, "--operation", "edit")
+        self.assertEqual(brief["route"]["next_input"], "change_request")
+        self.assertFalse(brief["ready"])
+        self.assertEqual(brief["questions"], ["What change should the edit make?"])
+
 
 if __name__ == "__main__":
     unittest.main()

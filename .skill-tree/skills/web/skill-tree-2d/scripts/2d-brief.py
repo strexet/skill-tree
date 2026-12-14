@@ -108,7 +108,7 @@ def build(root, request, focused, router, canon_resolver, sources):
     intent = route["session"]
     sources.require(intent["operation"] in {"create", "edit"}, "Briefs serve creation and edits")
     direction = request["direction"]
-    sources.require(direction.keys() <= set(DIRECTION_FIELDS)
+    sources.require(direction.keys() <= set(DIRECTION_FIELDS) | {"canon_subject"}
                     and all(sources.identifier(direction.get(key)) for key in ("subject", "scene", "composition", "camera")),
                     "Direction requires subject, scene or action, composition and camera")
     size = direction.get("size")
@@ -137,9 +137,26 @@ def build(root, request, focused, router, canon_resolver, sources):
                             for item in references), "Record the selected master as a master or material reference")
     if intent.get("donor"):
         sources.require(any(item["role"] == "donor" for item in references), "Record the selected donor and approved region")
-    status = canon_resolver(root, request["canon"], sources) if "canon" in request else None
+    canon_request = request.get("canon")
+    binding = direction.get("canon_subject")
+    if "canon" in request:
+        sources.require(isinstance(canon_request, dict) and isinstance(canon_request.get("subject"), dict),
+                        "A canon request requires a selected subject")
+        subject = canon_request["subject"]
+        if "canon_subject" not in direction:
+            sources.require(subject.get("id") == intent["asset"], "Canon subject must match the selected brief asset")
+        else:
+            sources.require(isinstance(binding, dict) and set(binding) == {"kind", "id"}
+                            and all(sources.identifier(value) for value in binding.values()) and binding == subject,
+                            "Canon subject must match the explicit direction binding")
+        status = canon_resolver(root, canon_request, sources)
+    else:
+        sources.require("canon_subject" not in direction, "Canon subject binding requires a canon request")
+        status = None
     facts = status["properties"] if status else []
     questions = [item["question"] for item in facts if item.get("question")]
+    if intent["operation"] == "edit" and route["next_input"] == "change_request":
+        questions.append("What change should the edit make?")
     if not scope["criterion"]:
         prop = scope["property"] or (intent.get("change_request") if intent["operation"] == "edit" else direction["subject"])
         questions.append(f"What observable outcome confirms the requested work on {prop}?")

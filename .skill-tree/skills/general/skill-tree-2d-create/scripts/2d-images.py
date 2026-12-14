@@ -49,14 +49,53 @@ def orientation_is_normal(exif):
     return True
 
 
+def expected_scanline_bytes(width, height, depth, color_type, interlace, label):
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+    depths = {0: {1, 2, 4, 8, 16}, 2: {8, 16}, 3: {1, 2, 4, 8}, 4: {8, 16}, 6: {8, 16}}
+    require(width > 0 and height > 0 and width * height <= MAX_PIXELS, f"{label} exceeds the supported canvas")
+    require(depth in depths.get(color_type, set()) and interlace in {0, 1}, f"{label} has an invalid PNG sample format")
+    passes = [(0, 0, 1, 1)] if not interlace else [
+        (0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
+        (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2),
+    ]
+    total = 0
+    for x, y, dx, dy in passes:
+        columns = max(0, (width - x + dx - 1) // dx)
+        rows = max(0, (height - y + dy - 1) // dy)
+        if columns and rows:
+            total += ((columns * depth * channels[color_type] + 7) // 8 + 1) * rows
+    return total
+
+
+def consume_idat(decoder, compressed, remaining, label):
+    block_size = 64 * 1024
+    for start in range(0, len(compressed), block_size):
+        block = compressed[start:start + block_size]
+        while block:
+            try:
+                produced = decoder.decompress(block, min(block_size, remaining + 1))
+            except zlib.error as error:
+                raise ValueError(f"{label} has an invalid PNG data stream") from error
+            remaining -= len(produced)
+            require(remaining >= 0 and not decoder.unused_data, f"{label} has excess PNG data")
+            block = decoder.unconsumed_tail
+    return remaining
+
+
 def png_facts(raw, label):
     require(len(raw) >= 33, f"{label} has an incomplete PNG header")
     size, name = struct.unpack_from(">I4s", raw, 8)
     require(size == 13 and name == b"IHDR", f"{label} has an invalid PNG header")
-    width, height, depth, color_type = struct.unpack_from(">IIBB", raw, 16)
+    width, height, depth, color_type, compression, filtering, interlace = struct.unpack_from(">IIBBBBB", raw, 16)
+    require(compression == 0 and filtering == 0, f"{label} has invalid PNG compression or filtering")
+    remaining = expected_scanline_bytes(width, height, depth, color_type, interlace, label)
+    decoder = zlib.decompressobj()
     cursor = 8
     color = {}
-    seen_idat = False
+    seen_idat = seen_transparency = False
+    previous = None
+    palette_count = 0
+    alpha = color_type in {4, 6}
     native = PNG_MODES.get(color_type) if depth == 8 else None
     while cursor <= len(raw) - 12:
         size, name = struct.unpack_from(">I4s", raw, cursor)
@@ -64,20 +103,40 @@ def png_facts(raw, label):
         require(end + 4 <= len(raw), f"{label} has a truncated PNG chunk")
         crc, = struct.unpack_from(">I", raw, end)
         require(zlib.crc32(memoryview(raw)[cursor + 4:end]) == crc, f"{label} has a corrupt PNG chunk")
+        require(re.fullmatch(b"[A-Za-z]{4}", name) is not None, f"{label} has an invalid PNG chunk name")
+        require(name[0] & 32 or name in {b"IHDR", b"PLTE", b"IDAT", b"IEND"},
+                f"{label} has an unknown critical PNG chunk")
+        require(name != b"IHDR" or cursor == 8, f"{label} has a repeated PNG header")
+        payload = memoryview(raw)[cursor + 8:end]
+        if name == b"PLTE":
+            require(not palette_count and not seen_idat and 0 < size <= 768 and size % 3 == 0 and color_type not in {0, 4},
+                    f"{label} has an invalid PNG palette")
+            palette_count = size // 3
+            require(color_type != 3 or palette_count <= 1 << depth, f"{label} palette exceeds the indexed PNG depth")
         if name == b"IDAT":
+            require(not seen_idat or previous == b"IDAT", f"{label} has nonconsecutive PNG data chunks")
+            require(color_type != 3 or palette_count, f"{label} is missing the indexed PNG palette")
             seen_idat = True
+            remaining = consume_idat(decoder, payload, remaining, label)
         if name == b"IEND":
             require(seen_idat and size == 0 and end + 4 == len(raw), f"{label} has invalid PNG termination")
-            return [width, height], native, color
+            require(decoder.eof and remaining == 0, f"{label} has an incomplete PNG data stream")
+            return [width, height], native, color, alpha
         require(name != b"acTL", f"{label} must be a single-frame image")
         if name == b"tRNS":
+            valid_size = (color_type == 0 and size == 2 or color_type == 2 and size == 6
+                          or color_type == 3 and 0 < size <= palette_count)
+            require(valid_size and not seen_transparency and not seen_idat, f"{label} has invalid PNG transparency")
+            seen_transparency = True
             native = None
+            alpha = color_type != 3 or any(value < 255 for value in payload)
         if name == b"eXIf":
-            require(orientation_is_normal(raw[cursor + 8:end]), f"{label} has unsupported EXIF orientation")
+            require(orientation_is_normal(bytes(payload)), f"{label} has unsupported EXIF orientation")
         if name in COLOR_CHUNKS:
             require(name not in color and not seen_idat, f"{label} has inconsistent PNG color metadata")
-            color[name] = raw[cursor + 8:end]
+            color[name] = bytes(payload)
         cursor = end + 4
+        previous = name
     raise ValueError(f"{label} is missing the PNG end marker")
 
 
@@ -104,10 +163,47 @@ def input_format(raw, label):
     raise ValueError(f"{label} is neither a supported PNG, JPEG nor WebP still image")
 
 
+def jpeg_icc(raw, label):
+    signature = b"ICC_PROFILE\x00"
+    cursor = 2
+    count = None
+    segments = {}
+    while cursor < len(raw) and raw[cursor] == 255:
+        while cursor < len(raw) and raw[cursor] == 255:
+            cursor += 1
+        require(cursor < len(raw), f"{label} has a truncated JPEG header")
+        marker = raw[cursor]
+        cursor += 1
+        if marker in {0xDA, 0xD9}:
+            break
+        if marker == 0x01 or 0xD0 <= marker <= 0xD7:
+            continue
+        require(cursor + 2 <= len(raw), f"{label} has a truncated JPEG segment")
+        length, = struct.unpack_from(">H", raw, cursor)
+        require(length >= 2 and cursor + length <= len(raw), f"{label} has an invalid JPEG segment")
+        end = cursor + length
+        start = cursor + 2
+        if marker == 0xE2 and raw.startswith(signature, start, end):
+            offset = start + len(signature)
+            require(offset + 2 < end, f"{label} has an empty JPEG ICC segment")
+            index, total = raw[offset:offset + 2]
+            require(1 <= index <= total and (count is None or total == count) and index not in segments,
+                    f"{label} has inconsistent JPEG ICC segments")
+            count = total
+            segments[index] = raw[offset + 2:end]
+        cursor = end
+    if count is None:
+        return None
+    require(len(segments) == count, f"{label} is missing JPEG ICC segments")
+    return b"".join(segments[index] for index in range(1, count + 1))
+
+
 def check_webp(raw, label):
     require(len(raw) >= 20 and int.from_bytes(raw[4:8], "little") + 8 == len(raw),
             f"{label} has an invalid WebP container")
     cursor = 12
+    profile = None
+    has_icc = False
     while cursor <= len(raw) - 8:
         name, size = struct.unpack_from("<4sI", raw, cursor)
         start = cursor + 8
@@ -115,23 +211,32 @@ def check_webp(raw, label):
         require(end + (size & 1) <= len(raw), f"{label} has a truncated WebP chunk")
         require(name not in {b"ANIM", b"ANMF"}, f"{label} must be a single-frame image")
         if name == b"VP8X":
-            require(size == 10 and not raw[start] & 2, f"{label} must be a single-frame image")
+            require(cursor == 12 and size == 10 and not raw[start] & 2, f"{label} has unsupported WebP frame flags")
+            has_icc = bool(raw[start] & 0x20)
+        if name == b"ICCP":
+            require(profile is None and size > 0, f"{label} has invalid WebP ICC data")
+            profile = raw[start:end]
         if name == b"EXIF":
             exif = raw[start:end].removeprefix(b"Exif\x00\x00")
             require(orientation_is_normal(exif), f"{label} has unsupported EXIF orientation")
         cursor = end + (size & 1)
     require(cursor == len(raw), f"{label} has an incomplete WebP chunk")
+    require(has_icc == (profile is not None), f"{label} has inconsistent WebP ICC flags")
+    return profile
 
 
 def decode(raw, label):
     container = input_format(raw, label)
     native = None
+    alpha = None
+    profile = None
     color_chunks = {}
     if container == "png_pipe":
-        declared_size, native, color_chunks = png_facts(raw, label)
-        require(0 < declared_size[0] * declared_size[1] <= MAX_PIXELS, f"{label} exceeds the supported canvas")
-    if container == "webp_pipe":
-        check_webp(raw, label)
+        declared_size, native, color_chunks, alpha = png_facts(raw, label)
+    elif container == "jpeg_pipe":
+        profile = jpeg_icc(raw, label)
+    else:
+        profile = check_webp(raw, label)
     argv = ["-protocol_whitelist", "pipe", "-f", container, "-i", "pipe:0"]
     probe = json.loads(run_decoder(["ffprobe", "-v", "error", *argv, "-show_streams", "-of", "json"], raw, label))
     streams = probe.get("streams", [])
@@ -153,7 +258,8 @@ def decode(raw, label):
                     and all(item.get("rotation", 0) == 0 for item in record.get("side_data_list", [])),
                     f"{label} has unsupported EXIF orientation")
     sample_format = stream.get("pix_fmt", "")
-    alpha = sample_format.startswith(("rgba", "bgra", "argb", "abgr", "ya", "yuva", "gbrap")) or sample_format == "pal8"
+    if alpha is None:
+        alpha = sample_format.startswith(("rgba", "bgra", "argb", "abgr", "ya", "yuva", "gbrap"))
     pixel_format = native or ("rgba" if alpha else "rgb24")
     pixels = run_decoder(["ffmpeg", "-v", "error", "-xerror", "-err_detect", "explode", "-noautorotate",
                           "-threads", "1", *argv, "-frames:v", "1", "-threads", "1", "-f", "rawvideo",
@@ -162,7 +268,7 @@ def decode(raw, label):
     color = {key: stream[key] for key in ("color_range", "color_space", "color_transfer", "color_primaries") if key in stream}
     return {"size": size, "format": container.split("_")[0], "pixel_format": pixel_format, "native_png": native is not None,
             "alpha": pixel_format in {"ya8", "rgba"}, "orientation": 1, "color": color,
-            "color_chunks": color_chunks, "pixels": pixels}
+            "color_chunks": color_chunks, "embedded_profile": profile, "pixels": pixels}
 
 
 def pinned_bytes(root, spec, label, sources):
@@ -180,9 +286,15 @@ def image(root, spec, label, sources):
     raw, sha = pinned_bytes(root, spec, label, sources)
     decoded = decode(raw, label)
     color_pins = {name.decode("ascii"): sources.digest(data) for name, data in decoded["color_chunks"].items()}
-    color_sha = sources.digest(json.dumps({"decoded": decoded["color"], "png": color_pins}, sort_keys=True).encode())
-    facts = {key: value for key, value in decoded.items() if key not in {"pixels", "color_chunks"}}
+    color_inputs = {"decoded": decoded["color"], "png": color_pins}
+    profile = decoded["embedded_profile"]
+    if profile is not None:
+        color_inputs["embedded_icc"] = sources.digest(profile)
+    color_sha = sources.digest(json.dumps(color_inputs, sort_keys=True).encode())
+    facts = {key: value for key, value in decoded.items() if key not in {"pixels", "color_chunks", "embedded_profile"}}
     facts.update(path=spec["path"], sha256=sha, color_sha256=color_sha, png_color=color_pins)
+    if profile is not None:
+        facts["embedded_icc_sha256"] = color_inputs["embedded_icc"]
     supported_constraints = {
         "size": pair(spec.get("size"), 1),
         "alpha": type(spec.get("alpha")) is bool,
@@ -208,16 +320,57 @@ def image(root, spec, label, sources):
     return facts | {"regions": regions}, decoded
 
 
+def rendered_markdown_anchors(body):
+    explicit, headings = set(), set()
+    fence = None
+    in_comment = False
+    for line in body.splitlines():
+        if fence is not None:
+            marker = re.fullmatch(r" {0,3}(`{3,}|~{3,})[ \t]*", line)
+            if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence):
+                fence = None
+            continue
+        if in_comment:
+            _, end, line = line.partition("-->")
+            if not end:
+                continue
+            in_comment = False
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if marker and (marker[1][0] != "`" or "`" not in marker[2]):
+            fence = marker[1]
+            continue
+        while "<!--" in line:
+            visible, hidden = line.split("<!--", 1)
+            _, end, remainder = hidden.partition("-->")
+            line = visible + remainder
+            if not end:
+                in_comment = True
+                break
+        html_anchor = re.match(r"""^ {0,3}<a\s+(?:id|name)=(["'])([^"']+)\1\s*>""", line)
+        if html_anchor:
+            explicit.add(html_anchor[2])
+        heading = re.match(r"^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*$", line)
+        if heading:
+            title = re.sub(r"[ \t]+#+$", "", heading[1]).strip().casefold()
+            base = re.sub(r"[^\w-]", "", title.replace(" ", "-"))
+            if not base:
+                continue
+            slug = base
+            suffix = 1
+            while slug in headings:
+                slug = f"{base}-{suffix}"
+                suffix += 1
+            headings.add(slug)
+    return explicit | headings
+
+
 def evidence_anchor(root, spec, sources):
     require(isinstance(spec, dict) and spec.keys() <= {"path", "sha256", "anchor"}, "Invalid evidence target")
     raw, sha = pinned_bytes(root, spec, "evidence target", sources)
     if "anchor" in spec:
         anchor = spec["anchor"]
         require(sources.identifier(anchor), "Evidence requires an explicit anchor")
-        body = raw.decode("utf-8")
-        explicit = re.findall(r'<a\s+(?:id|name)="([^"]+)"\s*>', body)
-        titles = re.findall(r"^#{1,6}\s+(.+?)\s*#*\s*$", body, re.MULTILINE)
-        anchors = explicit + [re.sub(r"[^\w-]", "", title.casefold().replace(" ", "-")) for title in titles]
+        anchors = rendered_markdown_anchors(raw.decode("utf-8"))
         require(anchor in anchors, f"Missing evidence anchor: {spec['path']}#{anchor}")
     return spec | {"sha256": sha}
 
