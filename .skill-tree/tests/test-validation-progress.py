@@ -1147,6 +1147,71 @@ sys.stdin.readline()
         frame=self.review_change(frame,'accept-plan',decision_receipt=frame['acceptance'])
         return self.review_change(frame,'implement',identity=identity,reference='Current Git fixture candidate.')
 
+    def intervening_commit(self,path,content):
+        source=self.store.source_root
+        (source/path).parent.mkdir(parents=True,exist_ok=True)
+        (source/path).write_text(content)
+        self.git('add','--',path,cwd=source)
+        self.git('commit','-qm','Intervening task commit','--',path,cwd=source)
+        return self.git('rev-parse','HEAD',cwd=source)
+
+    def test_rebaseline_moves_an_unfinished_task_over_an_unrelated_commit(self):
+        tid=self.task()
+        identity,_=self.review_candidate(tid,controller=True,record_result=False)
+        entry=self.store.load()['task_progress'][tid]
+        baseline=entry['task_git_baseline']['head']
+        with self.assertRaisesRegex(wf.WorkflowError,'already matches'):
+            wf.rebaseline_task(self.store,{'task_id':tid,'reason':'Fixture','expected_baseline_head':baseline,'expected_head':baseline})
+        head=self.intervening_commit('docs/other.md','Unrelated task output.\n')
+        with self.assertRaisesRegex(wf.workspaces.RunError,'head moved from '+baseline+' to '+head+'.*rebaseline-task'):
+            wf.mark_implemented(self.store,{'task_id':tid,'changed_files':['source.py']})
+        request={'task_id':tid,'reason':'Task T-other committed unrelated docs in the shared worktree.',
+                 'expected_baseline_head':baseline,'expected_head':head}
+        before=self.store.state.read_bytes()
+        for invalid in ({**request,'reason':' '},{**request,'expected_head':baseline},
+                        {**request,'expected_baseline_head':head},{**request,'extra':True}):
+            with self.assertRaises(wf.WorkflowError):
+                wf.rebaseline_task(self.store,invalid)
+        self.assertEqual(self.store.state.read_bytes(),before)
+        result=wf.rebaseline_task(self.store,request)
+        self.assertEqual((result['previous_head'],result['head'],result['stage']),(baseline,head,'implementing'))
+        self.assertEqual(result['intervening_paths'],['docs/other.md'])
+        entry=self.store.load()['task_progress'][tid]
+        self.assertEqual(entry['task_git_baseline']['head'],head)
+        self.assertNotIn('task_git_candidate',entry)
+        self.assertEqual(entry['task_git_rebaselines'][0]['reason'],request['reason'])
+        marked=wf.mark_implemented(self.store,{'task_id':tid,'changed_files':['source.py']})
+        self.assertEqual(marked['git_review_identity']['head'],head)
+        self.assertNotEqual(marked['git_review_identity'],identity)
+        self.assertEqual(self.passed(tid)['result'],'pass')
+
+    def test_rebaseline_refuses_overlap_pending_checks_and_unrelated_history(self):
+        tid=self.task()
+        self.review_candidate(tid,controller=True,record_result=False)
+        baseline=self.store.load()['task_progress'][tid]['task_git_baseline']['head']
+        source=self.store.source_root
+        attempt=wf.prepare_check(self.store,{'task_id':tid,'check_id':'behavior'})
+        head=self.intervening_commit('docs/other.md','Unrelated.\n')
+        request={'task_id':tid,'reason':'Fixture','expected_baseline_head':baseline,'expected_head':head}
+        with self.assertRaisesRegex(wf.WorkflowError,'pending check attempts before re-baselining: behavior'):
+            wf.rebaseline_task(self.store,request)
+        self.git('reset','-q','--keep',baseline,cwd=source)
+        identity={'task_id':tid,'check_id':'behavior','attempt_id':attempt['attempt_id']}
+        inspected=wf.reconcile_check(self.store,{**identity,'action':'inspect'})
+        wf.reconcile_check(self.store,{**identity,'action':'cancel','expected_key':inspected['expected_key'],
+                                       'expected_definition':inspected['expected_definition'],'observed':inspected['observed'],
+                                       'cleanup':'Fixture attempt withdrawn before execution.'})
+        before=self.store.state.read_bytes()
+        overlapping=self.intervening_commit('source.py','value = 5\n')
+        with self.assertRaisesRegex(wf.WorkflowError,'change scoped task paths.*source.py'):
+            wf.rebaseline_task(self.store,{**request,'expected_head':overlapping})
+        tree=self.git('rev-parse',baseline+'^{tree}',cwd=source)
+        unrelated=self.git('commit-tree',tree,'-m','Unrelated root',cwd=source)
+        self.git('reset','-q','--hard',unrelated,cwd=source)
+        with self.assertRaisesRegex(wf.WorkflowError,'does not descend'):
+            wf.rebaseline_task(self.store,{**request,'expected_head':unrelated})
+        self.assertEqual(self.store.state.read_bytes(),before)
+
     def test_compatible_worktree_refresh_preserves_the_selected_checkpoint(self):
         self.git('init','-q','-b','develop')
         self.git('config','user.name','Fixture editor')

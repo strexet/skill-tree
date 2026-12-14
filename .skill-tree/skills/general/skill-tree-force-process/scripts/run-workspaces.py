@@ -1854,9 +1854,12 @@ def require_committed_check_inputs(root, owned, sources, *, ignored_directories=
 
 def require_task_checkout(root, baseline, recovery_head=None):
     identity=checked_out_branch(root)
-    if (identity['ref']!=baseline['ref'] or identity['checkout']!=baseline['checkout']
-            or identity['head'] not in {baseline['head'],recovery_head}):
+    if identity['ref']!=baseline['ref'] or identity['checkout']!=baseline['checkout']:
         raise RunError('The scoped task checkout, branch or original head changed')
+    if identity['head'] not in {baseline['head'],recovery_head}:
+        raise RunError('The scoped task checkout, branch or original head changed: the head moved from '
+                       +baseline['head']+' to '+identity['head']+'. When the intervening commits leave the task paths '
+                       'untouched, record the move with rebaseline-task')
 
 
 def task_commit_candidate(root, baseline, paths, *, recovery_head=None):

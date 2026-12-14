@@ -7620,7 +7620,7 @@ def assert_admission(store,state,tid=None):
     if (store.source_root/'.skill-tree/installation/.plugin-journal.json').exists():raise WorkflowError('Plugin installation recovery is required before continuation')
     if registry_path.is_symlink() or file_hash(registry_path)!=profile.get('inputs',{}).get(plugin_registry):raise WorkflowError('Plugin generation changed; refresh the owned profile and explicitly re-admit before continuation')
 
-def assert_scope(store,state,tasks,tid):
+def assert_scope(store,state,tasks,tid,*,task_checkout=True):
     run=state['active_run']
     progress_owner=state.get('task_progress',{}).get(tid,{}).get('run_id')
     if progress_owner and (not run or progress_owner!=run['id']):raise WorkflowError('Task validation progress belongs to another run')
@@ -7636,7 +7636,7 @@ def assert_scope(store,state,tasks,tid):
     assert_admission(store,state,tid)
     progress=state['task_progress'].get(tid,{})
     baseline=progress.get('task_git_baseline')
-    if baseline is not None:
+    if baseline is not None and task_checkout:
         workspaces.require_task_checkout(store.source_root,baseline,progress.get('task_git_attempt',{}).get('commit'))
 
 def begin_task(store,payload):
@@ -9285,6 +9285,59 @@ def resume_task(store,payload):
             if run.get('stop_task_id')==payload['task_id'] and run['stop_reason']==entry.get('stop_reason'):
                 run.update({'stop_reason':None,'next_action':'Resume the recorded check or implementation step'});run.pop('stop_task_id',None)
         store.save(text,state);return {'stage':entry['stage'],'task_id':payload['task_id']}
+
+def rebaseline_task(store,payload):
+    """Move an unfinished scoped task baseline over intervening commits that leave the task paths untouched."""
+    fields={'task_id','reason','expected_baseline_head','expected_head'}
+    if (not isinstance(payload,dict) or set(payload)-{'expected_source_hash'}!=fields
+            or not valid_id(payload.get('task_id'),'T')
+            or not isinstance(payload.get('reason'),str) or not payload['reason'].strip()
+            or any(not isinstance(payload.get(key),str) or not re.fullmatch('[0-9a-f]{40,64}',payload[key])
+                   for key in ('expected_baseline_head','expected_head'))):
+        raise WorkflowError('Re-baseline requires the exact task, recorded and current heads and the actual reason')
+    with store.lock():
+        text=store.text();state=store.load(text);tid=payload['task_id']
+        run=state['active_run']
+        if not run:raise WorkflowError('Re-baseline requires the active controller of the scoped task')
+        if run.get('full_cycle_wave'):raise WorkflowError('Full Cycle wave tasks replace a baseline through wave recovery')
+        tasks=parse(text);task=resolve(tasks,[tid],'Prioritized Next Changes')[0]
+        assert_scope(store,state,tasks,tid,task_checkout=False)
+        entry=state['task_progress'].get(tid)
+        baseline=(entry or {}).get('task_git_baseline')
+        if not baseline:raise WorkflowError('Re-baseline requires a recorded scoped task baseline')
+        if entry.get('run_id')!=run['id']:raise WorkflowError('Task progress belongs to another run')
+        if entry['stage'] not in {'implementing','awaiting-validation'}:
+            raise WorkflowError('Resolve the recorded task stop before re-baselining')
+        if entry.get('task_git_attempt'):
+            raise WorkflowError('Recover the original prepared task commit before re-baselining')
+        pending=[cid for cid,slot in sorted(entry.get('checks',{}).items()) if pending_check_attempt(slot)]
+        if pending:raise WorkflowError('Reconcile pending check attempts before re-baselining: '+', '.join(pending))
+        if payload['expected_baseline_head']!=baseline['head']:
+            raise WorkflowError('The recorded task baseline differs from the inspected baseline')
+        root=store.source_root
+        identity=workspaces.checked_out_branch(root)
+        if identity['ref']!=baseline['ref'] or identity['checkout']!=baseline['checkout']:
+            raise WorkflowError('The scoped task checkout or branch changed')
+        head=identity['head']
+        if head!=payload['expected_head']:raise WorkflowError('The checkout head differs from the inspected head')
+        if head==baseline['head']:raise WorkflowError('The task baseline already matches the checkout head')
+        if workspaces.local_git(root,'merge-base','--is-ancestor',baseline['head'],head,accepted=(0,1,128)).returncode:
+            raise WorkflowError('The checkout head does not descend from the recorded task baseline')
+        intervening=sorted(workspaces.local_git_paths(root,'diff','--name-only','--no-renames','-z',baseline['head'],head,'--'))
+        protected=set(declared_task_paths(task))|set(entry.get('partial_work',[]))
+        protected.update((entry.get('task_git_candidate') or {}).get('paths',[]))
+        for check in check_specs(task):protected.update(check['sources'])
+        overlap=[path for path in intervening if any(scope=='.' or workspaces.local_overlap(scope,path) for scope in protected)]
+        if overlap:
+            raise WorkflowError('Intervening commits change scoped task paths; reconcile the task instead: '+', '.join(overlap[:20]))
+        record={'previous_head':baseline['head'],'head':head,'reason':payload['reason'].strip(),
+                'intervening_paths':intervening,'recorded_at':now()}
+        entry['task_git_baseline']={**baseline,'head':head}
+        if entry.pop('task_git_candidate',None) is not None:entry['stage']='implementing'
+        entry.setdefault('task_git_rebaselines',[]).append(record)
+        store.save(text,state)
+        return {'task_id':tid,**record,'stage':entry['stage'],
+                'next_action':'Run implemented again for the sealed candidate, then re-run stale checks and review the new identity'}
 
 def reuse_check(store,payload):
     with store.lock():
@@ -11770,7 +11823,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
@@ -11939,6 +11992,7 @@ def main(argv=None):
             result=repair_finished_run(store,payload,apply=args.apply)
         elif cmd=='focus-maintenance':result=focus_maintenance(store,payload)
         elif cmd=='resume-task':result=resume_task(store,payload)
+        elif cmd=='rebaseline-task':result=rebaseline_task(store,payload)
         elif cmd=='accept-revalidation':result=accept_revalidation(store,payload)
         elif cmd=='process':
             if args.preflight:
