@@ -2546,6 +2546,7 @@ def declared_task_paths(task):
     return paths
 
 
+READ_ONLY_RUN_LISTINGS=('index','runs')
 START_PREREQUISITE_ACTION='Advance to select the first actionable prerequisite'
 
 
@@ -12027,6 +12028,8 @@ def main(argv=None):
             payload=json.loads(args.input.read_text()) if args.input else {}
             print(dump(completion_prose_preview(payload)),end='')
             return 0
+        if args.standalone and cmd in READ_ONLY_RUN_LISTINGS and not args.run_id:
+            raise WorkflowError(f'The read-only {cmd} command needs no standalone routing; omit --standalone')
         if args.standalone and (cmd not in {'intake','capture-error','process','start','begin','implemented','prepare-check',
                 'record-check','reconcile-check','resume-task','complete'} or args.run_id):
             raise WorkflowError('Standalone routing requires a scoped standalone command without a run ID')

@@ -925,6 +925,14 @@ class WorkflowStateTests(unittest.TestCase):
                                  command, str(self.root), *options], capture_output=True, text=True, timeout=20)
         return result.returncode, json.loads(result.stdout)
 
+    def test_read_only_run_listing_names_the_route_without_standalone(self):
+        for command in ('runs', 'index'):
+            code, output = self.future_command(command, '--standalone')
+            self.assertNotEqual(code, 0)
+            self.assertIn('omit --standalone', output['error'])
+        code, output = self.future_command('runs')
+        self.assertEqual(code, 0, output)
+
     def test_future_refresh_preserves_surviving_files_after_loss(self):
         empty_queue = self.store.future.read_bytes()
         self.complete(self.main('Completed control'))
