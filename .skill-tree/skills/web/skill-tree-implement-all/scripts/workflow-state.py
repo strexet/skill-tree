@@ -1834,6 +1834,8 @@ def process(store,payload,*,reviewed_proposal=None):
             run=open_run(state)
             if run and any(tid in run['admitted_task_ids'] for tid in sessions.keys()|reopened.keys()):
                 run['next_action']='Complete the held post-processing clarification before implementation'
+        if reviewed_proposal is not None:
+            bind_processing_result(store, reviewed_proposal, receipt, text, extras)
         extras[processing_receipt_path(receipt['id'])]=dump(receipt)
         if dispatch:extras.update(dispatch.extras(store,receipt))
         store.save(text,state,extras)
@@ -1860,6 +1862,96 @@ def lazy_pending_resolutions(store):
         if not loaded:loaded.append(recorded_pending_resolutions(store))
         return loaded[0].get(pending_id)
     return resolution
+
+
+def processing_scope_path(proposal_hash):
+    return '.skill-tree/history/processing/scopes/' + proposal_hash + '.json'
+
+
+def processing_proof(store, relative):
+    path = store.owned(relative)
+    if path.resolve() != path or not path.is_file():
+        raise WorkflowError('Missing or unsafe Processing evidence: ' + relative)
+    try:
+        raw = path.read_bytes()
+        record = json.loads(raw)
+    except (OSError, ValueError) as error:
+        raise WorkflowError('Unreadable Processing evidence: ' + relative) from error
+    if not isinstance(record, dict):
+        raise WorkflowError('Invalid Processing evidence: ' + relative)
+    return record, digest(raw)
+
+
+def accepted_processing_scope(frame):
+    preview = frame['plan']['processing_preflight']
+    if (frame['context'].get('purpose') != 'processing' or 'pending_sha256' not in preview
+            or preview['selected_ids'] != frame['context']['pending_ids']
+            or preview['proposal_sha256'] != frame['plan']['digest']):
+        raise WorkflowError('The Processing plan requires the exact original selection and proposal')
+    return {'orchestration_id': frame['id'], 'proposal_sha256': preview['proposal_sha256'],
+            'acceptance_sha256': digest(dump(frame['plan_acceptance']).encode()),
+            'pending_sha256': preview['pending_sha256']}
+
+
+def processing_result_hash(text, receipt):
+    # The writer appends a blocker to retained rows. Bind the actual committed
+    # bodies, including new task IDs and any post-processing clarification holds.
+    rows = {task['id']: task for task in parse(text)}
+    live = {}
+    for pid in receipt['selected_ids']:
+        retained = receipt['dispositions'][pid]['status'] == 'retained'
+        if retained != (pid in rows) or (retained and rows[pid]['queue'] != 'Pending Queue'):
+            raise WorkflowError('The committed Pending selection changed')
+        if retained:
+            live[pid] = rows[pid]['body']
+    for tid in receipt['created_ids'] + receipt['reused_ids']:
+        if tid not in rows or rows[tid]['queue'] != 'Prioritized Next Changes':
+            raise WorkflowError('A reviewed Processing output is no longer present')
+        live[tid] = rows[tid]['body']
+    return digest(dump(live).encode())
+
+
+def bind_processing_result(store, proposal_hash, receipt, text, extras):
+    relative = processing_scope_path(proposal_hash)
+    if not store.owned(relative).exists():
+        return  # Standalone preflight without an accepted orchestration.
+    scope, _ = processing_proof(store, relative)
+    helper = owned_module('skill_tree_decision_orchestration', Path(__file__).with_name('decision-orchestration.py'))
+    try:
+        frame = helper.read(store, scope.get('orchestration_id'))
+        helper.fresh_plan(store, frame)
+    except helper.OrchestrationError as error:
+        raise WorkflowError(str(error)) from error
+    preview = (frame.get('plan') or {}).get('processing_preflight')
+    if (not preview or frame['phase'] != 'implement' or scope != accepted_processing_scope(frame)
+            or scope['proposal_sha256'] != proposal_hash or preview['selected_ids'] != receipt['selected_ids']
+            or preview['source_hash'] != file_hash(store.future)
+            or scope['pending_sha256'] != digest(dump(receipt['pending_contexts']).encode())):
+        raise WorkflowError('The reviewed Processing scope changed before publication')
+    receipt.update(scope)
+    extras[relative] = dump({**scope, 'result': {'receipt_id': receipt['id'],
+        'receipt_sha256': digest(dump(receipt).encode()), 'outputs_sha256': processing_result_hash(text, receipt)}})
+
+
+def verified_processing_result(store, frame):
+    expected = accepted_processing_scope(frame)
+    scope, _ = processing_proof(store, processing_scope_path(expected['proposal_sha256']))
+    result = scope.pop('result', None)
+    if scope != expected:
+        raise WorkflowError('The Processing receipt belongs to a different plan or orchestration')
+    if result is None:
+        store.guard(frame['plan']['processing_preflight']['source_hash'])
+        return False
+    if not isinstance(result, dict) or not valid_id(result.get('receipt_id'), 'PR'):
+        raise WorkflowError('Invalid Processing result identity')
+    receipt, checksum = processing_proof(store, processing_receipt_path(result['receipt_id']))
+    if (checksum != result.get('receipt_sha256') or receipt.get('id') != result['receipt_id']
+            or any(receipt.get(key) != value for key, value in expected.items())
+            or receipt.get('selected_ids') != frame['context']['pending_ids']
+            or digest(dump(receipt.get('pending_contexts')).encode()) != expected['pending_sha256']
+            or processing_result_hash(store.text(), receipt) != result.get('outputs_sha256')):
+        raise WorkflowError('The reviewed Processing receipt or its live results changed')
+    return True
 
 
 def processing_receipt_path(receipt_id):
@@ -5907,12 +5999,24 @@ def history(store,task_id=None,component=None):
         result.append(view)
     return result
 
+def package_catalog(root, entrypoints):
+    return [{'name': entry.parent.name, 'entrypoint': entry.relative_to(root).as_posix(),
+             'resources': [resource.relative_to(root).as_posix()
+                           for resource in sorted(entry.parent.rglob('*'))
+                           if resource.is_file() and '__pycache__' not in resource.parts]}
+            for entry in sorted(entrypoints) if entry.is_file()]
+
+
+def source_catalog(root):
+    return package_catalog(root, (root / '.skill-tree/skills').glob('*/*/SKILL.md'))
+
+
 def installed_catalog(root):
     """Discover repository-local Skill Tree packages without an upstream checkout."""
     entrypoints=set()
     for pattern in ['skill-tree-*/SKILL.md','.*/skills/skill-tree-*/SKILL.md','.*/agent/skills/skill-tree-*/SKILL.md','skills/skill-tree-*/SKILL.md']:
         entrypoints.update(root.glob(pattern))
-    return [{'name':p.parent.name,'entrypoint':p.relative_to(root).as_posix(),'resources':[r.relative_to(root).as_posix() for r in sorted(p.parent.rglob('*')) if r.is_file() and '__pycache__' not in r.parts]} for p in sorted(entrypoints) if p.is_file()]
+    return package_catalog(root, entrypoints)
 
 
 def catalog_refresh_file(store, relative, *, optional=False):
@@ -5968,13 +6072,11 @@ def manifest(store, *, existing=None):
     role='source' if (store.base/'config/repository.json').is_file() and json.loads((store.base/'config/repository.json').read_text()).get('role')=='source' else 'target';files=[]
     for p in sorted((store.base/'documents').rglob('*')):
         if p.is_file() and not p.is_symlink() and '__pycache__' not in p.parts and p.name!='.DS_Store':files.append({'path':p.relative_to(store.root).as_posix(),'role':'generated-index-and-active-state' if p==store.state else 'canonical','owner':'skill-tree'})
-    catalog=installed_catalog(store.root) if role=='target' else []
+    catalog = installed_catalog(store.root) if role == 'target' else source_catalog(store.root)
     if role=='source':
         canonical=[p for directory in ['common','scripts','lib','templates','domains','config','bin','src'] for p in sorted((store.base/directory).rglob('*'))]
         for p in canonical:
             if p.is_file() and '__pycache__' not in p.parts:files.append({'path':p.relative_to(store.root).as_posix(),'role':'canonical','owner':'skill-tree'})
-        for p in sorted((store.base/'skills').glob('*/*/SKILL.md')):
-            catalog.append({'name':p.parent.name,'entrypoint':p.relative_to(store.root).as_posix(),'resources':[r.relative_to(store.root).as_posix() for r in sorted(p.parent.rglob('*')) if r.is_file() and '__pycache__' not in r.parts]})
     audits=[]
     for p in (store.base/'history/audits').glob('*.json'):
         record=json.loads(p.read_text());old=record['source_fingerprints'];fresh=fingerprints(store,list(old))==old
@@ -11124,8 +11226,11 @@ def orchestration_action(store,command,payload):
             if (preview['selected_ids'] != context.get('pending_ids')
                     or preview['proposal_sha256'] != payload.get('plan_digest')):
                 raise WorkflowError('Processing plan review requires the exact selected proposal and digest')
-            payload = {**payload, 'processing_preflight': {
-                key: preview[key] for key in ('proposal_sha256', 'source_hash', 'selected_ids')}}
+            evidence = {key: preview[key] for key in ('proposal_sha256', 'source_hash', 'selected_ids')}
+            if context.get('purpose') == 'processing':
+                original = actual_hook_context(store, {**context, 'task_fingerprints': {}})
+                evidence['pending_sha256'] = digest(dump(original['task_fingerprints']).encode())
+            payload = {**payload, 'processing_preflight': evidence}
         elif 'processing_preflight' in payload:
             raise WorkflowError('Processing plan preflight must be derived from the exact proposal')
         if (processing_plan and command == 'orchestration-prepare-actor'
@@ -11158,7 +11263,15 @@ def orchestration_action(store,command,payload):
                 payload={**payload,'parent_policy_reconciliation':{'mode':clarification_decision_mode(parent),'authority':authority,'executor':executor,'switches':deepcopy(switches)}}
         cleanup=command=='orchestration-reconcile-actor'
         def scope_guard(stale_plan=None):
-            decision_context_guard(store,context,allow_stale=cleanup)
+            reviewing_result = (not cleanup and frame and context == frame['context']
+                and context.get('kind') == 'pending' and context.get('purpose') == 'processing'
+                and frame.get('plan_acceptance') and frame['plan'].get('processing_preflight')
+                and command in {'orchestration-next', 'orchestration-implement', 'orchestration-checks',
+                                'orchestration-review', 'orchestration-check-evidence', 'orchestration-usage-scope'})
+            if reviewing_result and verified_processing_result(store, frame):
+                helper.fresh_plan(store, frame)
+            else:
+                decision_context_guard(store,context,allow_stale=cleanup)
             if cleanup:return
             if command=='orchestration-plan':
                 orchestration_plan_file(store,context,{'reference':payload.get('reference') or '', 'digest':payload.get('plan_digest')})
@@ -11278,6 +11391,17 @@ def orchestration_action(store,command,payload):
                 with store.lock():self.guard();yield
             def commit(self,writes):
                 self.guard()
+                if (command == 'orchestration-accept-plan' and context.get('kind') == 'pending'
+                        and context.get('purpose') == 'processing' and frame['plan'].get('processing_preflight')):
+                    store.guard(frame['plan']['processing_preflight']['source_hash'])
+                    if actual_hook_context(store, context) != context:
+                        raise WorkflowError('The selected Pending fingerprints changed before plan acceptance')
+                    relative = helper.path(store, frame['id']).relative_to(store.root).as_posix()
+                    scope = accepted_processing_scope(json.loads(writes[relative]))
+                    target = processing_scope_path(scope['proposal_sha256'])
+                    if store.owned(target).resolve() != store.owned(target):
+                        raise WorkflowError('Processing scope metadata cannot use symlinks')
+                    writes[target] = dump(scope)
                 if dry_run:
                     self.preview=sorted(writes)
                     return None

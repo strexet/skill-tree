@@ -1,0 +1,4 @@
+Expected failure before the fix
+Ran 1 test in 1.586s
+FAILED (errors=1)
+WorkflowError: Absent or ambiguous task selection: P-
