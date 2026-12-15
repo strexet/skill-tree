@@ -371,8 +371,23 @@ def preflight(root,payload):
     if not changed:raise ReviewError('No changes relative to the current target branch')
     return {**params,**repositories,'repo_id':ws.repo_id(root),'remote':remote,'remote_id':hashlib.sha256(url.encode()).hexdigest(),'head':head,'base_oid':base,'changed_files':changed,'candidate_objects_required':True}
 
+
+PUBLICATION_IDENTITY_FIELDS = ('repo_id', 'remote', 'source_branch', 'target_branch', 'head', 'base_oid')
+
+
+def require_init_snapshot(snapshot):
+    if not isinstance(snapshot, dict):
+        raise ReviewError('PR init requires a snapshot object. Run preflight and pass the result in snapshot.')
+    invalid = [key for key in PUBLICATION_IDENTITY_FIELDS
+               if not isinstance(snapshot.get(key), str) or not snapshot[key].strip()]
+    if invalid:
+        raise ReviewError('PR init requires a complete preflight snapshot. Check the following fields in snapshot ('
+                          + ', '.join(invalid) + ').')
+
+
 def identity(snapshot):
-    return {**repository_scope(snapshot),**{key:snapshot[key] for key in ['repo_id','remote','source_branch','target_branch','head','base_oid']},'remote_id':snapshot.get('remote_id')}
+    return {**repository_scope(snapshot), **{key: snapshot[key] for key in PUBLICATION_IDENTITY_FIELDS},
+            'remote_id': snapshot.get('remote_id')}
 
 
 def same_publication_source(saved, snapshot):
@@ -3646,6 +3661,8 @@ def dispatch(args):
     try:
         payload=json.loads(args.input.read_text());root=args.root.resolve()
         if not isinstance(payload,dict):raise ReviewError('Publication requests require an object')
+        if args.command == 'init':
+            require_init_snapshot(payload.get('snapshot'))
         if args.compact_receipts is not None and args.command != 'ready':
             raise ReviewError('Only ready accepts --compact-receipts')
         if args.command == 'receipt-read':

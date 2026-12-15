@@ -97,17 +97,17 @@ def validate_manifest(root, *, reported_missing=None):
             resource_path=portable(resource,'catalog.resources')
             if resource_path is not None and target.parent not in resource_path.parents:errors.append('Skill resource escapes package: '+resource)
         if entrypoint not in skill['resources']:errors.append('Skill resources omit entrypoint: '+entrypoint)
-    if data['role']=='target':
-        actual=wf.installed_catalog(root)
-        if entries!={item['entrypoint'] for item in actual} and not entries & reported_missing:
-            stale_sections.append('Installed skill catalog')
-        expected_resources={item['entrypoint']:item['resources'] for item in actual}
-        for skill in data['catalog']:
-            if isinstance(skill,dict) and skill.get('entrypoint') in expected_resources and skill.get('resources')!=expected_resources[skill['entrypoint']]:errors.append('Installed skill resources are stale: '+skill['entrypoint'])
-    else:
-        actual={p.relative_to(root).as_posix() for p in (root/'.skill-tree/skills').glob('*/*/SKILL.md')}
-        if entries!=actual and not entries & reported_missing:
-            stale_sections.append('Source skill catalog')
+    installed = data['role'] == 'target'
+    label = 'Installed' if installed else 'Source'
+    actual = wf.installed_catalog(root) if installed else wf.source_catalog(root)
+    expected_resources = {item['entrypoint']: item['resources'] for item in actual}
+    if entries != expected_resources.keys() and not entries & reported_missing:
+        stale_sections.append(label + ' skill catalog')
+    for skill in data['catalog']:
+        entry = skill.get('entrypoint') if isinstance(skill, dict) else None
+        if (isinstance(entry, str) and entry in expected_resources
+                and skill.get('resources') != expected_resources[entry]):
+            errors.append(label + ' skill resources are stale: ' + entry)
     for audit in data['audit_scopes']:
         if not isinstance(audit,dict):errors.append('Invalid audit navigation entry')
         else:portable(audit.get('path'),'audit_scopes')

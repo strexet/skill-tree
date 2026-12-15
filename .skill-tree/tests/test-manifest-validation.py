@@ -136,6 +136,36 @@ class ManifestValidationTests(unittest.TestCase):
         def omit(data):
             data['files']=[f for f in data['files'] if f['path']!=rel];data['source_digests'].pop(rel,None)
         self.mutate_manifest(omit);self.assert_error('Owned documentation coverage is stale')
+    def test_source_catalog_checks_resources_for_each_package(self):
+        (self.store.base / 'config').mkdir(exist_ok=True)
+        (self.store.base / 'config/repository.json').write_text('{"role":"source","schema":1}')
+        for name in ('skill-tree-first', 'skill-tree-second'):
+            package = self.store.base / 'skills/general' / name
+            (package / 'scripts').mkdir(parents=True)
+            (package / 'SKILL.md').write_text('Fixture skill.\n')
+            (package / 'scripts/check.py').write_text('pass\n')
+            cache = package / 'scripts/__pycache__'
+            cache.mkdir()
+            (cache / 'ignored.pyc').write_bytes(b'ignored')
+        self.refresh()
+        manifest = self.store.base / 'skill-tree.json'
+        good = json.loads(manifest.read_text())
+        self.assertTrue(validator.validate_manifest(self.root)['ok'])
+        first, second = good['catalog']
+        self.assertEqual(len(first['resources']), 2)
+        self.assertEqual(good['catalog'], wf.manifest(self.store)['catalog'])
+        self.mutate_manifest(lambda data: data['catalog'][0]['resources'].pop())
+        errors = validator.validate_manifest(self.root)['errors']
+        self.assertIn('Source skill resources are stale: ' + first['entrypoint'], errors)
+        self.mutate_manifest(lambda data: data['catalog'][1]['resources'].append(first['resources'][-1]))
+        errors = validator.validate_manifest(self.root)['errors']
+        for item in (first, second):
+            self.assertIn('Source skill resources are stale: ' + item['entrypoint'], errors)
+        self.assertEqual(good['source_digests'], json.loads(manifest.read_text())['source_digests'])
+        self.refresh()
+        self.assertEqual(good, json.loads(manifest.read_text()))
+        self.assertTrue(validator.validate_manifest(self.root)['ok'])
+
     def test_source_manifest_has_no_target_queue_requirement(self):
         (self.store.base/'skills').mkdir();self.store.state.unlink();self.store.future.unlink()
         (self.store.base/'config').mkdir(exist_ok=True);(self.store.base/'config/repository.json').write_text('{"role":"source","schema":1}')

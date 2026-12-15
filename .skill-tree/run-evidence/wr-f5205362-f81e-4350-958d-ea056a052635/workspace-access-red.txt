@@ -1,0 +1,8 @@
+Expected failure before the fix
+FAIL: test_remote_preflight_reports_access_before_reservation (__main__.RunWorkspaceTests.test_remote_preflight_reports_access_before_reservation)
+FAIL: test_profile_write_denial_preserves_the_original_handoff (__main__.RunWorkspaceTests.test_profile_write_denial_preserves_the_original_handoff)
+Ran 2 tests in 6.941s
+FAILED (failures=2)
+RunError: private-remote-detail
+AssertionError: "Remote Git preflight.*before reservation" does not match "private-remote-detail"
+AssertionError: "Initial profile.*linked checkout" does not match "private-path-detail"

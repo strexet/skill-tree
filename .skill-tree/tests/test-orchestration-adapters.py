@@ -1,5 +1,6 @@
 """Parent-policy resume controls use synthetic decisions, never native actor claims."""
 import copy
+import json
 import importlib.util
 from pathlib import Path
 import unittest
@@ -32,6 +33,97 @@ class OrchestrationAdapterTests(unittest.TestCase):
 
     def change(self,frame,command,**extra):
         return wf.orchestration_action(self.store,'orchestration-'+command,{'orchestration_id':frame['id'],'expected_orchestration_hash':frame['orchestration_hash'],'expected_orchestration_revision':frame['revision'],'expected_source_hash':self.source_hash(),**extra})
+
+    def test_consumed_processing_scope_is_bound_to_the_accepted_result(self):
+        selected = [wf.intake(self.store, {'title': title, 'description': 'Check the exact selection.',
+            'expected_behavior': 'Review the complete selection.'})['id']
+            for title in ('Promote counter', 'Keep separate request', 'Resolve obsolete request')]
+        proposal = {'selectors': selected, 'expected_source_hash': self.source_hash(),
+            'dispositions': {pid: {'status': status, 'reason': 'Record the scoped decision.'}
+                             for pid, status in zip(selected, ('promoted', 'retained', 'resolved'))},
+            'tasks': [{'title': 'Verify the reviewed counter', 'body': self.body('Record the counter limit.'),
+                       'parent_pending_ids': selected[:1]}]}
+        context = wf.actual_hook_context(self.store, {'kind': 'pending', 'purpose': 'processing',
+            'id': 'pending-scope:' + ','.join(selected), 'pending_ids': selected})
+        request = fixture.request(context)
+        question = dict(request.pop('question'), kind='specification-acceptance',
+            options=[{'id': 'accept', 'text': 'Accept the exact proposal.'},
+                     {'id': 'revise', 'text': 'Revise the proposal.'}], recommendation='accept')
+        request.update(expected_source_hash=self.source_hash(), request_id='processing-plan')
+        frame = self.call('orchestration-start', request)
+        frame = self.change(frame, 'research', reference='Inspect selected requests.')
+        plan = wf.digest(wf.dump(proposal).encode())
+        frame = self.change(frame, 'plan', reference='Reviewed counter scope.', plan_digest=plan,
+                            processing_proposal=proposal, required_checks=['scope'])
+        frame = self.change(frame, 'question', purpose='plan', question=question)
+        key = {'orchestration_id': frame['id']}
+        action = self.call('orchestration-next', key)
+        actor = {'id': 'fixture-owner', 'context_id': 'fixture-owner-context'}
+        frame = self.change(frame, 'prepare-actor', actor=actor, input_digest=action['input_digest'],
+                            expected_decision_hash=action['decision_hash'])
+        action = self.call('orchestration-next', key)
+        frame = self.change(frame, 'record-actor', attempt_id=action['attempt_id'],
+            input_digest=action['input_digest'], expected_decision_hash=action['decision_hash'],
+            result={'status': 'answered', 'answer': 'accept', 'rationale': 'Accept the fixture plan.'},
+            evidence={'kind': 'submitted-answer', 'reference': 'Synthetic fixture approval.',
+                      'actor_id': actor['id'], 'actor_context_id': actor['context_id']})
+        frame = self.change(frame, 'accept-decision')
+        frame = self.change(frame, 'accept-plan', decision_receipt=frame['acceptance'])
+        receipt = wf.process(self.store, proposal, reviewed_proposal=plan)
+        after = self.store.future.read_bytes()
+        with self.assertRaises(wf.WorkflowError):
+            wf.process(self.store, proposal, reviewed_proposal=plan)
+        with self.assertRaises(wf.WorkflowError):
+            wf.decision_context_guard(self.store, context)
+        frame = self.call('orchestration-read', key)
+        identity = {'head': '1' * 40, 'base_oid': '2' * 40, 'source_digest': wf.digest(after)}
+        frame = self.change(frame, 'implement', identity=identity, reference='Reviewed result.')
+        proof = self.store.owned(wf.processing_receipt_path(receipt['id']))
+        original = proof.read_bytes()
+
+        def verify_checks():
+            return self.change(frame, 'checks', identity=identity,
+                results=[{'id': 'scope', 'status': 'passed', 'reference': 'Compared the scoped result.'}])
+
+        for replacement in (None, {**receipt, 'selected_ids': selected[:1]},
+                            {**receipt, 'created_ids': [self.a]}, {**receipt, 'dispositions': {}},
+                            {**receipt, 'pending_contexts': {}}, {**receipt, 'proposal_sha256': '0' * 64}):
+            with self.subTest(replacement=list(replacement or {})):
+                if replacement is None:
+                    proof.unlink()
+                else:
+                    proof.write_text(wf.dump(replacement))
+                with self.assertRaises(wf.WorkflowError):
+                    verify_checks()
+                self.assertEqual(self.store.future.read_bytes(), after)
+                self.assertEqual(self.call('orchestration-read', key), frame)
+                proof.write_bytes(original)
+        for label in (b'Keep separate request', b'Verify the reviewed counter'):
+            changed = after.replace(label, label + b' edited')
+            self.assertNotEqual(after, changed)
+            self.store.future.write_bytes(changed)
+            with self.assertRaises(wf.WorkflowError):
+                verify_checks()
+            self.assertEqual(self.store.future.read_bytes(), changed)
+            self.store.future.write_bytes(after)
+        scope = self.store.owned(wf.processing_scope_path(plan))
+        binding = scope.read_bytes()
+        swapped = json.loads(binding)
+        swapped['orchestration_id'] = wf.identity('DO')
+        scope.write_text(wf.dump(swapped))
+        with self.assertRaises(wf.WorkflowError):
+            verify_checks()
+        scope.unlink()
+        with self.assertRaises(wf.WorkflowError):
+            verify_checks()
+        scope.write_bytes(binding)
+        self.assertEqual(self.store.future.read_bytes(), after)
+        frame = verify_checks()
+        frame = self.change(frame, 'review', identity=identity, review_id='scoped-review',
+                            findings=[], reference='Reviewed the exact published result.')
+        self.assertEqual(frame['phase'], 'ready')
+        self.assertEqual(self.store.future.read_bytes(), after)
+        self.assertEqual(after.count(b'### Verify the reviewed counter'), 1)
 
     def switch(self,session,mode,**extra):
         policy=self.auto_options() if mode=='auto' else {'decision_mode':'manual'}

@@ -11,6 +11,38 @@ For example, start a PR-only launch with `target_branch` set to `release/MVP-0`,
 
 Use the existing leaf contracts and helpers. The full cycle owns routing and the handoff between receipts. Leaf operations own the actual requirements, effects, decisions, checks and evidence.
 
+## Command routing
+
+Use the bundled helper from the Full Cycle package directory. The examples use `$canonical` for the canonical project root and `$worktree` for the exact registered checkout. Run only the commands required at the current stage.
+
+Start the before hook with the original request context and the `before` anchor. Hook commands use the invocation chain. Omit `--standalone` on both commands.
+
+```sh
+python3 scripts/workflow-state.py hook-start "$canonical" --input before.json
+```
+
+A completed `noop` needs no follow-up. For a recorded chain, supply the returned chain ID as `chain_id` in `next.json` and follow the current action before continuing.
+
+```sh
+python3 scripts/workflow-state.py hook-next "$canonical" --input next.json
+```
+
+For a new group, use `--standalone` for intake, processing and initial launch. Inspect the preflight result and obtain plan acceptance before applying the same proposal with the reviewed digest. The group launch requires the approved snapshot and delivery authorization. Reuse existing receipts on resume.
+
+```sh
+python3 scripts/workflow-state.py intake "$canonical" --standalone --input intake.json
+python3 scripts/workflow-state.py process "$canonical" --standalone --preflight --input process.json
+python3 scripts/workflow-state.py process "$canonical" --standalone --proposal-sha256 "$proposal_sha256" --input process.json
+python3 scripts/workflow-state.py start "$canonical" --standalone --mode all --input start.json
+```
+
+After registration, use the returned `WR-` identity as `$run_id`. Run profile preparation only for a pending profile handoff. Continue the same run with `advance`. Never combine `--run-id` with `--standalone`.
+
+```sh
+python3 scripts/workflow-state.py prepare-worktree-profile "$worktree" --run-id "$run_id"
+python3 scripts/workflow-state.py advance "$worktree" --run-id "$run_id"
+```
+
 ## Start with existing Ready tasks
 
 For an explicit selection of Ready tasks, skip intake and processing. Run `scripts/workflow-state.py ready-cycle-preview <canonical-root> --input <selection.json>` with `{"task_ids":["T-…"],"target_branch":"release/MVP-0"}`. The branch is optional. In a Director workspace, preview `project-route` for `skill-tree-full-cycle` with the registered project and exact `task_ids`. Read the same selection from `full_cycle`. Review the queue, selected roots, required dependencies and target. Keep new intake and existing IDs in separate requests.
@@ -21,7 +53,7 @@ For a co-located Director, retain the returned `director_ready` binding to the r
 
 1. Read the [intake contract](pending-task-intake.md), [future workflow](future-workflow.md), [controller contract](orchestration.md), [run workspace contract](run-workspaces.md) and [PR review cycle](pr-review-cycle.md). Resolve the canonical queue and original owner request. Establish the exact task boundaries and repository before mutation.
 2. Use Add Pending for the original request. Use `scripts/workflow-state.py intake <canonical-root> --standalone --input <intake.json>` to keep the new request outside existing controllers. Capture each understood item once under one caller-held `IB-` identity, with the current queue source hash. Retain the intake identity and exact Pending IDs. Resume from the owned intake receipt after an uncertain intake result.
-3. Use Process Pending with the exact outstanding Pending IDs from the intake receipt and the inspected queue hash. Research the current sources and record each disposition. Apply the researched result with `scripts/workflow-state.py process <canonical-root> --standalone --input <process.json>`. Retain the processing receipt, including the exact created or reused prioritized IDs, in the resumable handoff. A retained item or blocked prioritized item holds the group. Review explicit reuse of an existing task against the authorized scope before admission. Prioritized group search can help reconcile provenance, but a shared batch or topic alone cannot define the implementation scope.
+3. Use Process Pending with the exact outstanding Pending IDs from the intake receipt and the inspected queue hash. Research the current sources and record each disposition. Apply the researched result with `scripts/workflow-state.py process <canonical-root> --standalone --proposal-sha256 <reviewed-digest> --input <process.json>`. Retain the processing receipt, including the exact created or reused prioritized IDs, in the resumable handoff. A retained item or blocked prioritized item holds the group. Review explicit reuse of an existing task against the authorized scope before admission. Prioritized group search can help reconcile provenance, but a shared batch or topic alone cannot define the implementation scope.
 4. If a processing response is missing, reconcile the actual Pending rows, prioritized provenance and any retained processing receipts. Continue only when all original dispositions and exact output identities are established. A missing Pending row gives no proof of resolution. Avoid replaying processing for already promoted or resolved items. If research verifies that the entire request is already satisfied, report the recorded dispositions and close the delivery without creating an empty PR.
 
 ### Continue a partitioned Director intake
@@ -50,9 +82,15 @@ Record each checked worker commit and artifact using `record`. After observing h
 
 ## Review and merge one PR
 
+For a negative control, select the final fixture inputs and execution route before `prepare-check`. Run the selected control against the original behavior. Record the observed failure with `record-check` only for the matching attempt and inputs. A fixture edit or route change requires a fresh attempt and fresh evidence.
+
+Reconcile the original attempt before retrying. Use `reconcile-check` with action `inspect` and the original task, check, attempt and run IDs. For an `unlaunched` attempt without a result, use `cancel` with the inspected key, definition, exact `observed` data and the actual cleanup reason. For a live runner, follow the original runner handoff through termination and verified cleanup. Recover a matching retained result when available. Follow the [check reconciliation contract](workflow-metadata.md) before preparing another attempt.
+
 Run an exact eligible local task or completed-prerequisite check with installed `run-check` and the original run ID. The handoff names the due check and affected consumers. Reconcile the original attempt before retrying, and accept current completed-contract revalidation through the existing Core gate. Product and bound checks use the existing execution and evidence handoffs.
 
 Run `completion-prose-preview` on the draft outcome and limitations before an external scoped commit. Resolve the located prose errors before creating the commit. Confirm current acceptance and evidence through `complete`.
+
+After validation and immediately before aggregate controller review, inspect the current canonical queue and the original run. Compare the frozen task IDs, required dependencies, completion receipts and current check inputs with the reviewed scope. If only unrelated work changed, preserve the other runs and use the newly inspected `expected_source_hash` for the same controller. If any scoped input changed, reassess the affected work and repeat the required checks before review. A stale write requires another inspection. Never replace the hash blindly or restart the controller to bypass the guard.
 
 1. Review the actual change set for the whole admitted scope and commit only scoped changes. Begin PR preflight only after implementation finishes. Bind the original direct owner grant to the exact source branch, remote and frozen target. Pass the original owner instruction as `instruction` with `instruction_origin: "owner"`, the frozen `target_branch` and approved `merge` flag to the PR helper when the original direct full-cycle order grants the full path. Preserve the matching normalized authorization in the run and on each resumed review command. Recover an existing matching publication or PR identity before any retry.
 2. Use the [review round preparation](pr-review-cycle.md#start-every-review-round) before the first review and every resumed or post-fix round. Synchronize and verify the source branch when the exact remote target is missing from the PR head. Review the combined current diff and current discussions, checks and approval policy. Resolve findings in the same branch with focused regression checks. Declare the applicable committed local final suite for the original publication and bind the checks to the exact combined diff in the review. Use the [final validation phase](pr-review-cycle.md#focused-review-and-final-validation) after code review converges. If final validation fails, fix the affected behavior, re-review the current candidate and rerun the final suite. Keep the PR scope and target stable. Missing, failing or stale final evidence holds readiness and fresh merge preparation.

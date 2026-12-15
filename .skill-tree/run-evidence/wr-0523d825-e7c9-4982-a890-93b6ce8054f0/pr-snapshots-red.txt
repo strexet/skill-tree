@@ -1,0 +1,5 @@
+Expected failure before the fix
+FAIL: test_init_requires_the_preflight_snapshot_before_publication (__main__.CreationAssociationTests.test_init_requires_the_preflight_snapshot_before_publication)
+Ran 1 test in 0.200s
+FAILED (failures=1)
+AssertionError: 'preflight' not found in "'repo_id'"
