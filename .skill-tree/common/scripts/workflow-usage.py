@@ -710,6 +710,81 @@ def _unique(items):
 
 
 
+def _trial_cost(arm, setting, strong, budget):
+    parts, actors = arm['parts'], arm['actors']
+    if (arm['role_key'] != setting or arm['planning'] != strong or arm['final'] != strong
+            or arm['unchanged_controls'] is not True or arm['network'] is not False
+            or count(arm['missed']) != 0 or count(arm['failures']) not in (0,1)
+            or not _number(arm['usd']) or arm['usd'] > budget
+            or not _exact(actors, 'execution repair intermediate final')
+            or any(not _label(a) for a in actors.values())
+            or {actors['execution'], actors['repair']} & {actors['intermediate'], actors['final']}
+            or actors['final'] == actors['intermediate']
+            or not _exact(parts, 'triage planning execution intermediate repair final retries escalation')
+            or any(count(n) is None for n in parts.values()) or sum(parts.values()) != arm['gross']
+            or any(not parts[k] for k in ('planning','execution','final',setting['operation']))
+            or (arm['failures'] and not (parts['retries'] or parts['escalation']))):
+        raise ValueError('incompatible trial')
+    return arm['usd']
+
+
+def route(payload):
+    """Shadow evaluation only. Never dispatch, spend, retry or change an active model."""
+    keep = dict(advice='configured', dispatch=False, price_only=False)
+
+    def evaluate():
+        request = payload['request']
+        if (not _exact(payload,'request expected') or checksum(request) != payload['expected']
+                or not _schema(request,'policy task profile study')):
+            return dict(keep, reason='refresh pinned inputs')
+        policy, registry, study = request['policy'], request['profile'], request['study']
+        if (not _exact(policy, 'strong authorized available pinned budget_usd failures pending_effects validity')
+                or policy['pinned'] is not False or policy['pending_effects'] != []
+                or count(policy['failures']) not in (0,1) or not _number(policy['budget_usd'])
+                or not policy['budget_usd'] or not assess(request['task'])['eligible']):
+            return dict(keep, reason='retain configured roles or reconcile pending work')
+        result = profile(registry)
+        if not result['matched'] or result['evidence'] != checksum(study):
+            return dict(keep, reason='verify exact measured profile')
+        strong, other = policy['strong'], registry['key']
+        stage = other['operation']
+        if (stage not in ('execution','intermediate','repair') or not _known(strong) or strong == other
+                or any(strong[k] != other[k] for k in ('host','client','operation','task_class','regime','endpoint'))
+                or any(not isinstance(policy[k],list) or strong not in policy[k] or other not in policy[k]
+                       for k in ('authorized','available'))):
+            return dict(keep, reason='protected or unavailable stage or fallback')
+        design = study['design']
+        c = design['control']
+        if (c['baseline'] != strong or c['candidate'] != other or c['phase'] != stage
+                or any(c[k] != strong[k] for k in ('host','model','effort','endpoint'))
+                or c['validity'] != policy['validity'] or c['validity'] != registry['validity']
+                or other['regime'] != 'cold-warm' or other['task_class'] != 'local'
+                or any(v != other['task_class'] for v in design['cases'].values())):
+            return dict(keep, reason='unmatched workload or control')
+        report = paired_outcomes(study)
+        record, = (r for r in registry['records'] if isinstance(r,dict) and r.get('key') == other)
+        prices = {}
+        for arm, setting in [('baseline',strong), ('candidate',other)]:
+            prices[arm] = sum(_trial_cost(row[arm],setting,strong,policy['budget_usd']) for row in study['trials'])
+        a, b = report['baseline'], report['candidate']
+        cheaper = (a['accepted'] and b['accepted']
+                   and prices['candidate'] * a['accepted'] < prices['baseline'] * b['accepted'])
+        if report['ratio'] is not None and report['ratio'] <= 1:
+            return dict(keep, reason='no gross saving', price_only=bool(cheaper))
+        if (not report['qualified'] or report['tasks'] != record['cases'] or report['pairs'] != record['pairs']
+                or report['lower_saving_tokens'] != record['lower_saving']
+                or b['timing']['median'] > a['timing']['median'] or b['timing']['p95'] > a['timing']['p95']
+                or prices['candidate'] * a['accepted'] > prices['baseline'] * b['accepted']):
+            return dict(keep, reason='insufficient gain or quality, cost or timing regression')
+        return {**keep, 'advice':'shadow', 'stage':stage, 'candidate':result['identity'],
+                'estimated_factor':report['ratio'], 'evidence':result['evidence']}
+
+    try:
+        return evaluate()
+    except (ValueError, KeyError, TypeError, OSError, ArithmeticError, RecursionError, IndexError):
+        return dict(keep, reason='verify complete data and approvals')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -724,7 +799,7 @@ def main():
     replay.add_argument('experiment', type=Path)
     commands.add_parser('pairs').add_argument('record', type=Path)
     commands.add_parser('ledger').add_argument('record', type=Path)
-    readers = {'assess': assess, 'profile': profile}
+    readers = {'assess': assess, 'profile': profile, 'route': route}
     for cmd in readers:
         commands.add_parser(cmd).add_argument('record', type=Path)
     args = parser.parse_args()
