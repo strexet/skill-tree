@@ -339,7 +339,46 @@ def source(payload):
                 files={p: files[p] for p in sorted(whole)}, independent_review_required=True)
 
 
-COMMANDS = {'handoff': handoff, 'instructions': instructions, 'source': source}
+def response(payload):
+    """Flat, closed decision schemas only. Inspect the original attempt on rejection."""
+    keys(payload, 'raw raw_sha256 contract expected')
+    raw, contract = payload['raw'], payload['contract']
+    keys(contract, 'version allow_fence attempt types enums exact')
+    require(digest(contract) == payload['expected'] and type(contract['version']) is int
+            and contract['version'] == 1 and type(contract['allow_fence']) is bool
+            and nonempty(contract['attempt']), 'refresh response contract')
+    require(nonempty(raw) and digest(raw.encode()) == payload['raw_sha256'], 'refresh original raw answer')
+    text = raw.strip(' \r\n\t')
+    kind = 'literal'
+    fence = chr(96)*3
+    if contract['allow_fence'] and text.startswith(fence):
+        lines = text.replace('\r\n', '\n').split('\n')
+        require(len(lines) >= 3 and lines[0] in (fence, fence + 'json') and lines[-1] == fence
+                and text.count(fence) == 2, 'expected a single plain JSON fence')
+        text = '\n'.join(lines[1:-1])
+        kind = 'single-fence'
+    value = strict_loads(text)
+    types, exact, enums = (contract[k] for k in ('types', 'exact', 'enums'))
+    require(all(isinstance(x, dict) for x in (value, types, exact, enums))
+            and set(value) == set(types) == set(exact) | set(enums)
+            and {'id', 'revision', 'authority'} <= set(exact)
+            and types['id'] == types['authority'] == 'str' and types['revision'] == 'int',
+            'unbound or unexpected response fields')
+    for key, field in value.items():
+        required = {'str': str, 'bool': bool, 'int': int}.get(types[key])
+        require(type(field) is required and (required is not str or nonempty(field)), 'unsupported field type')
+        if key in exact:
+            require(encode(field) == encode(exact[key]), 'unexpected value or stale identity')
+        if key in enums:
+            choices = enums[key]
+            require(isinstance(choices, list) and all(type(v) is required for v in choices)
+                    and len(set(choices)) == len(choices) and field in choices, 'unrecognized choice')
+    require(value['revision'] >= 0, 'invalid revision')
+    return dict(raw_sha256=payload['raw_sha256'], attempt=contract['attempt'], normalization=kind,
+                contract_sha256=payload['expected'], value=value, next='validate-with-owner-schema')
+
+
+COMMANDS = {'response': response, 'handoff': handoff, 'instructions': instructions, 'source': source}
 
 
 def main():
