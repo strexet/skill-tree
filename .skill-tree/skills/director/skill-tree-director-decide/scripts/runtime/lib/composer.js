@@ -221,6 +221,16 @@ function resolveProfile(source,root,flavor,options={}) {
  if(declaration){if(declaration.schema!==1||!declaration.recipes)throw Error('Unsupported static validation recipe format');for(const [id,recipe] of Object.entries(declaration.recipes)){
   if(!/^[a-z][a-z0-9-]*$/.test(id)||!Array.isArray(recipe.argv)||!recipe.argv.length||recipe.argv.some(v=>typeof v!=='string')||!rules.lanes.includes(recipe.lane))throw Error('Invalid or unsupported static recipe lane: '+id);
   if(recipes[id])throw Error('Recipe collision: '+id);
+  if(Object.hasOwn(recipe,'build_candidate')){
+   const policy=recipe.build_candidate;
+   const validPaths=paths=>Array.isArray(paths)&&new Set(paths).size===paths.length&&paths.every(rel=>
+    typeof rel==='string'&&rel.split('/').every(part=>part&&part!=='.'&&part!=='..')&&!rel.includes('\\'));
+   if(recipe.lane!=='player'||!policy||Object.keys(policy).sort().join(',')!=='source_paths,temporary_paths'||
+      !validPaths(policy.source_paths)||!policy.source_paths.length||!validPaths(policy.temporary_paths)||
+      policy.temporary_paths.some(rel=>!policy.source_paths.some(scope=>rel===scope||rel.startsWith(scope+'/')))){
+    throw Error('Invalid test-build recipe scope: '+id);
+   }
+  }
   if(recipe.execution_binding&&(!execution_bindings[recipe.execution_binding]||!['unity-editmode','unity-playmode'].includes(recipe.lane)||recipe.editor_version!==execution_bindings[recipe.execution_binding].pins.editor_version))throw Error('Recipe requires a matching reviewed Unity execution binding: '+id);
   const input_paths=[declarationPath,...(recipe.input_paths||[])];
   for(const rel of recipe.input_paths||[]){inputs[rel]=inputDigest(root,rel);}
