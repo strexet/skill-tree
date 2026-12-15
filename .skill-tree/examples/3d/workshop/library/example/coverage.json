@@ -1,0 +1,51 @@
+{
+  "library": "inventory.json",
+  "scenarios": [
+    {
+      "id": "lantern-pc",
+      "query": {
+        "capabilities": [
+          "Wall Lantern"
+        ],
+        "kind": "prop",
+        "limit": 3,
+        "morphology": "wall-mounted",
+        "profile": "profile.pc@r001",
+        "rights": [
+          "game_use"
+        ]
+      }
+    },
+    {
+      "id": "lantern-mobile",
+      "query": {
+        "capabilities": [
+          "Wall Lantern"
+        ],
+        "kind": "prop",
+        "limit": 3,
+        "morphology": "wall-mounted",
+        "profile": "profile.mobile@r001",
+        "rights": [
+          "game_use"
+        ]
+      }
+    },
+    {
+      "id": "lantern-raw-transfer",
+      "query": {
+        "capabilities": [
+          "Wall Lantern"
+        ],
+        "kind": "prop",
+        "limit": 3,
+        "morphology": "wall-mounted",
+        "profile": "profile.pc@r001",
+        "rights": [
+          "raw_distribution"
+        ]
+      }
+    }
+  ],
+  "schema": 1
+}
