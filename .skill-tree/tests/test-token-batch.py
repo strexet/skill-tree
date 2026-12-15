@@ -169,6 +169,56 @@ class Batch(unittest.TestCase):
         with patch.object(self.store,'_load_parsed',return_value=state):
             self.assert_preview_hold('inspect-run')
 
+    def test_detached_obligations_survive_edge_changes(self):
+        a,b,c,d = self.ids
+        run = wf.start(self.store,'next',a)
+        request = {'run_id':run['id']}
+        before = wf.group_work(self.store,request)
+        self.assertEqual(wf.advance(self.store)['task_id'],d)
+        self.edges(a,[])
+        current = wf.group_work(self.store,request)
+        self.assertEqual(current['ids'],self.ids)
+        self.assertEqual(current['detached'],sorted([b,c,d]))
+        self.assertEqual(current['held'],{tid:'inspect-run' for tid in (b,c,d)})
+        self.assertEqual(current['layers'],[[a]])
+        self.assertEqual(current['consumers'][d],[b,c])
+        self.assertEqual(current['write_slots'],0)
+        with self.assertRaises(wf.WorkflowError):
+            wf.group_work(self.store,dict(request,expected_snapshot=before['snapshot']))
+        self.edges(a,[b,c])
+        self.assertEqual(wf.group_work(self.store,request)['layers'],[[d],[b,c],[a]])
+
+    def test_detached_completion_remains_visible_without_new_work(self):
+        a,b,c,d = self.ids
+        run = wf.start(self.store,'next',a)
+        self.c.complete(wf.resolve(wf.parse(self.store.text()),[d])[0])
+        self.edges(b,[])
+        self.edges(c,[])
+        view = wf.group_work(self.store,{'run_id':run['id']})
+        self.assertEqual(view['detached'],[d])
+        self.assertEqual(view['layers'],[[b,c],[a]])
+        row, = [r for r in view['tasks'] if r['id']==d]
+        self.assertEqual(row['status'],'completed')
+        self.assertTrue(row['outcome'])
+        self.assertNotIn(d,view['blocked'])
+
+    def test_required_member_without_admission_remains_held(self):
+        a,b,c,d = self.ids
+        run = wf.start(self.store,'next',a)
+        state = self.store.load()
+        for declared in (None,[a,b,c]):
+            copy = dict(run)
+            if declared is None:
+                del copy['admitted_task_ids']
+            else:
+                copy['admitted_task_ids'] = declared
+            with patch.object(self.store,'_load_parsed',return_value=dict(state,active_run=copy)):
+                view = wf.group_work(self.store,{'run_id':run['id']})
+                self.assertIn(d,view['ids'])
+                self.assertIn(d,view['outside'])
+                self.assertEqual(view['held'][d],'inspect-run')
+                self.assertFalse(view['layers'])
+
     def test_removed_eligibility_and_cancellation(self):
         run = wf.start(self.store, 'all')
         state = self.store.load()

@@ -2646,14 +2646,21 @@ def group_work(store, request):
                 raise WorkflowError('Reconcile the original cancellation receipt ' + tid)
             closed[tid] = item
         lineage = tasks + [{'id': tid, 'depends_on': o['depends_on']} for tid, o in closed.items()]
-        closure = verified_dependency_scope(store, lineage, run, completed, observed_state=state)
-        # The snapshot freezes roots. Required dependencies can be admitted separately.
+        # Reachability can shrink even though finish still requires the original members.
+        # Verify the full frozen inventory once, including retained completion lineage.
         roots = list(ids)
-        admitted = set(run.get('admitted_task_ids', ids))
+        admitted = set(run.get('admitted_task_ids', roots))
+        frozen = set(roots) | admitted | set(run.get('required_ids', []))
+        closure = verified_dependency_scope(store, lineage, {'snapshot': sorted(frozen)}, completed,
+                                            observed_state=state)
+        ancestry = [{'id': tid, 'depends_on': completed[tid].get('depends_on', [])}
+                    for tid in closure & completed.keys()]
+        detached = frozen - dependency_scope(lineage + ancestry, run)
         outside = closure - admitted
-        extra = (closure & admitted) - set(roots)
-        ordered = [t['id'] for t in tasks if t['id'] in extra]
-        ids = roots + ordered + sorted(extra - set(ordered))
+        ids = list(roots)
+        for extra in (frozen - set(roots) - detached, detached):
+            ordered = [t['id'] for t in tasks if t['id'] in extra]
+            ids.extend(ordered + sorted(extra - set(ordered)))
     else:
         group = request['group']
         if not isinstance(group, dict) or 'view' in group:
@@ -2722,10 +2729,11 @@ def group_work(store, request):
             hold = assignment_hold(row, tid, state, owners, run_id=run['id'] if run else None)
             if hold:
                 held[tid] = hold
-        if run and (run['id'] in archived or run['phase'] in ('completed','cancelled','stopped')
+        if run and (tid in detached or run['id'] in archived
+                    or run['phase'] in ('completed','cancelled','stopped')
                     or run.get('director_question_hold')
                     or tid in run['completed_ids']
-                    or tid not in run.get('admitted_task_ids', ids)):
+                    or tid not in admitted):
             held[tid] = 'inspect-run'
         rows.append(row)
     validate_dependency_graph(graph, done)
@@ -2742,6 +2750,7 @@ def group_work(store, request):
                   next='inspect-controller' if run else 'inspect-selection')
     if run:
         result['roots'] = roots
+        result['detached'] = sorted(detached)
         result['run'] = {k: run.get(k) for k in ('id', 'phase', 'current_task_id', 'next_action')}
     stamp = digest(dump([before, result]).encode())
     if (before != observation_generation(store) or before[0] != state['source_hash']
