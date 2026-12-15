@@ -175,6 +175,53 @@ def refresh_summary(result):
             'phase': active.get('phase'), 'stop_reason': active.get('stop_reason')}
 
 
+def private_receipt_path(path):
+    info = path.lstat()
+    if (path.is_symlink() or path.resolve(strict=True) != path
+            or os.name == 'posix' and (info.st_uid != os.getuid() or info.st_mode & 0o077)):
+        raise WorkflowError('Use a private owned receipt path without symlinks')
+    return path
+
+
+def observation_summary(command, result, task_id, component):
+    """Project existing results. Never turn a historical observation into an effect grant."""
+    summary = {'schema': 1, 'operation': command, 'authorizes_action': False,
+               'next_action': 'Expand the verified receipt for detail. Revalidate before any effect.'}
+    if command == 'history':
+        return {**summary, 'task_id': task_id, 'component': component, 'count': len(result),
+                'latest': [{k: row.get(k) for k in ('task_id', 'run_id', 'disposition')}
+                           for row in result[-3:]], 'omitted': max(0, len(result) - 3)}
+    registry = result if command == 'runs' else result.get('run_registry', {})
+    active = result.get('active_run') or {}
+    runs = registry.get('runs', {})
+    pending = [{key: row.get(key) for key in ('phase', 'current_task_id', 'next_action', 'stop_reason')}
+               | {'id': rid} for rid, row in runs.items() if not row.get('finished_at')
+               and row.get('phase') not in ('cancelled', 'completed')]
+    if active and active.get('id') not in runs:
+        pending.append({k: active.get(k) for k in ('id', 'phase', 'current_task_id', 'next_action', 'stop_reason')})
+    summary.update(queue_id=registry.get('queue_id'), run_count=len(runs), open=pending)
+    if command == 'index':
+        summary.update(refresh_summary(result), task_count=len(result.get('tasks', [])),
+                       checks={tid: entry.get('stage') for tid, entry in result.get('task_progress', {}).items()})
+    return summary
+
+
+def expand_observation(row, directory):
+    if not isinstance(row, dict) or row.get('schema') != 1 or directory is None:
+        raise WorkflowError('Versioned observations require the original private receipt directory')
+    ref = row.get('receipt')
+    if not isinstance(ref, dict) or not isinstance(ref.get('path'), str):
+        raise WorkflowError('Missing observation receipt')
+    path = Path(ref['path'])
+    if path.parent != directory:
+        raise WorkflowError('Receipt is outside the selected directory')
+    private_receipt_path(path)
+    text = read_output_receipt(ref)
+    if len(text.encode()) != row.get('bytes'):
+        raise WorkflowError('Receipt length changed')
+    return text
+
+
 def prose_diagnostics(text):
     path=Path(__file__).with_name('validate-document-rules.py')
     rules=owned_module('skill_tree_document_rules',path)
@@ -13003,7 +13050,7 @@ def main(argv=None):
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
     parser.add_argument('--compact-receipts',type=Path,metavar='DIR',
-                        help='Return the compact refresh result and retain its complete output in DIR.')
+                        help='Keep full output in DIR for refresh, index, runs or history. Use the same DIR for observation reads.')
     parser.add_argument('--standalone',action='store_true',help='Use the canonical queue and selected checkout without attaching to a registered controller.')
     parser.add_argument('--preview',type=Path,help='Retained Force Process Preview JSON')
     parser.add_argument('--receipt',type=Path,help='Original Process Pending receipt JSON')
@@ -13017,13 +13064,23 @@ def main(argv=None):
         if (args.preflight or args.proposal_sha256 is not None) and (cmd != 'process' or args.input is None):
             raise WorkflowError('Processing preflight and reviewed proposal guards require process with an input file')
         if args.compact_receipts is not None:
-            if cmd != 'refresh':
-                raise WorkflowError('Only refresh accepts --compact-receipts')
+            if cmd not in ('refresh', 'runs', 'index', 'history', 'receipt-read'):
+                raise WorkflowError('Unsupported compact receipt command')
             directory = compact_receipt_directory(args.compact_receipts)
+            if cmd != 'refresh':
+                if args.compact_receipts.absolute() != directory:
+                    raise WorkflowError('Supply the resolved private receipt directory')
+                private_receipt_path(directory)
         if cmd == 'receipt-read':
             if args.input is None:
                 raise WorkflowError('Receipt reading requires the original compact result')
-            print(read_output_receipt(json.loads(args.input.read_text())['receipt']), end='')
+            row = json.loads(args.input.read_text())
+            if not isinstance(row, dict):
+                raise WorkflowError('Expected a receipt object')
+            if 'schema' in row or args.compact_receipts is not None:
+                print(expand_observation(row, directory if args.compact_receipts else None), end='')
+            else:
+                print(read_output_receipt(row['receipt']), end='')
             return 0
         if args.catalog_only and cmd != 'manifest':
             raise WorkflowError('Only manifest accepts --catalog-only')
@@ -13230,7 +13287,14 @@ def main(argv=None):
         elif cmd=='cycle':result=record_cycle(store)
         else:result={'removed' if args.apply else 'candidates':prune(store,args.apply)}
         if args.compact_receipts is not None:
-            result = {**refresh_summary(result), 'receipt': retain_output_receipt(directory, dump(result))}
+            output = dump(result)
+            ref = retain_output_receipt(directory, output)
+            if cmd == 'refresh':
+                result = {**refresh_summary(result), 'receipt': ref}
+            else:
+                private_receipt_path(Path(ref['path']))
+                result = {**observation_summary(cmd, result, args.id, args.component),
+                          'bytes': len(output.encode()), 'receipt': ref}
         print(json.dumps(result,ensure_ascii=True,indent=2,sort_keys=True)+'\n' if cmd in HOOK_COMMANDS else dump(result),end='');return 0
     except (WorkflowError,workspaces.RunError,OSError,json.JSONDecodeError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
         result = {'ok': False, 'error': str(exc), **workspaces.lock_error_details(exc, args.command)}
