@@ -290,8 +290,14 @@ class Changes(unittest.TestCase):
     def test_positional_directories_are_not_implicit_file_arguments(self):
         (self.root/'directory').mkdir()
         (self.root/'alias').symlink_to('directory',target_is_directory=True)
-        for arg in ('directory','..','alias'):
-            self.assertEqual(self.inputs(arg)['paths'],{})
+        for prefix in ('','--source=','--file='):
+            for arg in ('directory','..','alias'):
+                self.assertEqual(self.inputs(prefix+arg)['paths'],{})
+            self.assertIn('file.py',self.inputs(prefix+'file.py')['paths'])
+        (self.root/'broken').symlink_to('absent')
+        for prefix in ('--source=','--file='):
+            with self.assertRaises(wf.WorkflowError):
+                self.inputs(prefix+'broken')
         with self.assertRaises(wf.WorkflowError):
             self.inputs(declared=['alias'])
         with self.assertRaises(wf.WorkflowError):

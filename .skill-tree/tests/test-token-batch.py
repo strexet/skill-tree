@@ -78,6 +78,42 @@ class Batch(unittest.TestCase):
         self.assertNotIn(d,run['completed_ids'])
         self.assertEqual(view['write_slots'],0)
 
+    def test_terminal_rows_remain_bound_without_satisfying_dependencies(self):
+        for disposition in ('cancelled', 'superseded', 'merged'):
+            with self.subTest(disposition=disposition):
+                c = fixture['WorkflowStateTests']()
+                c.setUp()
+                self.addCleanup(c.doCleanups)
+                first, second = c.main('First')['id'], c.main('Second')['id']
+                run = wf.start(c.store,'all')
+                outcome = wf.complete(c.store,dict(task_id=first,disposition=disposition,
+                                                   outcome='The owner closed the selected task.'))
+                query = {'run_id':run['id']}
+                view = wf.group_work(c.store,query)
+                row, = [r for r in view['tasks'] if r['id']==first]
+                self.assertEqual(row['status'],disposition)
+                self.assertEqual(row['outcome'],outcome['id'])
+                self.assertEqual(view['held'][first],'inspect-outcome')
+                self.assertEqual(view['layers'],[[second]])
+                self.assertIn(first,view['blocked'])
+                self.assertEqual(view['write_slots'],0)
+                for bad in ([],[dict(outcome,id=wf.identity('O'))],
+                            [dict(outcome,run_id=wf.identity('WR'))],[outcome,outcome]):
+                    with patch.object(c.store,'outcomes',return_value=bad), self.assertRaises(wf.WorkflowError):
+                        wf.group_work(c.store,query)
+
+    def test_terminal_root_retains_original_edges(self):
+        a,b,c,d = self.ids
+        run = wf.start(self.store,'next',a)
+        wf.complete(self.store,dict(task_id=a,disposition='cancelled',outcome='Owner closed the root.'))
+        view = wf.group_work(self.store,{'run_id':run['id']})
+        self.assertEqual(view['ids'],self.ids)
+        self.assertEqual(view['consumers'][b],[a])
+        self.assertEqual(view['consumers'][d],[b,c])
+        self.assertIn(a,view['blocked'])
+        self.assertNotIn(a,[tid for layer in view['layers'] for tid in layer])
+        self.assertEqual(view['write_slots'],0)
+
     def test_unknown_dependency_keeps_the_root_held(self):
         a,b,c,d = self.ids
         run = wf.start(self.store,'next',a)

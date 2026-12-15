@@ -2560,7 +2560,10 @@ def group_work(store, request):
     text = store.text()
     tasks = parse(text)
     state = store._load_parsed(text, tasks)
-    completed = {o['task_id']: o for o in store.outcomes() if o['disposition'] == 'completed'}
+    outcomes = store.outcomes()
+    completed = {o['task_id']: o for o in outcomes if o['disposition'] == 'completed'}
+    closed = {}
+    archived = (state.get('run_registry') or {}).get('archived_runs', {})
     run = None
     if 'run_id' in request:
         matches = [r for r in observed_runs(state) if r['id'] == request['run_id']]
@@ -2571,7 +2574,27 @@ def group_work(store, request):
         if not ids or len(ids) != len(set(ids)):
             raise WorkflowError('Invalid frozen inventory')
         pending = False
-        closure = verified_dependency_scope(store, tasks, run, completed, observed_state=state)
+        # A non-completion removes the original queue entry but does not satisfy a dependency.
+        # Its retained edges still belong to the frozen inventory.
+        refs = run.get('completion_refs', {})
+        for item in outcomes:
+            tid = item['task_id']
+            if item['disposition'] == 'completed' or item.get('run_id') != run['id']:
+                continue
+            edges = item.get('depends_on')
+            if (item['disposition'] not in TERMINAL or tid in closed or tid in completed
+                    or tid in run['completed_ids'] or not valid_id(item.get('id'), 'O')
+                    or refs.get(tid) != item['id'] or not isinstance(edges, list)
+                    or any(not valid_id(e, 'T') for e in edges) or len(set(edges)) != len(edges)):
+                raise WorkflowError('Reconcile conflicting terminal outcome ' + tid)
+            cancellation = run.get('cancellation')
+            if cancellation and (item['disposition'] != 'cancelled' or cancellation.get('task_id') != tid
+                    or cancellation.get('run_id') != run['id'] or cancellation.get('outcome_id') != item['id']
+                    or cancellation.get('outcome_sha256') != digest(dump(item).encode())):
+                raise WorkflowError('Reconcile the original cancellation receipt ' + tid)
+            closed[tid] = item
+        lineage = tasks + [{'id': tid, 'depends_on': o['depends_on']} for tid, o in closed.items()]
+        closure = verified_dependency_scope(store, lineage, run, completed, observed_state=state)
         # The snapshot freezes roots. Required dependencies can be admitted separately.
         roots = list(ids)
         admitted = set(run.get('admitted_task_ids', ids))
@@ -2611,6 +2634,18 @@ def group_work(store, request):
             rows.append(dict(id=tid, status='completed', outcome=item['id'], depends_on=item.get('depends_on', []),
                              checks=[check['id'] for check in item.get('validation_plan', [])]))
             continue
+        if tid in closed:
+            if task:
+                raise WorkflowError('Reconcile a live task with a terminal outcome ' + tid)
+            item = closed[tid]
+            edges = item['depends_on']
+            for edge in edges:
+                consumers.setdefault(edge, []).append(tid)
+            graph[tid] = [e for e in edges if e in active]
+            held[tid] = 'inspect-outcome'
+            rows.append(dict(id=tid, status=item['disposition'], outcome=item['id'], depends_on=edges,
+                             checks=[check['id'] for check in item.get('validation_plan', [])]))
+            continue
         if not task or task['queue'] != ('Pending Queue' if pending else 'Prioritized Next Changes'):
             raise WorkflowError('Missing original task ' + tid)
         progress = state.get('task_progress', {}).get(tid, {})
@@ -2634,7 +2669,8 @@ def group_work(store, request):
             held[tid] = 'outside-dependency'
         if not pending and (task['status'] != 'Ready' or progress.get('stage') == 'blocked'):
             held[tid] = 'inspect-hold'
-        if run and (run['phase'] in ('completed','cancelled') or run.get('director_question_hold')
+        if run and (run['id'] in archived or run['phase'] in ('completed','cancelled','stopped')
+                    or run.get('director_question_hold')
                     or tid in run['completed_ids']
                     or tid not in run.get('admitted_task_ids', ids)
                     or progress.get('run_id') not in (None,run['id'])):
@@ -2673,6 +2709,8 @@ def task_status(store, request):
     tasks = parse(text)
     state = store._load_parsed(text, tasks)
     runs = observed_runs(state)
+    archived = (state.get('run_registry') or {}).get('archived_runs', {})
+    current_runs = [run for run in runs if run['id'] not in archived]
     outcomes = store.outcomes()
     completed = {o['task_id']: o for o in outcomes if o['disposition'] == 'completed'}
     records = {o['task_id']: o for o in outcomes}
@@ -2736,10 +2774,18 @@ def task_status(store, request):
                            'inspect-dependencies' if deps - completed.keys() else 'select-ready')
         else:
             row['next'] = 'inspect-outcome' if 'outcome_id' in row else 'inspect-backlog'
-        delivery = delivery_trace(tid, runs)
+        # A partially closed run releases the remaining tasks. The archived checkpoint
+        # records a previous stop, not the current claim or next operation.
+        prior = [rid for rid, record in archived.items()
+                 if any(tid in record['checkpoint'].get(key, []) for key in ('snapshot','required_ids','completed_ids'))]
+        if prior:
+            row['archived_run_ids'] = sorted(prior)
+        delivery = delivery_trace(tid, current_runs if task['queue'] != 'history' else runs)
         if delivery:
             row['task_next'] = row['next']
             row.update(delivery)
+            if delivery.get('run_id') in archived:
+                row['next'] = 'inspect-outcome'
         rows.append(row)
     result = {'source_hash': state['source_hash'], 'queue_id': (state.get('run_registry') or {}).get('queue_id'),
               'items': rows, 'ties': ties, 'detail': 'read, decision-trace or history by exact ID'}
@@ -7785,7 +7831,7 @@ def effective_check_inputs(root, recipe, command, diagnostics=None, *, file_over
                 continue
             arg = arg.split('=', 1)[1]
         path = root / arg
-        if positional and path.is_dir():
+        if path.is_dir():
             # Directory traversal is bound only through the explicit path inventory.
             continue
         if path != root and path.is_relative_to(root):

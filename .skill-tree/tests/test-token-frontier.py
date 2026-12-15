@@ -95,6 +95,39 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(result['items'][1]['next'], 'process-pending')
         self.assertEqual(result['items'][0]['parent_pending_ids'], [before['id']])
 
+    def test_partial_archive_releases_live_members(self):
+        tid = self.case.main()['id']
+        state = self.store.load()
+        old = dict(id='past',snapshot=[tid],phase='stopped',delivery={},completed_ids=[],
+                   admitted_task_ids=[tid],required_ids=[tid])
+        state['run_registry'] = {'archived_runs':{'past':{'status':'partially-completed','checkpoint':old}}}
+        with patch.object(self.store,'_load_parsed',return_value=state):
+            row, = wf.task_status(self.store,{'selectors':[tid]})['items']
+            self.assertEqual(row['next'],'select-ready')
+            self.assertEqual(row['archived_run_ids'],['past'])
+            view = wf.group_work(self.store,{'run_id':'past'})
+            self.assertEqual(view['layers'],[])
+            self.assertEqual(view['held'][tid],'inspect-run')
+            self.assertEqual(view['write_slots'],0)
+            state['run_registry']['claims'] = {tid:'now'}
+            state['active_run'] = dict(old,id='now',phase='implement')
+            row, = wf.task_status(self.store,{'selectors':[tid]})['items']
+            self.assertEqual(row['next'],'inspect-run')
+            self.assertEqual(row['run_id'],'now')
+            self.assertEqual(row['archived_run_ids'],['past'])
+
+    def test_archived_result_has_no_live_run_to_resume(self):
+        task = self.case.main()
+        self.case.complete(task)
+        state = self.store.load()
+        old = dict(id='past',snapshot=[task['id']],phase='stopped',completed_ids=[task['id']])
+        state['run_registry'] = {'archived_runs':{'past':{'status':'partially-completed','checkpoint':old}}}
+        with patch.object(self.store,'_load_parsed',return_value=state):
+            row, = wf.task_status(self.store,{'selectors':[task['id']]})['items']
+            self.assertEqual(row['next'],'inspect-outcome')
+            self.assertEqual(row['run_id'],'past')
+            self.assertIn('outcome_id',row)
+
     def test_archived_and_ambiguous_delivery(self):
         run = dict(id='past', snapshot=['t'], phase='completed', delivery=dict(status='merged'))
         value = {'run_registry': {'archived_runs': {'past': {'checkpoint': run}}}}
