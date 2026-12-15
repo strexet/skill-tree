@@ -44,12 +44,16 @@ def apply_historical_reviewed_merge(store):
     return wf.merge_reviewed_controller(store)
 
 
+class DeliverySigningTests(unittest.TestCase):
+    def test_delivery_setup_ignores_host_signing(self):
+        workspace_fixture.assert_fixture_signing_isolated(self, LocalDeliveryTests)
+
+
 class LocalDeliveryTests(unittest.TestCase):
     # Reuse real controller intake, check, completion and Git setup without
     # inheriting unrelated unittest methods.
     def setUp(self):
         fixture_set_up(self)
-        self.git(self.root, 'config', 'commit.gpgSign', 'false')
         self.git(self.root, 'config', 'merge.verifySignatures', 'false')
 
     call = fixture.call

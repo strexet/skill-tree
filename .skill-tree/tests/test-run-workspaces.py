@@ -16,11 +16,45 @@ from unittest.mock import patch
 CORE=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('workspace_workflow',CORE/'common/scripts/workflow-state.py');wf=importlib.util.module_from_spec(spec);spec.loader.exec_module(wf);ws=wf.workspaces
 
+def assert_fixture_signing_isolated(case, factory):
+    """Prove setup works without credentials even when the host requires signing."""
+    with tempfile.TemporaryDirectory() as directory:
+        base = Path(directory)
+        config = base / 'global.gitconfig'
+        marker = base / 'signer-invoked'
+        signer = base / 'unavailable-signer'
+        signer.write_text('#!/bin/sh\ntouch "$SIGNER_MARKER"\nexit 1\n')
+        signer.chmod(0o700)
+        for key, value in (('commit.gpgSign', 'true'), ('gpg.program', str(signer))):
+            subprocess.run(['git', 'config', '--file', str(config), key, value], check=True, timeout=10)
+        before = config.read_bytes()
+        with patch.dict(os.environ, GIT_CONFIG_GLOBAL=str(config), SIGNER_MARKER=str(marker)):
+            helper = factory()
+            try:
+                other = base / 'unrelated'
+                helper.call(base, 'init', '-q', other)
+                case.assertEqual(helper.call(other, 'config', '--bool', 'commit.gpgSign'), 'true')
+                helper.setUp()
+                case.assertEqual(helper.call(helper.root, 'log', '-1', '--format=%s'), 'Fixture base')
+                case.assertFalse(marker.exists())
+                case.assertEqual(helper.call(other, 'config', '--bool', 'commit.gpgSign'), 'true')
+                case.assertEqual(config.read_bytes(), before)
+            finally:
+                helper.doCleanups()
+
+
+class FixtureSigningTests(unittest.TestCase):
+    def test_workspace_setup_ignores_host_signing(self):
+        assert_fixture_signing_isolated(self, RunWorkspaceTests)
+
+
 class RunWorkspaceTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.base=Path(self.temp.name).resolve();self.root=self.base/'queue';self.root.mkdir()
         self.remote=self.base/'remote.git';self.call(self.base,'init','--bare',self.remote)
         self.call(self.root,'init','-b','main');self.call(self.root,'config','user.name','Fixture');self.call(self.root,'config','user.email','fixture@example.invalid')
+        # The very first commit must be independent of host signing credentials.
+        self.call(self.root, 'config', '--local', 'commit.gpgSign', 'false')
         docs=self.root/'.skill-tree/documents';docs.mkdir(parents=True)
         (docs/'future.md').write_text('# Future Work\n\n## Pending Task Format\n\nFixed task headers.\n\n## Pending Queue\n\n## Prioritized Next Changes\n\n## Backlog\n')
         config=self.root/'.skill-tree/config';config.mkdir();(config/'repository.json').write_text('{"schema":1,"role":"source"}')
