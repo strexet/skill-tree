@@ -1,0 +1,624 @@
+{
+  "cases": {
+    "current": {
+      "pilot": [
+        [
+          0.13755804096581414,
+          0.13375241600442678
+        ],
+        [
+          0.13492395903449506,
+          0.14017637498909608
+        ],
+        [
+          0.13842945802025497,
+          0.13484245899599046
+        ],
+        [
+          0.1355420839972794,
+          0.13841091602807865
+        ],
+        [
+          0.13960837497143075,
+          0.13621545798378065
+        ],
+        [
+          0.13559854100458324,
+          0.13916725001763552
+        ],
+        [
+          0.13992700004018843,
+          0.13669245794881135
+        ],
+        [
+          0.13972891599405557,
+          0.1342202920350246
+        ],
+        [
+          0.14126041694544256,
+          0.13630374998319894
+        ],
+        [
+          0.13423537503695115,
+          0.1341050419723615
+        ],
+        [
+          0.14266733295517042,
+          0.13817187503445894
+        ],
+        [
+          0.1370244999998249,
+          0.13497579097747803
+        ]
+      ],
+      "aa_p95_s": 0.005508623959030956,
+      "sealed_pair_count": 2,
+      "raw": [
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "d63c1277-b34f-41d5-8a49-fd20e98add16",
+            "phase_seconds": {
+              "end_to_end": 0.1398890420095995,
+              "role_preparation": 0.12611775001278147,
+              "bind_and_reconcile": 0.013771291996818036,
+              "worker_overlap": 0.0
+            },
+            "outcome": {
+              "answer": "accept",
+              "arbiter": 0
+            },
+            "findings": [],
+            "review_rounds": 1,
+            "rationale_bound": "130f47617442aef2d3371c9627a388dafb66c38021af1cc93bdc3a5360ead56f",
+            "arbiter_count": 0,
+            "native_calls": 0
+          },
+          "candidate": {
+            "id": "787e4d47-fb85-49e3-b4b4-8e965a5ac543",
+            "phase_seconds": {
+              "end_to_end": 0.0809998749755323,
+              "role_preparation": 0.06863479199819267,
+              "bind_and_reconcile": 0.012365082977339625,
+              "worker_overlap": 0.019023125
+            },
+            "outcome": {
+              "answer": "accept",
+              "arbiter": 0
+            },
+            "findings": [],
+            "review_rounds": 1,
+            "rationale_bound": "d87a71a4729918b90c948b2741c7310927cd28768c7589a1dfc8e1105d2396e7",
+            "arbiter_count": 0,
+            "native_calls": 0
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "f9ae0726-f9ad-4715-b86f-edc4558ffe15",
+            "phase_seconds": {
+              "end_to_end": 0.08080049999989569,
+              "role_preparation": 0.06879770796513185,
+              "bind_and_reconcile": 0.012002792034763843,
+              "worker_overlap": 0.018858542
+            },
+            "outcome": {
+              "answer": "accept",
+              "arbiter": 0
+            },
+            "findings": [],
+            "review_rounds": 1,
+            "rationale_bound": "8f09e2fe5bd9edd587462b9744b196d365586b3ee94305610ca15dfbc3839638",
+            "arbiter_count": 0,
+            "native_calls": 0
+          },
+          "baseline": {
+            "id": "dfd4dc78-7135-46d2-b7e1-678c72ca71d6",
+            "phase_seconds": {
+              "end_to_end": 0.13514220801880583,
+              "role_preparation": 0.12159562500892207,
+              "bind_and_reconcile": 0.013546583009883761,
+              "worker_overlap": 0.0
+            },
+            "outcome": {
+              "answer": "accept",
+              "arbiter": 0
+            },
+            "findings": [],
+            "review_rounds": 1,
+            "rationale_bound": "2818198db3be5602fe9efcf56782540f4631dd50553c842eadb1153b89e62016",
+            "arbiter_count": 0,
+            "native_calls": 0
+          }
+        }
+      ],
+      "harness": {
+        "pairs": [
+          {
+            "id": "current0",
+            "order": "AB",
+            "case": "current",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "f67b3643e0284dfc1e8524d3b57e57236e31cd84972320c88e6f9093ec8280ad",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "293a09dcac19a497fb61e7059e3ff0b29b3f4804654b7b50487e68eaf5a422f2",
+            "baseline": {
+              "provenance": "d63c1277-b34f-41d5-8a49-fd20e98add16",
+              "phase_seconds": {
+                "end_to_end": 0.1398890420095995,
+                "role_preparation": 0.12611775001278147,
+                "bind_and_reconcile": 0.013771291996818036,
+                "worker_overlap": 0.0
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "787e4d47-fb85-49e3-b4b4-8e965a5ac543",
+              "phase_seconds": {
+                "end_to_end": 0.0809998749755323,
+                "role_preparation": 0.06863479199819267,
+                "bind_and_reconcile": 0.012365082977339625,
+                "worker_overlap": 0.019023125
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "current1",
+            "order": "BA",
+            "case": "current",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "f67b3643e0284dfc1e8524d3b57e57236e31cd84972320c88e6f9093ec8280ad",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "293a09dcac19a497fb61e7059e3ff0b29b3f4804654b7b50487e68eaf5a422f2",
+            "baseline": {
+              "provenance": "dfd4dc78-7135-46d2-b7e1-678c72ca71d6",
+              "phase_seconds": {
+                "end_to_end": 0.13514220801880583,
+                "role_preparation": 0.12159562500892207,
+                "bind_and_reconcile": 0.013546583009883761,
+                "worker_overlap": 0.0
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "f9ae0726-f9ad-4715-b86f-edc4558ffe15",
+              "phase_seconds": {
+                "end_to_end": 0.08080049999989569,
+                "role_preparation": 0.06879770796513185,
+                "bind_and_reconcile": 0.012002792034763843,
+                "worker_overlap": 0.018858542
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          }
+        ],
+        "strata": [
+          {
+            "case": "current",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "category": "workflow-research",
+            "order": {
+              "AB": 1,
+              "BA": 1
+            },
+            "qualified": true,
+            "delta_seconds": {
+              "bind_and_reconcile": {
+                "pairs": 2,
+                "median": -0.0014749999972991645,
+                "min": -0.0015437909751199186,
+                "max": -0.0014062090194784105,
+                "median_absolute_deviation": 6.879097782075405e-05,
+                "p95_absolute_difference": 0.0015437909751199186
+              },
+              "end_to_end": {
+                "pairs": 2,
+                "median": -0.05661543752648868,
+                "min": -0.058889167034067214,
+                "max": -0.05434170801891014,
+                "median_absolute_deviation": 0.002273729507578537,
+                "p95_absolute_difference": 0.058889167034067214
+              },
+              "role_preparation": {
+                "pairs": 2,
+                "median": -0.05514043752918951,
+                "min": -0.0574829580145888,
+                "max": -0.05279791704379022,
+                "median_absolute_deviation": 0.002342520485399291,
+                "p95_absolute_difference": 0.0574829580145888
+              },
+              "worker_overlap": {
+                "pairs": 2,
+                "median": 0.018940833499999997,
+                "min": 0.018858542,
+                "max": 0.019023125,
+                "median_absolute_deviation": 8.22914999999997e-05,
+                "p95_absolute_difference": 0.019023125
+              }
+            },
+            "pairs_with_provider_counters": 0
+          }
+        ],
+        "qualified": true
+      }
+    },
+    "stale": {
+      "pilot": [
+        [
+          0.1488561249570921,
+          0.1495014590327628
+        ],
+        [
+          0.15320120798423886,
+          0.14640958298696205
+        ],
+        [
+          0.15598783298628405,
+          0.1509272499824874
+        ],
+        [
+          0.1487569579621777,
+          0.14920174999861047
+        ],
+        [
+          0.14770804101135582,
+          0.1499999999650754
+        ],
+        [
+          0.14566049998393282,
+          0.14700041699688882
+        ],
+        [
+          0.14960691699525341,
+          0.1583474999642931
+        ],
+        [
+          0.14889970800140873,
+          0.14428316697012633
+        ],
+        [
+          0.14972679095808417,
+          0.1478245000471361
+        ],
+        [
+          0.14980337501037866,
+          0.15070941700832918
+        ],
+        [
+          0.1496347080101259,
+          0.14873004198307171
+        ],
+        [
+          0.14605791599024087,
+          0.14636391698149964
+        ]
+      ],
+      "aa_p95_s": 0.008740582969039679,
+      "sealed_pair_count": 2,
+      "raw": [
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "fce99516-5b1d-4acb-b20d-6f4f9a69f2c6",
+            "phase_seconds": {
+              "end_to_end": 0.1485693750437349,
+              "role_preparation": 0.12317037500906736,
+              "bind_and_reconcile": 0.02539900003466755,
+              "worker_overlap": 0.0
+            },
+            "outcome": {
+              "answer": "revise",
+              "arbiter": 1
+            },
+            "findings": [
+              "stale-rationale"
+            ],
+            "review_rounds": 1,
+            "rationale_bound": "3204ea129ae4f30b21069c4a68f2c460d84adb52cec61a5e98d9e16d30feb180",
+            "arbiter_count": 1,
+            "native_calls": 0
+          },
+          "candidate": {
+            "id": "0da0568c-1eb6-410b-98b8-c79928f9328e",
+            "phase_seconds": {
+              "end_to_end": 0.0928927079658024,
+              "role_preparation": 0.06848499999614432,
+              "bind_and_reconcile": 0.024407707969658077,
+              "worker_overlap": 0.01891125
+            },
+            "outcome": {
+              "answer": "revise",
+              "arbiter": 1
+            },
+            "findings": [
+              "stale-rationale"
+            ],
+            "review_rounds": 1,
+            "rationale_bound": "af88a0166ada7bcae63246e7aa11e03ee7ae3091042263083782f30adb9d1f91",
+            "arbiter_count": 1,
+            "native_calls": 0
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "8c1f5f56-4827-4204-95f5-4b8f97771b56",
+            "phase_seconds": {
+              "end_to_end": 0.0944000409799628,
+              "role_preparation": 0.06983024999499321,
+              "bind_and_reconcile": 0.024569790984969586,
+              "worker_overlap": 0.017660333
+            },
+            "outcome": {
+              "answer": "revise",
+              "arbiter": 1
+            },
+            "findings": [
+              "stale-rationale"
+            ],
+            "review_rounds": 1,
+            "rationale_bound": "db2d1513da940cba367250d4e4450733d77b60206dd07bb4ba9dbaca88f98152",
+            "arbiter_count": 1,
+            "native_calls": 0
+          },
+          "baseline": {
+            "id": "5ff50934-ff07-49c0-9cf5-9910ed32d30f",
+            "phase_seconds": {
+              "end_to_end": 0.14528191700810567,
+              "role_preparation": 0.1208958339993842,
+              "bind_and_reconcile": 0.02438608300872147,
+              "worker_overlap": 0.0
+            },
+            "outcome": {
+              "answer": "revise",
+              "arbiter": 1
+            },
+            "findings": [
+              "stale-rationale"
+            ],
+            "review_rounds": 1,
+            "rationale_bound": "4781e50d56104a16f43fe5930089ae34b9841680cae9d0bea750f0f2ac2f885c",
+            "arbiter_count": 1,
+            "native_calls": 0
+          }
+        }
+      ],
+      "harness": {
+        "pairs": [
+          {
+            "id": "stale0",
+            "order": "AB",
+            "case": "stale",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "81394df02ba92df9f71cd6a53983b556debd05c9c58e59d49c427d72f7760bd1",
+            "oracle_sha256": "4fb8ae988d97a804fb74fc28fd00e5c53c84fdd0117fbb9e21a3309c52121f37",
+            "accepted_outcome_sha256": "dc00045bef3da97d1773475371104397226c1e093b919382a7db9cf1543eaa49",
+            "baseline": {
+              "provenance": "fce99516-5b1d-4acb-b20d-6f4f9a69f2c6",
+              "phase_seconds": {
+                "end_to_end": 0.1485693750437349,
+                "role_preparation": 0.12317037500906736,
+                "bind_and_reconcile": 0.02539900003466755,
+                "worker_overlap": 0.0
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "0da0568c-1eb6-410b-98b8-c79928f9328e",
+              "phase_seconds": {
+                "end_to_end": 0.0928927079658024,
+                "role_preparation": 0.06848499999614432,
+                "bind_and_reconcile": 0.024407707969658077,
+                "worker_overlap": 0.01891125
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "stale1",
+            "order": "BA",
+            "case": "stale",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "81394df02ba92df9f71cd6a53983b556debd05c9c58e59d49c427d72f7760bd1",
+            "oracle_sha256": "4fb8ae988d97a804fb74fc28fd00e5c53c84fdd0117fbb9e21a3309c52121f37",
+            "accepted_outcome_sha256": "dc00045bef3da97d1773475371104397226c1e093b919382a7db9cf1543eaa49",
+            "baseline": {
+              "provenance": "5ff50934-ff07-49c0-9cf5-9910ed32d30f",
+              "phase_seconds": {
+                "end_to_end": 0.14528191700810567,
+                "role_preparation": 0.1208958339993842,
+                "bind_and_reconcile": 0.02438608300872147,
+                "worker_overlap": 0.0
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "8c1f5f56-4827-4204-95f5-4b8f97771b56",
+              "phase_seconds": {
+                "end_to_end": 0.0944000409799628,
+                "role_preparation": 0.06983024999499321,
+                "bind_and_reconcile": 0.024569790984969586,
+                "worker_overlap": 0.017660333
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          }
+        ],
+        "strata": [
+          {
+            "case": "stale",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "category": "workflow-research",
+            "order": {
+              "AB": 1,
+              "BA": 1
+            },
+            "qualified": true,
+            "delta_seconds": {
+              "bind_and_reconcile": {
+                "pairs": 2,
+                "median": -0.0004037920443806797,
+                "min": -0.0009912920650094748,
+                "max": 0.0001837079762481153,
+                "median_absolute_deviation": 0.000587500020628795,
+                "p95_absolute_difference": 0.0009912920650094748
+              },
+              "end_to_end": {
+                "pairs": 2,
+                "median": -0.05327927155303769,
+                "min": -0.05567666707793251,
+                "max": -0.05088187602814287,
+                "median_absolute_deviation": 0.0023973955248948187,
+                "p95_absolute_difference": 0.05567666707793251
+              },
+              "role_preparation": {
+                "pairs": 2,
+                "median": -0.05287547950865701,
+                "min": -0.05468537501292303,
+                "max": -0.051065584004390985,
+                "median_absolute_deviation": 0.0018098955042660236,
+                "p95_absolute_difference": 0.05468537501292303
+              },
+              "worker_overlap": {
+                "pairs": 2,
+                "median": 0.018285791500000002,
+                "min": 0.017660333,
+                "max": 0.01891125,
+                "median_absolute_deviation": 0.0006254585000000003,
+                "p95_absolute_difference": 0.01891125
+              }
+            },
+            "pairs_with_provider_counters": 0
+          }
+        ],
+        "qualified": true
+      }
+    }
+  },
+  "tests": [
+    "test_actual_role_frontier_requires_critic_and_arbiter_for_disagreement",
+    "test_sealed_review_inputs_include_actual_predecessor_answers_and_rationale",
+    "test_false_executor_independence_rejects_before_any_actor_write"
+  ],
+  "test_output": "...\n----------------------------------------------------------------------\nRan 3 tests in 0.139s\n\nOK\n",
+  "unsafe_substitution": {
+    "preliminary_verdict": "accept without predecessor",
+    "actual_stale_case": "revise",
+    "missing_role": "final critique and arbiter"
+  },
+  "baseline": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+  "followup_ids": [],
+  "recommendation": "Keep final critique ordered after the actual resolver answer."
+}
