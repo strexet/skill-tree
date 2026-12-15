@@ -32,6 +32,42 @@ class ValidationProgressTests(unittest.TestCase):
                 'deadline_utc':(datetime.now(timezone.utc)+timedelta(seconds=25)).isoformat(),
                 'cleanup_seconds':3,**extra}
 
+    def test_join_original_wait_and_observe_one_terminal_generation(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        tid = self.task(recipe=self.local_runner_fixture())
+        self.review_candidate(tid, controller=True, record_result=False)
+        inspect = {'task_id': tid, 'check_id': 'behavior', 'action': 'inspect'}
+        original = subprocess.Popen.communicate
+        observed = []
+
+        def observe_before_launch(process, input=None, timeout=None):
+            if '_local-check-child' in process.args:
+                # The child is bound but cannot run until the original owner sends the input.
+                def observer(_):
+                    store = wf.Store(self.store.source_root, self.store.run_id)
+                    return wf.run_check(store, inspect)
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    observed.extend(pool.map(observer, range(2)))
+            return original(process, input=input, timeout=timeout)
+
+        with patch.object(subprocess.Popen, 'communicate', observe_before_launch):
+            result = wf.run_check(self.store, self.local_runner_request(tid))
+        self.assertEqual(len(observed), 2)
+        self.assertTrue('wait' in observed[0], 'No joinable original wait')
+        self.assertEqual(observed[0]['wait'], observed[1]['wait'])
+        wait = observed[0]['wait']
+        self.assertEqual(wait['action'], 'join')
+        self.assertEqual(wait['attempt_id'], result['attempt_id'])
+        self.assertEqual(wait['run_id'], self.store.run_id)
+        self.assertNotIn('record', observed[0])
+        notice = {**inspect, 'attempt_id': wait['attempt_id']}
+        self.assertEqual(wf.run_check(self.store, notice)['record'], result['record'])
+        self.assertEqual(wf.run_check(self.store, notice)['record'], result['record'])
+        self.assertEqual((self.store.source_root/'runner-invocations').read_text(), 'run\n')
+        self.assertEqual(wf.run_check(self.store, {**notice, 'attempt_id': wf.identity('C')})['status'],
+                         'superseded')
+
     def test_installed_runner_reconciles_after_coordinator_ack_loss_without_relaunch(self):
         tid=self.task(recipe=self.local_runner_fixture())
         self.review_candidate(tid,controller=True,record_result=False)
@@ -52,6 +88,7 @@ class ValidationProgressTests(unittest.TestCase):
         self.assertEqual(observation['status'],'reconciliation-required')
         original_attempt=observation['attempt_id']
         self.assertIn('runner_result',observation['observation'])
+        self.assertEqual(observation['wait']['action'], 'reconcile')
         result=wf.run_check(self.store,{**inspect,'action':'reconcile','attempt_id':original_attempt})
         self.assertEqual(result['record']['attempt_id'],original_attempt)
         self.assertEqual(result['record']['result'],'pass')
@@ -413,6 +450,10 @@ class ValidationProgressTests(unittest.TestCase):
         second=wf.run_check(self.store,{**request,'deadline_utc':(datetime.now(timezone.utc)+timedelta(seconds=8)).isoformat()})
         self.read_fixture_deadline(second)
         self.assertNotEqual(second['attempt_id'],first['attempt_id'])
+        inspect = {'task_id': tid, 'check_id': 'behavior', 'action': 'inspect'}
+        self.assertEqual(wf.run_check(self.store, inspect)['wait']['action'], 'reconcile')
+        self.assertEqual(wf.run_check(self.store, {**inspect, 'attempt_id': first['attempt_id']})['status'],
+                         'superseded')
         replay=wf.run_check(self.store,reconcile)
         self.assertTrue(replay['replayed'])
         self.assertIn(second['attempt_id'],replay['next_action'])
@@ -593,9 +634,12 @@ class ValidationProgressTests(unittest.TestCase):
         first=wf.run_check(self.store,request)['record']
         self.assertEqual(first['result'],'fail')
         self.assertEqual(wf.run_check(self.store,request)['record'],first)
+        notice = {'task_id': tid, 'check_id': 'behavior', 'action': 'inspect', 'attempt_id': first['attempt_id']}
+        self.assertEqual(wf.run_check(self.store, notice)['record']['result'], 'fail')
         result=wf.run_check(self.store,{**request,'retry_attempt_id':first['attempt_id']})
         self.assertEqual(result['record']['result'],'pass')
         self.assertNotEqual(result['record']['attempt_id'],first['attempt_id'])
+        self.assertEqual(wf.run_check(self.store, notice)['status'], 'superseded')
         replay=wf.run_check(self.store,{'task_id':tid,'check_id':'behavior','action':'reconcile',
                                        'attempt_id':first['attempt_id']})
         self.assertEqual(replay['record'],first)

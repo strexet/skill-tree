@@ -36,6 +36,12 @@ Implementation and current review handoffs include the shared invariants relevan
 
 Task revisions preserve required invariant identities and mappings. A change to the rule requires current policy evidence and ordinary clarification before implementation continues. Editorial changes preserve the policy contract. Completion retains the rule, transition mappings and evidence with the accepted check results after removing the task from the queue.
 
+## Waiting for a local check
+
+The original `run-check` invocation owns the bounded wait. Retain the host handle under the run, task, check, attempt and terminal condition. Simultaneous observers subscribe to the same completion event. A background notice, an expired deadline or a missing handle triggers inspection of the original attempt. Avoid launching a second shell wait. Reconcile a lost handle through Core before replacing the attempt. A join ends at the original deadline, on completion or on interruption. Only a current verified receipt supplies the verdict.
+
+A controlled replay used two observations of a single local process with a 350 ms workload. Three alternating pairs compared one wait per observation with a shared event keyed by the inspection response. The separate path launched two waits and counted four host turns per run, including two returns. The shared path launched one wait and counted three turns. Median elapsed time from process launch through both observations measured 395 ms on the separate path and 395 ms on the shared path. The median union of wait intervals measured 391 ms in both groups. Each run counted the validation interval once. The replay measures local coordination only.
+
 ## Launch and evidence
 
 Select the smallest sufficient lane from the unverified assertion. Documentation and metadata use static/temporary-fixture checks. Pure logic uses focused unit checks. Rendering, input, accessibility, lifecycle, native and device assertions require the matching lane. A launch records exact task/check IDs, assertion, cheaper-evidence insufficiency, source/test/environment identity, authorization, hard deadline and cleanup reserve. Reuse compatible owned processes when scope permits; process availability never proves current acceptance.
