@@ -32,6 +32,8 @@ test('composition is deterministic, standalone and has the complete authored ope
   const profile=c.resolveProfile(source,root,flavor),a=c.compose(source,profile),b=c.compose(source,profile);
   assert.deepEqual(a,b);assert.deepEqual(Object.keys(a.packages).sort(),expectedOperations);
   for(const [name,files] of Object.entries(a.packages)) {
+   const controllerPaths=Object.keys(files).filter(name=>name.endsWith('/workflow-state.py'));
+   for(const controller of controllerPaths)assert.ok(files[controller.replace('workflow-state.py','build-candidate.py')],controller);
    assert.ok(!name.includes('unity-'));assert.equal((files['SKILL.md'].match(/^name:/gm)||[]).length,1);
    assert.match(files['SKILL.md'],new RegExp('Flavor: '+flavor));
    for(const match of files['SKILL.md'].matchAll(/\]\(([^)]+)\)/g)) assert.ok(files[match[1].split('#',1)[0]],match[1]);
@@ -94,6 +96,18 @@ test('every flavor audit retains common metadata and prose validation without so
 });
 test('declared versions never masquerade as resolved capabilities',t=>{
  const root=fixture(t);write(root,'package.json',{devDependencies:{'@playwright/test':'1.56.1'},scripts:{test:'playwright test'}});const p=c.resolveProfile(source,root,'web');assert.notEqual(p.facts.packages['@playwright/test'].state,'known');assert.equal(p.facts.packages['@playwright/test'].version,null);assert.ok(!c.compose(source,p).packages['skill-tree-work-through-next']['references/playwright-testing.md']);
+});
+test('declared test-build candidate scopes survive composition and reject unsupported declarations', t=>{
+ const root=fixture(t), rel='.skill-tree/validation-recipes.json';
+ const policy={source_paths:['Assets','ProjectSettings'],temporary_paths:['ProjectSettings/Player.asset']};
+ const recipe={lane:'player',argv:['fixture-build'],build_candidate:policy};
+ write(root,rel,{schema:1,recipes:{build:recipe}});
+ assert.deepEqual(c.resolveProfile(source,root,'general').recipes.build.build_candidate,policy);
+ for(const invalid of [{...recipe,lane:'unit'}, {...recipe,build_candidate:{...policy,temporary_paths:['outside.asset']}},
+                       {...recipe,build_candidate:{...policy,source_paths:['../Assets']}}]){
+  write(root,rel,{schema:1,recipes:{build:invalid}});
+  assert.throws(()=>c.resolveProfile(source,root,'general'),/Invalid test-build recipe scope/);
+ }
 });
 test('explicit recipe formats reject unknown lanes and unresolved command parameters',t=>{
  const root=fixture(t);write(root,'.skill-tree/validation-recipes.json',{schema:1,recipes:{tests:{lane:'invented-runner',argv:['custom-runner'],input_paths:[]}}});assert.throws(()=>c.resolveProfile(source,root,'web'),/lane|unsupported/i);

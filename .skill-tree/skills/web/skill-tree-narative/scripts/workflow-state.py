@@ -2902,6 +2902,7 @@ def retained_revalidation_check(store, state, task, check, entry, *, historical)
         if record['key'] != observed['key'] or record['definition'] != observed['definition']:
             return None
         verify_current_local_check_receipt(store,observed['recipe'],record)
+        verify_current_build_receipt(store,observed['recipe'],record)
         for item in record['evidence']:
             evidence_pointer(store,item,required=True)
     except (WorkflowError,workspaces.RunError,KeyError):
@@ -5671,14 +5672,18 @@ def pnpm_source_pruner(root):
     return generated
 
 
-def fingerprints(store,paths):
+def fingerprints(store,paths,*,file_overrides=None):
+    file_overrides=file_overrides or {}
     result={}
     generated=pnpm_source_pruner(store.source_root)
     for rel in paths:
         path=store.source_root/rel
         if Path(rel).is_absolute() or '..' in Path(rel).parts or not path.resolve().is_relative_to(store.source_root):raise WorkflowError('Source fingerprint requires repository-relative path')
         prune=generated if 'node_modules' not in Path(rel).parts else None
-        result[rel]=binding_snapshot(store.source_root,[rel],prune_directory=prune) if path.is_dir() else file_hash(path)
+        if path.is_dir():
+            result[rel]=binding_snapshot(store.source_root,[rel],prune_directory=prune,file_overrides=file_overrides)
+        else:
+            result[rel]=file_overrides[rel] if rel in file_overrides else file_hash(path)
     return result
 
 
@@ -6972,8 +6977,9 @@ def binding_sources(root,paths,excluded=None,allow_empty=False,*,prune_directory
     for relative in paths:yield from visit(relative)
 
 
-def binding_snapshot(root,paths,excluded=None,allow_empty=False,*,prune_directory=None):
-    files={relative:file_hash(path) for relative,path in
+def binding_snapshot(root,paths,excluded=None,allow_empty=False,*,prune_directory=None,file_overrides=None):
+    file_overrides=file_overrides or {}
+    files={relative:file_overrides[relative] if relative in file_overrides else file_hash(path) for relative,path in
            binding_sources(root,paths,excluded,allow_empty,prune_directory=prune_directory)}
     return digest(''.join(name+'\0'+files[name]+'\n' for name in sorted(files)).encode())
 
@@ -7077,8 +7083,9 @@ def effective_git_settings(root, environment):
     return read.stdout, None
 
 
-def effective_check_inputs(root, recipe, command, diagnostics=None):
+def effective_check_inputs(root, recipe, command, diagnostics=None, *, file_overrides=None):
     """Fingerprint current runtime inputs without publishing Git values or pinning them as installation files."""
+    file_overrides=file_overrides or {}
     declaration = recipe.get('runtime_inputs')
     if declaration is None:
         return None
@@ -7098,9 +7105,10 @@ def effective_check_inputs(root, recipe, command, diagnostics=None):
     for rel in dict.fromkeys(paths + argv_files):
         path = binding_path(root, rel)
         if path.is_file():
-            files[rel] = file_hash(path)
+            files[rel] = file_overrides[rel] if rel in file_overrides else file_hash(path)
         elif path.is_dir():
-            files[rel] = binding_snapshot(root, [rel], prune_directory=lambda p: p.name == '__pycache__')
+            files[rel] = binding_snapshot(root, [rel], prune_directory=lambda p: p.name == '__pycache__',
+                                          file_overrides=file_overrides)
         else:
             raise WorkflowError('Declared check runtime input is unavailable: '+rel)
     context = {'paths': files}
@@ -7114,12 +7122,12 @@ def effective_check_inputs(root, recipe, command, diagnostics=None):
     return context
 
 
-def recipe_for(store,check,*,profile=None):
-    recipe,environment,_=recipe_basis(store,check,profile=profile)
+def recipe_for(store,check,*,profile=None,file_overrides=None):
+    recipe,environment,_=recipe_basis(store,check,profile=profile,file_overrides=file_overrides)
     return recipe,environment
 
 
-def recipe_basis(store,check,*,profile=None,diagnostics=None):
+def recipe_basis(store,check,*,profile=None,diagnostics=None,file_overrides=None):
     """Resolve a recipe with the environment digest and the digest basis used for that environment."""
     profile_path=store.source_root/'.skill-tree/installation/profile.json'
     if profile is None:
@@ -7134,7 +7142,7 @@ def recipe_basis(store,check,*,profile=None,diagnostics=None):
             and PLAYWRIGHT_DISCOVERY in profile.get('inputs',{})):
         recipe={**recipe,'input_paths':list(dict.fromkeys([*recipe.get('input_paths',[]),PLAYWRIGHT_DISCOVERY]))}
     inputs={}
-    for rel in recipe.get('input_paths',[]):inputs.update(fingerprints(store,[rel]))
+    for rel in recipe.get('input_paths',[]):inputs.update(fingerprints(store,[rel],file_overrides=file_overrides))
     if profile and any(profile.get('inputs',{}).get(rel)!=value for rel,value in inputs.items()):raise WorkflowError('Profile refresh-required: node .skill-tree/installation/manager.js --refresh-profile')
     if 'delivery_validation' in recipe:
         raise DeliveryOnlyRecipe(check['recipe_id'], recipe['delivery_validation'])
@@ -7173,7 +7181,7 @@ def recipe_basis(store,check,*,profile=None,diagnostics=None):
         arguments.append(re.sub(r'\{([a-z][a-z0-9_]*)\}',parameter,argument))
     if 'argv' in recipe:recipe['argv']=arguments
     basis = {'recipe': recipe, 'inputs': inputs}
-    live_inputs = effective_check_inputs(store.source_root, recipe, arguments, diagnostics)
+    live_inputs = effective_check_inputs(store.source_root,recipe,arguments,diagnostics,file_overrides=file_overrides)
     if live_inputs is not None:
         basis['runtime_inputs'] = live_inputs
     environment=digest(dump(basis).encode())
@@ -7484,8 +7492,93 @@ def key_input_drift(attempt,snapshot):
     return {'changed_key_inputs':changed or ['unattributed']}
 
 
-def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=None,capture_browser=False,key_input_nonce=None):
-    sources=fingerprints(store,check['sources'])
+def build_candidate_helper():
+    from types import SimpleNamespace
+    helper=owned_module('skill_tree_build_candidate',Path(__file__).with_name('build-candidate.py'))
+    helper.wf=SimpleNamespace(binding_path=binding_path,binding_snapshot=binding_snapshot,
+                             evidence_pointer=evidence_pointer,file_hash=file_hash,valid_id=valid_id,
+                             local_git=workspaces.local_git,verify_build_fix_outcome=verify_build_fix_outcome,
+                             digest=digest,dump=dump)
+    return helper
+
+
+def verify_build_fix_outcome(store,record):
+    runs=historical_runs(store.load().get('run_registry') or {})
+    verify_completed_contract(store,record,runs)
+    if record.get('run_id') in runs and completed_task_body(store,record) is None:
+        raise WorkflowError('Recorded build fix requires its original applied completion event')
+
+
+def run_build_guard(action,*args):
+    try:
+        return getattr(build_candidate_helper(),action)(*args)
+    except (ValueError,KeyError,TypeError,OSError,subprocess.TimeoutExpired) as error:
+        raise WorkflowError(str(error)) from error
+
+
+def verify_current_build_receipt(store,recipe,record):
+    if 'build_candidate' not in recipe and 'build_receipt' not in record:
+        return
+    receipt=record.get('build_receipt')
+    if 'build_candidate' not in recipe or not isinstance(receipt,dict):
+        raise WorkflowError('Passing test build requires the original candidate receipt')
+    stored_pin=receipt.get('receipt')
+    if not isinstance(stored_pin,dict):
+        raise WorkflowError('Passing test build requires the original result evidence pin')
+    pin={key:stored_pin.get(key) for key in ('path','sha256')}
+    checked=run_build_guard('accept_result',store,receipt.get('preflight'),receipt.get('launch'),
+                            record['attempt_id'],pin)
+    if checked!=receipt or any(pin not in record['evidence'] for pin in
+                              [*checked['preflight']['evidence'],checked['receipt'],checked['artifact']]):
+        raise WorkflowError('The retained build receipt differs from the original candidate and artifact')
+
+
+def unlaunched_build_attempt(attempt):
+    return 'build_preflight' in attempt and 'build_launch' not in attempt
+
+
+def verify_build_launch(store,payload):
+    with store.lock():
+        text=store.text()
+        state=store.load(text)
+        task,check=get_check(store,state,payload)
+        assert_scope(store,state,parse(text),task['id'])
+        entry=state['task_progress'].get(task['id'],{})
+        slot=entry.get('checks',{}).get(check['id'],{})
+        attempt=slot.get('attempt')
+        if not attempt or attempt['attempt_id']!=payload.get('attempt_id') or not pending_check_attempt(slot):
+            raise WorkflowError('Build launch requires the current prepared attempt')
+        preflight=attempt.get('build_preflight')
+        if not preflight:
+            raise WorkflowError('Build launch requires the current candidate preflight')
+        changes=payload.get('temporary_changes',{})
+        if 'build_launch' in attempt:
+            recorded={path:row['during'] for path,row in attempt['build_launch']['changes'].items()}
+            if changes!=recorded:
+                raise WorkflowError('Reconcile the original build launch before changing the signing scope')
+            return {'status':'existing',**attempt['build_launch']}
+        profile,profile_path,profile_hash=verified_recipe_profile(store,state)
+        if profile_hash!=attempt['build_profile_sha256']:
+            raise WorkflowError('The owned recipe profile changed after build preflight')
+        current=check_snapshot(store,task,check,state,profile=profile,file_overrides=preflight['temporary'])
+        if current['key']!=attempt['key'] or current['definition']!=attempt['definition']:
+            raise WorkflowError('Build source, recipe or execution identity changed before launch')
+        execution_session(store,current['recipe'],attempt['build_recipe_environment'],entry,require_current=True)
+        permission=attempt.get('launch')
+        if permission:
+            deadline=datetime.fromisoformat(permission['deadline_utc'].replace('Z','+00:00'))
+            if (deadline-datetime.now(timezone.utc)).total_seconds()<=permission['cleanup_seconds']:
+                raise WorkflowError('The original build launch deadline lacks a cleanup reserve')
+        launch=run_build_guard('verify_launch',store,preflight,attempt['attempt_id'],changes)
+        if file_hash(profile_path)!=profile_hash:
+            raise WorkflowError('The owned recipe profile changed during build launch verification')
+        attempt['build_launch']=launch
+        store.save(text,state)
+        return {'status':'verified',**launch}
+
+
+def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=None,capture_browser=False,key_input_nonce=None,file_overrides=None):
+    sources=fingerprints(store,check['sources'],file_overrides=file_overrides)
     invariants=policy_invariants(task,check_id=check['id'])
     for invariant in invariants:
         verify_policy_evidence(store,task,invariant)
@@ -7495,10 +7588,11 @@ def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=Non
     if any(value is None for value in sources.values()):raise WorkflowError('Required check source/test input is unavailable')
     diagnostics=None
     if key_input_nonce is None:
-        recipe,environment=recipe_for(store,check,profile=profile)
+        recipe,environment=recipe_for(store,check,profile=profile,file_overrides=file_overrides)
     else:
         diagnostics={}
-        recipe,environment,basis=recipe_basis(store,check,profile=profile,diagnostics=diagnostics)
+        recipe,environment,basis=recipe_basis(store,check,profile=profile,diagnostics=diagnostics,
+                                              file_overrides=file_overrides)
     if recipe['lane'] in {'unit','unity-editmode'} and check['timing']!='immediate':raise WorkflowError('Focused behavioral checks remain immediate')
     if historical_sessions is not None:
         session = None
@@ -7623,6 +7717,8 @@ def completed_contract_sha256(record):
                         ('runner_result','payload_hash','recorded_at')}
                 if 'runner_launch_sha256' in receipt:
                     bound[kind]['runner_launch_sha256']=receipt['runner_launch_sha256']
+                if 'build_receipt' in receipt:
+                    bound[kind]['build_receipt']=receipt['build_receipt']
         checks.append(bound)
     identity['check_results'] = checks
     if 'review_finding_sha256s' in record:
@@ -7959,15 +8055,19 @@ def observed_recipe_input_drift(store,attempt):
     paths=recipe.get('input_paths',[])
     profile_path=store.source_root/'.skill-tree/installation/profile.json'
     browser = attempt.get('prepared_browser')
+    unlaunched_build=unlaunched_build_attempt(attempt)
     if (not paths or recipe.get('execution_binding') or not profile_path.is_file()
-            or recipe.get('lane') in PRODUCT_LANES and browser is None):
+            or recipe.get('lane') in PRODUCT_LANES and browser is None and not unlaunched_build):
         return None
-    profile=json.loads(profile_path.read_text())
+    raw=profile_path.read_bytes()
+    if unlaunched_build and digest(raw)!=attempt['build_profile_sha256']:
+        return None
+    profile=json.loads(raw)
     inputs=profile.get('inputs',{})
     original={path:inputs.get(path) for path in paths}
     original_environment=digest(dump({'recipe':recipe,'inputs':original}).encode())
     expected_environment = browser['recipe_environment'] if browser else attempt['environment_identity']
-    if original_environment != expected_environment:
+    if not unlaunched_build and original_environment != expected_environment:
         return None
     current=fingerprints(store,paths)
     return current if current!=original else None
@@ -7995,6 +8095,12 @@ def check_drift(store,state,task,check_id,attempt):
         if available != original:
             observed['browser_identity_evidence'] = available
             direct = True
+    unlaunched_build=unlaunched_build_attempt(attempt)
+    if unlaunched_build:
+        profile_hash=file_hash(binding_path(store.source_root,workspaces.PROFILE_FILE))
+        if profile_hash!=attempt['build_profile_sha256']:
+            observed['build_profile_sha256']=profile_hash
+            direct=True
     current=next((check for check in check_specs(task) if check['id']==check_id),None)
     if current:
         try:
@@ -8005,7 +8111,8 @@ def check_drift(store,state,task,check_id,attempt):
             if observed['key'] != attempt['key']:
                 observed.update(key_input_drift(attempt,snapshot))
         except json.JSONDecodeError:
-            if not launch_drift:raise
+            if not launch_drift and not unlaunched_build:raise
+            if not direct:raise
         except WorkflowError:
             if browser:
                 try:
@@ -8016,6 +8123,15 @@ def check_drift(store,state,task,check_id,attempt):
                     if current_environment != browser['recipe_environment']:
                         observed['browser_recipe_environment'] = current_environment
                         direct = True
+            if unlaunched_build:
+                try:
+                    _,build_environment=recipe_for(store,current)
+                except WorkflowError:
+                    pass
+                else:
+                    if build_environment!=attempt['build_recipe_environment']:
+                        observed['build_recipe_environment']=build_environment
+                        direct=True
             recipe_inputs=observed_recipe_input_drift(store,attempt)
             if recipe_inputs is not None:
                 observed['recipe_inputs']=recipe_inputs
@@ -8402,7 +8518,7 @@ def reconcile_check(store,payload):
         observed,stale=check_drift(store,state,task,payload['check_id'],attempt)
         result={**origin,'observed':observed,'stale':stale,
                 'runner_binding':slot.get('runner_bindings',{}).get(attempt['attempt_id'])}
-        if unlaunched_local_attempt(slot,attempt):
+        if unlaunched_local_attempt(slot,attempt) or unlaunched_build_attempt(attempt):
             result['unlaunched']=True
         browser = browser_execution_identity(attempt)
         if browser is not None:
@@ -8466,13 +8582,16 @@ def reconcile_check(store,payload):
             store.expect_unchanged(reference,None)
             store.save(text,state,{reference:dump(receipt)},update_navigation=False)
             return receipt
-        if action=='cancel' and unlaunched_local_attempt(slot,attempt):
+        unlaunched_build=unlaunched_build_attempt(attempt)
+        if action=='cancel' and (unlaunched_local_attempt(slot,attempt) or unlaunched_build):
             reason=payload['cleanup']
             if not isinstance(reason,str) or not reason.strip():
                 raise WorkflowError('Cancelling an unlaunched check attempt requires the actual reason no result exists')
             observed,_=check_drift(store,state,task,payload['check_id'],attempt)
             if observed!=payload['observed']:
                 raise WorkflowError('Reconciliation requires the exact current check observation')
+            if unlaunched_build:
+                run_build_guard('verify_unlaunched_cleanup',store,attempt['build_preflight'])
             receipt={**origin,'status':'cancelled-no-result','original_attempt':deepcopy(attempt),
                      'observed':observed,'cleanup':reason.strip(),'cancellation_reason':'unlaunched-attempt-withdrawn',
                      'request_digest':request_digest,'recorded_at':now()}
@@ -8582,6 +8701,13 @@ def prepare_check(store,payload, *, local_runner=None):
             except (ValueError,TypeError) as exc:raise WorkflowError('Launch deadline requires an aware civil timestamp') from exc
             if deadline.tzinfo is None or (deadline-datetime.now(timezone.utc)).total_seconds()<=launch['cleanup_seconds']:raise WorkflowError('Launch deadline lacks a cleanup reserve')
         attempt={**snapshot,'attempt_id':identity('C'),'launch':launch,'prepared_at':now()}
+        if 'build_candidate' in recipe:
+            if local_runner is not None:
+                raise WorkflowError('Declared player builds require the explicit verified launch command')
+            build=run_build_guard('prepare',store,recipe,payload.get('build_candidate'))
+            attempt.update(build_preflight=build,build_recipe_environment=environment,build_profile_sha256=profile_hash)
+        elif 'build_candidate' in payload:
+            raise WorkflowError('Build candidate preflight requires a declared player-build recipe')
         slot=entry['checks'].setdefault(check['id'],{})
         slot['attempt']=attempt
         if local_runner is not None:
@@ -9336,6 +9462,18 @@ def record_check_result(store,state,payload, *, bound_runner=False):
     refs=payload.get('evidence',[])
     if result in {'pass','red'} and not refs:raise WorkflowError('Executed evidence requires result artifacts')
     evidence=[evidence_pointer(store,ref,required=True) for ref in refs]
+    build_receipt=None
+    if result=='pass' and 'build_candidate' in current['recipe']:
+        preflight=attempt.get('build_preflight')
+        if not preflight:
+            raise WorkflowError('Passing test build requires the original candidate preflight')
+        build_receipt=run_build_guard('accept_result',store,preflight,attempt.get('build_launch'),
+                                      attempt['attempt_id'],payload.get('build_result'))
+        for ref in [*preflight['evidence'],build_receipt['receipt'],build_receipt['artifact']]:
+            if ref not in evidence:
+                evidence.append(ref)
+    elif 'build_result' in payload:
+        raise WorkflowError('A build result requires a successful declared build attempt')
     lane=attempt['recipe']['lane']
     if result in {'pass','red'}:
         if lane in COUNTED_LANES:
@@ -9363,6 +9501,8 @@ def record_check_result(store,state,payload, *, bound_runner=False):
                    'execution_sessions':deepcopy(sessions if browser else entry.get('execution_sessions',{}))})
     if browser:
         record['prepared_browser_session'] = True
+    if build_receipt:
+        record['build_receipt']=build_receipt
     if result=='red':slot['red']=record
     slot['result']=record
     record['payload_hash']=digest(dump(payload).encode());slot.setdefault('receipts',{})[attempt['attempt_id']]=record
@@ -9399,6 +9539,7 @@ def validate_task_checks(store,tid,state=None,check_id=None):
         current=check_snapshot(store,task,check,state,historical_sessions=sessions)
         if record['key']!=current['key'] or record['definition']!=current['definition']:raise WorkflowError('Required check evidence is stale: '+check['id'])
         verify_current_local_check_receipt(store,current['recipe'],record)
+        verify_current_build_receipt(store,current['recipe'],record)
         for ref in record['evidence']:
             if not ref.get('available') or file_hash(store.source_root/ref['path'])!=ref['sha256']:raise WorkflowError('Required result evidence is unavailable or changed: '+check['id'])
         records.append({'check':check,'result':record,**({'red':entry['checks'][check['id']]['red']} if 'red' in entry['checks'][check['id']] else {})})
@@ -9485,6 +9626,7 @@ def review_check_evidence(store,identity,scope,state=None):
                         or result.get('actual_lane')!=snapshot['recipe']['lane']):
                     raise WorkflowError('Check source, assertion, recipe or environment changed')
                 verify_current_local_check_receipt(store,snapshot['recipe'],result)
+                verify_current_build_receipt(store,snapshot['recipe'],result)
                 for ref in result['evidence']:
                     if not ref.get('available') or not ref.get('sha256'):
                         raise WorkflowError('Check artifact has no verified identity')
@@ -9691,6 +9833,8 @@ def reuse_check(store,payload):
         if pending_check_attempt(target_entry.get('checks',{}).get(target_check['id'],{})):
             raise WorkflowError('Reconcile the pending target check attempt before sharing evidence')
         recipe,environment=recipe_for(store,target_check)
+        if 'build_candidate' in recipe or 'build_receipt' in record:
+            raise WorkflowError('Build receipts require a separately admitted candidate and original launch')
         if recipe.get('argv') and not (recipe.get('runtime_inputs') or recipe.get('execution_binding')):
             raise WorkflowError('Cross-task check reuse requires declared runtime inputs or a verified execution binding')
         source_sessions = (record['execution_sessions'] if record.get('prepared_browser_session')
@@ -12193,7 +12337,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','record-check','reconcile-check','reuse-check','admit','admit-task','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
@@ -12340,6 +12484,7 @@ def main(argv=None):
         elif cmd=='implemented':result=mark_implemented(store,payload)
         elif cmd=='prepare-check':result=prepare_check(store,payload)
         elif cmd=='run-check':result=run_check(store,payload)
+        elif cmd=='verify-build-launch':result=verify_build_launch(store,payload)
         elif cmd=='record-check':result=record_check(store,payload)
         elif cmd=='reconcile-check':result=reconcile_check(store,payload)
         elif cmd=='reuse-check':result=reuse_check(store,payload)
