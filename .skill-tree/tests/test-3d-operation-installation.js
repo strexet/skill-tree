@@ -89,6 +89,19 @@ test('the scoped 3D operation installs and verifies without its source in every 
       assert.ifError(invoke.error);
       assert.equal(invoke.status, 0, invoke.stderr);
       assert.deepEqual(JSON.parse(invoke.stdout).steps, [{stage: 'references', status: 'pending'}]);
+      fs.writeFileSync(path.join(target, 'fixture-reference.json'), JSON.stringify({
+        schema: 1, stage: 'references', actor: 'fixture.artist',
+      }));
+      const references = spawnSync('python3', [
+        '-B', command, '--root', target, '--run', name, 'begin', '--input', 'fixture-reference.json',
+      ], {cwd: scratch, encoding: 'utf8', timeout: 10_000});
+      assert.ifError(references.error);
+      assert.equal(references.status, 0, references.stderr);
+      const style = JSON.parse(references.stdout).attempt.packet['reference-style'];
+      assert.match(style['project-revision'], /^[a-f0-9]{64}$/);
+      assert.deepEqual(style.effective, {
+        form: 'readable', 'surface-detail': 'restrained', lighting: 'shape-readable',
+      });
       fs.writeFileSync(path.join(target, 'validation-rules.json'), JSON.stringify({
         schema: 1,
         overrides: [{scope: 'asset-family', selector: 'humanoid', rule: 'consistent-views', enabled: false}],
