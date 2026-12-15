@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "7913d6f818ec5651337cfe26eaebc5cbd14d6760706acd1f63b066b2f7f0cf57",
+  "identity": "2a934322999e2377dba36f6b388647cee2e91d674749115a5f5c6cae9c155973",
   "operation": "skill-tree-implement-all",
   "operations": {
     "skill-tree-2d": {
@@ -3764,7 +3764,7 @@
     "references/pr-review-cycle.md": "4bfafa37d54eb4520ff7233f062341a9eb8378e59129412d10e125963d534a7c",
     "references/project-profile.md": "86be8d5abfe79a7f8fa93555fa9c3090b51457ff9a6e87b3c8dc6f0d59e3ef41",
     "references/run-workspaces.md": "bffe1e5e7e4e3ec5e53058b25bcac3e97a27bffbee8c07f80e7e407c1eb95813",
-    "references/validation-policy.md": "d2e0ef1424689a10c067af9e2348a635e5a1948c903c4b9923da71f2b7397f99",
+    "references/validation-policy.md": "9dd9129dd7e5d50f038ab8c3b4f43b9d435b50e9f26fdc8f8f664d50542068cb",
     "references/workflow-metadata.md": "5a4b1b3a3f0124da1a898bb0ec209d33d88f2e79de91e052285463470f56d28d",
     "references/workflow-observations.md": "f9defdff0e273316f92ab5ec00070ae5a3ab14c46845b5d708fe1d1b7e8e1bff",
     "scripts/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
