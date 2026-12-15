@@ -80,6 +80,71 @@ class Changes(unittest.TestCase):
         new.unlink()
         self.assertEqual(old, self.inputs(declared=['dir']))
 
+    def test_static_inspection_aliases_retain_chain_identity(self):
+        alias = self.root/'alias'
+        middle = self.root/'middle'
+        copy = self.root/'other'
+        alias.symlink_to(middle.name)
+        middle.symlink_to(self.p.name)
+        copy.write_bytes(self.data)
+        store = wf.Store(self.root)
+        def static(path):
+            return wf.fingerprints(store,[path],static_files=True)[path]
+        original = static('alias')
+        self.assertEqual(original,static('alias'))
+        self.assertTrue(static('./file.py'))
+        with self.assertRaises(wf.WorkflowError):
+            wf.fingerprints(store,['alias'],static_files=True,file_overrides={'alias':'unverified'})
+        self.p.write_bytes(self.data+b'# changed')
+        self.assertNotEqual(static('alias'),original)
+        self.p.write_bytes(self.data)
+        self.assertEqual(static('alias'),original)
+        with tempfile.TemporaryDirectory() as external:
+            other = Path(external).resolve()/'external.py'
+            other.write_bytes(self.data)
+            (self.root/'external').symlink_to(other)
+            with self.assertRaises(wf.WorkflowError):
+                static('external')
+        middle.unlink()
+        middle.symlink_to(copy.name)
+        self.assertNotEqual(static('alias'),original)
+        with self.assertRaises(wf.WorkflowError):
+            static('../outside')
+        middle.unlink()
+        middle.symlink_to(alias.name)
+        with self.assertRaises(wf.WorkflowError):
+            static('alias')
+        with self.assertRaises(wf.WorkflowError):
+            wf.fingerprints(store,['alias'])
+
+    def test_output_options_do_not_invalidate_their_own_check(self):
+        arg = '--junitxml=junit.xml'
+        before = self.inputs(arg)
+        report = self.root/'junit.xml'
+        report.write_text('first')
+        self.assertEqual(before,self.inputs(arg))
+        declared = self.inputs(arg, ['junit.xml'])
+        report.write_text('second')
+        self.assertEqual(before,self.inputs(arg))
+        self.assertNotEqual(declared,self.inputs(arg, ['junit.xml']))
+        self.assertEqual(self.inputs('--file=file.py'),self.inputs())
+        self.assertEqual(self.inputs('--source=file.py'),self.inputs())
+        with self.assertRaises(wf.WorkflowError):
+            self.inputs('--source=../escape')
+
+    def test_runtime_directory_ignores_python_cache_only(self):
+        folder = self.root/'helpers'
+        folder.mkdir()
+        helper = folder/'helper.py'
+        helper.write_text('x=1')
+        before = self.inputs(declared=['helpers'])
+        cache = folder/'__pycache__'
+        cache.mkdir()
+        (cache/'helper.pyc').write_bytes(b'cache')
+        self.assertEqual(before,self.inputs(declared=['helpers']))
+        helper.write_text('x=2')
+        self.assertNotEqual(before,self.inputs(declared=['helpers']))
+
     def test_unverified_paths(self):
         (self.root/'dir').mkdir()
         for target in ('file.py', 'absent'):

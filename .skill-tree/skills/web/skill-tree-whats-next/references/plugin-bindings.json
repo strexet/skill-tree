@@ -11,7 +11,7 @@
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "e5f88c18abfc77d1ea024244d341b6181092c52962f22db70ade8f2ebbf06cd5",
     "references/run-workspaces.md": "bffe1e5e7e4e3ec5e53058b25bcac3e97a27bffbee8c07f80e7e407c1eb95813",
-    "references/validation-policy.md": "e656d02d39d4ab119ec368f9d906283e4d827510cf4dd8ad6d521f1a2d3910a1",
+    "references/validation-policy.md": "85f7c43de68af7d2b1e27477f6c88057764778429ed32c7fe298b53d0b187b0d",
     "references/web-development.md": "67bb456b2322e102e84e198ba89468159f59d05d7bed2c996d4eb97db38b1d90",
     "references/whats-next.md": "f588ec1563e6b577837b166df089c7f3c9b7d8503935467597da18ce95be5ec0",
     "references/workflow-metadata.md": "5a4b1b3a3f0124da1a898bb0ec209d33d88f2e79de91e052285463470f56d28d",
@@ -21,7 +21,7 @@
     "scripts/run-workspaces.py": "78fc0186667ae1b1841378ad166297cdb1b545819ba33c4c40cefb60deabfeea",
     "scripts/validate-document-rules.py": "1745a2bbe090e67c79ea787f60cb9467b5d14be27c95f93355f54cc79f39b534",
     "scripts/whats-next.py": "eb1e4f5bc5c5f5c3d70fb312edec043cb57408f84263f3308c00aed8bb0ff502",
-    "scripts/workflow-state.py": "299dc6ff9bd10df7718cafea19fd6304d83cfb98b4c76069d1d28b61ce95b4aa"
+    "scripts/workflow-state.py": "7067eee38cdaa0c6018c7c7aff96b0050d583bddd77f81f37e5326adf2cdb239"
   },
   "schema": 1
 }

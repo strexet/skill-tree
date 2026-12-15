@@ -2572,7 +2572,13 @@ def group_work(store, request):
             raise WorkflowError('Invalid frozen inventory')
         pending = False
         closure = verified_dependency_scope(store, tasks, run, completed, observed_state=state)
-        outside = closure - set(ids)
+        # The snapshot freezes roots. Required dependencies can be admitted separately.
+        roots = list(ids)
+        admitted = set(run.get('admitted_task_ids', ids))
+        outside = closure - admitted
+        extra = (closure & admitted) - set(roots)
+        ordered = [t['id'] for t in tasks if t['id'] in extra]
+        ids = roots + ordered + sorted(extra - set(ordered))
     else:
         group = request['group']
         if not isinstance(group, dict) or 'view' in group:
@@ -2590,8 +2596,14 @@ def group_work(store, request):
         task = index.get(tid)
         if not pending and tid in completed:
             item = completed[tid]
-            if task or run and (tid not in run['completed_ids'] or
-                                run.get('completion_refs', {}).get(tid, item['id']) != item['id']):
+            # A previously completed prerequisite was verified by verified_dependency_scope.
+            # It is never a completion of this run merely because it was admitted.
+            conflict = False
+            if run:
+                refs = run.get('completion_refs', {})
+                local = tid in roots or item.get('run_id') == run['id'] or tid in refs
+                conflict = (local and tid not in run['completed_ids']) or refs.get(tid, item['id']) != item['id']
+            if task or conflict:
                 raise WorkflowError('Reconcile conflicting task completion ' + tid)
             done.add(tid)
             for edge in item.get('depends_on', []):
@@ -2641,6 +2653,7 @@ def group_work(store, request):
                   held=held, blocked=sorted(remaining), source_hash=state['source_hash'], write_slots=0,
                   next='inspect-controller' if run else 'inspect-selection')
     if run:
+        result['roots'] = roots
         result['run'] = {k: run.get(k) for k in ('id', 'phase', 'current_task_id', 'next_action')}
     stamp = digest(dump([before, result]).encode())
     if (before != observation_generation(store) or before[0] != state['source_hash']
@@ -6271,12 +6284,32 @@ def pnpm_source_pruner(root):
     return generated
 
 
-def fingerprints(store,paths,*,file_overrides=None):
+def static_input_alias(root, relative):
+    # Static checks can inspect a tracked alias. The final scoped commit still verifies
+    # every member of the chain against the visible Git index and dirty inputs.
+    if not isinstance(relative,str) or not relative or '\\' in relative or '\x00' in relative:
+        raise WorkflowError('Invalid static file input')
+    try:
+        paths=workspaces.validation_input_paths(root,relative,lambda parent,name:parent/name)
+        path=root/relative
+        if not path.resolve(strict=True).is_relative_to(root) or not path.is_file():
+            raise WorkflowError('Static alias requires a file inside the selected repository')
+        links={p:os.readlink(root/p) for p in paths if (root/p).is_symlink()}
+        return digest(dump([relative,links,path.stat().st_mode,file_hash(path)]).encode())
+    except (OSError,RuntimeError,workspaces.RunError) as error:
+        raise WorkflowError('Cannot verify static file alias') from error
+
+def fingerprints(store,paths,*,file_overrides=None,static_files=False):
     file_overrides=file_overrides or {}
     result={}
     generated=pnpm_source_pruner(store.source_root)
     for rel in paths:
-        path=binding_path(store.source_root,rel)
+        try:
+            path=binding_path(store.source_root,rel)
+        except WorkflowError:
+            if not static_files or file_overrides:raise
+            result[rel]=static_input_alias(store.source_root,rel)
+            continue
         if not path.resolve().is_relative_to(store.source_root):raise WorkflowError('Source fingerprint requires repository-relative path')
         prune=generated if 'node_modules' not in Path(rel).parts else None
         if path.is_dir():
@@ -7725,7 +7758,9 @@ def effective_check_inputs(root, recipe, command, diagnostics=None, *, file_over
         if not isinstance(arg, str):
             continue
         if arg.startswith('-'):
-            if not arg.startswith('--') or '=' not in arg:
+            # An arbitrary option may name an output created by the check itself.
+            # Additional input options belong in the explicit runtime path inventory.
+            if not arg.startswith(('--source=', '--file=')):
                 continue
             arg = arg.split('=', 1)[1]
         path = root / arg
@@ -8217,14 +8252,6 @@ def verify_build_launch(store,payload):
 
 
 def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=None,capture_browser=False,key_input_nonce=None,file_overrides=None):
-    sources=fingerprints(store,check['sources'],file_overrides=file_overrides)
-    invariants=policy_invariants(task,check_id=check['id'])
-    for invariant in invariants:
-        verify_policy_evidence(store,task,invariant)
-        proof=invariant['evidence']
-        if proof['kind']=='source':
-            sources[proof['path']]=proof['sha256']
-    if any(value is None for value in sources.values()):raise WorkflowError('Required check source/test input is unavailable')
     diagnostics=None
     if key_input_nonce is None:
         recipe,environment=recipe_for(store,check,profile=profile,file_overrides=file_overrides)
@@ -8232,6 +8259,15 @@ def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=Non
         diagnostics={}
         recipe,environment,basis=recipe_basis(store,check,profile=profile,diagnostics=diagnostics,
                                               file_overrides=file_overrides)
+    static_files=(check['recipe_id']=='static-inspection' and recipe['lane']=='static' and not recipe.get('argv'))
+    sources=fingerprints(store,check['sources'],file_overrides=file_overrides,static_files=static_files)
+    invariants=policy_invariants(task,check_id=check['id'])
+    for invariant in invariants:
+        verify_policy_evidence(store,task,invariant)
+        proof=invariant['evidence']
+        if proof['kind']=='source':
+            sources[proof['path']]=proof['sha256']
+    if any(value is None for value in sources.values()):raise WorkflowError('Required check source/test input is unavailable')
     if recipe['lane'] in {'unit','unity-editmode'} and check['timing']!='immediate':raise WorkflowError('Focused behavioral checks remain immediate')
     if historical_sessions is not None:
         session = None

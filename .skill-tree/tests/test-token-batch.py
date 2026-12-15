@@ -49,6 +49,46 @@ class Batch(unittest.TestCase):
         with self.assertRaises(wf.WorkflowError):
             wf.group_work(self.store, {'run_id':run['id'], 'expected_snapshot':view['snapshot']})
 
+    def test_one_root_uses_verified_admitted_dependencies(self):
+        a,b,c,d = self.ids
+        run = wf.start(self.store,'next',a)
+        request = {'run_id':run['id']}
+        view = wf.group_work(self.store,request)
+        self.assertEqual(run['snapshot'],[a])
+        self.assertEqual(view['roots'],[a])
+        self.assertEqual(view['ids'],self.ids)
+        self.assertEqual(view['layers'],[[d],[b,c],[a]])
+        self.assertEqual(view['outside'],[])
+        self.assertEqual(view['layers'][0],[wf.advance(self.store)['task_id']])
+        self.c.complete(wf.resolve(wf.parse(self.store.text()),[d])[0])
+        updated = wf.group_work(self.store,request)
+        self.assertEqual(updated['layers'],[[b,c],[a]])
+        self.assertIn(d,updated['ids'])
+        self.assertEqual(updated['write_slots'],0)
+
+    def test_prior_completion_is_a_prerequisite_not_a_new_result(self):
+        a,b,c,d = self.ids
+        self.c.complete(wf.resolve(wf.parse(self.store.text()),[d])[0])
+        run = wf.start(self.store,'next',a)
+        view = wf.group_work(self.store,{'run_id':run['id']})
+        self.assertEqual(view['outside'],[])
+        self.assertEqual(view['layers'],[[b,c],[a]])
+        row, = (t for t in view['tasks'] if t['id']==d)
+        self.assertEqual(row['status'],'completed')
+        self.assertNotIn(d,run['completed_ids'])
+        self.assertEqual(view['write_slots'],0)
+
+    def test_unknown_dependency_keeps_the_root_held(self):
+        a,b,c,d = self.ids
+        run = wf.start(self.store,'next',a)
+        later = self.add('Later',200)
+        self.edges(d, [later])
+        view = wf.group_work(self.store,{'run_id':run['id']})
+        self.assertEqual(view['outside'],[later])
+        self.assertNotIn(later,view['ids'])
+        self.assertFalse(view['layers'])
+        self.assertEqual(view['held'][d],'outside-dependency')
+
     def test_removed_eligibility_and_cancellation(self):
         run = wf.start(self.store, 'all')
         state = self.store.load()

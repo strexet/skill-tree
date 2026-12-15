@@ -43,6 +43,9 @@ class Packages(unittest.TestCase):
                 self.assertIn(GUIDE,(package/'SKILL.md').read_text())
                 text = (package/GUIDE).read_text()
                 self.assertIn('configured',text)
+                policy = (package/'references/validation-policy.md').read_text()
+                self.assertIn('`runtime-platform`',policy)
+                self.assertIn('--source=',policy)
                 self.assertIn('\n## Role and source inputs\n',text)
                 for helper in TOOLS:
                     self.assertEqual((package/'scripts'/helper).read_bytes(),(CORE/'common/scripts'/helper).read_bytes())
