@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.16.5 (2026-12-15)
+
+### Added
+
+- Measure workflow review latency and validation reuse across 16 studies. Retain the checked experiment reports, replay inputs, and regression controls.
+- Add guarded object insertion and regression-aware review for 2D edits. Preserve protected pixels in strict edits.
+
+### Fixed
+
+- Require an explicitly nonblocking review finding and a verified successor owned by the exact reviewed task. Revalidate the successor before review readiness or completion. Reopen a changed blocker when the successor is lost.
+- Release Pending dependents when the queue records the required Pending prerequisite as resolved.
+- Fix workflow failures observed in the Zavod Implement All runs.
+
 ## 0.16.4 (2026-12-13)
 
 ### Fixed
