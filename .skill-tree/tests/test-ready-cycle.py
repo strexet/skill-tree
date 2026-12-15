@@ -56,6 +56,29 @@ class ReadyCycleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.preview([tid])
 
+    def test_shared_director_preview_binds_authorized_project_and_live_registry(self):
+        plan = self.preview([self.task()])
+        home = self.root/'.skill-tree/.director'
+        area = {'id':'site','queue_id':plan['queue_id'],'role':'general','scope':'.','allowed_effects':['preview','launch']}
+        for relative, data in {
+            'workspace.json':{'schema':1,'kind':'director-workspace','providers':['codex']},
+            '.skill-tree/installation/profile.json':{'flavor':'director','project_root':str(home)},
+            '.skill-tree/director/registry.json':{'director_id':'team','areas':{'site':area}},
+            '.skill-tree/artifacts/director/local-bindings.json':{'director_id':'team',
+                'queues':{plan['queue_id']:{'root':str(self.root)}}}}.items():
+            file = home/relative
+            file.parent.mkdir(parents=True,exist_ok=True)
+            file.write_text(json.dumps(data))
+        store = wf.Store(self.root,neutral=True)
+        with self.assertRaises(ValueError):
+            wf.guard_shared_project(store,ready=plan['start'])
+        launch = {**plan['start'],'director_ready':wf.ready_director_route(home,'site',plan['start']['ready_scope'])}
+        wf.guard_shared_project(store,ready=launch)
+        registry = home/'.skill-tree/director/registry.json'
+        registry.write_text(registry.read_text().replace('"launch"','"status"'))
+        with self.assertRaises(ValueError):
+            wf.guard_shared_project(store,ready=launch)
+
     def test_group_scope_rejects_replaced_roots_and_preserves_dependency(self):
         dep = self.task('Support',touch='helper.py',priority=90)
         first = self.task('First',[dep],priority=110)

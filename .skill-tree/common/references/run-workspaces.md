@@ -156,3 +156,7 @@ Remote provisioning records the selected claims, task source hashes, queue ident
 ### Project integration branch
 
 The canonical `.skill-tree/integration.json` accepts one `integration_branch` value. An explicit `target_branch` selects the launch target before that project value and the `develop` fallback. A Full Cycle base must equal the target. An ordinary PR may supply an independent `base_branch` for implementation ancestry. The remote base commit is pinned at reservation and verified on activation. Set `expected_base_commit` to the exact qualified object ID to reject drift between plan and launch.
+
+### Extend an existing checkout
+
+Use `extend-cycle` to admit owner-selected work on an independently authorized Full Cycle. Keep the exact run ID, checkout, target and publication. Confirm the reviewed queue and new dependency claims. Resume the resulting snapshot with `advance`. A changed head or competing claim requires another preview. Ordinary Implement All uses the existing `admit-task` route.

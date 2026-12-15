@@ -181,3 +181,9 @@ The deterministic helper accepts JSON requests and provider snapshots. `init`, `
 Snapshot fields include `repo_id`, `remote`, `source_branch`, `target_branch`, `head`, `base_oid`, `changed_files`, PR identity/state, reviews/comments/threads, checks with required flags, check/approval policy knowledge, mergeability and merge commit. Fixtures establish helper/provider-adapter behavior; fixtures supply no live-provider qualification.
 
 Provider fallback references: [GitHub pull requests](https://docs.github.com/en/rest/pulls/pulls), [review comments](https://docs.github.com/en/rest/pulls/comments), [reviews](https://docs.github.com/en/rest/pulls/reviews) and [gh PR view](https://cli.github.com/manual/gh_pr_view). The adapter reads full paginated files/reviews/comments and review-thread resolution. Required-check and approval policy comes from inspected repository rules; an inaccessible or incomplete policy never defaults to approval.
+
+### Full Cycle completion and additions
+
+An exact Full Cycle publication initialized before implementation completion stays bound to the original run. Integration requires completed implementation. At `finish` reconcile the existing publication and retained provider evidence. A missing source proof or conflicting publication requires reconciliation before proceeding.
+
+Use the Core `extend-cycle` preview and confirmation with the exact existing PR identity and current provider policy for approved additions. Review the complete expanded diff at the new head. Prior rounds and validation attempts remain available as history. Recheck the target base, provider discussions, required checks and merge consent before readiness.

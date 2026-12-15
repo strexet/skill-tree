@@ -485,6 +485,10 @@ def preview(D, root, workspace, settings, profile, products, request):
         if ready:
             selection = {key: request[key] for key in ('task_ids', 'target_branch') if key in request}
             cycle = ready_cycle(D, project, selection)
+            if mode == 'director' and Path(root) in (Path(project['checkout']) / name for name in
+                                                    ('.skill-tree/.director','.skill-tree-director')):
+                launch = cycle['start']
+                launch['director_ready'] = D.WF.ready_director_route(Path(root),project['id'],launch['ready_scope'])
             result.update(ready_summary(cycle), full_cycle=cycle, delivery_requires='explicit-owner-pr-grant')
             if mode == 'director' and cycle['mode'] == 'next' and not cycle['required_dependency_ids']:
                 result['director_assignment'] = {'task_id':cycle['selector'], 'target_branch':cycle['target_branch'],

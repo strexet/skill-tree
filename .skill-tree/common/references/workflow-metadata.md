@@ -323,3 +323,7 @@ Use the read-only `validation-preflight` command with an exact prioritized `task
 Use `workflow-state.py decision-trace <root> --id <P-ID>` to follow an owner decision across sessions. A task ID, intake batch ID or processing receipt ID also selects linked evidence. Use `--input` with `{"topic":"target-branch-delivery"}` or `{"source":"PR 89"}` for topic or case-insensitive source discovery. The read-only result links Pending origins, unmet prerequisites, current task status, recorded outcomes, run phases and publication status. A processing receipt preserves the Pending source reference and grouping identifiers after promotion. Older receipts can lack source text. An unknown match calls for inspection of the original queue, recorded task IDs and receipts.
 
 A decision, a recorded implementation and a confirmed provider merge are separate facts. Inspect the matching open decision before requesting owner input. A historical pull request description establishes only the scope reported at publication time. A trace grants no authority to implement, resume, publish or merge.
+
+### Full Cycle extensions
+
+The active controller records approved additions in `extensions`. Each receipt includes the extension ID, task identities, prior head, queue scope, branch, reviewed digests and owner evidence. A reopened implementation preserves the original completion under `prior_receipt`. The updated registry and publication commit together through the canonical writer. Publication `scope_extensions` preserve prior review evidence and require a new combined candidate.
