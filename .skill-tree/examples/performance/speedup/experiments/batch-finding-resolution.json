@@ -1,0 +1,1841 @@
+{
+  "cases": {
+    "39": {
+      "pairs": [
+        {
+          "single": {
+            "provenance": "ca5bd3b2-f465-43ea-a4d9-17decf637588",
+            "phase_seconds": {
+              "packet": 1.3042008504271507e-05,
+              "resolution": 0.12119008298031986,
+              "checks_and_review": 0.014220125041902065,
+              "end_to_end": 0.1354232500307262
+            },
+            "packets": 4,
+            "core_receipts": 4,
+            "review_rounds": 2,
+            "checks": 2,
+            "held": [],
+            "accepted": {
+              "ignored-evidence-content-check": "fix",
+              "retention-verifies-worktree-copy": "fix",
+              "evidence-sort-key": "fix",
+              "nested-evidence-doc": "fix"
+            },
+            "phase": "ready",
+            "found_ids": [
+              "ignored-evidence-content-check",
+              "retention-verifies-worktree-copy",
+              "evidence-sort-key",
+              "nested-evidence-doc"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          },
+          "batch": {
+            "provenance": "1e9c2a81-d79c-4f67-8ba4-8c60f90014ad",
+            "phase_seconds": {
+              "packet": 7.459020707756281e-06,
+              "resolution": 0.09861870796885341,
+              "checks_and_review": 0.014896832988597453,
+              "end_to_end": 0.11352299997815862
+            },
+            "packets": 1,
+            "core_receipts": 4,
+            "review_rounds": 2,
+            "checks": 2,
+            "held": [],
+            "accepted": {
+              "ignored-evidence-content-check": "fix",
+              "retention-verifies-worktree-copy": "fix",
+              "evidence-sort-key": "fix",
+              "nested-evidence-doc": "fix"
+            },
+            "phase": "ready",
+            "found_ids": [
+              "ignored-evidence-content-check",
+              "retention-verifies-worktree-copy",
+              "evidence-sort-key",
+              "nested-evidence-doc"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          }
+        },
+        {
+          "batch": {
+            "provenance": "43a3b889-3fe7-4b5f-bc2b-2ec7b68145ed",
+            "phase_seconds": {
+              "packet": 8.083006832748652e-06,
+              "resolution": 0.10483150003710762,
+              "checks_and_review": 0.01625895797042176,
+              "end_to_end": 0.12109854101436213
+            },
+            "packets": 1,
+            "core_receipts": 4,
+            "review_rounds": 2,
+            "checks": 2,
+            "held": [],
+            "accepted": {
+              "ignored-evidence-content-check": "fix",
+              "retention-verifies-worktree-copy": "fix",
+              "evidence-sort-key": "fix",
+              "nested-evidence-doc": "fix"
+            },
+            "phase": "ready",
+            "found_ids": [
+              "ignored-evidence-content-check",
+              "retention-verifies-worktree-copy",
+              "evidence-sort-key",
+              "nested-evidence-doc"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          },
+          "single": {
+            "provenance": "9336e675-c8d5-48f3-9fff-982be57f99c4",
+            "phase_seconds": {
+              "packet": 1.6166013665497303e-05,
+              "resolution": 0.10969108395511284,
+              "checks_and_review": 0.01782770804129541,
+              "end_to_end": 0.12753495801007375
+            },
+            "packets": 4,
+            "core_receipts": 4,
+            "review_rounds": 2,
+            "checks": 2,
+            "held": [],
+            "accepted": {
+              "ignored-evidence-content-check": "fix",
+              "retention-verifies-worktree-copy": "fix",
+              "evidence-sort-key": "fix",
+              "nested-evidence-doc": "fix"
+            },
+            "phase": "ready",
+            "found_ids": [
+              "ignored-evidence-content-check",
+              "retention-verifies-worktree-copy",
+              "evidence-sort-key",
+              "nested-evidence-doc"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          }
+        },
+        {
+          "single": {
+            "provenance": "ee410828-c5ff-4c5f-8423-86810343dd78",
+            "phase_seconds": {
+              "packet": 1.2707954738289118e-05,
+              "resolution": 0.10633516701636836,
+              "checks_and_review": 0.014551291009411216,
+              "end_to_end": 0.12089916598051786
+            },
+            "packets": 4,
+            "core_receipts": 4,
+            "review_rounds": 2,
+            "checks": 2,
+            "held": [],
+            "accepted": {
+              "ignored-evidence-content-check": "fix",
+              "retention-verifies-worktree-copy": "fix",
+              "evidence-sort-key": "fix",
+              "nested-evidence-doc": "fix"
+            },
+            "phase": "ready",
+            "found_ids": [
+              "ignored-evidence-content-check",
+              "retention-verifies-worktree-copy",
+              "evidence-sort-key",
+              "nested-evidence-doc"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          },
+          "batch": {
+            "provenance": "d633e04e-348d-42d9-bf12-19e57b480e0f",
+            "phase_seconds": {
+              "packet": 7.3750270530581474e-06,
+              "resolution": 0.10601883300114423,
+              "checks_and_review": 0.016128458955790848,
+              "end_to_end": 0.12215466698398814
+            },
+            "packets": 1,
+            "core_receipts": 4,
+            "review_rounds": 2,
+            "checks": 2,
+            "held": [],
+            "accepted": {
+              "ignored-evidence-content-check": "fix",
+              "retention-verifies-worktree-copy": "fix",
+              "evidence-sort-key": "fix",
+              "nested-evidence-doc": "fix"
+            },
+            "phase": "ready",
+            "found_ids": [
+              "ignored-evidence-content-check",
+              "retention-verifies-worktree-copy",
+              "evidence-sort-key",
+              "nested-evidence-doc"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          }
+        },
+        {
+          "batch": {
+            "provenance": "12bff6d6-a110-44e7-96ab-6a576c385009",
+            "phase_seconds": {
+              "packet": 1.3416982255876064e-05,
+              "resolution": 0.10493729199515656,
+              "checks_and_review": 0.01737408305052668,
+              "end_to_end": 0.12232479202793911
+            },
+            "packets": 1,
+            "core_receipts": 4,
+            "review_rounds": 2,
+            "checks": 2,
+            "held": [],
+            "accepted": {
+              "ignored-evidence-content-check": "fix",
+              "retention-verifies-worktree-copy": "fix",
+              "evidence-sort-key": "fix",
+              "nested-evidence-doc": "fix"
+            },
+            "phase": "ready",
+            "found_ids": [
+              "ignored-evidence-content-check",
+              "retention-verifies-worktree-copy",
+              "evidence-sort-key",
+              "nested-evidence-doc"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          },
+          "single": {
+            "provenance": "12ca196c-2730-4ccc-8200-12685465e439",
+            "phase_seconds": {
+              "packet": 1.4833000022917986e-05,
+              "resolution": 0.1053917920216918,
+              "checks_and_review": 0.01784654095536098,
+              "end_to_end": 0.1232531659770757
+            },
+            "packets": 4,
+            "core_receipts": 4,
+            "review_rounds": 2,
+            "checks": 2,
+            "held": [],
+            "accepted": {
+              "ignored-evidence-content-check": "fix",
+              "retention-verifies-worktree-copy": "fix",
+              "evidence-sort-key": "fix",
+              "nested-evidence-doc": "fix"
+            },
+            "phase": "ready",
+            "found_ids": [
+              "ignored-evidence-content-check",
+              "retention-verifies-worktree-copy",
+              "evidence-sort-key",
+              "nested-evidence-doc"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          }
+        }
+      ],
+      "harness": {
+        "pairs": [
+          {
+            "id": "pr-390",
+            "order": "AB",
+            "case": "pr-39",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "temporary Core",
+            "warmup": "12 A/A fixture pairs",
+            "cache": "distinct temporary stores",
+            "workload_sha256": "afb6033e29d04d8ff2d9c050404849efa094bab36c7486ed36b9fd2ed1ca660c",
+            "oracle_sha256": "af3f6653d153cf9197849e0aca348ca48d562a54f88423fc6e222ca796b872ad",
+            "accepted_outcome_sha256": "eb4bcd93b76c38cfe4d098ae2aa072983c89c25a97d37fdaaa0f64cf028db238",
+            "baseline": {
+              "provenance": "ca5bd3b2-f465-43ea-a4d9-17decf637588",
+              "phase_seconds": {
+                "packet": 1.3042008504271507e-05,
+                "resolution": 0.12119008298031986,
+                "checks_and_review": 0.014220125041902065,
+                "end_to_end": 0.1354232500307262
+              },
+              "findings": {
+                "caught": 4,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 2,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "1e9c2a81-d79c-4f67-8ba4-8c60f90014ad",
+              "phase_seconds": {
+                "packet": 7.459020707756281e-06,
+                "resolution": 0.09861870796885341,
+                "checks_and_review": 0.014896832988597453,
+                "end_to_end": 0.11352299997815862
+              },
+              "findings": {
+                "caught": 4,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 2,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "pr-391",
+            "order": "BA",
+            "case": "pr-39",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "temporary Core",
+            "warmup": "12 A/A fixture pairs",
+            "cache": "distinct temporary stores",
+            "workload_sha256": "afb6033e29d04d8ff2d9c050404849efa094bab36c7486ed36b9fd2ed1ca660c",
+            "oracle_sha256": "af3f6653d153cf9197849e0aca348ca48d562a54f88423fc6e222ca796b872ad",
+            "accepted_outcome_sha256": "eb4bcd93b76c38cfe4d098ae2aa072983c89c25a97d37fdaaa0f64cf028db238",
+            "baseline": {
+              "provenance": "9336e675-c8d5-48f3-9fff-982be57f99c4",
+              "phase_seconds": {
+                "packet": 1.6166013665497303e-05,
+                "resolution": 0.10969108395511284,
+                "checks_and_review": 0.01782770804129541,
+                "end_to_end": 0.12753495801007375
+              },
+              "findings": {
+                "caught": 4,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 2,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "43a3b889-3fe7-4b5f-bc2b-2ec7b68145ed",
+              "phase_seconds": {
+                "packet": 8.083006832748652e-06,
+                "resolution": 0.10483150003710762,
+                "checks_and_review": 0.01625895797042176,
+                "end_to_end": 0.12109854101436213
+              },
+              "findings": {
+                "caught": 4,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 2,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "pr-392",
+            "order": "AB",
+            "case": "pr-39",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "temporary Core",
+            "warmup": "12 A/A fixture pairs",
+            "cache": "distinct temporary stores",
+            "workload_sha256": "afb6033e29d04d8ff2d9c050404849efa094bab36c7486ed36b9fd2ed1ca660c",
+            "oracle_sha256": "af3f6653d153cf9197849e0aca348ca48d562a54f88423fc6e222ca796b872ad",
+            "accepted_outcome_sha256": "eb4bcd93b76c38cfe4d098ae2aa072983c89c25a97d37fdaaa0f64cf028db238",
+            "baseline": {
+              "provenance": "ee410828-c5ff-4c5f-8423-86810343dd78",
+              "phase_seconds": {
+                "packet": 1.2707954738289118e-05,
+                "resolution": 0.10633516701636836,
+                "checks_and_review": 0.014551291009411216,
+                "end_to_end": 0.12089916598051786
+              },
+              "findings": {
+                "caught": 4,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 2,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "d633e04e-348d-42d9-bf12-19e57b480e0f",
+              "phase_seconds": {
+                "packet": 7.3750270530581474e-06,
+                "resolution": 0.10601883300114423,
+                "checks_and_review": 0.016128458955790848,
+                "end_to_end": 0.12215466698398814
+              },
+              "findings": {
+                "caught": 4,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 2,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "pr-393",
+            "order": "BA",
+            "case": "pr-39",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "temporary Core",
+            "warmup": "12 A/A fixture pairs",
+            "cache": "distinct temporary stores",
+            "workload_sha256": "afb6033e29d04d8ff2d9c050404849efa094bab36c7486ed36b9fd2ed1ca660c",
+            "oracle_sha256": "af3f6653d153cf9197849e0aca348ca48d562a54f88423fc6e222ca796b872ad",
+            "accepted_outcome_sha256": "eb4bcd93b76c38cfe4d098ae2aa072983c89c25a97d37fdaaa0f64cf028db238",
+            "baseline": {
+              "provenance": "12ca196c-2730-4ccc-8200-12685465e439",
+              "phase_seconds": {
+                "packet": 1.4833000022917986e-05,
+                "resolution": 0.1053917920216918,
+                "checks_and_review": 0.01784654095536098,
+                "end_to_end": 0.1232531659770757
+              },
+              "findings": {
+                "caught": 4,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 2,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "12bff6d6-a110-44e7-96ab-6a576c385009",
+              "phase_seconds": {
+                "packet": 1.3416982255876064e-05,
+                "resolution": 0.10493729199515656,
+                "checks_and_review": 0.01737408305052668,
+                "end_to_end": 0.12232479202793911
+              },
+              "findings": {
+                "caught": 4,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 2,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          }
+        ],
+        "strata": [
+          {
+            "case": "pr-39",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "temporary Core",
+            "warmup": "12 A/A fixture pairs",
+            "cache": "distinct temporary stores",
+            "category": "finding-decision",
+            "order": {
+              "AB": 2,
+              "BA": 2
+            },
+            "qualified": true,
+            "delta_seconds": {
+              "checks_and_review": {
+                "pairs": 4,
+                "median": 0.00010212502093054354,
+                "min": -0.001568750070873648,
+                "max": 0.0015771679463796318,
+                "median_absolute_deviation": 0.001024812925606966,
+                "p95_absolute_difference": 0.0015771679463796318
+              },
+              "end_to_end": {
+                "pairs": 4,
+                "median": -0.003682395472424105,
+                "min": -0.02190025005256757,
+                "max": 0.0012555010034702718,
+                "median_absolute_deviation": 0.0038459589995909482,
+                "p95_absolute_difference": 0.02190025005256757
+              },
+              "packet": {
+                "pairs": 4,
+                "median": -5.457957740873098e-06,
+                "min": -8.083006832748652e-06,
+                "max": -1.4160177670419216e-06,
+                "median_absolute_deviation": 1.3750395737588406e-06,
+                "p95_absolute_difference": 8.083006832748652e-06
+              },
+              "resolution": {
+                "pairs": 4,
+                "median": -0.0026570419722702354,
+                "min": -0.022571375011466444,
+                "max": -0.00031633401522412896,
+                "median_absolute_deviation": 0.0022716249513905495,
+                "p95_absolute_difference": 0.022571375011466444
+              }
+            },
+            "pairs_with_provider_counters": 0
+          }
+        ],
+        "qualified": true
+      },
+      "aa_pairs": [
+        [
+          0.12175862502772361,
+          0.10944708297029138
+        ],
+        [
+          0.11712741595692933,
+          0.11692170798778534
+        ],
+        [
+          0.11066520801978186,
+          0.10647445800714195
+        ],
+        [
+          0.11744462500791997,
+          0.1117904590209946
+        ],
+        [
+          0.10739191604079679,
+          0.10843845800263807
+        ],
+        [
+          0.11027499998454005,
+          0.11363420903217047
+        ],
+        [
+          0.11034670803928748,
+          0.11012654198566452
+        ],
+        [
+          0.11026504100300372,
+          0.11596124997595325
+        ],
+        [
+          0.11718508298508823,
+          0.11523724999278784
+        ],
+        [
+          0.1159375419956632,
+          0.11752874997910112
+        ],
+        [
+          0.11363079195143655,
+          0.11452474998077378
+        ],
+        [
+          0.10922270797891542,
+          0.12124037503963336
+        ]
+      ],
+      "aa_p95_s": 0.012311542057432234
+    },
+    "81": {
+      "pairs": [
+        {
+          "single": {
+            "provenance": "ae007805-2611-42ab-b49a-5a88908c29b8",
+            "phase_seconds": {
+              "packet": 1.2583972420543432e-05,
+              "resolution": 0.12332712498027831,
+              "checks_and_review": 0.007744250004179776,
+              "end_to_end": 0.13108395895687863
+            },
+            "packets": 5,
+            "core_receipts": 5,
+            "review_rounds": 2,
+            "checks": 1,
+            "held": [],
+            "accepted": {
+              "RF-rollback-after-commit": "reject",
+              "RF-stale-journal-rebind": "reject",
+              "RF-original-hold": "reject",
+              "RF-offline-doc": "reject",
+              "RF-valueless-git-config": "reject"
+            },
+            "phase": "ready",
+            "found_ids": [
+              "RF-rollback-after-commit",
+              "RF-stale-journal-rebind",
+              "RF-original-hold",
+              "RF-offline-doc",
+              "RF-valueless-git-config"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          },
+          "batch": {
+            "provenance": "44dd6ebe-b22f-4f01-80e9-ecede1b20e2b",
+            "phase_seconds": {
+              "packet": 4.082976374775171e-06,
+              "resolution": 0.12622079200809821,
+              "checks_and_review": 0.00783270801184699,
+              "end_to_end": 0.13405758299631998
+            },
+            "packets": 1,
+            "core_receipts": 5,
+            "review_rounds": 2,
+            "checks": 1,
+            "held": [],
+            "accepted": {
+              "RF-rollback-after-commit": "reject",
+              "RF-stale-journal-rebind": "reject",
+              "RF-original-hold": "reject",
+              "RF-offline-doc": "reject",
+              "RF-valueless-git-config": "reject"
+            },
+            "phase": "ready",
+            "found_ids": [
+              "RF-rollback-after-commit",
+              "RF-stale-journal-rebind",
+              "RF-original-hold",
+              "RF-offline-doc",
+              "RF-valueless-git-config"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          }
+        },
+        {
+          "batch": {
+            "provenance": "a2fec1d7-270b-4a8b-b577-030c7a92eb49",
+            "phase_seconds": {
+              "packet": 4.458008334040642e-06,
+              "resolution": 0.13180095795542002,
+              "checks_and_review": 0.008369249990209937,
+              "end_to_end": 0.140174665953964
+            },
+            "packets": 1,
+            "core_receipts": 5,
+            "review_rounds": 2,
+            "checks": 1,
+            "held": [],
+            "accepted": {
+              "RF-rollback-after-commit": "reject",
+              "RF-stale-journal-rebind": "reject",
+              "RF-original-hold": "reject",
+              "RF-offline-doc": "reject",
+              "RF-valueless-git-config": "reject"
+            },
+            "phase": "ready",
+            "found_ids": [
+              "RF-rollback-after-commit",
+              "RF-stale-journal-rebind",
+              "RF-original-hold",
+              "RF-offline-doc",
+              "RF-valueless-git-config"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          },
+          "single": {
+            "provenance": "4c76bacb-9c10-4508-884a-46eed3ae691f",
+            "phase_seconds": {
+              "packet": 1.4459015801548958e-05,
+              "resolution": 0.1256686249980703,
+              "checks_and_review": 0.006946625013370067,
+              "end_to_end": 0.13262970902724192
+            },
+            "packets": 5,
+            "core_receipts": 5,
+            "review_rounds": 2,
+            "checks": 1,
+            "held": [],
+            "accepted": {
+              "RF-rollback-after-commit": "reject",
+              "RF-stale-journal-rebind": "reject",
+              "RF-original-hold": "reject",
+              "RF-offline-doc": "reject",
+              "RF-valueless-git-config": "reject"
+            },
+            "phase": "ready",
+            "found_ids": [
+              "RF-rollback-after-commit",
+              "RF-stale-journal-rebind",
+              "RF-original-hold",
+              "RF-offline-doc",
+              "RF-valueless-git-config"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          }
+        }
+      ],
+      "harness": {
+        "pairs": [
+          {
+            "id": "pr-810",
+            "order": "AB",
+            "case": "pr-81",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "temporary Core",
+            "warmup": "12 A/A fixture pairs",
+            "cache": "distinct temporary stores",
+            "workload_sha256": "028adf1d8b02844a420fc5881a2ccc23428fc995b78fd8b94c8502354dd0278d",
+            "oracle_sha256": "5b5f5da292aa0883e44ed60c5b850f7b1f14f66e698d3fc5ec0a94257b3dc177",
+            "accepted_outcome_sha256": "e45b5374eb1839f0c4e58f157db44eb6a76a31c3b82a26439d0208340c8c88a4",
+            "baseline": {
+              "provenance": "ae007805-2611-42ab-b49a-5a88908c29b8",
+              "phase_seconds": {
+                "packet": 1.2583972420543432e-05,
+                "resolution": 0.12332712498027831,
+                "checks_and_review": 0.007744250004179776,
+                "end_to_end": 0.13108395895687863
+              },
+              "findings": {
+                "caught": 5,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 2,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "44dd6ebe-b22f-4f01-80e9-ecede1b20e2b",
+              "phase_seconds": {
+                "packet": 4.082976374775171e-06,
+                "resolution": 0.12622079200809821,
+                "checks_and_review": 0.00783270801184699,
+                "end_to_end": 0.13405758299631998
+              },
+              "findings": {
+                "caught": 5,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 2,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "pr-811",
+            "order": "BA",
+            "case": "pr-81",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "temporary Core",
+            "warmup": "12 A/A fixture pairs",
+            "cache": "distinct temporary stores",
+            "workload_sha256": "028adf1d8b02844a420fc5881a2ccc23428fc995b78fd8b94c8502354dd0278d",
+            "oracle_sha256": "5b5f5da292aa0883e44ed60c5b850f7b1f14f66e698d3fc5ec0a94257b3dc177",
+            "accepted_outcome_sha256": "e45b5374eb1839f0c4e58f157db44eb6a76a31c3b82a26439d0208340c8c88a4",
+            "baseline": {
+              "provenance": "4c76bacb-9c10-4508-884a-46eed3ae691f",
+              "phase_seconds": {
+                "packet": 1.4459015801548958e-05,
+                "resolution": 0.1256686249980703,
+                "checks_and_review": 0.006946625013370067,
+                "end_to_end": 0.13262970902724192
+              },
+              "findings": {
+                "caught": 5,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 2,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "a2fec1d7-270b-4a8b-b577-030c7a92eb49",
+              "phase_seconds": {
+                "packet": 4.458008334040642e-06,
+                "resolution": 0.13180095795542002,
+                "checks_and_review": 0.008369249990209937,
+                "end_to_end": 0.140174665953964
+              },
+              "findings": {
+                "caught": 5,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 2,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          }
+        ],
+        "strata": [
+          {
+            "case": "pr-81",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "temporary Core",
+            "warmup": "12 A/A fixture pairs",
+            "cache": "distinct temporary stores",
+            "category": "finding-decision",
+            "order": {
+              "AB": 1,
+              "BA": 1
+            },
+            "qualified": true,
+            "delta_seconds": {
+              "checks_and_review": {
+                "pairs": 2,
+                "median": 0.000755541492253542,
+                "min": 8.845800766721368e-05,
+                "max": 0.0014226249768398702,
+                "median_absolute_deviation": 0.0006670834845863283,
+                "p95_absolute_difference": 0.0014226249768398702
+              },
+              "end_to_end": {
+                "pairs": 2,
+                "median": 0.005259290483081713,
+                "min": 0.002973624039441347,
+                "max": 0.0075449569267220795,
+                "median_absolute_deviation": 0.002285666443640366,
+                "p95_absolute_difference": 0.0075449569267220795
+              },
+              "packet": {
+                "pairs": 2,
+                "median": -9.251001756638288e-06,
+                "min": -1.0001007467508316e-05,
+                "max": -8.500996045768261e-06,
+                "median_absolute_deviation": 7.500057108700275e-07,
+                "p95_absolute_difference": 1.0001007467508316e-05
+              },
+              "resolution": {
+                "pairs": 2,
+                "median": 0.00451299999258481,
+                "min": 0.0028936670278199017,
+                "max": 0.006132332957349718,
+                "median_absolute_deviation": 0.001619332964764908,
+                "p95_absolute_difference": 0.006132332957349718
+              }
+            },
+            "pairs_with_provider_counters": 0
+          }
+        ],
+        "qualified": true
+      },
+      "aa_pairs": [
+        [
+          0.13746450003236532,
+          0.13196870899992064
+        ],
+        [
+          0.13959400000749156,
+          0.14005041698692366
+        ],
+        [
+          0.13876716600498185,
+          0.1419263330171816
+        ],
+        [
+          0.13882866699714214,
+          0.13973433297360316
+        ],
+        [
+          0.13769483397481963,
+          0.13476549996994436
+        ],
+        [
+          0.13613054197048768,
+          0.13330079097067937
+        ],
+        [
+          0.13930416601942852,
+          0.1323179579921998
+        ],
+        [
+          0.13516758399782702,
+          0.14245958399260417
+        ],
+        [
+          0.13673699996434152,
+          0.13787245796993375
+        ],
+        [
+          0.13761670800158754,
+          0.12892691598972306
+        ],
+        [
+          0.13433520903345197,
+          0.13499516597948968
+        ],
+        [
+          0.13538745895493776,
+          0.1371738340239972
+        ]
+      ],
+      "aa_p95_s": 0.008689792011864483
+    },
+    "88": {
+      "pairs": [
+        {
+          "single": {
+            "provenance": "c9b4ef67-a49c-4e3a-93b9-cff7c904fcff",
+            "phase_seconds": {
+              "packet": 1.12500274553895e-05,
+              "resolution": 0.10022745799506083,
+              "checks_and_review": 0.004256083979271352,
+              "end_to_end": 0.10449479200178757
+            },
+            "packets": 5,
+            "core_receipts": 4,
+            "review_rounds": 1,
+            "checks": 1,
+            "held": [
+              "edit-acceptance-bypass"
+            ],
+            "accepted": {
+              "edit-promotion-pins-race": "fix",
+              "edit-promoted-source-lineage": "fix",
+              "provider-brief-crop-provenance": "fix",
+              "edit-workflow-prose": "fix"
+            },
+            "phase": "resolution",
+            "found_ids": [
+              "edit-acceptance-bypass",
+              "edit-promotion-pins-race",
+              "edit-promoted-source-lineage",
+              "provider-brief-crop-provenance",
+              "edit-workflow-prose"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          },
+          "batch": {
+            "provenance": "eeeb1252-c158-4ce1-9a30-b023f0b44300",
+            "phase_seconds": {
+              "packet": 5.375011824071407e-06,
+              "resolution": 0.09621937497286126,
+              "checks_and_review": 0.0037511250120587647,
+              "end_to_end": 0.0999758749967441
+            },
+            "packets": 1,
+            "core_receipts": 4,
+            "review_rounds": 1,
+            "checks": 1,
+            "held": [
+              "edit-acceptance-bypass"
+            ],
+            "accepted": {
+              "edit-promotion-pins-race": "fix",
+              "edit-promoted-source-lineage": "fix",
+              "provider-brief-crop-provenance": "fix",
+              "edit-workflow-prose": "fix"
+            },
+            "phase": "resolution",
+            "found_ids": [
+              "edit-acceptance-bypass",
+              "edit-promotion-pins-race",
+              "edit-promoted-source-lineage",
+              "provider-brief-crop-provenance",
+              "edit-workflow-prose"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          }
+        },
+        {
+          "batch": {
+            "provenance": "ab252952-62d5-4c2e-8a66-87802a4932b3",
+            "phase_seconds": {
+              "packet": 5.084031727164984e-06,
+              "resolution": 0.09424166596727446,
+              "checks_and_review": 0.003473250020761043,
+              "end_to_end": 0.09772000001976267
+            },
+            "packets": 1,
+            "core_receipts": 4,
+            "review_rounds": 1,
+            "checks": 1,
+            "held": [
+              "edit-acceptance-bypass"
+            ],
+            "accepted": {
+              "edit-promotion-pins-race": "fix",
+              "edit-promoted-source-lineage": "fix",
+              "provider-brief-crop-provenance": "fix",
+              "edit-workflow-prose": "fix"
+            },
+            "phase": "resolution",
+            "found_ids": [
+              "edit-acceptance-bypass",
+              "edit-promotion-pins-race",
+              "edit-promoted-source-lineage",
+              "provider-brief-crop-provenance",
+              "edit-workflow-prose"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          },
+          "single": {
+            "provenance": "8ae9f979-7a1a-456a-9b88-77e02b23007a",
+            "phase_seconds": {
+              "packet": 1.208402682095766e-05,
+              "resolution": 0.10085095796966925,
+              "checks_and_review": 0.0037472500116564333,
+              "end_to_end": 0.10461029200814664
+            },
+            "packets": 5,
+            "core_receipts": 4,
+            "review_rounds": 1,
+            "checks": 1,
+            "held": [
+              "edit-acceptance-bypass"
+            ],
+            "accepted": {
+              "edit-promotion-pins-race": "fix",
+              "edit-promoted-source-lineage": "fix",
+              "provider-brief-crop-provenance": "fix",
+              "edit-workflow-prose": "fix"
+            },
+            "phase": "resolution",
+            "found_ids": [
+              "edit-acceptance-bypass",
+              "edit-promotion-pins-race",
+              "edit-promoted-source-lineage",
+              "provider-brief-crop-provenance",
+              "edit-workflow-prose"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          }
+        },
+        {
+          "single": {
+            "provenance": "6c33feea-3c29-444b-aedf-1e1a42331e2c",
+            "phase_seconds": {
+              "packet": 1.133297337219119e-05,
+              "resolution": 0.09455912502016872,
+              "checks_and_review": 0.0032406250247731805,
+              "end_to_end": 0.0978110830183141
+            },
+            "packets": 5,
+            "core_receipts": 4,
+            "review_rounds": 1,
+            "checks": 1,
+            "held": [
+              "edit-acceptance-bypass"
+            ],
+            "accepted": {
+              "edit-promotion-pins-race": "fix",
+              "edit-promoted-source-lineage": "fix",
+              "provider-brief-crop-provenance": "fix",
+              "edit-workflow-prose": "fix"
+            },
+            "phase": "resolution",
+            "found_ids": [
+              "edit-acceptance-bypass",
+              "edit-promotion-pins-race",
+              "edit-promoted-source-lineage",
+              "provider-brief-crop-provenance",
+              "edit-workflow-prose"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          },
+          "batch": {
+            "provenance": "45a6adc8-6b61-4f3c-a4cf-a9700ca474be",
+            "phase_seconds": {
+              "packet": 4.333036486059427e-06,
+              "resolution": 0.09568170900456607,
+              "checks_and_review": 0.0034112079883925617,
+              "end_to_end": 0.0990972500294447
+            },
+            "packets": 1,
+            "core_receipts": 4,
+            "review_rounds": 1,
+            "checks": 1,
+            "held": [
+              "edit-acceptance-bypass"
+            ],
+            "accepted": {
+              "edit-promotion-pins-race": "fix",
+              "edit-promoted-source-lineage": "fix",
+              "provider-brief-crop-provenance": "fix",
+              "edit-workflow-prose": "fix"
+            },
+            "phase": "resolution",
+            "found_ids": [
+              "edit-acceptance-bypass",
+              "edit-promotion-pins-race",
+              "edit-promoted-source-lineage",
+              "provider-brief-crop-provenance",
+              "edit-workflow-prose"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          }
+        },
+        {
+          "batch": {
+            "provenance": "160ad116-facf-4923-b32d-acdac5c889ae",
+            "phase_seconds": {
+              "packet": 4.500034265220165e-06,
+              "resolution": 0.09375474997796118,
+              "checks_and_review": 0.0032842090004123747,
+              "end_to_end": 0.09704345901263878
+            },
+            "packets": 1,
+            "core_receipts": 4,
+            "review_rounds": 1,
+            "checks": 1,
+            "held": [
+              "edit-acceptance-bypass"
+            ],
+            "accepted": {
+              "edit-promotion-pins-race": "fix",
+              "edit-promoted-source-lineage": "fix",
+              "provider-brief-crop-provenance": "fix",
+              "edit-workflow-prose": "fix"
+            },
+            "phase": "resolution",
+            "found_ids": [
+              "edit-acceptance-bypass",
+              "edit-promotion-pins-race",
+              "edit-promoted-source-lineage",
+              "provider-brief-crop-provenance",
+              "edit-workflow-prose"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          },
+          "single": {
+            "provenance": "3b8a5fe9-4170-4514-8c6c-63555d6d40f6",
+            "phase_seconds": {
+              "packet": 1.1625001206994057e-05,
+              "resolution": 0.09244770801160485,
+              "checks_and_review": 0.003952791972551495,
+              "end_to_end": 0.09641212498536333
+            },
+            "packets": 5,
+            "core_receipts": 4,
+            "review_rounds": 1,
+            "checks": 1,
+            "held": [
+              "edit-acceptance-bypass"
+            ],
+            "accepted": {
+              "edit-promotion-pins-race": "fix",
+              "edit-promoted-source-lineage": "fix",
+              "provider-brief-crop-provenance": "fix",
+              "edit-workflow-prose": "fix"
+            },
+            "phase": "resolution",
+            "found_ids": [
+              "edit-acceptance-bypass",
+              "edit-promotion-pins-race",
+              "edit-promoted-source-lineage",
+              "provider-brief-crop-provenance",
+              "edit-workflow-prose"
+            ],
+            "escaped": [],
+            "runtime_owner_cases": 0,
+            "native_role_calls": 0
+          }
+        }
+      ],
+      "harness": {
+        "pairs": [
+          {
+            "id": "pr-880",
+            "order": "AB",
+            "case": "pr-88",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "temporary Core",
+            "warmup": "12 A/A fixture pairs",
+            "cache": "distinct temporary stores",
+            "workload_sha256": "ad71cd14c84ec636e2e6ab3643c789725e9ad486c50fd61a75d35767bb73c3bf",
+            "oracle_sha256": "9713f3deb8682e05b831f834da2a0044264ab888721be250ab5c5d464e5cf0cb",
+            "accepted_outcome_sha256": "bc3a1c0852c25295f46d00310ed7669f6d37df27066cd2d500a3c65c3666941d",
+            "baseline": {
+              "provenance": "c9b4ef67-a49c-4e3a-93b9-cff7c904fcff",
+              "phase_seconds": {
+                "packet": 1.12500274553895e-05,
+                "resolution": 0.10022745799506083,
+                "checks_and_review": 0.004256083979271352,
+                "end_to_end": 0.10449479200178757
+              },
+              "findings": {
+                "caught": 5,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "eeeb1252-c158-4ce1-9a30-b023f0b44300",
+              "phase_seconds": {
+                "packet": 5.375011824071407e-06,
+                "resolution": 0.09621937497286126,
+                "checks_and_review": 0.0037511250120587647,
+                "end_to_end": 0.0999758749967441
+              },
+              "findings": {
+                "caught": 5,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "pr-881",
+            "order": "BA",
+            "case": "pr-88",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "temporary Core",
+            "warmup": "12 A/A fixture pairs",
+            "cache": "distinct temporary stores",
+            "workload_sha256": "ad71cd14c84ec636e2e6ab3643c789725e9ad486c50fd61a75d35767bb73c3bf",
+            "oracle_sha256": "9713f3deb8682e05b831f834da2a0044264ab888721be250ab5c5d464e5cf0cb",
+            "accepted_outcome_sha256": "bc3a1c0852c25295f46d00310ed7669f6d37df27066cd2d500a3c65c3666941d",
+            "baseline": {
+              "provenance": "8ae9f979-7a1a-456a-9b88-77e02b23007a",
+              "phase_seconds": {
+                "packet": 1.208402682095766e-05,
+                "resolution": 0.10085095796966925,
+                "checks_and_review": 0.0037472500116564333,
+                "end_to_end": 0.10461029200814664
+              },
+              "findings": {
+                "caught": 5,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "ab252952-62d5-4c2e-8a66-87802a4932b3",
+              "phase_seconds": {
+                "packet": 5.084031727164984e-06,
+                "resolution": 0.09424166596727446,
+                "checks_and_review": 0.003473250020761043,
+                "end_to_end": 0.09772000001976267
+              },
+              "findings": {
+                "caught": 5,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "pr-882",
+            "order": "AB",
+            "case": "pr-88",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "temporary Core",
+            "warmup": "12 A/A fixture pairs",
+            "cache": "distinct temporary stores",
+            "workload_sha256": "ad71cd14c84ec636e2e6ab3643c789725e9ad486c50fd61a75d35767bb73c3bf",
+            "oracle_sha256": "9713f3deb8682e05b831f834da2a0044264ab888721be250ab5c5d464e5cf0cb",
+            "accepted_outcome_sha256": "bc3a1c0852c25295f46d00310ed7669f6d37df27066cd2d500a3c65c3666941d",
+            "baseline": {
+              "provenance": "6c33feea-3c29-444b-aedf-1e1a42331e2c",
+              "phase_seconds": {
+                "packet": 1.133297337219119e-05,
+                "resolution": 0.09455912502016872,
+                "checks_and_review": 0.0032406250247731805,
+                "end_to_end": 0.0978110830183141
+              },
+              "findings": {
+                "caught": 5,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "45a6adc8-6b61-4f3c-a4cf-a9700ca474be",
+              "phase_seconds": {
+                "packet": 4.333036486059427e-06,
+                "resolution": 0.09568170900456607,
+                "checks_and_review": 0.0034112079883925617,
+                "end_to_end": 0.0990972500294447
+              },
+              "findings": {
+                "caught": 5,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "pr-883",
+            "order": "BA",
+            "case": "pr-88",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "temporary Core",
+            "warmup": "12 A/A fixture pairs",
+            "cache": "distinct temporary stores",
+            "workload_sha256": "ad71cd14c84ec636e2e6ab3643c789725e9ad486c50fd61a75d35767bb73c3bf",
+            "oracle_sha256": "9713f3deb8682e05b831f834da2a0044264ab888721be250ab5c5d464e5cf0cb",
+            "accepted_outcome_sha256": "bc3a1c0852c25295f46d00310ed7669f6d37df27066cd2d500a3c65c3666941d",
+            "baseline": {
+              "provenance": "3b8a5fe9-4170-4514-8c6c-63555d6d40f6",
+              "phase_seconds": {
+                "packet": 1.1625001206994057e-05,
+                "resolution": 0.09244770801160485,
+                "checks_and_review": 0.003952791972551495,
+                "end_to_end": 0.09641212498536333
+              },
+              "findings": {
+                "caught": 5,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "160ad116-facf-4923-b32d-acdac5c889ae",
+              "phase_seconds": {
+                "packet": 4.500034265220165e-06,
+                "resolution": 0.09375474997796118,
+                "checks_and_review": 0.0032842090004123747,
+                "end_to_end": 0.09704345901263878
+              },
+              "findings": {
+                "caught": 5,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          }
+        ],
+        "strata": [
+          {
+            "case": "pr-88",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "temporary Core",
+            "warmup": "12 A/A fixture pairs",
+            "cache": "distinct temporary stores",
+            "category": "finding-decision",
+            "order": {
+              "AB": 2,
+              "BA": 2
+            },
+            "qualified": true,
+            "delta_seconds": {
+              "checks_and_review": {
+                "pairs": 4,
+                "median": -0.00038947947905398905,
+                "min": -0.0006685829721391201,
+                "max": 0.0001705829636193812,
+                "median_absolute_deviation": 0.0001972914906218648,
+                "p95_absolute_difference": 0.0006685829721391201
+              },
+              "end_to_end": {
+                "pairs": 4,
+                "median": -0.0019437914888840169,
+                "min": -0.006890291988383979,
+                "max": 0.0012861670111306012,
+                "median_absolute_deviation": 0.002902542008087039,
+                "p95_absolute_difference": 0.006890291988383979
+              },
+              "packet": {
+                "pairs": 4,
+                "median": -6.99996598996222e-06,
+                "min": -7.1249669417738914e-06,
+                "max": -5.875015631318092e-06,
+                "median_absolute_deviation": 6.2515027821064e-08,
+                "p95_absolute_difference": 7.1249669417738914e-06
+              },
+              "resolution": {
+                "pairs": 4,
+                "median": -0.0014427495189011097,
+                "min": -0.006609292002394795,
+                "max": 0.001307041966356337,
+                "median_absolute_deviation": 0.002657562494277954,
+                "p95_absolute_difference": 0.006609292002394795
+              }
+            },
+            "pairs_with_provider_counters": 0
+          }
+        ],
+        "qualified": true
+      },
+      "aa_pairs": [
+        [
+          0.10392770898761228,
+          0.10168666701065376
+        ],
+        [
+          0.1041794580523856,
+          0.10696833295514807
+        ],
+        [
+          0.10048820899100974,
+          0.10710241599008441
+        ],
+        [
+          0.10296712495619431,
+          0.10525012499419972
+        ],
+        [
+          0.10363641596632078,
+          0.10309833299834281
+        ],
+        [
+          0.10004175000358373,
+          0.10239029204240069
+        ],
+        [
+          0.10271258401917294,
+          0.10109808301785961
+        ],
+        [
+          0.10256404202664271,
+          0.10085124999750406
+        ],
+        [
+          0.09819099999731407,
+          0.10559695801930502
+        ],
+        [
+          0.10388687503291294,
+          0.10337404103484005
+        ],
+        [
+          0.1016835420159623,
+          0.11364045803202316
+        ],
+        [
+          0.11085608298890293,
+          0.10668204200919718
+        ]
+      ],
+      "aa_p95_s": 0.011956916016060859
+    }
+  },
+  "oracle": {
+    "schema": 1,
+    "state": "awaiting-owner-check",
+    "task_id": "T-1cbdfee5-0363-4235-a549-b1eaa0d66bc2",
+    "experimental_scope": "Freeze three recorded reviews and explicit proposed dispositions. The open blocker in PR 88 is the replay condition.",
+    "expected": [
+      {
+        "pr": 39,
+        "fix": 4
+      },
+      {
+        "pr": 81,
+        "reject": 5
+      },
+      {
+        "pr": 88,
+        "fix": 4,
+        "leave_open_blocking": 1
+      }
+    ],
+    "cases": [
+      {
+        "source": ".skill-tree/history/publications/pub-c6bb19c27cb828c0c2f048a29bbd6647.json",
+        "review_identity": {
+          "head": "544b6b62f36194d7e6c54836326a1dc818181594",
+          "base_oid": "f78c435bab84e0ec3565a99e0a2ebb7bf4119b49",
+          "number": 39,
+          "round": 2,
+          "file_sha256": "6b57f092be54584102dc34d64177aca270d187d8874ac0e59f910fb9968f5c76"
+        },
+        "findings": [
+          {
+            "id": "ignored-evidence-content-check",
+            "path": ".skill-tree/common/scripts/run-workspaces.py",
+            "line": 720,
+            "severity": "blocking",
+            "cause": "The content guard accepted an ignored evidence path by name once a retained copy existed.",
+            "consequence": "A retry could remove a worktree whose evidence file changed after retention.",
+            "digest": "203881257e4c6f9903051d90aafb0863c10d04b656f23a225d5555932955340c",
+            "label": "fix",
+            "checks_and_review_obligations": [
+              "scoped fix",
+              "required checks on changed identity",
+              "complete independent re-review"
+            ],
+            "historical_verification_digest": "beb088fca33efde13fb986a50a1ae52e4476f6b05a6a9e95a60e8ce6b6dcd030",
+            "rejection_summary": null
+          },
+          {
+            "id": "retention-verifies-worktree-copy",
+            "path": ".skill-tree/common/scripts/workflow-state.py",
+            "line": 3019,
+            "severity": "blocking",
+            "cause": "Retention skipped the worktree file when a retained copy already existed.",
+            "consequence": "Changed evidence was not detected before removal.",
+            "digest": "9d03d0afd6e90220297ef2446132ba13bbe9fba715cb29917726735e0482f8ea",
+            "label": "fix",
+            "checks_and_review_obligations": [
+              "scoped fix",
+              "required checks on changed identity",
+              "complete independent re-review"
+            ],
+            "historical_verification_digest": "beb088fca33efde13fb986a50a1ae52e4476f6b05a6a9e95a60e8ce6b6dcd030",
+            "rejection_summary": null
+          },
+          {
+            "id": "evidence-sort-key",
+            "path": ".skill-tree/common/scripts/workflow-state.py",
+            "line": 3071,
+            "severity": "nit",
+            "cause": "Sorting evidence tuples with a missing digest raised TypeError.",
+            "consequence": "Cleanup deferred with a generic reason.",
+            "digest": "664c918989c2696882a9f7347036c0f33843522a091c291f135f06d85940c7b0",
+            "label": "fix",
+            "checks_and_review_obligations": [
+              "scoped fix",
+              "required checks on changed identity",
+              "complete independent re-review"
+            ],
+            "historical_verification_digest": "beb088fca33efde13fb986a50a1ae52e4476f6b05a6a9e95a60e8ce6b6dcd030",
+            "rejection_summary": null
+          },
+          {
+            "id": "nested-evidence-doc",
+            "path": ".skill-tree/common/references/run-workspaces.md",
+            "line": 85,
+            "severity": "nit",
+            "cause": "The nested evidence path limitation was undocumented.",
+            "consequence": "Operators could not explain a persistent deferral.",
+            "digest": "8025f9146ceca083318eaa87cdf4359fb047fea1b61705e7ccb5fdb67bdd79fd",
+            "label": "fix",
+            "checks_and_review_obligations": [
+              "scoped fix",
+              "required checks on changed identity",
+              "complete independent re-review"
+            ],
+            "historical_verification_digest": "beb088fca33efde13fb986a50a1ae52e4476f6b05a6a9e95a60e8ce6b6dcd030",
+            "rejection_summary": null
+          }
+        ]
+      },
+      {
+        "source": ".skill-tree/history/publications/pub-be369afcc1d2595c0a57513b8ba9b393.json",
+        "review_identity": {
+          "head": "a40fbc4b357ec1dff3bc2033155c36a1f7b7f1ad",
+          "base_oid": "7fd0e3ff15e2f25cb3d86a8916546086e9143017",
+          "number": 81,
+          "round": 1,
+          "file_sha256": "000d2fa8775bf314a90de7a8407646a70232f4d38fe25de42694d6fa80d218f7"
+        },
+        "findings": [
+          {
+            "id": "RF-rollback-after-commit",
+            "path": ".skill-tree/common/scripts/director-package-update.py",
+            "line": 780,
+            "severity": "non-blocking",
+            "cause": "Rollback requires unchanged recipient Git HEAD/ref/registry hashes from preview",
+            "consequence": "An ordinary commit in a recipient blocks update-rollback",
+            "digest": "7eea1cc4ac0ae2c5b299392e036253a775133f8af7a44ab529e43c73975bd7d4",
+            "label": "reject",
+            "checks_and_review_obligations": [
+              "source-bound rejection evidence",
+              "complete independent confirmation"
+            ],
+            "historical_verification_digest": "cb595458c4185614023976051c9b2d70469c039fe2941e6a680281f72aaa1a7d",
+            "rejection_summary": "Non-blocking for this delivery; no data loss or unsafe write. Deferred to P-bd51544c-f042-4156-b9a7-091f7b76b550 in queue Q-baca17ff-3f03-44a0-afaf-96bad724e123 (intake IB-0e20da1f-5657-4a1e-80b0-05c6df3c5760)."
+          },
+          {
+            "id": "RF-stale-journal-rebind",
+            "path": ".skill-tree/common/scripts/director-package-update.py",
+            "line": 824,
+            "severity": "non-blocking",
+            "cause": "Apply requires every DU journal to belong to the current Director path and inode",
+            "consequence": "A settled journal left after rebind or restore blocks every later apply",
+            "digest": "f2449fff5b03a642ce9a08ce89df300948c0207c1b2944bac8346d398dc2ec7d",
+            "label": "reject",
+            "checks_and_review_obligations": [
+              "source-bound rejection evidence",
+              "complete independent confirmation"
+            ],
+            "historical_verification_digest": "1bb61931da6ff633f766815675d3c09bf726125f416f5459a76edc9780a74a75",
+            "rejection_summary": "Non-blocking for this delivery; no data loss or unsafe write. Deferred to P-4f8d74a7-46d2-4118-9b21-a581f1b832a7 in queue Q-baca17ff-3f03-44a0-afaf-96bad724e123 (intake IB-0e20da1f-5657-4a1e-80b0-05c6df3c5760)."
+          },
+          {
+            "id": "RF-original-hold",
+            "path": ".skill-tree/common/scripts/director-package-update.py",
+            "line": 709,
+            "severity": "non-blocking",
+            "cause": "A rejected public original is stored only in original_hold and the unverified request is kept",
+            "consequence": "Failure reports stay queued instead of using the verified default original",
+            "digest": "e1bb7dc5b2d40af99c3d3dc3639e750453adcc1b8f80c7a0543e1d5758da9104",
+            "label": "reject",
+            "checks_and_review_obligations": [
+              "source-bound rejection evidence",
+              "complete independent confirmation"
+            ],
+            "historical_verification_digest": "8495707d5c19aeb4ae383f48263af1419d851f2e31d073a47bc606d7234692fb",
+            "rejection_summary": "Non-blocking for this delivery; no data loss or unsafe write. Deferred to P-8622f8d6-792a-4b19-b634-37945edc6c38 in queue Q-baca17ff-3f03-44a0-afaf-96bad724e123 (intake IB-0e20da1f-5657-4a1e-80b0-05c6df3c5760)."
+          },
+          {
+            "id": "RF-offline-doc",
+            "path": ".skill-tree/documents/install.md",
+            "line": 148,
+            "severity": "non-blocking",
+            "cause": "Documentation describes an offline preview and receipt route the code does not implement",
+            "consequence": "Owners following the offline steps are refused",
+            "digest": "e44d0fb146b68aba8ad2b90ef37c09796f28e0e4026501c851570e505b990302",
+            "label": "reject",
+            "checks_and_review_obligations": [
+              "source-bound rejection evidence",
+              "complete independent confirmation"
+            ],
+            "historical_verification_digest": "fe29a9189c3e32e82d7c05cf73b78ab9a937bada43d9d5958b1bfc20363eda8a",
+            "rejection_summary": "Non-blocking for this delivery; no data loss or unsafe write. Deferred to P-9166c856-0a84-4980-8225-14abb64feea8 in queue Q-baca17ff-3f03-44a0-afaf-96bad724e123 (intake IB-0e20da1f-5657-4a1e-80b0-05c6df3c5760)."
+          },
+          {
+            "id": "RF-valueless-git-config",
+            "path": ".skill-tree/common/scripts/director-release-package.py",
+            "line": 116,
+            "severity": "non-blocking",
+            "cause": "A valueless git config key is injected with an empty value",
+            "consequence": "git reads the key as false and credential matching changes for that configuration",
+            "digest": "c9530bc3ba7c0046b34f945c53dd56c9bd47640310952849272ac2b3e5c93c3f",
+            "label": "reject",
+            "checks_and_review_obligations": [
+              "source-bound rejection evidence",
+              "complete independent confirmation"
+            ],
+            "historical_verification_digest": "85b84b2cb228ce5ac8cde76b3a987ee102366630533560bf2e946a855b5850e8",
+            "rejection_summary": "Non-blocking for this delivery; no data loss or unsafe write. Deferred to P-f6409977-e999-489d-aee1-c3e16537f84e in queue Q-baca17ff-3f03-44a0-afaf-96bad724e123 (intake IB-0e20da1f-5657-4a1e-80b0-05c6df3c5760)."
+          }
+        ]
+      },
+      {
+        "source": ".skill-tree/history/publications/pub-6d6c3189bcc12cc2c8953132df3b1819.json",
+        "review_identity": {
+          "head": "d27df341fcfac636aa47e44ca9b3671df21353fa",
+          "base_oid": "a66b0df22f4ad8802b1b4be8819cb40e3816ea2d",
+          "number": 88,
+          "round": 1,
+          "file_sha256": "7944cd6db34df54f05e64a4bb99672919b65ac71ad1a068878ec75bd8372ba69"
+        },
+        "findings": [
+          {
+            "id": "edit-acceptance-bypass",
+            "path": ".skill-tree/common/scripts/2d-edit-candidate.py",
+            "line": 30,
+            "severity": "high",
+            "cause": "The edit route trusts the accepted index status without validating a matching owner approval.",
+            "consequence": "A manually indexed image can become an accepted edit base without whole-image approval.",
+            "digest": "198c2fb7b80c30b71799e563202461f356686f351fa3992f6d3fe502281182bf",
+            "label": "leave_open_blocking",
+            "checks_and_review_obligations": [
+              "keep original finding until owner-authorized disposition",
+              "block finish"
+            ],
+            "historical_verification_digest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+            "rejection_summary": null
+          },
+          {
+            "id": "edit-promotion-pins-race",
+            "path": ".skill-tree/common/scripts/2d-edit-candidate.py",
+            "line": 304,
+            "severity": "high",
+            "cause": "Registration recomputes file fingerprints after the review gate without binding the result to the reviewed fingerprints.",
+            "consequence": "A concurrently replaced file can be registered under the approved revision ID.",
+            "digest": "bb70cf89440cd8182d9f2a1a4d30b66886cfff9a8179d687d6a10d8def60cbee",
+            "label": "fix",
+            "checks_and_review_obligations": [
+              "scoped fix",
+              "required checks on changed identity",
+              "complete independent re-review"
+            ],
+            "historical_verification_digest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+            "rejection_summary": null
+          },
+          {
+            "id": "edit-promoted-source-lineage",
+            "path": ".skill-tree/common/scripts/2d-edit-candidate.py",
+            "line": 296,
+            "severity": "high",
+            "cause": "The accepted index pins opaque plan and review files without linking the underlying donor, provider, masks and visual evidence.",
+            "consequence": "Ordinary reopen reports reproducibility after a required indexed donor changes.",
+            "digest": "06f60fcfb20debbd05d176d26e28a5c57e8ec22a01d2adb862f5dcef952292df",
+            "label": "fix",
+            "checks_and_review_obligations": [
+              "scoped fix",
+              "required checks on changed identity",
+              "complete independent re-review"
+            ],
+            "historical_verification_digest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+            "rejection_summary": null
+          },
+          {
+            "id": "provider-brief-crop-provenance",
+            "path": ".skill-tree/common/scripts/2d-provider.py",
+            "line": 82,
+            "severity": "medium",
+            "cause": "Brief matching compares full-reference hashes directly with the materialized crop hashes.",
+            "consequence": "A correctly cropped reference from a ready brief cannot use the advertised crop-only route.",
+            "digest": "b5d1cbae548304f49a335c125fc678efff9a8aadd1d274c714fae91d432de480",
+            "label": "fix",
+            "checks_and_review_obligations": [
+              "scoped fix",
+              "required checks on changed identity",
+              "complete independent re-review"
+            ],
+            "historical_verification_digest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+            "rejection_summary": null
+          },
+          {
+            "id": "edit-workflow-prose",
+            "path": ".skill-tree/common/references/2d-workflow.md",
+            "line": 87,
+            "severity": "medium",
+            "cause": "Four new workflow passages violate the repository's explicit-entity prose rules.",
+            "consequence": "The repository's strict validation command fails.",
+            "digest": "40974931efb110985e4ad0cb0e7589d3febfe4bd4b1108f39c0944e768e90c39",
+            "label": "fix",
+            "checks_and_review_obligations": [
+              "scoped fix",
+              "required checks on changed identity",
+              "complete independent re-review"
+            ],
+            "historical_verification_digest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+            "rejection_summary": null
+          }
+        ]
+      }
+    ],
+    "proposal_sha256": "8d521d9fae0bbdcc92ab31c84fa980ff67f30f7993da2e27de771bd81907af67"
+  },
+  "approval": {
+    "proposal_sha256": "8d521d9fae0bbdcc92ab31c84fa980ff67f30f7993da2e27de771bd81907af67",
+    "task_id": "T-1cbdfee5-0363-4235-a549-b1eaa0d66bc2",
+    "run_id": "WR-f4c97838-d447-4e6f-b0e7-49af9ea679bc",
+    "kind": "owner-message",
+    "approved_findings": 14,
+    "open_finding": "edit-acceptance-bypass"
+  },
+  "negative_controls": [
+    "duplicate",
+    "omitted",
+    "stale",
+    "wrong_finding_digest"
+  ],
+  "core_test_output": ".....\n----------------------------------------------------------------------\nRan 5 tests in 0.365s\n\nOK\n",
+  "followup_ids": [],
+  "recommendation": "Retain one current Core receipt per finding and keep the existing policy."
+}

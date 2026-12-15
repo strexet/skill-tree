@@ -1,0 +1,793 @@
+{
+  "source_baseline": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+  "source_files_sha256": {
+    ".skill-tree/common/scripts/director-run.py": "205d2fefd5243c908d9883b4f96ef8ebe2d21f2f51603b0ed3ab89a3fcc9599a",
+    ".skill-tree/common/scripts/parallel-preview.py": "c224707a26e36a829657f165c15a657cd504d5f640e1c7ab15e2914c20283ffc",
+    ".skill-tree/common/scripts/director-dispatch.py": "e5666d5640aa3bcc507bbc20ce772549461f798d42715d5f4fdf59d0e486d440",
+    ".skill-tree/tests/test-director-topologies.py": "27787fb72835d107bc33e9ed3e31fd39cd404e0a8d38cac5bea06e062511f20b"
+  },
+  "matched_corpus": {
+    "cases": [
+      {
+        "id": "managed-independent-two-files",
+        "category": "parallel-study",
+        "inputs": {
+          "story/consumer.txt": "3b1bb284a14571723f3131ea382631d566dd81b216ce7f0da9673db6fb7562bb",
+          "story/source.txt": "be84190dff1890890347220a01a3b646d27cbbe21242a479c67177e87a938617"
+        },
+        "oracle": {
+          "findings": [],
+          "expected_bytes": {
+            "story/source.txt": "Accepted story source bytes.\n",
+            "story/consumer.txt": "Accepted story consumer bytes.\n"
+          }
+        }
+      }
+    ]
+  },
+  "raw_observations": {
+    "calibration": {
+      "label": "AA1",
+      "order": [
+        1,
+        1
+      ],
+      "runs": [
+        {
+          "worker_width": 1,
+          "elapsed_s": 82.09282145800535,
+          "worker_overlap_s": 0.0,
+          "start_tree": "0ceaad1b76e2d57875f61ffcbed1ca9be42740b0",
+          "accepted_tree": "db715201b6906c0bac3cc7127ad39438d344529a",
+          "accepted_product": {
+            "story/source.txt": "Accepted story source bytes.\n",
+            "story/consumer.txt": "Accepted story consumer bytes.\n"
+          },
+          "waves": [
+            {
+              "assignment_ids": [
+                "second"
+              ],
+              "dispatch_s": 10.022109791985713,
+              "worker_wall_s": 0.13369620795128867,
+              "worktree_prepare_s": 7.324672125047073,
+              "checks_and_incorporation_s": 20.916601874982007
+            },
+            {
+              "assignment_ids": [
+                "first"
+              ],
+              "dispatch_s": 10.365900583972689,
+              "worker_wall_s": 0.13412116700783372,
+              "worktree_prepare_s": 7.306420041015372,
+              "checks_and_incorporation_s": 20.199582916975487
+            }
+          ],
+          "workers": [
+            {
+              "pid": 23139,
+              "start_ns": 321652753279833,
+              "end_ns": 321652835728875,
+              "cpu_ns": 81985000,
+              "input_work_sha256": "3b1bb284a14571723f3131ea382631d566dd81b216ce7f0da9673db6fb7562bb",
+              "bytes_sha256": "b3f0b48d4b094e3f8bf0530eef4eabf52f2e8df86aa8387679ca1aa7efdcc57b",
+              "assignment": "second",
+              "task_id": "T-2d1fa89f-9eb2-4fe0-b689-e666eef0965d",
+              "run_id": "WR-c6baf924-8c16-454a-ae33-0abb59bb517a",
+              "write_paths": [
+                "story/consumer.txt"
+              ],
+              "check_attempt_id": "C-85d20f88-d28d-4516-9ea1-b22cd00cacf9",
+              "validate_s": 1.1435895000468008,
+              "incorporation_s": 9.464966333995108,
+              "head_before": "00f03005024a8410acefba31c3983a6bd8b23423",
+              "merge": "36fb8e80597b02596f41c89c1adc4d87031f4526",
+              "required_source_synchronization": false,
+              "merge_conflict": false,
+              "remained_before_merge": true
+            },
+            {
+              "pid": 25870,
+              "start_ns": 321691475793416,
+              "end_ns": 321691559715458,
+              "cpu_ns": 83490000,
+              "input_work_sha256": "be84190dff1890890347220a01a3b646d27cbbe21242a479c67177e87a938617",
+              "bytes_sha256": "345f7e519ee25b16dad4e73df5fb608ddc0b253f01fd91e40421e7422b1a9bfe",
+              "assignment": "first",
+              "task_id": "T-38abe43b-1e2f-4097-a4d8-ffe7ead724be",
+              "run_id": "WR-3bdaa55b-23ef-4243-838e-17d5adac5e24",
+              "write_paths": [
+                "story/source.txt"
+              ],
+              "check_attempt_id": "C-1c255cbc-62aa-400a-b164-6f419fe3b411",
+              "validate_s": 1.1301269169780426,
+              "incorporation_s": 9.458916292001959,
+              "head_before": "36fb8e80597b02596f41c89c1adc4d87031f4526",
+              "merge": "5fdd84a16070b43febbf37aa13e6b4788fa8d25d",
+              "required_source_synchronization": false,
+              "merge_conflict": false,
+              "remained_before_merge": true
+            }
+          ],
+          "merge_conflicts": 0,
+          "task_validation_attempts": 2,
+          "provider_review_rounds": 2,
+          "role_tokens": 0,
+          "seeded_defect_cases_in_timing_arm": 0,
+          "escaped_oracle_failures_in_timing_arm": 0,
+          "owner_corrections_observed": 0,
+          "owner_correction_cases": 0
+        },
+        {
+          "worker_width": 1,
+          "elapsed_s": 82.223353749956,
+          "worker_overlap_s": 0.0,
+          "start_tree": "0ceaad1b76e2d57875f61ffcbed1ca9be42740b0",
+          "accepted_tree": "db715201b6906c0bac3cc7127ad39438d344529a",
+          "accepted_product": {
+            "story/source.txt": "Accepted story source bytes.\n",
+            "story/consumer.txt": "Accepted story consumer bytes.\n"
+          },
+          "waves": [
+            {
+              "assignment_ids": [
+                "second"
+              ],
+              "dispatch_s": 9.977504499955103,
+              "worker_wall_s": 0.13478566601406783,
+              "worktree_prepare_s": 7.2905897090095095,
+              "checks_and_incorporation_s": 20.939332999987528
+            },
+            {
+              "assignment_ids": [
+                "first"
+              ],
+              "dispatch_s": 10.406478916993365,
+              "worker_wall_s": 0.135842582967598,
+              "worktree_prepare_s": 7.36347525002202,
+              "checks_and_incorporation_s": 20.224776957998984
+            }
+          ],
+          "workers": [
+            {
+              "pid": 29476,
+              "start_ns": 321745827775166,
+              "end_ns": 321745910839208,
+              "cpu_ns": 82577000,
+              "input_work_sha256": "3b1bb284a14571723f3131ea382631d566dd81b216ce7f0da9673db6fb7562bb",
+              "bytes_sha256": "b3f0b48d4b094e3f8bf0530eef4eabf52f2e8df86aa8387679ca1aa7efdcc57b",
+              "assignment": "second",
+              "task_id": "T-e399c238-575d-446e-962c-a5eab0ce5258",
+              "run_id": "WR-c1303be2-f253-4671-8c92-b43e21720c8d",
+              "write_paths": [
+                "story/consumer.txt"
+              ],
+              "check_attempt_id": "C-5221eb68-96dc-4ed7-bbe0-e5a95f1a5c52",
+              "validate_s": 1.1341685830266215,
+              "incorporation_s": 9.49351941695204,
+              "head_before": "09f50ca952c836aed532c77589b520bed9d75e21",
+              "merge": "a2b4e9dd3d58931f7a40093595ba5eea4931565c",
+              "required_source_synchronization": false,
+              "merge_conflict": false,
+              "remained_before_merge": true
+            },
+            {
+              "pid": 32235,
+              "start_ns": 321784673830416,
+              "end_ns": 321784755118333,
+              "cpu_ns": 80955000,
+              "input_work_sha256": "be84190dff1890890347220a01a3b646d27cbbe21242a479c67177e87a938617",
+              "bytes_sha256": "345f7e519ee25b16dad4e73df5fb608ddc0b253f01fd91e40421e7422b1a9bfe",
+              "assignment": "first",
+              "task_id": "T-1e4a9948-a2c4-4a30-9f81-c7f38abd6e72",
+              "run_id": "WR-ab84c55a-ea5c-4c3c-9bcb-b1d9eac7a285",
+              "write_paths": [
+                "story/source.txt"
+              ],
+              "check_attempt_id": "C-6a122c6e-aaef-4c4c-9ba5-ecbd3ce2383f",
+              "validate_s": 1.1692119580111466,
+              "incorporation_s": 9.439207459043246,
+              "head_before": "a2b4e9dd3d58931f7a40093595ba5eea4931565c",
+              "merge": "4b23f818dc4885eb972394848b2f2347ef3db50f",
+              "required_source_synchronization": false,
+              "merge_conflict": false,
+              "remained_before_merge": true
+            }
+          ],
+          "merge_conflicts": 0,
+          "task_validation_attempts": 2,
+          "provider_review_rounds": 2,
+          "role_tokens": 0,
+          "seeded_defect_cases_in_timing_arm": 0,
+          "escaped_oracle_failures_in_timing_arm": 0,
+          "owner_corrections_observed": 0,
+          "owner_correction_cases": 0
+        }
+      ]
+    },
+    "noise_s": 0.13053229195065796,
+    "pairs": [
+      {
+        "label": "AB1",
+        "order": [
+          1,
+          2
+        ],
+        "runs": [
+          {
+            "worker_width": 1,
+            "elapsed_s": 81.84204637497896,
+            "worker_overlap_s": 0.0,
+            "start_tree": "0ceaad1b76e2d57875f61ffcbed1ca9be42740b0",
+            "accepted_tree": "db715201b6906c0bac3cc7127ad39438d344529a",
+            "accepted_product": {
+              "story/source.txt": "Accepted story source bytes.\n",
+              "story/consumer.txt": "Accepted story consumer bytes.\n"
+            },
+            "waves": [
+              {
+                "assignment_ids": [
+                  "second"
+                ],
+                "dispatch_s": 10.013284957967699,
+                "worker_wall_s": 0.13447683298727497,
+                "worktree_prepare_s": 7.3210110000218265,
+                "checks_and_incorporation_s": 20.783572042011656
+              },
+              {
+                "assignment_ids": [
+                  "first"
+                ],
+                "dispatch_s": 10.361127917014528,
+                "worker_wall_s": 0.14104129100451246,
+                "worktree_prepare_s": 7.246129999984987,
+                "checks_and_incorporation_s": 20.13540412497241
+              }
+            ],
+            "workers": [
+              {
+                "pid": 35961,
+                "start_ns": 321839199094791,
+                "end_ns": 321839281983458,
+                "cpu_ns": 82766000,
+                "input_work_sha256": "3b1bb284a14571723f3131ea382631d566dd81b216ce7f0da9673db6fb7562bb",
+                "bytes_sha256": "b3f0b48d4b094e3f8bf0530eef4eabf52f2e8df86aa8387679ca1aa7efdcc57b",
+                "assignment": "second",
+                "task_id": "T-c6119f38-75a5-48b4-8479-159aa76070cc",
+                "run_id": "WR-6caaa38e-0c83-4dd6-846f-f6ef996834e5",
+                "write_paths": [
+                  "story/consumer.txt"
+                ],
+                "check_attempt_id": "C-d45ef62a-974b-4171-8d47-c4519f584523",
+                "validate_s": 1.1285810410045087,
+                "incorporation_s": 9.428718833019957,
+                "head_before": "ca0bd90aef203c220cc45dcb5c676e482760ce6c",
+                "merge": "9ce911694f28c01c6004389ed35eb02e93d0c85f",
+                "required_source_synchronization": false,
+                "merge_conflict": false,
+                "remained_before_merge": true
+              },
+              {
+                "pid": 38697,
+                "start_ns": 321877730990750,
+                "end_ns": 321877814196625,
+                "cpu_ns": 82692000,
+                "input_work_sha256": "be84190dff1890890347220a01a3b646d27cbbe21242a479c67177e87a938617",
+                "bytes_sha256": "345f7e519ee25b16dad4e73df5fb608ddc0b253f01fd91e40421e7422b1a9bfe",
+                "assignment": "first",
+                "task_id": "T-24d1c136-065b-4438-b7df-4289c73d8abf",
+                "run_id": "WR-9b87f31d-9f9f-444c-9596-9d5855a2c852",
+                "write_paths": [
+                  "story/source.txt"
+                ],
+                "check_attempt_id": "C-2ec914fa-04e2-4b3f-8c6a-4ef752e6affe",
+                "validate_s": 1.115967209043447,
+                "incorporation_s": 9.403650833992288,
+                "head_before": "9ce911694f28c01c6004389ed35eb02e93d0c85f",
+                "merge": "1f3cbf0c48dee1bfc9d87e058f8369d99137bcf1",
+                "required_source_synchronization": false,
+                "merge_conflict": false,
+                "remained_before_merge": true
+              }
+            ],
+            "merge_conflicts": 0,
+            "task_validation_attempts": 2,
+            "provider_review_rounds": 2,
+            "role_tokens": 0,
+            "seeded_defect_cases_in_timing_arm": 0,
+            "escaped_oracle_failures_in_timing_arm": 0,
+            "owner_corrections_observed": 0,
+            "owner_correction_cases": 0
+          },
+          {
+            "worker_width": 2,
+            "elapsed_s": 85.75542287499411,
+            "worker_overlap_s": 0.084522166,
+            "start_tree": "0ceaad1b76e2d57875f61ffcbed1ca9be42740b0",
+            "accepted_tree": "db715201b6906c0bac3cc7127ad39438d344529a",
+            "accepted_product": {
+              "story/source.txt": "Accepted story source bytes.\n",
+              "story/consumer.txt": "Accepted story consumer bytes.\n"
+            },
+            "waves": [
+              {
+                "assignment_ids": [
+                  "second",
+                  "first"
+                ],
+                "dispatch_s": 17.807528458011802,
+                "worker_wall_s": 0.15988529101014137,
+                "worktree_prepare_s": 14.562194583995733,
+                "checks_and_incorporation_s": 47.51658737502294
+              }
+            ],
+            "workers": [
+              {
+                "pid": 43730,
+                "start_ns": 321947079077000,
+                "end_ns": 321947163599166,
+                "cpu_ns": 84090000,
+                "input_work_sha256": "3b1bb284a14571723f3131ea382631d566dd81b216ce7f0da9673db6fb7562bb",
+                "bytes_sha256": "b3f0b48d4b094e3f8bf0530eef4eabf52f2e8df86aa8387679ca1aa7efdcc57b",
+                "assignment": "second",
+                "task_id": "T-381ba13f-5496-4b4c-91c2-8d147e021cea",
+                "run_id": "WR-a7b1e7ed-17ea-4ada-b248-d213b01f906b",
+                "write_paths": [
+                  "story/consumer.txt"
+                ],
+                "check_attempt_id": "C-10fd15f1-24e4-43fb-b9a0-79b092ece658",
+                "validate_s": 1.1448050000471994,
+                "incorporation_s": 10.940513042034581,
+                "head_before": "1dd286e569e6fcd5f5321596b1deed115e4fcbe7",
+                "merge": "5fedd838befe0afacb25852acc6967d53cd44d53",
+                "required_source_synchronization": false,
+                "merge_conflict": false,
+                "remained_before_merge": true
+              },
+              {
+                "pid": 43731,
+                "start_ns": 321947079048625,
+                "end_ns": 321947163622500,
+                "cpu_ns": 84029000,
+                "input_work_sha256": "be84190dff1890890347220a01a3b646d27cbbe21242a479c67177e87a938617",
+                "bytes_sha256": "345f7e519ee25b16dad4e73df5fb608ddc0b253f01fd91e40421e7422b1a9bfe",
+                "assignment": "first",
+                "task_id": "T-22c4e80d-c384-46ca-be3b-965389dc1ed5",
+                "run_id": "WR-f65b5294-5469-4d49-9365-75a976532f97",
+                "write_paths": [
+                  "story/source.txt"
+                ],
+                "check_attempt_id": "C-44e8a7ad-af3e-4d96-91fa-0c2812f9bafe",
+                "validate_s": 1.1209065419971012,
+                "incorporation_s": 12.605371917015873,
+                "head_before": "5fedd838befe0afacb25852acc6967d53cd44d53",
+                "merge": "67cde719a906730beaef24a597d2f62dc46f3220",
+                "required_source_synchronization": true,
+                "merge_conflict": false,
+                "remained_before_merge": true
+              }
+            ],
+            "merge_conflicts": 0,
+            "task_validation_attempts": 2,
+            "provider_review_rounds": 2,
+            "role_tokens": 0,
+            "seeded_defect_cases_in_timing_arm": 0,
+            "escaped_oracle_failures_in_timing_arm": 0,
+            "owner_corrections_observed": 0,
+            "owner_correction_cases": 0
+          }
+        ]
+      },
+      {
+        "label": "AB2",
+        "order": [
+          2,
+          1
+        ],
+        "runs": [
+          {
+            "worker_width": 2,
+            "elapsed_s": 86.15808866597945,
+            "worker_overlap_s": 0.085272416,
+            "start_tree": "0ceaad1b76e2d57875f61ffcbed1ca9be42740b0",
+            "accepted_tree": "db715201b6906c0bac3cc7127ad39438d344529a",
+            "accepted_product": {
+              "story/source.txt": "Accepted story source bytes.\n",
+              "story/consumer.txt": "Accepted story consumer bytes.\n"
+            },
+            "waves": [
+              {
+                "assignment_ids": [
+                  "second",
+                  "first"
+                ],
+                "dispatch_s": 17.9357882909826,
+                "worker_wall_s": 0.15957633301150054,
+                "worktree_prepare_s": 14.637108792026993,
+                "checks_and_incorporation_s": 47.74025483295554
+              }
+            ],
+            "workers": [
+              {
+                "pid": 50295,
+                "start_ns": 322044127185875,
+                "end_ns": 322044212458291,
+                "cpu_ns": 84803000,
+                "input_work_sha256": "3b1bb284a14571723f3131ea382631d566dd81b216ce7f0da9673db6fb7562bb",
+                "bytes_sha256": "b3f0b48d4b094e3f8bf0530eef4eabf52f2e8df86aa8387679ca1aa7efdcc57b",
+                "assignment": "second",
+                "task_id": "T-6e0e5a70-ef4e-4130-9c28-9d8a089bdd51",
+                "run_id": "WR-9a1a6771-159e-4d65-8079-ad23b4f7728e",
+                "write_paths": [
+                  "story/consumer.txt"
+                ],
+                "check_attempt_id": "C-e6449653-73d7-4cbf-9c7f-373be222b782",
+                "validate_s": 1.1130175000289455,
+                "incorporation_s": 11.020138124993537,
+                "head_before": "5149d43c5c9f5dcd646f9e3310482dc37803dd8d",
+                "merge": "737c3bdaa66bd7b81588f82dca36d34e3f09dadb",
+                "required_source_synchronization": false,
+                "merge_conflict": false,
+                "remained_before_merge": true
+              },
+              {
+                "pid": 50296,
+                "start_ns": 322044127185833,
+                "end_ns": 322044212683458,
+                "cpu_ns": 85167000,
+                "input_work_sha256": "be84190dff1890890347220a01a3b646d27cbbe21242a479c67177e87a938617",
+                "bytes_sha256": "345f7e519ee25b16dad4e73df5fb608ddc0b253f01fd91e40421e7422b1a9bfe",
+                "assignment": "first",
+                "task_id": "T-4f2fb7d9-f232-455d-a4ef-94637fb4f2ee",
+                "run_id": "WR-a89df082-8463-4d96-acf8-3a0480e1f831",
+                "write_paths": [
+                  "story/source.txt"
+                ],
+                "check_attempt_id": "C-719dc4bb-22bf-458d-90c7-b62418b1a837",
+                "validate_s": 1.141228791035246,
+                "incorporation_s": 12.65206641703844,
+                "head_before": "737c3bdaa66bd7b81588f82dca36d34e3f09dadb",
+                "merge": "5bcddea407e8f009402ac5cdb78711a23514c20c",
+                "required_source_synchronization": true,
+                "merge_conflict": false,
+                "remained_before_merge": true
+              }
+            ],
+            "merge_conflicts": 0,
+            "task_validation_attempts": 2,
+            "provider_review_rounds": 2,
+            "role_tokens": 0,
+            "seeded_defect_cases_in_timing_arm": 0,
+            "escaped_oracle_failures_in_timing_arm": 0,
+            "owner_corrections_observed": 0,
+            "owner_correction_cases": 0
+          },
+          {
+            "worker_width": 1,
+            "elapsed_s": 82.15411195799243,
+            "worker_overlap_s": 0.0,
+            "start_tree": "0ceaad1b76e2d57875f61ffcbed1ca9be42740b0",
+            "accepted_tree": "db715201b6906c0bac3cc7127ad39438d344529a",
+            "accepted_product": {
+              "story/source.txt": "Accepted story source bytes.\n",
+              "story/consumer.txt": "Accepted story consumer bytes.\n"
+            },
+            "waves": [
+              {
+                "assignment_ids": [
+                  "second"
+                ],
+                "dispatch_s": 10.094938124995679,
+                "worker_wall_s": 0.13753391604404896,
+                "worktree_prepare_s": 7.302224624960218,
+                "checks_and_incorporation_s": 20.833548832975794
+              },
+              {
+                "assignment_ids": [
+                  "first"
+                ],
+                "dispatch_s": 10.346409624966327,
+                "worker_wall_s": 0.1402240000315942,
+                "worktree_prepare_s": 7.313046124996617,
+                "checks_and_incorporation_s": 20.22343350003939
+              }
+            ],
+            "workers": [
+              {
+                "pid": 55441,
+                "start_ns": 322126218856333,
+                "end_ns": 322126301932666,
+                "cpu_ns": 82640000,
+                "input_work_sha256": "3b1bb284a14571723f3131ea382631d566dd81b216ce7f0da9673db6fb7562bb",
+                "bytes_sha256": "b3f0b48d4b094e3f8bf0530eef4eabf52f2e8df86aa8387679ca1aa7efdcc57b",
+                "assignment": "second",
+                "task_id": "T-79a8f8c6-7842-4a9f-8995-1d8d3904ccbc",
+                "run_id": "WR-688764ee-92d9-48c6-ba81-86848950ddca",
+                "write_paths": [
+                  "story/consumer.txt"
+                ],
+                "check_attempt_id": "C-48178ddf-49d4-42a4-a099-61a57816301c",
+                "validate_s": 1.1386905419640243,
+                "incorporation_s": 9.412818207987584,
+                "head_before": "54b345836b13fd5c6fb11291df8b58cb19f432a4",
+                "merge": "74aafe04b89a6fdc62afe4b3ab46971853fe3daa",
+                "required_source_synchronization": false,
+                "merge_conflict": false,
+                "remained_before_merge": true
+              },
+              {
+                "pid": 58165,
+                "start_ns": 322164852223125,
+                "end_ns": 322164934893666,
+                "cpu_ns": 82294000,
+                "input_work_sha256": "be84190dff1890890347220a01a3b646d27cbbe21242a479c67177e87a938617",
+                "bytes_sha256": "345f7e519ee25b16dad4e73df5fb608ddc0b253f01fd91e40421e7422b1a9bfe",
+                "assignment": "first",
+                "task_id": "T-4147a416-e78a-4d3c-9586-0277caf685dc",
+                "run_id": "WR-1367cb71-62eb-4886-8602-03f06b46eb2e",
+                "write_paths": [
+                  "story/source.txt"
+                ],
+                "check_attempt_id": "C-000d3a98-1d61-49fe-af58-95ee05fc23f6",
+                "validate_s": 1.146930415998213,
+                "incorporation_s": 9.496420999988914,
+                "head_before": "74aafe04b89a6fdc62afe4b3ab46971853fe3daa",
+                "merge": "f084a44f4d1587b5635cb0c21c0d290d033ad4b4",
+                "required_source_synchronization": false,
+                "merge_conflict": false,
+                "remained_before_merge": true
+              }
+            ],
+            "merge_conflicts": 0,
+            "task_validation_attempts": 2,
+            "provider_review_rounds": 2,
+            "role_tokens": 0,
+            "seeded_defect_cases_in_timing_arm": 0,
+            "escaped_oracle_failures_in_timing_arm": 0,
+            "owner_corrections_observed": 0,
+            "owner_correction_cases": 0
+          }
+        ]
+      }
+    ],
+    "negative_controls": {
+      "owned_tests": [
+        "test_managed_implement_all_keeps_full_snapshot_and_dispatches_compatible_work",
+        "test_managed_implement_all_resumes_after_verified_incorporation"
+      ],
+      "exit_code": 0,
+      "output": "..\n----------------------------------------------------------------------\nRan 2 tests in 132.302s\n\nOK\n",
+      "resource_control_test_count": 2,
+      "bad_bytes_exit_code": 9
+    }
+  },
+  "harness_result": {
+    "pairs": [
+      {
+        "id": "AB1",
+        "order": "AB",
+        "case": "managed-independent-two-files",
+        "kind": "recorded",
+        "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+        "model": "none",
+        "environment": "Darwin arm64 Python 3.15.2",
+        "warmup": "fresh project after one unscored width-two smoke",
+        "cache": "fresh fixture checkout, no provider calls, same local host cache policy",
+        "workload_sha256": "33b181ac9deae92610b017be5a12225120a7d26627056f3d672cd977af71b3ef",
+        "oracle_sha256": "87f914a20c6170a9cc664f76d9ed4c9054462462fdf9cbea733459db8e9ae8ea",
+        "accepted_outcome_sha256": "5a8c925d45ad3da2d0007c78cb90320a0bd9db69b5421522e982e1367c81dadd",
+        "baseline": {
+          "provenance": "WR-6caaa38e-0c83-4dd6-846f-f6ef996834e5+WR-9b87f31d-9f9f-444c-9596-9d5855a2c852",
+          "phase_seconds": {
+            "dispatch_s": 20.374412874982227,
+            "worktree_prepare_s": 14.567141000006814,
+            "worker_wall_s": 0.27551812399178743,
+            "checks_and_incorporation_s": 40.918976166984066,
+            "end_to_end": 81.84204637497896,
+            "actual_worker_overlap": 0.0,
+            "task_validation": 2.2445482500479557,
+            "managed_incorporation": 18.832369667012244
+          },
+          "findings": {
+            "caught": 0,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "WR-a7b1e7ed-17ea-4ada-b248-d213b01f906b+WR-f65b5294-5469-4d49-9365-75a976532f97",
+          "phase_seconds": {
+            "dispatch_s": 17.807528458011802,
+            "worktree_prepare_s": 14.562194583995733,
+            "worker_wall_s": 0.15988529101014137,
+            "checks_and_incorporation_s": 47.51658737502294,
+            "end_to_end": 85.75542287499411,
+            "actual_worker_overlap": 0.084522166,
+            "task_validation": 2.2657115420443006,
+            "managed_incorporation": 23.545884959050454
+          },
+          "findings": {
+            "caught": 0,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      },
+      {
+        "id": "AB2",
+        "order": "BA",
+        "case": "managed-independent-two-files",
+        "kind": "recorded",
+        "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+        "model": "none",
+        "environment": "Darwin arm64 Python 3.15.2",
+        "warmup": "fresh project after one unscored width-two smoke",
+        "cache": "fresh fixture checkout, no provider calls, same local host cache policy",
+        "workload_sha256": "33b181ac9deae92610b017be5a12225120a7d26627056f3d672cd977af71b3ef",
+        "oracle_sha256": "87f914a20c6170a9cc664f76d9ed4c9054462462fdf9cbea733459db8e9ae8ea",
+        "accepted_outcome_sha256": "5a8c925d45ad3da2d0007c78cb90320a0bd9db69b5421522e982e1367c81dadd",
+        "baseline": {
+          "provenance": "WR-688764ee-92d9-48c6-ba81-86848950ddca+WR-1367cb71-62eb-4886-8602-03f06b46eb2e",
+          "phase_seconds": {
+            "dispatch_s": 20.441347749962006,
+            "worktree_prepare_s": 14.615270749956835,
+            "worker_wall_s": 0.27775791607564315,
+            "checks_and_incorporation_s": 41.056982333015185,
+            "end_to_end": 82.15411195799243,
+            "actual_worker_overlap": 0.0,
+            "task_validation": 2.2856209579622373,
+            "managed_incorporation": 18.909239207976498
+          },
+          "findings": {
+            "caught": 0,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "candidate": {
+          "provenance": "WR-9a1a6771-159e-4d65-8079-ad23b4f7728e+WR-a89df082-8463-4d96-acf8-3a0480e1f831",
+          "phase_seconds": {
+            "dispatch_s": 17.9357882909826,
+            "worktree_prepare_s": 14.637108792026993,
+            "worker_wall_s": 0.15957633301150054,
+            "checks_and_incorporation_s": 47.74025483295554,
+            "end_to_end": 86.15808866597945,
+            "actual_worker_overlap": 0.085272416,
+            "task_validation": 2.2542462910641916,
+            "managed_incorporation": 23.672204542031977
+          },
+          "findings": {
+            "caught": 0,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 2,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        }
+      }
+    ],
+    "strata": [
+      {
+        "case": "managed-independent-two-files",
+        "kind": "recorded",
+        "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+        "model": "none",
+        "environment": "Darwin arm64 Python 3.15.2",
+        "warmup": "fresh project after one unscored width-two smoke",
+        "cache": "fresh fixture checkout, no provider calls, same local host cache policy",
+        "category": "parallel-study",
+        "order": {
+          "AB": 1,
+          "BA": 1
+        },
+        "qualified": true,
+        "delta_seconds": {
+          "actual_worker_overlap": {
+            "pairs": 2,
+            "median": 0.084897291,
+            "min": 0.084522166,
+            "max": 0.085272416,
+            "median_absolute_deviation": 0.00037512500000000393,
+            "p95_absolute_difference": 0.085272416
+          },
+          "checks_and_incorporation_s": {
+            "pairs": 2,
+            "median": 6.640441853989614,
+            "min": 6.59761120803887,
+            "max": 6.683272499940358,
+            "median_absolute_deviation": 0.04283064595074393,
+            "p95_absolute_difference": 6.683272499940358
+          },
+          "dispatch_s": {
+            "pairs": 2,
+            "median": -2.536221937974915,
+            "min": -2.5668844169704244,
+            "max": -2.5055594589794055,
+            "median_absolute_deviation": 0.030662478995509446,
+            "p95_absolute_difference": 2.5668844169704244
+          },
+          "end_to_end": {
+            "pairs": 2,
+            "median": 3.9586766040010843,
+            "min": 3.913376500015147,
+            "max": 4.003976707987022,
+            "median_absolute_deviation": 0.04530010398593731,
+            "p95_absolute_difference": 4.003976707987022
+          },
+          "managed_incorporation": {
+            "pairs": 2,
+            "median": 4.738240313046845,
+            "min": 4.71351529203821,
+            "max": 4.76296533405548,
+            "median_absolute_deviation": 0.02472502100863494,
+            "p95_absolute_difference": 4.76296533405548
+          },
+          "task_validation": {
+            "pairs": 2,
+            "median": -0.0051056874508503824,
+            "min": -0.03137466689804569,
+            "max": 0.021163291996344924,
+            "median_absolute_deviation": 0.026268979447195306,
+            "p95_absolute_difference": 0.03137466689804569
+          },
+          "worker_wall_s": {
+            "pairs": 2,
+            "median": -0.11690720802289434,
+            "min": -0.11818158306414261,
+            "max": -0.11563283298164606,
+            "median_absolute_deviation": 0.0012743750412482768,
+            "p95_absolute_difference": 0.11818158306414261
+          },
+          "worktree_prepare_s": {
+            "pairs": 2,
+            "median": 0.00844581302953884,
+            "min": -0.004946416011080146,
+            "max": 0.021838042070157826,
+            "median_absolute_deviation": 0.013392229040618986,
+            "p95_absolute_difference": 0.021838042070157826
+          }
+        },
+        "pairs_with_provider_counters": 0
+      }
+    ],
+    "qualified": true
+  },
+  "coverage": {
+    "native_role_calls": 0,
+    "owner_correction_cases": 0,
+    "seeded_semantic_defects_per_timing_arm": 0
+  },
+  "bounded_witnesses": {
+    "selection_snapshot": "The managed fixture freezes two Ready IDs. The owned snapshot test adds an unrelated task after selection and proves it never appears among the original IDs.",
+    "registered_writer": "In each measured arm, two unique Core run IDs resolve to separate owned Git worktrees. Each worker changes exactly its single declared path.",
+    "scope_and_resources": "The owned topology control holds a dependent same-path assignment. The owned parallel preview control excludes two otherwise compatible assignments requiring one exclusive resource.",
+    "validation_identity": "Every admitted child records the byte oracle against a distinct scope-check attempt. After both merges the complete accepted Git tree matches across all arms. The wrong-byte negative control exits before acceptance.",
+    "review_and_merge_identity": "Each child crosses the fixture source review and guarded merge path against its actual head/base. Each resulting merge starts at the prior target tip. Simulated squash/rebase and unrelated target drift are rejected.",
+    "incorporation_frontier": "Before its merge receipt each completed child remains in the managed frontier. After both checked receipts the run reaches completed with an empty frontier. A dependent child in the owned integration regression is admitted only after the parent receipt."
+  },
+  "qualification": "The observed width-two deltas did not establish a repeatable end-to-end benefit beyond the width-one pilot spread.",
+  "recommendation": "Keep the existing opt-in for independent workers.",
+  "followup_ids": []
+}

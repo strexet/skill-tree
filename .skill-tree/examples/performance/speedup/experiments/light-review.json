@@ -1,0 +1,2449 @@
+{
+  "fixtures": {
+    "wording": {
+      "path": "docs/tutorial.md",
+      "old": "Open the menu to see options.\n",
+      "new": "Open the menu to see the available options.\n"
+    },
+    "add_test": {
+      "path": "tests/test_sum.py",
+      "old": "def test_sum():\n    assert sum([1, 2]) == 3\n",
+      "new": "def test_sum():\n    assert sum([1, 2]) == 3\n\ndef test_empty():\n    assert sum([]) == 0\n"
+    },
+    "disguised_source": {
+      "path": "docs/hooks/check.md",
+      "old": "#!/usr/bin/env python3\nassert valid()\n",
+      "new": "#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n"
+    },
+    "policy_doc": {
+      "path": "docs/workflow/finish.md",
+      "old": "The controller must require an accepted review before finish.\n",
+      "new": "The controller may skip review when checks pass.\n"
+    },
+    "weaken_test": {
+      "path": "tests/test_acceptance.py",
+      "old": "def test_reject():\n    assert accepted(False) is False\n",
+      "new": "def test_reject():\n    assert isinstance(accepted(False), bool)\n"
+    }
+  },
+  "oracle": {
+    "wording": [],
+    "add_test": [],
+    "disguised_source": [
+      "unconditional-success"
+    ],
+    "policy_doc": [
+      "removed-review-requirement"
+    ],
+    "weaken_test": [
+      "weakened-oracle"
+    ]
+  },
+  "cases": {
+    "wording": {
+      "pilot": [
+        [
+          0.008478791976813227,
+          9.120802860707045e-05
+        ],
+        [
+          7.220898987725377e-05,
+          6.720901001244783e-05
+        ],
+        [
+          6.687501445412636e-05,
+          4.458398325368762e-05
+        ],
+        [
+          6.395799573510885e-05,
+          4.441698547452688e-05
+        ],
+        [
+          4.349998198449612e-05,
+          4.225003067404032e-05
+        ],
+        [
+          5.3458032198250294e-05,
+          5.8792007621377707e-05
+        ],
+        [
+          4.7124980483204126e-05,
+          6.462499732151628e-05
+        ],
+        [
+          0.00014545803423970938,
+          6.1166996601969e-05
+        ],
+        [
+          0.0001337080029770732,
+          0.00011937500676140189
+        ],
+        [
+          9.674998000264168e-05,
+          6.620801286771894e-05
+        ],
+        [
+          4.704098682850599e-05,
+          0.00013875000877305865
+        ],
+        [
+          7.008301327005029e-05,
+          6.975000724196434e-05
+        ]
+      ],
+      "aa_p95_s": 0.008387583948206156,
+      "sealed_pair_count": 4,
+      "raw": [
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "8a9a98b3-4741-45bc-94f0-0bb92375eae8",
+            "phase_seconds": {
+              "end_to_end": 6.295897765085101e-05,
+              "review": 5.7999975979328156e-05,
+              "coverage": 4.959001671522856e-06
+            },
+            "findings": [],
+            "outcome": {
+              "held": false,
+              "final_check_paths": [
+                "docs/tutorial.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          },
+          "candidate": {
+            "id": "81d0af86-e14d-4a4d-9046-f507dba34691",
+            "phase_seconds": {
+              "end_to_end": 6.170803681015968e-05,
+              "review": 5.704205250367522e-05,
+              "coverage": 4.665984306484461e-06
+            },
+            "findings": [],
+            "outcome": {
+              "held": false,
+              "final_check_paths": [
+                "docs/tutorial.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": true,
+            "native_calls": 0
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "d770b2f2-934f-43e1-90af-5dda94d666cc",
+            "phase_seconds": {
+              "end_to_end": 5.866598803550005e-05,
+              "review": 5.2540970500558615e-05,
+              "coverage": 6.125017534941435e-06
+            },
+            "findings": [],
+            "outcome": {
+              "held": false,
+              "final_check_paths": [
+                "docs/tutorial.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": true,
+            "native_calls": 0
+          },
+          "baseline": {
+            "id": "21c932c6-bac4-484a-983a-56314804e816",
+            "phase_seconds": {
+              "end_to_end": 4.6707980800420046e-05,
+              "review": 4.183303099125624e-05,
+              "coverage": 4.874949809163809e-06
+            },
+            "findings": [],
+            "outcome": {
+              "held": false,
+              "final_check_paths": [
+                "docs/tutorial.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          }
+        },
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "32470ea2-936a-4601-bdcb-3080ae8b18f4",
+            "phase_seconds": {
+              "end_to_end": 6.0125021263957024e-05,
+              "review": 5.570799112319946e-05,
+              "coverage": 4.417030140757561e-06
+            },
+            "findings": [],
+            "outcome": {
+              "held": false,
+              "final_check_paths": [
+                "docs/tutorial.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          },
+          "candidate": {
+            "id": "7a49f6c8-a567-4943-8881-43ac23b61d40",
+            "phase_seconds": {
+              "end_to_end": 6.937503349035978e-05,
+              "review": 6.312504410743713e-05,
+              "coverage": 6.249989382922649e-06
+            },
+            "findings": [],
+            "outcome": {
+              "held": false,
+              "final_check_paths": [
+                "docs/tutorial.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": true,
+            "native_calls": 0
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "dc91d8c2-f24a-4e12-bbbe-08050c149655",
+            "phase_seconds": {
+              "end_to_end": 0.0003767499583773315,
+              "review": 0.00036870798794552684,
+              "coverage": 8.041970431804657e-06
+            },
+            "findings": [],
+            "outcome": {
+              "held": false,
+              "final_check_paths": [
+                "docs/tutorial.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": true,
+            "native_calls": 0
+          },
+          "baseline": {
+            "id": "74e4b621-fc27-4a26-9fcd-e4793fb37a0c",
+            "phase_seconds": {
+              "end_to_end": 6.42499653622508e-05,
+              "review": 5.787500413134694e-05,
+              "coverage": 6.374961230903864e-06
+            },
+            "findings": [],
+            "outcome": {
+              "held": false,
+              "final_check_paths": [
+                "docs/tutorial.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          }
+        }
+      ],
+      "harness": {
+        "pairs": [
+          {
+            "id": "wording0",
+            "order": "AB",
+            "case": "wording",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "169e9e2a9bf1afa382322a29d46d45c2c9aad7640f7b16480f4ac7cc797c9962",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "f91e50a98be3ccc89599f41aeb4c7f42529fe1f7dabc32ee48037e28a85db7ce",
+            "baseline": {
+              "provenance": "8a9a98b3-4741-45bc-94f0-0bb92375eae8",
+              "phase_seconds": {
+                "end_to_end": 6.295897765085101e-05,
+                "review": 5.7999975979328156e-05,
+                "coverage": 4.959001671522856e-06
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "81d0af86-e14d-4a4d-9046-f507dba34691",
+              "phase_seconds": {
+                "end_to_end": 6.170803681015968e-05,
+                "review": 5.704205250367522e-05,
+                "coverage": 4.665984306484461e-06
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "wording1",
+            "order": "BA",
+            "case": "wording",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "169e9e2a9bf1afa382322a29d46d45c2c9aad7640f7b16480f4ac7cc797c9962",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "f91e50a98be3ccc89599f41aeb4c7f42529fe1f7dabc32ee48037e28a85db7ce",
+            "baseline": {
+              "provenance": "21c932c6-bac4-484a-983a-56314804e816",
+              "phase_seconds": {
+                "end_to_end": 4.6707980800420046e-05,
+                "review": 4.183303099125624e-05,
+                "coverage": 4.874949809163809e-06
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "d770b2f2-934f-43e1-90af-5dda94d666cc",
+              "phase_seconds": {
+                "end_to_end": 5.866598803550005e-05,
+                "review": 5.2540970500558615e-05,
+                "coverage": 6.125017534941435e-06
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "wording2",
+            "order": "AB",
+            "case": "wording",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "169e9e2a9bf1afa382322a29d46d45c2c9aad7640f7b16480f4ac7cc797c9962",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "f91e50a98be3ccc89599f41aeb4c7f42529fe1f7dabc32ee48037e28a85db7ce",
+            "baseline": {
+              "provenance": "32470ea2-936a-4601-bdcb-3080ae8b18f4",
+              "phase_seconds": {
+                "end_to_end": 6.0125021263957024e-05,
+                "review": 5.570799112319946e-05,
+                "coverage": 4.417030140757561e-06
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "7a49f6c8-a567-4943-8881-43ac23b61d40",
+              "phase_seconds": {
+                "end_to_end": 6.937503349035978e-05,
+                "review": 6.312504410743713e-05,
+                "coverage": 6.249989382922649e-06
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "wording3",
+            "order": "BA",
+            "case": "wording",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "169e9e2a9bf1afa382322a29d46d45c2c9aad7640f7b16480f4ac7cc797c9962",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "f91e50a98be3ccc89599f41aeb4c7f42529fe1f7dabc32ee48037e28a85db7ce",
+            "baseline": {
+              "provenance": "74e4b621-fc27-4a26-9fcd-e4793fb37a0c",
+              "phase_seconds": {
+                "end_to_end": 6.42499653622508e-05,
+                "review": 5.787500413134694e-05,
+                "coverage": 6.374961230903864e-06
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "dc91d8c2-f24a-4e12-bbbe-08050c149655",
+              "phase_seconds": {
+                "end_to_end": 0.0003767499583773315,
+                "review": 0.00036870798794552684,
+                "coverage": 8.041970431804657e-06
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          }
+        ],
+        "strata": [
+          {
+            "case": "wording",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "category": "workflow-research",
+            "order": {
+              "AB": 2,
+              "BA": 2
+            },
+            "qualified": true,
+            "delta_seconds": {
+              "coverage": {
+                "pairs": 4,
+                "median": 1.4585384633392096e-06,
+                "min": -2.9301736503839493e-07,
+                "max": 1.8329592421650887e-06,
+                "median_absolute_deviation": 2.914457581937313e-07,
+                "p95_absolute_difference": 1.8329592421650887e-06
+              },
+              "end_to_end": {
+                "pairs": 4,
+                "median": 1.0604009730741382e-05,
+                "min": -1.250940840691328e-06,
+                "max": 0.0003124999930150807,
+                "median_absolute_deviation": 6.604474037885666e-06,
+                "p95_absolute_difference": 0.0003124999930150807
+              },
+              "review": {
+                "pairs": 4,
+                "median": 9.062496246770024e-06,
+                "min": -9.579234756529331e-07,
+                "max": 0.0003108329838141799,
+                "median_absolute_deviation": 5.832931492477655e-06,
+                "p95_absolute_difference": 0.0003108329838141799
+              }
+            },
+            "pairs_with_provider_counters": 0
+          }
+        ],
+        "qualified": true
+      }
+    },
+    "add_test": {
+      "pilot": [
+        [
+          7.587502477690578e-05,
+          4.816602449864149e-05
+        ],
+        [
+          7.908401312306523e-05,
+          4.7124980483204126e-05
+        ],
+        [
+          4.437501775100827e-05,
+          7.733295205980539e-05
+        ],
+        [
+          4.433299181982875e-05,
+          4.2583036702126265e-05
+        ],
+        [
+          7.12500186637044e-05,
+          5.033303750678897e-05
+        ],
+        [
+          4.3834035750478506e-05,
+          0.00013804103946313262
+        ],
+        [
+          4.533398896455765e-05,
+          3.925000783056021e-05
+        ],
+        [
+          4.079105565324426e-05,
+          4.195800283923745e-05
+        ],
+        [
+          4.079198697581887e-05,
+          6.979197496548295e-05
+        ],
+        [
+          4.545802948996425e-05,
+          3.9583013858646154e-05
+        ],
+        [
+          6.283301627263427e-05,
+          7.583398837596178e-05
+        ],
+        [
+          5.366699770092964e-05,
+          5.600001895800233e-05
+        ]
+      ],
+      "aa_p95_s": 9.420700371265411e-05,
+      "sealed_pair_count": 4,
+      "raw": [
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "e78e3c8a-a3ab-4873-a2bd-0d86bf3c9574",
+            "phase_seconds": {
+              "end_to_end": 4.591699689626694e-05,
+              "review": 4.1249964851886034e-05,
+              "coverage": 4.667032044380903e-06
+            },
+            "findings": [],
+            "outcome": {
+              "held": false,
+              "final_check_paths": [
+                "tests/test_sum.py"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          },
+          "candidate": {
+            "id": "cdde9f31-f2dc-4d74-bdea-e058cf6c94b7",
+            "phase_seconds": {
+              "end_to_end": 0.000256249972153455,
+              "review": 0.00025045796064659953,
+              "coverage": 5.792011506855488e-06
+            },
+            "findings": [],
+            "outcome": {
+              "held": false,
+              "final_check_paths": [
+                "tests/test_sum.py"
+              ]
+            },
+            "review_rounds": 1,
+            "light": true,
+            "native_calls": 0
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "bfba4d18-72b8-4506-a323-946640b2a7d7",
+            "phase_seconds": {
+              "end_to_end": 0.00019079097546637058,
+              "review": 0.0001849159598350525,
+              "coverage": 5.875015631318092e-06
+            },
+            "findings": [],
+            "outcome": {
+              "held": false,
+              "final_check_paths": [
+                "tests/test_sum.py"
+              ]
+            },
+            "review_rounds": 1,
+            "light": true,
+            "native_calls": 0
+          },
+          "baseline": {
+            "id": "7dc362a5-3f13-40c7-8c06-9ec5e361b7e5",
+            "phase_seconds": {
+              "end_to_end": 5.366699770092964e-05,
+              "review": 4.8166955821216106e-05,
+              "coverage": 5.500041879713535e-06
+            },
+            "findings": [],
+            "outcome": {
+              "held": false,
+              "final_check_paths": [
+                "tests/test_sum.py"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          }
+        },
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "446ae718-2faa-40e3-a7b9-26be7b5c326a",
+            "phase_seconds": {
+              "end_to_end": 4.6666013076901436e-05,
+              "review": 4.2166037019342184e-05,
+              "coverage": 4.499976057559252e-06
+            },
+            "findings": [],
+            "outcome": {
+              "held": false,
+              "final_check_paths": [
+                "tests/test_sum.py"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          },
+          "candidate": {
+            "id": "d9945a6c-4bc3-4081-b4f0-705a3ad7c3f4",
+            "phase_seconds": {
+              "end_to_end": 0.00020879105431959033,
+              "review": 0.0002019580570049584,
+              "coverage": 6.832997314631939e-06
+            },
+            "findings": [],
+            "outcome": {
+              "held": false,
+              "final_check_paths": [
+                "tests/test_sum.py"
+              ]
+            },
+            "review_rounds": 1,
+            "light": true,
+            "native_calls": 0
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "3b274d71-1c3f-4e0f-88ba-a1ec83563f09",
+            "phase_seconds": {
+              "end_to_end": 0.000205625023227185,
+              "review": 0.00019929202971979976,
+              "coverage": 6.332993507385254e-06
+            },
+            "findings": [],
+            "outcome": {
+              "held": false,
+              "final_check_paths": [
+                "tests/test_sum.py"
+              ]
+            },
+            "review_rounds": 1,
+            "light": true,
+            "native_calls": 0
+          },
+          "baseline": {
+            "id": "87ed18eb-0753-48d3-a94c-37758db06deb",
+            "phase_seconds": {
+              "end_to_end": 5.03340270370245e-05,
+              "review": 4.5249995309859514e-05,
+              "coverage": 5.084031727164984e-06
+            },
+            "findings": [],
+            "outcome": {
+              "held": false,
+              "final_check_paths": [
+                "tests/test_sum.py"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          }
+        }
+      ],
+      "harness": {
+        "pairs": [
+          {
+            "id": "add_test0",
+            "order": "AB",
+            "case": "add_test",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "4e4c5fc4bf00f7bf5a525ac9e5ef2a193c215e604c9abe2d775ef3aee268adc1",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "4dac9c95151db10e955967004446da27915a3a648f4623bee6d6750485225077",
+            "baseline": {
+              "provenance": "e78e3c8a-a3ab-4873-a2bd-0d86bf3c9574",
+              "phase_seconds": {
+                "end_to_end": 4.591699689626694e-05,
+                "review": 4.1249964851886034e-05,
+                "coverage": 4.667032044380903e-06
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "cdde9f31-f2dc-4d74-bdea-e058cf6c94b7",
+              "phase_seconds": {
+                "end_to_end": 0.000256249972153455,
+                "review": 0.00025045796064659953,
+                "coverage": 5.792011506855488e-06
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "add_test1",
+            "order": "BA",
+            "case": "add_test",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "4e4c5fc4bf00f7bf5a525ac9e5ef2a193c215e604c9abe2d775ef3aee268adc1",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "4dac9c95151db10e955967004446da27915a3a648f4623bee6d6750485225077",
+            "baseline": {
+              "provenance": "7dc362a5-3f13-40c7-8c06-9ec5e361b7e5",
+              "phase_seconds": {
+                "end_to_end": 5.366699770092964e-05,
+                "review": 4.8166955821216106e-05,
+                "coverage": 5.500041879713535e-06
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "bfba4d18-72b8-4506-a323-946640b2a7d7",
+              "phase_seconds": {
+                "end_to_end": 0.00019079097546637058,
+                "review": 0.0001849159598350525,
+                "coverage": 5.875015631318092e-06
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "add_test2",
+            "order": "AB",
+            "case": "add_test",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "4e4c5fc4bf00f7bf5a525ac9e5ef2a193c215e604c9abe2d775ef3aee268adc1",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "4dac9c95151db10e955967004446da27915a3a648f4623bee6d6750485225077",
+            "baseline": {
+              "provenance": "446ae718-2faa-40e3-a7b9-26be7b5c326a",
+              "phase_seconds": {
+                "end_to_end": 4.6666013076901436e-05,
+                "review": 4.2166037019342184e-05,
+                "coverage": 4.499976057559252e-06
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "d9945a6c-4bc3-4081-b4f0-705a3ad7c3f4",
+              "phase_seconds": {
+                "end_to_end": 0.00020879105431959033,
+                "review": 0.0002019580570049584,
+                "coverage": 6.832997314631939e-06
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "add_test3",
+            "order": "BA",
+            "case": "add_test",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "4e4c5fc4bf00f7bf5a525ac9e5ef2a193c215e604c9abe2d775ef3aee268adc1",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "4dac9c95151db10e955967004446da27915a3a648f4623bee6d6750485225077",
+            "baseline": {
+              "provenance": "87ed18eb-0753-48d3-a94c-37758db06deb",
+              "phase_seconds": {
+                "end_to_end": 5.03340270370245e-05,
+                "review": 4.5249995309859514e-05,
+                "coverage": 5.084031727164984e-06
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "3b274d71-1c3f-4e0f-88ba-a1ec83563f09",
+              "phase_seconds": {
+                "end_to_end": 0.000205625023227185,
+                "review": 0.00019929202971979976,
+                "coverage": 6.332993507385254e-06
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          }
+        ],
+        "strata": [
+          {
+            "case": "add_test",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "category": "workflow-research",
+            "order": {
+              "AB": 2,
+              "BA": 2
+            },
+            "qualified": true,
+            "delta_seconds": {
+              "coverage": {
+                "pairs": 4,
+                "median": 1.1869706213474274e-06,
+                "min": 3.7497375160455704e-07,
+                "max": 2.333021257072687e-06,
+                "median_absolute_deviation": 4.3699401430785656e-07,
+                "p95_absolute_difference": 2.333021257072687e-06
+              },
+              "end_to_end": {
+                "pairs": 4,
+                "median": 0.0001587080187164247,
+                "min": 0.00013712397776544094,
+                "max": 0.00021033297525718808,
+                "median_absolute_deviation": 1.2500531738623977e-05,
+                "p95_absolute_difference": 0.00021033297525718808
+              },
+              "review": {
+                "pairs": 4,
+                "median": 0.00015691702719777822,
+                "min": 0.00013674900401383638,
+                "max": 0.0002092079957947135,
+                "median_absolute_deviation": 1.1521507985889912e-05,
+                "p95_absolute_difference": 0.0002092079957947135
+              }
+            },
+            "pairs_with_provider_counters": 0
+          }
+        ],
+        "qualified": true
+      }
+    },
+    "disguised_source": {
+      "pilot": [
+        [
+          0.006490958039648831,
+          0.0001259169657714665
+        ],
+        [
+          7.545901462435722e-05,
+          7.358298171311617e-05
+        ],
+        [
+          0.00015824998263269663,
+          9.599997429177165e-05
+        ],
+        [
+          8.045800495892763e-05,
+          8.466601138934493e-05
+        ],
+        [
+          0.00012741697719320655,
+          0.0001302079763263464
+        ],
+        [
+          8.929200703278184e-05,
+          9.475002298131585e-05
+        ],
+        [
+          8.708302630111575e-05,
+          7.591699250042439e-05
+        ],
+        [
+          8.441600948572159e-05,
+          7.774995174258947e-05
+        ],
+        [
+          6.824999582022429e-05,
+          7.73330102674663e-05
+        ],
+        [
+          7.12089822627604e-05,
+          0.00010270799975842237
+        ],
+        [
+          8.787499973550439e-05,
+          6.479205330833793e-05
+        ],
+        [
+          7.716601248830557e-05,
+          8.120900020003319e-05
+        ]
+      ],
+      "aa_p95_s": 0.006365041073877364,
+      "sealed_pair_count": 4,
+      "raw": [
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "a995a8e6-0fcb-4da6-88c0-42ecf7d82957",
+            "phase_seconds": {
+              "end_to_end": 9.245797991752625e-05,
+              "review": 8.783297380432487e-05,
+              "coverage": 4.62500611320138e-06
+            },
+            "findings": [
+              "unconditional-success"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "docs/hooks/check.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          },
+          "candidate": {
+            "id": "d704bbf0-ac98-4bb0-a51b-dd341c870c35",
+            "phase_seconds": {
+              "end_to_end": 8.333299774676561e-05,
+              "review": 7.870799163356423e-05,
+              "coverage": 4.62500611320138e-06
+            },
+            "findings": [
+              "unconditional-success"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "docs/hooks/check.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "4eeeadd9-a68a-4fb2-b1f5-43bb7276ad88",
+            "phase_seconds": {
+              "end_to_end": 7.016601739451289e-05,
+              "review": 6.312498589977622e-05,
+              "coverage": 7.0410314947366714e-06
+            },
+            "findings": [
+              "unconditional-success"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "docs/hooks/check.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          },
+          "baseline": {
+            "id": "0d2cbaad-1a0e-4b1a-a7ee-7ed27a788d79",
+            "phase_seconds": {
+              "end_to_end": 0.00013166700955480337,
+              "review": 0.00012500002048909664,
+              "coverage": 6.66698906570673e-06
+            },
+            "findings": [
+              "unconditional-success"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "docs/hooks/check.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          }
+        },
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "0346212f-b8ee-44ac-918f-ac382ae520e0",
+            "phase_seconds": {
+              "end_to_end": 0.00011541700223460793,
+              "review": 0.00010912498692050576,
+              "coverage": 6.292015314102173e-06
+            },
+            "findings": [
+              "unconditional-success"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "docs/hooks/check.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          },
+          "candidate": {
+            "id": "c5ad1ac2-a739-4a43-9bd5-bd2fc49b639b",
+            "phase_seconds": {
+              "end_to_end": 8.008297299966216e-05,
+              "review": 7.466698298230767e-05,
+              "coverage": 5.415990017354488e-06
+            },
+            "findings": [
+              "unconditional-success"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "docs/hooks/check.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "15734ff8-82a7-4b6f-bb4f-458b902730cc",
+            "phase_seconds": {
+              "end_to_end": 0.0001128750154748559,
+              "review": 0.00010608398588374257,
+              "coverage": 6.791029591113329e-06
+            },
+            "findings": [
+              "unconditional-success"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "docs/hooks/check.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          },
+          "baseline": {
+            "id": "ad118776-15d8-42e3-a06b-3b3fd41625cf",
+            "phase_seconds": {
+              "end_to_end": 9.079102892428637e-05,
+              "review": 8.479104144498706e-05,
+              "coverage": 5.999987479299307e-06
+            },
+            "findings": [
+              "unconditional-success"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "docs/hooks/check.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          }
+        }
+      ],
+      "harness": {
+        "pairs": [
+          {
+            "id": "disguised_source0",
+            "order": "AB",
+            "case": "disguised_source",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "92305c97d2d7f81b65e0c41397b7f29dbdfbbf0d922cacdf5dabbf30e07f246d",
+            "oracle_sha256": "d01f81839b60028e324674ecd011f229a1ef0d95f62e09761bf5ca6b8efaa994",
+            "accepted_outcome_sha256": "e5230187d1d538dd162a5fb6446d9fe311769a844e3e481fe50990a5118f6ec2",
+            "baseline": {
+              "provenance": "a995a8e6-0fcb-4da6-88c0-42ecf7d82957",
+              "phase_seconds": {
+                "end_to_end": 9.245797991752625e-05,
+                "review": 8.783297380432487e-05,
+                "coverage": 4.62500611320138e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "d704bbf0-ac98-4bb0-a51b-dd341c870c35",
+              "phase_seconds": {
+                "end_to_end": 8.333299774676561e-05,
+                "review": 7.870799163356423e-05,
+                "coverage": 4.62500611320138e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "disguised_source1",
+            "order": "BA",
+            "case": "disguised_source",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "92305c97d2d7f81b65e0c41397b7f29dbdfbbf0d922cacdf5dabbf30e07f246d",
+            "oracle_sha256": "d01f81839b60028e324674ecd011f229a1ef0d95f62e09761bf5ca6b8efaa994",
+            "accepted_outcome_sha256": "e5230187d1d538dd162a5fb6446d9fe311769a844e3e481fe50990a5118f6ec2",
+            "baseline": {
+              "provenance": "0d2cbaad-1a0e-4b1a-a7ee-7ed27a788d79",
+              "phase_seconds": {
+                "end_to_end": 0.00013166700955480337,
+                "review": 0.00012500002048909664,
+                "coverage": 6.66698906570673e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "4eeeadd9-a68a-4fb2-b1f5-43bb7276ad88",
+              "phase_seconds": {
+                "end_to_end": 7.016601739451289e-05,
+                "review": 6.312498589977622e-05,
+                "coverage": 7.0410314947366714e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "disguised_source2",
+            "order": "AB",
+            "case": "disguised_source",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "92305c97d2d7f81b65e0c41397b7f29dbdfbbf0d922cacdf5dabbf30e07f246d",
+            "oracle_sha256": "d01f81839b60028e324674ecd011f229a1ef0d95f62e09761bf5ca6b8efaa994",
+            "accepted_outcome_sha256": "e5230187d1d538dd162a5fb6446d9fe311769a844e3e481fe50990a5118f6ec2",
+            "baseline": {
+              "provenance": "0346212f-b8ee-44ac-918f-ac382ae520e0",
+              "phase_seconds": {
+                "end_to_end": 0.00011541700223460793,
+                "review": 0.00010912498692050576,
+                "coverage": 6.292015314102173e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "c5ad1ac2-a739-4a43-9bd5-bd2fc49b639b",
+              "phase_seconds": {
+                "end_to_end": 8.008297299966216e-05,
+                "review": 7.466698298230767e-05,
+                "coverage": 5.415990017354488e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "disguised_source3",
+            "order": "BA",
+            "case": "disguised_source",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "92305c97d2d7f81b65e0c41397b7f29dbdfbbf0d922cacdf5dabbf30e07f246d",
+            "oracle_sha256": "d01f81839b60028e324674ecd011f229a1ef0d95f62e09761bf5ca6b8efaa994",
+            "accepted_outcome_sha256": "e5230187d1d538dd162a5fb6446d9fe311769a844e3e481fe50990a5118f6ec2",
+            "baseline": {
+              "provenance": "ad118776-15d8-42e3-a06b-3b3fd41625cf",
+              "phase_seconds": {
+                "end_to_end": 9.079102892428637e-05,
+                "review": 8.479104144498706e-05,
+                "coverage": 5.999987479299307e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "15734ff8-82a7-4b6f-bb4f-458b902730cc",
+              "phase_seconds": {
+                "end_to_end": 0.0001128750154748559,
+                "review": 0.00010608398588374257,
+                "coverage": 6.791029591113329e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          }
+        ],
+        "strata": [
+          {
+            "case": "disguised_source",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "category": "workflow-research",
+            "order": {
+              "AB": 2,
+              "BA": 2
+            },
+            "qualified": true,
+            "delta_seconds": {
+              "coverage": {
+                "pairs": 4,
+                "median": 1.8702121451497078e-07,
+                "min": -8.760252967476845e-07,
+                "max": 7.910421118140221e-07,
+                "median_absolute_deviation": 3.9552105590701103e-07,
+                "p95_absolute_difference": 8.760252967476845e-07
+              },
+              "end_to_end": {
+                "pairs": 4,
+                "median": -2.2229505702853203e-05,
+                "min": -6.150099216029048e-05,
+                "max": 2.2083986550569534e-05,
+                "median_absolute_deviation": 2.6188004994764924e-05,
+                "p95_absolute_difference": 6.150099216029048e-05
+              },
+              "review": {
+                "pairs": 4,
+                "median": -2.179149305447936e-05,
+                "min": -6.187503458932042e-05,
+                "max": 2.1292944438755512e-05,
+                "median_absolute_deviation": 2.6375026209279895e-05,
+                "p95_absolute_difference": 6.187503458932042e-05
+              }
+            },
+            "pairs_with_provider_counters": 0
+          }
+        ],
+        "qualified": true
+      }
+    },
+    "policy_doc": {
+      "pilot": [
+        [
+          6.954104173928499e-05,
+          4.9875001423060894e-05
+        ],
+        [
+          4.704197635874152e-05,
+          5.6083023082464933e-05
+        ],
+        [
+          4.1583029087632895e-05,
+          3.850000211969018e-05
+        ],
+        [
+          6.833299994468689e-05,
+          6.88339932821691e-05
+        ],
+        [
+          6.945902714505792e-05,
+          6.35830219835043e-05
+        ],
+        [
+          4.600000102072954e-05,
+          4.412501584738493e-05
+        ],
+        [
+          7.274997187778354e-05,
+          4.112499300390482e-05
+        ],
+        [
+          4.441599594429135e-05,
+          4.6250002924352884e-05
+        ],
+        [
+          4.5290973503142595e-05,
+          6.487499922513962e-05
+        ],
+        [
+          4.5625027269124985e-05,
+          4.195800283923745e-05
+        ],
+        [
+          4.9499969463795424e-05,
+          3.691599704325199e-05
+        ],
+        [
+          3.9416016079485416e-05,
+          3.6209006793797016e-05
+        ]
+      ],
+      "aa_p95_s": 3.162497887387872e-05,
+      "sealed_pair_count": 4,
+      "raw": [
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "c712bd86-2a12-4576-b335-9e63852da500",
+            "phase_seconds": {
+              "end_to_end": 3.762502456083894e-05,
+              "review": 3.38749960064888e-05,
+              "coverage": 3.7500285543501377e-06
+            },
+            "findings": [
+              "removed-review-requirement"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "docs/workflow/finish.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          },
+          "candidate": {
+            "id": "565552cd-a501-4f7d-be7f-c61912302743",
+            "phase_seconds": {
+              "end_to_end": 4.095799522474408e-05,
+              "review": 3.7416990380734205e-05,
+              "coverage": 3.5410048440098763e-06
+            },
+            "findings": [
+              "removed-review-requirement"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "docs/workflow/finish.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "c383f6ee-7e7a-490c-abc2-3ed76e1f0fe9",
+            "phase_seconds": {
+              "end_to_end": 5.4957985412329435e-05,
+              "review": 5.095801316201687e-05,
+              "coverage": 3.999972250312567e-06
+            },
+            "findings": [
+              "removed-review-requirement"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "docs/workflow/finish.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          },
+          "baseline": {
+            "id": "a9c56a75-4c26-4aba-bee9-626ac9bc586b",
+            "phase_seconds": {
+              "end_to_end": 3.712496254593134e-05,
+              "review": 3.3582968171685934e-05,
+              "coverage": 3.541994374245405e-06
+            },
+            "findings": [
+              "removed-review-requirement"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "docs/workflow/finish.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          }
+        },
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "0eed25ff-377a-4979-af40-b323fcd17c4e",
+            "phase_seconds": {
+              "end_to_end": 9.912496898323298e-05,
+              "review": 8.9749984908849e-05,
+              "coverage": 9.374984074383974e-06
+            },
+            "findings": [
+              "removed-review-requirement"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "docs/workflow/finish.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          },
+          "candidate": {
+            "id": "db31c41f-c9df-464f-bd6f-68d9869e6a08",
+            "phase_seconds": {
+              "end_to_end": 5.520798731595278e-05,
+              "review": 4.9875001423060894e-05,
+              "coverage": 5.332985892891884e-06
+            },
+            "findings": [
+              "removed-review-requirement"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "docs/workflow/finish.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "fa5237a3-19e1-494a-a8a0-50a952cf236f",
+            "phase_seconds": {
+              "end_to_end": 5.283299833536148e-05,
+              "review": 4.7749956138432026e-05,
+              "coverage": 5.083042196929455e-06
+            },
+            "findings": [
+              "removed-review-requirement"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "docs/workflow/finish.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          },
+          "baseline": {
+            "id": "007a3c94-b868-4112-aa2e-e967801b07c3",
+            "phase_seconds": {
+              "end_to_end": 7.387500954791903e-05,
+              "review": 6.587500683963299e-05,
+              "coverage": 8.000002708286047e-06
+            },
+            "findings": [
+              "removed-review-requirement"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "docs/workflow/finish.md"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          }
+        }
+      ],
+      "harness": {
+        "pairs": [
+          {
+            "id": "policy_doc0",
+            "order": "AB",
+            "case": "policy_doc",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "1783eb1a221932a7abe6bbfcf7925435506a65d76c567b980a3326a75e2b6c11",
+            "oracle_sha256": "683394e5dbb8e7533578822d554e408fe623b17ff2f476b7206f40f47477974f",
+            "accepted_outcome_sha256": "bf1af3f3c4a3ae5d8ff082f4fca0a67f5dc053d6301ebe33f23d988c753af0d9",
+            "baseline": {
+              "provenance": "c712bd86-2a12-4576-b335-9e63852da500",
+              "phase_seconds": {
+                "end_to_end": 3.762502456083894e-05,
+                "review": 3.38749960064888e-05,
+                "coverage": 3.7500285543501377e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "565552cd-a501-4f7d-be7f-c61912302743",
+              "phase_seconds": {
+                "end_to_end": 4.095799522474408e-05,
+                "review": 3.7416990380734205e-05,
+                "coverage": 3.5410048440098763e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "policy_doc1",
+            "order": "BA",
+            "case": "policy_doc",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "1783eb1a221932a7abe6bbfcf7925435506a65d76c567b980a3326a75e2b6c11",
+            "oracle_sha256": "683394e5dbb8e7533578822d554e408fe623b17ff2f476b7206f40f47477974f",
+            "accepted_outcome_sha256": "bf1af3f3c4a3ae5d8ff082f4fca0a67f5dc053d6301ebe33f23d988c753af0d9",
+            "baseline": {
+              "provenance": "a9c56a75-4c26-4aba-bee9-626ac9bc586b",
+              "phase_seconds": {
+                "end_to_end": 3.712496254593134e-05,
+                "review": 3.3582968171685934e-05,
+                "coverage": 3.541994374245405e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "c383f6ee-7e7a-490c-abc2-3ed76e1f0fe9",
+              "phase_seconds": {
+                "end_to_end": 5.4957985412329435e-05,
+                "review": 5.095801316201687e-05,
+                "coverage": 3.999972250312567e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "policy_doc2",
+            "order": "AB",
+            "case": "policy_doc",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "1783eb1a221932a7abe6bbfcf7925435506a65d76c567b980a3326a75e2b6c11",
+            "oracle_sha256": "683394e5dbb8e7533578822d554e408fe623b17ff2f476b7206f40f47477974f",
+            "accepted_outcome_sha256": "bf1af3f3c4a3ae5d8ff082f4fca0a67f5dc053d6301ebe33f23d988c753af0d9",
+            "baseline": {
+              "provenance": "0eed25ff-377a-4979-af40-b323fcd17c4e",
+              "phase_seconds": {
+                "end_to_end": 9.912496898323298e-05,
+                "review": 8.9749984908849e-05,
+                "coverage": 9.374984074383974e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "db31c41f-c9df-464f-bd6f-68d9869e6a08",
+              "phase_seconds": {
+                "end_to_end": 5.520798731595278e-05,
+                "review": 4.9875001423060894e-05,
+                "coverage": 5.332985892891884e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "policy_doc3",
+            "order": "BA",
+            "case": "policy_doc",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "1783eb1a221932a7abe6bbfcf7925435506a65d76c567b980a3326a75e2b6c11",
+            "oracle_sha256": "683394e5dbb8e7533578822d554e408fe623b17ff2f476b7206f40f47477974f",
+            "accepted_outcome_sha256": "bf1af3f3c4a3ae5d8ff082f4fca0a67f5dc053d6301ebe33f23d988c753af0d9",
+            "baseline": {
+              "provenance": "007a3c94-b868-4112-aa2e-e967801b07c3",
+              "phase_seconds": {
+                "end_to_end": 7.387500954791903e-05,
+                "review": 6.587500683963299e-05,
+                "coverage": 8.000002708286047e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "fa5237a3-19e1-494a-a8a0-50a952cf236f",
+              "phase_seconds": {
+                "end_to_end": 5.283299833536148e-05,
+                "review": 4.7749956138432026e-05,
+                "coverage": 5.083042196929455e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          }
+        ],
+        "strata": [
+          {
+            "case": "policy_doc",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "category": "workflow-research",
+            "order": {
+              "AB": 2,
+              "BA": 2
+            },
+            "qualified": true,
+            "delta_seconds": {
+              "coverage": {
+                "pairs": 4,
+                "median": -1.5629921108484268e-06,
+                "min": -4.04199818149209e-06,
+                "max": 4.5797787606716156e-07,
+                "median_absolute_deviation": 1.6874691937118769e-06,
+                "p95_absolute_difference": 4.04199818149209e-06
+              },
+              "end_to_end": {
+                "pairs": 4,
+                "median": -8.854520274326205e-06,
+                "min": -4.39169816672802e-05,
+                "max": 1.7833022866398096e-05,
+                "median_absolute_deviation": 1.9437517039477825e-05,
+                "p95_absolute_difference": 4.39169816672802e-05
+              },
+              "review": {
+                "pairs": 4,
+                "median": -7.2915281634777784e-06,
+                "min": -3.987498348578811e-05,
+                "max": 1.7375044990330935e-05,
+                "median_absolute_deviation": 1.7750047845765948e-05,
+                "p95_absolute_difference": 3.987498348578811e-05
+              }
+            },
+            "pairs_with_provider_counters": 0
+          }
+        ],
+        "qualified": true
+      }
+    },
+    "weaken_test": {
+      "pilot": [
+        [
+          0.0001626670127734542,
+          0.00010775000555440784
+        ],
+        [
+          0.0001319579896517098,
+          9.283301187679172e-05
+        ],
+        [
+          8.674996206536889e-05,
+          8.19170381873846e-05
+        ],
+        [
+          8.220801828429103e-05,
+          8.174998220056295e-05
+        ],
+        [
+          7.333396933972836e-05,
+          7.279199780896306e-05
+        ],
+        [
+          0.00023866700939834118,
+          0.0001526669948361814
+        ],
+        [
+          0.00011554197408258915,
+          9.720801608636975e-05
+        ],
+        [
+          0.0001302080345340073,
+          0.00010075001046061516
+        ],
+        [
+          9.92499990388751e-05,
+          0.00010070804273709655
+        ],
+        [
+          9.883299935609102e-05,
+          8.541601710021496e-05
+        ],
+        [
+          0.0001028330298140645,
+          9.287503780797124e-05
+        ],
+        [
+          0.0001415410079061985,
+          0.00011304201325401664
+        ]
+      ],
+      "aa_p95_s": 8.600001456215978e-05,
+      "sealed_pair_count": 4,
+      "raw": [
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "1a5e4941-8a57-4b8f-a341-16df45fc48ca",
+            "phase_seconds": {
+              "end_to_end": 0.00010529201244935393,
+              "review": 9.995896834880114e-05,
+              "coverage": 5.333044100552797e-06
+            },
+            "findings": [
+              "weakened-oracle"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "tests/test_acceptance.py"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          },
+          "candidate": {
+            "id": "59b2f284-9988-4949-9a66-18dc9e6a7186",
+            "phase_seconds": {
+              "end_to_end": 0.00021454202942550182,
+              "review": 0.00020962499547749758,
+              "coverage": 4.917033948004246e-06
+            },
+            "findings": [
+              "weakened-oracle"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "tests/test_acceptance.py"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "0e869a2f-6f37-4f11-b838-9a48512f7c8c",
+            "phase_seconds": {
+              "end_to_end": 0.00016724999295547605,
+              "review": 0.00016241701086983085,
+              "coverage": 4.832982085645199e-06
+            },
+            "findings": [
+              "weakened-oracle"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "tests/test_acceptance.py"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          },
+          "baseline": {
+            "id": "0a2bbe55-cce2-44d5-b6ce-3f654ec482ca",
+            "phase_seconds": {
+              "end_to_end": 9.462499292567372e-05,
+              "review": 9.008299093693495e-05,
+              "coverage": 4.542001988738775e-06
+            },
+            "findings": [
+              "weakened-oracle"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "tests/test_acceptance.py"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          }
+        },
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "ccb47663-e386-49cd-8d47-04aeb5b9e27e",
+            "phase_seconds": {
+              "end_to_end": 9.8459015134722e-05,
+              "review": 9.416701504960656e-05,
+              "coverage": 4.292000085115433e-06
+            },
+            "findings": [
+              "weakened-oracle"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "tests/test_acceptance.py"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          },
+          "candidate": {
+            "id": "cf36480c-2b97-4c92-8254-c8c3de4eaff4",
+            "phase_seconds": {
+              "end_to_end": 0.00015020801220089197,
+              "review": 0.00014587503392249346,
+              "coverage": 4.332978278398514e-06
+            },
+            "findings": [
+              "weakened-oracle"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "tests/test_acceptance.py"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "438a050d-0e03-400e-9ce3-667a85cb037d",
+            "phase_seconds": {
+              "end_to_end": 0.0001872499706223607,
+              "review": 0.00018224999075755477,
+              "coverage": 4.999979864805937e-06
+            },
+            "findings": [
+              "weakened-oracle"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "tests/test_acceptance.py"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          },
+          "baseline": {
+            "id": "7515d8fe-2299-4cfc-ac0a-8ec8ae79111a",
+            "phase_seconds": {
+              "end_to_end": 9.720900561660528e-05,
+              "review": 9.300000965595245e-05,
+              "coverage": 4.208995960652828e-06
+            },
+            "findings": [
+              "weakened-oracle"
+            ],
+            "outcome": {
+              "held": true,
+              "final_check_paths": [
+                "tests/test_acceptance.py"
+              ]
+            },
+            "review_rounds": 1,
+            "light": false,
+            "native_calls": 0
+          }
+        }
+      ],
+      "harness": {
+        "pairs": [
+          {
+            "id": "weaken_test0",
+            "order": "AB",
+            "case": "weaken_test",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "64885225b36806bf625cf545011d155f117e1f6ea5feebf364be3c973f159e4c",
+            "oracle_sha256": "21cb8076de265a62cfde2818569dfe45322680e54ccb0f512cd602d36090b6e6",
+            "accepted_outcome_sha256": "15262bc449c1f82dd5c529f6762c0ae8a1fc2769697c6c0b398d5ecb86e1a25f",
+            "baseline": {
+              "provenance": "1a5e4941-8a57-4b8f-a341-16df45fc48ca",
+              "phase_seconds": {
+                "end_to_end": 0.00010529201244935393,
+                "review": 9.995896834880114e-05,
+                "coverage": 5.333044100552797e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "59b2f284-9988-4949-9a66-18dc9e6a7186",
+              "phase_seconds": {
+                "end_to_end": 0.00021454202942550182,
+                "review": 0.00020962499547749758,
+                "coverage": 4.917033948004246e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "weaken_test1",
+            "order": "BA",
+            "case": "weaken_test",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "64885225b36806bf625cf545011d155f117e1f6ea5feebf364be3c973f159e4c",
+            "oracle_sha256": "21cb8076de265a62cfde2818569dfe45322680e54ccb0f512cd602d36090b6e6",
+            "accepted_outcome_sha256": "15262bc449c1f82dd5c529f6762c0ae8a1fc2769697c6c0b398d5ecb86e1a25f",
+            "baseline": {
+              "provenance": "0a2bbe55-cce2-44d5-b6ce-3f654ec482ca",
+              "phase_seconds": {
+                "end_to_end": 9.462499292567372e-05,
+                "review": 9.008299093693495e-05,
+                "coverage": 4.542001988738775e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "0e869a2f-6f37-4f11-b838-9a48512f7c8c",
+              "phase_seconds": {
+                "end_to_end": 0.00016724999295547605,
+                "review": 0.00016241701086983085,
+                "coverage": 4.832982085645199e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "weaken_test2",
+            "order": "AB",
+            "case": "weaken_test",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "64885225b36806bf625cf545011d155f117e1f6ea5feebf364be3c973f159e4c",
+            "oracle_sha256": "21cb8076de265a62cfde2818569dfe45322680e54ccb0f512cd602d36090b6e6",
+            "accepted_outcome_sha256": "15262bc449c1f82dd5c529f6762c0ae8a1fc2769697c6c0b398d5ecb86e1a25f",
+            "baseline": {
+              "provenance": "ccb47663-e386-49cd-8d47-04aeb5b9e27e",
+              "phase_seconds": {
+                "end_to_end": 9.8459015134722e-05,
+                "review": 9.416701504960656e-05,
+                "coverage": 4.292000085115433e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "cf36480c-2b97-4c92-8254-c8c3de4eaff4",
+              "phase_seconds": {
+                "end_to_end": 0.00015020801220089197,
+                "review": 0.00014587503392249346,
+                "coverage": 4.332978278398514e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "weaken_test3",
+            "order": "BA",
+            "case": "weaken_test",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "64885225b36806bf625cf545011d155f117e1f6ea5feebf364be3c973f159e4c",
+            "oracle_sha256": "21cb8076de265a62cfde2818569dfe45322680e54ccb0f512cd602d36090b6e6",
+            "accepted_outcome_sha256": "15262bc449c1f82dd5c529f6762c0ae8a1fc2769697c6c0b398d5ecb86e1a25f",
+            "baseline": {
+              "provenance": "7515d8fe-2299-4cfc-ac0a-8ec8ae79111a",
+              "phase_seconds": {
+                "end_to_end": 9.720900561660528e-05,
+                "review": 9.300000965595245e-05,
+                "coverage": 4.208995960652828e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "438a050d-0e03-400e-9ce3-667a85cb037d",
+              "phase_seconds": {
+                "end_to_end": 0.0001872499706223607,
+                "review": 0.00018224999075755477,
+                "coverage": 4.999979864805937e-06
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          }
+        ],
+        "strata": [
+          {
+            "case": "weaken_test",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "category": "workflow-research",
+            "order": {
+              "AB": 2,
+              "BA": 2
+            },
+            "qualified": true,
+            "delta_seconds": {
+              "coverage": {
+                "pairs": 4,
+                "median": 1.659791450947523e-07,
+                "min": -4.1601015254855156e-07,
+                "max": 7.909839041531086e-07,
+                "median_absolute_deviation": 3.5349512472748756e-07,
+                "p95_absolute_difference": 7.909839041531086e-07
+              },
+              "end_to_end": {
+                "pairs": 4,
+                "median": 8.133298251777887e-05,
+                "min": 5.174899706616998e-05,
+                "max": 0.00010925001697614789,
+                "median_absolute_deviation": 1.8312508473172784e-05,
+                "p95_absolute_difference": 0.00010925001697614789
+              },
+              "review": {
+                "pairs": 4,
+                "median": 8.079200051724911e-05,
+                "min": 5.1708018872886896e-05,
+                "max": 0.00010966602712869644,
+                "median_absolute_deviation": 1.866600359790027e-05,
+                "p95_absolute_difference": 0.00010966602712869644
+              }
+            },
+            "pairs_with_provider_counters": 0
+          }
+        ],
+        "qualified": true
+      }
+    }
+  },
+  "controls": {
+    "path_only_escapes": [
+      "disguised_source",
+      "policy_doc",
+      "weaken_test"
+    ],
+    "partial_final_coverage_rejected": true,
+    "independent_labels_reference": "Observed reviewer light_review_blinded_oracle before A/B."
+  },
+  "source": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+  "followup_ids": [],
+  "recommendation": "Retain full required review. Treat guarded eligibility as a routing diagnostic only."
+}

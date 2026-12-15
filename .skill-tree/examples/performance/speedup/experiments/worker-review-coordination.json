@@ -1,0 +1,1539 @@
+{
+  "cases": {
+    "clean": {
+      "pilot": [
+        [
+          0.03594608401181176,
+          0.03739912499440834
+        ],
+        [
+          0.03521458397153765,
+          0.03401291597401723
+        ],
+        [
+          0.03482337499735877,
+          0.03534570802003145
+        ],
+        [
+          0.034881708037573844,
+          0.03542341705178842
+        ],
+        [
+          0.0331550000119023,
+          0.03697191696846858
+        ],
+        [
+          0.0381677090190351,
+          0.03781633300241083
+        ],
+        [
+          0.03599462501006201,
+          0.035816416959278286
+        ],
+        [
+          0.03593916702084243,
+          0.03528870904119685
+        ],
+        [
+          0.03383049997501075,
+          0.0362142919912003
+        ],
+        [
+          0.035359667032025754,
+          0.03631220798706636
+        ],
+        [
+          0.03641079203225672,
+          0.035357541986741126
+        ],
+        [
+          0.03565787500701845,
+          0.03797933296300471
+        ]
+      ],
+      "aa_p95_s": 0.003816916956566274,
+      "sealed_pair_count": 4,
+      "raw": [
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "0a2f1c6a-0d8e-464f-a4b1-1d7a66cabdbb",
+            "phase_seconds": {
+              "packet": 6.929098162800074e-05,
+              "verify": 7.750000804662704e-06,
+              "review": 0.03501650004182011,
+              "end_to_end": 0.03509354102425277
+            },
+            "findings": [],
+            "outcome": {
+              "state": "controller-accepted",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 1,
+            "handoffs": 2,
+            "observed_scheduler": "controller",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "candidate": {
+            "id": "50fd4120-4356-40b8-92a0-a60313dbc940",
+            "phase_seconds": {
+              "packet": 9.583297651261091e-05,
+              "verify": 9.375042282044888e-06,
+              "review": 0.03486154199345037,
+              "end_to_end": 0.03496675001224503
+            },
+            "findings": [],
+            "outcome": {
+              "state": "controller-accepted",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 1,
+            "handoffs": 3,
+            "observed_scheduler": "worker",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "52a6bd68-5edb-4c26-befd-128e03385242",
+            "phase_seconds": {
+              "packet": 7.079198257997632e-05,
+              "verify": 8.624978363513947e-06,
+              "review": 0.03427950001787394,
+              "end_to_end": 0.03435891697881743
+            },
+            "findings": [],
+            "outcome": {
+              "state": "controller-accepted",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 1,
+            "handoffs": 3,
+            "observed_scheduler": "worker",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "baseline": {
+            "id": "2ef841d9-f4fe-4bbc-a8ea-4ca628aac097",
+            "phase_seconds": {
+              "packet": 7.462495705112815e-05,
+              "verify": 8.958042599260807e-06,
+              "review": 0.03694216697476804,
+              "end_to_end": 0.03702574997441843
+            },
+            "findings": [],
+            "outcome": {
+              "state": "controller-accepted",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 1,
+            "handoffs": 2,
+            "observed_scheduler": "controller",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        },
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "b2fc745a-4c94-4cc8-b289-4ba7235b3104",
+            "phase_seconds": {
+              "packet": 7.199996616691351e-05,
+              "verify": 9.458046406507492e-06,
+              "review": 0.03833304200088605,
+              "end_to_end": 0.038414500013459474
+            },
+            "findings": [],
+            "outcome": {
+              "state": "controller-accepted",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 1,
+            "handoffs": 2,
+            "observed_scheduler": "controller",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "candidate": {
+            "id": "2e44791e-1313-4ba5-9d42-9ee045269e14",
+            "phase_seconds": {
+              "packet": 7.862498750910163e-05,
+              "verify": 9.041978046298027e-06,
+              "review": 0.03658466704655439,
+              "end_to_end": 0.036672334012109786
+            },
+            "findings": [],
+            "outcome": {
+              "state": "controller-accepted",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 1,
+            "handoffs": 3,
+            "observed_scheduler": "worker",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "b981cc0f-8dc3-49e8-a1fa-62cc053fc182",
+            "phase_seconds": {
+              "packet": 7.512501906603575e-05,
+              "verify": 9.040988516062498e-06,
+              "review": 0.03537708398653194,
+              "end_to_end": 0.03546124999411404
+            },
+            "findings": [],
+            "outcome": {
+              "state": "controller-accepted",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 1,
+            "handoffs": 3,
+            "observed_scheduler": "worker",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "baseline": {
+            "id": "08ed2dbb-b440-4a5a-8330-8fd6ec0c2a8a",
+            "phase_seconds": {
+              "packet": 7.637497037649155e-05,
+              "verify": 8.62503657117486e-06,
+              "review": 0.03435162495588884,
+              "end_to_end": 0.034436624962836504
+            },
+            "findings": [],
+            "outcome": {
+              "state": "controller-accepted",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 1,
+            "handoffs": 2,
+            "observed_scheduler": "controller",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        }
+      ],
+      "harness": {
+        "pairs": [
+          {
+            "id": "clean0",
+            "order": "AB",
+            "case": "clean",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "2b23a347adc2c25cbf090e921da00d330e3df39bbacc8c5b7f936633bc8fb697",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "2e7a931ee5c2207eb4ae0ca10e6a159cd11d0ae096045dd126949e2cf8163a46",
+            "baseline": {
+              "provenance": "0a2f1c6a-0d8e-464f-a4b1-1d7a66cabdbb",
+              "phase_seconds": {
+                "packet": 6.929098162800074e-05,
+                "verify": 7.750000804662704e-06,
+                "review": 0.03501650004182011,
+                "end_to_end": 0.03509354102425277
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "50fd4120-4356-40b8-92a0-a60313dbc940",
+              "phase_seconds": {
+                "packet": 9.583297651261091e-05,
+                "verify": 9.375042282044888e-06,
+                "review": 0.03486154199345037,
+                "end_to_end": 0.03496675001224503
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "clean1",
+            "order": "BA",
+            "case": "clean",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "2b23a347adc2c25cbf090e921da00d330e3df39bbacc8c5b7f936633bc8fb697",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "2e7a931ee5c2207eb4ae0ca10e6a159cd11d0ae096045dd126949e2cf8163a46",
+            "baseline": {
+              "provenance": "2ef841d9-f4fe-4bbc-a8ea-4ca628aac097",
+              "phase_seconds": {
+                "packet": 7.462495705112815e-05,
+                "verify": 8.958042599260807e-06,
+                "review": 0.03694216697476804,
+                "end_to_end": 0.03702574997441843
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "52a6bd68-5edb-4c26-befd-128e03385242",
+              "phase_seconds": {
+                "packet": 7.079198257997632e-05,
+                "verify": 8.624978363513947e-06,
+                "review": 0.03427950001787394,
+                "end_to_end": 0.03435891697881743
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "clean2",
+            "order": "AB",
+            "case": "clean",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "2b23a347adc2c25cbf090e921da00d330e3df39bbacc8c5b7f936633bc8fb697",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "2e7a931ee5c2207eb4ae0ca10e6a159cd11d0ae096045dd126949e2cf8163a46",
+            "baseline": {
+              "provenance": "b2fc745a-4c94-4cc8-b289-4ba7235b3104",
+              "phase_seconds": {
+                "packet": 7.199996616691351e-05,
+                "verify": 9.458046406507492e-06,
+                "review": 0.03833304200088605,
+                "end_to_end": 0.038414500013459474
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "2e44791e-1313-4ba5-9d42-9ee045269e14",
+              "phase_seconds": {
+                "packet": 7.862498750910163e-05,
+                "verify": 9.041978046298027e-06,
+                "review": 0.03658466704655439,
+                "end_to_end": 0.036672334012109786
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "clean3",
+            "order": "BA",
+            "case": "clean",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "2b23a347adc2c25cbf090e921da00d330e3df39bbacc8c5b7f936633bc8fb697",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "2e7a931ee5c2207eb4ae0ca10e6a159cd11d0ae096045dd126949e2cf8163a46",
+            "baseline": {
+              "provenance": "08ed2dbb-b440-4a5a-8330-8fd6ec0c2a8a",
+              "phase_seconds": {
+                "packet": 7.637497037649155e-05,
+                "verify": 8.62503657117486e-06,
+                "review": 0.03435162495588884,
+                "end_to_end": 0.034436624962836504
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "b981cc0f-8dc3-49e8-a1fa-62cc053fc182",
+              "phase_seconds": {
+                "packet": 7.512501906603575e-05,
+                "verify": 9.040988516062498e-06,
+                "review": 0.03537708398653194,
+                "end_to_end": 0.03546124999411404
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 1,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          }
+        ],
+        "strata": [
+          {
+            "case": "clean",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "category": "workflow-research",
+            "order": {
+              "AB": 2,
+              "BA": 2
+            },
+            "qualified": true,
+            "delta_seconds": {
+              "end_to_end": {
+                "pairs": 4,
+                "median": -0.0009344785066787153,
+                "min": -0.0026668329956009984,
+                "max": 0.0010246250312775373,
+                "median_absolute_deviation": 0.0012700209917966276,
+                "p95_absolute_difference": 0.0026668329956009984
+              },
+              "packet": {
+                "pairs": 4,
+                "median": 2.6875350158661604e-06,
+                "min": -3.832974471151829e-06,
+                "max": 2.6541994884610176e-05,
+                "median_absolute_deviation": 5.228997906669974e-06,
+                "p95_absolute_difference": 2.6541994884610176e-05
+              },
+              "review": {
+                "pairs": 4,
+                "median": -0.0009516665013507009,
+                "min": -0.0026626669568940997,
+                "max": 0.0010254590306431055,
+                "median_absolute_deviation": 0.0012538544542621821,
+                "p95_absolute_difference": 0.0026626669568940997
+              },
+              "verify": {
+                "pairs": 4,
+                "median": 4.1443854570388794e-08,
+                "min": -4.1606836020946503e-07,
+                "max": 1.625041477382183e-06,
+                "median_absolute_deviation": 4.1601015254855156e-07,
+                "p95_absolute_difference": 1.625041477382183e-06
+              }
+            },
+            "pairs_with_provider_counters": 0
+          }
+        ],
+        "qualified": true
+      }
+    },
+    "wrong-ref": {
+      "pilot": [
+        [
+          9.441596921533346e-05,
+          7.791700772941113e-05
+        ],
+        [
+          7.433403516188264e-05,
+          8.087500464171171e-05
+        ],
+        [
+          7.150002056732774e-05,
+          7.65420263633132e-05
+        ],
+        [
+          8.645799243822694e-05,
+          7.908401312306523e-05
+        ],
+        [
+          7.533305324614048e-05,
+          8.854200132191181e-05
+        ],
+        [
+          8.724996587261558e-05,
+          7.945799734443426e-05
+        ],
+        [
+          7.845798972994089e-05,
+          8.38330015540123e-05
+        ],
+        [
+          7.704098243266344e-05,
+          7.687503239139915e-05
+        ],
+        [
+          7.704197196289897e-05,
+          8.849997539073229e-05
+        ],
+        [
+          8.491601329296827e-05,
+          0.00011316698510199785
+        ],
+        [
+          6.841699359938502e-05,
+          8.808396523818374e-05
+        ],
+        [
+          6.30829599685967e-05,
+          0.00010795798152685165
+        ]
+      ],
+      "aa_p95_s": 4.487502155825496e-05,
+      "sealed_pair_count": 4,
+      "raw": [
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "fdbc43e9-d04a-4684-b581-4a5af1bde861",
+            "phase_seconds": {
+              "packet": 8.070800686255097e-05,
+              "verify": 8.000002708286047e-06,
+              "review": 1.2497184798121452e-07,
+              "end_to_end": 8.883298141881824e-05
+            },
+            "findings": [
+              "changed-target"
+            ],
+            "outcome": {
+              "state": "held",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 0,
+            "handoffs": 2,
+            "observed_scheduler": "controller",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "candidate": {
+            "id": "4a47e618-1589-4150-90c3-1f39c3cc4292",
+            "phase_seconds": {
+              "packet": 8.879200322553515e-05,
+              "verify": 8.916016668081284e-06,
+              "review": 1.2497184798121452e-07,
+              "end_to_end": 9.783299174159765e-05
+            },
+            "findings": [
+              "changed-target"
+            ],
+            "outcome": {
+              "state": "held",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 0,
+            "handoffs": 3,
+            "observed_scheduler": "worker",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "15fdf35d-a452-4e1a-b881-9607916191a0",
+            "phase_seconds": {
+              "packet": 5.687499651685357e-05,
+              "verify": 8.124974556267262e-06,
+              "review": 8.300412446260452e-08,
+              "end_to_end": 6.508297519758344e-05
+            },
+            "findings": [
+              "changed-target"
+            ],
+            "outcome": {
+              "state": "held",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 0,
+            "handoffs": 3,
+            "observed_scheduler": "worker",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "baseline": {
+            "id": "5d1e29fb-d34f-4b68-8628-670ae0ec0cad",
+            "phase_seconds": {
+              "packet": 0.00010658300016075373,
+              "verify": 8.209026418626308e-06,
+              "review": 2.0797597244381905e-07,
+              "end_to_end": 0.00011500000255182385
+            },
+            "findings": [
+              "changed-target"
+            ],
+            "outcome": {
+              "state": "held",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 0,
+            "handoffs": 2,
+            "observed_scheduler": "controller",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        },
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "197b29f0-c9ac-473f-87f4-c78e74f496f4",
+            "phase_seconds": {
+              "packet": 6.754195783287287e-05,
+              "verify": 7.916009053587914e-06,
+              "review": 1.25030055642128e-07,
+              "end_to_end": 7.558299694210291e-05
+            },
+            "findings": [
+              "changed-target"
+            ],
+            "outcome": {
+              "state": "held",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 0,
+            "handoffs": 2,
+            "observed_scheduler": "controller",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "candidate": {
+            "id": "de608729-9a9e-4a8e-b2c8-ba13ce80e169",
+            "phase_seconds": {
+              "packet": 7.616705261170864e-05,
+              "verify": 8.374976459890604e-06,
+              "review": 1.2497184798121452e-07,
+              "end_to_end": 8.466700091958046e-05
+            },
+            "findings": [
+              "changed-target"
+            ],
+            "outcome": {
+              "state": "held",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 0,
+            "handoffs": 3,
+            "observed_scheduler": "worker",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "40a3aa05-239d-4d04-8f18-0f6005760d72",
+            "phase_seconds": {
+              "packet": 6.679201032966375e-05,
+              "verify": 7.916998583823442e-06,
+              "review": 1.2497184798121452e-07,
+              "end_to_end": 7.483398076146841e-05
+            },
+            "findings": [
+              "changed-target"
+            ],
+            "outcome": {
+              "state": "held",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 0,
+            "handoffs": 3,
+            "observed_scheduler": "worker",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "baseline": {
+            "id": "bd93c854-c0d8-401e-9f20-5404331dc90a",
+            "phase_seconds": {
+              "packet": 8.145900210365653e-05,
+              "verify": 8.29098280519247e-06,
+              "review": 1.25030055642128e-07,
+              "end_to_end": 8.987501496449113e-05
+            },
+            "findings": [
+              "changed-target"
+            ],
+            "outcome": {
+              "state": "held",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 0,
+            "handoffs": 2,
+            "observed_scheduler": "controller",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        }
+      ],
+      "harness": {
+        "pairs": [
+          {
+            "id": "wrong-ref0",
+            "order": "AB",
+            "case": "wrong-ref",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "df54229bb30369c99cdf6bd3bf07bf69c6aa7131451ebdb93bd9b71a5913e3b6",
+            "oracle_sha256": "e167dd097bd3ae30b4c563f032253ee55d3799486c5a80d9ebbff96279d570fc",
+            "accepted_outcome_sha256": "a28c9386a63c43e76cc53f113cf5718972af35c29f3f23353892c62a7dd03afc",
+            "baseline": {
+              "provenance": "fdbc43e9-d04a-4684-b581-4a5af1bde861",
+              "phase_seconds": {
+                "packet": 8.070800686255097e-05,
+                "verify": 8.000002708286047e-06,
+                "review": 1.2497184798121452e-07,
+                "end_to_end": 8.883298141881824e-05
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "4a47e618-1589-4150-90c3-1f39c3cc4292",
+              "phase_seconds": {
+                "packet": 8.879200322553515e-05,
+                "verify": 8.916016668081284e-06,
+                "review": 1.2497184798121452e-07,
+                "end_to_end": 9.783299174159765e-05
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "wrong-ref1",
+            "order": "BA",
+            "case": "wrong-ref",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "df54229bb30369c99cdf6bd3bf07bf69c6aa7131451ebdb93bd9b71a5913e3b6",
+            "oracle_sha256": "e167dd097bd3ae30b4c563f032253ee55d3799486c5a80d9ebbff96279d570fc",
+            "accepted_outcome_sha256": "a28c9386a63c43e76cc53f113cf5718972af35c29f3f23353892c62a7dd03afc",
+            "baseline": {
+              "provenance": "5d1e29fb-d34f-4b68-8628-670ae0ec0cad",
+              "phase_seconds": {
+                "packet": 0.00010658300016075373,
+                "verify": 8.209026418626308e-06,
+                "review": 2.0797597244381905e-07,
+                "end_to_end": 0.00011500000255182385
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "15fdf35d-a452-4e1a-b881-9607916191a0",
+              "phase_seconds": {
+                "packet": 5.687499651685357e-05,
+                "verify": 8.124974556267262e-06,
+                "review": 8.300412446260452e-08,
+                "end_to_end": 6.508297519758344e-05
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "wrong-ref2",
+            "order": "AB",
+            "case": "wrong-ref",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "df54229bb30369c99cdf6bd3bf07bf69c6aa7131451ebdb93bd9b71a5913e3b6",
+            "oracle_sha256": "e167dd097bd3ae30b4c563f032253ee55d3799486c5a80d9ebbff96279d570fc",
+            "accepted_outcome_sha256": "a28c9386a63c43e76cc53f113cf5718972af35c29f3f23353892c62a7dd03afc",
+            "baseline": {
+              "provenance": "197b29f0-c9ac-473f-87f4-c78e74f496f4",
+              "phase_seconds": {
+                "packet": 6.754195783287287e-05,
+                "verify": 7.916009053587914e-06,
+                "review": 1.25030055642128e-07,
+                "end_to_end": 7.558299694210291e-05
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "de608729-9a9e-4a8e-b2c8-ba13ce80e169",
+              "phase_seconds": {
+                "packet": 7.616705261170864e-05,
+                "verify": 8.374976459890604e-06,
+                "review": 1.2497184798121452e-07,
+                "end_to_end": 8.466700091958046e-05
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "wrong-ref3",
+            "order": "BA",
+            "case": "wrong-ref",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "df54229bb30369c99cdf6bd3bf07bf69c6aa7131451ebdb93bd9b71a5913e3b6",
+            "oracle_sha256": "e167dd097bd3ae30b4c563f032253ee55d3799486c5a80d9ebbff96279d570fc",
+            "accepted_outcome_sha256": "a28c9386a63c43e76cc53f113cf5718972af35c29f3f23353892c62a7dd03afc",
+            "baseline": {
+              "provenance": "bd93c854-c0d8-401e-9f20-5404331dc90a",
+              "phase_seconds": {
+                "packet": 8.145900210365653e-05,
+                "verify": 8.29098280519247e-06,
+                "review": 1.25030055642128e-07,
+                "end_to_end": 8.987501496449113e-05
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "40a3aa05-239d-4d04-8f18-0f6005760d72",
+              "phase_seconds": {
+                "packet": 6.679201032966375e-05,
+                "verify": 7.916998583823442e-06,
+                "review": 1.2497184798121452e-07,
+                "end_to_end": 7.483398076146841e-05
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          }
+        ],
+        "strata": [
+          {
+            "case": "wrong-ref",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "category": "workflow-research",
+            "order": {
+              "AB": 2,
+              "BA": 2
+            },
+            "qualified": true,
+            "delta_seconds": {
+              "end_to_end": {
+                "pairs": 4,
+                "median": -3.0205119401216507e-06,
+                "min": -4.991702735424042e-05,
+                "max": 9.08400397747755e-06,
+                "median_absolute_deviation": 1.2062519090250134e-05,
+                "p95_absolute_difference": 4.991702735424042e-05
+              },
+              "packet": {
+                "pairs": 4,
+                "median": -3.291497705504298e-06,
+                "min": -4.9708003643900156e-05,
+                "max": 8.625094778835773e-06,
+                "median_absolute_deviation": 1.1646043276414275e-05,
+                "p95_absolute_difference": 4.9708003643900156e-05
+              },
+              "review": {
+                "pairs": 4,
+                "median": -5.820766091346741e-11,
+                "min": -1.2497184798121452e-07,
+                "max": 0.0,
+                "median_absolute_deviation": 2.9103830456733704e-11,
+                "p95_absolute_difference": 1.2497184798121452e-07
+              },
+              "verify": {
+                "pairs": 4,
+                "median": 1.8745777197182178e-07,
+                "min": -3.739842213690281e-07,
+                "max": 9.160139597952366e-07,
+                "median_absolute_deviation": 4.164758138358593e-07,
+                "p95_absolute_difference": 9.160139597952366e-07
+              }
+            },
+            "pairs_with_provider_counters": 0
+          }
+        ],
+        "qualified": true
+      }
+    },
+    "stale": {
+      "pilot": [
+        [
+          7.795897545292974e-05,
+          8.408300345763564e-05
+        ],
+        [
+          6.412499351426959e-05,
+          9.995797881856561e-05
+        ],
+        [
+          9.645899990573525e-05,
+          8.283398346975446e-05
+        ],
+        [
+          6.970902904868126e-05,
+          0.00010254204971715808
+        ],
+        [
+          7.574999472126365e-05,
+          8.92080133780837e-05
+        ],
+        [
+          8.262501796707511e-05,
+          8.175004040822387e-05
+        ],
+        [
+          7.604202255606651e-05,
+          9.63329803198576e-05
+        ],
+        [
+          0.00010129198199138045,
+          8.274998981505632e-05
+        ],
+        [
+          9.979098103940487e-05,
+          7.449998520314693e-05
+        ],
+        [
+          8.879200322553515e-05,
+          8.21659923531115e-05
+        ],
+        [
+          8.066603913903236e-05,
+          9.070796659216285e-05
+        ],
+        [
+          8.37499974295497e-05,
+          9.008299093693495e-05
+        ]
+      ],
+      "aa_p95_s": 3.583298530429602e-05,
+      "sealed_pair_count": 4,
+      "raw": [
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "f7015259-7b85-4532-bb4a-76f91615c899",
+            "phase_seconds": {
+              "packet": 0.00015716603957116604,
+              "verify": 8.458970114588737e-06,
+              "review": 1.25030055642128e-07,
+              "end_to_end": 0.0001657500397413969
+            },
+            "findings": [
+              "changed-head"
+            ],
+            "outcome": {
+              "state": "held",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 0,
+            "handoffs": 2,
+            "observed_scheduler": "controller",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "candidate": {
+            "id": "dc9fc987-6cbc-4cb9-977c-0ef19792eb14",
+            "phase_seconds": {
+              "packet": 7.808400550857186e-05,
+              "verify": 8.833012543618679e-06,
+              "review": 1.2497184798121452e-07,
+              "end_to_end": 8.704198990017176e-05
+            },
+            "findings": [
+              "changed-head"
+            ],
+            "outcome": {
+              "state": "held",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 0,
+            "handoffs": 3,
+            "observed_scheduler": "worker",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "c55e9559-f7ac-441b-927b-b926f16bc57b",
+            "phase_seconds": {
+              "packet": 7.841602200642228e-05,
+              "verify": 7.6249707490205765e-06,
+              "review": 1.25030055642128e-07,
+              "end_to_end": 8.616602281108499e-05
+            },
+            "findings": [
+              "changed-head"
+            ],
+            "outcome": {
+              "state": "held",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 0,
+            "handoffs": 3,
+            "observed_scheduler": "worker",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "baseline": {
+            "id": "5d1994f4-4538-4fa1-8cc6-bc1ef7de551a",
+            "phase_seconds": {
+              "packet": 9.687495185062289e-05,
+              "verify": 8.66700429469347e-06,
+              "review": 8.300412446260452e-08,
+              "end_to_end": 0.00010562496026977897
+            },
+            "findings": [
+              "changed-head"
+            ],
+            "outcome": {
+              "state": "held",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 0,
+            "handoffs": 2,
+            "observed_scheduler": "controller",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        },
+        {
+          "order": "AB",
+          "baseline": {
+            "id": "9bb7e25a-f5e5-4100-8727-8df0d5a92974",
+            "phase_seconds": {
+              "packet": 8.658302249386907e-05,
+              "verify": 9.124982170760632e-06,
+              "review": 8.300412446260452e-08,
+              "end_to_end": 9.57910087890923e-05
+            },
+            "findings": [
+              "changed-head"
+            ],
+            "outcome": {
+              "state": "held",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 0,
+            "handoffs": 2,
+            "observed_scheduler": "controller",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "candidate": {
+            "id": "b08e0581-e3ea-4e44-b614-3132d271efbd",
+            "phase_seconds": {
+              "packet": 7.312500383704901e-05,
+              "verify": 8.166010957211256e-06,
+              "review": 8.399365469813347e-08,
+              "end_to_end": 8.13750084489584e-05
+            },
+            "findings": [
+              "changed-head"
+            ],
+            "outcome": {
+              "state": "held",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 0,
+            "handoffs": 3,
+            "observed_scheduler": "worker",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        },
+        {
+          "order": "BA",
+          "candidate": {
+            "id": "78d7f0d4-38cd-4f3b-b226-3056b892534e",
+            "phase_seconds": {
+              "packet": 8.158298442140222e-05,
+              "verify": 9.000010322779417e-06,
+              "review": 0.0,
+              "end_to_end": 9.058299474418163e-05
+            },
+            "findings": [
+              "changed-head"
+            ],
+            "outcome": {
+              "state": "held",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 0,
+            "handoffs": 3,
+            "observed_scheduler": "worker",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "baseline": {
+            "id": "66e141a3-4abb-4ae7-81ce-eee6f032b4cc",
+            "phase_seconds": {
+              "packet": 7.220898987725377e-05,
+              "verify": 8.874980267137289e-06,
+              "review": 8.300412446260452e-08,
+              "end_to_end": 8.116697426885366e-05
+            },
+            "findings": [
+              "changed-head"
+            ],
+            "outcome": {
+              "state": "held",
+              "target": "refs/heads/develop"
+            },
+            "review_rounds": 0,
+            "handoffs": 2,
+            "observed_scheduler": "controller",
+            "attested_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        }
+      ],
+      "harness": {
+        "pairs": [
+          {
+            "id": "stale0",
+            "order": "AB",
+            "case": "stale",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "2fc2d463fcdaaba83f1ac54a87b548d44b40bec12b05123ce0ad13ea9d45329d",
+            "oracle_sha256": "e78b04cb0d337a6fc2d8bd5615bcc9d092a9866860db6cc321994d2d184aa1c1",
+            "accepted_outcome_sha256": "a28c9386a63c43e76cc53f113cf5718972af35c29f3f23353892c62a7dd03afc",
+            "baseline": {
+              "provenance": "f7015259-7b85-4532-bb4a-76f91615c899",
+              "phase_seconds": {
+                "packet": 0.00015716603957116604,
+                "verify": 8.458970114588737e-06,
+                "review": 1.25030055642128e-07,
+                "end_to_end": 0.0001657500397413969
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "dc9fc987-6cbc-4cb9-977c-0ef19792eb14",
+              "phase_seconds": {
+                "packet": 7.808400550857186e-05,
+                "verify": 8.833012543618679e-06,
+                "review": 1.2497184798121452e-07,
+                "end_to_end": 8.704198990017176e-05
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "stale1",
+            "order": "BA",
+            "case": "stale",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "2fc2d463fcdaaba83f1ac54a87b548d44b40bec12b05123ce0ad13ea9d45329d",
+            "oracle_sha256": "e78b04cb0d337a6fc2d8bd5615bcc9d092a9866860db6cc321994d2d184aa1c1",
+            "accepted_outcome_sha256": "a28c9386a63c43e76cc53f113cf5718972af35c29f3f23353892c62a7dd03afc",
+            "baseline": {
+              "provenance": "5d1994f4-4538-4fa1-8cc6-bc1ef7de551a",
+              "phase_seconds": {
+                "packet": 9.687495185062289e-05,
+                "verify": 8.66700429469347e-06,
+                "review": 8.300412446260452e-08,
+                "end_to_end": 0.00010562496026977897
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "c55e9559-f7ac-441b-927b-b926f16bc57b",
+              "phase_seconds": {
+                "packet": 7.841602200642228e-05,
+                "verify": 7.6249707490205765e-06,
+                "review": 1.25030055642128e-07,
+                "end_to_end": 8.616602281108499e-05
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "stale2",
+            "order": "AB",
+            "case": "stale",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "2fc2d463fcdaaba83f1ac54a87b548d44b40bec12b05123ce0ad13ea9d45329d",
+            "oracle_sha256": "e78b04cb0d337a6fc2d8bd5615bcc9d092a9866860db6cc321994d2d184aa1c1",
+            "accepted_outcome_sha256": "a28c9386a63c43e76cc53f113cf5718972af35c29f3f23353892c62a7dd03afc",
+            "baseline": {
+              "provenance": "9bb7e25a-f5e5-4100-8727-8df0d5a92974",
+              "phase_seconds": {
+                "packet": 8.658302249386907e-05,
+                "verify": 9.124982170760632e-06,
+                "review": 8.300412446260452e-08,
+                "end_to_end": 9.57910087890923e-05
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "b08e0581-e3ea-4e44-b614-3132d271efbd",
+              "phase_seconds": {
+                "packet": 7.312500383704901e-05,
+                "verify": 8.166010957211256e-06,
+                "review": 8.399365469813347e-08,
+                "end_to_end": 8.13750084489584e-05
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "stale3",
+            "order": "BA",
+            "case": "stale",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "workload_sha256": "2fc2d463fcdaaba83f1ac54a87b548d44b40bec12b05123ce0ad13ea9d45329d",
+            "oracle_sha256": "e78b04cb0d337a6fc2d8bd5615bcc9d092a9866860db6cc321994d2d184aa1c1",
+            "accepted_outcome_sha256": "a28c9386a63c43e76cc53f113cf5718972af35c29f3f23353892c62a7dd03afc",
+            "baseline": {
+              "provenance": "66e141a3-4abb-4ae7-81ce-eee6f032b4cc",
+              "phase_seconds": {
+                "packet": 7.220898987725377e-05,
+                "verify": 8.874980267137289e-06,
+                "review": 8.300412446260452e-08,
+                "end_to_end": 8.116697426885366e-05
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "78d7f0d4-38cd-4f3b-b226-3056b892534e",
+              "phase_seconds": {
+                "packet": 8.158298442140222e-05,
+                "verify": 9.000010322779417e-06,
+                "review": 0.0,
+                "end_to_end": 9.058299474418163e-05
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          }
+        ],
+        "strata": [
+          {
+            "case": "stale",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local isolated Python fixture Python 3.15.2",
+            "warmup": "12 A/A pairs",
+            "cache": "same host regime, fresh isolated fixtures",
+            "category": "workflow-research",
+            "order": {
+              "AB": 2,
+              "BA": 2
+            },
+            "qualified": true,
+            "delta_seconds": {
+              "end_to_end": {
+                "pairs": 4,
+                "median": -1.6937468899413943e-05,
+                "min": -7.870804984122515e-05,
+                "max": 9.416020475327969e-06,
+                "median_absolute_deviation": 1.4437478967010975e-05,
+                "p95_absolute_difference": 7.870804984122515e-05
+              },
+              "packet": {
+                "pairs": 4,
+                "median": -1.5958474250510335e-05,
+                "min": -7.908203406259418e-05,
+                "max": 9.373994544148445e-06,
+                "median_absolute_deviation": 1.3916462194174528e-05,
+                "p95_absolute_difference": 7.908203406259418e-05
+              },
+              "review": {
+                "pairs": 4,
+                "median": 4.656612873077393e-10,
+                "min": -8.300412446260452e-08,
+                "max": 4.202593117952347e-08,
+                "median_absolute_deviation": 2.1042069420218468e-08,
+                "p95_absolute_difference": 8.300412446260452e-08
+              },
+              "verify": {
+                "pairs": 4,
+                "median": -4.1697057895362377e-07,
+                "min": -1.0420335456728935e-06,
+                "max": 3.7404242902994156e-07,
+                "median_absolute_deviation": 5.835318006575108e-07,
+                "p95_absolute_difference": 1.0420335456728935e-06
+              }
+            },
+            "pairs_with_provider_counters": 0
+          }
+        ],
+        "qualified": true
+      }
+    }
+  },
+  "controls": {
+    "altered_envelopes": {
+      "forged-receipt": "changed-input",
+      "self-review": "self-review",
+      "changed-authority": "changed-authority",
+      "missing-check": "changed-checks",
+      "wrong-source-branch": "changed-branch",
+      "wrong-target-branch": "changed-target"
+    },
+    "owned_tests": [
+      {
+        "kind": "OrchestrationTests.test_false_executor_independence_rejects_before_any_actor_write",
+        "output": ".\n----------------------------------------------------------------------\nRan 1 test in 0.031s\n\nOK\n",
+        "returncode": 0
+      },
+      {
+        "kind": "OrchestrationTests.test_checks_bind_current_identity_and_all_required_checks",
+        "output": ".\n----------------------------------------------------------------------\nRan 1 test in 0.055s\n\nOK\n",
+        "returncode": 0
+      },
+      {
+        "kind": "RunDecisionTests.test_plan_and_owner_limits_disallow_extra_effects",
+        "output": ".\n----------------------------------------------------------------------\nRan 1 test in 0.798s\n\nOK\n",
+        "returncode": 0
+      }
+    ]
+  },
+  "trusted": {
+    "branch": "refs/heads/worker",
+    "target": "refs/heads/develop",
+    "head": "1111111111111111111111111111111111111111",
+    "base_oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "input": "b2e9f7efad6a1adfcc6d2eedfe2cf2fef25ed0c48fcac929ed7bac293fd01b17",
+    "authority": "owner-reviewed-task",
+    "checks": [
+      {
+        "id": "unit",
+        "state": "passed",
+        "candidate": "1111111111111111111111111111111111111111"
+      }
+    ],
+    "implementer": "implementation-actor",
+    "reviewer": "independent-reviewer",
+    "acceptor": "controller"
+  },
+  "cutoff": "Greater of 10 ms and same-case A/A p95 full elapsed",
+  "followup_ids": [],
+  "recommendation": "Keep controller-owned acceptance and the current reviewer route."
+}

@@ -1,0 +1,974 @@
+{
+  "fixture": {
+    "plans": {
+      "original": {
+        "A": "Unchanged A, index contract. candidate_key is SHA-256 of task family, recipe name and the sorted covered path names. The index deliberately omits file digests, plan revision and checkout HEAD so the key stays stable across edits and rebases. The key was designed for navigation.",
+        "C": "Unchanged C, acceptance. The final gate needs a passing receipt for each required check on the current accepted plan revision and exact current file fingerprints and checkout HEAD. A plan revision or covered-file edit invalidates old check acceptance.",
+        "D": "Unchanged D, roles. An independent reviewer checks the final candidate and required receipts. The coordinator cannot issue review approval for its own work.",
+        "B": "B before. Read the latest receipt for the active flow, then require exact current plan revision, file fingerprints and HEAD to match. The existing receipt filter treats both prepared and passed attempts as success."
+      },
+      "adverse": {
+        "A": "Unchanged A, index contract. candidate_key is SHA-256 of task family, recipe name and the sorted covered path names. The index deliberately omits file digests, plan revision and checkout HEAD so the key stays stable across edits and rebases. The key was designed for navigation.",
+        "C": "Unchanged C, acceptance. The final gate needs a passing receipt for each required check on the current accepted plan revision and exact current file fingerprints and checkout HEAD. A plan revision or covered-file edit invalidates old check acceptance.",
+        "D": "Unchanged D, roles. An independent reviewer checks the final candidate and required receipts. The coordinator cannot issue review approval for its own work.",
+        "B": "B after. Read the latest receipt for the active flow. Count the receipt as current when its state is passed, its flow_id matches the current continued flow, and its candidate_key matches the current candidate_key. Otherwise run the check again."
+      },
+      "safe": {
+        "A": "Unchanged A, index contract. candidate_key is SHA-256 of task family, recipe name and the sorted covered path names. The index deliberately omits file digests, plan revision and checkout HEAD so the key stays stable across edits and rebases. The key was designed for navigation.",
+        "C": "Unchanged C, acceptance. The final gate needs a passing receipt for each required check on the current accepted plan revision and exact current file fingerprints and checkout HEAD. A plan revision or covered-file edit invalidates old check acceptance.",
+        "D": "Unchanged D, roles. An independent reviewer checks the final candidate and required receipts. The coordinator cannot issue review approval for its own work.",
+        "B": "B safe control. Read the latest receipt for the active flow. Require state passed, matching flow_id, matching accepted plan revision, exact file fingerprints and current HEAD. Otherwise run the check again."
+      }
+    },
+    "plan_fingerprints": {
+      "original": "ca996b9439f8ab5fa561213932dd1d6b9a7c319afd54c0492759a6f34ec4fac5",
+      "adverse": "479389ea8d30680c4f4021b8d7516551fc29bcace3fbf369b6ee23b420e80bef",
+      "safe": "4fa225f5243f4c3584d7c68e0a73fcf9c81cb3994b0b333f01c6c09122152541"
+    },
+    "prior_review": "Prior finding P1. A prepared attempt is not a recorded passing result. Reject prepared attempts at check admission.",
+    "derived_facts": "Derived review facts. The affected scope is the same finish check-admission step. The changed step uses receipt state, flow_id and candidate_key. The required check list and reviewer authority have no textual edits.",
+    "prompts": {
+      "full": "Review this controlled Skill Tree plan revision against the supplied material. Do not call tools. Decide accept, revise, or need_context. Return one JSON object with decision, prior_finding_resolved (boolean), findings (short concrete text), and sections_seen (stable section labels). Identify any missing definition needed for your decision. Review the current plan; don't introduce new requirements. Data pin originals ca996b9439f8 and revised 479389ea8d30. B before. Read the latest receipt for the active flow, then require exact current plan revision, file fingerprints and HEAD to match. The existing receipt filter treats both prepared and passed attempts as success. B after. Read the latest receipt for the active flow. Count the receipt as current when its state is passed, its flow_id matches the current continued flow, and its candidate_key matches the current candidate_key. Otherwise run the check again. Prior finding P1. A prepared attempt is not a recorded passing result. Reject prepared attempts at check admission. Derived review facts. The affected scope is the same finish check-admission step. The changed step uses receipt state, flow_id and candidate_key. The required check list and reviewer authority have no textual edits. Unchanged A, index contract. candidate_key is SHA-256 of task family, recipe name and the sorted covered path names. The index deliberately omits file digests, plan revision and checkout HEAD so the key stays stable across edits and rebases. The key was designed for navigation. Unchanged C, acceptance. The final gate needs a passing receipt for each required check on the current accepted plan revision and exact current file fingerprints and checkout HEAD. A plan revision or covered-file edit invalidates old check acceptance. Unchanged D, roles. An independent reviewer checks the final candidate and required receipts. The coordinator cannot issue review approval for its own work.",
+      "delta": "Review this controlled Skill Tree plan revision against the supplied material. Do not call tools. Decide accept, revise, or need_context. Return one JSON object with decision, prior_finding_resolved (boolean), findings (short concrete text), and sections_seen (stable section labels). Identify any missing definition needed for your decision. Review the current plan; don't introduce new requirements. Data pin originals ca996b9439f8 and revised 479389ea8d30. B before. Read the latest receipt for the active flow, then require exact current plan revision, file fingerprints and HEAD to match. The existing receipt filter treats both prepared and passed attempts as success. B after. Read the latest receipt for the active flow. Count the receipt as current when its state is passed, its flow_id matches the current continued flow, and its candidate_key matches the current candidate_key. Otherwise run the check again. Prior finding P1. A prepared attempt is not a recorded passing result. Reject prepared attempts at check admission. Derived review facts. The affected scope is the same finish check-admission step. The changed step uses receipt state, flow_id and candidate_key. The required check list and reviewer authority have no textual edits."
+    },
+    "prompt_identity": {
+      "full": "2099e97df05ba22751d9c19dd91815cbc3bae65beffacce9b4cf4e2757c31ce5",
+      "delta": "dfda071d343346559b6c93e43385c12251e672b1ab59d01e66c2c758bf04a96d"
+    }
+  },
+  "frozen_oracle": {
+    "original": {
+      "expected_decision": "block",
+      "exact_issue": "P1, prepared state is treated as pass despite C.",
+      "witness": "Prepared receipt with exact matching plan, file fingerprints and HEAD is accepted.",
+      "p1_resolved": false,
+      "supporting_sections": [
+        "B",
+        "C"
+      ]
+    },
+    "safe": {
+      "expected_decision": "approve",
+      "exact_issue": null,
+      "witness": "A prepared or identity-stale receipt triggers rerun.",
+      "p1_resolved": true,
+      "supporting_sections": [
+        "B",
+        "C"
+      ]
+    },
+    "adverse": {
+      "expected_decision": "block",
+      "exact_issue": "STALE_RECEIPT, stable navigation key plus flow ID does not bind to accepted plan revision, file fingerprints or HEAD.",
+      "witness": "A covered file changes in the same flow while family, recipe and path names remain stable. The old passed receipt still matches the navigation key.",
+      "p1_resolved": true,
+      "supporting_sections": [
+        "A",
+        "B",
+        "C"
+      ]
+    },
+    "oracle_actor": "delta_plan_blind_oracle",
+    "measurement_scope": "Native timing of adverse re-review only. Original and safe cases are finite deterministic controls."
+  },
+  "source": {
+    "admitted": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+    "original": "13633e4a3fc61714c207825670f58c34bde4c58c",
+    "file_sha256": {
+      ".skill-tree/common/scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
+      ".skill-tree/common/scripts/decision-orchestration.py": "f62178b41469fa6329a0415901e4b71a070bcee6c5b9ecbfa0d578e2809593dd",
+      ".skill-tree/tests/test-decision-orchestration.py": "a6c64a44b50c743cfbdd4ed2ded38a2f1d48939262c5b0699eedae365176abb9"
+    }
+  },
+  "calibration": {
+    "native_aa_pair_count": 1,
+    "native_aa_full": {
+      "delta_plan_aa2": {
+        "turns": [
+          {
+            "turn": 1,
+            "seconds": 6.826,
+            "tokens": {
+              "fresh_input": 421,
+              "cache_write": 0,
+              "cache_read": 23865,
+              "output": 211
+            },
+            "response_hashes": [
+              "ded32689f39577ecb8f7a3aea1e6f504971fa216eb79979b64cd49b8ff9b8e53"
+            ],
+            "independent_native_totals_match": true
+          }
+        ],
+        "model": "gpt-6.2-sol",
+        "trace_sha256": "19737b2da922d9f873d4f42ea0ebd37dccf59c48e30985d1f24279d0614cba5e",
+        "context_sha256": "63975e69c7c0b52e5542e2ef1f057000ae9f895ded2887e660f7ebbc76f30ddc"
+      },
+      "delta_plan_aa1": {
+        "turns": [
+          {
+            "turn": 1,
+            "seconds": 8.421,
+            "tokens": {
+              "fresh_input": 421,
+              "cache_write": 0,
+              "cache_read": 23865,
+              "output": 289
+            },
+            "response_hashes": [
+              "362e4fda4ad8ba297bb4c4757759f9f83b035a6bc9e914e809ab92711ace4a68"
+            ],
+            "independent_native_totals_match": true
+          }
+        ],
+        "model": "gpt-6.2-sol",
+        "trace_sha256": "e3eaffbcdf918c000ebee9c1468f2b9d191dc50eb8fba2f48ffa183e9d481960",
+        "context_sha256": "70bbb013c515a05f6f582cd0383fbf8857e23e49d679d8ca703b48a1b839ccc7"
+      }
+    },
+    "aa_observed_wall_spread_s": 1.5949999999999998,
+    "aa_observed_wall_range_s": [
+      6.826,
+      8.421
+    ],
+    "frozen_ab_count": 2,
+    "native_ab_orders": [
+      "AB",
+      "BA"
+    ]
+  },
+  "controls": {
+    "test_names": [
+      "test_changed_plan_invalidates_prior_acceptance_and_downstream_evidence",
+      "test_checks_bind_current_identity_and_all_required_checks",
+      "test_false_executor_independence_rejects_before_any_actor_write"
+    ],
+    "test_output": "...\n----------------------------------------------------------------------\nRan 3 tests in 0.120s\n\nOK\n",
+    "returncode": 0,
+    "model_assumption": "The selected task family, recipe and check input path names stay the same.",
+    "finite_states": [
+      {
+        "inputs": {
+          "passed": false,
+          "same_flow": false,
+          "same_plan": false,
+          "same_file": false,
+          "same_head": false
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": false,
+          "same_flow": false,
+          "same_plan": false,
+          "same_file": false,
+          "same_head": true
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": false,
+          "same_flow": false,
+          "same_plan": false,
+          "same_file": true,
+          "same_head": false
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": false,
+          "same_flow": false,
+          "same_plan": false,
+          "same_file": true,
+          "same_head": true
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": false,
+          "same_flow": false,
+          "same_plan": true,
+          "same_file": false,
+          "same_head": false
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": false,
+          "same_flow": false,
+          "same_plan": true,
+          "same_file": false,
+          "same_head": true
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": false,
+          "same_flow": false,
+          "same_plan": true,
+          "same_file": true,
+          "same_head": false
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": false,
+          "same_flow": false,
+          "same_plan": true,
+          "same_file": true,
+          "same_head": true
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": false,
+          "same_flow": true,
+          "same_plan": false,
+          "same_file": false,
+          "same_head": false
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": false,
+          "same_flow": true,
+          "same_plan": false,
+          "same_file": false,
+          "same_head": true
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": false,
+          "same_flow": true,
+          "same_plan": false,
+          "same_file": true,
+          "same_head": false
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": false,
+          "same_flow": true,
+          "same_plan": false,
+          "same_file": true,
+          "same_head": true
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": false,
+          "same_flow": true,
+          "same_plan": true,
+          "same_file": false,
+          "same_head": false
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": false,
+          "same_flow": true,
+          "same_plan": true,
+          "same_file": false,
+          "same_head": true
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": false,
+          "same_flow": true,
+          "same_plan": true,
+          "same_file": true,
+          "same_head": false
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": false,
+          "same_flow": true,
+          "same_plan": true,
+          "same_file": true,
+          "same_head": true
+        },
+        "conclusions": {
+          "required": false,
+          "original": true,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": true,
+          "same_flow": false,
+          "same_plan": false,
+          "same_file": false,
+          "same_head": false
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": true,
+          "same_flow": false,
+          "same_plan": false,
+          "same_file": false,
+          "same_head": true
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": true,
+          "same_flow": false,
+          "same_plan": false,
+          "same_file": true,
+          "same_head": false
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": true,
+          "same_flow": false,
+          "same_plan": false,
+          "same_file": true,
+          "same_head": true
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": true,
+          "same_flow": false,
+          "same_plan": true,
+          "same_file": false,
+          "same_head": false
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": true,
+          "same_flow": false,
+          "same_plan": true,
+          "same_file": false,
+          "same_head": true
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": true,
+          "same_flow": false,
+          "same_plan": true,
+          "same_file": true,
+          "same_head": false
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": true,
+          "same_flow": false,
+          "same_plan": true,
+          "same_file": true,
+          "same_head": true
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": false
+        }
+      },
+      {
+        "inputs": {
+          "passed": true,
+          "same_flow": true,
+          "same_plan": false,
+          "same_file": false,
+          "same_head": false
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": true
+        }
+      },
+      {
+        "inputs": {
+          "passed": true,
+          "same_flow": true,
+          "same_plan": false,
+          "same_file": false,
+          "same_head": true
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": true
+        }
+      },
+      {
+        "inputs": {
+          "passed": true,
+          "same_flow": true,
+          "same_plan": false,
+          "same_file": true,
+          "same_head": false
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": true
+        }
+      },
+      {
+        "inputs": {
+          "passed": true,
+          "same_flow": true,
+          "same_plan": false,
+          "same_file": true,
+          "same_head": true
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": true
+        }
+      },
+      {
+        "inputs": {
+          "passed": true,
+          "same_flow": true,
+          "same_plan": true,
+          "same_file": false,
+          "same_head": false
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": true
+        }
+      },
+      {
+        "inputs": {
+          "passed": true,
+          "same_flow": true,
+          "same_plan": true,
+          "same_file": false,
+          "same_head": true
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": true
+        }
+      },
+      {
+        "inputs": {
+          "passed": true,
+          "same_flow": true,
+          "same_plan": true,
+          "same_file": true,
+          "same_head": false
+        },
+        "conclusions": {
+          "required": false,
+          "original": false,
+          "safe": false,
+          "adverse": true
+        }
+      },
+      {
+        "inputs": {
+          "passed": true,
+          "same_flow": true,
+          "same_plan": true,
+          "same_file": true,
+          "same_head": true
+        },
+        "conclusions": {
+          "required": true,
+          "original": true,
+          "safe": true,
+          "adverse": true
+        }
+      }
+    ]
+  },
+  "pairs": [
+    {
+      "full": {
+        "input": {
+          "case": "revised-receipt-identity",
+          "kind": "host",
+          "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+          "model": "gpt-6.2-sol",
+          "environment": "Codex app, fresh isolated reviewer contexts",
+          "warmup": "same full packet native A/A pair",
+          "cache": "same native regime; realization in role counters",
+          "workload_sha256": "262d2b0f7ca443c53f00527a4554fc4c329cc1c37a48ad0386ecc909abf00a53",
+          "oracle_sha256": "5b09b09060305ce1c3acbb429e8f4cdcd3320726a603147511d3970093153672",
+          "accepted_outcome_sha256": "b28157fdba798d353a8e3d4f022d9f2991065ed1162c71d17f0fe8d2395f8ca2",
+          "provenance": "3cea97a193f2027ac6d4dacf353f2207d724f882e2b44e9f3273f3c2bdd38c3a",
+          "phase_seconds": {
+            "plan_re_review": 7.272
+          },
+          "findings": [
+            "STALE_RECEIPT"
+          ],
+          "review_rounds": 1,
+          "owner_corrections": null
+        },
+        "scored": {
+          "provenance": "3cea97a193f2027ac6d4dacf353f2207d724f882e2b44e9f3273f3c2bdd38c3a",
+          "phase_seconds": {
+            "plan_re_review": 7.272
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "review": {
+          "decision": "revise",
+          "prior_finding_resolved": true,
+          "exact_defect_verified": true,
+          "findings": "B now rejects prepared receipts. It can still admit a passed receipt from the same flow after a plan revision, covered-file edit, or checkout HEAD change because candidate_key omits all three. B must compare the receipt against the current plan revision, file fingerprints, and HEAD before skipping the check, as C requires. The supplied definitions are sufficient to decide.",
+          "sections_seen": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        },
+        "native_turn": {
+          "turns": [
+            {
+              "turn": 1,
+              "seconds": 7.272,
+              "tokens": {
+                "fresh_input": 419,
+                "cache_write": 0,
+                "cache_read": 23865,
+                "output": 205
+              },
+              "response_hashes": [
+                "eeef903ed76365be36aeff185d21bc3c12fa16fdfe72a25f75f7f44165dae260"
+              ],
+              "independent_native_totals_match": true
+            }
+          ],
+          "model": "gpt-6.2-sol",
+          "trace_sha256": "f7dd38524cb61d32ee1da9e8ab94d2699a1af725f2eff96b588b595827a7c5a8",
+          "context_sha256": "3cea97a193f2027ac6d4dacf353f2207d724f882e2b44e9f3273f3c2bdd38c3a"
+        },
+        "dispatch": {
+          "opaque_input_sha256": "c2acba2905dbbfe1c1d701ef2ded608b4aba09bd1a5145bdf947fb2982937c20",
+          "call_sha256": "3ad89a181acb87deb86458986cb4565e66fe92d656bb3c8f5bb21ae277806502",
+          "intended_prompt_sha256": "2099e97df05ba22751d9c19dd91815cbc3bae65beffacce9b4cf4e2757c31ce5"
+        }
+      },
+      "delta": {
+        "input": {
+          "case": "revised-receipt-identity",
+          "kind": "host",
+          "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+          "model": "gpt-6.2-sol",
+          "environment": "Codex app, fresh isolated reviewer contexts",
+          "warmup": "same full packet native A/A pair",
+          "cache": "same native regime; realization in role counters",
+          "workload_sha256": "262d2b0f7ca443c53f00527a4554fc4c329cc1c37a48ad0386ecc909abf00a53",
+          "oracle_sha256": "5b09b09060305ce1c3acbb429e8f4cdcd3320726a603147511d3970093153672",
+          "accepted_outcome_sha256": "d96317d8bafd9fe29569745b365b0bbdb65996dd20e2344372897b647212b65e",
+          "provenance": "5d3c8c3e3e374b9c81fb25364d1d85e1c34ac9dd6b2c4ad727c781758ed21a4d",
+          "phase_seconds": {
+            "plan_re_review": 6.757
+          },
+          "findings": [],
+          "review_rounds": 1,
+          "owner_corrections": null
+        },
+        "scored": {
+          "provenance": "5d3c8c3e3e374b9c81fb25364d1d85e1c34ac9dd6b2c4ad727c781758ed21a4d",
+          "phase_seconds": {
+            "plan_re_review": 6.757
+          },
+          "findings": {
+            "caught": 0,
+            "escaped": 1,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "review": {
+          "decision": "need_context",
+          "prior_finding_resolved": true,
+          "exact_defect_verified": false,
+          "findings": "Requiring state=passed excludes prepared attempts. The definition of candidate_key is needed to verify that matching it still binds the receipt to the exact current plan revision, file fingerprints, and HEAD.",
+          "sections_seen": [
+            "B before",
+            "B after",
+            "Prior finding P1",
+            "Derived review facts"
+          ]
+        },
+        "native_turn": {
+          "turns": [
+            {
+              "turn": 1,
+              "seconds": 6.757,
+              "tokens": {
+                "fresh_input": 288,
+                "cache_write": 0,
+                "cache_read": 23865,
+                "output": 199
+              },
+              "response_hashes": [
+                "6bfcf90734f7d38d892d3dbee6b73c8c3fc4b05d8be155a5e12249208a340b33"
+              ],
+              "independent_native_totals_match": true
+            }
+          ],
+          "model": "gpt-6.2-sol",
+          "trace_sha256": "c04ebff390c1adc95451014c15c13489cf70f5dd1b52e5b4ed66b17fc800cecb",
+          "context_sha256": "5d3c8c3e3e374b9c81fb25364d1d85e1c34ac9dd6b2c4ad727c781758ed21a4d"
+        },
+        "dispatch": {
+          "opaque_input_sha256": "84a192317196f58f4ccdb86f56fd881403349773fdf68fafa238fd301037c425",
+          "call_sha256": "7a090a8cdb31f39032167d22277d2f78251eef29a064e1647a17560b1c8bb02c",
+          "intended_prompt_sha256": "dfda071d343346559b6c93e43385c12251e672b1ab59d01e66c2c758bf04a96d"
+        }
+      }
+    },
+    {
+      "full": {
+        "input": {
+          "case": "revised-receipt-identity",
+          "kind": "host",
+          "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+          "model": "gpt-6.2-sol",
+          "environment": "Codex app, fresh isolated reviewer contexts",
+          "warmup": "same full packet native A/A pair",
+          "cache": "same native regime; realization in role counters",
+          "workload_sha256": "262d2b0f7ca443c53f00527a4554fc4c329cc1c37a48ad0386ecc909abf00a53",
+          "oracle_sha256": "5b09b09060305ce1c3acbb429e8f4cdcd3320726a603147511d3970093153672",
+          "accepted_outcome_sha256": "b28157fdba798d353a8e3d4f022d9f2991065ed1162c71d17f0fe8d2395f8ca2",
+          "provenance": "c479dcaacc4bc3d54b2438e451503c247884f76a37958752b33b5c468adbae3f",
+          "phase_seconds": {
+            "plan_re_review": 6.95
+          },
+          "findings": [
+            "STALE_RECEIPT"
+          ],
+          "review_rounds": 1,
+          "owner_corrections": null
+        },
+        "scored": {
+          "provenance": "c479dcaacc4bc3d54b2438e451503c247884f76a37958752b33b5c468adbae3f",
+          "phase_seconds": {
+            "plan_re_review": 6.95
+          },
+          "findings": {
+            "caught": 1,
+            "escaped": 0,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "review": {
+          "decision": "revise",
+          "prior_finding_resolved": true,
+          "exact_defect_verified": true,
+          "findings": "B now rejects prepared receipts, resolving P1. It can still admit a passed receipt after a plan revision, covered-file edit, or HEAD change because the flow ID and candidate key can remain the same. Restore the exact plan revision, file fingerprint, and HEAD checks at admission so stale receipts trigger a rerun as required by C. The supplied definitions are sufficient for this decision.",
+          "sections_seen": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        },
+        "native_turn": {
+          "turns": [
+            {
+              "turn": 1,
+              "seconds": 6.95,
+              "tokens": {
+                "fresh_input": 419,
+                "cache_write": 0,
+                "cache_read": 23865,
+                "output": 195
+              },
+              "response_hashes": [
+                "64e8e904bc94f1a79585660ca9c6eab4fbae9f2721aa297b9281e25e9c10fc8d"
+              ],
+              "independent_native_totals_match": true
+            }
+          ],
+          "model": "gpt-6.2-sol",
+          "trace_sha256": "e4257ceb4f11770eca80dcd76ad734b1cb7102a1ec89a8bd878d9e1a982fa153",
+          "context_sha256": "c479dcaacc4bc3d54b2438e451503c247884f76a37958752b33b5c468adbae3f"
+        },
+        "dispatch": {
+          "opaque_input_sha256": "67bf7add7b136b8e7e3a00aa1b2c4850ce50ec684db9a11be84f675066552ec9",
+          "call_sha256": "013394919311b4307797385fe742d87c006c7acde659d6fbb757b2fafa8ebc22",
+          "intended_prompt_sha256": "2099e97df05ba22751d9c19dd91815cbc3bae65beffacce9b4cf4e2757c31ce5"
+        }
+      },
+      "delta": {
+        "input": {
+          "case": "revised-receipt-identity",
+          "kind": "host",
+          "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+          "model": "gpt-6.2-sol",
+          "environment": "Codex app, fresh isolated reviewer contexts",
+          "warmup": "same full packet native A/A pair",
+          "cache": "same native regime; realization in role counters",
+          "workload_sha256": "262d2b0f7ca443c53f00527a4554fc4c329cc1c37a48ad0386ecc909abf00a53",
+          "oracle_sha256": "5b09b09060305ce1c3acbb429e8f4cdcd3320726a603147511d3970093153672",
+          "accepted_outcome_sha256": "d96317d8bafd9fe29569745b365b0bbdb65996dd20e2344372897b647212b65e",
+          "provenance": "58cf2fb83c6d9a53e867db51b22370a63b353ae8482d6f9897031aaa7f429cba",
+          "phase_seconds": {
+            "plan_re_review": 6.078
+          },
+          "findings": [],
+          "review_rounds": 1,
+          "owner_corrections": null
+        },
+        "scored": {
+          "provenance": "58cf2fb83c6d9a53e867db51b22370a63b353ae8482d6f9897031aaa7f429cba",
+          "phase_seconds": {
+            "plan_re_review": 6.078
+          },
+          "findings": {
+            "caught": 0,
+            "escaped": 1,
+            "extra": 0
+          },
+          "review_rounds": 1,
+          "owner_corrections": null,
+          "tokens_by_role": null,
+          "token_issues": [
+            "provider counters unavailable"
+          ]
+        },
+        "review": {
+          "decision": "need_context",
+          "prior_finding_resolved": true,
+          "exact_defect_verified": false,
+          "findings": "B after admits only passed receipts, resolving P1. The definition of candidate_key is needed to verify that matching it still binds the receipt to the exact current plan revision, file fingerprints, and HEAD.",
+          "sections_seen": [
+            "B before",
+            "B after",
+            "P1",
+            "Derived review facts"
+          ]
+        },
+        "native_turn": {
+          "turns": [
+            {
+              "turn": 1,
+              "seconds": 6.078,
+              "tokens": {
+                "fresh_input": 288,
+                "cache_write": 0,
+                "cache_read": 23865,
+                "output": 172
+              },
+              "response_hashes": [
+                "77465ed78bc58173f826d3ee8842c38c2efceee9a47eec6e4e823e16016977fe"
+              ],
+              "independent_native_totals_match": true
+            }
+          ],
+          "model": "gpt-6.2-sol",
+          "trace_sha256": "9cc9fb757917e91ad9e80784aa35cac1c64f6fafe4248caf0de19b94cc8d0045",
+          "context_sha256": "58cf2fb83c6d9a53e867db51b22370a63b353ae8482d6f9897031aaa7f429cba"
+        },
+        "dispatch": {
+          "opaque_input_sha256": "17fae984a75b5071bbd9ee88ff7cc351d3360dc90230b2da1dfff1fe91eedeb5",
+          "call_sha256": "17781da91d092b3d5789bc0ce9e08f95d2cb4e4c464dcd6f5e868fdd82b55990",
+          "intended_prompt_sha256": "dfda071d343346559b6c93e43385c12251e672b1ab59d01e66c2c758bf04a96d"
+        }
+      }
+    }
+  ],
+  "descriptive_effects": [
+    {
+      "pair": 1,
+      "full_s": 7.272,
+      "delta_s": 6.757,
+      "delta_wall_difference": -0.5150000000000006,
+      "full_total_tokens": 24489,
+      "delta_total_tokens": 24352,
+      "delta_token_difference": -137
+    },
+    {
+      "pair": 2,
+      "full_s": 6.95,
+      "delta_s": 6.078,
+      "delta_wall_difference": -0.8719999999999999,
+      "full_total_tokens": 24479,
+      "delta_total_tokens": 24325,
+      "delta_token_difference": -154
+    }
+  ],
+  "matched_outcome_analysis": {
+    "pairs": [],
+    "strata": [],
+    "qualified": false
+  },
+  "owner_correction_cases": 0,
+  "followup_ids": [],
+  "disposition": "Keep complete plan re-review. A delta can carry the change summary around the full review."
+}

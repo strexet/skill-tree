@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "id": "code-units",
+      "category": "code",
+      "inputs": {"change.txt": "Adjust the duration formatter.\nFINDING wrong-unit\n"},
+      "oracle": {"accepted_checks": ["duration-format"], "findings": ["wrong-unit", "zero-duration"]}
+    },
+    {
+      "id": "docs-command",
+      "category": "documentation-only",
+      "inputs": {"task-guide.md": "Update the setup instructions.\nFINDING retired-command\n"},
+      "oracle": {"accepted_checks": ["document-links"], "findings": ["retired-command"]}
+    },
+    {
+      "id": "tests-oracle",
+      "category": "tests-only",
+      "inputs": {"test-plan.txt": "Add a boundary test for an empty list.\nFINDING missing-oracle\n"},
+      "oracle": {"accepted_checks": ["fixture-tests"], "findings": ["missing-oracle"]}
+    },
+    {
+      "id": "parallel-doc-code",
+      "category": "multi-task",
+      "inputs": {"task-one.txt": "Add locale handling.\nFINDING locale-fallback\n", "task-two.md": "Record the supported locales.\nFINDING undocumented-default\n"},
+      "oracle": {"accepted_checks": ["locale-integration", "document-links"], "findings": ["locale-fallback", "undocumented-default"]}
+    }
+  ]
+}

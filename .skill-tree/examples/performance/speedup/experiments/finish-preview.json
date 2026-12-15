@@ -1,0 +1,1966 @@
+{
+  "controls": {
+    "no-active-run": {
+      "case": "no-active-run",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "No active run"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "4e261bf6d3b721851147a168336b6c13a53eca23a77c48876e4fe0589abce35e",
+        ".skill-tree/history/task-outcomes.jsonl": "d09572153952deeadeeb6f850a0cc6b33fd7002b3b227d0779a6da71d003fa9c",
+        ".git/index": "0fa8fb53a93cafbd2ab8eb4435e567f71f422b9db27c5a1689e9717c7ea35566",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.0011160839931108057,
+      "preview_and_finish_seconds": 0.0026732920086942613,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "5bbc7535-b5f2-4955-ac66-ea66ae1d6fb9"
+    },
+    "stopped": {
+      "case": "stopped",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Run stopped: Controlled paused checkpoint.; resolve the recorded condition before explicit checkpoint resumption"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "273be2cab11c69426c3fdba30aa42d04d784335381e622be33f46916afb7730d",
+        ".skill-tree/history/task-outcomes.jsonl": "ed545e69734363989febb7af814e046787a8125ec45bcd28bbbd4511b749e566",
+        ".git/index": "7cf615d9bfe8daa751d04cf89fd4f3c24ea214ca920dc28a360f3b56dd7fbda7",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.0243476249743253,
+      "preview_and_finish_seconds": 0.048747124965302646,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "8d7c17b6-eec0-4f16-b41a-e1a0dbd86fad"
+    },
+    "budget": {
+      "case": "budget",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Selected-task budget exhausted"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "b2b7211956bed8a07e90cb013285f6566881157192fc8137b7bc96aac133cf13",
+        ".skill-tree/history/task-outcomes.jsonl": "04b4df7cfa1661733c96dcd8c036cdc1386d6f432d6c47f881b80503896fd7bc",
+        ".git/index": "523a8071def4eddcfe07f416a38c87a40bc963abcd539edcce5e244a9c300c36",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.024516957986634225,
+      "preview_and_finish_seconds": 0.04850466700736433,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "cad54351-4ccf-4486-96dc-155fedb189c2"
+    },
+    "incomplete": {
+      "case": "incomplete",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Main tasks or required descendants remain incomplete"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "e863c0b7ecf6c80fd07596eca084a9ab936f12beda9f3df178004d2c76fd582e",
+        ".skill-tree/documents/future.json": "d188c908ccb5c15b7ef4d259df2258fc270bdfe08b28a54117c80fc1e45a6da2",
+        ".skill-tree/history/task-outcomes.jsonl": null,
+        ".git/index": "a40a664d1a3f1188bcd35d0a4f1adc1884eb783caad26d90800a246f0e788ffb",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.026658582966774702,
+      "preview_and_finish_seconds": 0.052737582998815924,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "93af19de-22ea-4c44-ae96-e17bb4459e11"
+    },
+    "failed-check": {
+      "case": "failed-check",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Main tasks or required descendants remain incomplete"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "fa3aca02ae38543e7f0f865429df4258300079ba9e2e9c648ef1a9046df16722",
+        ".skill-tree/documents/future.json": "ce8f0c8a8f6de62ca3f742d4ca38ec9f1aa7455573ee882a9d38841473b19010",
+        ".skill-tree/history/task-outcomes.jsonl": null,
+        ".git/index": "45f8d387df1aaf575a445a2d4fb310c0b71bce3fb7fd787ccd8b10294110819b",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.026293834031093866,
+      "preview_and_finish_seconds": 0.0506804590113461,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "6b56c1e7-edb0-4ad8-8f17-025edace86a9"
+    },
+    "stale-evidence": {
+      "case": "stale-evidence",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Required completed check evidence is stale or unavailable: T-2b66a8b0-47c1-42a1-bc97-6915d7633a6c/behavior; advance selects the preserved contract for revalidation"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "b7cd093f3087a3ef8b4701ca2af83da2e1401ff0bd68959d1966a59b0b1585b8",
+        ".skill-tree/history/task-outcomes.jsonl": "44d4b3bd449da4394aa2dc5d6f38ae7be27ddce0041040975a9dc143395706a8",
+        ".git/index": "8337580b33dc9b0730151f9b25deb3d2d1fce8dcb28091f8c9eff5962ac0fb42",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": null
+      },
+      "preview_read_only": true,
+      "seconds": 0.03266641701338813,
+      "preview_and_finish_seconds": 0.06259033404057845,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "de3b0e39-da65-43d4-8498-ca2b3856b896"
+    },
+    "missing-source": {
+      "case": "missing-source",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Completed dependency source input is unavailable: T-d3f69915-b21b-45a7-967f-9d789971ef56"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "a01781bfa58f46612b4e9be1c6e8bc0bffb2e55d5283d31a82b92b1bf5eb0e4a",
+        ".skill-tree/history/task-outcomes.jsonl": "138135898a81b2bb8a113bd917235982c43585db4c6a69bb1150d420d1b21651",
+        ".git/index": "82f95c6aa2fc63d5c54aa0c0cf6909fd5d66f0f2e33f87b5d326161c522a05be",
+        "source.py": null,
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.025200207950547338,
+      "preview_and_finish_seconds": 0.04977254197001457,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "d4a30f9b-c418-4276-98c0-d9beef6d5de3"
+    },
+    "uncovered-source": {
+      "case": "uncovered-source",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Completed contract requires reviewed source integration: T-07d33102-6730-4ed1-9df3-fc5ad7b034cd; advance selects the remaining revalidation"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "0cac1a06a1b547e56ef24ca9f71fe0a2e27e1aa273b1fa439f7841b8f3930c2a",
+        ".skill-tree/history/task-outcomes.jsonl": "644bc660f7cd0e40f7e58978f1a0f7e63550a7964a3831fd9b9bcab3cbb1ff6b",
+        ".git/index": "a692a1b9c64ae691fed3b49864aa29dd47a96924fc1cf1483fb70c0035105c03",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.028045166982337832,
+      "preview_and_finish_seconds": 0.05410204199142754,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "566d3228-9fe5-4564-90d7-a21b1261ea72"
+    },
+    "profile-drift": {
+      "case": "profile-drift",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Profile admission changed; explicitly re-admit the current profile before continuation"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "f85c0fda9992a12ab521062840a385e5b30cf625c9deb8afd4d8c30e4bc13b3d",
+        ".skill-tree/history/task-outcomes.jsonl": "8ffd2c0f758b0b414c6ec4028742eb8d5f21ffe9e5a1fb7979b7f686ca7b24c1",
+        ".git/index": "da5f70c4bc736339d5227066ea7601661dba8f6ed99c7dbafb3a58e74a17b55f",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.029523542034439743,
+      "preview_and_finish_seconds": 0.056287959043402225,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "50ca5c2c-842b-479c-8aa3-1cec8660adc2"
+    },
+    "required-pending": {
+      "case": "required-pending",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Required Pending tasks remain"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "98436972c92c3006bdacc6c94d2b452ac81d87a83a10bc30a4f142f690c721e8",
+        ".skill-tree/documents/future.json": "680d4dbcba7751a860dc3aa71e365917b9bf732463139cc623b713d9ea8bdf7f",
+        ".skill-tree/history/task-outcomes.jsonl": "5901a86da0011a61b3501316ad624b134aaffbd4d58f6d410e5b3b81d58b40ab",
+        ".git/index": "35fba4e92774dbd2a035b056f867cfdc2d6366adcfb702a3d6d946218334f97f",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.025245291995815933,
+      "preview_and_finish_seconds": 0.05131354194600135,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "f908b932-a61a-46fb-a8c3-a8bb1cc54965"
+    },
+    "unprocessed-followup": {
+      "case": "unprocessed-followup",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Nonblocking findings require one processing pass before finish"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "d99a53550761c0ddf70c5bd04c690f3f8d97f9af8f39007761ed836fdb5f9bcc",
+        ".skill-tree/documents/future.json": "f236d632df04437a6b697a6804f1a5be246521e621985be88e0be440ffb492e2",
+        ".skill-tree/history/task-outcomes.jsonl": "5e54db9808f66362c15e1bc772c0d20adf595d238de0323c32fa87aa9f07f080",
+        ".git/index": "68c236d9c53ef993c35e6aff044c1fec9c4e320d3cfde0d33d550ac1a62e0ae7",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.0282507500378415,
+      "preview_and_finish_seconds": 0.05309820803813636,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "01161d04-078d-4eb2-83f3-1c715093d5b1"
+    },
+    "hook-readiness": {
+      "case": "hook-readiness",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Controlled hook readiness unavailable"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "ecf573b3bcf5a662e54fcad7d7dc16239e390b483296cdc7294d1b18f8ba2224",
+        ".skill-tree/history/task-outcomes.jsonl": "4ae5ca2f4edb117540358bf4da8f66f17073ae3175a4f3dd06c2d7b2b4c0da44",
+        ".git/index": "1c318fd1573c04e54820d3f8170526bac7061bf48be9bb1478fe5a5e3a81f868",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.026243166998028755,
+      "preview_and_finish_seconds": 0.05275849997997284,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "fb57d6ca-9841-4d62-b6a8-994ea93eb90e"
+    },
+    "installation-lock": {
+      "case": "installation-lock",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Installation lock exists; retry the same request after the owned profile transaction"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "08407c0771a5b5933f117bae4e19b60c935faa5f202bfa9e7338dbce0400bd95",
+        ".skill-tree/history/task-outcomes.jsonl": "11796f50d8fac98fcfbde9b9ef077c56e26c343d363d99ffe941d0d87a979167",
+        ".git/index": "e7a07de28aabf10d3824709a26cdd08c8113478eb8ca947aa9dde77ab0f0a315",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.024422624963335693,
+      "preview_and_finish_seconds": 0.047841958003118634,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "a4475b03-aaca-43b3-9b2c-b5166884e109"
+    },
+    "writer-lock": {
+      "case": "writer-lock",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Writer lock exists; verify owner PID/host before explicit lock removal"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "9bf940ec16a048e7fae359434525b5c9ce34bc3061b0ce6904fd605ab4f0d39f",
+        ".skill-tree/history/task-outcomes.jsonl": "48ba9a47cb60f690781d93cf2c0b297616271acfdb7f427aead62432ee1d968a",
+        ".git/index": "7433ac662b5533b67984378d49eb5a5943ac46a9505dede653ccbdf7e203fcd3",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.02533904102165252,
+      "preview_and_finish_seconds": 0.04951325000729412,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "047ec88f-dcff-4af3-b999-d387b81c279f"
+    },
+    "maintenance-incomplete": {
+      "case": "maintenance-incomplete",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Maintenance scope remains incomplete"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "581fe493c680148e695f25a8dd3c9728401e24888ea4cf8aecc344a28946ce10",
+        ".skill-tree/documents/future.json": "94187fc36e5ba82b8199f156e523812b9938ac71dfd0a14370f97008e16db305",
+        ".skill-tree/history/task-outcomes.jsonl": null,
+        ".git/index": "7dcfe92c330459dfd21c599f9006759413bd01274c15cccd42edf16ffa5cd55c",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.029828416998498142,
+      "preview_and_finish_seconds": 0.05842266697436571,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "788d8a38-14e8-4665-9de0-6386c5c74ccc"
+    },
+    "maintenance-stale": {
+      "case": "maintenance-stale",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Maintenance acceptance evidence is stale"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "5fc71d2e92e87b5a6118bb49fb857eec841602d4483e7b2feb2e84e365cb8f32",
+        ".skill-tree/history/task-outcomes.jsonl": "7f869d2d42f41e53f4b239e2ef9e4c7cac7b54d6416082ca8dae61ddf316ccc2",
+        ".git/index": "85225fbdb628cc2dd15d8c086c629f47d13866c88ee4b7f43ecaf07326d4e6a6",
+        "source.py": "69ef4f409b530264b0da21ad4054978ada08895c93631a0da1957e2a10b592b5",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.027532167034223676,
+      "preview_and_finish_seconds": 0.05278645904036239,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "3e587fa0-5b39-42de-96ab-51c7c8e3c213"
+    },
+    "review-run-id": {
+      "case": "review-run-id",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Reviewed controller completion requires the exact --run-id"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "b4cd3a92574e5f3e5bd267728fdeb288947297fea6275b0aaeff7f19b57972fc",
+        ".skill-tree/history/task-outcomes.jsonl": "f762c835d1d553327e74cec42aef7813f49fa8fbf35155c3b63ccf270554510e",
+        ".git/index": "dd41356335f184b6d4cd1b9ac6a82b2eee6fa3ac1a70d20b3db0cfa51f00c0a7",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.000680500001180917,
+      "preview_and_finish_seconds": 0.0014252089895308018,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "0229db62-06d3-44f1-939d-153c43902a29"
+    },
+    "review-id": {
+      "case": "review-id",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Controller completion requires the current full-run review ID"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "1287bcdda9fa72f4c6b3f285fa57cd6aac98452ac62c5a08716243e5457a418a",
+        ".skill-tree/history/task-outcomes.jsonl": "482fb30bc5c582a03ec776288d68a8e3f9ba42fe2e7a459eebde86fd720a3e86",
+        ".git/index": "62fdfab830d624d725698542c07723bcd68ab74911e52c0aec02d089615849b7",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.054200584010686725,
+      "preview_and_finish_seconds": 0.10732816701056436,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "0d061332-f95a-461d-82fb-9908e95816a6"
+    },
+    "review-source": {
+      "case": "review-source",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Controlled reviewed source identity changed"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "8cf1ab1c815d3c86301282f2872f2e823cf3bd34312435a5f1a2bd1d4f04ec78",
+        ".skill-tree/history/task-outcomes.jsonl": "1d3e95d2e0380f1e83becc371d445a764163507904d51c896bc3517058f70fd7",
+        ".git/index": "4d902f33fda8bf7cbf2ff745288f6adffd9615a37db955c25800222674b6bf06",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.048978834005538374,
+      "preview_and_finish_seconds": 0.09751820901874453,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "099f0b64-4e72-4f05-83a7-50770f90ba86"
+    },
+    "review-commit": {
+      "case": "review-commit",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "The reviewed run must include the accepted commit for T-2b3be5ff-f6a2-40b4-9d98-09f3f7ffd763"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "4582835beb5664c304bdfa7ca65cde1e4ecc13b7568dee0134abcd64c8a1c537",
+        ".skill-tree/history/task-outcomes.jsonl": "1e5ab42ae1c26eaafaaf9103ad98f0da7b8aecb1dd4d1540844d51ac5f329d6e",
+        ".git/index": "2f01b2ae45ba6b4f2ae91f30dbabc32424d479fdb1ba8bb37d56c3b00140b75d",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.051595083030406386,
+      "preview_and_finish_seconds": 0.09955029201228172,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "0b0991d1-29ec-4943-9086-a59dadc0dc82"
+    },
+    "local-target": {
+      "case": "local-target",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Local merge requires the exact authorized base target and separate source branch"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "7d09dfd0098922d09653bc98667a6520bf7ee34807187a0197c5c6544122817d",
+        ".skill-tree/history/task-outcomes.jsonl": "6c140fe8fc58d3d3e21267713ccffd46434ad3bf31170798507957d081bccfda",
+        ".git/index": "c3087079c8ab7925762e8cc7a86355b3bfa586691ba765e84960368dc423573e",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.015377915988210589,
+      "preview_and_finish_seconds": 0.031126124958973378,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "0b7840ad-7714-43ce-96b1-59df6fbb7d05"
+    },
+    "local-barrier": {
+      "case": "local-barrier",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Local delivery requires the canonical workflow writer to stop"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "7975b6a50d6a9e1fde298dcf66cd3e86ed7ed7496e2821b6c7a63f110bcd5417",
+        ".skill-tree/history/task-outcomes.jsonl": "5b9209288772c620d2a2b4f15f1434a94ee54af93b50f8a1f2102afbc9f01865",
+        ".git/index": "86d402aa0b10469c7f7c8d341c7aa3f03c5b3f7c82b65a036a2a3f3d04ffbec4",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.014441916020587087,
+      "preview_and_finish_seconds": 0.04263945802813396,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "9bc18de3-55c2-483c-b066-0dbecb21bf56"
+    },
+    "local-install": {
+      "case": "local-install",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Local delivery requires explicit resolution of the installation lock or journal: .skill-tree/installation/.install-lock"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "d16e608f6959f86afd76e7a0fd2eb3614264fa321df273851353c463eb834b47",
+        ".skill-tree/history/task-outcomes.jsonl": "205bd9481d4c0124fd972985cc5ecf094b14eabe5b81c98d76b84d6f475bfe8b",
+        ".git/index": "b65c997359ced5702ba9faaa878d942c0ca20aa87d1d1f3a166dc19714b3b94f",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.016028082987759262,
+      "preview_and_finish_seconds": 0.04434162500547245,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "7248748f-436b-48fd-9ec5-e07f4572fd8e"
+    },
+    "local-source": {
+      "case": "local-source",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Controlled local source identity changed"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+        ".skill-tree/documents/future.json": "708204d3286eebb7bbf6295899641546c7e86ad44e476baa2085bdf9b0a31d14",
+        ".skill-tree/history/task-outcomes.jsonl": "ef316a6692fe9196e461f994b679166f86573ade18a095dc90cb3356e408c093",
+        ".git/index": "4e621005f0e181a9be3e6e47a45034051ce7c6ece59caf3f6060828eeb09ea9f",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.01818183297291398,
+      "preview_and_finish_seconds": 0.050305499986279756,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "54867100-c307-4539-8c2a-bf5523fad4f4"
+    },
+    "cancel-id": {
+      "case": "cancel-id",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Finishing a cancelled child requires its exact --run-id"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "44514a6db5442eee860d128880966faa62d162f69957979315d0387d96588e2d",
+        ".skill-tree/documents/future.json": "3c7984369c722213aff44d53e959b44a9fb89cba108c9a5ef0f9f76abce79451",
+        ".skill-tree/history/task-outcomes.jsonl": null,
+        ".git/index": "d991e3ffbf55548080e9faad451d22315861d965c96707d74bfdc20a7fd05429",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.0005966660100966692,
+      "preview_and_finish_seconds": 0.0013537909835577011,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "13949879-423b-4772-84c9-05c20fc9c8ae"
+    },
+    "cancel-receipt": {
+      "case": "cancel-receipt",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "The sole directed task lacks its exact cancellation outcome"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "8b240a12e657a9a69e286698ddb209c284c4bfaae0e758bd43985f9e7ad310eb",
+        ".skill-tree/documents/future.json": "33aeb614f195b0f38b494d63a7ad7376dafda0e3f22815618577095935a30fd8",
+        ".skill-tree/history/task-outcomes.jsonl": null,
+        ".git/index": "4d6f6bdc990f1eb93305e6bfe5d27721a9b7e49547689043f0fc0110542c9d12",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.001013458997476846,
+      "preview_and_finish_seconds": 0.002551749988924712,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "dc0fb2ba-087a-4471-a167-b3c923e76cc7"
+    },
+    "cancel-held": {
+      "case": "cancel-held",
+      "route": "preview",
+      "guard_result": {
+        "status": "blocked",
+        "result": "Reconcile the original child handoff or resource lease before cancellation"
+      },
+      "identity_before": {
+        ".skill-tree/documents/future.md": "657c140b66815fa72025783c99ab3f001dd7cdb5421727c0405bb54d929ace69",
+        ".skill-tree/documents/future.json": "5627e6e725c201cfab1f8fac219bbf109fd54465a489bc1d0f56239f07d76bc8",
+        ".skill-tree/history/task-outcomes.jsonl": null,
+        ".git/index": "8a9f4f92c6676661989eef6dc5a349f814c69a28d1c0704a2c44596e6999ce6d",
+        "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+        "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+      },
+      "preview_read_only": true,
+      "seconds": 0.001284250000026077,
+      "preview_and_finish_seconds": 0.0031200830126181245,
+      "failed_mutating_attempts": 0,
+      "role_calls": 0,
+      "owner_correction_cases": 0,
+      "observation_id": "9d349ad7-08e9-4292-91b3-0bb38c33ea97"
+    }
+  },
+  "invalidated": {
+    "preview": {
+      "status": "ready",
+      "result": "local-result"
+    },
+    "authoritative_after_mutation": {
+      "status": "blocked",
+      "result": "Required completed check evidence is stale or unavailable: T-19024783-c594-4740-9075-def218ad9fed/behavior; advance selects the preserved contract for revalidation"
+    }
+  },
+  "timed": {
+    "stale-input": {
+      "aa_pairs_seconds": [
+        [
+          0.026362208009231836,
+          0.028637124982196838
+        ],
+        [
+          0.027965666027739644,
+          0.02762004203395918
+        ],
+        [
+          0.028990832972340286,
+          0.027460833953227848
+        ],
+        [
+          0.026755667000543326,
+          0.02860708301886916
+        ],
+        [
+          0.028493084013462067,
+          0.027899083972442895
+        ],
+        [
+          0.027708209003321826,
+          0.028318083961494267
+        ],
+        [
+          0.027778874966315925,
+          0.026776624959893525
+        ],
+        [
+          0.02638166700489819,
+          0.02604766603326425
+        ],
+        [
+          0.028186584007926285,
+          0.026484625006560236
+        ],
+        [
+          0.02644200000213459,
+          0.026506417023483664
+        ],
+        [
+          0.026655207970179617,
+          0.027436874981503934
+        ],
+        [
+          0.026380541967228055,
+          0.02751941600581631
+        ]
+      ],
+      "aa_p95_absolute_s": 0.002274916972965002,
+      "sealed_ab_pairs": 2,
+      "raw": [
+        {
+          "current": {
+            "case": "stale-input",
+            "route": "current",
+            "guard_result": {
+              "status": "blocked",
+              "result": "Required completed check evidence is stale or unavailable: T-f2c267a2-1645-4a61-a1eb-dfb347e91b62/behavior; advance selects the preserved contract for revalidation"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "0e2f5f4a1d60e2aa568f6d24ed53117317e696a4a3e4a11cb9b3ec3d3b444f59",
+              ".skill-tree/history/task-outcomes.jsonl": "b2901a49e201ca51b72dec1ae1e692b433d58b2ccb82b529bb378bb80a37aa5a",
+              ".git/index": "68022bf698561b10d8a391960ba2eb8b0254dfd79dc229d9e9f6af9a1b4f70e7",
+              "source.py": "69ef4f409b530264b0da21ad4054978ada08895c93631a0da1957e2a10b592b5",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": false,
+            "seconds": 0.028920042037498206,
+            "preview_and_finish_seconds": 0.028920042037498206,
+            "failed_mutating_attempts": 1,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "8e432e9d-9e0d-490f-8a58-a71cf6d49557"
+          },
+          "preview": {
+            "case": "stale-input",
+            "route": "preview",
+            "guard_result": {
+              "status": "blocked",
+              "result": "Required completed check evidence is stale or unavailable: T-f2798e5a-bbb3-417c-90aa-38c08aa04894/behavior; advance selects the preserved contract for revalidation"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "8caa86d6e7489b99a3ead319bc0e8e2a2903abd5136b26e7a601646a35b754af",
+              ".skill-tree/history/task-outcomes.jsonl": "4cb1b66bb6f59efcc08addcc5fcc697c3a72bb1c347409a4c94a60afba286c2d",
+              ".git/index": "f7798e0ad71684e248b3eb5b3c9bbccb2564b248315cfd78e2c0aae83d7471d1",
+              "source.py": "69ef4f409b530264b0da21ad4054978ada08895c93631a0da1957e2a10b592b5",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": true,
+            "seconds": 0.02601254201726988,
+            "preview_and_finish_seconds": 0.05147837498225272,
+            "failed_mutating_attempts": 0,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "30439e1b-3938-4dbf-8ee7-b71ce3f5d6b1"
+          }
+        },
+        {
+          "preview": {
+            "case": "stale-input",
+            "route": "preview",
+            "guard_result": {
+              "status": "blocked",
+              "result": "Required completed check evidence is stale or unavailable: T-5796d251-6788-4c29-ac94-9e845e722cfc/behavior; advance selects the preserved contract for revalidation"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "e9b6bcefb6d02264cd8ca7a5cb611a4aaa31fbd61d598f943c33eb4519bc7a9f",
+              ".skill-tree/history/task-outcomes.jsonl": "5971f25717fbed21aaceda5f37e307c62086ce76ef534375aac09858c6bd63d1",
+              ".git/index": "097f16d61546cd066ae12acb6605ffa635a33aee0a0b48cec897cb40a753503c",
+              "source.py": "69ef4f409b530264b0da21ad4054978ada08895c93631a0da1957e2a10b592b5",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": true,
+            "seconds": 0.029180957993958145,
+            "preview_and_finish_seconds": 0.05675766698550433,
+            "failed_mutating_attempts": 0,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "db2e4bd7-8489-4044-b9d9-32acd266ae99"
+          },
+          "current": {
+            "case": "stale-input",
+            "route": "current",
+            "guard_result": {
+              "status": "blocked",
+              "result": "Required completed check evidence is stale or unavailable: T-0e02b8de-bf3c-4e33-8dc7-8bbc3ab5ed6e/behavior; advance selects the preserved contract for revalidation"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "befc7601a5e8d4fb90ff5ea94129a9bf863cee4c645eeff525608ce323005e6b",
+              ".skill-tree/history/task-outcomes.jsonl": "dc7047a9bfe2fb5e84f3c8306b62edeba7f2075b3663c1515502d50abdae8f74",
+              ".git/index": "5f4fae6f023857c34bf34bc55d31442478e788ac98e82c530f6f9acb067e1f7c",
+              "source.py": "69ef4f409b530264b0da21ad4054978ada08895c93631a0da1957e2a10b592b5",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": false,
+            "seconds": 0.027066499984357506,
+            "preview_and_finish_seconds": 0.027066499984357506,
+            "failed_mutating_attempts": 1,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "b57372b6-867e-4501-9a02-c3b96919b054"
+          }
+        }
+      ],
+      "harness_result": {
+        "pairs": [
+          {
+            "id": "stale-input-0",
+            "order": "AB",
+            "case": "stale-input",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local Python 3.15.2",
+            "warmup": "12 A/A same-case calibration pairs",
+            "cache": "fresh isolated Git and queue fixture",
+            "workload_sha256": "01d65e2c4ea53ce5e8436f5c12d62a4f5f4388e13f5a3a9e61d1f8b33644c7d7",
+            "oracle_sha256": "fec02b368a057ed30c7ae6a94a018a3b206c54bfcc88b09afceabcfb530ab243",
+            "accepted_outcome_sha256": "11fc2be675af76fe7520ec2698e33c892b1844ef4bc01e51eafe7ab373f0d030",
+            "baseline": {
+              "provenance": "8e432e9d-9e0d-490f-8a58-a71cf6d49557",
+              "phase_seconds": {
+                "blocker_or_review_authorized": 0.028920042037498206
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "30439e1b-3938-4dbf-8ee7-b71ce3f5d6b1",
+              "phase_seconds": {
+                "blocker_or_review_authorized": 0.02601254201726988
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "stale-input-1",
+            "order": "BA",
+            "case": "stale-input",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local Python 3.15.2",
+            "warmup": "12 A/A same-case calibration pairs",
+            "cache": "fresh isolated Git and queue fixture",
+            "workload_sha256": "01d65e2c4ea53ce5e8436f5c12d62a4f5f4388e13f5a3a9e61d1f8b33644c7d7",
+            "oracle_sha256": "fec02b368a057ed30c7ae6a94a018a3b206c54bfcc88b09afceabcfb530ab243",
+            "accepted_outcome_sha256": "11fc2be675af76fe7520ec2698e33c892b1844ef4bc01e51eafe7ab373f0d030",
+            "baseline": {
+              "provenance": "b57372b6-867e-4501-9a02-c3b96919b054",
+              "phase_seconds": {
+                "blocker_or_review_authorized": 0.027066499984357506
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "db2e4bd7-8489-4044-b9d9-32acd266ae99",
+              "phase_seconds": {
+                "blocker_or_review_authorized": 0.029180957993958145
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          }
+        ],
+        "strata": [
+          {
+            "case": "stale-input",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local Python 3.15.2",
+            "warmup": "12 A/A same-case calibration pairs",
+            "cache": "fresh isolated Git and queue fixture",
+            "category": "finish-preview",
+            "order": {
+              "AB": 1,
+              "BA": 1
+            },
+            "qualified": true,
+            "delta_seconds": {
+              "blocker_or_review_authorized": {
+                "pairs": 2,
+                "median": -0.0003965210053138435,
+                "min": -0.0029075000202283263,
+                "max": 0.0021144580096006393,
+                "median_absolute_deviation": 0.002510979014914483,
+                "p95_absolute_difference": 0.0029075000202283263
+              }
+            },
+            "pairs_with_provider_counters": 0
+          }
+        ],
+        "qualified": true
+      }
+    },
+    "pending-attempt": {
+      "aa_pairs_seconds": [
+        [
+          0.025641374988481402,
+          0.028356791997794062
+        ],
+        [
+          0.02706841699546203,
+          0.02684337500249967
+        ],
+        [
+          0.026209874951746315,
+          0.02830604196060449
+        ],
+        [
+          0.030217541032470763,
+          0.02646308403927833
+        ],
+        [
+          0.02684895903803408,
+          0.026966666046064347
+        ],
+        [
+          0.02552983397617936,
+          0.026137040986213833
+        ],
+        [
+          0.02888175001135096,
+          0.027921041008085012
+        ],
+        [
+          0.02571291697677225,
+          0.02579304203391075
+        ],
+        [
+          0.025656624988187104,
+          0.026187958021182567
+        ],
+        [
+          0.02611570799490437,
+          0.025904250040184706
+        ],
+        [
+          0.025770750013180077,
+          0.027604165952652693
+        ],
+        [
+          0.025937290978617966,
+          0.025647332950029522
+        ]
+      ],
+      "aa_p95_absolute_s": 0.0037544569931924343,
+      "sealed_ab_pairs": 4,
+      "raw": [
+        {
+          "current": {
+            "case": "pending-attempt",
+            "route": "current",
+            "guard_result": {
+              "status": "blocked",
+              "result": "Completed contract revalidation remains pending: T-5e6a48ba-c855-4fb8-bdfb-f5237e74a254"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "25ed2e189bd5bc7bb0f13c646f8f214ab57d43a6c99ad980a39a050d42241ac5",
+              ".skill-tree/history/task-outcomes.jsonl": "8e7d1df9d1194e7ba012c33a53e4ff26289f3c2429554c25a462b643623cc9b8",
+              ".git/index": "c3d04d0317c31954c4ade2d1d0a81b5076e2a4a3bcd44a2b9f0ad7efd2861034",
+              "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": false,
+            "seconds": 0.031222958001308143,
+            "preview_and_finish_seconds": 0.031222958001308143,
+            "failed_mutating_attempts": 1,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "e757c10c-24a5-4ec5-a9c2-cf055bfba4e7"
+          },
+          "preview": {
+            "case": "pending-attempt",
+            "route": "preview",
+            "guard_result": {
+              "status": "blocked",
+              "result": "Completed contract revalidation remains pending: T-ba3b57cb-af86-4d0f-8672-8755ed682eb9"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "75a44f5f8b0360a589c40ad573b224cd916a16dde6d447f68d32f8381051b1f9",
+              ".skill-tree/history/task-outcomes.jsonl": "8e865346f54a2c1afd4a541a83597bb1e5a594351160a65633723bdf1195c347",
+              ".git/index": "397723abfb188459e7cafdfa8628c1eac9f23e13ed5628e82d3afeae38514a06",
+              "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": true,
+            "seconds": 0.025557042041327804,
+            "preview_and_finish_seconds": 0.050272833032067865,
+            "failed_mutating_attempts": 0,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "7d08a1a8-ea83-4303-82d2-a802f1657e6a"
+          }
+        },
+        {
+          "preview": {
+            "case": "pending-attempt",
+            "route": "preview",
+            "guard_result": {
+              "status": "blocked",
+              "result": "Completed contract revalidation remains pending: T-6146307d-bcc9-4e36-b6d7-17a1ef34fe74"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "45eabc2dada9b8481bcafcd03ad741172fd2aa4fc3b960bb03cc299d6f84e17a",
+              ".skill-tree/history/task-outcomes.jsonl": "2ff271a2bee236ec46df673ddbfdbfa5c9d71eb53a60da074b1e50af5e6e91b8",
+              ".git/index": "dd9524eef67e08ff27fd2013107bcaf0bc4cb4593638ff343fc60d61575a55a9",
+              "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": true,
+            "seconds": 0.027993167052045465,
+            "preview_and_finish_seconds": 0.05500483303330839,
+            "failed_mutating_attempts": 0,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "46a021b3-b732-4af4-9402-042482a25910"
+          },
+          "current": {
+            "case": "pending-attempt",
+            "route": "current",
+            "guard_result": {
+              "status": "blocked",
+              "result": "Completed contract revalidation remains pending: T-01abdb4a-c982-4158-91f9-aeb24b4da642"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "726c3a3f6937c8cb656c3a073ce88f255b60cb9e9c2ef1998165dec694ed02e5",
+              ".skill-tree/history/task-outcomes.jsonl": "aa8ba4ccd1611262b0e80a4480caf775aaceb6abe7449f5a5606fdb02527e36b",
+              ".git/index": "0a59a8c3b954135237a6dba1fff61fead8bd8d9fb3524eb364f92fc4efd31dc6",
+              "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": false,
+            "seconds": 0.025778792041819543,
+            "preview_and_finish_seconds": 0.025778792041819543,
+            "failed_mutating_attempts": 1,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "fdd8ac21-1222-446e-9853-bae2cff6366f"
+          }
+        },
+        {
+          "current": {
+            "case": "pending-attempt",
+            "route": "current",
+            "guard_result": {
+              "status": "blocked",
+              "result": "Completed contract revalidation remains pending: T-bd8081c8-e131-46a3-9bb2-c5c673aa5b4b"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "6efdddad7d633d6b451d8dc5a4ac9a4a8a58ce6b5796183ae71369262b6342ed",
+              ".skill-tree/history/task-outcomes.jsonl": "97ab5fc9534b81f01b4056455d5527a4c924650ec4a6eb29b552ec30e26c3957",
+              ".git/index": "8452ae43cbf4c2d2d61ca4df8a6427bec43a13a754290ac2f09e23f8960630cc",
+              "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": false,
+            "seconds": 0.028012917027808726,
+            "preview_and_finish_seconds": 0.028012917027808726,
+            "failed_mutating_attempts": 1,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "37c21393-6de9-4d6a-9b0e-81cd34cbf34d"
+          },
+          "preview": {
+            "case": "pending-attempt",
+            "route": "preview",
+            "guard_result": {
+              "status": "blocked",
+              "result": "Completed contract revalidation remains pending: T-41e04ffb-c764-44a0-96be-c87ab6833247"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "b8c25569d9065d420ee2bff79705cf1e0b5e34f80ab191a4a67374d596b00429",
+              ".skill-tree/history/task-outcomes.jsonl": "b530cc9739ddf0c2698d539137434ab95c296c9972656f3131a01967bc235b6e",
+              ".git/index": "8800599048e88c55495754885d49ad4302691ba5c32122de4892d9f34d61fdc6",
+              "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": true,
+            "seconds": 0.02837774995714426,
+            "preview_and_finish_seconds": 0.05614395794691518,
+            "failed_mutating_attempts": 0,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "4c0399a1-9aad-4262-91d1-ac3681e35cd6"
+          }
+        },
+        {
+          "preview": {
+            "case": "pending-attempt",
+            "route": "preview",
+            "guard_result": {
+              "status": "blocked",
+              "result": "Completed contract revalidation remains pending: T-cf5f5fbe-6283-42b6-889b-40100c3d4532"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "1f2f7913a3b53972792d8a64ee64818cddd3394de2d129478d910525f26fec83",
+              ".skill-tree/history/task-outcomes.jsonl": "5618caf1169ad527d335e4152e0f68013808026007f0458b79ef6a14913a3ee7",
+              ".git/index": "902a59f83f1e855991e970271ef203ddb767b55d5f16c2a73dbca65be3153c01",
+              "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": true,
+            "seconds": 0.025666791014373302,
+            "preview_and_finish_seconds": 0.05157066596439108,
+            "failed_mutating_attempts": 0,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "2fa09608-a842-41f5-b634-4e1c8beef1d0"
+          },
+          "current": {
+            "case": "pending-attempt",
+            "route": "current",
+            "guard_result": {
+              "status": "blocked",
+              "result": "Completed contract revalidation remains pending: T-cd059d05-6686-4dea-b9c9-65d2f08cd9c8"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "beabd4ddf70c4db89d0ebb64885d67f44ea52badd385dafbdd474de8f3d9acdc",
+              ".skill-tree/history/task-outcomes.jsonl": "e224ae2627abcb9778714ff87659655178c5faed33d3dd9ca15450c2f8024145",
+              ".git/index": "2153e370e547555555f5808a09d0209669dd6b5c0968ceff4194be0474b7ddfa",
+              "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": false,
+            "seconds": 0.027603874972555786,
+            "preview_and_finish_seconds": 0.027603874972555786,
+            "failed_mutating_attempts": 1,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "d8e6c1af-fc61-494b-afb7-811543f2b9c2"
+          }
+        }
+      ],
+      "harness_result": {
+        "pairs": [
+          {
+            "id": "pending-attempt-0",
+            "order": "AB",
+            "case": "pending-attempt",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local Python 3.15.2",
+            "warmup": "12 A/A same-case calibration pairs",
+            "cache": "fresh isolated Git and queue fixture",
+            "workload_sha256": "cadb87970b7457a9e7749c38d704f593d009c6b7503b26f9b0d9ad2aff2790f6",
+            "oracle_sha256": "ad86c6874b885165a1ef195586c3a0d64ae28e5189c4f7b64ae7b5b64a979457",
+            "accepted_outcome_sha256": "89b0b0f555dfc3493475e6d0e70ee5a52c690a65aeb6b5fed91f40d8e8288d47",
+            "baseline": {
+              "provenance": "e757c10c-24a5-4ec5-a9c2-cf055bfba4e7",
+              "phase_seconds": {
+                "blocker_or_review_authorized": 0.031222958001308143
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "7d08a1a8-ea83-4303-82d2-a802f1657e6a",
+              "phase_seconds": {
+                "blocker_or_review_authorized": 0.025557042041327804
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "pending-attempt-1",
+            "order": "BA",
+            "case": "pending-attempt",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local Python 3.15.2",
+            "warmup": "12 A/A same-case calibration pairs",
+            "cache": "fresh isolated Git and queue fixture",
+            "workload_sha256": "cadb87970b7457a9e7749c38d704f593d009c6b7503b26f9b0d9ad2aff2790f6",
+            "oracle_sha256": "ad86c6874b885165a1ef195586c3a0d64ae28e5189c4f7b64ae7b5b64a979457",
+            "accepted_outcome_sha256": "89b0b0f555dfc3493475e6d0e70ee5a52c690a65aeb6b5fed91f40d8e8288d47",
+            "baseline": {
+              "provenance": "fdd8ac21-1222-446e-9853-bae2cff6366f",
+              "phase_seconds": {
+                "blocker_or_review_authorized": 0.025778792041819543
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "46a021b3-b732-4af4-9402-042482a25910",
+              "phase_seconds": {
+                "blocker_or_review_authorized": 0.027993167052045465
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "pending-attempt-2",
+            "order": "AB",
+            "case": "pending-attempt",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local Python 3.15.2",
+            "warmup": "12 A/A same-case calibration pairs",
+            "cache": "fresh isolated Git and queue fixture",
+            "workload_sha256": "cadb87970b7457a9e7749c38d704f593d009c6b7503b26f9b0d9ad2aff2790f6",
+            "oracle_sha256": "ad86c6874b885165a1ef195586c3a0d64ae28e5189c4f7b64ae7b5b64a979457",
+            "accepted_outcome_sha256": "89b0b0f555dfc3493475e6d0e70ee5a52c690a65aeb6b5fed91f40d8e8288d47",
+            "baseline": {
+              "provenance": "37c21393-6de9-4d6a-9b0e-81cd34cbf34d",
+              "phase_seconds": {
+                "blocker_or_review_authorized": 0.028012917027808726
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "4c0399a1-9aad-4262-91d1-ac3681e35cd6",
+              "phase_seconds": {
+                "blocker_or_review_authorized": 0.02837774995714426
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "pending-attempt-3",
+            "order": "BA",
+            "case": "pending-attempt",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local Python 3.15.2",
+            "warmup": "12 A/A same-case calibration pairs",
+            "cache": "fresh isolated Git and queue fixture",
+            "workload_sha256": "cadb87970b7457a9e7749c38d704f593d009c6b7503b26f9b0d9ad2aff2790f6",
+            "oracle_sha256": "ad86c6874b885165a1ef195586c3a0d64ae28e5189c4f7b64ae7b5b64a979457",
+            "accepted_outcome_sha256": "89b0b0f555dfc3493475e6d0e70ee5a52c690a65aeb6b5fed91f40d8e8288d47",
+            "baseline": {
+              "provenance": "d8e6c1af-fc61-494b-afb7-811543f2b9c2",
+              "phase_seconds": {
+                "blocker_or_review_authorized": 0.027603874972555786
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "2fa09608-a842-41f5-b634-4e1c8beef1d0",
+              "phase_seconds": {
+                "blocker_or_review_authorized": 0.025666791014373302
+              },
+              "findings": {
+                "caught": 1,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          }
+        ],
+        "strata": [
+          {
+            "case": "pending-attempt",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local Python 3.15.2",
+            "warmup": "12 A/A same-case calibration pairs",
+            "cache": "fresh isolated Git and queue fixture",
+            "category": "finish-preview",
+            "order": {
+              "AB": 2,
+              "BA": 2
+            },
+            "qualified": true,
+            "delta_seconds": {
+              "blocker_or_review_authorized": {
+                "pairs": 4,
+                "median": -0.0007861255144234747,
+                "min": -0.005665915959980339,
+                "max": 0.002214375010225922,
+                "median_absolute_deviation": 0.002075729484204203,
+                "p95_absolute_difference": 0.005665915959980339
+              }
+            },
+            "pairs_with_provider_counters": 0
+          }
+        ],
+        "qualified": true
+      }
+    },
+    "ready": {
+      "aa_pairs_seconds": [
+        [
+          0.10463554196758196,
+          0.10388679098105058
+        ],
+        [
+          0.10797883296618238,
+          0.11152104201028123
+        ],
+        [
+          0.10386208299314603,
+          0.11896866600727662
+        ],
+        [
+          0.10191208397736773,
+          0.1069791250047274
+        ],
+        [
+          0.10538733401335776,
+          0.10517691704444587
+        ],
+        [
+          0.10944512498099357,
+          0.10978554101893678
+        ],
+        [
+          0.109238083998207,
+          0.11069691699231043
+        ],
+        [
+          0.10323162499116734,
+          0.11510974995326251
+        ],
+        [
+          0.10656108398688957,
+          0.10322354198433459
+        ],
+        [
+          0.10803295799996704,
+          0.10788470797706395
+        ],
+        [
+          0.10963066597469151,
+          0.11169487499864772
+        ],
+        [
+          0.11029620899353176,
+          0.10523025004658848
+        ]
+      ],
+      "aa_p95_absolute_s": 0.015106583014130592,
+      "sealed_ab_pairs": 4,
+      "raw": [
+        {
+          "current": {
+            "case": "ready",
+            "route": "current",
+            "guard_result": {
+              "status": "ready",
+              "result": "local-result"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "59c83287a6f045495fab8c3fe36c82a0f5f8118a565225d6841146b305754466",
+              ".skill-tree/history/task-outcomes.jsonl": "25caec50bcccfb5ae3d58cf0257d27acc6045e66c7d4d1cd91c501bb8084023c",
+              ".git/index": "4ed19603009d12a7cabbab5ab15abcb077a14c06ae1c3c8b4d62de005fb9b0a9",
+              "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": false,
+            "seconds": 0.1036818340071477,
+            "preview_and_finish_seconds": 0.1036818340071477,
+            "failed_mutating_attempts": 0,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "0faad76c-328a-4cca-94d0-652266fea1fc"
+          },
+          "preview": {
+            "case": "ready",
+            "route": "preview",
+            "guard_result": {
+              "status": "ready",
+              "result": "local-result"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "90a53721ebc9c8dff90707895998a87fb971e06e701e3368b8d55d7aab55c490",
+              ".skill-tree/history/task-outcomes.jsonl": "910c80098a99bdc798fc3488e87786dc5cf73d3d77105fd3b1645097860c7988",
+              ".git/index": "0cb2544a92477fd3f13e878eb40fc71ec7859c6a9c0abeb805b0ea8046f79d24",
+              "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": true,
+            "seconds": 0.04886379197705537,
+            "preview_and_finish_seconds": 0.1509424580144696,
+            "failed_mutating_attempts": 0,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "bf11dc4a-fcb2-444b-ac9f-b57ba5f67131"
+          }
+        },
+        {
+          "preview": {
+            "case": "ready",
+            "route": "preview",
+            "guard_result": {
+              "status": "ready",
+              "result": "local-result"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "916039c7c9825d63599d4d50b39e51de37ce486ed44101ab6daf01977edc4fc5",
+              ".skill-tree/history/task-outcomes.jsonl": "ea12d8016aa054a413bfe763a4b47a447851c220b1e3a2d4c4834b7c324e464d",
+              ".git/index": "4468f0943cbe865ff1e9c57529369c89b995e599a4b60d8891d93aeafca86769",
+              "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": true,
+            "seconds": 0.05075412499718368,
+            "preview_and_finish_seconds": 0.1687915000366047,
+            "failed_mutating_attempts": 0,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "c43b17ce-2c68-4d73-b264-4ca3fc447645"
+          },
+          "current": {
+            "case": "ready",
+            "route": "current",
+            "guard_result": {
+              "status": "ready",
+              "result": "local-result"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "7f0ebcfb7232a2ad0637b4e42fab442a74c50ea9df258276f7798d3bc40f714d",
+              ".skill-tree/history/task-outcomes.jsonl": "82d64b476f179355c7d19d4e28d2799e475f8bf808cd483dd739dd947ddb42e0",
+              ".git/index": "b91650237215063a7159deffa40af98f8a664deb903db4ac856eedbf6ecda311",
+              "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": false,
+            "seconds": 0.1035909170168452,
+            "preview_and_finish_seconds": 0.1035909170168452,
+            "failed_mutating_attempts": 0,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "2ee412c9-48a4-41d2-a490-5d8ef3e7a00b"
+          }
+        },
+        {
+          "current": {
+            "case": "ready",
+            "route": "current",
+            "guard_result": {
+              "status": "ready",
+              "result": "local-result"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "cbcc99082bfe7df62aa710e61157328534db6be92834828f6b073656a1349f89",
+              ".skill-tree/history/task-outcomes.jsonl": "0a925029d3e6d0cf3a315b27861d7adfccabd041d2d3bf7c5713a135fa742931",
+              ".git/index": "2f6a77c4fdcc619f8a3986c851dad1d8a45170898aca6dc9f6bdeb589a433e56",
+              "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": false,
+            "seconds": 0.10719979199348018,
+            "preview_and_finish_seconds": 0.10719979199348018,
+            "failed_mutating_attempts": 0,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "d840c9e4-34d1-482b-8ca9-5e957b0b78f9"
+          },
+          "preview": {
+            "case": "ready",
+            "route": "preview",
+            "guard_result": {
+              "status": "ready",
+              "result": "local-result"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "b259b01283ff79961f8ed1883291fb89ba75d827fcfc0f3e9ab60cd907616a23",
+              ".skill-tree/history/task-outcomes.jsonl": "6411c7bf229c87d90a60fcb04bc5df426e076c856f5bf7895bb4a26285024a06",
+              ".git/index": "0f8132432806f767b322ae0689fc1f72de37efc9ddb4f59a858263ffea88570e",
+              "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": true,
+            "seconds": 0.05083454097621143,
+            "preview_and_finish_seconds": 0.1587699999799952,
+            "failed_mutating_attempts": 0,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "5d82a194-abfd-4014-a67c-97cb055fdf33"
+          }
+        },
+        {
+          "preview": {
+            "case": "ready",
+            "route": "preview",
+            "guard_result": {
+              "status": "ready",
+              "result": "local-result"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "69910ffddcc92460aab831904631ac08ccfe6d2d7bbaab85b7577f23828d9e19",
+              ".skill-tree/history/task-outcomes.jsonl": "071984fca6f54f382e3c00f3879e670a72d11738cf27fe6c43e51dc36d16ab2b",
+              ".git/index": "26486c185d2c81fccb3bdbef9c3c23dadfe12d01886cabde4cab7974985a2134",
+              "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": true,
+            "seconds": 0.05062620900571346,
+            "preview_and_finish_seconds": 0.1525718750199303,
+            "failed_mutating_attempts": 0,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "dfb24114-f25c-45b2-8135-5bc8a602f8ff"
+          },
+          "current": {
+            "case": "ready",
+            "route": "current",
+            "guard_result": {
+              "status": "ready",
+              "result": "local-result"
+            },
+            "identity_before": {
+              ".skill-tree/documents/future.md": "64d818b627a485aa9b7cd6a46c988429543052d16cc3eb8832bd1add4add2696",
+              ".skill-tree/documents/future.json": "f5cb61c182bff8c5361492ec0a5bc166893aaf1c222ba33e3f7ee9c7ba3dd82b",
+              ".skill-tree/history/task-outcomes.jsonl": "fb77c092e07c1340e05c5e9495c60c99f7af6db3b8fb54d9fa1f1f182722da8b",
+              ".git/index": "1aeed4975b223cca2e78a4494cdb93776f49d16e7a510f538c36d8dbb4333164",
+              "source.py": "585c93666fcb046b7b264d3fa73202aa2a38254ae82a4b3ba19e873c2d5a9886",
+              "report.json": "b9f8eafc68413fa97c5db5d4282f34afdc9da992f6c4ea124b73bc6ab7a97616"
+            },
+            "preview_read_only": false,
+            "seconds": 0.10433345899218693,
+            "preview_and_finish_seconds": 0.10433345899218693,
+            "failed_mutating_attempts": 0,
+            "role_calls": 0,
+            "owner_correction_cases": 0,
+            "observation_id": "dcddcf0a-6291-46db-9f2f-dd9de642bcbd"
+          }
+        }
+      ],
+      "harness_result": {
+        "pairs": [
+          {
+            "id": "ready-0",
+            "order": "AB",
+            "case": "ready",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local Python 3.15.2",
+            "warmup": "12 A/A same-case calibration pairs",
+            "cache": "fresh isolated Git and queue fixture",
+            "workload_sha256": "2a41fdf2463009fb68de7d2bb8ea2d7e93affd54068178b2a9026602ed93ac09",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "6f281746b8c32e860f71c001c08b70e9c07a59251ad1d55b4dc53679362abfb4",
+            "baseline": {
+              "provenance": "0faad76c-328a-4cca-94d0-652266fea1fc",
+              "phase_seconds": {
+                "successful_closeout": 0.1036818340071477
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "bf11dc4a-fcb2-444b-ac9f-b57ba5f67131",
+              "phase_seconds": {
+                "successful_closeout": 0.1509424580144696
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "ready-1",
+            "order": "BA",
+            "case": "ready",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local Python 3.15.2",
+            "warmup": "12 A/A same-case calibration pairs",
+            "cache": "fresh isolated Git and queue fixture",
+            "workload_sha256": "2a41fdf2463009fb68de7d2bb8ea2d7e93affd54068178b2a9026602ed93ac09",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "6f281746b8c32e860f71c001c08b70e9c07a59251ad1d55b4dc53679362abfb4",
+            "baseline": {
+              "provenance": "2ee412c9-48a4-41d2-a490-5d8ef3e7a00b",
+              "phase_seconds": {
+                "successful_closeout": 0.1035909170168452
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "c43b17ce-2c68-4d73-b264-4ca3fc447645",
+              "phase_seconds": {
+                "successful_closeout": 0.1687915000366047
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "ready-2",
+            "order": "AB",
+            "case": "ready",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local Python 3.15.2",
+            "warmup": "12 A/A same-case calibration pairs",
+            "cache": "fresh isolated Git and queue fixture",
+            "workload_sha256": "2a41fdf2463009fb68de7d2bb8ea2d7e93affd54068178b2a9026602ed93ac09",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "6f281746b8c32e860f71c001c08b70e9c07a59251ad1d55b4dc53679362abfb4",
+            "baseline": {
+              "provenance": "d840c9e4-34d1-482b-8ca9-5e957b0b78f9",
+              "phase_seconds": {
+                "successful_closeout": 0.10719979199348018
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "5d82a194-abfd-4014-a67c-97cb055fdf33",
+              "phase_seconds": {
+                "successful_closeout": 0.1587699999799952
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          },
+          {
+            "id": "ready-3",
+            "order": "BA",
+            "case": "ready",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local Python 3.15.2",
+            "warmup": "12 A/A same-case calibration pairs",
+            "cache": "fresh isolated Git and queue fixture",
+            "workload_sha256": "2a41fdf2463009fb68de7d2bb8ea2d7e93affd54068178b2a9026602ed93ac09",
+            "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+            "accepted_outcome_sha256": "6f281746b8c32e860f71c001c08b70e9c07a59251ad1d55b4dc53679362abfb4",
+            "baseline": {
+              "provenance": "dcddcf0a-6291-46db-9f2f-dd9de642bcbd",
+              "phase_seconds": {
+                "successful_closeout": 0.10433345899218693
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            },
+            "candidate": {
+              "provenance": "dfb24114-f25c-45b2-8135-5bc8a602f8ff",
+              "phase_seconds": {
+                "successful_closeout": 0.1525718750199303
+              },
+              "findings": {
+                "caught": 0,
+                "escaped": 0,
+                "extra": 0
+              },
+              "review_rounds": 0,
+              "owner_corrections": null,
+              "tokens_by_role": null,
+              "token_issues": [
+                "provider counters unavailable"
+              ]
+            }
+          }
+        ],
+        "strata": [
+          {
+            "case": "ready",
+            "kind": "recorded",
+            "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+            "model": "none",
+            "environment": "local Python 3.15.2",
+            "warmup": "12 A/A same-case calibration pairs",
+            "cache": "fresh isolated Git and queue fixture",
+            "category": "finish-preview",
+            "order": {
+              "AB": 2,
+              "BA": 2
+            },
+            "qualified": true,
+            "delta_seconds": {
+              "successful_closeout": {
+                "pairs": 4,
+                "median": 0.04990431200712919,
+                "min": 0.047260624007321894,
+                "max": 0.0652005830197595,
+                "median_absolute_deviation": 0.0021547919895965606,
+                "p95_absolute_difference": 0.0652005830197595
+              }
+            },
+            "pairs_with_provider_counters": 0
+          }
+        ],
+        "qualified": true
+      }
+    }
+  },
+  "owned_controls": [
+    {
+      "file": "test-final-validation-recovery.py",
+      "tests": [
+        "FinalValidationRecoveryTests.test_recordable_failing_suite_must_be_recorded",
+        "FinalValidationRecoveryTests.test_unverified_evidence_path_preserves_prepared_attempt",
+        "FinalValidationRecoveryTests.test_partial_run_can_be_cancelled_and_retried_on_same_candidate"
+      ],
+      "returncode": 0,
+      "output": "...\n----------------------------------------------------------------------\nRan 3 tests in 1.185s\n\nOK\n"
+    },
+    {
+      "file": "test-run-workspaces.py",
+      "tests": [
+        "RunWorkspaceTests.test_finish_preserves_implementation_acceptance_and_local_handoff",
+        "RunWorkspaceTests.test_promised_merge_stays_open_after_implementation_acceptance"
+      ],
+      "returncode": 0,
+      "output": "..\n----------------------------------------------------------------------\nRan 2 tests in 6.688s\n\nOK\n"
+    }
+  ],
+  "source_pins": {
+    "admitted_source": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+    "research_source": "13633e4a3fc61714c207825670f58c34bde4c58c",
+    "matched_finish_functions": [
+      "_delivery_freeze_source",
+      "_delivery_original",
+      "_delivery_writer_barrier",
+      "_finish_implementation",
+      "_implementation_finish_checks",
+      "assert_admission",
+      "enforce_limits",
+      "finish",
+      "finish_cancelled_child",
+      "freeze_reviewed_controller",
+      "hook_admission",
+      "prepare_hook_admission",
+      "require_current_completed_sources",
+      "reviewed_controller_candidate",
+      "stale_completed_checks"
+    ],
+    "files": {
+      ".skill-tree/common/scripts/workflow-state.py": "eb26b9371ec634d32443352c9374f2723f4d98c9149589b6bbdc66847a4e5b04",
+      ".skill-tree/common/scripts/run-workspaces.py": "c0d2453ba1e57a269e083bd01abbe46bea58ba77a6f79de522bd57bda126123e",
+      ".skill-tree/common/scripts/pr-review-state.py": "1db96a2b2da27a56e66c6f5d768b22cf85be1bb25ec38c4112245fc6d5dc9ca3",
+      ".skill-tree/tests/test-conformance-gates.py": "a06e85dc68bffac7f860b7569da042aa7afe7de8a9d183a0f3d64c716d7c173a",
+      ".skill-tree/tests/test-final-validation-recovery.py": "8500257ef70192706576abfd95a457c3be72d489306e6df147659b9db60c4c25",
+      ".skill-tree/tests/test-run-workspaces.py": "65ceb0b944a813de81c76d41553467b20b9cba0c18782e929a884b4df74b1f8c"
+    }
+  },
+  "bounded_route_guards": {
+    "ordinary": [
+      "no-active-run",
+      "stopped",
+      "budget",
+      "incomplete",
+      "required-pending",
+      "unprocessed-followup",
+      "profile-drift",
+      "failed-check",
+      "stale-evidence",
+      "missing-source",
+      "uncovered-source",
+      "hook-readiness"
+    ],
+    "attempt_and_evidence": [
+      "stale-input",
+      "pending-attempt"
+    ],
+    "maintenance": [
+      "maintenance-incomplete",
+      "maintenance-stale"
+    ],
+    "cancelled_child": [
+      "cancel-id",
+      "cancel-receipt",
+      "cancel-held"
+    ],
+    "reviewed_controller": [
+      "review-run-id",
+      "review-id",
+      "review-source",
+      "review-commit"
+    ],
+    "local_delivery": [
+      "local-target",
+      "local-barrier",
+      "local-install",
+      "local-source"
+    ],
+    "locks": [
+      "installation-lock",
+      "writer-lock"
+    ]
+  },
+  "coverage": {
+    "native_role_calls": 0,
+    "owner_correction_cases": 0,
+    "provider_calls": 0
+  },
+  "recommendation": "Keep finish as the authoritative operation. Treat a preview as diagnostics if a later product need is established.",
+  "followup_ids": []
+}

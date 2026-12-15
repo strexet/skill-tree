@@ -1,0 +1,751 @@
+{
+  "source": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+  "paired": {
+    "pilot": [
+      [
+        0.389582582982257,
+        0.38359816698357463
+      ],
+      [
+        0.3863427910255268,
+        0.397079250018578
+      ],
+      [
+        0.3926966249709949,
+        0.3896465830039233
+      ],
+      [
+        0.38517933298135176,
+        0.3915059170103632
+      ],
+      [
+        0.3825451250304468,
+        0.38653149997117
+      ],
+      [
+        0.401856999960728,
+        0.3923606669995934
+      ],
+      [
+        0.38894008396891877,
+        0.38628949999110773
+      ],
+      [
+        0.4070470000151545,
+        0.39564574998803437
+      ],
+      [
+        0.39958179101813585,
+        0.3945782920345664
+      ],
+      [
+        0.38492804201086983,
+        0.3849755420233123
+      ],
+      [
+        0.3830085409572348,
+        0.3900684159598313
+      ],
+      [
+        0.38985670800320804,
+        0.39230058301473036
+      ]
+    ],
+    "aa_p95_s": 0.011401250027120113,
+    "sealed_pair_count": 4,
+    "raw": [
+      {
+        "order": "AB",
+        "baseline": {
+          "id": "ce43da3f-6f4b-46f3-8773-c8792dc66d03",
+          "phase_seconds": {
+            "end_to_end": 0.3881931249634363,
+            "lane_work": 0.2210014169686474,
+            "integration": 0.07199283299269155,
+            "final_suite": 0.09519887500209734,
+            "overlap": 0.0
+          },
+          "outcome": {
+            "tree": "be5e269295b6fac3d4c0137243fd280430bcd6b7",
+            "current_final_suite_pass": true
+          },
+          "final_identity": {
+            "head": "8812a1416dfd79b34e77f4fde7c408d842b8ead6",
+            "tree": "be5e269295b6fac3d4c0137243fd280430bcd6b7",
+            "covered_inputs": {
+              "story/source.txt": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+              "story/consumer.txt": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+              "limit": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+            }
+          },
+          "findings": [],
+          "review_rounds": 0,
+          "workers": [
+            {
+              "t0": 344457444105708,
+              "t1": 344457481342958,
+              "paths": [
+                "story/source.txt",
+                "story/consumer.txt"
+              ],
+              "pass": true
+            },
+            {
+              "t0": 344457554815166,
+              "t1": 344457591946000,
+              "paths": [
+                "story/source.txt",
+                "story/consumer.txt"
+              ],
+              "pass": true
+            }
+          ],
+          "full_suites": 3,
+          "focused_checks": 0
+        },
+        "candidate": {
+          "id": "7f38441a-bd33-409d-b1d9-edd1c54ee947",
+          "phase_seconds": {
+            "end_to_end": 0.30249670799821615,
+            "lane_work": 0.13496529101394117,
+            "integration": 0.06984770897543058,
+            "final_suite": 0.0976837080088444,
+            "overlap": 0.018863375
+          },
+          "outcome": {
+            "tree": "be5e269295b6fac3d4c0137243fd280430bcd6b7",
+            "current_final_suite_pass": true
+          },
+          "final_identity": {
+            "head": "8812a1416dfd79b34e77f4fde7c408d842b8ead6",
+            "tree": "be5e269295b6fac3d4c0137243fd280430bcd6b7",
+            "covered_inputs": {
+              "story/source.txt": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+              "story/consumer.txt": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+              "limit": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+            }
+          },
+          "findings": [],
+          "review_rounds": 0,
+          "workers": [
+            {
+              "t0": 344458002898958,
+              "t1": 344458021818875,
+              "paths": [
+                "story/source.txt"
+              ],
+              "pass": true
+            },
+            {
+              "t0": 344458002955500,
+              "t1": 344458021918791,
+              "paths": [
+                "story/consumer.txt"
+              ],
+              "pass": true
+            }
+          ],
+          "full_suites": 1,
+          "focused_checks": 2
+        }
+      },
+      {
+        "order": "BA",
+        "candidate": {
+          "id": "6750d52f-9d8f-4376-a22f-a7a94eab2fc6",
+          "phase_seconds": {
+            "end_to_end": 0.3023208749946207,
+            "lane_work": 0.13562279200414196,
+            "integration": 0.07124920800561085,
+            "final_suite": 0.09544887498486787,
+            "overlap": 0.018593625
+          },
+          "outcome": {
+            "tree": "be5e269295b6fac3d4c0137243fd280430bcd6b7",
+            "current_final_suite_pass": true
+          },
+          "final_identity": {
+            "head": "a09d5545515de4511a949c3839fb54e8c91f0f30",
+            "tree": "be5e269295b6fac3d4c0137243fd280430bcd6b7",
+            "covered_inputs": {
+              "story/source.txt": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+              "story/consumer.txt": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+              "limit": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+            }
+          },
+          "findings": [],
+          "review_rounds": 0,
+          "workers": [
+            {
+              "t0": 344458469961166,
+              "t1": 344458488743166,
+              "paths": [
+                "story/source.txt"
+              ],
+              "pass": true
+            },
+            {
+              "t0": 344458470136041,
+              "t1": 344458488729666,
+              "paths": [
+                "story/consumer.txt"
+              ],
+              "pass": true
+            }
+          ],
+          "full_suites": 1,
+          "focused_checks": 2
+        },
+        "baseline": {
+          "id": "9e318f71-961f-4e3a-a387-17572f73f204",
+          "phase_seconds": {
+            "end_to_end": 0.3955871250363998,
+            "lane_work": 0.23167720902711153,
+            "integration": 0.0697559579857625,
+            "final_suite": 0.09415395802352577,
+            "overlap": 0.0
+          },
+          "outcome": {
+            "tree": "be5e269295b6fac3d4c0137243fd280430bcd6b7",
+            "current_final_suite_pass": true
+          },
+          "final_identity": {
+            "head": "00b3c77eb33c52a97b23b101913a62e00bf9a293",
+            "tree": "be5e269295b6fac3d4c0137243fd280430bcd6b7",
+            "covered_inputs": {
+              "story/source.txt": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+              "story/consumer.txt": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+              "limit": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+            }
+          },
+          "findings": [],
+          "review_rounds": 0,
+          "workers": [
+            {
+              "t0": 344458946172416,
+              "t1": 344458983647500,
+              "paths": [
+                "story/source.txt",
+                "story/consumer.txt"
+              ],
+              "pass": true
+            },
+            {
+              "t0": 344459063260750,
+              "t1": 344459100570625,
+              "paths": [
+                "story/source.txt",
+                "story/consumer.txt"
+              ],
+              "pass": true
+            }
+          ],
+          "full_suites": 3,
+          "focused_checks": 0
+        }
+      },
+      {
+        "order": "AB",
+        "baseline": {
+          "id": "8761f8d2-3172-4bd7-8bdd-8d618151806d",
+          "phase_seconds": {
+            "end_to_end": 0.40041070798179135,
+            "lane_work": 0.2297235829755664,
+            "integration": 0.07411654200404882,
+            "final_suite": 0.09657058300217614,
+            "overlap": 0.0
+          },
+          "outcome": {
+            "tree": "be5e269295b6fac3d4c0137243fd280430bcd6b7",
+            "current_final_suite_pass": true
+          },
+          "final_identity": {
+            "head": "dc25ec7da03e643268ea12dc50d31ebc00600bde",
+            "tree": "be5e269295b6fac3d4c0137243fd280430bcd6b7",
+            "covered_inputs": {
+              "story/source.txt": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+              "story/consumer.txt": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+              "limit": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+            }
+          },
+          "findings": [],
+          "review_rounds": 0,
+          "workers": [
+            {
+              "t0": 344459509893083,
+              "t1": 344459547428000,
+              "paths": [
+                "story/source.txt",
+                "story/consumer.txt"
+              ],
+              "pass": true
+            },
+            {
+              "t0": 344459623541583,
+              "t1": 344459661151500,
+              "paths": [
+                "story/source.txt",
+                "story/consumer.txt"
+              ],
+              "pass": true
+            }
+          ],
+          "full_suites": 3,
+          "focused_checks": 0
+        },
+        "candidate": {
+          "id": "320a92bb-73ac-493a-b878-55c118a51a23",
+          "phase_seconds": {
+            "end_to_end": 0.29826991696609184,
+            "lane_work": 0.13635379198240116,
+            "integration": 0.07197429199004546,
+            "final_suite": 0.08994183299364522,
+            "overlap": 0.018373375
+          },
+          "outcome": {
+            "tree": "be5e269295b6fac3d4c0137243fd280430bcd6b7",
+            "current_final_suite_pass": true
+          },
+          "final_identity": {
+            "head": "7c7f4259e3d6f07222231f3244bd44c234f00f26",
+            "tree": "be5e269295b6fac3d4c0137243fd280430bcd6b7",
+            "covered_inputs": {
+              "story/source.txt": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+              "story/consumer.txt": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+              "limit": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+            }
+          },
+          "findings": [],
+          "review_rounds": 0,
+          "workers": [
+            {
+              "t0": 344460084148916,
+              "t1": 344460102785541,
+              "paths": [
+                "story/source.txt"
+              ],
+              "pass": true
+            },
+            {
+              "t0": 344460084412166,
+              "t1": 344460103360583,
+              "paths": [
+                "story/consumer.txt"
+              ],
+              "pass": true
+            }
+          ],
+          "full_suites": 1,
+          "focused_checks": 2
+        }
+      },
+      {
+        "order": "BA",
+        "candidate": {
+          "id": "dbfd39e7-8d84-43ef-a8b8-f75f194aa1d3",
+          "phase_seconds": {
+            "end_to_end": 0.3008599999593571,
+            "lane_work": 0.13661112496629357,
+            "integration": 0.0681858750176616,
+            "final_suite": 0.09606299997540191,
+            "overlap": 0.018785917
+          },
+          "outcome": {
+            "tree": "be5e269295b6fac3d4c0137243fd280430bcd6b7",
+            "current_final_suite_pass": true
+          },
+          "final_identity": {
+            "head": "8fc9953c43cc24a724624cae7f962bf3c4dda4ca",
+            "tree": "be5e269295b6fac3d4c0137243fd280430bcd6b7",
+            "covered_inputs": {
+              "story/source.txt": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+              "story/consumer.txt": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+              "limit": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+            }
+          },
+          "findings": [],
+          "review_rounds": 0,
+          "workers": [
+            {
+              "t0": 344460552541208,
+              "t1": 344460571649000,
+              "paths": [
+                "story/source.txt"
+              ],
+              "pass": true
+            },
+            {
+              "t0": 344460552570541,
+              "t1": 344460571356458,
+              "paths": [
+                "story/consumer.txt"
+              ],
+              "pass": true
+            }
+          ],
+          "full_suites": 1,
+          "focused_checks": 2
+        },
+        "baseline": {
+          "id": "7a121a34-588e-4844-befd-f7987c035848",
+          "phase_seconds": {
+            "end_to_end": 0.38645024999277666,
+            "lane_work": 0.22851308301324025,
+            "integration": 0.06674650002969429,
+            "final_suite": 0.09119066694984213,
+            "overlap": 0.0
+          },
+          "outcome": {
+            "tree": "be5e269295b6fac3d4c0137243fd280430bcd6b7",
+            "current_final_suite_pass": true
+          },
+          "final_identity": {
+            "head": "d7abe4ab63f155e4043548b6172fa4f49f6bb2d6",
+            "tree": "be5e269295b6fac3d4c0137243fd280430bcd6b7",
+            "covered_inputs": {
+              "story/source.txt": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+              "story/consumer.txt": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+              "limit": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+            }
+          },
+          "findings": [],
+          "review_rounds": 0,
+          "workers": [
+            {
+              "t0": 344461024051000,
+              "t1": 344461062349875,
+              "paths": [
+                "story/source.txt",
+                "story/consumer.txt"
+              ],
+              "pass": true
+            },
+            {
+              "t0": 344461140670208,
+              "t1": 344461177792291,
+              "paths": [
+                "story/source.txt",
+                "story/consumer.txt"
+              ],
+              "pass": true
+            }
+          ],
+          "full_suites": 3,
+          "focused_checks": 0
+        }
+      }
+    ],
+    "harness": {
+      "pairs": [
+        {
+          "id": "independent-scopes0",
+          "order": "AB",
+          "case": "independent-scopes",
+          "kind": "recorded",
+          "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+          "model": "none",
+          "environment": "local isolated Python fixture Python 3.15.2",
+          "warmup": "12 A/A pairs",
+          "cache": "same host regime, fresh isolated fixtures",
+          "workload_sha256": "3542f81247ec305e6c04ac320883573b9a7dd661f4414c8f19dda6efd72aca86",
+          "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+          "accepted_outcome_sha256": "f96488319e78b92eba2d9e86c86fde5d44f368472e957caaaf79e6d078aec55f",
+          "baseline": {
+            "provenance": "ce43da3f-6f4b-46f3-8773-c8792dc66d03",
+            "phase_seconds": {
+              "end_to_end": 0.3881931249634363,
+              "lane_work": 0.2210014169686474,
+              "integration": 0.07199283299269155,
+              "final_suite": 0.09519887500209734,
+              "overlap": 0.0
+            },
+            "findings": {
+              "caught": 0,
+              "escaped": 0,
+              "extra": 0
+            },
+            "review_rounds": 0,
+            "owner_corrections": null,
+            "tokens_by_role": null,
+            "token_issues": [
+              "provider counters unavailable"
+            ]
+          },
+          "candidate": {
+            "provenance": "7f38441a-bd33-409d-b1d9-edd1c54ee947",
+            "phase_seconds": {
+              "end_to_end": 0.30249670799821615,
+              "lane_work": 0.13496529101394117,
+              "integration": 0.06984770897543058,
+              "final_suite": 0.0976837080088444,
+              "overlap": 0.018863375
+            },
+            "findings": {
+              "caught": 0,
+              "escaped": 0,
+              "extra": 0
+            },
+            "review_rounds": 0,
+            "owner_corrections": null,
+            "tokens_by_role": null,
+            "token_issues": [
+              "provider counters unavailable"
+            ]
+          }
+        },
+        {
+          "id": "independent-scopes1",
+          "order": "BA",
+          "case": "independent-scopes",
+          "kind": "recorded",
+          "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+          "model": "none",
+          "environment": "local isolated Python fixture Python 3.15.2",
+          "warmup": "12 A/A pairs",
+          "cache": "same host regime, fresh isolated fixtures",
+          "workload_sha256": "3542f81247ec305e6c04ac320883573b9a7dd661f4414c8f19dda6efd72aca86",
+          "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+          "accepted_outcome_sha256": "f96488319e78b92eba2d9e86c86fde5d44f368472e957caaaf79e6d078aec55f",
+          "baseline": {
+            "provenance": "9e318f71-961f-4e3a-a387-17572f73f204",
+            "phase_seconds": {
+              "end_to_end": 0.3955871250363998,
+              "lane_work": 0.23167720902711153,
+              "integration": 0.0697559579857625,
+              "final_suite": 0.09415395802352577,
+              "overlap": 0.0
+            },
+            "findings": {
+              "caught": 0,
+              "escaped": 0,
+              "extra": 0
+            },
+            "review_rounds": 0,
+            "owner_corrections": null,
+            "tokens_by_role": null,
+            "token_issues": [
+              "provider counters unavailable"
+            ]
+          },
+          "candidate": {
+            "provenance": "6750d52f-9d8f-4376-a22f-a7a94eab2fc6",
+            "phase_seconds": {
+              "end_to_end": 0.3023208749946207,
+              "lane_work": 0.13562279200414196,
+              "integration": 0.07124920800561085,
+              "final_suite": 0.09544887498486787,
+              "overlap": 0.018593625
+            },
+            "findings": {
+              "caught": 0,
+              "escaped": 0,
+              "extra": 0
+            },
+            "review_rounds": 0,
+            "owner_corrections": null,
+            "tokens_by_role": null,
+            "token_issues": [
+              "provider counters unavailable"
+            ]
+          }
+        },
+        {
+          "id": "independent-scopes2",
+          "order": "AB",
+          "case": "independent-scopes",
+          "kind": "recorded",
+          "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+          "model": "none",
+          "environment": "local isolated Python fixture Python 3.15.2",
+          "warmup": "12 A/A pairs",
+          "cache": "same host regime, fresh isolated fixtures",
+          "workload_sha256": "3542f81247ec305e6c04ac320883573b9a7dd661f4414c8f19dda6efd72aca86",
+          "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+          "accepted_outcome_sha256": "f96488319e78b92eba2d9e86c86fde5d44f368472e957caaaf79e6d078aec55f",
+          "baseline": {
+            "provenance": "8761f8d2-3172-4bd7-8bdd-8d618151806d",
+            "phase_seconds": {
+              "end_to_end": 0.40041070798179135,
+              "lane_work": 0.2297235829755664,
+              "integration": 0.07411654200404882,
+              "final_suite": 0.09657058300217614,
+              "overlap": 0.0
+            },
+            "findings": {
+              "caught": 0,
+              "escaped": 0,
+              "extra": 0
+            },
+            "review_rounds": 0,
+            "owner_corrections": null,
+            "tokens_by_role": null,
+            "token_issues": [
+              "provider counters unavailable"
+            ]
+          },
+          "candidate": {
+            "provenance": "320a92bb-73ac-493a-b878-55c118a51a23",
+            "phase_seconds": {
+              "end_to_end": 0.29826991696609184,
+              "lane_work": 0.13635379198240116,
+              "integration": 0.07197429199004546,
+              "final_suite": 0.08994183299364522,
+              "overlap": 0.018373375
+            },
+            "findings": {
+              "caught": 0,
+              "escaped": 0,
+              "extra": 0
+            },
+            "review_rounds": 0,
+            "owner_corrections": null,
+            "tokens_by_role": null,
+            "token_issues": [
+              "provider counters unavailable"
+            ]
+          }
+        },
+        {
+          "id": "independent-scopes3",
+          "order": "BA",
+          "case": "independent-scopes",
+          "kind": "recorded",
+          "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+          "model": "none",
+          "environment": "local isolated Python fixture Python 3.15.2",
+          "warmup": "12 A/A pairs",
+          "cache": "same host regime, fresh isolated fixtures",
+          "workload_sha256": "3542f81247ec305e6c04ac320883573b9a7dd661f4414c8f19dda6efd72aca86",
+          "oracle_sha256": "9d0f2143c61cfbb6c0cf0425ce8b447811a32d48ec37333ba8b3700218631b36",
+          "accepted_outcome_sha256": "f96488319e78b92eba2d9e86c86fde5d44f368472e957caaaf79e6d078aec55f",
+          "baseline": {
+            "provenance": "7a121a34-588e-4844-befd-f7987c035848",
+            "phase_seconds": {
+              "end_to_end": 0.38645024999277666,
+              "lane_work": 0.22851308301324025,
+              "integration": 0.06674650002969429,
+              "final_suite": 0.09119066694984213,
+              "overlap": 0.0
+            },
+            "findings": {
+              "caught": 0,
+              "escaped": 0,
+              "extra": 0
+            },
+            "review_rounds": 0,
+            "owner_corrections": null,
+            "tokens_by_role": null,
+            "token_issues": [
+              "provider counters unavailable"
+            ]
+          },
+          "candidate": {
+            "provenance": "dbfd39e7-8d84-43ef-a8b8-f75f194aa1d3",
+            "phase_seconds": {
+              "end_to_end": 0.3008599999593571,
+              "lane_work": 0.13661112496629357,
+              "integration": 0.0681858750176616,
+              "final_suite": 0.09606299997540191,
+              "overlap": 0.018785917
+            },
+            "findings": {
+              "caught": 0,
+              "escaped": 0,
+              "extra": 0
+            },
+            "review_rounds": 0,
+            "owner_corrections": null,
+            "tokens_by_role": null,
+            "token_issues": [
+              "provider counters unavailable"
+            ]
+          }
+        }
+      ],
+      "strata": [
+        {
+          "case": "independent-scopes",
+          "kind": "recorded",
+          "snapshot": "8c2e0c5f30181d6373c519ad4b68d8eb5abca495",
+          "model": "none",
+          "environment": "local isolated Python fixture Python 3.15.2",
+          "warmup": "12 A/A pairs",
+          "cache": "same host regime, fresh isolated fixtures",
+          "category": "workflow-research",
+          "order": {
+            "AB": 2,
+            "BA": 2
+          },
+          "qualified": true,
+          "delta_seconds": {
+            "end_to_end": {
+              "pairs": 4,
+              "median": -0.08948133350349963,
+              "min": -0.1021407910156995,
+              "max": -0.08559025003341958,
+              "median_absolute_deviation": 0.0038380000041797757,
+              "p95_absolute_difference": 0.1021407910156995
+            },
+            "final_suite": {
+              "pairs": 4,
+              "median": 0.0018898749840445817,
+              "min": -0.006628750008530915,
+              "max": 0.004872333025559783,
+              "median_absolute_deviation": 0.0017887080321088433,
+              "p95_absolute_difference": 0.006628750008530915
+            },
+            "integration": {
+              "pairs": 4,
+              "median": -0.00035143751301802695,
+              "min": -0.0021451240172609687,
+              "max": 0.0014932500198483467,
+              "median_absolute_deviation": 0.0017922495026141405,
+              "p95_absolute_difference": 0.0021451240172609687
+            },
+            "lane_work": {
+              "pairs": 4,
+              "median": -0.09263587452005595,
+              "min": -0.09605441702296957,
+              "max": -0.08603612595470622,
+              "median_absolute_deviation": 0.0020762294880114496,
+              "p95_absolute_difference": 0.09605441702296957
+            },
+            "overlap": {
+              "pairs": 4,
+              "median": 0.018689771,
+              "min": 0.018373375,
+              "max": 0.018863375,
+              "median_absolute_deviation": 0.0001348750000000013,
+              "p95_absolute_difference": 0.018863375
+            }
+          },
+          "pairs_with_provider_counters": 0
+        }
+      ],
+      "qualified": true
+    }
+  },
+  "controls": {
+    "merge_conflict": {
+      "caught": "merge-conflict",
+      "no_final_acceptance": true
+    },
+    "failed_combined": {
+      "caught": "combined-suite-failed",
+      "no_final_acceptance": true,
+      "earlier_pass": 2
+    },
+    "stale_evidence": {
+      "caught": "stale-input-at-same-head",
+      "no_final_acceptance": true
+    }
+  },
+  "owned_tests": [
+    "test_priority_ties_conflicts_and_read_only",
+    "test_dependencies_and_named_resources",
+    "test_director_declared_resources_bound_batch_without_losing_other_candidates"
+  ],
+  "test_output": "...\n----------------------------------------------------------------------\nRan 3 tests in 2.921s\n\nOK\n",
+  "followup_ids": [],
+  "recommended_route": "Use existing focused checks during review and one required full final suite at the integrated candidate."
+}
