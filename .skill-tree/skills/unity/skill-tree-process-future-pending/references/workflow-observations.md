@@ -8,7 +8,7 @@ For a selected live task use python3 scripts/workflow-state.py task-status ROOT 
 
 For group-work ROOT --input FILE supply {"run_id":"WR-…"} or {"group":{"queue":"prioritized","topic":"TOPIC"}}. Compare expected_snapshot on reuse. A layer has no write slots. The existing controller still selects each task.
 
-For large reads use python3 scripts/workflow-state.py runs ROOT --compact-receipts DIR. Save the returned JSON as FILE. Expand with receipt-read ROOT --compact-receipts DIR --input FILE. The same read option applies to index and history. Use a resolved private owned directory outside the repository. Preserve files for until evidence retention and recovery obligations end. Never repeat a writer just to recreate output.
+For large reads use python3 scripts/workflow-state.py runs ROOT --compact-receipts DIR. Save the returned JSON as FILE. Expand with receipt-read ROOT --compact-receipts DIR --input FILE. The same read option applies to index and history. Use a resolved private owned directory outside the repository. Preserve files until evidence retention and recovery obligations end. Never repeat a writer just to recreate output.
 
 ## Role and source inputs
 

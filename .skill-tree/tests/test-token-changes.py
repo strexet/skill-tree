@@ -366,6 +366,86 @@ class Changes(unittest.TestCase):
         renewed[0]['result']['sources']['alias'] = 'incorrect'
         self.assertIsNotNone(w.completed_source_gap(c.store,state,outcome))
 
+    def test_missing_passive_target_and_lost_browser_identity(self):
+        (self.root/'missing').symlink_to('absent')
+        (self.root/'real').mkdir()
+        (self.root/'linked').symlink_to('real')
+        store = wf.Store(self.root)
+        for key in ('missing','linked/lost.json'):
+            self.assertEqual(wf.evidence_pointer(store,key),{'available':False,'path':key,'sha256':None})
+            with self.assertRaises(wf.WorkflowError):
+                wf.evidence_pointer(store,key,required=True)
+            for purpose in ('execution','static','retained'):
+                with self.assertRaises(wf.WorkflowError):
+                    wf.fingerprints(store,[key],purpose=purpose)
+        for target in ('missing-loop','../absent'):
+            alias = self.root/'missing-loop'
+            alias.symlink_to(target)
+            with self.assertRaises(wf.WorkflowError):
+                wf.evidence_pointer(store,alias.name)
+            alias.unlink()
+        suite = runpy.run_path(str(here/'test-validation-progress.py'))
+        c = suite['ValidationProgressTests']()
+        c.setUp()
+        self.addCleanup(c.doCleanups)
+        create = c.browser_recovery_fixture
+        def redirected():
+            tid,execution,other = create()
+            # Retain the original path so the recovery fixture removes the target.
+            (c.root/'linked').symlink_to('.')
+            execution['identity_evidence'] = ['linked/browser-identity.json']
+            return tid,execution,other
+        with patch.object(c,'browser_recovery_fixture',side_effect=redirected):
+            c.test_browser_reconciliation_exposes_lost_original_artifact_without_rebinding()
+
+    def test_revalidation_of_immutable_committed_alias(self):
+        suite = runpy.run_path(str(here/'test-validation-progress.py'))
+        w = suite['wf']
+        c = suite['ValidationProgressTests']()
+        c.setUp()
+        self.addCleanup(c.doCleanups)
+        root = c.root
+        (root/'alias.py').symlink_to('source.py')
+        (root/'same.py').write_bytes((root/'source.py').read_bytes())
+        c.git('init','-q','-b','develop')
+        c.git('add','alias.py','source.py','same.py')
+        def commit():
+            c.git('-c','commit.gpgSign=false','-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
+                  'commit','-qam','Bind fixture inputs')
+        commit()
+        tid = c.task('Original',recipe=c.local_runner_fixture('unit'))
+        c.store.future.write_text(c.store.text().replace('"sources": ["source.py"]','"sources": ["alias.py"]'))
+        task, = w.resolve(w.parse(c.store.text()),[tid])
+        check, = w.check_specs(task)
+        state = c.store.load()
+        def read():
+            return w.check_snapshot(c.store,task,check,state)
+        with self.assertRaises(w.WorkflowError):
+            read()
+        task['completed_contract'] = True
+        original = read()
+        self.assertNotEqual(original['sources']['alias.py'],w.file_hash(root/'source.py'))
+        self.assertFalse(w.check_drift(c.store,state,task,'behavior',original)[1])
+        (root/'alias.py').unlink()
+        (root/'alias.py').symlink_to('same.py')
+        with self.assertRaises(w.WorkflowError):
+            read()
+        self.assertTrue(w.check_drift(c.store,state,task,'behavior',original)[1])
+        commit()
+        self.assertNotEqual(original['key'],read()['key'])
+        (root/'same.py').write_text('dirty')
+        with self.assertRaises(w.WorkflowError):
+            read()
+        c.git('update-index','--assume-unchanged','same.py')
+        with self.assertRaises(w.WorkflowError):
+            read()
+        c.git('update-index','--no-assume-unchanged','same.py')
+        (root/'alias.py').unlink()
+        (root/'alias.py').symlink_to('report.json')
+        commit()
+        with self.assertRaises(w.WorkflowError):
+            read()
+
     def test_unverified_paths(self):
         (self.root/'dir').mkdir()
         for target in ('file.py', 'absent'):

@@ -6437,7 +6437,7 @@ def pnpm_source_pruner(root):
     return generated
 
 
-def file_alias_fingerprint(root, relative, *, bind_chain):
+def file_alias_fingerprint(root, relative, *, bind_chain, require_tracked=False):
     # Static checks can inspect a tracked alias. The final scoped commit still verifies
     # every member of the chain against the visible Git index and dirty inputs.
     if not isinstance(relative,str) or not relative or '\\' in relative or '\x00' in relative:
@@ -6445,19 +6445,31 @@ def file_alias_fingerprint(root, relative, *, bind_chain):
     try:
         paths=workspaces.validation_input_paths(root,relative,lambda parent,name:parent/name)
         path=root/relative
-        if not path.resolve(strict=True).is_relative_to(root) or not path.is_file():
-            raise WorkflowError('Static alias requires a file inside the selected repository')
+        if not path.resolve().is_relative_to(root):
+            raise WorkflowError('File alias must remain inside the selected repository')
+        if not bind_chain and not path.exists():
+            return None
+        if not path.is_file():
+            raise WorkflowError('File alias requires a file inside the selected repository')
         # Historical source and evidence receipts identify target bytes. Static
         # validation also binds the spelling, each link and the file mode.
         if not bind_chain:
             return file_hash(path)
         links={p:os.readlink(root/p) for p in paths if (root/p).is_symlink()}
+        if require_tracked:
+            # Only for a preserved completed check. Prove that the target and
+            # every link are present, visible and unmodified in this checkout.
+            members=set(links) | {path.resolve(strict=True).relative_to(root).as_posix()}
+            tracked=workspaces.local_git_paths(root,'ls-files','-z','--',*sorted(members))
+            if not links or tracked!=members:
+                raise WorkflowError('Historical check requires tracked file aliases and target')
+            workspaces.require_committed_check_inputs(root,set(),members)
         return digest(dump([relative,links,path.stat().st_mode,file_hash(path)]).encode())
     except (OSError,RuntimeError,workspaces.RunError) as error:
-        raise WorkflowError('Cannot verify static file alias') from error
+        raise WorkflowError('Cannot verify file alias') from error
 
 def fingerprints(store,paths,*,file_overrides=None,purpose='source'):
-    if purpose not in ('source','static','execution'):
+    if purpose not in ('source','static','execution','retained'):
         raise WorkflowError('Unknown file fingerprint purpose')
     file_overrides=file_overrides or {}
     result={}
@@ -6472,7 +6484,8 @@ def fingerprints(store,paths,*,file_overrides=None,purpose='source'):
             path=binding_path(store.source_root,canonical)
         except WorkflowError:
             if purpose=='execution' or file_overrides:raise
-            result[rel]=file_alias_fingerprint(store.source_root,rel,bind_chain=purpose=='static')
+            result[rel]=file_alias_fingerprint(store.source_root,rel,bind_chain=purpose!='source',
+                                                require_tracked=purpose=='retained')
             continue
         if not path.resolve().is_relative_to(store.source_root):raise WorkflowError('Source fingerprint requires repository-relative path')
         prune=generated if 'node_modules' not in Path(rel).parts else None
@@ -8433,6 +8446,13 @@ def static_file_check(check,recipe):
                 and not recipe.get('argv') and not recipe.get('execution_binding'))
 
 
+def check_source_purpose(task,check,recipe):
+    if static_file_check(check,recipe):
+        return 'static'
+    # Only validation_task supplies this flag for an accepted immutable contract.
+    return 'retained' if task.get('completed_contract') else 'execution'
+
+
 def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=None,capture_browser=False,key_input_nonce=None,file_overrides=None):
     diagnostics=None
     if key_input_nonce is None:
@@ -8441,8 +8461,8 @@ def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=Non
         diagnostics={}
         recipe,environment,basis=recipe_basis(store,check,profile=profile,diagnostics=diagnostics,
                                               file_overrides=file_overrides)
-    static_files=static_file_check(check,recipe)
-    sources=fingerprints(store,check['sources'],file_overrides=file_overrides,purpose='static' if static_files else 'execution')
+    purpose=check_source_purpose(task,check,recipe)
+    sources=fingerprints(store,check['sources'],file_overrides=file_overrides,purpose=purpose)
     invariants=policy_invariants(task,check_id=check['id'])
     for invariant in invariants:
         verify_policy_evidence(store,task,invariant)
@@ -8694,13 +8714,17 @@ def completed_source_gap(store,state,record):
     if not results:
         return gap
     covered={path:value for item in results for path,value in item['result']['sources'].items()}
-    # All required receipts were checked above. A static alias receipt binds
-    # more than the passive byte hash. Recompute that exact identity on mismatch.
+    # A revalidated alias binds more than the passive byte fingerprint.
+    # Require the exact current binding from the matching approved check.
     for path in current.keys() & covered.keys():
         if covered[path]!=current[path]:
-            if (not any(item['check']['recipe_id']=='static-inspection' and path in item['check']['sources']
-                        for item in results)
-                    or covered[path]!=fingerprints(store,[path],purpose='static')[path]):
+            matches=[item['check'] for item in results if path in item['check']['sources']
+                     and item['result']['sources'].get(path)==covered[path]]
+            if not matches:
+                return gap
+            recipe,_=recipe_for(store,matches[0])
+            purpose='static' if static_file_check(matches[0],recipe) else 'retained'
+            if covered[path]!=fingerprints(store,[path],purpose=purpose)[path]:
                 return gap
     uncovered={path:value for path,value in current.items() if path not in covered}
     if uncovered:
@@ -8914,16 +8938,16 @@ def pending_check_attempt(slot):
         return attempt
     return None
 
-def drift_fingerprints(store,paths,*,static_files=False):
+def drift_fingerprints(store,paths,*,purpose='execution'):
     # A formerly valid input can disappear or no longer be admissible. Preserve the
     # pending attempt for reconciliation without creating a reusable fingerprint.
     try:
-        return fingerprints(store,paths,purpose='static' if static_files else 'execution')
+        return fingerprints(store,paths,purpose=purpose)
     except WorkflowError:
         observed={}
         for path in paths:
             try:
-                observed.update(fingerprints(store,[path],purpose='static' if static_files else 'execution'))
+                observed.update(fingerprints(store,[path],purpose=purpose))
             except WorkflowError:
                 observed[path]=None
         return observed
@@ -8959,8 +8983,8 @@ def prepared_browser_sessions(prepared):
 
 def check_drift(store,state,task,check_id,attempt):
     current=next((check for check in check_specs(task) if check['id']==check_id),None)
-    static_files=static_file_check(current,attempt.get('recipe',{}))
-    sources=drift_fingerprints(store,list(attempt['sources']),static_files=static_files)
+    purpose=check_source_purpose(task,current,attempt.get('recipe',{}))
+    sources=drift_fingerprints(store,list(attempt['sources']),purpose=purpose)
     observed={'key':None,'definition':task_signature(task),'sources':sources}
     direct=any(observed[key]!=attempt[key] for key in ('definition','sources'))
     launch_drift=False
@@ -8983,7 +9007,7 @@ def check_drift(store,state,task,check_id,attempt):
         if profile_hash!=attempt['build_profile_sha256']:
             observed['build_profile_sha256']=profile_hash
             direct=True
-    if static_files:
+    if purpose=='static':
         # A profile can replace the fallback without changing the check or recipe ID.
         # Keep the original chain in the observation. Never launch, resolve a binding
         # or issue a usable key for a new recipe with inadmissible inputs.
