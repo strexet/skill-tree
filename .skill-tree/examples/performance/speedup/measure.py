@@ -47,6 +47,13 @@ def model_counters(arm):
             and episode.get('outcome_sha256') == arm['accepted_outcome_sha256']
             and episode.get('execution_snapshot') == arm['snapshot'],
             'Provider evidence differs from the declared workload, accepted outcome or snapshot')
+    outcome = episode.get('outcome')
+    checks = outcome.get('checks') if isinstance(outcome, dict) else None
+    require(isinstance(outcome, dict) and outcome.get('accepted') is True
+            and isinstance(checks, list) and checks
+            and all(isinstance(check, dict) and check.get('status') == 'passed' for check in checks)
+            and fingerprint(outcome) == arm['accepted_outcome_sha256'],
+            'Provider evidence does not establish a current accepted outcome with passing checks')
     reading = USAGE['measure'](episode)
     if reading['issues']:
         return None, reading['issues']
@@ -85,8 +92,17 @@ def observation(case, arm):
         reported = set(findings)
         expected = set(case['oracle']['findings'])
         quality = {'caught': len(reported & expected), 'escaped': len(expected - reported), 'extra': len(reported - expected)}
+    accepted_checks = case['oracle'].get('accepted_checks')
+    binding = 'reported-digest'
+    if arm['kind'] == 'synthetic' and accepted_checks is not None:
+        require(arm['accepted_outcome_sha256'] == fingerprint(accepted_checks),
+                'Synthetic accepted outcome differs from the corpus check expectations')
+        binding = 'corpus-expected-checks'
     tokens, issues = model_counters(arm)
+    if arm.get('token_episode') is not None:
+        binding = 'checked-provider-outcome'
     return {
+        'accepted_outcome_binding': binding,
         'provenance': arm['provenance'], 'phase_seconds': duration, 'findings': quality,
         'review_rounds': arm.get('review_rounds'), 'owner_corrections': arm.get('owner_corrections'),
         'tokens_by_role': tokens, 'token_issues': issues,

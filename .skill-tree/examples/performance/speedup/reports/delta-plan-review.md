@@ -17,7 +17,7 @@ The A/A control had one native pair and an observed spread of 1.595 seconds. The
 | 1 | 7.272 | 6.757 | 24489 | 24352 |
 | 2 | 6.950 | 6.078 | 24479 | 24325 |
 
-Delta-minus-complete wall time ranged from -0.872 to -0.515 seconds, and token differences ranged from -154 to -137. These are first-response measurements for different dispositions. The harness therefore has zero outcome-matched A/B pairs. Each arm ran one measured round. The complete lane identified the seeded defect twice. The delta lane verified it zero times and withheld approval twice. No unsafe acceptance occurred. The synthetic review contains zero owner correction cases. The safe and original versions were deterministic controls outside the native timed comparisons. [Fixture inputs, replies and role evidence](../experiments/delta-plan-review.json)
+Delta-minus-complete wall time ranged from -0.872 to -0.515 seconds, and token differences ranged from -154 to -137. The timings measure first responses for different dispositions. The harness therefore has zero outcome-matched A/B pairs. Each arm ran one measured round. The complete lane identified the seeded defect twice. The delta lane verified the stale receipt zero times and withheld approval twice. No unsafe acceptance occurred. The synthetic review contains zero owner correction cases. The safe and original versions were deterministic controls outside the native timed comparisons. [Fixture inputs, replies and role evidence](../experiments/delta-plan-review.json)
 
 ## Bounded implications
 

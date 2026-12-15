@@ -86,6 +86,33 @@ class MeasurementTests(unittest.TestCase):
         row = HARNESS['compare'](CORPUS, [sample])['pairs'][0]
         self.assertEqual(row['candidate']['tokens_by_role'], {'coordinator': counter, 'reviewer': counter})
 
+    def test_rejects_an_explicit_failed_outcome_before_token_qualification(self):
+        for outcome in ({'accepted': False, 'checks': [{'id': 'duration-format', 'status': 'failed'}]},
+                        {'accepted': True, 'checks': [{'id': 'duration-format', 'status': 'failed'}]},
+                        {'accepted': True, 'checks': []}):
+            with self.subTest(outcome=outcome):
+                samples = [pair(0), pair(1)]
+                for sample in samples:
+                    for side in ('baseline', 'candidate'):
+                        arm = sample[side]
+                        arm.update(kind='host', accepted_outcome_sha256=fingerprint(outcome))
+                        arm['token_episode'] = {
+                            'workload_sha256': arm['workload_sha256'],
+                            'execution_snapshot': arm['snapshot'],
+                            'outcome': outcome,
+                            'outcome_sha256': fingerprint(outcome),
+                            'traces': [],
+                        }
+                with self.assertRaisesRegex(ValueError, 'does not establish a current accepted outcome'):
+                    HARNESS['compare'](CORPUS, samples)
+
+    def test_synthetic_outcome_binds_the_corpus_check_expectations(self):
+        sample = pair(0)
+        for side in ('baseline', 'candidate'):
+            sample[side]['accepted_outcome_sha256'] = '0' * 64
+        with self.assertRaisesRegex(ValueError, 'corpus check expectations'):
+            HARNESS['compare'](CORPUS, [sample])
+
     def test_pilot_covers_each_category_and_balances_actual_order(self):
         report = HARNESS['pilot'](CORPUS, 2, 1)
         self.assertEqual(len(report['pairs']), 8)

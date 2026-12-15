@@ -20,12 +20,12 @@ Claim, check and commit histories are exhausted by breadth-first search over fin
 | `provider-preflight` | `pr-review-state.py` provider handoff, current review and merge preparation | Reads bind head, base and target alongside explicit authority, required checks, applicable approval and discussion resolution. | 64 / 1 / 63 |
 | `provider-update-predicate` | `pr-review-state.py::GitHubProvider.merge` and `_merge_expected_head` | The ordinary provider update predicates the head after a separate preflight read. An operation requiring atomic target-base comparison is denied when the provider lacks the capability. | 16 / 3 / 13 |
 | `owned-cleanup` | `run-workspaces.py::cleanup_worktree_owner` and the cleanup workflow in `workflow-state.py` | Cleanup needs the registered worktree, matching ownership and delivery, a clean scoped checkout and cleared resource ownership. The model omits filesystem recovery transitions. | 32 / 1 / 31 |
-| `director-isolation` | `parallel-preview.py` conflict and dependency previews; `director-run.py` supervised admission | Pairwise write intersections, shared validation inputs and exclusive reservations are guarded. Hidden effects outside declared scopes fall outside this projection. | 16 / 1 / 15 |
+| `director-isolation` | `parallel-preview.py` conflict and dependency previews; `director-run.py` supervised admission | Pairwise write intersections, shared validation inputs and exclusive reservations are guarded. Hidden effects outside declared scopes fall outside the bounded projection. | 16 / 1 / 15 |
 | `director-generation` | `director-run.py` supervised generation and source result bindings | Only the current generation, matching actor and exact assignment, launch and source receipt may submit work. | 32 / 1 / 31 |
 
 ## Counterexample controls
 
-Every source projection satisfies the stated model invariant in the explored domain. Each injected guard removal yields a finite counterexample. These controls demonstrate sensitivity to the named failure mode. The catalogue has no verified current defect from the explored transitions. Provider atomicity is a capability boundary documented in the source.
+Every source projection satisfies the stated model invariant in the explored domain. Each injected guard removal yields a finite counterexample. The 17 controls demonstrate sensitivity to the named failure mode. The catalogue has no verified current defect from the explored transitions. Provider atomicity is a capability boundary documented in the source.
 
 ```json
 {

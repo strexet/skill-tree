@@ -1,6 +1,6 @@
 # Completed check reporting and reruns
 
-Keep the existing revalidation schedule. In the two-edit fixture, the early prototype reported the first stale check sooner and executed two reruns while the current schedule ran one. Both reached the same final source and passed the authoritative finish gate. A reporting-only change would need its own trial.
+Keep the existing revalidation schedule. In the two-edit fixture, the early prototype reported the first stale check sooner and executed two reruns while the current schedule ran one. Both reached the same final source and passed the authoritative finish gate. A reporting-only change would need a separate trial.
 
 ## Measurement
 

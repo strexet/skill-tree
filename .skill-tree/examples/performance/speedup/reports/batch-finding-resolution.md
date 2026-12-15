@@ -14,7 +14,7 @@ The twelve A/A pairs per case determined the balanced run counts. Each arm cover
 
 ## Bounded checks
 
-- The batch envelope rejected duplicates, missing rows, stale review identity and swapped finding digests before its proposed state effects.
+- The batch envelope rejected duplicates, missing rows, stale review identity and swapped finding digests before proposed state effects.
 - Five owned Core tests confirmed current finding and receipt binding, review identity, complete checks, evidenced rejection and open-finding retention.
 - The controlled third case tested one withheld blocker. Both variants retained accepted fix obligations and the authoritative Core refused an empty re-review that erased the blocker.
 - The prototype preserved one separate Core receipt per settled finding. The timings cover that compatible route and establish no savings for a replacement decision model.

@@ -12,7 +12,7 @@ Across 4 counterbalanced A/B pairs, candidate minus baseline elapsed was -89.5 m
 
 - Admit tasks only inside the frozen dependency closure. The owned parallel preview tests reject intersecting writes and exclusive-resource conflicts and retain other candidates. Mutable shared check inputs require current fingerprints or serial execution.
 - Merge both accepted scoped changes into one candidate. A same-path edit triggered an actual Git conflict. Resolve scope and revalidate the resulting combined diff before publishing.
-- Run the mandatory final suite on the exact merged tree and check its required inputs. Both locally valid edits exceeded the combined limit in the negative case. Changing the limit at the same HEAD invalidated the earlier pass because the covered input bytes changed.
+- Run the mandatory final suite on the exact merged tree and check the required suite inputs. Both locally valid edits exceeded the combined limit in the negative case. Changing the limit at the same HEAD invalidated the earlier pass because the covered input bytes changed.
 - Preserve exact review identity, actor independence and source acceptance. Parallel checking has no authority to alter required review or bypass the final delivery fence.
 
 ## Review options

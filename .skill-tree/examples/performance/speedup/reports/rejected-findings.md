@@ -4,11 +4,11 @@ Owner recommendation. Keep full independent confirmation after any rejected find
 
 ## Recorded outcomes
 
-The local census read 316 Core frames and 129 rounds from 86 publication records. The Core ledger had zero identifiable rejected-only rounds with a recorded confirmation. Publication round 1 of PR #81 recorded 5 dismissed findings and zero unresolved findings. It had zero later reviews of the same identity, so the subsequent change count is unobserved. These records establish no historical rate of changed outcomes.
+The local census read 316 Core frames and 129 rounds from 86 publication records. The Core ledger had zero identifiable rejected-only rounds with a recorded confirmation. Publication round 1 of PR #81 recorded 5 dismissed findings and zero unresolved findings. The PR had zero later reviews of the same identity, so the subsequent change count is unobserved. The historical records establish no historical rate of changed outcomes.
 
 ## Paired replay
 
-The six scenarios used disposable owned Core decision stores. Each confirmed rejection entered re-review under actual Core transitions. In the baseline, a deterministic independent oracle examined both the immediate proof and companion contract. Routine omission bypassed confirmation for current undisputed routine findings. The lighter path checked the immediate evidence and escalated to full confirmation when that evidence failed. It otherwise ended without inspecting the companion contract. Significant, disputed and stale cases kept the current path under both alternatives.
+The six scenarios used disposable owned Core decision stores. Each confirmed rejection entered re-review under actual Core transitions. In the baseline, a deterministic independent oracle examined both the immediate proof and companion contract. Routine omission bypassed confirmation for current undisputed routine findings. The lighter path checked the immediate evidence and escalated to full confirmation when that evidence failed. The lighter path otherwise ended without inspecting the companion contract. Significant, disputed and stale cases kept the current path under both alternatives.
 
 | Scenario | Alternative | AB/BA pairs | A/A spread, ms | End-to-end delta, median and range, ms | Review rounds | Escaped finding |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
@@ -29,6 +29,6 @@ The paired harness compares 18 outcome-matched pairs. The 6 different-outcome pa
 
 ## Bounded conclusions
 
-- The current Core transition requires a finding-bound accepted disposition and current evidence identity. In the stale scenario it refused the first obsolete rejection without changing the saved frame. No candidate bypassed that fence.
-- In the significant and disputed cases each finding required its synthetic critic step. The disputed case required an arbiter receipt. Both alternatives routed these cases to full confirmation.
+- The current Core transition requires a finding-bound accepted disposition and current evidence identity. In the stale scenario the guard refused the first obsolete rejection without changing the saved frame. No candidate bypassed that fence.
+- In the significant and disputed cases each finding required a synthetic critic step. The disputed case required an arbiter receipt. Both alternatives routed significant and disputed cases to full confirmation.
 - The independent confirmation retained the two seeded semantic failures as findings on the current identity. The routine omission reached a predicted ready state on unsupported evidence. The lighter confirmation escalated that case and missed the separate cross-file interaction. Both shadow alternatives left the production frame in re-review when predicting ready.
