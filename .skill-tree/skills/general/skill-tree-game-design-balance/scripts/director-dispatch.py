@@ -246,8 +246,21 @@ class ChildDispatch:
                      'Directed start requires a frozen mode, selector and limits')
             mode, selector = start_context['mode'], start_context['selector']
             exact = wf.valid_id(selector, 'T') if mode == 'next' else bool(self.payload.get('snapshot_ids'))
-            _require(exact and not self.payload.get('delivery_authorization'),
-                     'Directed start requires exact task scope and no automatic delivery authority')
+            _require(exact and 'directed_scope' not in self.payload,
+                     'Directed start requires exact task scope and internal authorization')
+            if 'delivery_authorization' in self.payload:
+                grant = self.payload['delivery_authorization']
+                _require(mode == 'next' and isinstance(grant, dict)
+                         and grant.get('pr') is True and type(grant.get('merge')) is bool
+                         and all(isinstance(grant.get(k), str) and grant[k].strip()
+                                 for k in ('owner_instruction', 'target_branch')),
+                         'A directed delivery requires an exact target and separate owner PR and merge grants')
+
+    def start_authority(self):
+        # The semantic request omits the dispatch key so historical intents can
+        # replay unchanged. Bind both for the private Director-to-Core call.
+        _require(self.identity['operation'] == 'start', 'Only a launch can bind a directed start')
+        return _digest({'identity':self.identity,'semantic_sha256':self.semantic_sha256})
 
     def verify_unbound_intake(self, store, *, register_expectations):
         text = store.text()

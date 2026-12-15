@@ -74,9 +74,13 @@ def choose_area(areas, assignment, resolve_area):
     ]
     qualified = []
     for candidate in sorted(candidates, key=lambda area: area['id']):
-        evidence = resolve_area(deepcopy(candidate), assignment['capability'])
+        target = {'target_branch': assignment['target_branch']} if 'target_branch' in assignment else {}
+        evidence = resolve_area(deepcopy(candidate), assignment['capability'], **target)
         if evidence is not None:
-            fields(evidence, {'head', 'profile_sha256', 'qualification_sha256'})
+            fields(evidence, {'head', 'profile_sha256', 'qualification_sha256'},
+                   {'ref', 'checkout_ref', 'checkout_head', 'target_branch', 'warning'})
+            require(not target or evidence.get('target_branch') == target['target_branch'],
+                    'The qualified target branch differs from the request')
             require(all(matches(evidence[k], SHA) for k in ('profile_sha256', 'qualification_sha256'))
                     and isinstance(evidence['head'], str)
                     and re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', evidence['head']) is not None,
@@ -198,7 +202,9 @@ def compile_child(candidate, child, effects, resolve_child, core=None):
 
 def compile_assignment(areas, request, resolve_area, resolve_pin, resolve_child, core=None):
     fields(request, {'id', 'role', 'capability', 'workspace', 'write_paths', 'resources', 'child', 'pins',
-                     'depends_on', 'expected_result', 'check', 'authority_ref', 'effects', 'stop_rules'}, {'area_id'})
+                     'depends_on', 'expected_result', 'check', 'authority_ref', 'effects', 'stop_rules'},
+           {'area_id', 'target_branch'})
+    require('target_branch' not in request or text(request['target_branch']), 'Select an exact target branch')
     require(all(matches(request[k], TOKEN) for k in ('id', 'role', 'capability', 'check', 'authority_ref'))
             and ('area_id' not in request or matches(request['area_id'], TOKEN))
             and isinstance(request['workspace'], str) and request['workspace'] in WORKSPACES
@@ -212,6 +218,8 @@ def compile_assignment(areas, request, resolve_area, resolve_pin, resolve_child,
     require(len(pin_ids) == len(set(pin_ids)), 'Duplicate source pin')
     assignment = {k: request[k] for k in ('id', 'role', 'capability', 'workspace', 'expected_result',
                                           'check', 'authority_ref')}
+    if 'target_branch' in area['qualification']:
+        assignment['target_branch'] = area['qualification']['target_branch']
     assignment.update(
         area=area,
         write_paths=distinct(request['write_paths'], 'write paths', path),
