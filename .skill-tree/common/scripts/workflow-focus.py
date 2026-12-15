@@ -439,6 +439,86 @@ def edit_scope(payload):
                 next='verify-host-diff-and-run-checks')
 
 
+def history(payload):
+    """Compare sequential estimates at a verified boundary. A recommendation has no execution effect."""
+    import math
+    def numeric(n):
+        return type(n) in (float, int) and math.isfinite(n) and n >= 0
+
+    def compare():
+        keys(payload, 'request expected')
+        request = payload['request']
+        require(digest(request) == payload['expected'], 'stale forecast')
+        keys(request, 'state directory checkpoint rates local_per_second effects exceptions verified_boundary policy roots')
+        state = request['state']
+        validate_stage(state)
+        require(request['verified_boundary'] is True and request['effects'] == [] and request['exceptions'] == []
+                and state['status'] in ('ready','complete') and not state['facts']['blockers']
+                and not state['facts']['findings'] and nonempty(request['policy']), 'retain pending obligations')
+        scope = digest([state[k] for k in ('operation','scope','generation','role','actor','executor')])
+        content = digest({k: v for k, v in state.items() if k != 'sequence'})
+        stamp = dict(scope=scope, sequence=state['sequence'], content=content, status=state['status'])
+        file = owned(request['directory'], digest([scope, state['sequence']])+'.json')
+        directory = file.parent.stat()
+        require(directory.st_mode & 0o077 == 0
+                and (not hasattr(os, 'getuid') or directory.st_uid == os.getuid()), 'untrusted checkpoint')
+        require(encode(request['checkpoint']) == encode(stamp) == file.read_bytes(), 'recover original receipt')
+        buckets = ('fresh','read','write','output')
+        rates = request['rates']
+        keys(rates, ' '.join(buckets))
+        require(all(numeric(value) for value in rates.values()) and numeric(request['local_per_second']),
+                'unknown prices')
+        routes = ('warm','delta','restart')
+        metrics = (*buckets, 'gross', 'seconds', 'local_seconds', 'usd', 'calls')
+        totals = {k: dict.fromkeys(metrics, 0) for k in routes}
+        roots = {}
+        require(isinstance(request['roots'], dict) and request['roots'], 'missing roots')
+        for root, forecast in request['roots'].items():
+            keys(forecast, 'calls minimum warm delta restart')
+            minimum, calls = forecast['minimum'], forecast['calls']
+            require(nonempty(root) and all(type(n) is int and n > 0 for n in (calls, minimum)), 'incomplete estimate')
+            estimates = roots[root] = {}
+            for route in routes:
+                case = forecast[route]
+                keys(case, 'content policy supported observations evidence call rebuild retries')
+                require(case['content'] == content and case['policy'] == request['policy']
+                        and case['supported'] is True and type(case['observations']) is int
+                        and case['observations'] >= 2 and nonempty(case['evidence'])
+                        and isinstance(case['rebuild'], list) and isinstance(case['retries'], list),
+                        'incomplete or incompatible observations')
+                cost = estimates[route] = dict.fromkeys(metrics, 0)
+                units = [(case['call'], calls)] + [(part, 1) for part in case['rebuild'] + case['retries']]
+                for i, (part, count) in enumerate(units):
+                    keys(part, 'fresh read write output seconds local_seconds')
+                    require(all(type(part[k]) is int and part[k] >= 0 for k in buckets)
+                            and all(numeric(part[k]) for k in ('seconds','local_seconds')), 'invalid cost')
+                    require(i or sum(part[k] for k in buckets[:-1]) >= minimum, 'insufficient required input')
+                    for key in (*buckets, 'seconds','local_seconds'):
+                        cost[key] += count * part[key]
+                    cost['calls'] += count
+                cost['gross'] = sum(cost[k] for k in buckets)
+                cost['seconds'] += cost['local_seconds']
+                cost['usd'] = (sum(rates[k]*cost[k] for k in buckets)/1_000_000
+                               + cost['local_seconds']*request['local_per_second'])
+                for key in metrics:
+                    totals[route][key] += cost[key]
+                    require(numeric(totals[route][key]), 'unrepresentable cost')
+                cost['saved'] = estimates['warm']['gross'] - cost['gross']
+        for route in routes:
+            totals[route]['saved'] = totals['warm']['gross'] - totals[route]['gross']
+        eligible = [name for name in routes[1:] if totals[name]['saved'] > 0 and
+                    all(row[name][field] <= row['warm'][field] for row in roots.values()
+                        for field in ('gross','seconds','usd'))]
+        best = min(eligible, key=lambda route: (totals[route]['gross'],totals[route]['seconds']), default='warm')
+        return dict(advice=best, totals=totals, roots=roots, evidence=payload['expected'], dispatch=False,
+                    reason='serial projection' if eligible else 'no verified improvement')
+
+    try:
+        return compare()
+    except (ValueError, KeyError, TypeError, OSError, OverflowError):
+        return dict(advice='warm', dispatch=False, reason='retain current route and verify complete evidence')
+
+
 def worker_inventory(scope):
     import unicodedata
     keys(scope, 'operation generation owner coordinator members limit')
@@ -542,7 +622,7 @@ def workers(payload):
                 missing=missing, outstanding=outstanding, updates=updates, dispatch=False)
 
 
-COMMANDS = {'workers': workers, 'edit-scope': edit_scope, 'response': response, 'handoff': handoff, 'instructions': instructions, 'source': source}
+COMMANDS = {'history': history, 'workers': workers, 'edit-scope': edit_scope, 'response': response, 'handoff': handoff, 'instructions': instructions, 'source': source}
 
 
 def main():
