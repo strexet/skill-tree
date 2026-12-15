@@ -125,6 +125,50 @@ class Batch(unittest.TestCase):
         self.assertFalse(view['layers'])
         self.assertEqual(view['held'][d],'outside-dependency')
 
+    def assert_preview_hold(self, expected):
+        tid = self.ids[-1]
+        view = wf.group_work(self.store,{'group':self.group})
+        row, = wf.task_status(self.store,{'selectors':[tid]})['items']
+        trace, = wf.decision_trace(self.store,{'id':tid})['items']
+        self.assertEqual(row['next'],expected)
+        self.assertEqual(trace['next'],expected)
+        self.assertEqual(view['held'][tid],expected)
+        self.assertFalse(view['layers'])
+        self.assertEqual(set(view['blocked']),set(self.ids))
+        self.assertEqual(view['write_slots'],0)
+
+    def test_preview_observes_standalone_progress(self):
+        tid = self.ids[-1]
+        wf.begin_task(self.store,{'task_id':tid})
+        self.assert_preview_hold('inspect-progress')
+        wf.mark_implemented(self.store,{'task_id':tid})
+        self.assert_preview_hold('inspect-validation')
+
+    def test_preview_respects_active_run_and_exact_owner(self):
+        tid = self.ids[-1]
+        run = wf.start(self.store,'next',self.ids[0])
+        self.assertEqual(wf.advance(self.store)['task_id'],tid)
+        self.assert_preview_hold('inspect-run')
+        wf.begin_task(self.store,{'task_id':tid})
+        self.assert_preview_hold('inspect-run')
+        own = wf.group_work(self.store,{'run_id':run['id']})
+        self.assertEqual(own['layers'][0],[tid])
+        task, = [r for r in own['tasks'] if r['id']==tid]
+        self.assertEqual(task['progress_stage'],'implementing')
+        state = self.store.load()
+        state['run_registry'] = {'claims':{tid:'other'}}
+        with patch.object(self.store,'_load_parsed',return_value=state):
+            view = wf.group_work(self.store,{'run_id':run['id']})
+            self.assertEqual(view['held'][tid],'inspect-run')
+            self.assertFalse(view['layers'])
+
+    def test_preview_unreconciled_claim(self):
+        state = self.store.load()
+        tid = self.ids[-1]
+        state['run_registry'] = {'claims':{tid:'previous'}}
+        with patch.object(self.store,'_load_parsed',return_value=state):
+            self.assert_preview_hold('inspect-run')
+
     def test_removed_eligibility_and_cancellation(self):
         run = wf.start(self.store, 'all')
         state = self.store.load()

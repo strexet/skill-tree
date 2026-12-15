@@ -2566,6 +2566,42 @@ def observation_generation(store):
             (store.owned('.skill-tree/documents/future.json'), store.owned(OUTCOME_LEDGER))]
 
 
+def observed_assignments(runs, archived):
+    # Claims are authoritative. Legacy runs can also retain ongoing work before begin.
+    owners = {}
+    for run in runs:
+        if run['id'] in archived or run['phase'] in ('completed','cancelled') or run.get('finished_at'):
+            continue
+        for key in ('snapshot','required_ids','admitted_task_ids'):
+            for tid in run.get(key, []):
+                owners.setdefault(tid, set()).add(run['id'])
+    return owners
+
+
+def assignment_hold(row, tid, state, owners, *, run_id=None):
+    progress = state.get('task_progress', {}).get(tid, {})
+    stage = progress.get('stage')
+    claim = (state.get('run_registry') or {}).get('claims', {}).get(tid)
+    assigned = set(owners.get(tid, ()))
+    if stage:
+        row['progress_stage'] = stage
+    if progress.get('run_id'):
+        row['progress_run_id'] = progress['run_id']
+        assigned.add(progress['run_id'])
+    if claim:
+        row['claim_run_id'] = claim
+        assigned.add(claim)
+    if assigned:
+        row['assigned_run_ids'] = sorted(assigned)
+    if row['status'] != 'Ready' or stage == 'blocked':
+        return 'inspect-hold'
+    if assigned - {run_id}:
+        return 'inspect-run'
+    if progress and (not run_id or progress.get('run_id') != run_id):
+        return 'inspect-validation' if stage == 'awaiting-validation' else 'inspect-progress'
+    return None
+
+
 def group_work(store, request):
     """Dependency layers describe reads only. The serial controller chooses every executable task."""
     if (not isinstance(request, dict) or set(request) - {'expected_snapshot'} not in ({'group'}, {'run_id'})):
@@ -2578,9 +2614,11 @@ def group_work(store, request):
     completed = {o['task_id']: o for o in outcomes if o['disposition'] == 'completed'}
     closed = {}
     archived = (state.get('run_registry') or {}).get('archived_runs', {})
+    runs = observed_runs(state)
+    owners = observed_assignments(runs, archived)
     run = None
     if 'run_id' in request:
-        matches = [r for r in observed_runs(state) if r['id'] == request['run_id']]
+        matches = [r for r in runs if r['id'] == request['run_id']]
         if len(matches) != 1:
             raise WorkflowError('Missing or ambiguous frozen run')
         run = matches[0]
@@ -2662,7 +2700,6 @@ def group_work(store, request):
             continue
         if not task or task['queue'] != ('Pending Queue' if pending else 'Prioritized Next Changes'):
             raise WorkflowError('Missing original task ' + tid)
-        progress = state.get('task_progress', {}).get(tid, {})
         row = dict(id=tid, status=task['status'], priority=task['priority'],
                    checks=[] if pending else [c['id'] for c in check_specs(task)])
         if pending:
@@ -2681,13 +2718,14 @@ def group_work(store, request):
         row['depends_on'] = edges
         if external:
             held[tid] = 'outside-dependency'
-        if not pending and (task['status'] != 'Ready' or progress.get('stage') == 'blocked'):
-            held[tid] = 'inspect-hold'
+        if not pending:
+            hold = assignment_hold(row, tid, state, owners, run_id=run['id'] if run else None)
+            if hold:
+                held[tid] = hold
         if run and (run['id'] in archived or run['phase'] in ('completed','cancelled','stopped')
                     or run.get('director_question_hold')
                     or tid in run['completed_ids']
-                    or tid not in run.get('admitted_task_ids', ids)
-                    or progress.get('run_id') not in (None,run['id'])):
+                    or tid not in run.get('admitted_task_ids', ids)):
             held[tid] = 'inspect-run'
         rows.append(row)
     validate_dependency_graph(graph, done)
@@ -2724,6 +2762,7 @@ def task_status(store, request):
     state = store._load_parsed(text, tasks)
     runs = observed_runs(state)
     archived = (state.get('run_registry') or {}).get('archived_runs', {})
+    owners = observed_assignments(runs, archived)
     outcomes = store.outcomes()
     completed = {o['task_id']: o for o in outcomes if o['disposition'] == 'completed'}
     records = {o['task_id']: o for o in outcomes}
@@ -2771,20 +2810,8 @@ def task_status(store, request):
             deps = verified_dependency_scope(store, tasks, {'snapshot': [tid]}, completed, observed_state=state) - {tid}
             row['outside_dependencies'] = sorted(deps - ids)
             row['completed_dependencies'] = sorted(deps & completed.keys())
-            progress = state.get('task_progress', {}).get(tid, {})
-            stage = progress.get('stage')
-            claim = (state.get('run_registry') or {}).get('claims', {}).get(tid)
-            if stage:
-                row['progress_stage'] = stage
-            if progress.get('run_id'):
-                row['progress_run_id'] = progress['run_id']
-            if claim:
-                row['claim_run_id'] = claim
-            row['next'] = ('inspect-hold' if task['status'] != 'Ready' or stage == 'blocked' else
-                           'inspect-run' if claim or progress.get('run_id') else
-                           'inspect-validation' if stage == 'awaiting-validation' else
-                           'inspect-progress' if progress else
-                           'inspect-dependencies' if deps - completed.keys() else 'select-ready')
+            hold = assignment_hold(row, tid, state, owners)
+            row['next'] = hold or ('inspect-dependencies' if deps - completed.keys() else 'select-ready')
         else:
             row['next'] = 'inspect-outcome' if 'outcome_id' in row else 'inspect-backlog'
         delivery = task_delivery(tid, runs, archived, history=task['queue'] == 'history')
@@ -2846,6 +2873,7 @@ def decision_trace(store, request):
             origin.setdefault('batch', batch['id'])
     runs = observed_runs(state)
     archived = (state.get('run_registry') or {}).get('archived_runs', {})
+    owners = observed_assignments(runs, archived)
     rows = []
     for pid, origin in origins.items():
         receipt, disposition = receipts.get(pid, (None, None))
@@ -2865,9 +2893,12 @@ def decision_trace(store, request):
             for tid, task in links[pid].items():
                 if field == 'id' and term in links[pid] and tid != term:
                     continue
-                rows.append({**base, **task, 'next': 'inspect-outcome' if 'outcome_id' in task else
-                             'select-ready' if task['status'] == 'Ready' else 'inspect-hold',
-                             **task_delivery(tid, runs, archived, history='outcome_id' in task)})
+                history = 'outcome_id' in task
+                row = {**base, **task}
+                row['next'] = ('inspect-outcome' if history else
+                               assignment_hold(row, tid, state, owners) or 'select-ready')
+                row.update(task_delivery(tid, runs, archived, history=history))
+                rows.append(row)
         else:
             rows.append({**base, 'status': disposition or 'unknown', 'next': 'inspect-processing-evidence'})
     if store.text() != text:
