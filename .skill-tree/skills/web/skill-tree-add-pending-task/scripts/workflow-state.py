@@ -2720,7 +2720,19 @@ def task_status(store, request):
             deps = verified_dependency_scope(store, tasks, {'snapshot': [tid]}, completed, observed_state=state) - {tid}
             row['outside_dependencies'] = sorted(deps - ids)
             row['completed_dependencies'] = sorted(deps & completed.keys())
-            row['next'] = ('inspect-hold' if task['status'] != 'Ready' else
+            progress = state.get('task_progress', {}).get(tid, {})
+            stage = progress.get('stage')
+            claim = (state.get('run_registry') or {}).get('claims', {}).get(tid)
+            if stage:
+                row['progress_stage'] = stage
+            if progress.get('run_id'):
+                row['progress_run_id'] = progress['run_id']
+            if claim:
+                row['claim_run_id'] = claim
+            row['next'] = ('inspect-hold' if task['status'] != 'Ready' or stage == 'blocked' else
+                           'inspect-run' if claim or progress.get('run_id') else
+                           'inspect-validation' if stage == 'awaiting-validation' else
+                           'inspect-progress' if progress else
                            'inspect-dependencies' if deps - completed.keys() else 'select-ready')
         else:
             row['next'] = 'inspect-outcome' if 'outcome_id' in row else 'inspect-backlog'
@@ -6304,8 +6316,13 @@ def fingerprints(store,paths,*,file_overrides=None,static_files=False):
     result={}
     generated=pnpm_source_pruner(store.source_root)
     for rel in paths:
+        # Keep the declared spelling as the evidence key, including legacy ./file inputs.
+        # Path removes redundant separators and dot components, never parent components.
+        if not isinstance(rel,str) or not rel or '\x00' in rel or '\\' in rel:
+            raise WorkflowError('Source fingerprint requires a file or directory path')
+        canonical=Path(rel).as_posix()
         try:
-            path=binding_path(store.source_root,rel)
+            path=binding_path(store.source_root,canonical)
         except WorkflowError:
             if not static_files or file_overrides:raise
             result[rel]=static_input_alias(store.source_root,rel)
@@ -6313,9 +6330,12 @@ def fingerprints(store,paths,*,file_overrides=None,static_files=False):
         if not path.resolve().is_relative_to(store.source_root):raise WorkflowError('Source fingerprint requires repository-relative path')
         prune=generated if 'node_modules' not in Path(rel).parts else None
         if path.is_dir():
-            result[rel]=binding_snapshot(store.source_root,[rel],prune_directory=prune,file_overrides=file_overrides)
+            result[rel]=binding_snapshot(store.source_root,[canonical],prune_directory=prune,file_overrides=file_overrides)
         else:
-            result[rel]=file_overrides[rel] if rel in file_overrides else file_hash(path)
+            if rel in file_overrides and canonical in file_overrides and file_overrides[rel]!=file_overrides[canonical]:
+                raise WorkflowError('Conflicting file overrides for '+rel)
+            override=rel if rel in file_overrides else canonical
+            result[rel]=file_overrides[override] if override in file_overrides else file_hash(path)
     return result
 
 
@@ -8251,6 +8271,11 @@ def verify_build_launch(store,payload):
         return {'status':'verified',**launch}
 
 
+def static_file_check(check,recipe):
+    return bool(check and check['recipe_id']=='static-inspection' and recipe.get('lane')=='static'
+                and not recipe.get('argv') and not recipe.get('execution_binding'))
+
+
 def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=None,capture_browser=False,key_input_nonce=None,file_overrides=None):
     diagnostics=None
     if key_input_nonce is None:
@@ -8259,7 +8284,7 @@ def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=Non
         diagnostics={}
         recipe,environment,basis=recipe_basis(store,check,profile=profile,diagnostics=diagnostics,
                                               file_overrides=file_overrides)
-    static_files=(check['recipe_id']=='static-inspection' and recipe['lane']=='static' and not recipe.get('argv'))
+    static_files=static_file_check(check,recipe)
     sources=fingerprints(store,check['sources'],file_overrides=file_overrides,static_files=static_files)
     invariants=policy_invariants(task,check_id=check['id'])
     for invariant in invariants:
@@ -8754,7 +8779,10 @@ def prepared_browser_sessions(prepared):
 
 
 def check_drift(store,state,task,check_id,attempt):
-    observed={'key':None,'definition':task_signature(task),'sources':fingerprints(store,list(attempt['sources']))}
+    current=next((check for check in check_specs(task) if check['id']==check_id),None)
+    static_files=static_file_check(current,attempt.get('recipe',{}))
+    sources=fingerprints(store,list(attempt['sources']),static_files=static_files)
+    observed={'key':None,'definition':task_signature(task),'sources':sources}
     direct=any(observed[key]!=attempt[key] for key in ('definition','sources'))
     launch_drift=False
     if attempt.get('local_launch'):
@@ -8776,7 +8804,6 @@ def check_drift(store,state,task,check_id,attempt):
         if profile_hash!=attempt['build_profile_sha256']:
             observed['build_profile_sha256']=profile_hash
             direct=True
-    current=next((check for check in check_specs(task) if check['id']==check_id),None)
     if current:
         try:
             sessions = prepared_browser_sessions(browser)

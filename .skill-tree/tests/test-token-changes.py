@@ -145,6 +145,43 @@ class Changes(unittest.TestCase):
         helper.write_text('x=2')
         self.assertNotEqual(before,self.inputs(declared=['helpers']))
 
+    def test_executable_lexical_alias_retains_its_key(self):
+        c = runpy.run_path(str(here/'test-workflow-state.py'))['WorkflowStateTests']()
+        c.setUp()
+        self.addCleanup(c.doCleanups)
+        task = c.main()
+        check, = wf.check_specs(task)
+        check.update(recipe_id='unit-probe',sources=['./source.cs'])
+        inputs = {'./source.cs': wf.file_hash(c.root/'source.cs')}
+        recipe = {'lane':'unit','input_paths':['./source.cs'],'argv':[sys.executable,'-V']}
+        profile = {'recipes':{'unit-probe':recipe},'inputs':inputs}
+        snapshot = wf.check_snapshot(c.store,task,check,c.store.load(),profile=profile)
+        self.assertEqual(snapshot['sources'],inputs)
+        self.assertEqual(wf.fingerprints(c.store,['./source.cs'],file_overrides={'source.cs':'new'}),
+                         {'./source.cs':'new'})
+        with self.assertRaises(wf.WorkflowError):
+            wf.fingerprints(c.store,['./source.cs'],file_overrides={'./source.cs':'old','source.cs':'new'})
+        (c.root/'link').symlink_to('source.cs')
+        for name in ('./link','dir/../source.cs','/source.cs'):
+            check.update(sources=[name])
+            with self.assertRaises(wf.WorkflowError):
+                wf.check_snapshot(c.store,task,check,c.store.load(),profile=profile)
+
+    def test_reconcile_static_alias_uses_the_prepared_identity(self):
+        c = runpy.run_path(str(here/'test-workflow-state.py'))['WorkflowStateTests']()
+        c.setUp()
+        self.addCleanup(c.doCleanups)
+        _,task = c.git_task_fixture(validation_alias='validation-chain.cs')
+        req = {'task_id':task['id'],'check_id':'behavior'}
+        attempt = wf.prepare_check(c.store,req)
+        inspect = {**req,'action':'inspect','attempt_id':attempt['attempt_id']}
+        self.assertFalse(wf.reconcile_check(c.store,inspect)['stale'])
+        link = c.root/'intermediate.cs'
+        (c.root/'alternate.txt').write_bytes((c.root/'other.txt').read_bytes())
+        link.unlink()
+        link.symlink_to('alternate.txt')
+        self.assertTrue(wf.reconcile_check(c.store,inspect)['stale'])
+
     def test_unverified_paths(self):
         (self.root/'dir').mkdir()
         for target in ('file.py', 'absent'):

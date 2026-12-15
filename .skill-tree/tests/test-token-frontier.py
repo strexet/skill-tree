@@ -35,6 +35,48 @@ class StatusTests(unittest.TestCase):
         with self.assertRaises(wf.WorkflowError):
             wf.task_status(self.store, {'selectors': ['Second', b['id']]})
 
+    def test_progress_precedes_fresh_selection(self):
+        tid = self.case.main()['id']
+        def row():
+            return wf.task_status(self.store,{'selectors':[tid]})['items'][0]
+        self.assertEqual(row()['next'],'select-ready')
+        wf.begin_task(self.store,{'task_id':tid})
+        self.assertEqual(row()['progress_stage'],'implementing')
+        self.assertEqual(row()['next'],'inspect-progress')
+        wf.mark_implemented(self.store,{'task_id':tid})
+        self.assertEqual(row()['next'],'inspect-validation')
+        check = {'task_id':tid,'check_id':'behavior'}
+        attempt = wf.prepare_check(self.store,check)
+        wf.record_check(self.store,{**check,'attempt_id':attempt['attempt_id'],
+            'result':'unavailable','classification':'host-policy-rejection','actual_lane':'static',
+            'environment_identity':attempt['environment_identity'],'cleanup':'No process started.',
+            'reason':'Unavailable infrastructure scope.'})
+        self.assertEqual(row()['progress_stage'],'blocked')
+        self.assertEqual(row()['next'],'inspect-hold')
+        self.assertNotIn('reason',row())
+
+    def test_active_dependency_keeps_its_owner(self):
+        dep = self.case.main('Dependency')['id']
+        root = self.case.main('Selected')['id']
+        self.store.future.write_text(wf.rewrite_meta(self.store.text(),root,{'depends_on':[dep]}))
+        run = wf.start(self.store,'next',root)
+        self.assertEqual(wf.advance(self.store)['task_id'],dep)
+        wf.begin_task(self.store,{'task_id':dep})
+        row, = wf.task_status(self.store,{'selectors':[dep]})['items']
+        self.assertEqual(row['run_id'],run['id'])
+        self.assertEqual(row['progress_stage'],'implementing')
+        self.assertEqual(row['next'],'inspect-run')
+        self.assertNotEqual(row['task_next'],'select-ready')
+
+    def test_unreconciled_claim_never_suggests_selection(self):
+        tid = self.case.main()['id']
+        state = self.store.load()
+        state['run_registry'] = {'claims':{tid:'other'}}
+        with patch.object(self.store,'_load_parsed',return_value=state):
+            row, = wf.task_status(self.store,{'selectors':[tid]})['items']
+        self.assertEqual(row['claim_run_id'],'other')
+        self.assertEqual(row['next'],'inspect-run')
+
     def test_pending_edges_and_completion(self):
         c = self.case
         before = c.pending('Library')
