@@ -105,6 +105,9 @@ class StatusTests(unittest.TestCase):
             row, = wf.task_status(self.store,{'selectors':[tid]})['items']
             self.assertEqual(row['next'],'select-ready')
             self.assertEqual(row['archived_run_ids'],['past'])
+            trace, = wf.decision_trace(self.store,{'id':tid})['items']
+            for key in ('next','run_id','archived_run_ids'):
+                self.assertEqual(trace.get(key),row.get(key))
             view = wf.group_work(self.store,{'run_id':'past'})
             self.assertEqual(view['layers'],[])
             self.assertEqual(view['held'][tid],'inspect-run')
@@ -115,6 +118,9 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(row['next'],'inspect-run')
             self.assertEqual(row['run_id'],'now')
             self.assertEqual(row['archived_run_ids'],['past'])
+            trace, = wf.decision_trace(self.store,{'id':tid})['items']
+            for key in ('next','run_id','archived_run_ids'):
+                self.assertEqual(trace.get(key),row.get(key))
 
     def test_archived_result_has_no_live_run_to_resume(self):
         task = self.case.main()
@@ -127,6 +133,9 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(row['next'],'inspect-outcome')
             self.assertEqual(row['run_id'],'past')
             self.assertIn('outcome_id',row)
+            trace, = wf.decision_trace(self.store,{'id':task['id']})['items']
+            for key in ('next','run_id','archived_run_ids','outcome_id'):
+                self.assertEqual(trace[key],row[key])
 
     def test_archived_and_ambiguous_delivery(self):
         run = dict(id='past', snapshot=['t'], phase='completed', delivery=dict(status='merged'))

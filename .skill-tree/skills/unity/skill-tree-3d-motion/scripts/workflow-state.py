@@ -2547,6 +2547,20 @@ def observed_runs(state):
     return list(runs.values())
 
 
+def task_delivery(tid, runs, archived, *, history):
+    # Partial closure preserves stopped checkpoints but releases unfinished tasks.
+    # Both task readers must keep that provenance separate from a new owner.
+    prior = [rid for rid, record in archived.items()
+             if any(tid in record['checkpoint'].get(key, []) for key in ('snapshot','required_ids','completed_ids'))]
+    if not prior:
+        return delivery_trace(tid, runs)
+    current = delivery_trace(tid, [run for run in runs if run['id'] not in archived])
+    if history and not current:
+        current = delivery_trace(tid, runs)
+        current['next'] = 'inspect-outcome'
+    return {**current, 'archived_run_ids': sorted(prior)}
+
+
 def observation_generation(store):
     return [digest(store.text().encode())] + [file_hash(path) if path.exists() else None for path in
             (store.owned('.skill-tree/documents/future.json'), store.owned(OUTCOME_LEDGER))]
@@ -2710,7 +2724,6 @@ def task_status(store, request):
     state = store._load_parsed(text, tasks)
     runs = observed_runs(state)
     archived = (state.get('run_registry') or {}).get('archived_runs', {})
-    current_runs = [run for run in runs if run['id'] not in archived]
     outcomes = store.outcomes()
     completed = {o['task_id']: o for o in outcomes if o['disposition'] == 'completed'}
     records = {o['task_id']: o for o in outcomes}
@@ -2774,18 +2787,10 @@ def task_status(store, request):
                            'inspect-dependencies' if deps - completed.keys() else 'select-ready')
         else:
             row['next'] = 'inspect-outcome' if 'outcome_id' in row else 'inspect-backlog'
-        # A partially closed run releases the remaining tasks. The archived checkpoint
-        # records a previous stop, not the current claim or next operation.
-        prior = [rid for rid, record in archived.items()
-                 if any(tid in record['checkpoint'].get(key, []) for key in ('snapshot','required_ids','completed_ids'))]
-        if prior:
-            row['archived_run_ids'] = sorted(prior)
-        delivery = delivery_trace(tid, current_runs if task['queue'] != 'history' else runs)
-        if delivery:
+        delivery = task_delivery(tid, runs, archived, history=task['queue'] == 'history')
+        if 'next' in delivery:
             row['task_next'] = row['next']
-            row.update(delivery)
-            if delivery.get('run_id') in archived:
-                row['next'] = 'inspect-outcome'
+        row.update(delivery)
         rows.append(row)
     result = {'source_hash': state['source_hash'], 'queue_id': (state.get('run_registry') or {}).get('queue_id'),
               'items': rows, 'ties': ties, 'detail': 'read, decision-trace or history by exact ID'}
@@ -2840,6 +2845,7 @@ def decision_trace(store, request):
             origin.setdefault('topic', item.get('topic'))
             origin.setdefault('batch', batch['id'])
     runs = observed_runs(state)
+    archived = (state.get('run_registry') or {}).get('archived_runs', {})
     rows = []
     for pid, origin in origins.items():
         receipt, disposition = receipts.get(pid, (None, None))
@@ -2861,7 +2867,7 @@ def decision_trace(store, request):
                     continue
                 rows.append({**base, **task, 'next': 'inspect-outcome' if 'outcome_id' in task else
                              'select-ready' if task['status'] == 'Ready' else 'inspect-hold',
-                             **delivery_trace(tid, runs)})
+                             **task_delivery(tid, runs, archived, history='outcome_id' in task)})
         else:
             rows.append({**base, 'status': disposition or 'unknown', 'next': 'inspect-processing-evidence'})
     if store.text() != text:
