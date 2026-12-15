@@ -188,7 +188,7 @@ Session-only commands write only the session through the canonical writer lock. 
 
 ## Accepted Processing review
 
-Use a Pending orchestration with purpose `processing` and the exact preflight proposal. Plan acceptance binds the original Pending fingerprints and proposal digest to that orchestration. The reviewed writer records the receipt and its reference under `.skill-tree/history/processing/scopes/` in the same transaction as the queue change. The reference binds the full receipt, including dispositions and allocated identities, to the resulting retained and produced task bodies.
+Use a Pending orchestration with purpose `processing` and the exact preflight proposal. Plan acceptance binds the original Pending fingerprints and proposal digest to that orchestration. The reviewed writer saves the receipt under `.skill-tree/history/processing/` and the reference in the `scopes/` subdirectory in the same transaction as the queue change. The reference binds the full receipt, including dispositions and allocated identities, to the resulting retained and produced task bodies.
 
 After publication, reload the accepted orchestration and use the current queue hash for implementation evidence, checks and review. A missing receipt, a mismatched scope or a changed result blocks review. Inspect the existing records before retrying review. Never repeat the processing write to recover a review. Other Pending decisions still require live Pending entries.
 

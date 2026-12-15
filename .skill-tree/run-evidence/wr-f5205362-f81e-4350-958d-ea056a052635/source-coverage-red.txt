@@ -1,0 +1,5 @@
+Expected failure before the fix
+FAIL: test_source_catalog_checks_resources_for_each_package (__main__.ManifestValidationTests.test_source_catalog_checks_resources_for_each_package)
+Ran 1 test in 0.340s
+FAILED (failures=1)
+AssertionError: 'Source skill resources are stale: .skill-tree/skills/general/skill-tree-first/SKILL.md' not found in []

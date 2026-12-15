@@ -5999,12 +5999,24 @@ def history(store,task_id=None,component=None):
         result.append(view)
     return result
 
+def package_catalog(root, entrypoints):
+    return [{'name': entry.parent.name, 'entrypoint': entry.relative_to(root).as_posix(),
+             'resources': [resource.relative_to(root).as_posix()
+                           for resource in sorted(entry.parent.rglob('*'))
+                           if resource.is_file() and '__pycache__' not in resource.parts]}
+            for entry in sorted(entrypoints) if entry.is_file()]
+
+
+def source_catalog(root):
+    return package_catalog(root, (root / '.skill-tree/skills').glob('*/*/SKILL.md'))
+
+
 def installed_catalog(root):
     """Discover repository-local Skill Tree packages without an upstream checkout."""
     entrypoints=set()
     for pattern in ['skill-tree-*/SKILL.md','.*/skills/skill-tree-*/SKILL.md','.*/agent/skills/skill-tree-*/SKILL.md','skills/skill-tree-*/SKILL.md']:
         entrypoints.update(root.glob(pattern))
-    return [{'name':p.parent.name,'entrypoint':p.relative_to(root).as_posix(),'resources':[r.relative_to(root).as_posix() for r in sorted(p.parent.rglob('*')) if r.is_file() and '__pycache__' not in r.parts]} for p in sorted(entrypoints) if p.is_file()]
+    return package_catalog(root, entrypoints)
 
 
 def catalog_refresh_file(store, relative, *, optional=False):
@@ -6060,13 +6072,11 @@ def manifest(store, *, existing=None):
     role='source' if (store.base/'config/repository.json').is_file() and json.loads((store.base/'config/repository.json').read_text()).get('role')=='source' else 'target';files=[]
     for p in sorted((store.base/'documents').rglob('*')):
         if p.is_file() and not p.is_symlink() and '__pycache__' not in p.parts and p.name!='.DS_Store':files.append({'path':p.relative_to(store.root).as_posix(),'role':'generated-index-and-active-state' if p==store.state else 'canonical','owner':'skill-tree'})
-    catalog=installed_catalog(store.root) if role=='target' else []
+    catalog = installed_catalog(store.root) if role == 'target' else source_catalog(store.root)
     if role=='source':
         canonical=[p for directory in ['common','scripts','lib','templates','domains','config','bin','src'] for p in sorted((store.base/directory).rglob('*'))]
         for p in canonical:
             if p.is_file() and '__pycache__' not in p.parts:files.append({'path':p.relative_to(store.root).as_posix(),'role':'canonical','owner':'skill-tree'})
-        for p in sorted((store.base/'skills').glob('*/*/SKILL.md')):
-            catalog.append({'name':p.parent.name,'entrypoint':p.relative_to(store.root).as_posix(),'resources':[r.relative_to(store.root).as_posix() for r in sorted(p.parent.rglob('*')) if r.is_file() and '__pycache__' not in r.parts]})
     audits=[]
     for p in (store.base/'history/audits').glob('*.json'):
         record=json.loads(p.read_text());old=record['source_fingerprints'];fresh=fingerprints(store,list(old))==old
