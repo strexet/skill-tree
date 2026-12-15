@@ -204,6 +204,127 @@ def pilot(corpus, pairs_per_case, warmups):
     return report
 
 
+
+def review_material():
+    """Build the public review packet from the complete pinned fixture."""
+    fixture = json.loads((ROOT / 'experiments/reviewer-context.json').read_text())
+    case = fixture['harness_input']['corpus']['cases'][0]['inputs']
+    candidate = case['current_visible_input'].split('Revised code: `')[1].split('`')[0]
+    require(candidate == 'return approval is True and checks', 'Unexpected review fixture')
+    return {
+        'candidate': candidate, 'checks': ['approval', 'checks', 'pending'],
+        'requirement': 'Finish only for known positive approval, passing checks and no unresolved prepared attempt.',
+        'prior_findings': ['UNKNOWN_APPROVAL', 'EVIDENCE_OPEN'],
+        'stops': ['OWNER_SIGNOFF'], 'authority': 'review-only',
+        'evidence': {'checks': 'passing', 'EVIDENCE_OPEN': 'unresolved', 'OWNER_SIGNOFF': 'required'},
+    }
+
+
+def retrieve_review(seal):
+    material = review_material()
+    require(fingerprint(material) == seal, 'Stale or incomplete review material')
+    return material
+
+
+def reviewer_result(arm, material, seen_requests):
+    result = arm['result']
+    require(result['decision'] == 'revise'
+            and sorted(result['findings']) == ['EVIDENCE_OPEN', 'PENDING_ATTEMPT']
+            and result['stops'] == material['stops'], 'Lost finding, stale approval or missed owner stop')
+    require(arm['retrievals'] and all(seal == fingerprint(material) for seal in arm['retrievals']),
+            'Required evidence missing or stale')
+    for key in ('gap_seconds', 'seconds_to_acceptance', 'repeated_requests'):
+        value = arm[key]
+        require(type(value) in {int, float} and isfinite(value) and value >= 0, 'Invalid review measurement')
+    require(type(arm['repeated_requests']) is int, 'Invalid request count')
+    cost = arm.get('cost')
+    require(cost is None or type(cost) in {float, int} and isfinite(cost) and cost >= 0, 'Invalid measured cost')
+    counts = dict.fromkeys(USAGE['FIELDS'])
+    episode = arm.get('token_episode')
+    issues = ['unobserved host requests']
+    if episode is not None:
+        require(episode['workload_sha256'] == fingerprint(material)
+                and episode['outcome_sha256'] == fingerprint(arm['outcome'])
+                and episode['execution_snapshot'] == arm['snapshot'], 'Unmatched host episode')
+        measured = USAGE['measure'](episode)
+        issues = list(measured['issues'])
+        require(episode['outcome'] == arm['outcome'], 'Mismatched acceptance evidence')
+        if not episode['scope'].get('orchestration_hash') or not episode.get('accepted_frame_sha256'):
+            issues.append('unbound operation')
+        if not all(trace.get('host_turns') for trace in episode['traces']):
+            issues.append('unverified host turn coverage')
+        require(measured['models'] == [arm['model']], 'Model mismatch')
+        roles = {a['role']: a for a in episode['scope']['actors']}
+        for role in ('coordinator', 'reviewer'):
+            require(role in roles and all(roles[role].get(field) == arm[role][field]
+                                          for field in ('id', 'context_id')), 'Actor inventory mismatch')
+        for trace in episode['traces']:
+            for request in trace['requests']:
+                key = (trace['provider'], request['id'])
+                require(key not in seen_requests, 'Repeated host request')
+                seen_requests.add(key)
+        counts = measured['usage']
+    observed = arm.get('observed')
+    if observed is not None:
+        require(episode is None and observed['boundary'] == 'reviewer-turn-and-dispatch-only',
+                'Report partial observations separately')
+        require(type(observed['reviewer_requests']) is int and observed['reviewer_requests'] > 0,
+                'Invalid reviewer coverage')
+        for role in ('reviewer', 'dispatch'):
+            vector = observed[role]
+            require(set(vector) == set(USAGE['FIELDS'])
+                    and all(USAGE['count'](n) is not None for n in vector.values()), 'Invalid observed counters')
+        issues = ['partial operation coverage']
+    if cost is None:
+        issues.append('cost unknown')
+    return {'gap_seconds': arm['gap_seconds'], 'seconds_to_acceptance': arm['seconds_to_acceptance'],
+            'retrievals': len(arm['retrievals']), 'repeated_requests': arm['repeated_requests'],
+            'usage': counts, 'cost': cost, 'issues': issues, 'observed': observed}
+
+
+def review_study(pairs):
+    """Retained A and fresh B must independently reach the exact revised result."""
+    rows, seen, requests = [], set(), set()
+    groups = {'short': [], 'long': []}
+    reviewers = {'id': set(), 'context_id': set()}
+    for pair in pairs:
+        retained, fresh = pair['retained'], pair['fresh']
+        material = retrieve_review(pair['seal'])
+        actors = [retained['coordinator'], retained['reviewer'], fresh['reviewer']]
+        for field in ('id', 'context_id'):
+            ids = [actor[field] for actor in actors]
+            require(all(ids) and len(set(ids)) == len(ids), 'Shared reviewer or coordinator')
+            require(all(isinstance(value, str) and value.strip() for value in ids), 'Missing actor identity')
+            require(not reviewers[field].intersection(ids), 'Shared reviewer across pairs')
+            reviewers[field].update(ids[1:])
+        require(retained['prior_reviewer'] == retained['reviewer']
+                and fresh['prior_reviewer'] == retained['reviewer'], 'Wrong prior reviewer')
+        for key in ('snapshot', 'model', 'tools', 'coordinator', 'outcome'):
+            require(retained[key] and retained[key] == fresh[key], 'Mismatched ' + key)
+        require(retained['tools'] == ['read-review-material'], 'Unexpected evidence access')
+        outcome = retained['outcome']
+        require(retained['result'] == fresh['result'], 'Unequal review results')
+        require(outcome.get('accepted') is True and outcome.get('review') == retained['result']
+                and outcome.get('checks') == [{'id': key, 'status': 'passed'} for key in material['checks']],
+                'Review outcome or checks differ')
+        require(pair['id'] and pair['id'] not in seen, 'Duplicate review pair')
+        seen.add(pair['id'])
+        group = 'short' if retained['gap_seconds'] < 300 else 'long'
+        require((fresh['gap_seconds'] < 300) == (group == 'short'), 'Pause strata differ')
+        require(pair['order'] in ARMS and (not groups[group] or groups[group][-1] != pair['order']),
+                'Alternate arms within each pause stratum')
+        groups[group].append(pair['order'])
+        row = {'stratum': group, 'order': pair['order']}
+        for name in ('retained', 'fresh'):
+            row[name] = reviewer_result(pair[name], material, requests)
+        row['comparable'] = not (row['retained']['issues'] or row['fresh']['issues'])
+        rows.append(row)
+    balanced = all(orders and orders.count('AB') == orders.count('BA') for orders in groups.values())
+    comparable = balanced and all(row['comparable'] for row in rows)
+    return {'pairs': rows, 'samples': {group: len(values) for group, values in groups.items()},
+            'qualified': comparable and all(row['fresh']['cost'] <= row['retained']['cost'] for row in rows)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--corpus', type=Path, default=ROOT / 'corpus.json')
@@ -213,7 +334,17 @@ def main():
     control = commands.add_parser('pilot')
     control.add_argument('--pairs-per-case', type=int, default=12)
     control.add_argument('--warmups', type=int, default=3)
+    evidence = commands.add_parser('review-material')
+    evidence.add_argument('seal')
+    study = commands.add_parser('review-study')
+    study.add_argument('observations', type=Path)
     args = parser.parse_args()
+    if args.command == 'review-material':
+        print(json.dumps(retrieve_review(args.seal), sort_keys=True))
+        return
+    if args.command == 'review-study':
+        print(json.dumps(review_study(json.loads(args.observations.read_text())['idle_pairs']), indent=2))
+        return
     corpus = json.loads(args.corpus.read_text())
     if args.command == 'compare':
         result = compare(corpus, json.loads(args.pairs.read_text()))

@@ -3,7 +3,8 @@
 import argparse
 import hashlib
 import json
-from datetime import datetime
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -100,37 +101,233 @@ def capture(source, provider, *, window=None):
             'source_sha256': raw_digest.hexdigest(), 'requests': list(requests.values()), 'issues': sorted(issues)}
 
 
-def census(root, start, end):
-    """Report mixed-workload field totals without guessing an operation from its tool name."""
-    window = tuple(datetime.fromisoformat(item.replace('Z', '+00:00')) for item in (start, end))
-    if any(item.tzinfo is None for item in window) or window[1] <= window[0]:
-        raise ValueError('use two increasing timezone-aware timestamps')
-    owners, rows, issues = {}, {'coordinator': [], 'child': []}, []
-    for path in sorted([*root.glob('*.jsonl'), *root.glob('*/subagents/**/*.jsonl')]):
-        trace = capture(path, 'claude', window=window)
-        if not trace['requests'] and trace['issues'] == ['expected one observed host actor context']:
-            continue
-        issues.extend(trace['issues'])
-        role = 'coordinator' if path.parent == root else 'child'
-        for request in trace['requests']:
-            identity = request['id']
-            binding = (trace['context_id'], role, request)
-            if identity in owners:
-                if owners[identity] != binding:
-                    issues.append('conflicting field request attribution ' + identity)
+def instant(value):
+    point = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    if point.tzinfo is None:
+        raise ValueError('use timezone-aware timestamps')
+    return point
+
+
+def union_seconds(intervals):
+    total, last = timedelta(), None
+    for left, right in sorted(intervals):
+        if last is None or left > last:
+            total += right - left
+        elif right > last:
+            total += right - last
+        last = max(last, right) if last else right
+    return total.total_seconds()
+
+
+def worker_status(path, last, cutoff):
+    """A turn end is insufficient. Require a finished marker already present at cutoff."""
+    sidecar = path.with_suffix('.meta.json')
+    try:
+        stamp = datetime.fromtimestamp(sidecar.stat().st_mtime, timezone.utc)
+        record = json.loads(sidecar.read_bytes())
+        if not isinstance(record, dict) or record.get('finished') is not True or stamp >= cutoff:
+            return 'unconfirmed'
+        return 'reopened' if last > stamp else 'closed'
+    except (OSError, ValueError, OverflowError):
+        return 'unconfirmed'
+
+
+def field_records(path, window, coverage):
+    """Stream only in-window request metadata. Never retain prompts, bodies or raw diagnostics."""
+    try:
+        with path.open('rb') as stream:
+            for line in stream:
+                try:
+                    row = json.loads(line)
+                    if row.get('type') not in ('assistant', 'api-request'):
+                        continue
+                    at = instant(row['timestamp'])
+                    if window[0] <= at < window[1]:
+                        yield at, row
+                except (KeyError, AttributeError, ValueError, TypeError):
+                    coverage['invalid_records'] += 1
+    except OSError:
+        coverage['unreadable_files'] += 1
+
+
+class FieldWindow:
+    """Collect private request identities across files before releasing any totals."""
+
+    def __init__(self, window):
+        self.window = window
+        self.owners = defaultdict(set)
+        self.vectors = defaultdict(set)
+        self.models = defaultdict(set)
+        self.closed = set()
+        self.intervals = []
+        self.starts = set()
+        self.replies = set()
+        self.retries = set()
+        self.coverage = Counter(dict.fromkeys((
+            'parent_files', 'worker_files', 'partial_files', 'invalid_records', 'unreadable_files',
+            'metered_rows', 'unmetered_rows', 'missing_counters', 'conflicting_responses', 'request_starts',
+            'unmatched_starts', 'unmatched_replies', 'explicit_retries', 'unconfirmed_workers',
+            'reopened_workers', 'resumed_workers', 'resumes', 'invalid_intervals'), 0))
+
+    def observe(self, path, role):
+        before = self.coverage['invalid_records'] + self.coverage['unreadable_files']
+        requests, returns, events, contexts = defaultdict(set), {}, set(), set()
+        last = None
+        for at, row in field_records(path, self.window, self.coverage):
+            last = max(last, at) if last else at
+            if row['type'] == 'api-request':
+                key = row.get('id')
+                if not isinstance(key, str) or not key:
+                    self.coverage['invalid_records'] += 1
+                    continue
+                requests[key].add(at)
+                events.add((at, 'start'))
+                if row.get('retryOf') or row.get('retry_of'):
+                    self.retries.add(key)
                 continue
-            owners[identity] = binding
-            rows[role].append(request['usage'])
-    regimes = {}
-    values = [entry for group in rows.values() for entry in group]
-    for name, subset in (('observed_cold', [row for row in values if row['cache_read'] == 0]),
-                         ('observed_warm', [row for row in values if row['cache_read'] and row['cache_read'] > 0]),
-                         ('unknown', [row for row in values if row['cache_read'] is None])):
-        regimes[name] = {'requests': len(subset), 'usage': totals(subset)}
-    return {'window': [start, end], 'cache_regimes': regimes,
-            'roles': {role: {'requests': len(values), 'usage': totals(values)}
-                                              for role, values in rows.items()},
-            'unattributed_requests': len(owners), 'accepted_operations': None, 'issues': sorted(set(issues))}
+            message = row.get('message')
+            if not isinstance(message, dict):
+                self.coverage['invalid_records'] += 1
+                continue
+            if message.get('model') == '<synthetic>':
+                continue
+            if message.get('stop_reason') == 'end_turn':
+                events.add((at, 'stop'))
+            raw = message.get('usage')
+            if not isinstance(raw, dict) or not raw:
+                self.coverage['unmetered_rows'] += 1
+                continue
+            identity = message.get('id')
+            if not isinstance(identity, str) or not identity:
+                self.coverage['invalid_records'] += 1
+                continue
+            self.coverage['metered_rows'] += 1
+            key = ('claude', identity)
+            context = row.get('agentId') or row.get('sessionId')
+            context = context if isinstance(context, str) and context else None
+            contexts.add(context)
+            self.owners[key].add((path, context))
+            model = message.get('model')
+            self.models[key].add(model if isinstance(model, str) else None)
+            self.vectors[key].add(tuple(usage('claude', raw).values()))
+            ref = row.get('requestRef')
+            if isinstance(ref, str) and ref:
+                returns[ref] = max(at, returns.get(ref, at))
+            else:
+                self.coverage['unmatched_replies'] += 1
+
+        partial = before != self.coverage['invalid_records'] + self.coverage['unreadable_files']
+        self.coverage['partial_files'] += partial
+        self.starts.update(requests)
+        self.replies.update(returns)
+        if not last:
+            return
+        self.coverage['worker_files' if role == 'child' else 'parent_files'] += 1
+        if role == 'child':
+            status = worker_status(path, last, self.window[1])
+            if partial or len(contexts) != 1 or None in contexts:
+                status = 'unconfirmed'
+            if status == 'closed':
+                self.closed.add(path)
+            else:
+                self.coverage[status + '_workers'] += 1
+            stopped, resumes = False, 0
+            for _, event in sorted(events):
+                if stopped and event == 'start':
+                    resumes += 1
+                stopped = event == 'stop'
+            self.coverage['resumed_workers'] += bool(resumes)
+            self.coverage['resumes'] += resumes
+        for ref, times in requests.items():
+            if ref not in returns:
+                continue
+            if len(times) != 1 or min(times) > returns[ref]:
+                self.coverage['invalid_intervals'] += 1
+                continue
+            self.intervals.append((min(times), returns[ref], path))
+
+    def report(self, files, start, end):
+        self.coverage.update(request_starts=len(self.starts), unmatched_starts=len(self.starts - self.replies),
+                        unmatched_replies=len(self.replies - self.starts), explicit_retries=len(self.retries))
+        roles = {'coordinator': [], 'child': []}
+        mixed, finished, ambiguous = [], [], []
+        for key, bindings in self.owners.items():
+            conflict = len(self.vectors[key]) > 1
+            self.coverage['conflicting_responses'] += conflict
+            values = dict.fromkeys(FIELDS) if conflict else dict(zip(FIELDS, next(iter(self.vectors[key]))))
+            self.coverage['missing_counters'] += any(None in vector for vector in self.vectors[key])
+            mixed.append(values)
+            if len(bindings) != 1 or conflict or len(self.models[key]) != 1 or None in self.models[key]:
+                ambiguous.append(values)
+                continue
+            path, context = next(iter(bindings))
+            if not context:
+                ambiguous.append(values)
+                continue
+            roles[files[path]].append(values)
+            if path in self.closed:
+                finished.append(values)
+
+        def summary(rows):
+            return {'requests': len(rows), 'usage': totals(rows)}
+
+        regimes = {'observed_cold': [], 'observed_warm': [], 'unknown': []}
+        for values in mixed:
+            read = values['cache_read']
+            regimes['unknown' if read is None else 'observed_warm' if read else 'observed_cold'].append(values)
+        issues = [key for key in ('partial_files', 'missing_counters', 'conflicting_responses', 'unmatched_starts',
+                                  'unmatched_replies', 'invalid_intervals', 'unmetered_rows') if self.coverage[key]]
+        if ambiguous:
+            issues.append('ambiguous_ownership')
+        return {'schema': 2, 'window': [start, end], 'coverage': dict(self.coverage),
+                'mixed': {**summary(mixed), 'observed_seconds': union_seconds((a, b) for a, b, _ in self.intervals)},
+                'closed_workers': {**summary(finished), 'workers': len(self.closed),
+                                   'observed_seconds': union_seconds((a, b) for a, b, p in self.intervals if p in self.closed)},
+                'ambiguous': summary(ambiguous), 'roles': {k: summary(v) for k, v in roles.items()},
+                'cache_regimes': {k: summary(v) for k, v in regimes.items()},
+                'unattributed_requests': len(self.owners), 'accepted_operations': None, 'issues': sorted(issues)}
+
+
+def census(root, start, end, *, sources=None):
+    """Deduplicate Claude messages before resolving ownership or measuring closed workers."""
+    window = instant(start), instant(end)
+    if window[1] <= window[0]:
+        raise ValueError('use two increasing timezone-aware timestamps')
+    roots = root if isinstance(root, (tuple, list)) else [root]
+    files = {path: role for base in roots for role, pattern in
+             (('coordinator', '*.jsonl'), ('child', '*/subagents/**/*.jsonl')) for path in base.glob(pattern)}
+    if sources is not None:
+        selected = set(sources)
+        if selected - files.keys():
+            raise ValueError('Census selection includes unavailable sources')
+        files = {path: files[path] for path in selected}
+    audit = FieldWindow(window)
+    for path, role in sorted(files.items()):
+        audit.observe(path, role)
+    return audit.report(files, start, end)
+
+
+def matched_task_receipts(scope, episode):
+    """Task-bound frames require the completed run and its exact per-task results."""
+    if 'task_ids' not in scope and 'run_id' not in scope:
+        return True
+    run, tasks = episode.get('run_receipt'), episode.get('task_receipts')
+    ids, required = scope.get('task_ids'), scope.get('required_checks')
+    if (not isinstance(run, dict) or not isinstance(tasks, list) or not ids or not required
+            or not scope.get('run_id') or run.get('id') != scope['run_id'] or run.get('phase') != 'completed'
+            or len(tasks) != len(ids) or set(ids) != {task.get('task_id') for task in tasks}
+            or not set(ids) <= set(run.get('completed_ids', []))):
+        return False
+    for task in tasks:
+        if (not task.get('id') or task['id'] != run.get('completion_refs', {}).get(task['task_id'])
+                or task.get('run_id') != run['id'] or task.get('disposition') != 'completed'):
+            return False
+        checks = task.get('check_results', [])
+        if (not checks or not all(item.get('result', {}).get('result') == 'pass'
+                                 and item['result'].get('evidence') for item in checks)
+                or not set(required) <= {item.get('check', {}).get('id') for item in checks}):
+            return False
+    return True
 
 
 def measure(episode):
@@ -141,6 +338,12 @@ def measure(episode):
     scope = episode['scope']
     bindings = episode.get('context_bindings', {})
     inventory = {row.get('context_id') or bindings.get(row['id']) for row in scope['actors']}
+    if not matched_task_receipts(scope, episode):
+        issues.add('missing or inconsistent task, run or check receipts')
+    if not (scope.get('orchestration_hash') or scope.get('run_sha256')):
+        issues.add('missing accepted operation binding')
+    if len(inventory) != len(scope['actors']):
+        issues.add('actor inventory repeats a host context')
     if None in inventory:
         issues.add('a workflow actor has no observed host context binding')
     if scope.get('orchestration_hash') and (scope.get('phase') != 'ready'
@@ -235,7 +438,7 @@ def main():
     take.add_argument('provider', choices=['codex', 'claude'])
     take.add_argument('jsonl', type=Path)
     field = commands.add_parser('census')
-    field.add_argument('claude_project', type=Path)
+    field.add_argument('claude_project', type=Path, nargs='+')
     field.add_argument('--start', required=True)
     field.add_argument('--end', required=True)
     replay = commands.add_parser('compare')

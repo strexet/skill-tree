@@ -1,0 +1,19 @@
+F
+======================================================================
+FAIL: test_compact_file_batch_roundtrip (__main__.DocumentRulesTests.test_compact_file_batch_roundtrip)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<checkout>/.skill-tree/tests/test-documentation-audit-fixtures.py", line 34, in test_compact_file_batch_roundtrip
+    code, packed = run(*paths, strict=strict, compact=True)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/.skill-tree/tests/test-documentation-audit-fixtures.py", line 19, in run
+    self.assertIn(result.returncode, (0, 1), result.stderr.decode())
+AssertionError: 2 not found in (0, 1) : usage: validate-document-rules.py [-h] [--warnings-as-errors]
+                                  paths [paths ...]
+validate-document-rules.py: error: unrecognized arguments: --compact
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.073s
+
+FAILED (failures=1)

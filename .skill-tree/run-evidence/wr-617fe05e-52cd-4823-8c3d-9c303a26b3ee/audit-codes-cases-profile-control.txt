@@ -1,0 +1,29 @@
+E
+======================================================================
+ERROR: test_one_verified_finding_per_eligible_area_without_disclosure (__main__.WorkspaceAuditTests.test_one_verified_finding_per_eligible_area_without_disclosure)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<checkout>/.skill-tree/tests/test-director-workspace-audit.py", line 224, in test_one_verified_finding_per_eligible_area_without_disclosure
+    self.register({**self.request, 'areas': [self.maint, *areas]})
+  File "<checkout>/.skill-tree/tests/test-director-area-bindings.py", line 67, in register
+    preview = self.director.preview(request)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/.skill-tree/common/scripts/director-state.py", line 1090, in preview
+    return self._plan(payload, rebind)[0]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/.skill-tree/common/scripts/director-state.py", line 1085, in _plan
+    public, registry, bindings, expected = self._rebind_plan(payload, recovery_writer=recovery_writer) if rebind else self._setup_plan(payload)
+                                                                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/.skill-tree/common/scripts/director-state.py", line 1010, in _setup_plan
+    profile_proofs[queue_id] = _inspect_profile(Path(owner['root']))
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/.skill-tree/common/scripts/director-state.py", line 388, in _inspect_profile
+    _require(result.returncode == 0, 'Area requires a current owned Skill Tree installation')
+  File "<checkout>/.skill-tree/common/scripts/director-state.py", line 75, in _require
+    raise DirectorError(message)
+director_bindings.DirectorError: Area requires a current owned Skill Tree installation
+
+----------------------------------------------------------------------
+Ran 1 test in 6.220s
+
+FAILED (errors=1)

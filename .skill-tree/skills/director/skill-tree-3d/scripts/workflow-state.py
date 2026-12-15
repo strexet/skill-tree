@@ -9242,6 +9242,27 @@ def local_check_resume(store,selection,attempt,*,cancel=False):
             'next_action':fresh_check_attempt_guidance(store,request,deadline=bool(expiry))}
 
 
+def local_wait_reference(observation, attempt, deadline):
+    """Join the original host completion event only while the same native runner is live."""
+    binding = observation.get('runner_binding')
+    if not binding or not attempt.get('local_launch'):
+        return None
+    key = {name: observation[name] for name in ('run_id', 'task_id', 'check_id', 'attempt_id')}
+    key['condition'] = 'terminal-check-receipt'
+    reference = {**key, 'action': 'reconcile', 'deadline_utc': attempt['launch']['deadline_utc']}
+    if (deadline or observation['stale'] or observation.get('runner_result_error')
+            or binding['host'] != socket.gethostname()):
+        return reference
+    try:
+        group = check_runner_group(binding['process_group'])
+        if local_process_group_identity(group, group) == binding.get('process_identity'):
+            reference['action'] = 'join'
+    except (WorkflowError, OSError, IndexError, ValueError):
+        # A missing or reused process identity requires ordinary receipt reconciliation.
+        pass
+    return reference
+
+
 def run_check(store,payload):
     selection_keys={'task_id','check_id','action'}
     if (not isinstance(payload,dict) or not valid_id(payload.get('task_id'),'T')
@@ -9252,6 +9273,10 @@ def run_check(store,payload):
     required={'inspect':selection_keys, 'run':selection_keys|{'deadline_utc','cleanup_seconds','authorization'},
               'reconcile':selection_keys|{'attempt_id'}}
     optional={'expected_launch_sha256','retry_attempt_id'} if action=='run' else set()
+    if action == 'inspect' and 'attempt_id' in payload:
+        if not valid_id(payload['attempt_id'], 'C'):
+            raise WorkflowError('Inspect a notification with the exact original attempt ID')
+        optional = {'attempt_id'}
     if (not isinstance(action,str) or action not in required
             or not required[action]<=set(payload)<=required[action]|optional):
         raise WorkflowError('Select an exact run-check inspect, run or reconcile request')
@@ -9269,10 +9294,22 @@ def run_check(store,payload):
     entry=state['task_progress'].get(task['id'],{})
     slot=entry.get('checks',{}).get(check['id'],{})
     pending=pending_check_attempt(slot)
+    if action == 'inspect' and 'attempt_id' in payload:
+        current = pending or slot.get('result') or {}
+        if current.get('attempt_id') != payload['attempt_id']:
+            return {**handoff, 'status': 'superseded', 'attempt_id': payload['attempt_id'],
+                    'next_action': 'Discard the old notification and inspect the current check.'}
     if pending and (action!='reconcile' or payload['attempt_id']==pending['attempt_id']):
         if action=='inspect':
             observation=reconcile_check(store,{**selection,'attempt_id':pending['attempt_id'],'action':'inspect'})
             deadline=local_check_deadline_fields(observation,pending)
+            wait = local_wait_reference(observation, pending, deadline)
+            if wait:
+                handoff['wait'] = wait
+                if wait['action'] == 'join':
+                    return {**handoff, 'status': 'reconciliation-required', 'attempt_id': pending['attempt_id'],
+                            'observation': observation,
+                            'next_action': 'Join the original host completion event. Inspect the same attempt on return.'}
             return {**handoff,'status':'reconciliation-required','attempt_id':pending['attempt_id'],
                     'observation':observation,**deadline,
                     'next_action':(local_check_expiry_note(deadline)+' ' if deadline else '')

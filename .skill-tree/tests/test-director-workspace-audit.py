@@ -7,6 +7,7 @@ import subprocess
 import sys
 import unittest
 from uuid import uuid4
+from unittest.mock import patch
 
 
 HERE = Path(__file__).resolve().parent
@@ -24,12 +25,12 @@ class WorkspaceAuditTests(unittest.TestCase):
     snapshot = FIXTURE.DirectorAreaBindingTests.snapshot
     register = FIXTURE.DirectorAreaBindingTests.register
 
-    def product(self, name, *, install=False):
+    def product(self, name, *, install=False, host='codex'):
         root = self.base / name
         queue = self.init_repo(root)
         if install:
             command = ['node', str(CORE / 'bin/install.js'), '--target', str(root), '--flavor', 'general',
-                       '--only', 'codex', '--skills', 'skill-tree-repo-documentation-audit', '--with-init']
+                       '--only', host, '--skills', 'skill-tree-repo-documentation-audit', '--with-init']
             result = subprocess.run(command, capture_output=True, text=True, timeout=90)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         area = self.area(name, 'general', root, '.')
@@ -201,6 +202,83 @@ assert.deepEqual(fs.readFileSync(carrier),complete);
         completed = json.loads(result.stdout)
         self.assertEqual((completed['status'], completed['attempts']), ('completed', 2))
         self.assertRegex(completed['activation_journal_sha256'], r'^[a-f0-9]{64}$')
+
+    def test_one_verified_finding_per_eligible_area_without_disclosure(self):
+        d = FIXTURE.DIRECTOR
+        module = d.WF.owned_module('workspace_audit_codes', CORE / 'common/scripts/director-workspace-audit.py')
+        entry = d.WF.owned_module('audit_codes_entry', CORE / 'common/scripts/director-audit.py')
+        validator = d.WF.owned_module('codes_validator', CORE / 'common/scripts/validate-repository-documentation.py')
+        audit = module.WorkspaceAudit(d, d._objective_helper(), self.director, entry._quiet)
+        areas, roots = [], {}
+        for name in ('alpha', 'beta', 'delta', 'epsilon', 'legacy'):
+            # A missing managed Codex instruction would invalidate ownership before validation.
+            host = 'claude-code' if name in ('delta', 'epsilon') else 'codex'
+            root, _, area = self.product(name, install=name != 'legacy', host=host)
+            roots[name] = root
+            areas.append(area)
+            (root / 'README.md').write_text('# Project\n')
+            for doc in validator.REQUIRED:
+                path = root / '.skill-tree/documents' / doc
+                if not path.exists():
+                    path.write_text('# Project\n')
+            if name != 'legacy':
+                subprocess.run([sys.executable, '-B', str(CORE / 'common/scripts/workflow-state.py'),
+                                'manifest', str(root), '--apply'], check=True, capture_output=True, timeout=30)
+            if name in ('delta', 'epsilon'):
+                self.assertFalse((root / 'AGENTS.md').exists())
+        self.register({**self.request, 'areas': [self.maint, *areas]})
+        captures = {}
+
+        def observe(path):
+            result = original(path)
+            captures[path] = result.stdout
+            return result
+
+        original = module.child_response
+        with patch.object(module, 'child_response', side_effect=observe) as child:
+            report = audit.read()
+            self.assertEqual(child.call_count, 4)
+        self.assertEqual(set(captures), set(roots.values()) - {roots['legacy']})
+        self.assertEqual(report['status'], 'partial')
+        self.assertNotIn(str(self.base), json.dumps(report))
+        for row in report['projects']:
+            name = row['project_id']
+            if name == 'legacy':
+                self.assertEqual(row['status'], 'unsupported')
+                self.assertNotIn('result', row)
+                continue
+            self.assertEqual(row['status'], 'observed')
+            missing = name in ('delta', 'epsilon')
+            result = row['result']
+            self.assertEqual(result['verdict'], 'findings' if missing else 'pass')
+            self.assertEqual(result['error_count'], int(missing))
+            self.assertEqual(result['warning_count'], 0)
+            self.assertEqual(result['stdout_sha256'], d.WF.digest(captures[roots[name]]))
+            self.assertEqual(result.get('finding_codes', []), ['missing-agents-file'] if missing else [],
+                             'Missing structural finding on the first observation')
+
+        def injected(errors, project='delta', stale=False):
+            payload = {'ok':False, 'errors':errors, 'warnings':['private warning']}
+            def response(path):
+                if stale:
+                    (path / 'README.md').write_text('Changed during validation.')
+                return subprocess.CompletedProcess([], 1, json.dumps(payload).encode(), b'')
+            with patch.object(module, 'child_response', side_effect=response) as child:
+                row = audit.read({'project_ids':[project]})['projects'][0]
+                self.assertEqual(child.call_count, 1)
+            self.assertNotRegex(json.dumps(row), 'private|AGENTS|/home/')
+            return row
+
+        suspect = 'Missing AGENTS.md /home/private/secret'
+        known = 'Missing AGENTS.md'
+        mixed = injected([known, suspect, known])['result']
+        self.assertEqual(mixed['finding_codes'], ['missing-agents-file'])
+        self.assertEqual((mixed['error_count'], mixed['warning_count']), (3, 1))
+        self.assertEqual(injected([suspect])['result']['finding_codes'], [])
+        self.assertEqual(injected([known], 'alpha')['result']['finding_codes'], [])
+        for row in (injected([known, {}]), injected([known], stale=True)):
+            self.assertEqual(row['status'], 'unavailable')
+            self.assertNotIn('result', row)
 
     def test_default_and_selected_audits_use_distinct_installed_child_tools(self):
         first, first_queue, first_area = self.product('site', install=True)

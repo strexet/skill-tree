@@ -1,0 +1,13 @@
+F
+======================================================================
+FAIL: test_join_original_wait_and_observe_one_terminal_generation (__main__.ValidationProgressTests.test_join_original_wait_and_observe_one_terminal_generation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<checkout>/.skill-tree/tests/test-validation-progress.py", line 57, in test_join_original_wait_and_observe_one_terminal_generation
+    self.assertIn('wait', observed[0], 'No joinable original wait')
+AssertionError: 'wait' not found in inspection response [local runner identity omitted]
+
+----------------------------------------------------------------------
+Ran 1 test in 9.244s
+
+FAILED (failures=1)

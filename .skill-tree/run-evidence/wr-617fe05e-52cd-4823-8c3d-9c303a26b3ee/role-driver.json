@@ -1,0 +1,23 @@
+{
+  "seconds": {
+    "manual": [
+      0.825,
+      0.824,
+      0.824,
+      0.824
+    ],
+    "drive": [
+      1.207,
+      1.225,
+      1.251,
+      1.237
+    ]
+  },
+  "outer_calls": {
+    "manual": 43,
+    "drive": 43
+  },
+  "equivalent": true,
+  "model_requests": null,
+  "temporary_role_scripts": 0
+}

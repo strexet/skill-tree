@@ -1,0 +1,112 @@
+{
+  "schema": 2,
+  "window": [
+    "2026-12-09T00:00:00Z",
+    "2026-12-15T07:43:27Z"
+  ],
+  "coverage": {
+    "parent_files": 5,
+    "worker_files": 268,
+    "partial_files": 0,
+    "invalid_records": 0,
+    "unreadable_files": 0,
+    "metered_rows": 42745,
+    "unmetered_rows": 0,
+    "missing_counters": 0,
+    "conflicting_responses": 0,
+    "request_starts": 23242,
+    "unmatched_starts": 116,
+    "unmatched_replies": 0,
+    "explicit_retries": 0,
+    "unconfirmed_workers": 0,
+    "reopened_workers": 0,
+    "resumed_workers": 169,
+    "resumes": 615,
+    "invalid_intervals": 0
+  },
+  "mixed": {
+    "requests": 23126,
+    "usage": {
+      "fresh_input": 49668,
+      "cache_write": 150094714,
+      "cache_read": 4394078541,
+      "output": 17396902
+    },
+    "observed_seconds": 122069.63
+  },
+  "closed_workers": {
+    "requests": 18887,
+    "usage": {
+      "fresh_input": 39238,
+      "cache_write": 134071294,
+      "cache_read": 3414360123,
+      "output": 14917011
+    },
+    "workers": 268,
+    "observed_seconds": 109698.02
+  },
+  "ambiguous": {
+    "requests": 6,
+    "usage": {
+      "fresh_input": 12,
+      "cache_write": 146015,
+      "cache_read": 376232,
+      "output": 3031
+    }
+  },
+  "roles": {
+    "coordinator": {
+      "requests": 4233,
+      "usage": {
+        "fresh_input": 10418,
+        "cache_write": 15877405,
+        "cache_read": 979342186,
+        "output": 2476860
+      }
+    },
+    "child": {
+      "requests": 18887,
+      "usage": {
+        "fresh_input": 39238,
+        "cache_write": 134071294,
+        "cache_read": 3414360123,
+        "output": 14917011
+      }
+    }
+  },
+  "cache_regimes": {
+    "observed_cold": {
+      "requests": 88,
+      "usage": {
+        "fresh_input": 222,
+        "cache_write": 15228710,
+        "cache_read": 0,
+        "output": 55195
+      }
+    },
+    "observed_warm": {
+      "requests": 23038,
+      "usage": {
+        "fresh_input": 49446,
+        "cache_write": 134866004,
+        "cache_read": 4394078541,
+        "output": 17341707
+      }
+    },
+    "unknown": {
+      "requests": 0,
+      "usage": {
+        "fresh_input": 0,
+        "cache_write": 0,
+        "cache_read": 0,
+        "output": 0
+      }
+    }
+  },
+  "unattributed_requests": 23126,
+  "accepted_operations": null,
+  "issues": [
+    "ambiguous_ownership",
+    "unmatched_starts"
+  ]
+}

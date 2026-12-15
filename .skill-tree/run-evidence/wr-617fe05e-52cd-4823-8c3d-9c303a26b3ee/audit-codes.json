@@ -1,0 +1,19 @@
+{
+  "before": {
+    "initial": 4,
+    "diagnostic": 2
+  },
+  "after": {
+    "initial": 4,
+    "diagnostic": 0
+  },
+  "unchanged_project_fields": true,
+  "raw_diagnostics_disclosed": false,
+  "statuses": [
+    "pass",
+    "pass",
+    "findings",
+    "findings",
+    "unsupported"
+  ]
+}
