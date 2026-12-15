@@ -153,6 +153,14 @@ python3 -B director-release-package.py unpack --archive "$package" --sha256 "$pa
 python3 -B "$staging/.skill-tree/common/scripts/director-package-update.py" update-preview "$director" --input preview.json
 ```
 
+### Recover legacy completed assignments before preview
+
+Use the verified release helper above even when an older installation lacks the operation. Run `update-reconcile` with `{"director_run_id":"DR-…"}` for one retained running Director record. The preview reads the frozen plan, launch receipts, child queue and outcome checks. Review the returned assignments and `run_sha256`. To confirm that exact transition, repeat the command with `{"director_run_id":"DR-…","expected_run_sha256":"…"}`. Replay of the same confirmation returns the recorded completion. No child run, branch, checkout or release operation changes. A paused, supervised, managed, disputed or incomplete run needs the original workflow. Repeat `update-preview` after reconciliation.
+
+Independent Git worktrees and verified terminal worker checkouts can remain in place. The update seals the registrations, branches, ownership and missing terminal paths. Apply and rollback recheck the same topology. Inspect active claims, unfinished delivery, overlaps or unverified registrations separately. Restore the original queue binding with `recover-locator` when ownership evidence is available. A stale terminal entry never grants cleanup permission.
+
+### Review and apply the update
+
 For an installed Director that includes the update command, use the `entry` returned by `project-route` for `package-update`. When selecting an existing archive, the online preview independently rebuilds the official revision and compares both digests before running the installer. The request names the absolute archive path, seal inputs and the exact registered projects. An empty list updates only the Director. To deliver future errors immediately, configure the authoritative original source checkout and queue once in the optional `original` field. A source acquisition cache and a maintenance clone serve different roles from the original writable checkout.
 
 ```json
@@ -175,3 +183,11 @@ An interrupted activation or rollback can leave the Director installation profil
 An update journal in the applying or rolling-back state blocks a new apply or rollback for overlapping recipients, including a journal left by a previous Director location. A Director recipient in such a journal overlaps the current Director. Settled and preparing journals never block. An unreadable journal blocks until inspected. A block from a previous Director location needs manual owner recovery.
 
 On failure, inspect the reported stage and occurrence. An unreachable original leaves the occurrence in the local Director outbox. Call `update-report` with the same operation ID and occurrence ID when the original returns. If the operation had no original binding, supply the verified `original` object with that request. After explicitly restoring the original Git and queue ownership from a backup, supply the returned `original_binding_sha256` as `original.previous_binding_sha256` with the restored path and queue. Director verifies the replacement and records the recovery before resending. A delivered result includes the original Pending ID, a repair offer and a prompt for a separate session.
+
+### Undelivered upgrade reports
+
+Run `update-status` with `{"outbox":true}` to list recorded update failures without sending data. A queued occurrence has no confirmed Pending task. Use `update-report` with the original operation and occurrence IDs and the verified source binding for authorized delivery. An acknowledged report supplies the original queue and Pending IDs for `decision-trace`.
+
+## Select an integration branch
+
+Create `.skill-tree/integration.json` at the canonical project root with `{"integration_branch":"main"}` or another named branch. The file belongs to the project, outside generated packages. An absent setting selects `develop`. Use `target_branch` for a single run without changing the setting. The separate Director service setting selects the maintenance clone branch at creation. Verify the pinned maintenance branch before changing a service configuration.

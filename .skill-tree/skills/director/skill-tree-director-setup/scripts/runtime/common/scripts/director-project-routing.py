@@ -45,10 +45,13 @@ ALIASES = {
 
 REQUEST_ROUTES = {
     'fresh-implementation': ('skill-tree-full-cycle', ('intake', 'process', 'launch')),
+    'ready-full-cycle': ('skill-tree-full-cycle', ('launch',)),
     'existing-task': ('skill-tree-work-through-next', ('launch',)),
     'pending-intake': ('skill-tree-add-pending-task', ('intake',)),
     'pr-review': ('skill-tree-pr-review-cycle', ('review',)),
 }
+FULL_CYCLE_REQUEST = re.compile(r'^(?:(?:(?:run|start|launch) )?(?:skill-tree-)?full[ -]cycle|'
+                                r'(?:(?:запусти|запустить|запускай) )?полный цикл)\b')
 IMPLEMENT_REQUEST = re.compile(r'^(?:implement|fix|build|full cycle|реализу(?:й|ем|йте)|реализовать|'
                                r'исправ(?:ь|им|ьте|ить)|полный цикл)\b')
 INTAKE_REQUEST = re.compile(r'^(?:add (?:to |a )?pending|capture (?:as )?pending|record (?:a )?pending|'
@@ -152,6 +155,8 @@ def task_preview(D, director_root, summary, request, operation, mode):
     text = store.text()
     all_tasks = D.WF.parse(text)
     tasks = [task for task in all_tasks if task['queue'] == queue]
+    if operation.startswith('implement-'):
+        summary['target_branch'] = D.WS.integration_branch(store.root, request.get('target_branch'))
     requested = request.get('task_ids')
     if requested is not None:
         D._require(queue is not None and isinstance(requested, list) and requested
@@ -181,12 +186,12 @@ def task_preview(D, director_root, summary, request, operation, mode):
         elif operation != 'intake':
             limitations.append('director-dispatch-requires-one-exact-task-per-assignment')
         if operation == 'implement-next':
-            # An unsupervised directed start keeps the external-commit policy: delivery uses a separately recorded PR.
-            limitations.append('director-dispatch-external-commit-separate-pr-delivery')
+            summary['commit_model'] = 'core-scoped-commit'
+            summary['delivery_requires'] = 'frozen-assignment-grant'
     if operation == 'implement-all' and mode == 'director' and required_effect in project['allowed_effects']:
         selection = D._run_helper(D.DirectorRegistry(director_root), 'managed-selection',
                                   {'checkout': project['checkout'], 'queue_id': project['queue_id'],
-                                   'task_ids': requested})
+                                   'task_ids': requested, 'target_branch':summary['target_branch']})
         D._require(selection['queue_sha256'] == D.WF.digest(text.encode()),
                    'Managed queue changed during route preview. Refresh the project preview.')
         summary['managed_selection'] = selection
@@ -228,7 +233,9 @@ def request_intents(text, ids):
         unsupported = UNSUPPORTED_IMPLEMENT.match(clause)
         implement = None if unsupported else IMPLEMENT_REQUEST.match(clause)
         intent = None
-        if implement:
+        if ids and FULL_CYCLE_REQUEST.match(clause):
+            intent = 'ready-full-cycle'
+        elif implement:
             selects_task = EXISTING_TASK.match(clause[implement.end():].lstrip())
             intent = 'existing-task' if ids or selects_task else 'fresh-implementation'
         elif INTAKE_REQUEST.match(clause):
@@ -243,6 +250,20 @@ def request_intents(text, ids):
                  or bool(UNCERTAIN_REQUEST.search(normalized))
                  or (bool(intents) and not first_recognized))
     return list(dict.fromkeys(intents)), uncertain, additional or len(intents) > 1
+
+def ready_cycle(D, project, selection):
+    queue_id = project.get('queue_id')
+    D._require(D.WF.valid_id(queue_id, 'Q'), 'Ready Full Cycle requires a registered Core queue')
+    store = D.WF.Store(Path(project['checkout']), route_queue=False, neutral=True)
+    cycle = D.WF.ready_cycle_preview(store, selection)
+    D._require(cycle['queue_id'] == queue_id, 'Project queue changed during Ready Full Cycle preview')
+    return cycle
+
+
+def ready_summary(cycle):
+    return {'queue':'Prioritized Next Changes', **{key: cycle[key] for key in
+            ('queue_sha256', 'task_ids', 'required_dependency_ids', 'target_branch')}}
+
 
 def request_queue_prerequisite(D, project, task_ids, intent):
     """Check exact task identity and passive Core admission inputs."""
@@ -290,7 +311,8 @@ def recommend_request(D, workspace, products, core, request):
                'A route recommendation requires nonempty request text up to 4000 characters')
     selected = request.get('project_id')
     D._require(selected is None or D._token(selected), 'Select an exact project ID from project-menu')
-    ids = list(dict.fromkeys(TASK_REFERENCE.findall(text)))
+    references = TASK_REFERENCE.findall(text)
+    ids = list(dict.fromkeys(references))
     intents, uncertain, additional = request_intents(text, ids)
     summary = {'route': 'director', 'execution': 'route-recommendation', 'status': 'preview',
                'matched_intents': intents, 'confidence': 'unresolved', 'candidate_operation': None,
@@ -334,6 +356,14 @@ def recommend_request(D, workspace, products, core, request):
         return prerequisite('project-skill-unavailable')
     if any(not (D.WF.valid_id(task_id, 'T') or D.WF.valid_id(task_id, 'P')) for task_id in ids):
         return prerequisite('exact-task-id-required', unresolved_choices=[{'queue': 'Prioritized Next Changes'}])
+    if intent == 'ready-full-cycle':
+        if references != ids or any(not D.WF.valid_id(task_id, 'T') for task_id in ids):
+            return prerequisite('distinct-ready-task-ids-required')
+        try:
+            cycle = ready_cycle(D, project, {'task_ids':ids})
+        except (ValueError, OSError, KeyError, subprocess.TimeoutExpired):
+            return prerequisite('ready-task-selection-unavailable', task_ids=ids)
+        return {**summary, **ready_summary(cycle)}
     if len(ids) > 1 or (intent == 'existing-task' and not ids):
         return prerequisite('select-one-exact-task',
                             unresolved_choices=[{'queue': 'Prioritized Next Changes'}])
@@ -350,7 +380,7 @@ def preview(D, root, workspace, settings, profile, products, request):
     if isinstance(request, dict) and 'request_text' in request:
         core, _ = installed_operations(D, root)
         return recommend_request(D, workspace, products, core, request)
-    D._object(request, {'operation'}, {'project_id', 'route', 'task_ids', 'full_cycle'})
+    D._object(request, {'operation'}, {'project_id', 'route', 'task_ids', 'full_cycle', 'target_branch'})
     operation, mode = request['operation'], request.get('route', 'director')
     D._require(isinstance(operation, str) and mode in ('director', 'direct'), 'Select a known operation and route')
     core, director = installed_operations(D, root)
@@ -361,6 +391,10 @@ def preview(D, root, workspace, settings, profile, products, request):
                    and 'task_ids' not in request, 'A combined Full Cycle requires one exact registered project route')
         D._object(request['full_cycle'], {'intake_batch_id', 'items', 'full_cycle_partition'})
     op = CORE_TASK_ROUTES.get(operation, operation)
+    if 'target_branch' in request:
+        D._require((op in ('implement-next','implement-all') or ALIASES.get(operation,operation) == 'skill-tree-full-cycle')
+                   and isinstance(request['target_branch'], str) and request['target_branch'],
+                   'Select an integration target for an implementation route')
     summary = {'route':mode, 'operation':operation}
     if operation == 'package-update':
         D._require(mode == 'director' and 'task_ids' not in request,
@@ -389,11 +423,9 @@ def preview(D, root, workspace, settings, profile, products, request):
             if op == 'implement-all':
                 summary['advance_command'] = 'run-advance-all'
         return task_preview(D, root, summary, request, op, mode)
-    if 'task_ids' in request and ALIASES.get(operation, operation) == 'skill-tree-full-cycle':
-        raise D.DirectorError('Full Cycle starts from a fresh intake. Route an existing Ready task through '
-                              'implement-next or skill-tree-work-through-next with the exact task ID, or start Core '
-                              'directly with full_cycle_delivery')
-    D._require('task_ids' not in request, 'Task identity selections belong to an exact queue operation')
+    ready = 'task_ids' in request and operation == 'skill-tree-full-cycle'
+    D._require('task_ids' not in request or ready, 'Task identity selections belong to an exact queue operation')
+    D._require(not ready or D._token(chosen), 'Ready Full Cycle requires one exact registered project')
 
     skill = ALIASES.get(operation, operation)
     if operation == 'discovery':
@@ -435,15 +467,34 @@ def preview(D, root, workspace, settings, profile, products, request):
         permitted = 'preview' in project['allowed_effects'] or 'status' in project['allowed_effects']
         return {**summary, 'execution':'project-read', 'status':'preview' if permitted else 'prerequisite',
                 'limitations':[] if permitted else ['project-read-not-authorized']}
-    if mode == 'director' and 'preview' not in project['allowed_effects']:
+    if (mode == 'director' or ready) and 'preview' not in project['allowed_effects']:
         return {**summary, 'execution':'project-skill', 'status':'prerequisite', 'child_skill':None,
                 'limitations':['project-preview-not-authorized']}
+    if ready and 'launch' not in project['allowed_effects']:
+        return {**summary, 'execution':'project-skill', 'status':'prerequisite', 'child_skill':None,
+                'required_effects':['launch'], 'limitations':['project-operation-effects-unavailable']}
+    if ready and project.get('core_routing') == 'upgrade-project-installation':
+        return {**summary, 'execution':'project-skill', 'status':'prerequisite', 'child_skill':None,
+                'limitations':['upgrade-co-located-project-installation-through-project-setup']}
     package = child_skill(D, project, operation)
     execution = 'direct-project' if mode == 'direct' else 'project-skill'
     if package:
         limitations = [] if mode == 'direct' else ['requires-exact-child-scope-and-effect-authorization']
         result = {**summary, 'execution': execution, 'status': 'preview', 'child_skill': package,
                   'limitations': limitations}
+        if ready:
+            selection = {key: request[key] for key in ('task_ids', 'target_branch') if key in request}
+            cycle = ready_cycle(D, project, selection)
+            if mode == 'director' and Path(root) in (Path(project['checkout']) / name for name in
+                                                    ('.skill-tree/.director','.skill-tree-director')):
+                launch = cycle['start']
+                launch['director_ready'] = D.WF.ready_director_route(Path(root),project['id'],launch['ready_scope'])
+            result.update(ready_summary(cycle), full_cycle=cycle, delivery_requires='explicit-owner-pr-grant')
+            if mode == 'director' and cycle['mode'] == 'next' and not cycle['required_dependency_ids']:
+                result['director_assignment'] = {'task_id':cycle['selector'], 'target_branch':cycle['target_branch'],
+                                                 'full_cycle_delivery':True, 'delivery_requires':'frozen-assignment-grant'}
+        elif ALIASES.get(operation,operation) == 'skill-tree-full-cycle':
+            result['target_branch'] = D.WS.integration_branch(Path(project['checkout']), request.get('target_branch'))
         if partitioned:
             effects = REQUEST_ROUTES['fresh-implementation'][1]
             missing = [effect for effect in effects if effect not in project['allowed_effects']]

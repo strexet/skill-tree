@@ -492,7 +492,7 @@ class DirectorUpgradeQualification(unittest.TestCase):
         self.deny('preview',wanted,'(?i)changed|modified|drift|owned|installation|conflict')
         self.assertEqual(helper.read_bytes(),owner_bytes)
         helper.write_bytes(original)
-        nested = self.base/'overlapping-worktree'
+        nested = self.child/'overlapping-worktree'
         git(self.child,'worktree','add','--quiet','-b','owner/retained',nested,'HEAD')
         self.deny('preview',wanted,'(?i)worktree|overlap')
         self.assertEqual(git(nested,'rev-parse','--show-toplevel'),str(nested))

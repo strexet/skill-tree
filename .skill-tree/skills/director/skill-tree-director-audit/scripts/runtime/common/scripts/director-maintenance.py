@@ -15,7 +15,7 @@ D = importlib.util.module_from_spec(spec)
 exec(compile(Path(spec.origin).read_bytes(), spec.origin, 'exec'), D.__dict__)
 UPSTREAM = 'https://github.com/strexet/skill-tree.git'
 REMOTE = 'upstream'
-BASE = 'develop'
+LEGACY_BASE = 'develop'  # Schema-1 markers without a branch were always created from develop.
 MARKER = 'skill-tree-director-maintenance.json'
 COMPACT_LAYOUT = 'source-only-v1'
 INSTALLED = '.skill-tree/installation'
@@ -89,7 +89,7 @@ def paths(director_root, project_id):
     return owner, project
 
 
-def owned(root):
+def owned(root, base_branch):
     vcs = root / '.git'
     marker = vcs / MARKER
     D._require(vcs.is_dir() and not vcs.is_symlink() and marker.is_file() and not marker.is_symlink(),
@@ -98,10 +98,11 @@ def owned(root):
     D._require(state.get('schema') == 1 and state.get('upstream') == UPSTREAM
                and state.get('checkout') == str(root) and isinstance(state.get('projects'), dict)
                and git(root, 'rev-parse', '--absolute-git-dir') == str(vcs)
-               and git(root, 'symbolic-ref', '--short', 'HEAD') == BASE
+               and state.get('base_branch', LEGACY_BASE) == base_branch
+               and git(root, 'symbolic-ref', 'HEAD') == 'refs/heads/' + base_branch
                and git(root, 'rev-parse', 'HEAD') == state.get('revision')
                and git(root, 'config', '--local', '--get-all', 'remote.' + REMOTE + '.url') == UPSTREAM,
-               'The registered maintenance checkout or upstream changed')
+               'The registered maintenance checkout, integration branch or upstream changed')
     verify_endpoints(root)
     if 'checkout_layout' in state:
         excluded = state.get('excluded_deployments')
@@ -284,7 +285,7 @@ catch { manager.refresh(root, source); manager.verify(root, source); }
     D.WS.atomic(root / '.git' / MARKER, state)
 
 
-def provision(root):
+def provision(root, base_branch=LEGACY_BASE):
     if not root.exists():
         effective = git(root.parent, 'ls-remote', '--get-url', '--', UPSTREAM)
         D._require(effective == UPSTREAM, 'The effective upstream URL differs from the canonical Skill Tree repository')
@@ -297,9 +298,11 @@ def provision(root):
             verify_endpoints(probe)
             staged = Path(directory) / 'clone'
             git(root.parent, 'clone', '--no-local', '--no-tags', '--no-checkout', '--filter=blob:none',
-                '--single-branch', '--branch', BASE,
+                '--single-branch', '--branch', base_branch,
                 '--origin', REMOTE, '--', UPSTREAM, str(staged))
             verify_endpoints(staged)
+            D._require(git(staged, 'symbolic-ref', 'HEAD') == 'refs/heads/' + base_branch,
+                       'The selected maintenance target must be an upstream branch')
             profile = tracked_profile(staged, materialize=True)
             initial = ['!/'+PROFILE] if profile is not None else []
             git(staged, 'sparse-checkout','set','--no-cone','/*',*initial, materialize=True)
@@ -309,12 +312,12 @@ def provision(root):
                 patterns = ['!/'+relative+('/' if CODEX_PACKAGE.fullmatch(relative) else '') for relative in excluded]
                 git(staged,'sparse-checkout','set','--no-cone','/*',*patterns,materialize=True)
             verify_compact_inventory(staged, excluded)
-            state = {'schema': 1, 'upstream': UPSTREAM, 'checkout': str(root),
+            state = {'schema': 1, 'upstream': UPSTREAM, 'checkout': str(root), 'base_branch': base_branch,
                      'revision': git(staged, 'rev-parse', 'HEAD'), 'projects': {},
                      'checkout_layout':COMPACT_LAYOUT,'excluded_deployments':excluded}
             D.WS.atomic(staged / '.git' / MARKER, state)
             staged.rename(root)
-    state = owned(root)
+    state = owned(root, base_branch)
     if 'queue_id' not in state:
         qualify(root, state)
     return state
@@ -322,10 +325,12 @@ def provision(root):
 
 def inspect(director_root, project_id):
     root, project = paths(director_root, project_id)
-    state = owned(root)
+    base_branch = D.WS.integration_branch(director_root)
+    state = owned(root, base_branch)
     record = state['projects'].get(project_id)
     branch = 'skill-tree/' + project_id
-    D._require(record and record.get('branch') == branch and project.is_dir()
+    D._require(record and record.get('base_branch', LEGACY_BASE) == base_branch
+               and record.get('branch') == branch and project.is_dir()
                and D.WS.common_dir(project) == root / '.git'
                and git(project, 'rev-parse', '--show-toplevel') == str(project)
                and git(project, 'symbolic-ref', '--short', 'HEAD') == branch,
@@ -333,12 +338,13 @@ def inspect(director_root, project_id):
     if state.get('checkout_layout') == COMPACT_LAYOUT:
         full_project_index(project)
     git(project, 'merge-base', '--is-ancestor', record['base_commit'], 'HEAD')
-    base = git(root, 'rev-parse', '--verify', 'refs/remotes/' + REMOTE + '/' + BASE + '^{commit}')
+    base = git(root, 'rev-parse', '--verify', 'refs/remotes/' + REMOTE + '/' + base_branch + '^{commit}')
+    git(root, 'merge-base', '--is-ancestor', state['revision'], record['base_commit'])
     git(root, 'merge-base', '--is-ancestor', record['base_commit'], base)
     queue, _, _ = D._inspect_owner(root)
     D._require(queue == state.get('queue_id'), 'The maintenance queue identity changed')
     return {'checkout': str(root), 'revision': git(root, 'rev-parse', 'HEAD'), 'project_checkout': str(project),
-            'branch': branch, 'remote': REMOTE, 'base_branch': BASE, 'base_commit': record['base_commit'], 'queue_id': queue}
+            'branch': branch, 'remote': REMOTE, 'base_branch': base_branch, 'base_commit': record['base_commit'], 'queue_id': queue}
 
 
 def prepare(director_root, project_id):
@@ -346,14 +352,17 @@ def prepare(director_root, project_id):
     D.WS.local_git_environment()
     root.parent.mkdir(exist_ok=True)
     with writer(root.parent / '.maintenance.lock'):
-        state = provision(root)
+        # This shared clone belongs to the Director service. A product's
+        # integration branch never selects the maintenance upstream.
+        base_branch = D.WS.integration_branch(director_root)
+        state = provision(root, base_branch)
         compact = state.get('checkout_layout') == COMPACT_LAYOUT
         record = state['projects'].get(project_id)
         retained = None
         if record is not None and project.exists():
             # Check provenance before fetching or exposing an existing local branch.
             retained = inspect(director_root, project_id)
-        target = 'refs/remotes/' + REMOTE + '/' + BASE
+        target = 'refs/remotes/' + REMOTE + '/' + base_branch
         offline = (compact and retained is not None and record['ready']
                    and not git(project,'status','--porcelain=v1','--untracked-files=all'))
         if offline:
@@ -363,7 +372,7 @@ def prepare(director_root, project_id):
         if compact:
             verify_materialization_remote(root)
         try:
-            git(root, 'fetch', *flags, REMOTE, 'refs/heads/' + BASE + ':' + target)
+            git(root, 'fetch', *flags, REMOTE, 'refs/heads/' + base_branch + ':' + target)
         except TransportUnavailable:
             if not offline:
                 raise
@@ -371,18 +380,23 @@ def prepare(director_root, project_id):
                        and not git(project,'status','--porcelain=v1','--untracked-files=all')
                        and inspect(director_root, project_id) == retained, 'Retained maintenance source changed during fetch')
             return {**retained,'source_sync':'retained-local'}
-        base = git(root, 'rev-parse', '--verify', 'refs/remotes/' + REMOTE + '/' + BASE + '^{commit}')
+        D._require(D.WS.integration_branch(director_root) == base_branch and owned(root, base_branch) == state,
+                   'The maintenance target changed during fetch')
+        base = git(root, 'rev-parse', '--verify', target + '^{commit}')
+        git(root, 'merge-base', '--is-ancestor', state['revision'], base)
         branch = 'skill-tree/' + project_id
         ref = 'refs/heads/' + branch
         exists = bool(git(root, 'for-each-ref', '--format=%(refname)', ref))
         if record is None:
             D._require(not project.exists() and not exists, 'Another checkout or branch occupies the project source destination')
-            record = {'branch': branch, 'base_commit': base, 'ready': False}
+            record = {'branch': branch, 'base_branch': base_branch, 'base_commit': base, 'ready': False}
             state['projects'][project_id] = record
             D.WS.atomic(root / '.git' / MARKER, state)
         if not project.exists():
-            D._require(not record['ready'] and record['branch'] == branch,
+            D._require(not record['ready'] and record['branch'] == branch
+                       and record.get('base_branch', LEGACY_BASE) == base_branch,
                        'Restore the registered project source worktree before continuing')
+            git(root, 'merge-base', '--is-ancestor', record['base_commit'], base)
             if not exists:
                 git(root, 'update-ref', ref, record['base_commit'], '')
             D._require(git(root, 'rev-parse', ref) == record['base_commit'],
@@ -432,15 +446,24 @@ def integrate(director_root, project_id, *, expected_head, candidate_commit, rev
     with writer(root.parent / '.maintenance.lock'):
         scope = inspect(director_root, project_id)
         checked_paths(root, expected_head, candidate_commit, reviewed_paths)
-        state = owned(root)
+        state = owned(root, D.WS.integration_branch(director_root))
         record = state['projects'][project_id]
+        D._require(record.get('base_branch', LEGACY_BASE) == scope['base_branch']
+                   and record['base_commit'] == scope['base_commit'] and state['revision'] == scope['revision'],
+                   'The maintenance source target changed during review')
         receipts = record.setdefault('integrations', {})
         request = {'branch': scope['branch'], 'base_commit': expected_head, 'commit': candidate_commit,
                    'reviewed_paths': reviewed_paths, 'owner': owner}
-        digest = D._digest(request)
         retained = receipts.get(candidate_commit)
+        # Historical develop receipts have a smaller request digest. Verify
+        # those exact requests on replay without rewriting the original proof.
+        if not retained or 'base_branch' in record or 'base_branch' in retained:
+            request.update(base_branch=scope['base_branch'], upstream_commit=scope['base_commit'])
+        digest = D._digest(request)
         if retained:
-            D._require(retained['request_sha256'] == digest, 'The original source integration scope or authority differs')
+            D._require(retained['request_sha256'] == digest and
+                       all(retained.get(key) == value for key, value in request.items()),
+                       'The original source integration scope or authority differs')
             if retained['applied']:
                 git(project, 'merge-base', '--is-ancestor', candidate_commit, 'HEAD')
                 return retained
@@ -457,10 +480,12 @@ def integrate(director_root, project_id, *, expected_head, candidate_commit, rev
             receipts[candidate_commit] = retained
             D.WS.atomic(root / '.git' / MARKER, state)
         if current != candidate_commit:
+            D._require(inspect(director_root, project_id) == scope,
+                       'The maintenance target changed before local integration')
             git(project, '-c', 'merge.autoStash=false', 'merge', '--ff-only', '--no-autostash',
                 '--no-overwrite-ignore', '--', candidate_commit)
         D._require(git(project, 'rev-parse', 'HEAD') == candidate_commit
-                   and git(project, 'symbolic-ref', '--short', 'HEAD') == scope['branch'],
+                   and inspect(director_root, project_id) == scope,
                    'Recheck the project branch before completing the source integration')
         retained['applied'] = True
         D.WS.atomic(root / '.git' / MARKER, state)

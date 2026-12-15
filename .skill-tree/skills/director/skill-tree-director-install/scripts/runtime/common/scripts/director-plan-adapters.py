@@ -80,7 +80,24 @@ class PlanSources:
         observed = self.fixture_bytes(area, row)
         return {'manifest_sha256': sha, 'record_sha256': observed} if observed == row['sha256'] else None
 
-    def qualify(self, area, capability, *, qualified_head=None):
+    def _target(self, root, override, checkout_ref, checkout_head):
+        branch = self.D.WS.integration_branch(root, override)
+        evidence = {'target_branch': branch, 'checkout_ref': checkout_ref, 'checkout_head': checkout_head}
+        local = 'refs/heads/' + branch
+        if checkout_ref == local:
+            return {**evidence, 'ref': local, 'head': checkout_head}
+        for ref in (local, 'refs/remotes/origin/' + branch):
+            result = self.D.WS.local_git(root, 'rev-parse', '--verify', '--quiet', ref + '^{commit}', accepted=(0, 1))
+            if not result.returncode:
+                self.D._require(self.D.WS.local_git(root, 'symbolic-ref', '--quiet', ref, accepted=(0, 1)).returncode,
+                                'A Director target needs a direct branch ref')
+                return {**evidence, 'ref': ref, 'head': result.stdout.decode().strip(),
+                        'warning': 'checkout-target-mismatch'}
+        # A non-launch assignment can still inspect its registered checkout.
+        return {**evidence, 'ref': checkout_ref, 'head': checkout_head, 'warning': 'target-unavailable'}
+
+    def qualify(self, area, capability, *, qualified_head=None, profile_transition=None,
+                target_branch=None, legacy=False):
         if capability not in {'core-task', 'narrative-canon', 'fixture-canon', 'fixture-artifact', 'fixture-consumer'}:
             return None
         try:
@@ -88,6 +105,12 @@ class PlanSources:
             profile = self.owned_profile(area, root)
             if profile is None:
                 return None
+            if profile_transition is not None:
+                # Completion already proved the exact activation. Verify the live generation
+                # before reproducing the frozen digest with every other input still current.
+                if profile != profile_transition['after'] or area['id'] != profile_transition['area_id']:
+                    return None
+                profile = profile_transition['before']
             if capability.startswith('fixture-'):
                 evidence = self.fixture_evidence(area, capability)
             elif capability == 'narrative-canon':
@@ -100,11 +123,14 @@ class PlanSources:
                 return None
             branch = self.D.WS.local_git(root, 'symbolic-ref', '--quiet', 'HEAD', accepted=(0, 1))
             head = qualified_head or self.D.WS.local_git_text(root, 'rev-parse', '--verify', 'HEAD^{commit}')
+            ref = branch.stdout.decode().strip()
+            revision = ({'ref': ref, 'head': head} if legacy else self._target(root, target_branch, ref, head))
         except (ValueError, OSError, subprocess.TimeoutExpired):
             return None
-        qualification = {'area_id': area['id'], 'capability': capability, 'head': head,
-                         'ref': branch.stdout.decode().strip(), 'profile_sha256': profile, 'evidence': evidence}
-        return {'head': head, 'profile_sha256': profile, 'qualification_sha256': self.C.digest(qualification)}
+        qualification = {'area_id': area['id'], 'capability': capability, **revision,
+                         'profile_sha256': profile, 'evidence': evidence}
+        return {**({'head': head} if legacy else revision), 'profile_sha256': profile,
+                'qualification_sha256': self.C.digest(qualification)}
 
     def child_task(self, area, child):
         root = self.root(area)

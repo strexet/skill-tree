@@ -156,6 +156,20 @@ def occurrence_status(root, operation_id):
     return result
 
 
+def outbox_status(root):
+    """Show delivery acknowledgements without sending reports or exposing diagnostic payloads."""
+    result = []
+    for directory in sorted(D._safe_path(root, OUTBOX).glob('du-*')):
+        operation = 'DU-' + directory.name[3:]
+        if not D.WF.valid_id(operation, 'DU'):
+            continue
+        for row in occurrence_status(root, operation):
+            entry = {k: row[k] for k in ('operation_id','occurrence_id','status','pending_id','queue_id') if k in row}
+            entry['next'] = 'decision-trace' if 'pending_id' in entry else 'update-report'
+            result.append(entry)
+    return result
+
+
 def _classify(detail):
     message = str(detail).casefold()
     return next((name for name, terms in ERROR_CLASSES if any(term in message for term in terms)), 'operation')

@@ -2152,6 +2152,7 @@ def _processing_proposal(store,payload,text,state,assigned,pr):
     completed={outcome['task_id'] for outcome in outcomes if outcome.get('disposition')=='completed'}
     validate_dependencies(parse(text),completed)
     receipt={'id':pr,'pending_contexts':{task['id']:{'semantic_fingerprint':digest(clarification_text_semantics(task['body']).encode()),'content_fingerprint':digest(task['body'].encode())} for task in selected},'selected_ids':[t['id'] for t in selected],'created_ids':produced,'reused_ids':reused,'task_keys':keys,'dispositions':dispositions}
+    receipt['pending_sources'] = {task['id']: decision_source(task) for task in selected}
     resolved_now={p for p,row in dispositions.items() if row['status']=='resolved'}
     released_dependents={}
     for task in tasks:
@@ -2460,6 +2461,112 @@ def pending_dependency_blockers(ids, selected_ids, pending, promoted, declined, 
     }
 
 
+def delivery_trace(task_id, runs):
+    """Distinguish accepted implementation from authorization and provider confirmation."""
+    matches = [run for run in runs if task_id in (run.get('snapshot', []) + run.get('required_ids', [])
+                                                  + run.get('completed_ids', []))]
+    if not matches:
+        return {}
+    if len(matches) > 1:
+        return {'run_ids': sorted(run['id'] for run in matches), 'next': 'select-exact-run'}
+    run = matches[0]
+    delivery = run.get('delivery', {})
+    grant = delivery.get('authorization', {})
+    publication = delivery.get('publication')
+    commit = delivery.get('merge_commit')
+    confirmed = bool(delivery.get('status') == 'merged' and delivery.get('order_completed') is True
+                     and publication and publication != 'not-requested' and delivery.get('pr')
+                     and isinstance(commit, str) and re.fullmatch('[0-9a-f]{40}(?:[0-9a-f]{24})?', commit))
+    active = run['phase'] not in ('completed', 'cancelled')
+    return {'run_id': run['id'], 'phase': run['phase'], 'delivery': delivery.get('status'),
+            'publication': publication, 'target_branch': grant.get('target_branch'),
+            'merge_confirmed': confirmed, 'merge_commit': commit if confirmed else None,
+            'next': 'inspect-run' if active else 'delivered' if confirmed else
+                    'inspect-publication' if grant.get('pr') else 'inspect-outcome'}
+
+
+def decision_trace(store, request):
+    """Select by provenance, never by an old PR's characterization of owner intent."""
+    if (not isinstance(request, dict) or len(request) != 1
+            or not set(request) <= {'id', 'source', 'topic'}):
+        raise WorkflowError('Select one decision ID, source reference or topic')
+    field, term = next(iter(request.items()))
+    if not isinstance(term, str) or not term.strip():
+        raise WorkflowError('Select a nonempty decision reference')
+    text = store.text()
+    state = store.load(text)
+    tasks = parse(text)
+    pending = {t['id']: t for t in tasks if t['queue'] == 'Pending Queue'}
+    origins = {}
+    links = {}
+    receipts = {}
+    directory = store.owned('.skill-tree/history/processing')
+    for path in sorted(directory.glob('pr-*.json')):
+        receipt = json.loads(store.owned(path.relative_to(store.root).as_posix()).read_text())
+        if not valid_id(receipt.get('id'), 'PR') or path.name != receipt['id'].lower()+'.json':
+            raise WorkflowError('Processing receipt identity mismatch')
+        for pid, row in receipt['dispositions'].items():
+            if row['status'] != 'retained':
+                receipts[pid] = (receipt['id'], row['status'])
+            origins.setdefault(pid, {}).update(receipt.get('pending_sources', {}).get(pid, {}))
+    for pid, t in pending.items():
+        origins[pid] = decision_source(t)
+    for t in tasks:
+        if t['queue'] == 'Prioritized Next Changes':
+            for pid in t['parent_pending_ids']:
+                links.setdefault(pid, {})[t['id']] = {'task_id': t['id'], 'title': t['title'], 'status': t['status']}
+    for outcome in store.outcomes():
+        for pid in outcome.get('parent_pending_ids', []):
+            links.setdefault(pid, {})[outcome['task_id']] = {
+                'task_id': outcome['task_id'], 'title': outcome['title'],
+                'status': outcome['disposition'], 'outcome_id': outcome['id']}
+    for pid in links:
+        origins.setdefault(pid, {})
+    # Legacy receipts have IDs and topic but no source text.
+    for path in sorted(store.owned(INTAKE_RECEIPTS).glob('ib-*.json')):
+        batch = read_intake_receipt(store, 'IB-'+path.stem[3:])
+        for item in batch['items']:
+            origin = origins.setdefault(item['id'], {})
+            origin.setdefault('topic', item.get('topic'))
+            origin.setdefault('batch', batch['id'])
+    runs = list((state.get('run_registry') or {}).get('runs', {}).values())
+    if state.get('active_run'):
+        runs.append(state['active_run'])
+    rows = []
+    for pid, origin in origins.items():
+        receipt, disposition = receipts.get(pid, (None, None))
+        selected = (term in (pid, receipt, origin.get('batch')) or term in links.get(pid, {}) if field == 'id'
+                    else origin.get('topic') == term if field == 'topic'
+                    else term.casefold() in origin.get('source', '').casefold())
+        if not selected:
+            continue
+        base = {'pending_id': pid, 'processing_id': receipt, 'topic': origin.get('topic'),
+                'intake_batch_id': origin.get('batch'), 'source_recorded': bool(origin.get('source'))}
+        if pid in pending:
+            view, = pending_task_view(store, [pid])
+            held = sorted(set(view.get('outside_pending_dependencies', []) + view.get('unresolved_pending_dependencies', [])))
+            rows.append({**base, 'title': view['title'], 'status': 'Pending', 'prerequisites': held,
+                         'next': 'resolve-prerequisites' if held else 'process-pending'})
+        elif pid in links:
+            for tid, task in links[pid].items():
+                if field == 'id' and term in links[pid] and tid != term:
+                    continue
+                rows.append({**base, **task, 'next': 'inspect-outcome' if 'outcome_id' in task else
+                             'select-ready' if task['status'] == 'Ready' else 'inspect-hold',
+                             **delivery_trace(tid, runs)})
+        else:
+            rows.append({**base, 'status': disposition or 'unknown', 'next': 'inspect-processing-evidence'})
+    if store.text() != text:
+        raise WorkflowError('The queue changed during decision discovery. Repeat the read.')
+    return {'status': 'observed' if rows else 'unknown', 'items': rows, 'source_hash': digest(text.encode()),
+            'next': 'inspect-matches' if rows else 'check-original-queue-and-receipts'}
+
+
+def decision_source(task):
+    return {'topic': task.get('topic'), 'source': section_body(task['body'], 'Source').strip(),
+            'batch': next(iter(task.get('intake_batch_ids', [])), None)}
+
+
 def pending_task_view(store, selectors):
     tasks = parse(store.text())
     selected = resolve(tasks, selectors, 'Pending Queue')
@@ -2596,11 +2703,59 @@ def _start_selection(store,mode,selector,workspace,text=None):
     if mode=='all' and selector:raise WorkflowError('Implement All uses the initial prioritized snapshot')
     return tasks,chosen,snapshot
 
+def _ready_cycle(store, text, state, task_ids, target, *, own_run=None):
+    """Build the exact Ready selection using the same dependency rules as Core start."""
+    registry = state.get('run_registry')
+    if not registry:
+        raise WorkflowError('Ready Full Cycle requires a registered canonical queue')
+    tasks, _, roots = _start_selection(store,'all',None,{'snapshot_ids':task_ids},text)
+    completed = {row['task_id']:row for row in store.outcomes() if row['disposition']=='completed'}
+    scope = verified_dependency_scope(store,tasks,{'snapshot':roots},completed)
+    by_id = {task['id']:task for task in tasks if task['queue']=='Prioritized Next Changes'}
+    for tid in sorted(scope - completed.keys()):
+        if tid not in by_id or by_id[tid]['status'] != 'Ready':
+            raise WorkflowError('Full Cycle requires a Ready task or verified completed dependency: '+tid)
+        if registry['claims'].get(tid) not in (None, own_run):
+            raise WorkflowError('Full Cycle task already claimed by '+registry['claims'][tid]+': '+tid)
+        clarification_admission(store,tid,hook_gate=False)
+    single = len(roots) == 1
+    view = {'queue_id':registry['queue_id'], 'queue_sha256':digest(text.encode()), 'task_ids':roots,
+            'required_dependency_ids':sorted(scope-set(roots)), 'target_branch':target,
+            'mode':'next' if single else 'all','selector':roots[0] if single else None}
+    proof = {'selection':view,'completed':{tid:digest(dump(completed[tid]).encode()) for tid in scope & completed.keys()}}
+    start = {'ready_scope':digest(dump(proof).encode()),'expected_source_hash':view['queue_sha256'],
+             'target_branch':target,'full_cycle_delivery':True,
+             'implementation_operation':'work-through-next' if single else 'implement-all'}
+    if not single:
+        start['snapshot_ids'] = roots
+    return {**view,'start':start}
+
+
+def ready_cycle_preview(store, request):
+    if (not isinstance(request,dict) or 'task_ids' not in request or set(request)-{'task_ids','target_branch'}
+            or 'target_branch' in request and not isinstance(request['target_branch'],str)
+            or not store.neutral or store.run_id or store.source_root != store.root):
+        raise WorkflowError('Preview one exact Ready selection in the canonical queue without intake fields')
+    text = store.text()
+    target = workspaces.integration_branch(store.root, request.get('target_branch'))
+    result = _ready_cycle(store, text, store.load(text), request['task_ids'], target)
+    if store.text() != text:
+        raise WorkflowError('The Ready queue changed during preview')
+    return result
+
+
 PR_INTEGRATION_REQUIRED = 'Target integration requires the pull request review and fix cycle'
 
 
-def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directed=False,managed_queue_guard=None):
+def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directed=False,managed_queue_guard=None,directed_scope=None):
     dispatch,options=child_dispatch('start',workspace or {},start_context={'mode':mode,'selector':selector,'limits':limits})
+    authorized_child = (directed_scope is not None and dispatch is not None and not reviewed_directed
+                        and mode == 'next' and options.get('implementation_operation') == 'work-through-next'
+                        and directed_scope == dispatch.start_authority())
+    if ('directed_scope' in options or directed_scope is not None and not authorized_child
+            or dispatch and not authorized_child and ('delivery_authorization' in options or
+                                                       'full_cycle_delivery' in options or 'full_cycle_wave' in options)):
+        raise WorkflowError('A directed delivery requires the verified assignment and original Director authorization')
     if dispatch:
         with store.lock():
             replay=dispatch.observed(store)
@@ -2608,26 +2763,30 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
             store.guard(options['expected_source_hash'])
     if {'topic', 'intake_batch_ids', 'group'} & options.keys():
         raise WorkflowError('Resolve group filters before start and pass the exact snapshot IDs and source hash')
+    options=workspaces.launch_targets(store.root,options)
     operation=options.get('implementation_operation')
     grant=options.get('delivery_authorization',{})
     if isinstance(grant,dict) and grant.get('merge') is True and grant.get('pr') is not True:
         raise WorkflowError(PR_INTEGRATION_REQUIRED)
     wave=options.get('full_cycle_wave')
     if 'full_cycle_delivery' in options:
+        if {'items','full_cycle','intake_batch_id','full_cycle_partition','task_ids'} & options.keys():
+            raise WorkflowError('Use the reviewed Ready selector or snapshot without intake fields')
         grant=options.get('delivery_authorization',{})
-        if (options['full_cycle_delivery'] is not True or dispatch or operation
+        if (options['full_cycle_delivery'] is not True or (dispatch and not authorized_child)
                 or not store.neutral or store.run_id or options.get('local_base')
                 or not options.get('expected_source_hash') or not isinstance(grant,dict)
                 or grant.get('pr') is not True or type(grant.get('merge')) is not bool
-                or grant.get('target_branch')!='develop' or options.get('base_branch','develop')!='develop'
+                or not grant.get('target_branch') or grant['target_branch']!=options.get('base_branch')
                 or not isinstance(grant.get('owner_instruction'),str) or not grant['owner_instruction'].strip()):
             raise WorkflowError('Full Cycle delivery requires the standalone remote route and the original owner grant')
     if 'full_cycle_wave' in options:
         authorization=options.get('delivery_authorization',{})
-        if (wave!={'slots':2} or mode!='all' or selector or operation or not store.neutral or store.run_id
+        if (wave!={'slots':2} or mode!='all' or selector or dispatch or not store.neutral or store.run_id
                 or not isinstance(options.get('snapshot_ids'),list) or len(options['snapshot_ids'])<2
                 or not options.get('expected_source_hash') or not isinstance(authorization,dict)
-                or authorization.get('pr') is not True or authorization.get('target_branch')!='develop'
+                or authorization.get('pr') is not True or type(authorization.get('merge')) is not bool
+                or options.get('local_base') or authorization.get('target_branch')!=options.get('base_branch')
                 or not isinstance(authorization.get('owner_instruction',authorization.get('instruction')),str)
                 or not authorization.get('owner_instruction',authorization.get('instruction')).strip()):
             raise WorkflowError('Full Cycle waves require two slots, exact roots, a verified queue and the original Full Cycle PR grant')
@@ -2637,13 +2796,13 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
     if reviewed_directed and not directed_local:
         raise WorkflowError('A supervised child requires the exact directed local work-through-next route')
     if operation is not None:
-        if (dispatch and not directed_local) or not store.neutral or store.run_id or operation!={'next':'work-through-next','all':'implement-all'}.get(mode):
+        if (dispatch and not (directed_local or authorized_child)) or not store.neutral or store.run_id or operation!={'next':'work-through-next','all':'implement-all'}.get(mode):
             raise WorkflowError('New controller Git policy requires the matching standalone operation and mode')
         authorization=options.get('delivery_authorization',{})
         if not isinstance(authorization,dict) or any(
                 key in authorization and type(authorization[key]) is not bool for key in ('pr','merge')):
             raise WorkflowError('Controller Git delivery authorization requires explicit Boolean delivery flags')
-        if authorization.get('pr') is not True:
+        if authorization.get('pr') is not True and not authorized_child:
             launch=workspaces.checked_out_branch(store.source_root)
             if 'managed_expected_launch' in options and (
                     not reviewed_directed or options['managed_expected_launch']!=launch):
@@ -2660,6 +2819,11 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
             raise WorkflowError('Start source guard requires the inspected queue SHA-256')
         if not dispatch:store.guard(expected_hash)
     admission=admit_profile(store)
+    # A directed dispatch stores the original workspace in an immutable child
+    # receipt before provisioning. Pin the remote revision before that write.
+    directed_base = None
+    if dispatch and not options.get('local_base') and not review_policy:
+        directed_base = options.get('expected_base_commit') or workspaces.qualified_remote_base(store.root, options)
     if not review_policy:
         try:workspaces.preflight_remote_base(store,admission,options)
         except workspaces.BaseProfileConflict:
@@ -2686,6 +2850,14 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
         if not registry and (operation or workspaces.common_dir(store.root)):
             raise WorkflowError('Git controllers require workspace-setup before start')
         tasks,chosen,snapshot=_start_selection(store,mode,selector,options,text)
+        if 'director_ready' in options and not guard_shared_project(store,ready=options):
+            raise WorkflowError('The registered Director route is unavailable. Refresh the project route')
+        if 'ready_scope' in options:
+            preview=_ready_cycle(store,text,state,snapshot,grant.get('target_branch'))
+            expected=preview['start']
+            if (dispatch or preview['mode']!=mode or preview['selector']!=selector
+                    or any(options.get(key)!=value for key,value in expected.items() if key!='target_branch')):
+                raise WorkflowError('The reviewed Ready launch changed. Refresh the Full Cycle preview')
         run={'id':identity('WR'),'mode':mode,'snapshot':snapshot,'root_task_id':chosen['id'],'current_task_id':chosen['id'],'phase':'implement','required_ids':[chosen['id']],'deferred_ids':[],'pending_ids':[],'processing_results':[],'completed_ids':[],'limits':limits or {},'partial_work':[],'stop_reason':None,'next_action':'Implement selected task','started_at':now()}
         if wave:
             if not registry:raise WorkflowError('A Full Cycle wave requires a registered project')
@@ -2714,10 +2886,18 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
             path=workspaces.provision(store,run,options)
             if run['workspace']['base_commit'] is not None:
                 store.base_profile_preflight(admission,run['workspace']['base_commit'])
+            if directed_base is not None:
+                run['workspace']['base_commit'] = directed_base
+            if authorized_child and grant:
+                run['delivery']['directed_authorization'] = deepcopy(grant)
+                if 'expected_remote_sha256' in options:
+                    run['delivery']['directed_remote'] = {'remote':options.get('remote','origin'),
+                                                           'expected_remote_sha256':options['expected_remote_sha256']}
             if managed_queue_guard is not None:
                 run['delivery']['required_merge_method']='merge'
             workspaces.reserve_initial_profile(store,run,path,done)
-            run['provisioning'] = {'queue_id': registry['queue_id'], 'git_storage':workspaces.provision_storage_id(store.root),
+            run['provisioning'] = {**({'expected_base_commit':options['expected_base_commit']} if 'expected_base_commit' in options else {}),
+                                   'queue_id': registry['queue_id'], 'git_storage':workspaces.provision_storage_id(store.root),
                                    'sources':store.provision_sources(text, run),
                                    'claims':sorted(set(run['admitted_task_ids']) - done)}
             if dispatch:
@@ -5681,6 +5861,8 @@ def _finish_implementation(store, reviewed=None, owner=None):
         elif not run['delivery'].get('authorization',{}).get('pr'):
             run['delivery']['status']='local-result'
         run['delivery']['order_completed']=run['delivery']['status']=='local-result'
+        if state.get('run_registry') and run['delivery'].get('final_qualification'):
+            run['delivery'] = extension_review_helper().finish_publication(store,state,run)
         summary=deepcopy(run);summary['finished_at']=now();summary['phase']='completed';summary['next_action']=None
         original = dump(summary)
         if state.get('run_registry'):
@@ -9951,6 +10133,212 @@ def resume_task(store,payload):
                 run.update({'stop_reason':None,'next_action':'Resume the recorded check or implementation step'});run.pop('stop_task_id',None)
         store.save(text,state);return {'stage':entry['stage'],'task_id':payload['task_id']}
 
+def extension_review_helper():
+    return owned_module('skill_tree_publication_extension',Path(__file__).with_name('pr-review-state.py'))
+
+
+def extension_roots(store, request, tasks):
+    if 'task_ids' in request:
+        return request['task_ids']
+    ids = request['pending_ids']
+    processing = request.get('processing_run_id')
+    if not processing:
+        pending = {t['id'] for t in tasks if t['queue']=='Pending Queue'}
+        if set(ids) <= pending and request['action']=='preview':
+            return None
+        raise WorkflowError('Select the original completed processing receipt for the exact Pending IDs')
+    if not valid_id(processing,'PR'):
+        raise WorkflowError('An exact processing receipt ID is required')
+    receipt = store.owned(processing_receipt_path(processing))
+    if not receipt.is_file():
+        raise WorkflowError('The selected processing receipt is unavailable')
+    result = json.loads(receipt.read_bytes())
+    if (result.get('id')!=processing or set(result['selected_ids'])!=set(ids)
+            or any(result['dispositions'][key]['status']!='promoted' for key in ids)):
+        raise WorkflowError('Process only the selected Pending tasks and confirm each promotion')
+    roots = list(dict.fromkeys(result['created_ids']+result.get('reused_ids',[])))
+    by_id = {t['id']:t for t in tasks if t['id'] in roots}
+    if (set(by_id)!=set(roots) or not roots
+            or {pid for t in by_id.values() for pid in t['parent_pending_ids']}!=set(ids)):
+        raise WorkflowError('The promoted Ready roots no longer match the selected Pending scope')
+    return roots
+
+
+def extension_plan(store, request, *, inspected=None):
+    text = store.text()
+    state = store.load(text)
+    run = state.get('active_run')
+    if not run or not store.run_id or store.run_id!=run['id'] or not state.get('run_registry'):
+        raise WorkflowError('Select the exact registered Full Cycle run and source checkout')
+    delivery = run.get('delivery',{})
+    policy = delivery.get('final_qualification') or {}
+    grant = delivery.get('authorization') or {}
+    target = policy.get('target_branch')
+    workspace = run['workspace']
+    if (policy.get('run_id') != run['id'] or not target or target != workspace['base_branch']
+            or grant.get('pr') is not True or grant.get('target_branch')!=target
+            or run.get('dispatch_workspace_sha256') or run.get('maintenance') or run.get('stop_reason')
+            or run['phase']=='cancelled' or delivery.get('status') in ('merged','blocked','closed')
+            or delivery.get('merge_commit') or delivery.get('worktree_cleanup')):
+        raise WorkflowError('Extension requires an open independently authorized Full Cycle without conflicting work')
+    workspaces.ensure_workspace(store,run)
+    assert_admission(store,state)
+    enforce_limits(run)
+    head = workspaces.local_git_text(store.source_root,'rev-parse','--verify','HEAD^{commit}')
+    proof = digest(dump({key:value for key,value in request.items() if key not in ('action','expected_extension_sha256')}).encode())
+    if request['action']=='apply':
+        for item in run.get('extensions',[]):
+            if item['extension_sha256']==request['expected_extension_sha256']:
+                if item['request_sha256']!=proof:
+                    raise WorkflowError('This extension receipt belongs to a different owner request')
+                return {'replay':item}
+    store.guard(request['expected_source_hash'])
+    tasks = parse(text)
+    roots = extension_roots(store,request,tasks)
+    path = delivery.get('publication','not-requested')
+    if path=='not-requested':
+        if run.get('finished_at') or run['phase']=='completed' or 'publication_id' in request or 'provider_policy' in request:
+            raise WorkflowError('A finished implementation requires the exact open publication before extension')
+    elif path != '.skill-tree/history/publications/pub-'+str(request.get('publication_id'))+'.json':
+        raise WorkflowError('Select the exact publication already attached to this run')
+    if roots is None:
+        return {'status':'processing-required','selectors':request['pending_ids'],'expected_source_hash':digest(text.encode())}
+    view = _ready_cycle(store,text,state,roots,target,own_run=run['id'])
+    if set(roots) & set(run['admitted_task_ids']) or any(t['relation']!='main' for t in tasks if t['id'] in roots):
+        raise WorkflowError('Only new Ready main tasks can extend the original Full Cycle')
+    handoffs = store.owned('.skill-tree/history/worker-handoffs/'+run['id'].lower()+'.json')
+    if handoffs.exists():
+        ledger = json.loads(handoffs.read_bytes())
+        if ledger.get('run_id')!=run['id'] or any(not row.get('cleanup') for row in ledger['slots'].values()):
+            raise WorkflowError('Close the existing worker slots before extending the reviewed snapshot')
+    plan = {key:view[key] for key in ('queue_id','task_ids','required_dependency_ids','target_branch')}
+    plan.update(run_id=run['id'],head=head,base_oid=workspace['base_commit'],branch=workspace['branch'],
+                request_sha256=proof,run_sha256=digest(dump(run).encode()),ready_scope=view['start']['ready_scope'],
+                workers_sha256=file_hash(handoffs))
+    record = snapshot = None
+    if path!='not-requested':
+        review = extension_review_helper()
+        carrier = review._review_path(store.owned,request['publication_id'])
+        raw = carrier.read_bytes()
+        record = json.loads(raw)
+        review._verify_early_publication(state['run_registry'],store.root,store.source_root,run,record,path)
+        saved = record['identity']
+        if (saved['source_branch']!=workspace['branch'] or saved['target_branch']!=target or saved['head']!=head
+                or any(saved.get(key)!=workspace.get(key) for key in ('repo_id','remote','remote_id'))
+                or record.get('pr')!=delivery.get('pr') or not record.get('pr')
+                or record.get('final_qualification')!=policy or record['status'] not in ('pr-ready','pr-review-in-progress')
+                or record.get('merge_commit') or record.get('authorization',{}).get('origin')!='owner'
+                or record['authorization'].get('pr') is not True or record['authorization'].get('target_branch')!=target
+                or bool(record['authorization'].get('merge'))!=bool(grant.get('merge'))):
+            raise WorkflowError('The open publication differs from the original Full Cycle grant or source')
+        if any(other['id']!=run['id'] and other.get('delivery',{}).get('publication')==path
+               for other in state['run_registry']['runs'].values()):
+            raise WorkflowError('Another controller claims this publication')
+        if inspected is None:
+            checked = review.prepare_handoff(store.root,{'source_checkout':str(store.source_root),'head':head,
+                'base_oid':saved['base_oid'],'expected_publication_sha256':digest(raw),
+                'provider_policy':request.get('provider_policy')},request['publication_id'])
+        else:
+            checked = inspected
+        snapshot = checked['next']['input']['snapshot']
+        if (checked['status']!='handoff-prepared' or checked['publication_id']!=request['publication_id']
+                or checked['publication_sha256']!=digest(raw) or snapshot.get('pr')!=record['pr']
+                or snapshot.get('state')!='OPEN' or review.identity(snapshot)!=saved):
+            raise WorkflowError('The current PR head, target or publication receipt changed')
+        plan.update(publication_id=request['publication_id'],publication_sha256=digest(raw),base_oid=saved['base_oid'])
+        inspected = checked
+    plan['extension_sha256'] = digest(dump(plan).encode())
+    return {'plan':plan,'text':text,'state':state,'record':record,'snapshot':snapshot,'inspection':inspected}
+
+
+def extend_cycle(store, request):
+    required = {'action','instruction','owner_evidence','expected_source_hash'}
+    if not isinstance(request,dict) or request.get('action') not in ('preview','apply'):
+        raise WorkflowError('Select preview or apply for the Full Cycle extension')
+    if request['action']=='apply':
+        required.add('expected_extension_sha256')
+    pending = 'pending_ids' in request
+    field = 'pending_ids' if pending else 'task_ids'
+    required.add(field)
+    optional = {'publication_id','provider_policy'}|({'processing_run_id'} if pending else set())
+    evidence = request.get('owner_evidence')
+    ids = request.get(field)
+    if (not required<=set(request)<=required|optional or not isinstance(ids,list) or not ids
+            or any(not valid_id(key,'P' if pending else 'T') for key in ids) or len(set(ids))!=len(ids)
+            or not isinstance(request.get('expected_source_hash'),str)
+            or not re.fullmatch('[a-f0-9]{64}',request['expected_source_hash'])
+            or not isinstance(request.get('instruction'),str) or not request['instruction'].strip()
+            or not isinstance(evidence,dict) or set(evidence)!={'kind','reference'}
+            or evidence['kind'] not in ('owner-message','submitted-answer')
+            or not isinstance(evidence['reference'],str) or not evidence['reference'].strip()):
+        raise WorkflowError('Select one exact task or Pending group with explicit owner evidence and current queue digest')
+    initial = extension_plan(store, request)
+    if 'replay' in initial:
+        return initial['replay']
+    if 'plan' not in initial:
+        return initial
+    if request['action']=='preview':
+        return initial['plan']
+    if initial['plan']['extension_sha256']!=request['expected_extension_sha256']:
+        raise WorkflowError('Full Cycle extension preview changed')
+    for tid in initial['plan']['task_ids']+initial['plan']['required_dependency_ids']:
+        prepare_hook_admission(store,scope=tid)
+    # The provider inspection occurs before entering the queue writer. Recheck
+    # every local identity and the exact inspected publication under the lock.
+    with store.lock():
+        current = extension_plan(store,request,inspected=initial['inspection'])
+        if 'replay' in current:
+            return current['replay']
+        if current.get('plan')!=initial['plan']:
+            raise WorkflowError('The selected Full Cycle changed before admission')
+        state, text, plan = current['state'], current['text'], current['plan']
+        run = state['active_run']
+        delivery = run['delivery']
+        scope = set(plan['task_ids']+plan['required_dependency_ids'])
+        for tid in sorted(scope):
+            clarification_admission(store,tid)
+        item = {**plan,'instruction':request['instruction'],'owner_evidence':request['owner_evidence'],
+                'extension_id':str(uuid.uuid4()),'recorded_at':now()}
+        if pending:
+            item.update(pending_ids=ids,processing_run_id=request['processing_run_id'])
+        writes = {}
+        if current['record']:
+            review = extension_review_helper()
+            record = review.prepare_extension_record(current['record'],current['snapshot'],
+                {k:item[k] for k in ('extension_id','run_id','task_ids','head','base_oid')})
+            relative = delivery['publication']
+            store.expect_unchanged(relative,plan['publication_sha256'])
+            writes[relative] = dump(record)
+        if run['phase']=='completed':
+            original = store.owned(_delivery_receipt_path(run)).read_bytes()
+            receipt = json.loads(original)
+            if (receipt['id']!=run['id'] or receipt['workspace']!=run['workspace'] or receipt['phase']!='completed'
+                    or receipt.get('completion_refs')!=run.get('completion_refs')):
+                raise WorkflowError('The previous Full Cycle completion receipt differs from the retained run')
+            item['prior_receipt'] = _delivery_receipt_path(run,'-before-'+item['extension_id'])
+            store.expect_unchanged(item['prior_receipt'],None)
+            writes[item['prior_receipt']] = original.decode()
+            run.pop('finished_at',None)
+            run.update(phase='implement',current_task_id=None)
+        if run['mode']=='next':
+            run['mode']='all'
+            if run.get('implementation_operation'):
+                run['implementation_operation']='implement-all'
+        run['snapshot'].extend(plan['task_ids'])
+        run['required_ids']=sorted(set(run['required_ids'])|scope)
+        run['admitted_task_ids']=sorted(set(run['admitted_task_ids'])|scope)
+        completed = [row for row in store.outcomes() if row['task_id'] in run['admitted_task_ids']
+                     and row.get('disposition')=='completed']
+        run['admitted_groups']=admitted_groups(parse(text),run,completed)
+        run.setdefault('extensions',[]).append(item)
+        run.pop('cycle_signature',None)
+        run['next_action']='Select work in the expanded Full Cycle scope'
+        delivery.update(implementation='in-progress',status='implementation-in-progress',order_completed=False)
+        validate_run(run)
+        store.save(text,state,writes)
+        return item
+
+
 def admit_task(store,payload):
     """Admit an existing Ready main task into the active Implement All run on an owner instruction."""
     fields={'task_id','instruction','owner_evidence'}
@@ -9972,6 +10360,8 @@ def admit_task(store,payload):
         store.guard(payload.get('expected_source_hash'))
         run=state['active_run'];registry=state.get('run_registry')
         if not run or not registry:raise WorkflowError('Task admission requires the active registered controller')
+        if run.get('delivery',{}).get('final_qualification'):
+            raise WorkflowError('Use extend-cycle for additions to a Full Cycle run')
         if run['mode']!='all' or run.get('full_cycle_wave') or run.get('maintenance'):
             raise WorkflowError('Task admission applies only to an Implement All controller without a wave or maintenance focus')
         if run.get('phase') in {'completed','cancelled'} or run.get('finished_at'):raise WorkflowError('Task admission requires an unfinished controller')
@@ -12037,7 +12427,12 @@ def clarification_mutate(store,command,payload):
 SHARED_WORKSPACE_ROUTING = 2
 
 
-def guard_shared_project(store, *, include_canonical=False):
+def ready_director_route(home, project_id, scope):
+    files = ('.skill-tree/director/registry.json','.skill-tree/artifacts/director/local-bindings.json')
+    return {'project_id':project_id,'ready_scope':scope,'bindings':[file_hash(binding_path(home,f)) for f in files]}
+
+
+def guard_shared_project(store, *, include_canonical=False, ready=None):
     """Require an explicit direct route within a registered shared workspace."""
     roots = tuple(dict.fromkeys((store.source_root, store.root))) if include_canonical else (store.source_root,)
     homes = [root / name for root in roots for name in ('.skill-tree/.director', '.skill-tree-director')]
@@ -12084,6 +12479,13 @@ def guard_shared_project(store, *, include_canonical=False):
         profile = read('.skill-tree/installation/profile.json')
         if profile.get('flavor') != 'director' or profile.get('project_root') != str(home):
             raise WorkflowError('Repair the registered shared Director profile or explicitly select --direct-project')
+        if ready and ready.get('ready_scope') and ready.get('full_cycle_delivery') is True:
+            requested = ready.get('director_ready')
+            scope = ready['ready_scope']
+            matches = [area for area in areas if requested == ready_director_route(home,area['id'],scope)]
+            if (len(matches)==1 and {'preview','launch'} <= set(matches[0]['allowed_effects'])
+                    and matches[0]['queue_id']==store.load()['run_registry']['queue_id']):
+                return True
         choices = ', '.join(f"{area['id']} ({area['queue_id']})" for area in sorted(areas, key=lambda item: item['id']))
         raise WorkflowError(
             f'Director owns the default route for this shared folder: {choices}. '
@@ -12596,7 +12998,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
@@ -12638,6 +13040,18 @@ def main(argv=None):
                 raise WorkflowError('Occurrence provenance accepts a read-only exact occurrence ID')
             print(dump(workflow_error_provenance(Store(args.root, allow_unselected=True, neutral=True), args.id)), end='')
             return 0
+        if cmd=='ready-cycle-preview':
+            if args.apply or args.run_id or args.names is not None or args.id or not args.input:
+                raise WorkflowError('Ready preview requires one exact input file')
+            print(dump(ready_cycle_preview(Store(args.root,allow_unselected=True,neutral=True),
+                                           json.loads(args.input.read_text()))),end='')
+            return 0
+        if cmd=='decision-trace':
+            if args.apply or args.run_id or args.names is not None or (args.id and args.input):
+                raise WorkflowError('Decision trace requires a single read-only selection')
+            request = {'id': args.id} if args.id else json.loads(args.input.read_text()) if args.input else {}
+            print(dump(decision_trace(Store(args.root, allow_unselected=True, neutral=True), request)), end='')
+            return 0
         if cmd=='completion-prose-preview':
             if args.apply or args.id or args.names is not None or args.expected_source_hash or args.direct_project:
                 raise WorkflowError('Completion prose preview accepts only a read-only draft payload')
@@ -12664,7 +13078,7 @@ def main(argv=None):
         if args.direct_project and directed_request:
             raise WorkflowError('Direct project routing conflicts with a Director dispatch envelope')
         if cmd in routed_commands and not args.direct_project and not directed_request:
-            guard_shared_project(store, include_canonical=cmd == 'capture-error')
+            guard_shared_project(store, include_canonical=cmd == 'capture-error', ready=payload if cmd=='start' else None)
         if cmd in {'director-dispatch-read','director-dispatch'}:
             if args.run_id or args.id or args.names is not None or args.apply:
                 raise WorkflowError('Director dispatch requires exact canonical child input')
@@ -12770,6 +13184,7 @@ def main(argv=None):
         elif cmd=='resume-task':result=resume_task(store,payload)
         elif cmd=='rebaseline-task':result=rebaseline_task(store,payload)
         elif cmd=='admit-task':result=admit_task(store,payload)
+        elif cmd=='extend-cycle':result=extend_cycle(store,payload)
         elif cmd=='accept-revalidation':result=accept_revalidation(store,payload)
         elif cmd=='process':
             if args.preflight:
