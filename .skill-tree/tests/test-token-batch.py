@@ -1,0 +1,89 @@
+"""One group projection, without claims on validation, worker or write authority."""
+from pathlib import Path
+import runpy
+import unittest
+from unittest.mock import patch
+
+fixture = runpy.run_path(str(Path(__file__).with_name('test-workflow-state.py')))
+wf = fixture['wf']
+
+
+class Batch(unittest.TestCase):
+    def setUp(self):
+        c = self.c = fixture['WorkflowStateTests']()
+        c.setUp()
+        self.addCleanup(c.doCleanups)
+        self.store = c.store
+        self.group = dict(queue='prioritized', topic='release')
+        self.ids = [self.add(t, 100-i) for i,t in enumerate(['Root','Left','Right','Shared'])]
+        a,b,c,d = self.ids
+        for task, edges in [(a,[b,c]), (b,[d]), (c,[d])]:
+            self.edges(task, edges)
+
+    def edges(self, task, edges):
+        self.store.future.write_text(wf.rewrite_meta(self.store.text(),task,{'depends_on':edges}))
+
+    def add(self, name, priority):
+        row = dict(self.c.pending_hint_item(name, 'one'), topic='release', priority=priority)
+        item, = wf.intake(self.store, self.c.pending_hint_batch([row]))['items']
+        return self.c.promote(item,name)['id']
+
+    def test_exact_diamond_and_serial_controller(self):
+        a,b,c,d = self.ids
+        preview = wf.group_work(self.store, {'group':self.group})
+        self.assertEqual(preview['layers'], [[d],[b,c],[a]])
+        self.assertEqual(preview['consumers'][d],[b,c])
+        self.assertEqual(preview['write_slots'],0)
+        self.assertEqual(len(preview['tasks']),4)
+        self.assertTrue(all(x['checks']==['behavior'] for x in preview['tasks']))
+        run = wf.start(self.store,'all')
+        view = wf.group_work(self.store, {'run_id':run['id']})
+        self.assertEqual(wf.advance(self.store)['task_id'],view['layers'][0][0])
+        self.c.complete(wf.resolve(wf.parse(self.store.text()),[d])[0])
+        late = self.add('Later', 200)
+        updated = wf.group_work(self.store, {'run_id':run['id']})
+        self.assertEqual(updated['ids'],self.ids)
+        self.assertNotIn(late,updated['ids'])
+        self.assertEqual(updated['layers'],[[b,c],[a]])
+        self.assertEqual(updated['tasks'][-1]['status'],'completed')
+        with self.assertRaises(wf.WorkflowError):
+            wf.group_work(self.store, {'run_id':run['id'], 'expected_snapshot':view['snapshot']})
+
+    def test_removed_eligibility_and_cancellation(self):
+        run = wf.start(self.store, 'all')
+        state = self.store.load()
+        previous = self.store.future.read_bytes(), self.store.state.read_bytes()
+        for change in (dict(phase='cancelled'), dict(director_question_hold=True),
+                       dict(admitted_task_ids=self.ids[:-1])):
+            altered = {**state, 'active_run': {**run, **change}}
+            with patch.object(self.store, '_load_parsed', return_value=altered):
+                observation = wf.group_work(self.store, {'run_id':run['id']})
+                self.assertEqual(observation['layers'], [])
+                self.assertEqual(observation['write_slots'], 0)
+        self.assertEqual((self.store.future.read_bytes(),self.store.state.read_bytes()),previous)
+
+    def test_outside_and_cycles(self):
+        outside = self.c.main('Independent',20)
+        self.edges(self.ids[-1],[outside['id']])
+        held = wf.group_work(self.store,{'group':self.group})
+        self.assertFalse(held['layers'])
+        self.assertIn(outside['id'],held['outside'])
+        self.edges(self.ids[-1],[self.ids[0]])
+        with self.assertRaises(wf.WorkflowError):
+            wf.group_work(self.store,{'group':self.group})
+
+    def test_pending_and_disjoint_guards(self):
+        req = self.c.pending_hint_batch([
+            {**self.c.pending_hint_item('Consume','later',['@earlier']),'topic':'plans'},
+            {**self.c.pending_hint_item('Prepare','earlier'),'topic':'plans'}])
+        a,b = wf.intake(self.store,req)['items']
+        view = wf.group_work(self.store, {'group':dict(queue='pending',topic='plans')})
+        self.assertEqual(view['layers'],[[b['id']],[a['id']]])
+        for query in ({},{'group':{}},{'group':self.group,'run_id':'r'},{'run_id':'missing'},
+                      {'group':self.group,'write_slots':2}):
+            with self.assertRaises(wf.WorkflowError):
+                wf.group_work(self.store,query)
+
+
+if __name__ == '__main__':
+    unittest.main()
