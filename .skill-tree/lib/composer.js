@@ -405,6 +405,41 @@ _workflow_source, OWNED_WORKFLOW_SOURCE_PATH = _owned_workflow_source()
 exec(compile(_workflow_source, __file__, 'exec'))
 `;
 }
+// Keep examples out of the mandatory entrypoint. Readers never grant access to another queue.
+const observationStages = {
+ 'skill-tree-full-cycle':'Use exact task and run identities across processing, implementation and publication.',
+ 'skill-tree-process-future-pending':'Inspect the selected Pending IDs, outside dependencies and proposed scope before the guarded writer.',
+ 'skill-tree-work-through-next':'Inspect the required dependencies of one admitted root.',
+ 'skill-tree-implement-all':'Keep the original frozen snapshot including shared dependencies.',
+ 'skill-tree-implement-next-future-task':'Pin the current selection, approved plan and complete check inputs.',
+ 'skill-tree-pr-review-cycle':'Refresh the current publication and account for every changed path after each fix.',
+ 'skill-tree-director-run':'Bind every observation to the Director assignment, owner, project and generation.'
+};
+
+function observationGuide(name) {
+ const detail = name === 'skill-tree-director-run' ? [
+  'Keep the Director entrypoint and registered receiving project. Obtain assignment and queue observations only through the owning operation. Use workers on the complete verified child inventory. Preserve holds, hooks, write boundaries, resources, events, failures and owner updates.'
+ ] : [
+  'For a selected live task use python3 scripts/workflow-state.py task-status ROOT --id ID. Expand the authoritative task and decision-trace for intent, provenance, dependencies, blockers or stale results.',
+  'For group-work ROOT --input FILE supply {"run_id":"WR-…"} or {"group":{"queue":"prioritized","topic":"TOPIC"}}. Compare expected_snapshot on reuse. A layer has no write slots. The existing controller still selects each task.',
+  'For large reads use python3 scripts/workflow-state.py runs ROOT --compact-receipts DIR. Save the returned JSON as FILE. Expand with receipt-read ROOT --compact-receipts DIR --input FILE. The same read option applies to index and history. Use a resolved private owned directory outside the repository. Preserve files until evidence retention and recovery obligations end. Never repeat a writer just to recreate output.'
+ ];
+ return [
+  '# Optional workflow observations', observationStages[name],
+  'Use only with exact host evidence for the selected operation. Existing detailed commands remain the default. No automatic route change. A missing capability, uncertain scope, modified receipt or invalid input requires original evidence and the configured route. Reconcile an unknown effect before any retry.',
+  ...detail,
+  '## Role and source inputs',
+  'Call python3 scripts/workflow-focus.py COMMAND --input FILE. Pin expected digests independently using SHA-256 of UTF-8 JSON with sorted keys, compact separators and literal Unicode. File digests cover original bytes. Retain the authoritative files locally. A digest supplied alongside untrusted data cannot establish authority.',
+  'For instructions supply the ordered manifest, expected manifest digest and variable request. A version 1 manifest binds root, owner, profile, domain, operation, phase, files and order. Each file has kind and sha256. Include all applicable rules and plugins. For source use roots instead of order, with entries such as logic.py:total. Supply the entire producer, test and consumer inventory. Expand on uncertain or dynamic links.',
+  'For handoff pass directory, state, expected state digest and acknowledged checkpoint or null. Preserve all authority, constraints, evidence, role inputs, earlier answers, findings and blockers. Retain the original sealed question. Confirm actual receipt before advancing the cursor. A missing notification requires reconciliation.',
+  'Use response only with the original raw answer, raw_sha256, a closed contract and the expected contract digest. Validate the resulting value again in the owning schema. Use edit-scope only as a proposal. Recheck the file and apply through the existing writer. For workers keep the full event stream locally. History estimates for warm, delta and restart require verified boundaries and known rates. No host reset follows.',
+  '## Review and measurements',
+  'Use python3 scripts/workflow-review.py inventory --input FILE with root and exact target and head commits. Review both generator inputs, dependencies and runtimes before authorizing any local execution. A temporary folder provides no execution isolation. Omit --trusted-inputs for full direct coverage. Never execute an untrusted generator.',
+  'For packet or compact pin the request digest in expected. Include revisions, current references, stage, requirements, consumers, checks with evidence and findings. An approved --trusted-inputs PIN allows duplicate clean builds and exact comparison. Expand divergent, ambiguous and original evidence. Use repair to carry open findings, then repeat complete independent review at the current revision.',
+  'Use python3 scripts/workflow-usage.py ledger FILE for unique request deltas, pairs FILE for fixed cohorts, assess FILE and profile FILE for local evidence, and route FILE only for shadow comparisons. An empty object for route returns the configured fallback. Keep precommitted design hashes, controls, versioned clients, qualified rates and held-out records private. Count every retry and escalation. Keep planning, independent final review and explicit pins. Never dispatch or spend based on an observation.'
+ ].join('\n\n')+'\n';
+}
+
 function compose(source,profile,selected=null,{ownedWorkflow=false,pluginRoot=profile.project_root}={}) {
  const registry=requiredJson(source,'config/flavors.json'),recipe=registry.flavors[profile.flavor];if(!recipe)throw Error('Unknown flavor');
  const operations=requiredJson(source,'templates/operations.json'),mapping=requiredJson(source,'config/resource-map.json'),mandatory=requiredJson(source,'templates/invariants.json'),domain=requiredJson(source,recipe.sections),packages={};
@@ -426,6 +461,12 @@ function compose(source,profile,selected=null,{ownedWorkflow=false,pluginRoot=pr
   const policyInstructions=development.instructions(profile,name);
   files['SKILL.md']='---\nname: '+name+'\ndescription: '+JSON.stringify('['+profile.flavor+'] '+op.description)+'\nlicense: MIT\n---\n\n# '+op.title+'\n\nFlavor: '+profile.flavor+'. Read the [concrete project profile](references/project-profile.md).\n\n'+sections.map(s=>s.text).join('\n\n')+'\n'+(policyInstructions?'\n'+policyInstructions:'');
   files['agents/openai.yaml']='interface:\n  display_name: '+JSON.stringify(op.title+' ('+profile.flavor+')')+'\n  short_description: '+JSON.stringify(profile.flavor+' Skill Tree workflow')+'\n';
+  if(Object.hasOwn(observationStages,name)){
+   for(const helper of ['workflow-focus','workflow-usage','workflow-review'])
+    if(!files['scripts/'+helper+'.py'])throw Error('Missing workflow reader in '+name+': '+helper);
+   files['references/workflow-observations.md']=observationGuide(name);
+   files['SKILL.md']+='\nOptional [local observations](references/workflow-observations.md) preserve the configured workflow. '+observationStages[name]+'\n';
+  }
   if(workflowEntrypoint&&files['scripts/workflow-state.py']===workflowBody)
    files['scripts/workflow-state.py']=workflowEntrypoint;
   if(profile.plugins){const contribution=plugins.composeOperation(source,pluginProfile,name,files);files=mergeResources(files,contribution.files);}

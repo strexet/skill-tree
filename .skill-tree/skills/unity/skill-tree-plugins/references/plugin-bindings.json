@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "f2489f955ca1fb6f3fae783ca50cc11a64fc7a886a50982ec1035b32a7a3d5a7",
+  "identity": "3fb313b2b81d3bc4685daa760c103ce8006a2fae12a3c04540869b9a3d6ea343",
   "operation": "skill-tree-plugins",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "eed9fe6e255035eb6ce7a1712a06d5677dabfd3020201b10db13f6d855f26df1",
     "agents/openai.yaml": "bbc33054f516d6e98ba3e1570cfc14e932da45499f3c50e2e2f3ba89bec83c1b",
-    "references/decision-governance.md": "1843ed3d69a73e4ac97c5d02a318755ee57f36c4a820736528fb56ca3f7ac1b5",
+    "references/decision-governance.md": "5ba2e7c714d3ac80817f69ac737cf344ecee931a32fbbb98cb4228ea2aeb699e",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
@@ -3758,7 +3758,7 @@
     "references/ugui-testing.md": "873c236f793ff3c9ece8f0d0346c5c48513e8220406fce216751571c58b79073",
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
-    "references/validation-policy.md": "63a183b1f149cdb6f45b5a6276f76c07e1ca9adf51b591c2f7e733ad5f788a59",
+    "references/validation-policy.md": "9dd9129dd7e5d50f038ab8c3b4f43b9d435b50e9f26fdc8f8f664d50542068cb",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "bde4973756be60f7faa2c64059aabced96665cef3c9bfadde861418649cfbe30",
@@ -3778,7 +3778,7 @@
     "scripts/run-workspaces.py": "78fc0186667ae1b1841378ad166297cdb1b545819ba33c4c40cefb60deabfeea",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1745a2bbe090e67c79ea787f60cb9467b5d14be27c95f93355f54cc79f39b534",
-    "scripts/workflow-state.py": "9d92f69918a95c94ec3c2b93552137d0b9d6e8f89a50538001ccac35c0612250"
+    "scripts/workflow-state.py": "c257c1c55cff84808adac6c14efe677119342d6fb79b8121da4a4f2273034d0e"
   },
   "packages": {},
   "parameter_defaults": {},

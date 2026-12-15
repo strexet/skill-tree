@@ -1951,13 +1951,19 @@ class DirectorRun:
         matches = [entry for entry in child.outcomes() if (entry.get('id'), entry.get('task_id'), entry.get('run_id'))
                    == (payload['outcome_id'], task_id, actual['id']) and entry.get('disposition') == 'completed']
         D._require(len(matches) == 1, 'Actual completed child outcome is unavailable')
-        check = [entry['result'] for entry in matches[0].get('check_results', [])
-                 if entry.get('check', {}).get('id') == spec['check'] and entry.get('result', {}).get('result') == 'pass']
-        D._require(len(check) == 1 and check[0].get('evidence'), 'The assignment check lacks passing child evidence')
+        passing = [entry for entry in matches[0].get('check_results', [])
+                   if entry.get('check', {}).get('id') == spec['check'] and entry.get('result', {}).get('result') == 'pass']
+        D._require(len(passing) == 1 and passing[0]['result'].get('evidence'), 'The assignment check lacks passing child evidence')
+        definition, check = passing[0]['check'], passing[0]['result']
         evidence_store = D.WF.Store(root, run_id=actual['id'])
         D.WS.ensure_workspace(evidence_store, actual)
-        D._require(all(D.WF.evidence_pointer(evidence_store, item)['available'] for item in check[0]['evidence'])
-                   and check[0].get('sources') and D.WF.fingerprints(evidence_store, list(check[0]['sources'])) == check[0]['sources'],
+        purpose = 'execution'
+        if definition.get('recipe_id') == 'static-inspection':
+            recipe, _ = D.WF.recipe_for(evidence_store, definition)
+            if D.WF.static_file_check(definition, recipe):
+                purpose = 'static'
+        D._require(all(D.WF.evidence_pointer(evidence_store, item)['available'] for item in check['evidence'])
+                   and check.get('sources') and D.WF.fingerprints(evidence_store, list(check['sources']), purpose=purpose) == check['sources'],
                    'The matching child check evidence is no longer current')
         if integration_required or qualification:
             frozen = (spec['child'].get('body_sha256') if spec['child'].get('task_id') == task_id
@@ -1965,7 +1971,7 @@ class DirectorRun:
             D._require(D._sha(frozen) and matches[0].get('task_context', {}).get('content_fingerprint') == frozen,
                        'The terminal child outcome differs from the frozen assignment definition')
         if integration_required:
-            merged = self._integrated_completion(child, spec, actual, matches[0], check[0], payload.get('publication_id'), payload.get('merge_request'))
+            merged = self._integrated_completion(child, spec, actual, matches[0], check, payload.get('publication_id'), payload.get('merge_request'))
             self.check_area(spec, approved_head=lambda _: merged, **qualification)
         if 'implement_all' in state:
             reviewed = actual['delivery'].get('reviewed_source')
@@ -1979,7 +1985,7 @@ class DirectorRun:
                                       for path in changed),
                        'The reviewed child commit writes outside the frozen assignment scope')
         completed = {'outcome_id': payload['outcome_id'], 'task_id': task_id, 'child_run_id': actual['id'],
-                     'outcome_sha256': D._digest(matches[0]), 'check_key': check[0]['key'], **qualification}
+                     'outcome_sha256': D._digest(matches[0]), 'check_key': check['key'], **qualification}
         with self.store.lock(local_delivery={'kind': 'director-run-assignment-complete', 'sha256': D._digest(payload)}):
             rel, state, sha = self._load(run_id)
             _same_guard(sha, payload['expected_run_sha256'])
@@ -1988,7 +1994,7 @@ class DirectorRun:
                            'The applied profile transition changed during completion')
             if integration_required:
                 self.check_area(spec, approved_head=lambda _: self._integrated_completion(
-                    child, spec, actual, matches[0], check[0], payload.get('publication_id'), payload.get('merge_request')),
+                    child, spec, actual, matches[0], check, payload.get('publication_id'), payload.get('merge_request')),
                     **qualification)
             elif qualification:
                 self._area_for_run(state, spec, **qualification)

@@ -23,3 +23,5 @@ The full-cycle frame binds the original owner request, batch and publication tar
 Read the [plugin binding and invocation contract](references/plugin-invocation.md). Use scripts/workflow-state.py hook-start and hook-next at the full-cycle phases defined in the [full-cycle contract](references/full-cycle.md). Preserve matching bindings at each delegated operation's own boundaries. Empty matching configuration adds no prerequisite. Required unavailable packages, contexts, unresolved attempts or drift hold the current checkpoint. Plugin and resolver results never replace current validation, owner authorization or provider approval.
 
 Use repository-discovered tools and concrete profile recipes. Platform-neutral checks establish only the recorded assertions; product/runtime claims require matching evidence.
+
+Optional [local observations](references/workflow-observations.md) preserve the configured workflow. Use exact task and run identities across processing, implementation and publication.

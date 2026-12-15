@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "8f04111407f6a77de6a33cd6da32e573be3fad5cffd1e2f4bafaa07a5fd70846",
+  "identity": "a7ae472d0cab4dcb4a05fa209cec61e5c66237fa54260e09164a9889c8b1e0b8",
   "operation": "skill-tree-clarify-tasks",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "193c6ae83e77e2010b1628a0ec9de4b4c66cfbe32af23d87d01edd8d00e208b8",
     "agents/openai.yaml": "b505c96f87f082a2d2e2ad52241f95fb8928b0eef5bfc1e52bc7ab6167039047",
-    "references/decision-governance.md": "1843ed3d69a73e4ac97c5d02a318755ee57f36c4a820736528fb56ca3f7ac1b5",
+    "references/decision-governance.md": "5ba2e7c714d3ac80817f69ac737cf344ecee931a32fbbb98cb4228ea2aeb699e",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/document-rules.md": "1c2d6814ca2b6697b5a544262ea4016be33bd0fa4c23ee0a95d81d908b566691",
     "references/future-workflow.md": "ecb5628f5be8678325d0cb5105ee9bee2c4538f8f598286aaa5085539e2aef2f",
@@ -3761,7 +3761,7 @@
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "dd093f70d22d5bc993df9e2cb99c141c8e9c979b420b5d631974efd45c9990ca",
     "references/run-workspaces.md": "bffe1e5e7e4e3ec5e53058b25bcac3e97a27bffbee8c07f80e7e407c1eb95813",
-    "references/validation-policy.md": "63a183b1f149cdb6f45b5a6276f76c07e1ca9adf51b591c2f7e733ad5f788a59",
+    "references/validation-policy.md": "9dd9129dd7e5d50f038ab8c3b4f43b9d435b50e9f26fdc8f8f664d50542068cb",
     "references/workflow-metadata.md": "5a4b1b3a3f0124da1a898bb0ec209d33d88f2e79de91e052285463470f56d28d",
     "scripts/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
@@ -3783,7 +3783,7 @@
     "scripts/select-prioritized-task.py": "93f12ac5a333fb072bf8d9d849d08e3b422af856d582d492902647efe35c896f",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1745a2bbe090e67c79ea787f60cb9467b5d14be27c95f93355f54cc79f39b534",
-    "scripts/workflow-state.py": "9d92f69918a95c94ec3c2b93552137d0b9d6e8f89a50538001ccac35c0612250"
+    "scripts/workflow-state.py": "c257c1c55cff84808adac6c14efe677119342d6fb79b8121da4a4f2273034d0e"
   },
   "packages": {},
   "parameter_defaults": {},

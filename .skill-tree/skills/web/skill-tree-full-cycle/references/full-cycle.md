@@ -115,3 +115,7 @@ Use the installed [plugin invocation contract](plugin-invocation.md) for matchin
 At a stop, retain the batch and exact Pending and prioritized IDs, the established dispositions, the current run or publication identity when available, the blocker, and the next safe action. Follow the [visible owner handoff](decision-governance.md#visible-owner-handoff). Ask the exact outstanding question in the ordinary reply. An external wait names the condition and the next check. Resume the same stage and scope after resolution. A short direct continuation reply can select the one offered next action within recorded authority. Required answers still need explicit input, and external approvals still need provider confirmation.
 
 Report the accepted task scope, validation, shared PR and confirmed merge, or the exact remaining prerequisite and checkpoint.
+
+## Scoped observations
+
+The optional local readers in the Full Cycle package can show the current selection, the entire frozen dependency inventory and the original evidence behind a compact result. Use task-status for one exact ID and group-work for the admitted run. Expand required task text, questions, checks and review material before a decision. Keep owner updates and independent decisions. A cached result or a model recommendation grants no permission to change scope, skip a check, publish or retry an uncertain effect.

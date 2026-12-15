@@ -1,5 +1,55 @@
 # Model tokens per accepted operation
 
+## Version 1 offline comparison for the 100× objective
+
+The [paired replay](../examples/performance/speedup/token-comparison.py) covers six pinned Skill Tree changes. The control uses the normal filtered task and decision trace at cf3284b28ef655a634c7aeeafda6425a7eebadfd. The three intervention arms use the common sources from the package delivery. Each arm uses a fresh queue for each case. The order rotates across cases and reverses on repeat. Both passes have exactly the same six independent cases.
+
+The offline endpoint is simulated PR and CI readiness without publication. No provider, external CI, review approval or paid model is simulated as successful. The fixture uses actual intake, preview, processing, selection and task admission. The planning answer and patch are fixed. The execution pass withholds one primary implementation and charges the first patch. Correction includes the missing edit. A local verifier compares every affected Git blob and executable bit with the pinned inventory. A separate direct comparison checks bytes, modes and removals. Final review receives the filtered primary patch and a full inventory digest. Readiness requires the repaired tree to pass verification again. Generated files receive equal byte checks on both arms. The historical patch is supplied data. The replay cannot measure new code generation or independent human judgement.
+
+### Observations
+
+The unit is the serialized stage traffic counted with o200k_base, including the first attempt and one correction. No provider token claim follows. Counting replaces only volatile fixture identities with stable representations after verification. A preliminary run omitted the initial edit output and varied queue IDs. The reported run includes both edits and stable IDs. The cold column measures the first local pass with a fresh queue. Repeat measures a second pass in the same process, also with a fresh queue. Neither pass establishes a provider cache state. Measurement includes local setup, file materialization, verification and disposal. Historical Git extraction and tokenizer execution are outside the timed span.
+
+| Arm | Accepted | Total | Per accepted | Factor and 95% interval | First median s | Repeat median s | Median s | p95 s |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| Filtered | 12/12 | 339262 | 28271.8 | 1 | 0.842 | 0.833 | 0.835 | 1.146 |
+| Status alone | 12/12 | 339604 | 28300.3 | 0.999 [0.998, 0.999] | 0.861 | 0.844 | 0.855 | 1.085 |
+| Role handoffs | 12/12 | 319910 | 26659.2 | 1.060 [1.035, 1.144] | 0.831 | 0.872 | 0.847 | 1.060 |
+| Joint | 12/12 | 320252 | 26687.7 | 1.059 [1.035, 1.141] | 0.851 | 0.850 | 0.850 | 1.086 |
+
+All 48 omitted implementations failed the mandatory control. All 48 repairs passed the mechanical endpoint. No newly missed mandatory fixture error occurred. Each traffic interval uses 2000 paired bootstrap resamples over six changes with both repeats kept together. Intervals describe sensitivity to the selected tasks. The p95 is the maximum of twelve observations. Filesystem load and the short sample preclude a speed conclusion. The best median remains the control. Status added 342 units on a one-task queue. Additional metadata can cost more than an already filtered query. Role handoffs saved 19352 units, about 5.7 percent. Execution and final review still account for 288426 of 319910 units. Preserving even one percent of baseline plus any new work precludes a full 100× result.
+
+### Independent archived regression checks
+
+The separate historical controls used the new test against parent implementation files and then against corrected files, in an isolated folder with local Git and disposable recipients. The first six methods were selected before inspecting the outcomes. The expanded cleanup suite was selected after observing a nondiscriminating pass. Archived checks are supplementary evidence and are outside the replay clock.
+
+| Revision | Test file | Regression method | Parent | Corrected |
+| --- | --- | --- | --- | --- |
+| 98a9d4279 | test-run-workspaces.py | test_remote_preflight_reports_access_before_reservation | fail | pass |
+| b4feb2e00 | test-manifest-validation.py | test_source_catalog_checks_resources_for_each_package | fail | pass |
+| b27553661 | test-run-workspaces.py | test_sibling_launch_profile_mismatch_keeps_the_exact_scope_unclaimed | fail | pass |
+| cadaaf0d7 | test-director-workspace-audit.py | test_one_verified_finding_per_eligible_area_without_disclosure | fail | pass |
+| 93e7d34ff | test-director-package-update.py | test_read_only_area_and_overlapping_director_checkout_are_held_before_any_recipient_writes | error | pass |
+| 7f0921b83 | test-cleanup-evidence.py | test_rejects_mismatched_hash_or_revision | pass | pass |
+| 7f0921b83 | test-cleanup-evidence.py | CleanupEvidenceTests, extended | 3/8 | 8/8 |
+
+### Reproduction and activation
+
+Use a trusted checkout including the listed Git objects and Python 3.13 or later. Run `python3 .skill-tree/tests/test-token-qualification.py` for portable controls. Run `python3 .skill-tree/examples/performance/speedup/token-comparison.py --unit o200k_base` with a local tokenizer installation and encoding data for per-case observations. The recorded interpreter was Python 3.13.5 with tiktoken 0.14.0. The default bytes mode requires no tokenizer. Compare like units only. For the historical methods use a disposable archive of the named revision with project sources, tests, fixtures, package metadata and license. Run the exact test method in the owning unittest class with network access disabled. For the parent observation substitute the changed common scripts, library, configuration and template paths from the first parent while retaining the same new test. Restore the corrected input before the second run.
+
+| Area | Decision |
+| --- | --- |
+| Accounting, matched comparisons and negative controls | Available offline. Keep all failed trials, actual role usage and checks in the denominator calculation. |
+| Receipts, status, history, local progress and group views | Optional targeted reads. Preserve provenance, external-effect reconciliation and guarded writers. |
+| Role and worker handoffs, instructions, source scope, edits and response normalization | Optional with exact verified inputs. Keep missing source context, validation and review on the configured detailed path. |
+| Revalidation, generated material, review and correction | Retain every mandatory check and independent final review. Require verified derivations before any grouping. Use the complete current diff on uncertainty. |
+| Session strategy, complexity, profiles and routing | Advice only. No switch for Sol 6.2 high, Astra 6.3 max, Opus 5.5 high or other profiles. Preserve pins, planning and independent final review. |
+| Packaging | Deliver the optional commands in standalone packages. Preserve detailed callers and current installation ownership. |
+
+Provider gross, cache reads and writes, prices, stable network latency and blind secondary quality scores are unavailable for every profile in the offline replay. No arm qualifies for automatic activation. A future paired trial must retain mandatory outcomes and permissions with zero new mandatory misses. Require at most two points of deterioration per pair on the equally weighted blind completeness, maintainability and clarity score out of 100. Require positive gross savings per accepted outcome after all retries and fallback, adequate independent cases, current exact profile evidence and a timing review. Disable an optional path on stale inputs, incomplete evidence, missed controls, unqualified timing or quality regression. Expand original evidence, reconcile any active attempt and return to the configured path before continuing.
+
+## Separate native five-case workload
+
 The paired workload produces a local retry-disposition report. A coordinator researches five cases, an independent resolver decides whether to accept the plan, the controller commits the report, an executable oracle verifies every disposition and the coordinator reviews the complete result. Both arms must reach the Core `ready` phase with the same plan decision, output and passed check. The comparison includes every model response from both contexts, including the resolver's initial idle turn. [Workload and native host driver](../tests/fixtures/workflow-budget/measure.py)
 
 ## Native Codex measurements

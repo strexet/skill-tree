@@ -31,3 +31,5 @@ Read [post-processing task applications](references/future-workflow.md#post-proc
 Prefer deterministic logic and UTF EditMode assertions. Focused PlayMode fixtures cover lifecycle, frames, physics and coroutines. Preserve serialized identity and pinned packages. Verify exact Editor ownership, save/service isolation, authorization, deadlines and cleanup before execution. Player builds, device runs and external services require matching scope. Read [Unity safety](references/unity-safety.md). Read [Unity development](references/unity-development.md) for test seams, lane selection and lifecycle cleanup.
 
 Use the [uGUI checks](references/ugui-testing.md) for the admitted Canvas surfaces.
+
+Optional [local observations](references/workflow-observations.md) preserve the configured workflow. Inspect the selected Pending IDs, outside dependencies and proposed scope before the guarded writer.

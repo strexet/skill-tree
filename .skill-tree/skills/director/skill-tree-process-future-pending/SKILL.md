@@ -29,3 +29,5 @@ Read the [plugin binding and invocation boundaries](references/plugin-invocation
 Read [post-processing task applications](references/future-workflow.md#post-processing-task-applications) for the after boundary. Processing creates the visible blocked task and the shared clarification session together when a matching task-editorial or task-interview application applies. Generic-only hooks retain the ordinary invocation and readiness workflow. Use the recorded session, event and configured order. Complete current contributions, affected wording rechecks and final mode-specific acceptance before Ready.
 
 Use the current canonical owner and owned profile for each bound area. A shared Unity root exposes scoped static recipes only. Install and audit remain separately scoped. Preserve exact Director decisions, child authority and independent runtime receipts.
+
+Optional [local observations](references/workflow-observations.md) preserve the configured workflow. Inspect the selected Pending IDs, outside dependencies and proposed scope before the guarded writer.
