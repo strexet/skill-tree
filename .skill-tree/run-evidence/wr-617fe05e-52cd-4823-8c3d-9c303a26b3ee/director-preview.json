@@ -1,0 +1,40 @@
+{
+  "setup": "Five local projects via installed Setup with an isolated upstream",
+  "units": "seconds",
+  "order": "Alternating, separate commands first on odd pairs",
+  "pairs": 6,
+  "ordinary": [
+    4.521,
+    4.442,
+    4.459,
+    4.382,
+    4.563,
+    4.439
+  ],
+  "combined": [
+    2.197,
+    2.224,
+    2.307,
+    2.226,
+    2.253,
+    2.333
+  ],
+  "median": [
+    4.4505,
+    2.2395
+  ],
+  "checked": 29,
+  "calls": [
+    {
+      "projects": 2,
+      "require_coordinator": 2,
+      "_inspect_profile": 2
+    },
+    {
+      "projects": 1,
+      "require_coordinator": 1,
+      "_inspect_profile": 1
+    }
+  ],
+  "equality": true
+}

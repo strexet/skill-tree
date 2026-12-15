@@ -303,6 +303,13 @@ def require_prepared_coordinator(root, settings, B, owner):
         )
 
 
+def project_menu(root, workspace, settings, products):
+    return {'director':str(root), 'workspace':str(workspace), 'providers':settings['providers'], 'projects':products,
+            'choices':['intake','status','audit','setup','package-update'] if products else ['existing','new','later'],
+            'package_update': {'operation':'package-update', 'command':'update-preview',
+                               'entry':str(root / settings['setup_entry']), 'director':str(root)}}
+
+
 def run(raw_root, command, request):
     root = Path(os.path.abspath(raw_root))
     D._require(not any(part.is_symlink() for part in (root, *root.parents)), 'Select the canonical Director workspace')
@@ -320,13 +327,19 @@ def run(raw_root, command, request):
     hosts = settings['providers']
     if command in ('project-menu', 'project-route'):
         products = projects(root)
-        if command == 'project-route':
-            routing = D.WF.owned_module('director_workspace_routing', Path(__file__).with_name('director-project-routing.py'))
-            return routing.preview(D, root, workspace, settings, pkg, products, request)
-        return {'director':str(root), 'workspace':str(workspace), 'providers':hosts, 'projects':products,
-                'choices':['intake','status','audit','setup','package-update'] if products else ['existing','new','later'],
-                'package_update': {'operation':'package-update', 'command':'update-preview',
-                                   'entry':str(root / settings['setup_entry']), 'director':str(root)}}
+        if command == 'project-menu':
+            return project_menu(root, workspace, settings, products)
+        combined = isinstance(request, dict) and 'include_menu' in request
+        if combined:
+            D._object(request, {'operation', 'project_id', 'include_menu'})
+            D._require(request['include_menu'] is True and request['operation'] == 'project-read'
+                       and D._token(request['project_id']), 'Select an exact project-read for a combined menu')
+            request = {'operation': 'project-read', 'project_id': request['project_id']}
+        routing = D.WF.owned_module('director_workspace_routing', Path(__file__).with_name('director-project-routing.py'))
+        route = routing.preview(D, root, workspace, settings, pkg, products, request)
+        if combined:
+            return {'menu': project_menu(root, workspace, settings, products), 'route': route}
+        return route
     if command == 'project-capture-error':
         D._object(request, {'project_id', 'queue_id', 'report'})
         project_id = request['project_id']

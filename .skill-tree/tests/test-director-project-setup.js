@@ -9,6 +9,13 @@ const {spawnSync} = require('node:child_process');
 const {pathToFileURL} = require('node:url');
 const test = require('node:test');
 
+function compareReadPreview(invoke, project_id) {
+  const request = {operation:'project-read',project_id};
+  const menu = invoke('project-menu');
+  const route = invoke('project-route', request);
+  assert.deepEqual(invoke('project-route', {...request,include_menu:true}), {menu,route});
+}
+
 test('installed Setup registers existing, default and custom projects with selected hosts and preserves existing Git', t => {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'director-project-choice-')));
   t.after(() => fs.rmSync(base,{recursive:true,force:true}));
@@ -75,6 +82,8 @@ test('installed Setup registers existing, default and custom projects with selec
     return JSON.parse(run('python3',args));
   };
   assert.deepEqual(invoke('project-menu').choices,['existing','new','later']);
+  const combined = {operation:'project-read',project_id:'site',include_menu:true};
+  assert.throws(() => invoke('project-route',combined), /exact available project/);
   const unregistered = invoke('project-route',{operation:'intake',route:'direct'});
   assert.equal(unregistered.project.registered,false);
   assert.equal(unregistered.project.checkout,root);
@@ -140,6 +149,12 @@ test('installed Setup registers existing, default and custom projects with selec
         assert.deepEqual(fs.readFileSync(installedReceipt),setupReceiptBytes);
       } finally {
         fs.writeFileSync(replayRegistryPath,registryBefore);
+      }
+      compareReadPreview(invoke, 'site');
+      for (const invalid of [{operation:'project-read',include_menu:true}, {...combined,include_menu:1},
+                             {...combined,operation:'intake'}, {...combined,operation:'unknown'},
+                             {...combined,route:'direct'}]) {
+        assert.throws(() => invoke('project-route',invalid), /Director input|combined menu/);
       }
       const menu=invoke('project-menu');
       assert.deepEqual(menu.choices,['intake','status','audit','setup','package-update']);
@@ -217,8 +232,9 @@ test('installed Setup registers existing, default and custom projects with selec
       const directorBefore=fs.readFileSync(path.join(home,future),'utf8');
       const skill=path.join(root,'.agents/skills/skill-tree-add-pending-task/scripts/workflow-state.py');
       const intake={title:'Check the site',description:'Check the site.',expected_behavior:'Show the site.'};
-      fs.writeFileSync(input,JSON.stringify(intake));
-      const args=['-B',skill,'intake',root,'--standalone','--input',input];
+      const intakeInput = path.join(base, 'intake.json');
+      fs.writeFileSync(intakeInput,JSON.stringify(intake));
+      const args=['-B',skill,'intake',root,'--standalone','--input',intakeInput];
       const guarded=spawnSync('python3',args,{cwd:root,env,encoding:'utf8'});
       assert.notEqual(guarded.status,0);
       assert.match(guarded.stdout+guarded.stderr,/project-route/);
@@ -226,6 +242,7 @@ test('installed Setup registers existing, default and custom projects with selec
       const retainedProfile = fs.readFileSync(directorProfile);
       try {
         fs.unlinkSync(directorProfile);
+        assert.throws(() => invoke('project-route',combined), /installation is unavailable/);
         const missing = spawnSync('python3',args,{cwd:root,env,encoding:'utf8'});
         assert.notEqual(missing.status,0);
         assert.match(missing.stdout+missing.stderr,/Repair the registered shared Director profile/);
@@ -343,6 +360,9 @@ test('installed Setup registers existing, default and custom projects with selec
       const restricted=JSON.parse(current);
       restricted.areas.site.allowed_effects=['status'];
       fs.writeFileSync(registryPath, JSON.stringify(restricted));
+      const restrictedRead = invoke('project-route',combined);
+      assert.deepEqual(restrictedRead.route.project.allowed_effects,['status']);
+      assert.deepEqual(restrictedRead.menu.projects,[restrictedRead.route.project]);
       const unavailable=invoke('project-route',{operation:'process'});
       assert.equal(unavailable.status,'prerequisite');
       assert.deepEqual(unavailable.task_ids,[]);

@@ -1,0 +1,36 @@
+TAP version 13
+# Subtest: compare installed read preview
+not ok 1 - compare installed read preview
+  ---
+  duration_ms: 9115.82075
+  type: 'test'
+  location: '<test>/read-test.js:11:21'
+  failureType: 'testCodeFailure'
+  error: |-
+    Unexpected Director input fields
+
+    2 !== 0
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 2
+  operator: 'strictEqual'
+  stack: |-
+    <test>/read-test.js:17:12
+    compareReadPreview (<test>/read-test.js:8:20)
+    TestContext.<anonymous> (<test>/read-test.js:12:3)
+    Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+    Test.run (node:internal/test_runner/test:1432:25)
+    Test.start (node:internal/test_runner/test:1292:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9193.340917
