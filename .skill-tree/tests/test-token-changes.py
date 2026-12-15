@@ -214,6 +214,52 @@ class Changes(unittest.TestCase):
                 self.assertEqual(receipt['status'],'cancelled-no-result')
                 self.assertNotIn('result',s.load()['task_progress'][task['id']]['checks']['behavior'])
 
+    def test_redeclared_static_id_reconciles_against_the_current_recipe(self):
+        for mode in ('local','installed','binding','unit','missing-runtime'):
+            with self.subTest(mode=mode):
+                c = runpy.run_path(str(here/'test-workflow-state.py'))['WorkflowStateTests']()
+                c.setUp()
+                self.addCleanup(c.doCleanups)
+                _,task = c.git_task_fixture(validation_alias='validation-chain.cs')
+                s = c.store
+                check = {'task_id':task['id'],'check_id':'behavior'}
+                a = wf.prepare_check(s,check)
+                request = c._check_request(task,a)
+                self.assertFalse(wf.reconcile_check(s,request)['stale'])
+                recipe = {'lane':'static','input_paths':[],'argv':[sys.executable,'-V']}
+                if mode == 'unit':
+                    recipe['lane'] = 'unit'
+                if mode == 'binding':
+                    recipe = {'lane':'unity-editmode','input_paths':[],'execution_binding':'unavailable'}
+                if mode == 'missing-runtime':
+                    recipe['runtime_inputs'] = {'paths':['missing.py'],'git':'unused'}
+                config = s.base/'config/repository.json'
+                profile = s.base/'installation/profile.json'
+                profile.parent.mkdir(exist_ok=True)
+                def write(path):
+                    path.write_text(wf.dump({'schema':1,'role':'source','recipes':{'static-inspection':recipe}}))
+                if mode in ('installed','binding'):
+                    write(profile)
+                else:
+                    write(config)
+                    profile.write_text(wf.dump({'recipes':{}}))
+                    self.assertFalse(wf.reconcile_check(s,request)['stale'])
+                    profile.unlink()
+                stale = wf.reconcile_check(s,request)
+                self.assertTrue(stale['stale'])
+                self.assertIsNone(stale['observed']['key'])
+                cancel = dict(request,action='cancel',expected_key=a['key'],expected_definition=a['definition'],
+                              observed=stale['observed'],cleanup='The original check never ran.')
+                recipe['argv'] = [sys.executable,'-c','pass']
+                write(profile if profile.exists() else config)
+                with self.assertRaisesRegex(wf.WorkflowError,'exact current check observation'):
+                    wf.reconcile_check(s,cancel)
+                cancel['observed'] = wf.reconcile_check(s,request)['observed']
+                self.assertEqual(wf.reconcile_check(s,cancel)['status'],'cancelled-no-result')
+                self.assertNotIn('result',s.load()['task_progress'][task['id']]['checks']['behavior'])
+                with self.assertRaises(wf.WorkflowError):
+                    wf.prepare_check(s,check)
+
     def test_legacy_unit_attempt_with_an_alias_cannot_pass(self):
         c = runpy.run_path(str(here/'test-workflow-state.py'))['WorkflowStateTests']()
         c.setUp()

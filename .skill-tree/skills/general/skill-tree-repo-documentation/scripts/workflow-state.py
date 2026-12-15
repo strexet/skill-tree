@@ -7823,8 +7823,8 @@ def recipe_for(store,check,*,profile=None,file_overrides=None):
     return recipe,environment
 
 
-def recipe_basis(store,check,*,profile=None,diagnostics=None,file_overrides=None):
-    """Resolve a recipe with the environment digest and the digest basis used for that environment."""
+def recipe_declaration(store,check,profile=None):
+    """Select the effective declaration before checking whether its inputs can run."""
     profile_path=store.source_root/'.skill-tree/installation/profile.json'
     if profile is None:
         profile=json.loads(profile_path.read_text()) if profile_path.exists() else {}
@@ -7834,6 +7834,12 @@ def recipe_basis(store,check,*,profile=None,diagnostics=None,file_overrides=None
     recipe=recipes.get(check['recipe_id'])
     if recipe is None and check['recipe_id']=='static-inspection':recipe={'lane':'static','input_paths':[],'assertion_contract':'explicit source and artifact assertions'}
     if recipe is None:raise WorkflowError('Validation-blocked: recipe unavailable: '+check['recipe_id']+'; review the required plan after profile refresh')
+    return profile,local,recipe
+
+
+def recipe_basis(store,check,*,profile=None,diagnostics=None,file_overrides=None):
+    """Resolve a recipe with the environment digest and the digest basis used for that environment."""
+    profile,local,recipe=recipe_declaration(store,check,profile)
     if (profile.get('flavor')=='web' and recipe['lane']=='browser'
             and PLAYWRIGHT_DISCOVERY in profile.get('inputs',{})):
         recipe={**recipe,'input_paths':list(dict.fromkeys([*recipe.get('input_paths',[]),PLAYWRIGHT_DISCOVERY]))}
@@ -8823,6 +8829,17 @@ def check_drift(store,state,task,check_id,attempt):
         if profile_hash!=attempt['build_profile_sha256']:
             observed['build_profile_sha256']=profile_hash
             direct=True
+    if static_files:
+        # A profile can replace the fallback without changing the check or recipe ID.
+        # Keep the original chain in the observation. Never launch, resolve a binding
+        # or issue a usable key for a new recipe with inadmissible inputs.
+        _,_,declared=recipe_declaration(store,current)
+        if not static_file_check(current,declared):
+            strict=drift_fingerprints(store,list(attempt['sources']))
+            if None in strict.values():
+                observed['recipe_declaration_sha256']=digest(dump(declared).encode())
+                observed['unavailable_inputs']=sorted(path for path,value in strict.items() if value is None)
+                return observed,True
     if current:
         try:
             sessions = prepared_browser_sessions(browser)
