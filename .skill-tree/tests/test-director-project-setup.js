@@ -59,6 +59,7 @@ test('installed Setup registers existing, default and custom projects with selec
   const customInstructions = Buffer.from('Project rules\r\nUse its own checked fixtures.');
   fs.writeFileSync(instructions, customInstructions);
   fs.mkdirSync(path.join(root,'.skill-tree/documents'),{recursive:true});
+  fs.writeFileSync(path.join(root,'.skill-tree/integration.json'),JSON.stringify({integration_branch:'main'}));
   fs.copyFileSync(path.join(seed,'.skill-tree/documents/future.md'),path.join(root,'.skill-tree/documents/future.md'));
   const head=git(root,'rev-parse','HEAD');
   const install = host => run(process.execPath,[path.join(__dirname,'../bin/install.js'),'--only',host,
@@ -198,7 +199,7 @@ test('installed Setup registers existing, default and custom projects with selec
       assert.equal(fullCycle.child_skill, path.join(root,'.agents/skills/skill-tree-full-cycle/SKILL.md'));
       assert.deepEqual(fs.readFileSync(path.join(root,'.skill-tree/documents/future.md')), beforeFullCycle);
       assert.throws(() => invoke('project-route',{operation:'skill-tree-full-cycle',project_id:'site',
-        task_ids:['T-00000000-0000-4000-8000-000000000000']}), /Full Cycle starts from a fresh intake\. Route an existing Ready task through implement-next/);
+        task_ids:['T-00000000-0000-4000-8000-000000000000']}), /Snapshot IDs must identify exact prioritized tasks/);
       const next = invoke('project-route',{operation:'implement-next',project_id:'site'});
       assert.equal(next.commit_model,'core-scoped-commit');
       assert.equal(next.delivery_requires,'frozen-assignment-grant');
@@ -314,6 +315,15 @@ test('installed Setup registers existing, default and custom projects with selec
         assert.equal(existing.candidate_operation,'skill-tree-work-through-next');
         assert.deepEqual(existing.task_ids,[ready]);
         assert.deepEqual(existing.limitations,[]);
+        const cycle = recommendation('Full Cycle ' + ready);
+        assert.equal(cycle.candidate_operation,'skill-tree-full-cycle');
+        assert.deepEqual(cycle.matched_intents,['ready-full-cycle']);
+        assert.deepEqual(cycle.task_ids,[ready]);
+        const selected = invoke('project-route',{operation:'skill-tree-full-cycle',project_id:'site',task_ids:[ready]});
+        assert.equal(selected.full_cycle.selector,ready);
+        assert.equal(selected.full_cycle.target_branch,'main');
+        assert.equal(selected.full_cycle.start.delivery_authorization,undefined);
+        assert.equal(recommendation('Full Cycle ' + ready + ' and ' + blocked).status,'prerequisite');
         const intakeOnly = recommendation('Add to Pending to check the settings page, no implementation');
         assert.equal(intakeOnly.candidate_operation,'skill-tree-add-pending-task');
         assert.equal(intakeOnly.status,'preview');

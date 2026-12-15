@@ -11,7 +11,13 @@ For example, start a PR-only launch with `target_branch` set to `release/MVP-0`,
 
 Use the existing leaf contracts and helpers. The full cycle owns routing and the handoff between receipts. Leaf operations own the actual requirements, effects, decisions, checks and evidence.
 
-## Capture and research
+## Start with existing Ready tasks
+
+For an explicit selection of Ready tasks, skip intake and processing. Run `scripts/workflow-state.py ready-cycle-preview <canonical-root> --input <selection.json>` with `{"task_ids":["T-…"],"target_branch":"release/MVP-0"}`. The branch is optional. In a Director workspace, preview `project-route` for `skill-tree-full-cycle` with the registered project and exact `task_ids`. Read the same selection from `full_cycle`. Review the queue, selected roots, required dependencies and target. Keep new intake and existing IDs in separate requests.
+
+Use the returned `start` object unchanged and add the owner-approved `delivery_authorization`. Run `start <canonical-root> --standalone --mode next --id <selector> --input <launch.json>` for one root. For a group use `--mode all` with the supplied snapshot and omit `--id`. One isolated controller delivers the group through one publication. The preview grants no publication authority. A changed queue, task claim or selection requires a new preview. Continue with the frozen group.
+
+## Capture and research new requests
 
 1. Read the [intake contract](pending-task-intake.md), [future workflow](future-workflow.md), [controller contract](orchestration.md), [run workspace contract](run-workspaces.md) and [PR review cycle](pr-review-cycle.md). Resolve the canonical queue and original owner request. Establish the exact task boundaries and repository before mutation.
 2. Use Add Pending for the original request. Use `scripts/workflow-state.py intake <canonical-root> --standalone --input <intake.json>` to keep the new request outside existing controllers. Capture each understood item once under one caller-held `IB-` identity, with the current queue source hash. Retain the intake identity and exact Pending IDs. Resume from the owned intake receipt after an uncertain intake result.

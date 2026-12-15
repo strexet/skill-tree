@@ -2611,6 +2611,47 @@ def _start_selection(store,mode,selector,workspace,text=None):
     if mode=='all' and selector:raise WorkflowError('Implement All uses the initial prioritized snapshot')
     return tasks,chosen,snapshot
 
+def _ready_cycle(store, text, state, task_ids, target):
+    """Build the exact Ready selection using the same dependency rules as Core start."""
+    registry = state.get('run_registry')
+    if not registry:
+        raise WorkflowError('Ready Full Cycle requires a registered canonical queue')
+    tasks, _, roots = _start_selection(store,'all',None,{'snapshot_ids':task_ids},text)
+    completed = {row['task_id']:row for row in store.outcomes() if row['disposition']=='completed'}
+    scope = verified_dependency_scope(store,tasks,{'snapshot':roots},completed)
+    by_id = {task['id']:task for task in tasks if task['queue']=='Prioritized Next Changes'}
+    for tid in sorted(scope - completed.keys()):
+        if tid not in by_id or by_id[tid]['status'] != 'Ready':
+            raise WorkflowError('Full Cycle requires a Ready task or verified completed dependency: '+tid)
+        if tid in registry['claims']:
+            raise WorkflowError('Full Cycle task already claimed by '+registry['claims'][tid]+': '+tid)
+        clarification_admission(store,tid,hook_gate=False)
+    single = len(roots) == 1
+    view = {'queue_id':registry['queue_id'], 'queue_sha256':digest(text.encode()), 'task_ids':roots,
+            'required_dependency_ids':sorted(scope-set(roots)), 'target_branch':target,
+            'mode':'next' if single else 'all','selector':roots[0] if single else None}
+    proof = {'selection':view,'completed':{tid:digest(dump(completed[tid]).encode()) for tid in scope & completed.keys()}}
+    start = {'ready_scope':digest(dump(proof).encode()),'expected_source_hash':view['queue_sha256'],
+             'target_branch':target,'full_cycle_delivery':True,
+             'implementation_operation':'work-through-next' if single else 'implement-all'}
+    if not single:
+        start['snapshot_ids'] = roots
+    return {**view,'start':start}
+
+
+def ready_cycle_preview(store, request):
+    if (not isinstance(request,dict) or 'task_ids' not in request or set(request)-{'task_ids','target_branch'}
+            or 'target_branch' in request and not isinstance(request['target_branch'],str)
+            or not store.neutral or store.run_id or store.source_root != store.root):
+        raise WorkflowError('Preview one exact Ready selection in the canonical queue without intake fields')
+    text = store.text()
+    target = workspaces.integration_branch(store.root, request.get('target_branch'))
+    result = _ready_cycle(store, text, store.load(text), request['task_ids'], target)
+    if store.text() != text:
+        raise WorkflowError('The Ready queue changed during preview')
+    return result
+
+
 PR_INTEGRATION_REQUIRED = 'Target integration requires the pull request review and fix cycle'
 
 
@@ -2637,6 +2678,8 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
         raise WorkflowError(PR_INTEGRATION_REQUIRED)
     wave=options.get('full_cycle_wave')
     if 'full_cycle_delivery' in options:
+        if {'items','full_cycle','intake_batch_id','full_cycle_partition','task_ids'} & options.keys():
+            raise WorkflowError('Use the reviewed Ready selector or snapshot without intake fields')
         grant=options.get('delivery_authorization',{})
         if (options['full_cycle_delivery'] is not True or (dispatch and not authorized_child)
                 or not store.neutral or store.run_id or options.get('local_base')
@@ -2715,6 +2758,12 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
         if not registry and (operation or workspaces.common_dir(store.root)):
             raise WorkflowError('Git controllers require workspace-setup before start')
         tasks,chosen,snapshot=_start_selection(store,mode,selector,options,text)
+        if 'ready_scope' in options:
+            preview=_ready_cycle(store,text,state,snapshot,grant.get('target_branch'))
+            expected=preview['start']
+            if (dispatch or preview['mode']!=mode or preview['selector']!=selector
+                    or any(options.get(key)!=value for key,value in expected.items() if key!='target_branch')):
+                raise WorkflowError('The reviewed Ready launch changed. Refresh the Full Cycle preview')
         run={'id':identity('WR'),'mode':mode,'snapshot':snapshot,'root_task_id':chosen['id'],'current_task_id':chosen['id'],'phase':'implement','required_ids':[chosen['id']],'deferred_ids':[],'pending_ids':[],'processing_results':[],'completed_ids':[],'limits':limits or {},'partial_work':[],'stop_reason':None,'next_action':'Implement selected task','started_at':now()}
         if wave:
             if not registry:raise WorkflowError('A Full Cycle wave requires a registered project')
@@ -12601,7 +12650,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','decision-trace','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
@@ -12642,6 +12691,12 @@ def main(argv=None):
             if args.apply or args.input or args.run_id or args.standalone or args.direct_project:
                 raise WorkflowError('Occurrence provenance accepts a read-only exact occurrence ID')
             print(dump(workflow_error_provenance(Store(args.root, allow_unselected=True, neutral=True), args.id)), end='')
+            return 0
+        if cmd=='ready-cycle-preview':
+            if args.apply or args.run_id or args.names is not None or args.id or not args.input:
+                raise WorkflowError('Ready preview requires one exact input file')
+            print(dump(ready_cycle_preview(Store(args.root,allow_unselected=True,neutral=True),
+                                           json.loads(args.input.read_text()))),end='')
             return 0
         if cmd=='decision-trace':
             if args.apply or args.run_id or args.names is not None or (args.id and args.input):
