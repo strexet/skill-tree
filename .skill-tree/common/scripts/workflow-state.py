@@ -2060,6 +2060,7 @@ def _processing_proposal(store,payload,text,state,assigned,pr):
     completed={outcome['task_id'] for outcome in outcomes if outcome.get('disposition')=='completed'}
     validate_dependencies(parse(text),completed)
     receipt={'id':pr,'pending_contexts':{task['id']:{'semantic_fingerprint':digest(clarification_text_semantics(task['body']).encode()),'content_fingerprint':digest(task['body'].encode())} for task in selected},'selected_ids':[t['id'] for t in selected],'created_ids':produced,'reused_ids':reused,'task_keys':keys,'dispositions':dispositions}
+    receipt['pending_sources'] = {task['id']: decision_source(task) for task in selected}
     resolved_now={p for p,row in dispositions.items() if row['status']=='resolved'}
     released_dependents={}
     for task in tasks:
@@ -2366,6 +2367,112 @@ def pending_dependency_blockers(ids, selected_ids, pending, promoted, declined, 
         'resolved_pending_dependencies': sorted(recorded),
         'unresolved_pending_dependencies': sorted(unresolved),
     }
+
+
+def delivery_trace(task_id, runs):
+    """Distinguish accepted implementation from authorization and provider confirmation."""
+    matches = [run for run in runs if task_id in (run.get('snapshot', []) + run.get('required_ids', [])
+                                                  + run.get('completed_ids', []))]
+    if not matches:
+        return {}
+    if len(matches) > 1:
+        return {'run_ids': sorted(run['id'] for run in matches), 'next': 'select-exact-run'}
+    run = matches[0]
+    delivery = run.get('delivery', {})
+    grant = delivery.get('authorization', {})
+    publication = delivery.get('publication')
+    commit = delivery.get('merge_commit')
+    confirmed = bool(delivery.get('status') == 'merged' and delivery.get('order_completed') is True
+                     and publication and publication != 'not-requested' and delivery.get('pr')
+                     and isinstance(commit, str) and re.fullmatch('[0-9a-f]{40}(?:[0-9a-f]{24})?', commit))
+    active = run['phase'] not in ('completed', 'cancelled')
+    return {'run_id': run['id'], 'phase': run['phase'], 'delivery': delivery.get('status'),
+            'publication': publication, 'target_branch': grant.get('target_branch'),
+            'merge_confirmed': confirmed, 'merge_commit': commit if confirmed else None,
+            'next': 'inspect-run' if active else 'delivered' if confirmed else
+                    'inspect-publication' if grant.get('pr') else 'inspect-outcome'}
+
+
+def decision_trace(store, request):
+    """Select by provenance, never by an old PR's characterization of owner intent."""
+    if (not isinstance(request, dict) or len(request) != 1
+            or not set(request) <= {'id', 'source', 'topic'}):
+        raise WorkflowError('Select one decision ID, source reference or topic')
+    field, term = next(iter(request.items()))
+    if not isinstance(term, str) or not term.strip():
+        raise WorkflowError('Select a nonempty decision reference')
+    text = store.text()
+    state = store.load(text)
+    tasks = parse(text)
+    pending = {t['id']: t for t in tasks if t['queue'] == 'Pending Queue'}
+    origins = {}
+    links = {}
+    receipts = {}
+    directory = store.owned('.skill-tree/history/processing')
+    for path in sorted(directory.glob('pr-*.json')):
+        receipt = json.loads(store.owned(path.relative_to(store.root).as_posix()).read_text())
+        if not valid_id(receipt.get('id'), 'PR') or path.name != receipt['id'].lower()+'.json':
+            raise WorkflowError('Processing receipt identity mismatch')
+        for pid, row in receipt['dispositions'].items():
+            if row['status'] != 'retained':
+                receipts[pid] = (receipt['id'], row['status'])
+            origins.setdefault(pid, {}).update(receipt.get('pending_sources', {}).get(pid, {}))
+    for pid, t in pending.items():
+        origins[pid] = decision_source(t)
+    for t in tasks:
+        if t['queue'] == 'Prioritized Next Changes':
+            for pid in t['parent_pending_ids']:
+                links.setdefault(pid, {})[t['id']] = {'task_id': t['id'], 'title': t['title'], 'status': t['status']}
+    for outcome in store.outcomes():
+        for pid in outcome.get('parent_pending_ids', []):
+            links.setdefault(pid, {})[outcome['task_id']] = {
+                'task_id': outcome['task_id'], 'title': outcome['title'],
+                'status': outcome['disposition'], 'outcome_id': outcome['id']}
+    for pid in links:
+        origins.setdefault(pid, {})
+    # Legacy receipts have IDs and topic but no source text.
+    for path in sorted(store.owned(INTAKE_RECEIPTS).glob('ib-*.json')):
+        batch = read_intake_receipt(store, 'IB-'+path.stem[3:])
+        for item in batch['items']:
+            origin = origins.setdefault(item['id'], {})
+            origin.setdefault('topic', item.get('topic'))
+            origin.setdefault('batch', batch['id'])
+    runs = list((state.get('run_registry') or {}).get('runs', {}).values())
+    if state.get('active_run'):
+        runs.append(state['active_run'])
+    rows = []
+    for pid, origin in origins.items():
+        receipt, disposition = receipts.get(pid, (None, None))
+        selected = (term in (pid, receipt, origin.get('batch')) or term in links.get(pid, {}) if field == 'id'
+                    else origin.get('topic') == term if field == 'topic'
+                    else term.casefold() in origin.get('source', '').casefold())
+        if not selected:
+            continue
+        base = {'pending_id': pid, 'processing_id': receipt, 'topic': origin.get('topic'),
+                'intake_batch_id': origin.get('batch'), 'source_recorded': bool(origin.get('source'))}
+        if pid in pending:
+            view, = pending_task_view(store, [pid])
+            held = sorted(set(view.get('outside_pending_dependencies', []) + view.get('unresolved_pending_dependencies', [])))
+            rows.append({**base, 'title': view['title'], 'status': 'Pending', 'prerequisites': held,
+                         'next': 'resolve-prerequisites' if held else 'process-pending'})
+        elif pid in links:
+            for tid, task in links[pid].items():
+                if field == 'id' and term in links[pid] and tid != term:
+                    continue
+                rows.append({**base, **task, 'next': 'inspect-outcome' if 'outcome_id' in task else
+                             'select-ready' if task['status'] == 'Ready' else 'inspect-hold',
+                             **delivery_trace(tid, runs)})
+        else:
+            rows.append({**base, 'status': disposition or 'unknown', 'next': 'inspect-processing-evidence'})
+    if store.text() != text:
+        raise WorkflowError('The queue changed during decision discovery. Repeat the read.')
+    return {'status': 'observed' if rows else 'unknown', 'items': rows, 'source_hash': digest(text.encode()),
+            'next': 'inspect-matches' if rows else 'check-original-queue-and-receipts'}
+
+
+def decision_source(task):
+    return {'topic': task.get('topic'), 'source': section_body(task['body'], 'Source').strip(),
+            'batch': next(iter(task.get('intake_batch_ids', [])), None)}
 
 
 def pending_task_view(store, selectors):
@@ -12472,7 +12579,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','decision-trace','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
@@ -12513,6 +12620,12 @@ def main(argv=None):
             if args.apply or args.input or args.run_id or args.standalone or args.direct_project:
                 raise WorkflowError('Occurrence provenance accepts a read-only exact occurrence ID')
             print(dump(workflow_error_provenance(Store(args.root, allow_unselected=True, neutral=True), args.id)), end='')
+            return 0
+        if cmd=='decision-trace':
+            if args.apply or args.run_id or args.names is not None or (args.id and args.input):
+                raise WorkflowError('Decision trace requires a single read-only selection')
+            request = {'id': args.id} if args.id else json.loads(args.input.read_text()) if args.input else {}
+            print(dump(decision_trace(Store(args.root, allow_unselected=True, neutral=True), request)), end='')
             return 0
         if cmd=='completion-prose-preview':
             if args.apply or args.id or args.names is not None or args.expected_source_hash or args.direct_project:

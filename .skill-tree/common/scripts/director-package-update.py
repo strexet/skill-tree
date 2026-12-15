@@ -1019,6 +1019,8 @@ def execute(action, directory, request):
     if action == 'update-preview':
         with coordinator(root):
             return preview(root, request)
+    if action == 'update-status' and request == {'outbox': True}:
+        return {'status': 'read-only', 'reports': sibling('director-update-report').outbox_status(root)}
     if action == 'update-status':
         object_fields(request, ('operation_id',))
         job = journal(root,request['operation_id'])
