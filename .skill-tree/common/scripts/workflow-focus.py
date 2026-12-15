@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Offline, host-pinned observations. No dispatch, edit, approval or retry authority."""
 import argparse
+import ast
+import builtins
 import hashlib
 import json
 import os
@@ -164,7 +166,180 @@ def handoff(payload):
     return result
 
 
-COMMANDS = {'handoff': handoff}
+def owned(root, path):
+    base = Path(root)
+    require(base.is_absolute() and base.resolve(strict=True) == base and base.is_dir(), 'use canonical root')
+    require(nonempty(path) and not Path(path).is_absolute() and '\\' not in path
+            and not set(path.split('/')).intersection({'', '.', '..', '.git'}), 'invalid relative path')
+    for part in path.split('/'):
+        base = base / part
+        require(not base.is_symlink(), 'refuse symlinks')
+    require(base.is_file(), 'missing pinned file')
+    return base
+
+
+def strings(values, *, empty=False):
+    return isinstance(values, list) and (empty or bool(values)) and all(map(nonempty, values))
+
+
+def inventory(payload, selector, kinds):
+    manifest = payload['manifest']
+    keys(manifest, 'version root operation phase domain owner profile files ' + selector)
+    require(digest(manifest) == payload['expected'] and type(manifest['version']) is int
+            and manifest['version'] == 1, 'stale or unsupported inventory')
+    require(all(nonempty(manifest[k]) for k in ('owner', 'profile', 'operation', 'domain', 'phase'))
+            and strings(manifest[selector]), 'missing scope or selectors')
+    files = manifest['files']
+    require(isinstance(files, dict) and files, 'missing inventory')
+    for name, row in files.items():
+        keys(row, 'kind sha256')
+        require(row['kind'] in kinds and nonempty(name), 'unknown resource')
+    return manifest
+
+
+def materialize(manifest, paths):
+    result = {}
+    for name in dict.fromkeys(paths):
+        source = owned(manifest['root'], name).read_bytes()
+        require(digest(source) == manifest['files'][name]['sha256'], 'refresh changed resource ' + name)
+        result[name] = source.decode('utf-8')
+    return result
+
+
+def instructions(payload):
+    """The host binds applicability and order. The helper has no policy authority."""
+    request = {'examples': [], **payload}
+    keys(request, 'manifest expected variable examples')
+    manifest = inventory(request, 'order', {'rule', 'plugin', 'example'})
+    files, order, examples = manifest['files'], manifest['order'], request['examples']
+    require(set(order) == set(files) and any(f['kind'] == 'rule' for f in files.values()),
+            'incomplete instruction order')
+    require(strings(examples, empty=True) and all(files.get(k, {}).get('kind') == 'example' for k in examples),
+            'select only listed examples')
+    paths = [k for k in order if files[k]['kind'] != 'example' or k in examples]
+    texts = materialize(manifest, paths)
+    require(all(map(nonempty, texts.values())), 'missing instruction')
+    prefix = dict(inventory=request['expected'], paths=paths, text=[texts[k] for k in paths])
+    return dict(prefix=prefix, variable=request['variable'])
+
+
+def declarations(files, records):
+    """Bounded flat Python modules. Overapproximate both users and producers."""
+    definitions, links, refs = {}, {}, {}
+    modules = {}
+    dynamic = {'eval', 'exec', 'getattr', 'setattr', 'delattr', 'globals', 'locals', '__import__',
+               'vars', 'compile', 'dir', 'hasattr', 'open', 'breakpoint'}
+    def connect(a, b):
+        links[a].add(b)
+        links[b].add(a)
+
+    for path, text in files.items():
+        if records[path]['kind'] == 'config':
+            continue
+        if not path.endswith('.py') or Path(path).stem in modules or records[path]['kind'] == 'generated':
+            return 'unsupported or generated consumer'
+        modules[Path(path).stem] = path
+        for node in ast.parse(text).body:
+            targets = []
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                if node.decorator_list or isinstance(node, ast.ClassDef):
+                    return 'decorator or class initialization'
+                if any(isinstance(v, ast.Call) for arg in node.args.defaults + node.args.kw_defaults
+                       if arg is not None for v in ast.walk(arg)):
+                    return 'dynamic default'
+                targets = [node.name]
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                names = node.targets if isinstance(node, ast.Assign) else [node.target]
+                if not all(isinstance(n, ast.Name) for n in names):
+                    return 'indirect binding'
+                if any(isinstance(v, ast.Call) for v in ast.walk(node)):
+                    return 'module initialization'
+                targets = [n.id for n in names]
+            elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                targets = [a.asname or a.name for a in node.names]
+            elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+                continue
+            else:
+                return 'module side effects or external import'
+            for target in targets:
+                key = (path, target)
+                if key in definitions or target == '*':
+                    return 'ambiguous binding'
+                definitions[key] = node
+                links[key] = set()
+                refs[key] = set()
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
+                        if sub.id in dynamic:
+                            return 'dynamic binding'
+                        refs[key].add(sub.id)
+                    if isinstance(sub, (ast.Attribute, ast.Global, ast.Nonlocal, ast.Import)) or (
+                            isinstance(sub, ast.ImportFrom) and sub is not node):
+                        return 'dynamic access or external import'
+                    if isinstance(sub, (ast.arg, ast.AnnAssign, ast.FunctionDef, ast.AsyncFunctionDef)):
+                        annotation = getattr(sub, 'annotation', None) or getattr(sub, 'returns', None)
+                        if annotation and any(isinstance(n, ast.Constant) and isinstance(n.value, str)
+                                              for n in ast.walk(annotation)):
+                            return 'forward reference'
+                    if type(sub).__name__ == 'Match':
+                        return 'pattern binding'
+
+    for (path, name), node in definitions.items():
+        key = (path, name)
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                linked = (modules.get(node.module), alias.name)
+                if linked not in definitions:
+                    return 'unresolved import'
+                connect(key, linked)
+        local = {n.arg for n in ast.walk(node) if isinstance(n, ast.arg)}
+        local.update(n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
+        for ref in refs[key]:
+            if (path, ref) in definitions:
+                connect(key, (path, ref))
+            elif ref not in local and ref not in vars(builtins):
+                return 'unresolved producer'
+    return definitions, links
+
+
+def source(payload):
+    request = {'expand': [], **payload}
+    keys(request, 'manifest expected expand')
+    manifest = inventory(request, 'roots', {'code', 'config', 'test', 'generated'})
+    records = manifest['files']
+    extra = request['expand']
+    require(strings(extra, empty=True) and set(extra) <= set(records), 'unowned detail')
+    files = materialize(manifest, records)
+    token = request['expected']
+    try:
+        index = declarations(files, records)
+    except (SyntaxError, RecursionError, ValueError):
+        index = 'parse failure'
+    roots = {tuple(key.rsplit(':', 1)) for key in manifest['roots']}
+    if isinstance(index, str) or not roots <= index[0].keys():
+        return dict(inventory=token, mode='complete', reason=index if isinstance(index, str) else 'missing root',
+                    files=files, independent_review_required=True)
+    nodes, links = index
+    selected = set(roots)
+    todo = list(roots)
+    while todo:
+        for edge in links[todo.pop()] - selected:
+            selected.add(edge)
+            todo.append(edge)
+    whole = set(extra) | {k for k in files if records[k]['kind'] in ('config', 'test')}
+    ranges = set()
+    for path, name in selected:
+        node = nodes[(path, name)]
+        start = min([node.lineno] + [n.lineno for n in getattr(node, 'decorator_list', [])])
+        if path not in whole:
+            ranges.add((path, start, node.end_lineno))
+    slices = [dict(path=p, start=a, end=b, text=''.join(files[p].splitlines(keepends=True)[a-1:b]))
+              for p, a, b in sorted(ranges)]
+    return dict(inventory=token, mode='focused', declarations=slices,
+                files={p: files[p] for p in sorted(whole)}, independent_review_required=True)
+
+
+COMMANDS = {'handoff': handoff, 'instructions': instructions, 'source': source}
 
 
 def main():
