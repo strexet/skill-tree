@@ -180,6 +180,9 @@ def task_preview(D, director_root, summary, request, operation, mode):
             limitations.append('director-batch-processing-requires-frozen-intake-receipt')
         elif operation != 'intake':
             limitations.append('director-dispatch-requires-one-exact-task-per-assignment')
+        if operation == 'implement-next':
+            # An unsupervised directed start keeps the external-commit policy: delivery uses a separately recorded PR.
+            limitations.append('director-dispatch-external-commit-separate-pr-delivery')
     if operation == 'implement-all' and mode == 'director' and required_effect in project['allowed_effects']:
         selection = D._run_helper(D.DirectorRegistry(director_root), 'managed-selection',
                                   {'checkout': project['checkout'], 'queue_id': project['queue_id'],
@@ -386,6 +389,10 @@ def preview(D, root, workspace, settings, profile, products, request):
             if op == 'implement-all':
                 summary['advance_command'] = 'run-advance-all'
         return task_preview(D, root, summary, request, op, mode)
+    if 'task_ids' in request and ALIASES.get(operation, operation) == 'skill-tree-full-cycle':
+        raise D.DirectorError('Full Cycle starts from a fresh intake. Route an existing Ready task through '
+                              'implement-next or skill-tree-work-through-next with the exact task ID, or start Core '
+                              'directly with full_cycle_delivery')
     D._require('task_ids' not in request, 'Task identity selections belong to an exact queue operation')
 
     skill = ALIASES.get(operation, operation)

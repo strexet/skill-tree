@@ -10,7 +10,7 @@ Each attempt records keyed digests of the check key components under a random at
 
 ## Check ownership
 
-The task Validation section owns required check IDs, criterion mapping and task parameters. A fenced JSON object contains `checks`, with entries containing `id`, `recipe_id`, `criteria`, `sources`, `parameters` and `timing`. Timing is `immediate`, `group-end` or `before-dependent-work`. The profile owns concrete recipes and environment facts. Task headers own optional `validation_group_id` and `boundary_validation`; group membership never expands controller scope.
+The task Validation section owns required check IDs, criterion mapping and task parameters. Each `criteria` entry repeats one Acceptance bullet exactly; a mismatch names the check and the unmatched criterion. A fenced JSON object contains `checks`, with entries containing `id`, `recipe_id`, `criteria`, `sources`, `parameters` and `timing`. Timing is `immediate`, `group-end` or `before-dependent-work`. The profile owns concrete recipes and environment facts. Task headers own optional `validation_group_id` and `boundary_validation`; group membership never expands controller scope.
 
 Owned profiles list the built-in `static-inspection` fallback when no explicit recipe owns the ID. The built-in recipe uses the static lane for explicit source and artifact assertions and has no executable argument vector. An explicit recipe retains precedence. Older profiles may resolve the same fallback without a discovery entry.
 
@@ -41,6 +41,8 @@ Task revisions preserve required invariant identities and mappings. A change to 
 Select the smallest sufficient lane from the unverified assertion. Documentation and metadata use static/temporary-fixture checks. Pure logic uses focused unit checks. Rendering, input, accessibility, lifecycle, native and device assertions require the matching lane. A launch records exact task/check IDs, assertion, cheaper-evidence insufficiency, source/test/environment identity, authorization, hard deadline and cleanup reserve. Reuse compatible owned processes when scope permits; process availability never proves current acceptance.
 
 Reports record actual assertions/artifacts or nonzero expected/discovered test counts, required skips, failures, environment identity and cleanup. Missing, stale, skipped or unavailable mandatory evidence blocks completion. Expected behavioral Red establishes test validity without counting as an unresolved failure. Executed-control, prerequisite-wait, transport-uncertainty and host-policy-rejection classifications preserve the existing circuit breaker.
+
+An owner can defer an acceptance criterion that a check cannot meet in the current task to another open prioritized task. Record the passing check with `deferred_criteria`, one row per criterion: the mapped `criterion`, the successor `task_id`, the actual `reason` and `owner_evidence` with kind `owner-message` or `submitted-answer` and a traceable `reference`. A static or visual assertion that the run does not meet takes the result `deferred`, and every other assertion passes. Completion then reports that criterion with result `deferred` and lists the rows as `deferred_criteria` in the outcome. A `deferred` acceptance result without a current check deferral and a `pass` result for a deferred criterion both fail. An agent recommendation never authorizes a deferral.
 
 ## Progress and groups
 

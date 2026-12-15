@@ -59,7 +59,7 @@ def approval_decisions(root, intent, revisions):
             decision.get("kind") == "owner-approval"
             and all(decision.get(key) == intent[key] for key in ("asset", "target_use"))
             and identifier(revision) and revision in revisions
-            and revisions[revision]["status"] != "rejected",
+            and (revisions[revision]["status"] != "rejected" or region_scope(scope)),
             f"Approval evidence does not match the selected asset, target use and eligible revision: {path}",
         )
         require(scope == "whole-image" or region_scope(scope), f"Invalid approval scope: {path}")
@@ -175,7 +175,15 @@ def indexed_selection(root, intent):
     require(isinstance(revisions, dict), "revisions must identify saved image revisions")
     entry = {"image": record["image"]["path"], "status": record["status"]}
     require(revisions.get(revision, entry) == entry, "Direct revision conflicts with the indexed revision")
-    return {**intent, "revisions": {**revisions, revision: entry}, "working_revision": revision}, selected
+    resolved = {**intent, "revisions": {**revisions, revision: entry}, "working_revision": revision}
+    pinned_approvals = [item["file"] for item in record["inputs"] if item.get("role") == "owner-approval" and "file" in item]
+    if record["status"] == "accepted" and pinned_approvals:
+        approvals = intent.get("decisions", [])
+        require(isinstance(approvals, list), "decisions requires approval record paths")
+        for item in pinned_approvals:
+            sources.verify_source_image(root, item, "indexed owner approval")
+        resolved["decisions"] = approvals + [item["path"] for item in pinned_approvals if item["path"] not in approvals]
+    return resolved, selected
 
 
 def main(argv=None):
@@ -186,6 +194,14 @@ def main(argv=None):
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--sources", choices=("register", "reopen"))
     modes.add_argument("--canon", action="store_true")
+    modes.add_argument("--regression", action="store_true")
+    modes.add_argument("--validate-images", action="store_true")
+    modes.add_argument("--brief", action="store_true")
+    modes.add_argument("--pixels", action="store_true")
+    modes.add_argument("--findings", action="store_true")
+    modes.add_argument("--review-art", action="store_true")
+    modes.add_argument("--provider-run", action="store_true")
+    modes.add_argument("--edit-candidate", action="store_true")
     parser.add_argument("--resume")
     parser.add_argument("--save")
     args = parser.parse_args(argv)
@@ -193,7 +209,44 @@ def main(argv=None):
         root = args.root.resolve(strict=True)
         require(root.is_dir(), "Select a project directory")
         request = object_record(args.input.read_bytes(), "2D request")
-        if args.sources:
+        if args.edit_candidate:
+            require(not (args.operation or args.resume), "Select candidate editing separately from stage routing")
+            modules = tuple(load_resource(name) for name in
+                            ("2d-images", "2d-pixels", "2d-findings", "2d-art-review", "2d-provider"))
+            response = load_resource("2d-edit-candidate").operate(root, request, modules, sources)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "edit operation report"), response)
+        elif args.provider_run:
+            require(not (args.operation or args.resume), "Select provider attempts separately from a stage handoff")
+            response = load_resource("2d-provider").operate(root, request, load_resource("2d-images"),
+                load_resource("2d-findings"), sources)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "provider attempt report"), response)
+        elif args.review_art:
+            require(not (args.operation or args.resume), "Select candidate review separately from a stage handoff")
+            response = load_resource("2d-art-review").review(root, request, load_resource("2d-images"),
+                load_resource("2d-pixels"), load_resource("2d-findings"), sources)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "art acceptance report"), response)
+        elif args.findings:
+            require(not (args.operation or args.resume), "Select findings separately from a stage handoff")
+            response = load_resource("2d-findings").evaluate(root, request, load_resource("2d-images"), sources)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "art findings report"), response)
+        elif args.pixels:
+            require(not (args.operation or args.resume), "Select pixel protection separately from a stage handoff")
+            response = load_resource("2d-pixels").operate(root, request, load_resource("2d-images"), sources)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "pixel check report"), response)
+        elif args.validate_images:
+            require(not (args.operation or args.resume), "Select image validation separately from a stage handoff")
+            response = load_resource("2d-images").validate(root, request, sources)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "image validation output"), response)
+        elif args.regression:
+            require(not (args.operation or args.resume or args.save), "Select a separate regression corpus operation")
+            response = load_resource("2d-regression").materialize(root, request, sources)
+        elif args.sources:
             require(not (args.operation or args.resume or args.save), "Select a source operation separately from a stage handoff")
             action = sources.register if args.sources == "register" else sources.reopen
             response = action(root, request)
@@ -201,7 +254,10 @@ def main(argv=None):
             saved = None
             if args.resume:
                 saved = object_record(file_path(root, args.resume, "saved session").read_bytes(), "saved session")
-            if args.canon:
+            if args.brief:
+                response = load_resource("2d-brief").open_brief(
+                    root, request, saved, args.operation, route, load_resource("2d-canon").resolve, sources)
+            elif args.canon:
                 require(args.operation is None, "Select visual canon separately from a stage handoff")
                 canon = load_resource("2d-canon")
                 if saved is not None:
@@ -217,7 +273,7 @@ def main(argv=None):
         print(json.dumps({"error": str(error)}))
         return 2
     print(json.dumps(response, sort_keys=True, ensure_ascii=False))
-    return 0
+    return 2 if args.pixels and not response["preserved"] else 0
 
 
 if __name__ == "__main__":
