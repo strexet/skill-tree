@@ -1,0 +1,20 @@
+F
+======================================================================
+FAIL: test_one_verified_finding_per_eligible_area_without_disclosure (__main__.WorkspaceAuditTests.test_one_verified_finding_per_eligible_area_without_disclosure)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<checkout>/.skill-tree/tests/test-director-workspace-audit.py", line 257, in test_one_verified_finding_per_eligible_area_without_disclosure
+    self.assertEqual(result.get('finding_codes', []), ['missing-agents-file'] if missing else [],
+AssertionError: Lists differ: [] != ['missing-agents-file']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'missing-agents-file'
+
+- []
++ ['missing-agents-file'] : Missing structural finding on the first observation
+
+----------------------------------------------------------------------
+Ran 1 test in 11.439s
+
+FAILED (failures=1)

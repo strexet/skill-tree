@@ -1,0 +1,16 @@
+F
+======================================================================
+FAIL: test_one_verified_finding_per_eligible_area_without_disclosure (__main__.WorkspaceAuditTests.test_one_verified_finding_per_eligible_area_without_disclosure)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<checkout>/.skill-tree/tests/test-director-workspace-audit.py", line 250, in test_one_verified_finding_per_eligible_area_without_disclosure
+    self.assertEqual(result['verdict'], 'findings' if missing else 'pass')
+AssertionError: 'findings' != 'pass'
+- findings
++ pass
+
+
+----------------------------------------------------------------------
+Ran 1 test in 10.515s
+
+FAILED (failures=1)
