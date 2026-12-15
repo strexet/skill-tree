@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "02efe2a048a4311c2eeaaf50e3065c0ae3087ba048cd143a1ab51cbd43e8fd0d",
+  "identity": "3cd3520e793bb2b876587e06c874d85567bf63fcc788db731189b8c0f70de871",
   "operation": "skill-tree-clarify-tasks",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "52dfdb30f1e769955ae1859e33e853807e2ca1d8c49d823dbbc20cb81d356c74",
     "agents/openai.yaml": "6e0b14d3022f886370f6ac3e3eae2712a4ef16c15ca321d469d0067cf1c99b6c",
-    "references/decision-governance.md": "e5289aad72909c32d1045fca62e69ee9cd74d5b1e3f422cfe3aa141997ce9c53",
+    "references/decision-governance.md": "1843ed3d69a73e4ac97c5d02a318755ee57f36c4a820736528fb56ca3f7ac1b5",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/document-rules.md": "1c2d6814ca2b6697b5a544262ea4016be33bd0fa4c23ee0a95d81d908b566691",
     "references/future-workflow.md": "c7135f4dd0d35635cae166a510002faedecd686ef59d088f6c3ed15a06bcb6cf",
@@ -3769,7 +3769,7 @@
     "scripts/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
-    "scripts/decision-orchestration.py": "039d8ae2e2eb5dd1670919569e63f5ff3b4da4ce4b840398ab37c9907f22bea4",
+    "scripts/decision-orchestration.py": "bde4973756be60f7faa2c64059aabced96665cef3c9bfadde861418649cfbe30",
     "scripts/development-policies.js": "9d3036e0dd2b2aaf070f3ec92f9e1d6d6830fe35cd8ebb1a78135c3ad792a2fd",
     "scripts/director-dispatch.py": "e5666d5640aa3bcc507bbc20ce772549461f798d42715d5f4fdf59d0e486d440",
     "scripts/inspect-unity-repository.py": "794230aca0f338a9d5a6ce7dd62df2016c9d13fb9622174429f9188225fb78e9",

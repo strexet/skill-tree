@@ -91,3 +91,21 @@ Use the installed helper with the current root and the original run ID where app
 Four alternating pairs of in-process fixture replays reached equal ready outcomes with matching identities, checks and findings. Each arm made 43 outer dispatcher calls including interruption and refusal probes. Explicit writes took 0.824–0.825 seconds with a median of 0.824 seconds. The driver took 1.207–1.251 seconds with a median of 1.231 seconds. Both arms used zero temporary role scripts. The driver supplies the original actor and disposition in the scoped return. Model requests and savings remain unknown. Synthetic role decisions provide no native host qualification.
 
 For measurement, capture the complete host request streams for the coordinator and every delegated context. `orchestration-usage-scope` supplies the exact recorded actor inventory including earlier attempts. The Full Cycle and Director Run packages carry `scripts/workflow-usage.py` for privacy-preserving capture and paired replay. Compare accepted, equivalent operations with the same model and reconcile independent host totals. A provider field without a measurement stays unknown.
+
+## Mixed sessions and closed workers
+
+Run `workflow-usage.py census <project-log-directory> --start <inclusive> --end <exclusive>` with timezone-aware timestamps. Additional project directories can follow the first directory. Keep the original read-only log inventory and completion sidecars local. For a fixed local inventory, pass the selected paths as `sources` to `census`. Preserve original sidecar modification times. Schema 2 publishes aggregate counts only.
+
+The mixed view counts one vector per provider and response ID. Fresh input excludes cache creation and cache reads. Equal copies across contexts count once globally in the ambiguous bucket and contribute to no actor. Conflicting vectors yield unknown counters. Missing counters remain unknown. A worker requires a positive `finished` marker with a sidecar timestamp after or at the last observed event and before cutoff. Partial logs and workers reopened after the marker lack confirmed closure. A turn boundary followed by a new request counts as a resume. Only explicit retry links count as retries. A zero link count leaves unmarked retries unknown.
+
+Join request IDs to response references. Measure elapsed seconds by merging overlapping intervals from the start to the last response block in the same file. Worker time covers matched intervals in closed files, including intervals with ambiguous token ownership. Unmatched starts and invalid intervals contribute no invented duration. Coverage gaps remain visible. Census totals never establish cost per accepted operation. Task-bound replay requires the exact actor inventory, independent host totals, current accepted frame, completed run receipt, matching task outcomes and passing check receipts with evidence. A task name in a transcript grants no attribution.
+
+A fixed local sample from `2026-12-09T00:00:00Z` through the exclusive cutoff `2026-12-15T07:43:27Z` covered five parent logs and 268 finished worker logs. The 42,745 metered rows represented 23,126 responses. Six responses crossed contexts with equal counters. Of 23,242 request starts, 116 lacked a metered response. The sample contained 615 resumes across 169 workers. Observed elapsed unions measured 122,069.63 seconds overall and 109,698.02 seconds in closed worker logs.
+
+| Population | Responses | Fresh input | Cache creation | Cache read | Output |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mixed | 23126 | 49668 | 150094714 | 4394078541 | 17396902 |
+| Closed workers with unique ownership | 18887 | 39238 | 134071294 | 3414360123 | 14917011 |
+| Ambiguous | 6 | 12 | 146015 | 376232 | 3031 |
+
+The mixed total of 4,561,619,825 tokens includes cache reads. The separate project history contains 78 completed runs and 96 distinct tasks in the window. Matching operation receipts and independent host reconciliation remain unavailable for the sample. Billing and savings remain unknown.

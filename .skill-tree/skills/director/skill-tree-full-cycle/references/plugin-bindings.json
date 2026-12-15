@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "a4d34be3ef242a2537619b44ab5bd9f5a9463d33ce796887a637fb784ec3b0ca",
+  "identity": "8abaef84a025412216087079801c4198fe75f5b77326a699ece031e7ba75c02a",
   "operation": "skill-tree-full-cycle",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "6d28b2c33b130ab8abaae101da9e23a55dfaa7f5e12a7ebf5e4776d8c32144b5",
     "agents/openai.yaml": "933166dc9c923a9ed6cd25d7643a1286f07098e92da951331941505e8a2c425c",
-    "references/decision-governance.md": "e5289aad72909c32d1045fca62e69ee9cd74d5b1e3f422cfe3aa141997ce9c53",
+    "references/decision-governance.md": "1843ed3d69a73e4ac97c5d02a318755ee57f36c4a820736528fb56ca3f7ac1b5",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/document-rules.md": "1c2d6814ca2b6697b5a544262ea4016be33bd0fa4c23ee0a95d81d908b566691",
     "references/full-cycle.md": "377836945b5fa8dc11149adcd2dc7845ce48e969d16b138f0f370c018c309045",
@@ -3769,7 +3769,7 @@
     "scripts/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
-    "scripts/decision-orchestration.py": "039d8ae2e2eb5dd1670919569e63f5ff3b4da4ce4b840398ab37c9907f22bea4",
+    "scripts/decision-orchestration.py": "bde4973756be60f7faa2c64059aabced96665cef3c9bfadde861418649cfbe30",
     "scripts/development-policies.js": "9d3036e0dd2b2aaf070f3ec92f9e1d6d6830fe35cd8ebb1a78135c3ad792a2fd",
     "scripts/director-dispatch.py": "e5666d5640aa3bcc507bbc20ce772549461f798d42715d5f4fdf59d0e486d440",
     "scripts/package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
@@ -3789,7 +3789,7 @@
     "scripts/validate-document-rules.py": "1745a2bbe090e67c79ea787f60cb9467b5d14be27c95f93355f54cc79f39b534",
     "scripts/validate-future-document.py": "54647bb7dc7b7ec670d29a2f395b3bee53b90ff37bc646ce5d3aa98d562518d5",
     "scripts/workflow-state.py": "eebb42f4ec3fb5b8394c92ab54647e175403f3491079d2d62f279eeb533850f8",
-    "scripts/workflow-usage.py": "be2519264aef82b6dbdc3656743049bb66fb61faa20548968f200250e7899113"
+    "scripts/workflow-usage.py": "e5963c69c0e70855985367e6e0a146e0276297b64f8ec137716a0739d5a3f3bb"
   },
   "packages": {},
   "parameter_defaults": {},

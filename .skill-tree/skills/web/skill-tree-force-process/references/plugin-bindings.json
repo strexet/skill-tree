@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "85271a23034f05445199ec37c25457efeb48f96881b9d5fcee5206500e7ba809",
+  "identity": "948c7c4c076e18c749a26905a90d3ec2927043398e0e675c5ce4aae3b6d1bdf9",
   "operation": "skill-tree-force-process",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "af00774dbf1ae9c57a97a8b90a71d85f4298c8a2c3c1cbca07359385cf904259",
     "agents/openai.yaml": "2c4663e28286a7c0413849481d3eaf3059029c6c3598a967c29cf18c17d2326e",
-    "references/decision-governance.md": "e5289aad72909c32d1045fca62e69ee9cd74d5b1e3f422cfe3aa141997ce9c53",
+    "references/decision-governance.md": "1843ed3d69a73e4ac97c5d02a318755ee57f36c4a820736528fb56ca3f7ac1b5",
     "references/document-rules.md": "1c2d6814ca2b6697b5a544262ea4016be33bd0fa4c23ee0a95d81d908b566691",
     "references/force-process.md": "271c570df092e8289e58b193a6a117e464dcecf56d2870e0fdc3c72f008ed602",
     "references/future-workflow.md": "c7135f4dd0d35635cae166a510002faedecd686ef59d088f6c3ed15a06bcb6cf",
@@ -3766,7 +3766,7 @@
     "references/workflow-metadata.md": "21c3bc759f5cbd4711d4daff48067bbf9942390a76aacc07f2337de40d4e9efe",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
-    "scripts/decision-orchestration.py": "039d8ae2e2eb5dd1670919569e63f5ff3b4da4ce4b840398ab37c9907f22bea4",
+    "scripts/decision-orchestration.py": "bde4973756be60f7faa2c64059aabced96665cef3c9bfadde861418649cfbe30",
     "scripts/director-dispatch.py": "e5666d5640aa3bcc507bbc20ce772549461f798d42715d5f4fdf59d0e486d440",
     "scripts/package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
     "scripts/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",

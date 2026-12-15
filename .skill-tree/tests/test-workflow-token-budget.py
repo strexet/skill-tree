@@ -1,6 +1,7 @@
 """Role boundaries, drift recovery, real measurement replay and incomplete attribution."""
 import copy
 import importlib.util
+import os
 import json
 from pathlib import Path
 import tempfile
@@ -158,6 +159,90 @@ class WorkflowBudget(unittest.TestCase):
             result = engine.supervise({'action': 'usage-scope', 'director_run_id': 'test'})
         self.assertIsNone(result['actors'][0]['context_id'])
         self.assertEqual([(a['id'], a['generation']) for a in result['actors'][1:]], [('actor-1', 1), ('actor-2', 2)])
+
+    def test_task_usage_requires_bound_accepted_receipts(self):
+        item = json.loads(EXPERIMENT.read_bytes())['pairs'][0]['candidate']
+        item['scope'].update(task_ids=['task'], run_id='run', required_checks=['retry-disposition'])
+        self.assertIsNone(meter.measure(item)['tokens'])
+        item['run_receipt'] = dict(id='run', phase='completed', completed_ids=['task'],
+                                   completion_refs={'task':'outcome'})
+        check = dict(check={'id':'retry-disposition'}, result={'result':'pass', 'evidence':['original']})
+        item['task_receipts'] = [dict(id='outcome', disposition='completed', run_id='run',
+                                      task_id='task', check_results=[check])]
+        self.assertGreater(meter.measure(item)['tokens'], 0)
+        for edit in (lambda ep: ep['run_receipt'].update(id='other'),
+                     lambda ep: ep['task_receipts'][0].update(id='different'),
+                     lambda ep: ep['task_receipts'][0]['check_results'][0]['result'].update(result='fail'),
+                     lambda ep: ep['scope']['actors'].append(ep['scope']['actors'][-1]),
+                     lambda ep: ep['traces'][0].pop('host_totals')):
+            altered = copy.deepcopy(item)
+            edit(altered)
+            self.assertIsNone(meter.measure(altered)['tokens'])
+
+    def test_worker_census_closure_replays_and_conflicts(self):
+        def event(kind, second, name, **more):
+            stamp = f'2026-01-01T00:00:{second:02}Z'
+            return dict(type=kind, timestamp=stamp, agentId='private-' + name, **more)
+
+        def reply(second, name, key, values=(1, 2, 3, 4)):
+            return event('assistant', second, name, requestRef='request-' + key,
+                         message=dict(id='secret-' + key, model='fixture', stop_reason='end_turn',
+                                      usage=dict(zip(meter.ANTHROPIC, values))))
+
+        def start(second, name, key, **extra):
+            return event('api-request', second, name, id='request-' + key, **extra)
+
+        def write(path, rows):
+            path.write_text(''.join(json.dumps(r) + '\n' for r in rows))
+
+        def census():
+            return meter.census(self.root, '2026-01-01T00:00:00Z', '2026-01-01T00:00:30Z')
+
+        workers = self.root / 'session/subagents'
+        workers.mkdir(parents=True)
+        a, b = workers / 'one.jsonl', workers / 'two.jsonl'
+        first = [start(1, 'a', 'one'), reply(5, 'a', 'one'), reply(5, 'a', 'one'),
+                 start(7, 'a', 'again', retryOf='request-one'), reply(9, 'a', 'again')]
+        second = [reply(5, 'b', 'one'), start(3, 'b', 'two'), reply(8, 'b', 'two')]
+        write(a, first)
+        write(b, second)
+        write(self.root / 'parent.jsonl', [start(10, 'p', 'missing'), reply(30, 'p', 'late')])
+        meta = a.with_suffix('.meta.json')
+        meta.write_text('{"finished":true}')
+        os.utime(meta, (1767225612, 1767225612))
+        result = census()
+        self.assertIn('closed_workers', result, 'Missing closed worker view')
+        self.assertEqual(result['closed_workers']['workers'], 1)
+        self.assertEqual(result['closed_workers']['requests'], 1)
+        self.assertEqual(result['mixed']['requests'], 3)
+        self.assertEqual(result['mixed']['usage'], dict(zip(meter.FIELDS, (3, 6, 9, 12))))
+        self.assertEqual(result['mixed']['observed_seconds'], 8)
+        self.assertEqual(result['ambiguous']['requests'], 1)
+        self.assertEqual(result['roles']['child']['requests'], 2)
+        for key in ('resumed_workers', 'unmatched_starts', 'explicit_retries', 'unconfirmed_workers'):
+            self.assertEqual(result['coverage'][key], 1, key)
+        self.assertIsNone(result['accepted_operations'])
+        write(a, list(reversed(first)))
+        write(b, list(reversed(second)))
+        self.assertEqual(census(), result)
+        write(b, [*second, reply(6, 'b', 'one', (7, 2, 3, 4))])
+        changed = census()
+        self.assertIsNone(changed['mixed']['usage']['fresh_input'])
+        self.assertEqual(changed['coverage']['conflicting_responses'], 1)
+        self.assertNotRegex(json.dumps(changed), 'private-|secret-|request-|jsonl')
+        write(a, [*first, start(14, 'a', 'new'), reply(15, 'a', 'new', (1, 2))])
+        reopened = census()
+        self.assertEqual(reopened['closed_workers']['workers'], 0)
+        self.assertEqual(reopened['coverage']['reopened_workers'], 1)
+        self.assertIsNone(reopened['mixed']['usage']['output'])
+        write(a, first)
+        with a.open('ab') as stream:
+            stream.write(b'{"truncated"')
+        self.assertEqual(census()['coverage']['partial_files'], 1)
+        self.assertEqual(census()['closed_workers']['workers'], 0)
+        write(a, first)
+        os.utime(meta, (1767225640, 1767225640))
+        self.assertEqual(census()['closed_workers']['workers'], 0)
 
     def test_claude_message_identity_missing_cache_bucket_and_conflicting_repeats(self):
         data = dict(zip(meter.ANTHROPIC, (5, 6, 7, 8)))

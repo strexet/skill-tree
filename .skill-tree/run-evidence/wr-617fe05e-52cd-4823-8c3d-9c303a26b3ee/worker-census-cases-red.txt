@@ -1,0 +1,13 @@
+F
+======================================================================
+FAIL: test_worker_census_closure_replays_and_conflicts (__main__.WorkflowBudget.test_worker_census_closure_replays_and_conflicts)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<checkout>/.skill-tree/tests/test-workflow-token-budget.py", line 195, in test_worker_census_closure_replays_and_conflicts
+    self.assertIn('closed_workers', result, 'Missing closed worker view')
+AssertionError: 'closed_workers' not found in {'window': ['2026-01-01T00:00:00Z', '2026-01-01T00:00:30Z'], 'cache_regimes': {'observed_cold': {'requests': 0, 'usage': {'fresh_input': 0, 'cache_write': 0, 'cache_read': 0, 'output': 0}}, 'observed_warm': {'requests': 3, 'usage': {'fresh_input': 3, 'cache_write': 6, 'cache_read': 9, 'output': 12}}, 'unknown': {'requests': 0, 'usage': {'fresh_input': 0, 'cache_write': 0, 'cache_read': 0, 'output': 0}}}, 'roles': {'coordinator': {'requests': 0, 'usage': {'fresh_input': 0, 'cache_write': 0, 'cache_read': 0, 'output': 0}}, 'child': {'requests': 3, 'usage': {'fresh_input': 3, 'cache_write': 6, 'cache_read': 9, 'output': 12}}}, 'unattributed_requests': 3, 'accepted_operations': None, 'issues': ['conflicting field request attribution secret-one']} : Missing closed worker view
+
+----------------------------------------------------------------------
+Ran 1 test in 0.022s
+
+FAILED (failures=1)

@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "0303d340b87b420cea5c79112b678445b87e35f97de5531d6188f4daf46a42b8",
+  "identity": "30297c76de05b402ee2666093befd6eefcb6734ecedd366495fde80301b541df",
   "operation": "skill-tree-director-run",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "b661049d04c215f27490c3174a8835a14047cf33ee81ce9eb15b76a2f86154e7",
     "agents/openai.yaml": "f348ee3448ebda422dbbdbbfa5feb51f68677068cd997a4c5c0f6a798414fe40",
-    "references/decision-governance.md": "e5289aad72909c32d1045fca62e69ee9cd74d5b1e3f422cfe3aa141997ce9c53",
+    "references/decision-governance.md": "1843ed3d69a73e4ac97c5d02a318755ee57f36c4a820736528fb56ca3f7ac1b5",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/director-capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
     "references/director-workflow.md": "387473b30079d825e41e709f32701656922aa6b96b36cd5574191c25423a531a",
@@ -3779,7 +3779,7 @@
     "scripts/runtime/common/scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/runtime/common/scripts/context-search.py": "6fd5830f2be9d707dab5347fdcf1c01be8716dc8ce5f183c3120e9af28e2f4f0",
     "scripts/runtime/common/scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
-    "scripts/runtime/common/scripts/decision-orchestration.py": "039d8ae2e2eb5dd1670919569e63f5ff3b4da4ce4b840398ab37c9907f22bea4",
+    "scripts/runtime/common/scripts/decision-orchestration.py": "bde4973756be60f7faa2c64059aabced96665cef3c9bfadde861418649cfbe30",
     "scripts/runtime/common/scripts/director-dispatch.py": "e5666d5640aa3bcc507bbc20ce772549461f798d42715d5f4fdf59d0e486d440",
     "scripts/runtime/common/scripts/director-handoff.py": "73746f063f2c00a94d64ebed9307d736cddcf9d9b232005edb38c680bc6c5bd6",
     "scripts/runtime/common/scripts/director-objectives.py": "18a0e664d1eb9074983a22abf27ecb4076d2bd1b3d24ed6cac5ace41f459f373",
@@ -3812,7 +3812,7 @@
     "scripts/runtime/tests/fixtures/director/game/check-carry.py": "7db771c89997a0b05251e0ad7e996f83cfd10bbfca8229d3f0a3dade745aa308",
     "scripts/runtime/tests/fixtures/director/story/carry-belt.json": "7928010f5bdba1e66e535325dfa838f1d55bd4ac9d3ed944f64d1129f2363953",
     "scripts/runtime/tests/fixtures/director/story/carry-hand.json": "598b028fc47f8449589ab3421e6e2678146d96cd196f2f9183967773e5181f92",
-    "scripts/workflow-usage.py": "be2519264aef82b6dbdc3656743049bb66fb61faa20548968f200250e7899113"
+    "scripts/workflow-usage.py": "e5963c69c0e70855985367e6e0a146e0276297b64f8ec137716a0739d5a3f3bb"
   },
   "packages": {},
   "parameter_defaults": {},
