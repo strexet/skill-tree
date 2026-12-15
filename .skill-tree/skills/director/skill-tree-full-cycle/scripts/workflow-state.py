@@ -5214,7 +5214,7 @@ def current_target_check_inputs(store,attempt):
         if os.path.dirname(runner) and not os.path.isabs(runner):
             runner=str(store.source_root / runner)
         command=shutil.which(runner,path=search_path)
-        inputs=fingerprints(store,check['sources']+recipe.get('input_paths',[]))
+        inputs=fingerprints(store,check['sources']+recipe.get('input_paths',[]),purpose='execution')
         if not command or any(value is None for value in inputs.values()):
             raise WorkflowError('Current-target runner or exact check input is unavailable: '+cid)
         executable=str(Path(command).resolve())
@@ -6437,7 +6437,7 @@ def pnpm_source_pruner(root):
     return generated
 
 
-def static_input_alias(root, relative):
+def file_alias_fingerprint(root, relative, *, bind_chain):
     # Static checks can inspect a tracked alias. The final scoped commit still verifies
     # every member of the chain against the visible Git index and dirty inputs.
     if not isinstance(relative,str) or not relative or '\\' in relative or '\x00' in relative:
@@ -6447,12 +6447,18 @@ def static_input_alias(root, relative):
         path=root/relative
         if not path.resolve(strict=True).is_relative_to(root) or not path.is_file():
             raise WorkflowError('Static alias requires a file inside the selected repository')
+        # Historical source and evidence receipts identify target bytes. Static
+        # validation also binds the spelling, each link and the file mode.
+        if not bind_chain:
+            return file_hash(path)
         links={p:os.readlink(root/p) for p in paths if (root/p).is_symlink()}
         return digest(dump([relative,links,path.stat().st_mode,file_hash(path)]).encode())
     except (OSError,RuntimeError,workspaces.RunError) as error:
         raise WorkflowError('Cannot verify static file alias') from error
 
-def fingerprints(store,paths,*,file_overrides=None,static_files=False):
+def fingerprints(store,paths,*,file_overrides=None,purpose='source'):
+    if purpose not in ('source','static','execution'):
+        raise WorkflowError('Unknown file fingerprint purpose')
     file_overrides=file_overrides or {}
     result={}
     generated=pnpm_source_pruner(store.source_root)
@@ -6465,8 +6471,8 @@ def fingerprints(store,paths,*,file_overrides=None,static_files=False):
         try:
             path=binding_path(store.source_root,canonical)
         except WorkflowError:
-            if not static_files or file_overrides:raise
-            result[rel]=static_input_alias(store.source_root,rel)
+            if purpose=='execution' or file_overrides:raise
+            result[rel]=file_alias_fingerprint(store.source_root,rel,bind_chain=purpose=='static')
             continue
         if not path.resolve().is_relative_to(store.source_root):raise WorkflowError('Source fingerprint requires repository-relative path')
         prune=generated if 'node_modules' not in Path(rel).parts else None
@@ -7985,7 +7991,7 @@ def recipe_basis(store,check,*,profile=None,diagnostics=None,file_overrides=None
             and PLAYWRIGHT_DISCOVERY in profile.get('inputs',{})):
         recipe={**recipe,'input_paths':list(dict.fromkeys([*recipe.get('input_paths',[]),PLAYWRIGHT_DISCOVERY]))}
     inputs={}
-    for rel in recipe.get('input_paths',[]):inputs.update(fingerprints(store,[rel],file_overrides=file_overrides))
+    for rel in recipe.get('input_paths',[]):inputs.update(fingerprints(store,[rel],file_overrides=file_overrides,purpose='execution'))
     if profile and any(profile.get('inputs',{}).get(rel)!=value for rel,value in inputs.items()):raise WorkflowError('Profile refresh-required: node .skill-tree/installation/manager.js --refresh-profile')
     if 'delivery_validation' in recipe:
         raise DeliveryOnlyRecipe(check['recipe_id'], recipe['delivery_validation'])
@@ -8436,7 +8442,7 @@ def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=Non
         recipe,environment,basis=recipe_basis(store,check,profile=profile,diagnostics=diagnostics,
                                               file_overrides=file_overrides)
     static_files=static_file_check(check,recipe)
-    sources=fingerprints(store,check['sources'],file_overrides=file_overrides,static_files=static_files)
+    sources=fingerprints(store,check['sources'],file_overrides=file_overrides,purpose='static' if static_files else 'execution')
     invariants=policy_invariants(task,check_id=check['id'])
     for invariant in invariants:
         verify_policy_evidence(store,task,invariant)
@@ -8688,7 +8694,14 @@ def completed_source_gap(store,state,record):
     if not results:
         return gap
     covered={path:value for item in results for path,value in item['result']['sources'].items()}
-    if any(covered[path]!=current[path] for path in current.keys() & covered.keys()):return gap
+    # All required receipts were checked above. A static alias receipt binds
+    # more than the passive byte hash. Recompute that exact identity on mismatch.
+    for path in current.keys() & covered.keys():
+        if covered[path]!=current[path]:
+            if (not any(item['check']['recipe_id']=='static-inspection' and path in item['check']['sources']
+                        for item in results)
+                    or covered[path]!=fingerprints(store,[path],purpose='static')[path]):
+                return gap
     uncovered={path:value for path,value in current.items() if path not in covered}
     if uncovered:
         claims=source_review_claims(tid,uncovered,results)
@@ -8905,12 +8918,12 @@ def drift_fingerprints(store,paths,*,static_files=False):
     # A formerly valid input can disappear or no longer be admissible. Preserve the
     # pending attempt for reconciliation without creating a reusable fingerprint.
     try:
-        return fingerprints(store,paths,static_files=static_files)
+        return fingerprints(store,paths,purpose='static' if static_files else 'execution')
     except WorkflowError:
         observed={}
         for path in paths:
             try:
-                observed.update(fingerprints(store,[path],static_files=static_files))
+                observed.update(fingerprints(store,[path],purpose='static' if static_files else 'execution'))
             except WorkflowError:
                 observed[path]=None
         return observed
@@ -13099,7 +13112,7 @@ def incorporate_wave_worker(store,state,ledger,current,payload,relative,request)
     check_ids={check['id'] for check in check_specs(task)}
     if {row['id'] for row in result['checks']}!=check_ids or any(row['result']!='pass' for row in result['checks']):
         raise WorkflowError('Wave result requires passing evidence for every declared task check')
-    if fingerprints(store,current['shared_inputs'])!=current['shared_inputs']:
+    if fingerprints(store,current['shared_inputs'],purpose='execution')!=current['shared_inputs']:
         raise WorkflowError('Wave incorporation inputs changed before acceptance')
     identity={'head':result['candidate']['head'],'base_oid':result['base'],
               'source_digest':digest((result['candidate']['tree']+'\n'+task['body']).encode())}
@@ -13307,7 +13320,7 @@ def worker_handoff(store, payload):
                     if (attempt['state']!='prepared' or not currently_clean or applied_paths or artifacts_present
                             or workspaces.local_git_paths(root,'diff','--cached','--name-only','-z',head,'--',*paths)):
                         raise WorkflowError('Reconcile the prepared incorporation because worker changes may already be present')
-                if fingerprints(store,current['shared_inputs'])==current['shared_inputs'] and committed==before:
+                if fingerprints(store,current['shared_inputs'],purpose='execution')==current['shared_inputs'] and committed==before:
                     raise WorkflowError('Current checked wave inputs permit original incorporation')
                 extra={'cleanup_sha256':payload['cleanup_sha256'],'observed_head':head}
                 if attempt:extra['unapplied_incorporation_sha256']=digest(dump(attempt).encode())
@@ -13434,9 +13447,9 @@ def assign_worker(store, state, payload, ledger, current, request):
         for left, right in ((paths, other['paths']), (paths, other['shared_inputs']), (inputs, other['paths'])):
             if any(workspaces.local_overlap(a.casefold(), b.casefold()) for a in left for b in right):
                 raise WorkflowError('Worker assignment overlaps another write scope or shared validation input')
-    shared = fingerprints(store, inputs)
+    shared = fingerprints(store, inputs,purpose='execution')
     worker = Store(root, route_queue=False)
-    if None in shared.values() or fingerprints(worker, inputs) != shared:
+    if None in shared.values() or fingerprints(worker, inputs,purpose='execution') != shared:
         raise WorkflowError('Worker shared validation inputs differ from the coordinator')
     common={'request_sha256': request, 'recorded_at': now(), 'slot': payload['slot'],
             'generation': payload['generation'], 'worker_id': payload['worker_id'], 'task_id': task['id'],
@@ -13468,7 +13481,7 @@ def record_worker(store, state, payload, assignment, request):
         raise WorkflowError('Worker checkout identity changed')
     worker = Store(root, route_queue=False)
     shared = assignment['shared_inputs']
-    if fingerprints(store, shared) != shared or fingerprints(worker, shared) != shared:
+    if fingerprints(store, shared,purpose='execution') != shared or fingerprints(worker, shared,purpose='execution') != shared:
         raise WorkflowError('Worker shared validation inputs drifted')
     checks = payload['checks']
     if not isinstance(checks, list) or not checks:

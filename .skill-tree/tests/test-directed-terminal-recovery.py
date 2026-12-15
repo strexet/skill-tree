@@ -122,6 +122,12 @@ class DirectedRecovery(unittest.TestCase):
         self.cancel(legacy=True)
 
     def test_exact_published_merge_allows_ordinary_assignment_completion(self):
+        self.assert_published_assignment(linked=False)
+
+    def test_exact_published_static_alias_retains_its_binding(self):
+        self.assert_published_assignment(linked=True)
+
+    def assert_published_assignment(self, *, linked):
         case = self.case
         base = WS.worker_head(self.root)
         spec = case.plan['assignments'][0]
@@ -141,7 +147,13 @@ class DirectedRecovery(unittest.TestCase):
         WF.advance(store)
         WF.begin_task(store, {'task_id': self.task})
         source = case.worktree / 'source.txt'
-        source.write_text('Accepted source.\n')
+        if linked:
+            source.unlink(missing_ok=True)
+            (case.worktree / 'real.txt').write_text('Accepted source.\n')
+            source.symlink_to('real.txt')
+            self.git(case.worktree, 'add', 'real.txt')
+        else:
+            source.write_text('Accepted source.\n')
         self.git(case.worktree, 'add', 'source.txt')
         self.git(case.worktree, 'commit', '-m', 'Deliver accepted source')
         accepted = WS.worker_head(case.worktree)
@@ -179,6 +191,16 @@ class DirectedRecovery(unittest.TestCase):
         key = {'director_run_id': case.parent_id}
         request = {**key, 'assignment_id': 'lantern', 'outcome_id': outcome['id'],
                    'expected_run_sha256': case.run.status(key)['run_sha256']}
+        if linked:
+            other = case.worktree / 'other-target.txt'
+            other.write_bytes(source.read_bytes())
+            source.unlink()
+            source.symlink_to(other.name)
+            with self.assertRaisesRegex(ValueError, 'matching child check evidence'):
+                case.run.complete_assignment(request)
+            source.unlink()
+            source.symlink_to('real.txt')
+            other.unlink()
         with self.assertRaisesRegex(ValueError, 'exact merged publication_id'):
             case.run.complete_assignment(request)
         with self.assertRaisesRegex(ValueError, 'exact terminal child'):

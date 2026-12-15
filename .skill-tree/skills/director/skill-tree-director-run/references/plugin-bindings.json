@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "a207b00a5d921919cfcfbe9fb70fce6890d919fc69995d9d2ff10094181463f2",
+  "identity": "5b8977cdd20f2886a3582ee892a4da4274049b1d1436f2c773c0fc57136db77d",
   "operation": "skill-tree-director-run",
   "operations": {
     "skill-tree-2d": {
@@ -3788,7 +3788,7 @@
     "scripts/runtime/common/scripts/director-plan-adapters.py": "ad8cf9238d3ce8bf761e366934456049da4d9a06478933c90055938732ce77c4",
     "scripts/runtime/common/scripts/director-plans.py": "f5888e970967aa62c338d9181ff1753e00b82b5bc2466dfd8539be9d17353972",
     "scripts/runtime/common/scripts/director-questions.py": "f10e8d3fb1830bb5a3289148aa94067574e257676a77fc349eafa9a2f8696b34",
-    "scripts/runtime/common/scripts/director-run.py": "aaf149a993501889105fb227d897eaecf0e0d2e6279c301777570860b024e5a9",
+    "scripts/runtime/common/scripts/director-run.py": "7715a996cb8113473aa050aa4ab9ecd3076d7f70d62e97b703800e5a9218a878",
     "scripts/runtime/common/scripts/director-state.py": "c3238f2f79dc8b662562ab62d54b6e8bec500ad2428a6626c1ee107cdde72fc3",
     "scripts/runtime/common/scripts/narrative-state.py": "ad6618d06fc1b2cac79694a64ff5733bdd03a330e0714851e04e185d108c1388",
     "scripts/runtime/common/scripts/parallel-preview.py": "c224707a26e36a829657f165c15a657cd504d5f640e1c7ab15e2914c20283ffc",
@@ -3798,7 +3798,7 @@
     "scripts/runtime/common/scripts/run-workspaces.py": "78fc0186667ae1b1841378ad166297cdb1b545819ba33c4c40cefb60deabfeea",
     "scripts/runtime/common/scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/runtime/common/scripts/validate-document-rules.py": "1745a2bbe090e67c79ea787f60cb9467b5d14be27c95f93355f54cc79f39b534",
-    "scripts/runtime/common/scripts/workflow-state.py": "7e6432c85557b37de4d41555001e915987e57fbd98bbf42aa06f0f0171d82535",
+    "scripts/runtime/common/scripts/workflow-state.py": "8c16af1f4b242dd480087747948ca448015e5bad32b0e9bd60eb8b5cc17528f8",
     "scripts/runtime/lib/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
     "scripts/runtime/lib/composer.js": "84b72fbc728d3cadd9e97b5c99d85af359223e88ece3f3cdb8075ec5fbaec305",
     "scripts/runtime/lib/development-policies.js": "9d3036e0dd2b2aaf070f3ec92f9e1d6d6830fe35cd8ebb1a78135c3ad792a2fd",

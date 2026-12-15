@@ -89,12 +89,12 @@ class Changes(unittest.TestCase):
         copy.write_bytes(self.data)
         store = wf.Store(self.root)
         def static(path):
-            return wf.fingerprints(store,[path],static_files=True)[path]
+            return wf.fingerprints(store,[path],purpose='static')[path]
         original = static('alias')
         self.assertEqual(original,static('alias'))
         self.assertTrue(static('./file.py'))
         with self.assertRaises(wf.WorkflowError):
-            wf.fingerprints(store,['alias'],static_files=True,file_overrides={'alias':'unverified'})
+            wf.fingerprints(store,['alias'],purpose='static',file_overrides={'alias':'unverified'})
         self.p.write_bytes(self.data+b'# changed')
         self.assertNotEqual(static('alias'),original)
         self.p.write_bytes(self.data)
@@ -115,7 +115,7 @@ class Changes(unittest.TestCase):
         with self.assertRaises(wf.WorkflowError):
             static('alias')
         with self.assertRaises(wf.WorkflowError):
-            wf.fingerprints(store,['alias'])
+            wf.fingerprints(store,['alias'],purpose='execution')
 
     def test_output_options_do_not_invalidate_their_own_check(self):
         arg = '--junitxml=junit.xml'
@@ -303,6 +303,69 @@ class Changes(unittest.TestCase):
         with self.assertRaises(wf.WorkflowError):
             self.inputs('--source=../escape')
 
+    def test_passive_aliases_remain_valid_for_completion_and_history(self):
+        suite = runpy.run_path(str(here / 'test-workflow-state.py'))
+        w = suite['wf']
+        c = suite['WorkflowStateTests']()
+        c.setUp()
+        self.addCleanup(c.doCleanups)
+        (c.root/'dir').mkdir()
+        target = c.root/'dir/file.cs'
+        target.write_text('First version.')
+        (c.root/'alias').symlink_to('dir/file.cs')
+        (c.root/'linked').symlink_to('dir')
+        names = ['alias','./linked/file.cs']
+        passive = {name:w.file_hash(target) for name in names}
+        task = c.main()
+        original = w.complete
+        def submit(store,payload):
+            payload['source_fingerprints'].update(passive)
+            return original(store,payload)
+        with patch.object(w,'complete',side_effect=submit):
+            outcome = c.complete(task)
+        self.assertEqual(w.fingerprints(c.store,names),passive)
+        self.assertIsNone(w.completed_source_gap(c.store,c.store.load(),outcome))
+        self.assertTrue(w.evidence_pointer(c.store,{'path':'alias','sha256':passive['alias']},True)['available'])
+        target.write_text('Different version.')
+        self.assertIsNotNone(w.completed_source_gap(c.store,c.store.load(),outcome))
+        self.assertFalse(w.evidence_pointer(c.store,{'path':'alias','sha256':passive['alias']})['available'])
+        for key in ['dir/../source.cs','alias']:
+            with self.assertRaises(w.WorkflowError):
+                w.fingerprints(c.store,[key],file_overrides={key:'unverified'})
+        (c.root/'alias').unlink()
+        (c.root/'alias').symlink_to(self.p)
+        with self.assertRaises(w.WorkflowError):
+            w.fingerprints(c.store,['alias'])
+
+    def test_static_revalidation_matches_passive_file_identity(self):
+        suite = runpy.run_path(str(here / 'test-workflow-state.py'))
+        w = suite['wf']
+        c = suite['WorkflowStateTests']()
+        c.setUp()
+        self.addCleanup(c.doCleanups)
+        alias = c.root/'alias'
+        alias.symlink_to('source.cs')
+        task = c.promote(c.pending(),'Tracked alias',body=c.body().replace('["source.cs"]','["alias"]'))
+        tid = task['id']
+        w.start(c.store,'next',tid)
+        original = w.complete
+        def submit(store,payload):
+            payload['source_fingerprints'] = {'alias':w.file_hash(alias)}
+            return original(store,payload)
+        with patch.object(w,'complete',side_effect=submit):
+            outcome = c.complete(task)
+        state = c.store.load()
+        self.assertIsNone(w.completed_source_gap(c.store,state,outcome))
+        (c.root/'source.cs').write_text('New source bytes.')
+        self.assertEqual(w.completed_source_gap(c.store,state,outcome)['check_id'],'behavior')
+        observed = w.check_snapshot(c.store,task,w.check_specs(task)[0],state,historical_sessions={})
+        renewed = deepcopy(outcome['check_results'])
+        renewed[0]['result'].update(key=observed['key'],sources=observed['sources'])
+        state['active_run']['revalidated_checks'] = {tid:renewed}
+        self.assertIsNone(w.completed_source_gap(c.store,state,outcome))
+        renewed[0]['result']['sources']['alias'] = 'incorrect'
+        self.assertIsNotNone(w.completed_source_gap(c.store,state,outcome))
+
     def test_unverified_paths(self):
         (self.root/'dir').mkdir()
         for target in ('file.py', 'absent'):
@@ -311,7 +374,7 @@ class Changes(unittest.TestCase):
             with self.assertRaises(wf.WorkflowError):
                 self.inputs('link')
             with self.assertRaises(wf.WorkflowError):
-                wf.fingerprints(wf.Store(self.root), ['link'])
+                wf.fingerprints(wf.Store(self.root), ['link'],purpose='execution')
             link.unlink()
         for path in ('dir/../file.py','dir/../absent'):
             with self.assertRaises(wf.WorkflowError):
