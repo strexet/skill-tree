@@ -853,6 +853,44 @@ class Store:
     def completed_outcome_ids(self):
         return self.outcome_projection()[3]
 
+    def verify_review_deferral_successor(self, successor_id, finding_digest, owner_task_id, *, allow_history):
+        """Verify the exact related follow-up or unique accepted successor of its Pending origin."""
+        if not valid_id(owner_task_id, 'T') or not (valid_id(successor_id, 'P') or valid_id(successor_id, 'T')):
+            return False
+
+        def in_lineage(row):
+            return (row.get('id') == successor_id
+                    or (allow_history and successor_id in row.get('parent_pending_ids', [])))
+
+        def related(row, task_id):
+            return row.get('related_task_id') == owner_task_id and task_id != owner_task_id
+
+        live = [row for row in parse(self.text()) if in_lineage(row)]
+        completed = []
+        if allow_history and not any(row['id'] == successor_id for row in live):
+            completed = [row for row in self.outcomes()
+                         if row.get('task_id') == successor_id or successor_id in row.get('parent_pending_ids', [])]
+        if len(live) + len(completed) != 1:
+            return False
+        if live:
+            return (live[0]['status'] in {'Pending', 'Ready'} and live[0]['relation'] == 'followup'
+                    and related(live[0], live[0]['id'])
+                    and finding_digest in review_finding_markers(live[0]['body']))
+        record = completed[0]
+        if (record['disposition'] != 'completed'
+                or not related(record, record['task_id'])
+                or finding_digest not in record.get('review_finding_sha256s', [])):
+            return False
+        runs = historical_runs(self.load().get('run_registry') or {})
+        run = runs.get(record.get('run_id'), {})
+        if record['task_id'] not in run.get('completed_contract_sha256s', {}):
+            return False
+        try:
+            verify_completed_contract(self, record, runs)
+        except WorkflowError:
+            return False
+        return True
+
     def outcomes(self):
         # Writers append to the ordinary reader's result while preparing transactions.
         return deepcopy(self.outcome_projection()[2])
@@ -3026,7 +3064,7 @@ def verified_implementation_review(store, review_id, identity, scope):
     if (review['phase']!='ready' or review['identity']!=identity
             or any(review['context'].get(key)!=value for key,value in scope.items())
             or review['execution_snapshot']!=orchestration_execution_snapshot(store,review['context'])
-            or not review['checks']['passed'] or len(review['review']['findings'])!=len(deferred_review_findings(review))):
+            or not review['checks']['passed'] or helper.open_findings(store, review)):
         step=REVIEW_PHASE_STEPS.get(review['phase'])
         raise WorkflowError('A current clean implementation review must cover the exact scoped Git identity'
                             +(f"; the review frame is in phase {review['phase']}: {step}" if step else ''))
@@ -3034,15 +3072,20 @@ def verified_implementation_review(store, review_id, identity, scope):
     return review
 
 
+def review_finding_markers(body):
+    return sorted(set(re.findall(r'^- Review finding SHA-256 ([0-9a-f]{64})\.?$', section_body(body, 'Source'), re.MULTILINE)))
+
+
 def deferred_review_findings(frame):
-    """Review findings that an accepted resolver decision deferred, in review order."""
-    deferred=frame.get('deferred_findings') or {}
-    if not isinstance(deferred,dict):
+    """Review findings carried by an accepted deferral, including entries omitted from later reviews."""
+    deferred = frame.get('deferred_findings') or {}
+    if not isinstance(deferred, dict):
         return []
-    findings=(frame.get('review') or {}).get('findings') or []
-    return [{'id':row['id'],'description':row['description'],'reference':deferred[row['id']]['reference'],
-             'review_id':deferred[row['id']]['review_id']}
-            for row in findings if deferred.get(row['id'],{}).get('digest')==row['digest']]
+    return [{'id': finding_id, 'description': row['description'],
+             'reference': row['reference'], 'review_id': row['review_id'],
+             **({'successor_id': row['successor_id'], 'finding_sha256': row['digest']}
+                if 'successor_id' in row else {})}
+            for finding_id, row in deferred.items()]
 
 
 COMMIT_TRAILER=re.compile(r'([A-Za-z][A-Za-z0-9-]{0,63}): (\S[^\r\n]{0,255})')
@@ -3159,6 +3202,10 @@ def complete(store,payload):
         task_context={'semantic_fingerprint':clarification_fingerprints(clarification_baselines([task]))[task['id']],'content_fingerprint':digest(task['body'].encode())}
         record={'task_context':task_context,'run_id':state['active_run']['id'] if state['active_run'] else None,'validation_group_id':task.get('validation_group_id'),'boundary_validation':task.get('boundary_validation','not-required'),'validation_plan':check_specs(task),'validation_signature':task_signature(task),'check_results':validation_records,'depends_on':task['depends_on'],'id':identity('O'),'task_id':task['id'],'title':task['title'],'root_task_id':task['root_task_id'],'related_task_id':task['related_task_id'],'parent_pending_ids':task['parent_pending_ids'],'disposition':disposition,'outcome':payload['outcome'],'acceptance':payload.get('acceptance',[]),'limitations':payload.get('limitations',[]),'followup_ids':payload.get('followup_ids',[]),'source_fingerprints':payload.get('source_fingerprints',{}),'commits':payload.get('commits',[]),'evidence':[evidence_pointer(store,e) for e in payload.get('evidence',[])],'recorded_at':now()}
         record.update(grouping_fields(task))
+        if disposition == 'completed' and task['relation'] == 'followup':
+            finding_digests = review_finding_markers(task['body'])
+            if finding_digests:
+                record['review_finding_sha256s'] = finding_digests
         if deferred_criteria:record['deferred_criteria']=[row for criterion in acceptance_criteria(task) for row in deferred_criteria.get(criterion,[])]
         invariants=policy_invariants(task)
         if invariants:record[POLICY_INVARIANTS]=invariants
@@ -7578,6 +7625,9 @@ def completed_contract_sha256(record):
                     bound[kind]['runner_launch_sha256']=receipt['runner_launch_sha256']
         checks.append(bound)
     identity['check_results'] = checks
+    if 'review_finding_sha256s' in record:
+        for key in ('review_finding_sha256s', 'related_task_id', 'parent_pending_ids'):
+            identity[key] = record[key]
     for key in (POLICY_INVARIANTS,'wave_incorporation'):
         if key in record:identity[key]=record[key]
     return digest(dump(identity).encode())
@@ -9481,13 +9531,22 @@ def incorporate_review_checks(store,frame,requests):
         verified.append({'id':row['id'],'status':'passed','reference':'core-check:'+row['attempt_id'],'core_check':proof})
     return verified
 
-def guard_reused_review_checks(store,frame):
+def guard_reused_review_checks(store, frame, *, verify_candidate=False):
     rows=[row for row in (frame.get('checks') or {}).get('results',[])
           if 'core_check' in row or row.get('reference','').startswith('core-check:')]
     requests=[{'id':row['id'],**{key:row.get('core_check',{}).get(key)
                for key in ('task_id','check_id','attempt_id')}} for row in rows]
-    if rows and incorporate_review_checks(store,frame,requests)!=rows:
-        raise WorkflowError('The incorporated Core review check receipts changed')
+    if rows:
+        if incorporate_review_checks(store, frame, requests) != rows:
+            raise WorkflowError('The incorporated Core review check receipts changed')
+    elif verify_candidate:
+        scope = frame['context']
+        task_ids = scope.get('task_ids', [])
+        candidate = None
+        if scope['kind'] == 'task' and len(task_ids) == 1:
+            candidate = store.load()['task_progress'].get(task_ids[0], {}).get('task_git_candidate')
+        if scope['kind'] == 'controller' or candidate:
+            review_check_evidence(store, frame['identity'], scope)
 
 def resume_task(store,payload):
     if not isinstance(payload.get('resolution'),str) or not payload['resolution'].strip():raise WorkflowError('Explicit resumption requires the resolved condition and evidence')
@@ -10932,7 +10991,9 @@ def orchestration_action(store,command,payload):
                         payload['results']=ordinary_results+current
                     elif self.verified_reuse!=current:
                         raise WorkflowError('Core check evidence changed during review incorporation')
-                if command=='orchestration-review':guard_reused_review_checks(store,frame)
+                defer = command == 'orchestration-resolve' and payload.get('disposition') == 'defer'
+                if command == 'orchestration-review' or defer:
+                    guard_reused_review_checks(store, frame, verify_candidate=defer)
             @contextmanager
             def lock(self):
                 with store.lock():self.guard();yield

@@ -158,7 +158,7 @@ class OrchestrationTests(unittest.TestCase):
                       'execution_snapshot':wf.orchestration_execution_snapshot(
                           SimpleNamespace(root=canonical, source_root=canonical), context)}
             helper = SimpleNamespace(read=lambda *_:review, fresh_plan=lambda *_:None, clear_decision=lambda *_:None,
-                                     OrchestrationError=ValueError)
+                                     open_findings=flow.open_findings, OrchestrationError=ValueError)
             with patch.object(wf,'owned_module',return_value=helper), patch.object(wf,'guard_reused_review_checks'):
                 for source in (canonical, linked):
                     store = SimpleNamespace(root=canonical, source_root=source)
@@ -488,7 +488,18 @@ class OrchestrationTests(unittest.TestCase):
                                       {'id':'defer','text':'Keep the nit open in a recorded follow-up.'}],recommendation=recommendation)
 
     def test_deferred_nit_reaches_ready_and_stays_carried_across_reviews(self):
-        nit=self.finding();blocking={**self.finding(),'id':'finding-two','digest':sha('finding two'),'description':'A blocking gap.'}
+        nit = {**self.finding(), 'severity': 'nit'}
+        blocking = {**self.finding(), 'id': 'finding-two', 'digest': sha('finding two'),
+                    'description': 'A blocking gap.', 'severity': 'blocking'}
+        successor = wf.identity('P')
+        owner = wf.identity('T')
+        unrelated = wf.identity('T')
+        self.context = lambda: {**OrchestrationTests.context(self), 'kind': 'task-group',
+                                'task_ids': [owner, unrelated]}
+        nit['task_id'] = owner
+        self.store.verify_review_deferral_successor = (
+            lambda candidate, digest, task_id, *, allow_history:
+            (candidate, digest, task_id) == (successor, nit['digest'], owner))
         frame=self.reviewed([nit]);frame=self.decision(frame,'finding-resolution',self.resolution_question('defer'),finding_id=nit['id'],answer='defer');before=self.snapshot()
         with self.assertRaisesRegex(flow.OrchestrationError,'recorded follow-up reference'):
             self.change(frame,'resolve',finding_id=nit['id'],disposition='defer',decision_receipt=frame['acceptance'],reference='Deferred.')
@@ -497,14 +508,14 @@ class OrchestrationTests(unittest.TestCase):
                         evidence={'identity':self.identity(),'reference':'Owner scope note R1.'})
         self.assertEqual(self.snapshot(),before)
         frame=self.change(frame,'resolve',finding_id=nit['id'],disposition='defer',decision_receipt=frame['acceptance'],reference='Owner scoped the cosmetic nit out.',
-                          evidence={'identity':self.identity(),'reference':'Follow-up P-fixture records the nit.'})
+                          evidence={'identity':self.identity(),'reference':'The recorded follow-up covers the nit.','successor_id':successor})
         self.assertEqual(frame['phase'],'ready')
-        self.assertEqual(frame['deferred_findings'][nit['id']]['reference'],'Follow-up P-fixture records the nit.')
-        self.assertEqual(flow.open_findings(frame),[])
+        self.assertEqual(frame['deferred_findings'][nit['id']]['reference'],'The recorded follow-up covers the nit.')
+        self.assertEqual(flow.open_findings(self.store, frame),[])
         self.assertFalse(any(row['event']=='fix' for row in frame['history']))
         frame=self.change(frame,'review',identity=self.identity(),review_id='review-two',findings=[nit,blocking],reference='Synthetic second review.')
         self.assertEqual(frame['phase'],'resolution')
-        self.assertEqual([row['id'] for row in flow.open_findings(frame)],[blocking['id']])
+        self.assertEqual([row['id'] for row in flow.open_findings(self.store, frame)],[blocking['id']])
         frame=self.decision(frame,'finding-resolution',self.resolution_question('reject'),finding_id=blocking['id'],answer='reject')
         with self.assertRaisesRegex(flow.OrchestrationError,'Only an open current review finding'):
             self.change(frame,'resolve',finding_id=nit['id'],disposition='reject',decision_receipt=frame['acceptance'],reference='Wrong.',
@@ -514,9 +525,51 @@ class OrchestrationTests(unittest.TestCase):
         self.assertEqual(frame['phase'],'re-review')
         frame=self.change(frame,'review',identity=self.identity(),review_id='review-three',findings=[nit],reference='Synthetic review keeps the nit.')
         self.assertEqual(frame['phase'],'ready')
-        changed={**nit,'digest':sha('changed nit')}
-        frame=self.change(frame,'review',identity=self.identity(),review_id='review-four',findings=[changed],reference='Synthetic review changes the nit.')
-        self.assertEqual(frame['phase'],'resolution')
+        before = self.snapshot()
+        for changed in ({**nit, 'description': 'A different nonblocking defect.'},
+                        {**nit, 'severity': 'blocking'}):
+            with self.assertRaisesRegex(flow.OrchestrationError, 'requires a new digest'):
+                self.change(frame, 'review', identity=self.identity(), review_id='review-reused-digest',
+                            findings=[changed], reference='The changed finding reused its old digest.')
+            self.assertEqual(self.snapshot(), before)
+        frame = self.change(frame, 'review', identity=self.identity(), review_id='review-omitted',
+                            findings=[], reference='The verified successor still covers the nit.')
+        self.store.verify_review_deferral_successor = lambda *args, **kwargs: False
+        self.assertEqual(self.action(frame)['action'], 'prerequisite')
+        blocking_nit = {**nit, 'digest': sha('new blocking finding'), 'severity': 'blocking'}
+        with self.assertRaisesRegex(flow.OrchestrationError, 'exact owning task'):
+            self.change(frame, 'review', identity=self.identity(), review_id='review-wrong-owner',
+                        findings=[{**blocking_nit, 'task_id':unrelated}],
+                        reference='The revised obligation stays with the original task.')
+        frame = self.change(frame, 'review', identity=self.identity(), review_id='review-blocking',
+                            findings=[blocking_nit], reference='The revised finding is now blocking.')
+        self.assertEqual(frame['phase'], 'resolution')
+        self.assertEqual(flow.open_findings(self.store, frame), [blocking_nit])
+        with self.assertRaisesRegex(flow.OrchestrationError, 'cannot erase'):
+            self.change(frame, 'review', identity=self.identity(), review_id='review-four',
+                        findings=[], reference='An unresolved blocking finding cannot be omitted.')
+
+    def test_invalid_deferral_leaves_the_current_obligation_and_metadata_intact(self):
+        for severity, blocking, error in (('blocking', False, 'nonblocking'), (None, False, 'nonblocking'),
+                                          ('nit', True, 'nonblocking'), ('nit', 'true', 'nonblocking'),
+                                          ('nit', False, 'verified open successor')):
+            with self.subTest(severity=severity, blocking=blocking):
+                fixture = OrchestrationTests()
+                fixture.setUp()
+                try:
+                    finding = {**fixture.finding(), 'severity': severity, 'blocking': blocking}
+                    frame = fixture.reviewed([finding])
+                    frame = fixture.decision(frame, 'finding-resolution', fixture.resolution_question('defer'),
+                                             finding_id=finding['id'], answer='defer')
+                    before = fixture.snapshot()
+                    with self.assertRaisesRegex(flow.OrchestrationError, error):
+                        fixture.change(frame, 'resolve', finding_id=finding['id'], disposition='defer',
+                                       decision_receipt=frame['acceptance'], reference='Controlled invalid disposition.',
+                                       evidence={'identity':fixture.identity(), 'reference':'Missing linked successor.',
+                                                 'successor_id':wf.identity('P')})
+                    self.assertEqual(fixture.snapshot(), before)
+                finally:
+                    fixture.doCleanups()
 
     def test_evidence_only_fix_keeps_identity_and_requires_current_artifacts(self):
         finding=self.finding();frame=self.reviewed([finding])
