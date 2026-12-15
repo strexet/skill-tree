@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Read-only change accounting. Run only a separately reviewed, explicitly trusted local generator."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+PREFIX = '.skill-tree/skills/'
+GENERATOR = '.skill-tree/scripts/sync-skill-references.py'
+INPUTS = tuple('.skill-tree/' + folder + '/' for folder in (
+    'common', 'domains', 'templates', 'config', 'src', 'lib', 'bin', 'adapters',
+    'examples/3d/workshop/review', 'tests/fixtures/director'))
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def digest(value):
+    if not isinstance(value, bytes):
+        value = json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(',', ':')).encode()
+    return hashlib.sha256(value).hexdigest()
+
+
+def git(root, *args, data=b''):
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    env.update(GIT_OPTIONAL_LOCKS='0', GIT_NO_LAZY_FETCH='1', GIT_NO_REPLACE_OBJECTS='1')
+    return subprocess.run(['git', '--no-pager', '-C', str(root), *args], input=data, capture_output=True,
+                          check=True, timeout=90, env=env).stdout
+
+
+def tree(root, oid):
+    require(isinstance(oid, str) and re.fullmatch('[a-f0-9]{40}(?:[a-f0-9]{24})?', oid), 'pin exact commits')
+    require(git(root, 'rev-parse', '--verify', oid+'^{commit}').decode().strip() == oid, 'unknown commit')
+    result = {}
+    for entry in git(root, 'ls-tree', '-r', '-z', oid).split(b'\0'):
+        if not entry:
+            continue
+        metadata, raw = entry.split(b'\t', 1)
+        mode, kind, key = metadata.decode().split()
+        path = raw.decode('utf-8')
+        require(not set(path.split('/')).intersection({'', '.', '..', '.git'}) and '\\' not in path
+                and path not in result, 'ambiguous tree path')
+        result[path] = [mode, kind, key]
+    return result
+
+
+def blob_id(data, length):
+    hashfn = hashlib.sha1 if length == 40 else hashlib.sha256
+    return hashfn(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest()
+
+
+def blobs(root, selected):
+    objects = list(dict.fromkeys(value[2] for value in selected.values() if value[1] == 'blob'))
+    if not objects:
+        return {}
+    raw = git(root, 'cat-file', '--batch', data=('\n'.join(objects)+'\n').encode())
+    data = {}
+    pos = 0
+    for oid in objects:
+        line = raw.index(b'\n', pos)
+        observed, kind, size = raw[pos:line].decode().split()
+        require(kind == 'blob' and observed == oid, 'unexpected blob')
+        content = raw[line+1:line+1+int(size)]
+        require(blob_id(content, len(oid)) == oid, 'blob verification failed')
+        data[oid] = content
+        pos = line + 2 + int(size)
+    require(pos == len(raw), 'unexpected trailing blob')
+    return data
+
+
+def pinned(query):
+    require(set(query) == {'root', 'target', 'head'}, 'pin one repository, target and head')
+    root = Path(query['root'])
+    require(root.is_absolute() and root.resolve(strict=True) == root
+            and Path(git(root, 'rev-parse', '--show-toplevel').decode().strip()).resolve() == root,
+            'use the canonical checkout root')
+    return root, {key: tree(root, query[key]) for key in ('target', 'head')}
+
+
+def inputs(entries):
+    source = {p: v for p, v in entries.items() if p.startswith(INPUTS) or p == GENERATOR}
+    require(GENERATOR in source and '.skill-tree/config/resource-map.json' in source,
+            'generator and resource map required')
+    require(all(v[0] in ('100644', '100755') and v[1] == 'blob' for v in source.values()),
+            'unsupported generator source')
+    return source
+
+
+def interpreter(name):
+    exe = shutil.which(name)
+    require(exe is not None, 'missing local runtime')
+    path = Path(exe).resolve()
+    return dict(path=str(path), sha256=digest(path.read_bytes()))
+
+
+def inventory(query):
+    _, revisions = pinned(query)
+    info = dict(version=1, **query, python=interpreter(sys.executable), node=interpreter('node'),
+                sources={k: digest(inputs(v)) for k, v in revisions.items()},
+                trees={k: digest(v) for k, v in revisions.items()})
+    return dict(**info, pin=digest(info))
+
+
+def rebuild(source, data, runtime, width):
+    """Use empty output directories. A temporary tree is not a security sandbox."""
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work).resolve()
+        for name, (mode, _, oid) in source.items():
+            dest = root / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with dest.open('xb') as handle:
+                handle.write(data[oid])
+            dest.chmod(int(mode[-3:], 8))
+        env = {'HOME': work, 'TMPDIR': work, 'LANG': 'en_US.UTF-8', 'PYTHONDONTWRITEBYTECODE': '1',
+               'PATH': os.pathsep.join([str(Path(runtime['node']['path']).parent), os.defpath])}
+        subprocess.run([runtime['python']['path'], '-I', '-B', GENERATOR], cwd=root, env=env, timeout=150,
+                       capture_output=True, check=True)
+        result = {}
+        output = root / PREFIX
+        require(output.is_dir() and not output.is_symlink() and output.resolve() == output, 'missing output')
+        for path in output.rglob('*'):
+            require(not path.is_symlink(), 'unsupported generated link')
+            if path.is_dir():
+                continue
+            require(path.is_file(), 'unsupported generated kind')
+            name = path.relative_to(root).as_posix()
+            mode = '100755' if path.stat().st_mode & 0o100 else '100644'
+            result[name] = [mode, 'blob', blob_id(path.read_bytes(), width)]
+        require(result, 'empty generated inventory')
+        return result
+
+
+def derivations(query, trusted):
+    info = inventory(query)
+    require(info['pin'] == trusted, 'independently review and pin current generator inputs before local execution')
+    root, revisions = pinned(query)
+    verified = {}
+    differences = set()
+    union = set()
+    cache = {}
+    for key, entries in revisions.items():
+        source = inputs(entries)
+        identity = digest(source)
+        require(identity == info['sources'][key], 'stale generator inputs')
+        if identity not in cache:
+            contents = blobs(root, source)
+            first, second = [rebuild(source, contents, info, len(query[key])) for _ in range(2)]
+            require(first == second, 'unstable generator, expand all changes')
+            cache[identity] = first
+        expected = cache[identity]
+        actual = {p: v for p, v in entries.items() if p.startswith(PREFIX)}
+        paths = set(actual) | set(expected)
+        union.update(paths)
+        mismatches = {p for p in paths if actual.get(p) != expected.get(p)}
+        differences.update(mismatches)
+        verified[key] = dict(expected=digest(expected), actual=digest(actual), files=len(actual),
+                             expected_files=len(expected), discrepancies=len(mismatches))
+    require(inventory(query) == info, 'refresh changed toolchain')
+    result = dict(pin=trusted, revisions=verified, status='partial' if differences else 'verified',
+                  direct=sorted(differences), matched=len(union - differences))
+    return dict(**result, proof=digest(result)), union - differences
+
+
+def generated(query, trusted):
+    return derivations(query, trusted)[0]
+
+
+def unique(pairs):
+    require(len(dict(pairs)) == len(pairs), 'duplicate JSON field')
+    return dict(pairs)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('command', choices=['inventory', 'generated'])
+    parser.add_argument('--input', type=Path, required=True)
+    parser.add_argument('--trusted-inputs', help='reviewed local generator input pin authorizing code execution')
+    args = parser.parse_args()
+    try:
+        query = json.loads(args.input.read_bytes(), object_pairs_hook=unique)
+        if args.command == 'inventory':
+            result = inventory(query)
+        else:
+            result = generated(query, args.trusted_inputs)
+        print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as error:
+        parser.exit(2, 'Review the complete original material. ' + str(error) + '\n')
+
+
+if __name__ == '__main__':
+    main()
