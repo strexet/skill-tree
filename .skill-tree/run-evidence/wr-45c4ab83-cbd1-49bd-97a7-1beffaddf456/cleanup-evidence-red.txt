@@ -1,0 +1,61 @@
+.EEE.E
+======================================================================
+ERROR: test_one_legacy_commit_with_current_revalidation (__main__.CleanupEvidenceTests.test_one_legacy_commit_with_current_revalidation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<checkout>/.skill-tree/tests/test-cleanup-evidence.py", line 64, in test_one_legacy_commit_with_current_revalidation
+    self.assertEqual(self.verify(self.root), [])
+                     ^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/.skill-tree/tests/test-cleanup-evidence.py", line 48, in verify
+    return wf.cleanup_source_evidence(self.store, self.run, self.head, checkout=checkout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/.skill-tree/common/scripts/workflow-state.py", line 4030, in cleanup_source_evidence
+    raise WorkflowError('Required evidence is unavailable at the recorded source commit: '+str(relative))
+workspace_workflow.WorkflowError: Required evidence is unavailable at the recorded source commit: shared.md
+
+======================================================================
+ERROR: test_private_control_requires_exact_provenance_and_safe_bytes (__main__.CleanupEvidenceTests.test_private_control_requires_exact_provenance_and_safe_bytes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<checkout>/.skill-tree/tests/test-cleanup-evidence.py", line 129, in test_private_control_requires_exact_provenance_and_safe_bytes
+    self.assertTrue(self.verify())
+                    ^^^^^^^^^^^^^
+  File "<checkout>/.skill-tree/tests/test-cleanup-evidence.py", line 48, in verify
+    return wf.cleanup_source_evidence(self.store, self.run, self.head, checkout=checkout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/.skill-tree/common/scripts/workflow-state.py", line 4030, in cleanup_source_evidence
+    raise WorkflowError('Required evidence is unavailable at the recorded source commit: '+str(relative))
+workspace_workflow.WorkflowError: Required evidence is unavailable at the recorded source commit: .skill-tree/run-evidence/wr-441945a4-9830-4c34-b9be-5995a3fb17ca/probe-red.txt
+
+======================================================================
+ERROR: test_private_red_control_remains_readable_and_is_never_final_evidence (__main__.CleanupEvidenceTests.test_private_red_control_remains_readable_and_is_never_final_evidence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<checkout>/.skill-tree/tests/test-cleanup-evidence.py", line 112, in test_private_red_control_remains_readable_and_is_never_final_evidence
+    records = self.verify(self.root)
+              ^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/.skill-tree/tests/test-cleanup-evidence.py", line 48, in verify
+    return wf.cleanup_source_evidence(self.store, self.run, self.head, checkout=checkout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/.skill-tree/common/scripts/workflow-state.py", line 4030, in cleanup_source_evidence
+    raise WorkflowError('Required evidence is unavailable at the recorded source commit: '+str(relative))
+workspace_workflow.WorkflowError: Required evidence is unavailable at the recorded source commit: .skill-tree/run-evidence/wr-e7924e83-f4db-41b4-9704-c4af3d4fbdfc/probe-red.txt
+
+======================================================================
+ERROR: test_scoped_outcome_and_history_use_the_accepted_commit (__main__.CleanupEvidenceTests.test_scoped_outcome_and_history_use_the_accepted_commit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<checkout>/.skill-tree/tests/test-cleanup-evidence.py", line 56, in test_scoped_outcome_and_history_use_the_accepted_commit
+    self.assertEqual(self.verify(), [])
+                     ^^^^^^^^^^^^^
+  File "<checkout>/.skill-tree/tests/test-cleanup-evidence.py", line 48, in verify
+    return wf.cleanup_source_evidence(self.store, self.run, self.head, checkout=checkout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/.skill-tree/common/scripts/workflow-state.py", line 4030, in cleanup_source_evidence
+    raise WorkflowError('Required evidence is unavailable at the recorded source commit: '+str(relative))
+workspace_workflow.WorkflowError: Required evidence is unavailable at the recorded source commit: shared.md
+
+----------------------------------------------------------------------
+Ran 6 tests in 7.513s
+
+FAILED (errors=4)
