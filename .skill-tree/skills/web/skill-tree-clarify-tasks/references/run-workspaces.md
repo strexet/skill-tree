@@ -22,6 +22,12 @@ Before reservation, preserve both existing checkouts and the exact task selectio
 
 Before `start` reserves claims, a branch or a worktree, an installed project checks the installation profile committed at the selected base against the canonical provider scope. The owned installer applies the same inherited-profile rule that initial profile admission uses. A base profile with a destination outside the canonical destinations or providers, or with a bundle path outside the owned maintenance bundle, stops the start before any claim. A base without a committed profile passes. A repository-local admission skips the preflight. A local base is checked inside the queue writer before the reservation is saved. A remote base is fetched before the writer into a uniquely named private ref under `refs/skill-tree/preflight/`, and the start deletes that ref after the check. Provisioning checks the resolved remote base again before Git creates the worktree. A conflict at that point releases the untouched reservation, the private provision ref and the pending worktree locator entry. The preflight covers conflicting destinations and bundle paths only. Tracked-file differences, ownership conflicts and plugin generation checks remain part of `prepare-worktree-profile`.
 
+### Access recovery
+
+A failed remote Git preflight identifies the failed operation before reservation. Check network access, remote read credentials and local Git permissions. Retry `start` with the original selection. A successful query with no matching branch reports a missing remote target. Verify the selected base branch before retrying.
+
+A write denial at the linked checkout installation lock occurs after reservation. Restore write access to the linked checkout and repeat the recorded `prepare-worktree-profile` handoff with the original run ID. Keep the existing branch, worktree and claims. An occupied lock follows the existing lock recovery procedure. Preserve the lock until the owner releases the lock.
+
 ### Rebinding a pending initial profile
 
 A canonical installation update after reservation makes `prepare-worktree-profile` stop with a canonical profile generation error that names `rebind-initial-profile`. From the canonical checkout, run `workflow-state.py rebind-initial-profile <canonical-root> --run-id WR-<uuid> --input <rebind.json>`. The input object holds `expected_original_profile_sha256`, the source profile digest recorded by the run, and `expected_source_profile_sha256`, the digest of the current canonical profile.

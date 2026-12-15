@@ -489,7 +489,7 @@ function acquireInstallationLock(filename,message){
  }
 }
 
-function locked(root,action,{recoverPending=true,recoverPluginPending=true,onPending,setup,beforeRecovery}={}){
+function locked(root,action,{recoverPending=true,recoverPluginPending=true,onPending,setup,beforeRecovery,initialProfile=false}={}){
  const owner=queueRoot(root),barrier=owner!==root?c.safe(owner,INSTALL+'/.install-lock'):null;
  const lock=c.safe(root,INSTALL+'/.install-lock');
  const identity=c.json({pid:process.pid,host:require('node:os').hostname()});
@@ -500,9 +500,17 @@ function locked(root,action,{recoverPending=true,recoverPluginPending=true,onPen
    barrierFd=acquireInstallationLock(barrier,'Canonical installation lock exists');
    fs.writeFileSync(barrierFd,identity);
   }
-  fs.mkdirSync(path.dirname(lock),{recursive:true});
-  fd=acquireInstallationLock(lock,'Installation lock exists; inspect PID/host before explicit removal');
-  fs.writeFileSync(fd,identity);
+  try{
+   fs.mkdirSync(path.dirname(lock),{recursive:true});
+   fd=acquireInstallationLock(lock,'Installation lock exists; inspect PID/host before explicit removal');
+   fs.writeFileSync(fd,identity);
+  }catch(error){
+   if(initialProfile && ['EPERM','EACCES','EROFS'].includes(error.code)){
+    throw Error('Initial profile setup cannot write the linked checkout installation lock ('+error.code+'). '+
+     'Restore write access to the linked checkout and retry prepare-worktree-profile with the original run ID.');
+   }
+   throw error;
+  }
   if(fs.existsSync(c.safe(owner,'.skill-tree/.writer-lock')))throw Error('Workflow writer lock exists; reach a cleanup/handoff boundary before installation');
   beforeRecovery?.();
   const session=setup?beginSetupOperation(root,setup):null;
@@ -840,7 +848,7 @@ function install(root,source,flavor,selections,options={}){
   return {profile:result.profile,delta:result.delta,action:result.delta.length?'installed':'verified no-op current',
    navigation_refresh:navigationRefresh(root,result.profile)};
  },{recoverPending:options.recoverPending,recoverPluginPending:options.recoverPluginPending,
-    beforeRecovery:options.beforeActivationRecovery,
+    beforeRecovery:options.beforeActivationRecovery,initialProfile:Object.hasOwn(options,INITIAL_WORKTREE_PROFILE),
     setup:Object.hasOwn(options,INITIAL_WORKTREE_PROFILE)?undefined:setup});
 }
 function uninstall(root,selections,options={}){

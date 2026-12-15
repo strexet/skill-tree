@@ -678,11 +678,21 @@ def preflight_remote_base(store, admission, payload):
     if remote.startswith('-') or remote not in git(store.root, 'remote').splitlines():
         raise RunError('Unknown remote')
     ref = 'refs/heads/' + base
-    if not git(store.root, 'ls-remote', '--refs', remote, ref):
-        return
+
+    def probe(operation, *args):
+        try:
+            return git(store.root, operation, *args)
+        except (RunError, OSError, subprocess.TimeoutExpired):
+            # Neither remote arguments nor transport diagnostics belong in the handoff.
+            raise RunError('Remote Git preflight failed before reservation (' + operation + '). '
+                           'Check network access, remote read credentials and local Git permissions, '
+                           'then retry start with the same selection.') from None
+
+    if not probe('ls-remote', '--refs', remote, ref):
+        raise MissingWorkspaceTarget('The exact remote target branch does not exist')
     private_ref = 'refs/skill-tree/preflight/' + str(uuid.uuid4())
     try:
-        git(store.root, 'fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', remote, ref + ':' + private_ref)
+        probe('fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', remote, ref + ':' + private_ref)
         store.base_profile_preflight(admission, git(store.root, 'rev-parse', '--verify', private_ref + '^{commit}'))
     finally:
         if git(store.root, 'for-each-ref', '--format=%(refname)', private_ref):

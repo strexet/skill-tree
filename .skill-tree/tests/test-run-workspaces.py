@@ -508,6 +508,90 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
         self.assertEqual(self.store.state.read_bytes(), before)
         self.assertEqual(canonical_profile.read_bytes(), original)
 
+    def test_remote_preflight_reports_access_before_reservation(self):
+        self.install_web_project()
+        task = self.task('Check the remote before reservation')
+        original = self.store.state.read_bytes()
+        refs = self.call(self.root, 'show-ref')
+        git = ws.git
+
+        def start(**options):
+            return wf.start(wf.Store(self.root, neutral=True), 'next', task,
+                            workspace={'implementation_operation': 'work-through-next',
+                                       'delivery_authorization': {'pr': True, 'target_branch': 'develop',
+                                                                  'instruction': 'Fixture remote review.'}, **options})
+
+        def fail(root, *args, **kwargs):
+            if args[0] == operation:
+                raise failure
+            return git(root, *args, **kwargs)
+
+        for operation, failure in (('ls-remote', ws.RunError('private-remote-detail')),
+                                   ('fetch', subprocess.TimeoutExpired(['private-remote-detail'], 45))):
+            with patch.object(ws, 'git', side_effect=fail):
+                with self.assertRaisesRegex(ws.RunError, 'Remote Git preflight.*before reservation') as caught:
+                    start()
+                self.assertIn(operation, str(caught.exception))
+                self.assertIn('retry start', str(caught.exception))
+                self.assertNotIn('private-remote-detail', str(caught.exception))
+            self.assertEqual(self.store.state.read_bytes(), original)
+            self.assertEqual(self.call(self.root, 'show-ref'), refs)
+            self.assertEqual(ws.runtime(self.root)['worktrees'], {})
+        with self.assertRaisesRegex(ws.MissingWorkspaceTarget, 'branch does not exist'):
+            start(base_branch='missing-target')
+        self.assertFalse(self.store.load()['run_registry']['claims'])
+        self.assertEqual(self.call(self.root, 'show-ref'), refs)
+
+    def test_profile_write_denial_preserves_the_original_handoff(self):
+        run, task, path, profile, original, _ = self.installed_web_profile_fixture()
+        selected = wf.Store(path, run['id'])
+        lock = path / '.skill-tree/installation/.install-lock'
+        before = self.store.state.read_bytes()
+        handoff = wf.advance(selected)['profile_handoff']
+        execute = subprocess.run
+
+        def deny(argv, *args, **kwargs):
+            if argv[:2] == ['node', '-e'] and argv[-2:] == ['install', 'initial']:
+                # Deny only the actual linked checkout lock, even under a privileged test runner.
+                prelude = """
+                const targetLock = %s;
+                const files = require('node:fs');
+                const open = files.openSync;
+                files.openSync = function(filename, flags, ...rest) {
+                  if (filename === targetLock && flags === 'wx') {
+                    throw Object.assign(Error('private-path-detail'), {code: %s});
+                  }
+                  return open.call(this, filename, flags, ...rest);
+                };
+                """ % (json.dumps(str(lock)), json.dumps(code))
+                argv = [*argv[:2], prelude + argv[2], *argv[3:]]
+            return execute(argv, *args, **kwargs)
+
+        for code in ('EPERM', 'EACCES', 'EROFS'):
+            with patch.object(subprocess, 'run', side_effect=deny):
+                with self.assertRaisesRegex(wf.WorkflowError, 'Initial profile.*linked checkout') as caught:
+                    wf.prepare_worktree_profile(selected)
+            self.assertNotIsInstance(caught.exception, wf.InstallationLockBusy)
+            self.assertIn(code, str(caught.exception))
+            self.assertIn('prepare-worktree-profile', str(caught.exception))
+            self.assertNotIn('private-path-detail', str(caught.exception))
+            self.assertEqual(self.store.state.read_bytes(), before)
+            self.assertEqual(wf.advance(selected)['profile_handoff'], handoff)
+            self.assertFalse((profile.parent / lock.name).exists())
+            self.assertEqual(list(lock.parent.iterdir()), [])
+            self.assertEqual(profile.read_bytes(), original)
+        lock.write_text('existing owner')
+        try:
+            with self.assertRaisesRegex(wf.InstallationLockBusy, 'after release'):
+                wf.prepare_worktree_profile(selected)
+            self.assertEqual(lock.read_text(), 'existing owner')
+        finally:
+            lock.unlink()
+        self.assertEqual(wf.prepare_worktree_profile(selected)['run_id'], run['id'])
+        state = selected.load()
+        self.assertEqual(state['run_registry']['claims'], {task: run['id']})
+        self.assertEqual(state['active_run']['initial_profile']['status'], 'admitted')
+
     def test_rejected_and_interrupted_profile_setup_keep_the_exact_run(self):
         run, task, path, canonical_profile, original, canonical_branch = self.installed_web_profile_fixture()
         store = wf.Store(path,run['id'])
