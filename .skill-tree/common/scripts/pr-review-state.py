@@ -154,7 +154,29 @@ def current_pr_instruction(raw, text):
     return text
 
 
-def parameters(current_branch, payload):
+def checkout_delivery(root, current_branch):
+    """Use only the original canonical queue and this exact registered source checkout."""
+    root = Path(root).resolve()
+    canonical = ws.canonical(root)
+    if canonical == root:
+        return None
+    locator = ws.runtime(canonical) or {}
+    owners = [rid for rid, path in locator.get('worktrees', {}).items() if str(root) == path]
+    if not owners:
+        return None
+    if len(owners) != 1:
+        raise ReviewError('Ambiguous delivery checkout ownership')
+    wf = owned_module('pr_delivery_workflow', Path(__file__).with_name('workflow-state.py'))
+    state = wf.Store(canonical,neutral=True).load()
+    registry = state.get('run_registry') or {}
+    run = registry.get('runs',{}).get(owners[0])
+    if (not run or locator.get('queue_id') != registry.get('queue_id')
+            or run.get('workspace',{}).get('branch') != current_branch):
+        raise ReviewError('The retained source branch or delivery owner changed')
+    return run
+
+
+def parameters(current_branch, payload, *, root=None):
     raw=instruction_lines(payload.get('instruction','')) if payload.get('instruction_origin','owner')=='owner' else ''
     text=instructions(raw)
     original=current_pr_instruction(raw,text)
@@ -194,7 +216,13 @@ def parameters(current_branch, payload):
         if not target:raise ReviewError('An explicit named target branch is required')
         choices['target_branch'].append(target[2] or target[3])
     result={}
-    for key,default in [('source_branch',current_branch),('target_branch','develop')]:
+    run = checkout_delivery(root, current_branch) if root is not None else None
+    delivery = (run or {}).get('delivery', {})
+    grant = delivery.get('authorization', {})
+    default_target = grant.get('target_branch') if grant.get('pr') else None
+    if not default_target and not choices['target_branch']:
+        default_target = ws.integration_branch(ws.canonical(root)) if root is not None else ws.DEFAULT_INTEGRATION_BRANCH
+    for key,default in [('source_branch',current_branch),('target_branch',default_target)]:
         values=set(choices[key])
         if len(values)>1:raise ReviewError('Conflicting '+key+' instructions require clarification')
         result[key]=next(iter(values)) if values else default
@@ -208,6 +236,10 @@ def parameters(current_branch, payload):
     result['merge']=bool(positive)
     result['merge_explicit']=bool(positive or negative)
     result['target_explicit']=bool(choices['target_branch'])
+    if delivery.get('final_qualification'):
+        if (result['target_branch'] != bound_delivery_target(run) or
+                result['merge'] and grant.get('merge') is not True):
+            raise ReviewError('The Full Cycle target and merge consent must match the original grant')
     result['authorization']={'pr':payload.get('instruction_origin','owner')=='owner','merge':bool(positive),'origin':payload.get('instruction_origin','owner'),'instruction_digest':digest(text),'target_branch':result['target_branch']}
     return result
 
@@ -321,7 +353,7 @@ def selected_owned_profile_entries(selected):
 def preflight(root,payload):
     root=Path(root).resolve();ws.unfinished(root)
     current=ws.git(root,'symbolic-ref','--quiet','--short','HEAD')
-    params=parameters(current,payload)
+    params=parameters(current,payload,root=root)
     if current!=params['source_branch']:raise ReviewError('Select the source branch worktree before publication')
     status=[entry for entry in ws.local_git(root,'status','--porcelain','-z').stdout.split(b'\0') if entry]
     if status and set(status)-owned_profile_entries(root):raise ReviewError('Dirty worktree; preserve unrelated changes and make authorized scoped commits first')
@@ -709,6 +741,8 @@ def requires_director_merge_commit(run):
 def bound_delivery_target(run):
     local_review = run.get('reviewed_local_delivery') or {}
     delivery = run.get('delivery', {})
+    if delivery.get('final_qualification'):
+        return delivery['final_qualification']['target_branch']
     legacy_receipt = (delivery.get('implementation_receipt_sha256')
                       and delivery.get('reviewed_source', {}).get('source_head'))
     if ws.local_merge_order(run) or legacy_receipt or local_review.get('merge_at_finish') or requires_director_merge_commit(run):
@@ -781,8 +815,12 @@ def bind_full_cycle_qualification(record, run, snapshot, payload, params=None):
             or workspace.get('remote')!=snapshot['remote']
             or workspace.get('remote_id')!=snapshot.get('remote_id')):
         raise ReviewError('Full Cycle qualification requires the exact run source and repository')
+    grant=run['delivery'].get('authorization',{})
+    if policy is not None and (grant.get('target_branch') != policy.get('target_branch')
+            or workspace.get('base_branch') != policy.get('target_branch')
+            or (params or {}).get('authorization',{}).get('merge') and grant.get('merge') is not True):
+        raise ReviewError('The Full Cycle target and merge consent must match the original grant')
     if policy is None:
-        grant=run['delivery'].get('authorization',{})
         instruction=payload.get('instruction','')
         original=grant.get('owner_instruction')
         if (selected!=run['id'] or params is None or payload.get('instruction_origin')!='owner'
@@ -3446,7 +3484,7 @@ def dispatch(args):
             raise ReviewError('A source checkout selection applies to an existing exact review publication')
         if explicit_source and {'package_root','run_overrides'} & payload.keys():
             raise ReviewError('An isolated review keeps the original package and overrides')
-        if args.command=='parameters':result=parameters(payload.get('current_branch',ws.git(root,'symbolic-ref','--short','HEAD')),payload)
+        if args.command=='parameters':result=parameters(payload.get('current_branch',ws.git(root,'symbolic-ref','--short','HEAD')),payload,root=root)
         elif args.command=='preflight':
             result=existing_source_preflight(root,payload,args.publication_id) if explicit_source else preflight(root,payload)
         elif args.command=='prepare-handoff':
@@ -3567,7 +3605,7 @@ def dispatch(args):
                         guard_creation_observation(record, snapshot)
                         verify_creation_repository(canonical, record, snapshot['pr'])
                     if args.command=='init':
-                        params=parameters(snapshot['source_branch'],payload)
+                        params=parameters(snapshot['source_branch'],payload,root=root)
                         if params['source_branch']!=snapshot['source_branch'] or params['target_branch']!=snapshot['target_branch']:raise ReviewError('Publication parameter/snapshot identity conflict')
                         retarget=bool(record and record['identity']['target_branch']!=snapshot['target_branch'])
                         result=reconcile(record,snapshot,retarget=params if args.publication_id else None) if record else new_record(snapshot,params)

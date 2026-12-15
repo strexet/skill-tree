@@ -152,6 +152,8 @@ def task_preview(D, director_root, summary, request, operation, mode):
     text = store.text()
     all_tasks = D.WF.parse(text)
     tasks = [task for task in all_tasks if task['queue'] == queue]
+    if operation.startswith('implement-'):
+        summary['target_branch'] = D.WS.integration_branch(store.root, request.get('target_branch'))
     requested = request.get('task_ids')
     if requested is not None:
         D._require(queue is not None and isinstance(requested, list) and requested
@@ -186,7 +188,7 @@ def task_preview(D, director_root, summary, request, operation, mode):
     if operation == 'implement-all' and mode == 'director' and required_effect in project['allowed_effects']:
         selection = D._run_helper(D.DirectorRegistry(director_root), 'managed-selection',
                                   {'checkout': project['checkout'], 'queue_id': project['queue_id'],
-                                   'task_ids': requested})
+                                   'task_ids': requested, 'target_branch':summary['target_branch']})
         D._require(selection['queue_sha256'] == D.WF.digest(text.encode()),
                    'Managed queue changed during route preview. Refresh the project preview.')
         summary['managed_selection'] = selection
@@ -350,7 +352,7 @@ def preview(D, root, workspace, settings, profile, products, request):
     if isinstance(request, dict) and 'request_text' in request:
         core, _ = installed_operations(D, root)
         return recommend_request(D, workspace, products, core, request)
-    D._object(request, {'operation'}, {'project_id', 'route', 'task_ids', 'full_cycle'})
+    D._object(request, {'operation'}, {'project_id', 'route', 'task_ids', 'full_cycle', 'target_branch'})
     operation, mode = request['operation'], request.get('route', 'director')
     D._require(isinstance(operation, str) and mode in ('director', 'direct'), 'Select a known operation and route')
     core, director = installed_operations(D, root)
@@ -361,6 +363,10 @@ def preview(D, root, workspace, settings, profile, products, request):
                    and 'task_ids' not in request, 'A combined Full Cycle requires one exact registered project route')
         D._object(request['full_cycle'], {'intake_batch_id', 'items', 'full_cycle_partition'})
     op = CORE_TASK_ROUTES.get(operation, operation)
+    if 'target_branch' in request:
+        D._require((op in ('implement-next','implement-all') or ALIASES.get(operation,operation) == 'skill-tree-full-cycle')
+                   and isinstance(request['target_branch'], str) and request['target_branch'],
+                   'Select an integration target for an implementation route')
     summary = {'route':mode, 'operation':operation}
     if operation == 'package-update':
         D._require(mode == 'director' and 'task_ids' not in request,
@@ -444,6 +450,8 @@ def preview(D, root, workspace, settings, profile, products, request):
         limitations = [] if mode == 'direct' else ['requires-exact-child-scope-and-effect-authorization']
         result = {**summary, 'execution': execution, 'status': 'preview', 'child_skill': package,
                   'limitations': limitations}
+        if ALIASES.get(operation,operation) == 'skill-tree-full-cycle':
+            result['target_branch'] = D.WS.integration_branch(Path(project['checkout']), request.get('target_branch'))
         if partitioned:
             effects = REQUEST_ROUTES['fresh-implementation'][1]
             missing = [effect for effect in effects if effect not in project['allowed_effects']]

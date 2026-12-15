@@ -187,3 +187,7 @@ On failure, inspect the reported stage and occurrence. An unreachable original l
 ### Undelivered upgrade reports
 
 Run `update-status` with `{"outbox":true}` to list recorded update failures without sending data. A queued occurrence has no confirmed Pending task. Use `update-report` with the original operation and occurrence IDs and the verified source binding for authorized delivery. An acknowledged report supplies the original queue and Pending IDs for `decision-trace`.
+
+## Select an integration branch
+
+Create `.skill-tree/integration.json` at the canonical project root with `{"integration_branch":"main"}` or another named branch. The file belongs to the project, outside generated packages. An absent setting selects `develop`. Use `target_branch` for a single run without changing the setting. The separate Director service setting selects the maintenance clone branch at creation. Verify the pinned maintenance branch before changing a service configuration.

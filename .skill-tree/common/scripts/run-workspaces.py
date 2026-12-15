@@ -335,6 +335,61 @@ def branch(root, name):
     git(root, 'check-ref-format', '--branch', name)
     return name
 
+DEFAULT_INTEGRATION_BRANCH = 'develop'
+
+
+def integration_branch(root, override=None):
+    """Resolve the target once at admission. Project configuration stays outside the installer."""
+    root = Path(root)
+    if override is None:
+        path = root/'.skill-tree/integration.json'
+        if path.parent.is_symlink() or path.is_symlink():
+            raise RunError('The project integration setting requires an owned regular file')
+        if not path.exists():
+            return DEFAULT_INTEGRATION_BRANCH
+        if not path.is_file():
+            raise RunError('The project integration setting requires an owned regular file')
+        try:
+            setting = json.loads(path.read_bytes())
+        except (OSError,ValueError) as error:
+            raise RunError('Unreadable project integration branch') from error
+        if not isinstance(setting,dict) or set(setting) != {'integration_branch'}:
+            raise RunError('Set one integration_branch in .skill-tree/integration.json')
+        override = setting['integration_branch']
+    if (not isinstance(override,str) or not override or override.startswith(('refs/', '-', '@{'))
+            or override in {'HEAD','@'} or '\0' in override):
+        raise RunError('Select a named integration branch')
+    return branch(root, override)
+
+
+def launch_targets(root, options):
+    """Resolve a single launch without changing the owner request or the project default."""
+    result = deepcopy(options)
+    if 'expected_base_commit' in result and not re.fullmatch(r'[0-9a-f]{40}(?:[0-9a-f]{24})?', str(result['expected_base_commit'])):
+        raise RunError('Select an exact qualified base commit')
+    grant = result.get('delivery_authorization', {})
+    if not isinstance(grant, dict):
+        raise RunError('A delivery grant requires an object')
+    cycle = 'full_cycle_delivery' in result or 'full_cycle_wave' in result
+    explicit = [row['target_branch'] for row in (result, grant) if 'target_branch' in row]
+    if explicit and (not all(isinstance(value, str) and value for value in explicit)
+                     or len(set(explicit)) != 1):
+        raise RunError('Conflicting or missing launch target branch')
+    if cycle or grant.get('pr') is True or 'target_branch' in result:
+        target = integration_branch(root, explicit[0] if explicit else None)
+        if cycle and result.get('base_branch', target) != target:
+            raise RunError('Full Cycle requires one authorized base and delivery target')
+        if grant:
+            grant['target_branch'] = target
+        result.setdefault('base_branch', target)
+        result.pop('target_branch', None)
+    return result
+
+
+def launch_base(root, payload):
+    return branch(root,payload['base_branch']) if 'base_branch' in payload else integration_branch(root)
+
+
 def working_branch(root, run_id, payload):
     name = payload.get('branch', payload.get('branch_prefix', 'skill-tree/') + run_id.lower())
     return branch(root, name)
@@ -344,13 +399,15 @@ def workspace_identity(store, rid, payload, existing=False, launch=None, defer_f
         base = launch['ref'].removeprefix('refs/heads/')
         if payload.get('base_branch', base) != base:
             raise RunError('Reviewed local delivery starts from the checked-out launch branch')
+        if payload.get('expected_base_commit',launch['head']) != launch['head']:
+            raise RunError('The qualified local launch commit changed')
         working = working_branch(store.root, rid, payload)
         if working == base:
             raise RunError('The run branch must differ from the checked-out launch branch')
         return {'repo_id':repo_id(store.root),'remote':None,'remote_id':None,'base_branch':base,
                 'base_commit':launch['head'],'branch':working,'worktree_id':rid,'local_base':True}
 
-    remote = payload.get('remote', 'origin'); base = branch(store.root, payload.get('base_branch', 'develop'))
+    remote = payload.get('remote', 'origin'); base = launch_base(store.root, payload)
     if remote.startswith('-') or remote not in git(store.root, 'remote').splitlines():
         raise RunError('Unknown remote')
     url = git(store.root, 'remote', 'get-url', remote)
@@ -366,6 +423,8 @@ def workspace_identity(store, rid, payload, existing=False, launch=None, defer_f
             git(store.root, 'fetch', '--no-tags', remote)
         ref = 'refs/remotes/'+remote+'/'+base
     commit = None if defer_fetch and not payload.get('local_base') else git(store.root, 'rev-parse', '--verify', ref+'^{commit}')
+    if commit and payload.get('expected_base_commit',commit) != commit:
+        raise RunError('The qualified implementation base changed')
     working = working_branch(store.root, rid, payload)
     if working == base:
         raise RunError('Working branch differs from base_branch')
@@ -661,10 +720,17 @@ def remote_target(root, spec):
 
 def preflight_remote_base(store, admission, payload):
     """Check the remote base profile before claims through a private ref removed afterwards."""
+    if 'expected_base_commit' in payload and not payload.get('local_base'):
+        remote = payload.get('remote','origin')
+        if remote.startswith('-') or remote not in git(store.root,'remote').splitlines():
+            raise RunError('Unknown remote')
+        spec = {'remote':remote, 'base_branch':launch_base(store.root,payload)}
+        if remote_target(store.root,spec) != payload['expected_base_commit']:
+            raise RunError('The qualified remote target changed before admission')
     if admission['identity'] == 'repository-local' or payload.get('local_base') or not runtime(store.root):
         return
     remote = payload.get('remote', 'origin')
-    base = branch(store.root, payload.get('base_branch', 'develop'))
+    base = launch_base(store.root, payload)
     if remote.startswith('-') or remote not in git(store.root, 'remote').splitlines():
         raise RunError('Unknown remote')
     ref = 'refs/heads/' + base
@@ -744,6 +810,10 @@ def finish_provisioning(store, rid, path):
     if not spec['local_base']:
         try:
             target = remote_target(store.root, spec)
+            if original['provisioning'].get('expected_base_commit',target) != target:
+                if spec['base_commit'] is None:
+                    release_untouched()
+                raise RunError('The qualified remote target changed after admission')
         except MissingWorkspaceTarget:
             if spec['base_commit'] is None:
                 # A successful query with zero matches cannot start this controller.

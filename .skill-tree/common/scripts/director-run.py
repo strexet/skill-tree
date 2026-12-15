@@ -17,7 +17,7 @@ COMMANDS = {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume'
 EFFECTS = {'intake': 'intake', 'process': 'process', 'start': 'launch'}
 SELECTOR = {'objective_id', 'plan_id', 'plan_revision'}
 GUARD = {'director_run_id', 'expected_run_sha256'}
-START_OPTIONS = {'expected_source_hash', 'base_branch', 'branch', 'worktree', 'remote', 'local_base',
+START_OPTIONS = {'expected_source_hash', 'base_branch', 'target_branch', 'branch', 'worktree', 'remote', 'local_base',
                  'local_base_authorization', 'branch_prefix'}
 RECOVERABLE_EFFECT_ERRORS = (ValueError, OSError, TimeoutExpired)
 SUPERVISED_LIVE = {'assigned', 'running', 'stalled'}
@@ -110,6 +110,14 @@ def _assignments_complete(state):
     """An unmanaged run ends when every planned assignment has a verified completion receipt."""
     return ('implement_all' not in state and bool(state['assignments'])
             and all(item.get('completed') for item in state['assignments'].values()))
+
+
+def _managed_target(root, override=None):
+    branch = D.WS.integration_branch(root, override)
+    target = D.WS.checked_out_branch(root)
+    D._require(target['ref'] == 'refs/heads/' + branch,
+               f"Managed Implement All requires target {branch} checked out. Found {target['ref']}.")
+    return target
 
 
 def _event(run, event, **fields):
@@ -386,7 +394,7 @@ class DirectorRun:
                 'queue_sha256': snapshot['queue_sha256'], 'target': target}
 
     def _freeze_managed_scope(self, options, assignments, chosen, authority):
-        D._object(options, {'expected_source_hash', 'workers'}, {'snapshot_ids'})
+        D._object(options, {'expected_source_hash', 'workers'}, {'snapshot_ids', 'target_branch'})
         workers = options['workers']
         D._require(type(workers) is int and workers > 0 and D._sha(options['expected_source_hash']),
                    'Implement All requires a positive worker limit and the inspected queue digest')
@@ -400,7 +408,12 @@ class DirectorRun:
         root = owners.pop()
         queue_id = queues.pop()
         child = D.WF.Store(root, neutral=True)
-        target = D.WS.checked_out_branch(root)
+        branches = {spec.get('target_branch') for spec in selected.values()}
+        D._require(len(branches) == 1, 'Managed assignments must share one qualified target branch')
+        branch = branches.pop()
+        target = _managed_target(root, options.get('target_branch', branch))
+        D._require(branch is None or target['ref'] == 'refs/heads/' + branch,
+                   'Managed target differs from the frozen assignment branch')
         guard = self._managed_selection_guard(child, queue_id, target)
         text = child.text()
         D._require(D.WF.digest(text.encode()) == options['expected_source_hash'],
@@ -426,7 +439,9 @@ class DirectorRun:
                        and spec['workspace'] == 'recorded-worktree'
                        and spec['child']['body_sha256'] == D.WF.digest(task['body'].encode()),
                        'A managed assignment must authorize the exact task and preserve the Core dependency edges')
-        D._require(all(spec['area']['qualification']['head'] == target['head'] for spec in selected.values()),
+        D._require(all(spec['area']['qualification']['head'] == target['head']
+                       and spec['area']['qualification'].get('ref', target['ref']) == target['ref']
+                       and not spec['area']['qualification'].get('warning') for spec in selected.values()),
                    'The original managed target moved after plan qualification')
         D._require(self._managed_selection_guard(child, queue_id, target) == guard,
                    'Managed Implement All inputs changed during admission. Refresh the project preview.')
@@ -1426,6 +1441,18 @@ class DirectorRun:
             return requested, None
         D._require(spec['workspace'] == 'recorded-worktree' and set(requested) <= START_OPTIONS,
                    'Directed start requires the planned owned worktree and bounded launch options')
+        if 'target_branch' in spec:
+            target = spec['target_branch']
+            proof = spec['area']['qualification']
+            D._require(proof.get('warning') != 'target-unavailable' and requested.get('target_branch', target) == target,
+                       'Directed launch requires the available frozen target branch')
+            requested = {**requested, 'target_branch': target}
+            if not managed and requested.get('base_branch', target) == target:
+                # Managed runs pin each subsequent launch to the incorporated frontier.
+                # A separately selected implementation base has its own Core identity.
+                requested['expected_base_commit'] = proof['head']
+        else:
+            D._require('target_branch' not in requested, 'Freeze a plan with the selected target branch before launch')
         if candidate is not None:
             if managed:
                 self._managed_assignment_paths(spec, child, candidate)
@@ -2156,8 +2183,10 @@ def run(registry, planner, command, payload, *, compact_receipts=None):
             current = approved_head(root)
             D._require(D.WS.checked_out_branch(root)['head'] == current, 'Managed target changed after incorporation inspection')
             qualified_head = identity['qualification']['head']
+        frozen = identity['qualification']
         qualification = sources.qualify(area, assignment['capability'], qualified_head=qualified_head,
-                                        profile_transition=profile_transition)
+                                        profile_transition=profile_transition, legacy='ref' not in frozen,
+                                        target_branch=frozen.get('target_branch'))
         D._require(qualification == identity['qualification'],
                    'The planned child source, profile or capability qualification changed')
         D._require(set(assignment['effects']) <= set(area['allowed_effects']), 'Registered area effect authority changed')
@@ -2178,7 +2207,7 @@ def run(registry, planner, command, payload, *, compact_receipts=None):
     engine = DirectorRun(registry, planner.frozen, check_area, check_current, verify_pin, handoffs.superseded_assignments)
     if command == 'managed-selection':
         child = D.WF.Store(Path(payload['checkout']), neutral=True)
-        target = D.WS.checked_out_branch(child.root)
+        target = _managed_target(child.root, payload.get('target_branch'))
         return engine.managed_selection(child, payload['queue_id'], target, payload.get('task_ids'))
     if command == 'run-status':
         return engine.status(payload, compact_receipts=compact_receipts)

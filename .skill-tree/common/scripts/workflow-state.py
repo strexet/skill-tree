@@ -2623,6 +2623,7 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
             store.guard(options['expected_source_hash'])
     if {'topic', 'intake_batch_ids', 'group'} & options.keys():
         raise WorkflowError('Resolve group filters before start and pass the exact snapshot IDs and source hash')
+    options=workspaces.launch_targets(store.root,options)
     operation=options.get('implementation_operation')
     grant=options.get('delivery_authorization',{})
     if isinstance(grant,dict) and grant.get('merge') is True and grant.get('pr') is not True:
@@ -2634,7 +2635,7 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
                 or not store.neutral or store.run_id or options.get('local_base')
                 or not options.get('expected_source_hash') or not isinstance(grant,dict)
                 or grant.get('pr') is not True or type(grant.get('merge')) is not bool
-                or grant.get('target_branch')!='develop' or options.get('base_branch','develop')!='develop'
+                or not grant.get('target_branch') or grant['target_branch']!=options.get('base_branch')
                 or not isinstance(grant.get('owner_instruction'),str) or not grant['owner_instruction'].strip()):
             raise WorkflowError('Full Cycle delivery requires the standalone remote route and the original owner grant')
     if 'full_cycle_wave' in options:
@@ -2642,7 +2643,8 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
         if (wave!={'slots':2} or mode!='all' or selector or operation or not store.neutral or store.run_id
                 or not isinstance(options.get('snapshot_ids'),list) or len(options['snapshot_ids'])<2
                 or not options.get('expected_source_hash') or not isinstance(authorization,dict)
-                or authorization.get('pr') is not True or authorization.get('target_branch')!='develop'
+                or authorization.get('pr') is not True or type(authorization.get('merge')) is not bool
+                or options.get('local_base') or authorization.get('target_branch')!=options.get('base_branch')
                 or not isinstance(authorization.get('owner_instruction',authorization.get('instruction')),str)
                 or not authorization.get('owner_instruction',authorization.get('instruction')).strip()):
             raise WorkflowError('Full Cycle waves require two slots, exact roots, a verified queue and the original Full Cycle PR grant')
@@ -2732,7 +2734,8 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
             if managed_queue_guard is not None:
                 run['delivery']['required_merge_method']='merge'
             workspaces.reserve_initial_profile(store,run,path,done)
-            run['provisioning'] = {'queue_id': registry['queue_id'], 'git_storage':workspaces.provision_storage_id(store.root),
+            run['provisioning'] = {**({'expected_base_commit':options['expected_base_commit']} if 'expected_base_commit' in options else {}),
+                                   'queue_id': registry['queue_id'], 'git_storage':workspaces.provision_storage_id(store.root),
                                    'sources':store.provision_sources(text, run),
                                    'claims':sorted(set(run['admitted_task_ids']) - done)}
             if dispatch:
