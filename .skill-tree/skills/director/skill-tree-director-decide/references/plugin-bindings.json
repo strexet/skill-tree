@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "e0b5a6bf40f396e0988d372f1a6ed6894da8afff4974c89fc074cb5a67d3f63a",
+  "identity": "b779d5406859c636f185e6e8cd4712b456f15e3f2009b157ad30dbdfdca89057",
   "operation": "skill-tree-director-decide",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "ac5844aec5849e011c0779757c9f5fdbf45daf91fa9bcc07d4f83a195377ccb2",
     "agents/openai.yaml": "5ec2b2b2bed42854dc439d6b2f91381cc6ea5e7e4857814d614657de346f01b2",
-    "references/decision-governance.md": "b22c4e3581badb27b6f23294f0079e7a63669abd99e0e6c5a2617a5097d785d3",
+    "references/decision-governance.md": "e1a8b837a0f1e9ee44275fdf856c048cc1842f38523112261a1526ffc6acec0f",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/director-capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
     "references/director-workflow.md": "0ee028211edffb165b9613daeeb5f020bdc8730f1ef07f23bb834c60558822d4",
@@ -3778,7 +3778,7 @@
     "scripts/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
     "scripts/runtime/common/scripts/context-search.py": "6fd5830f2be9d707dab5347fdcf1c01be8716dc8ce5f183c3120e9af28e2f4f0",
     "scripts/runtime/common/scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
-    "scripts/runtime/common/scripts/decision-orchestration.py": "f62178b41469fa6329a0415901e4b71a070bcee6c5b9ecbfa0d578e2809593dd",
+    "scripts/runtime/common/scripts/decision-orchestration.py": "9e521c5415f47caa372a4c6d9bea91818e71756cd5e624e5a5fc9367a90769f9",
     "scripts/runtime/common/scripts/director-dispatch.py": "e5666d5640aa3bcc507bbc20ce772549461f798d42715d5f4fdf59d0e486d440",
     "scripts/runtime/common/scripts/director-handoff.py": "73746f063f2c00a94d64ebed9307d736cddcf9d9b232005edb38c680bc6c5bd6",
     "scripts/runtime/common/scripts/director-objectives.py": "18a0e664d1eb9074983a22abf27ecb4076d2bd1b3d24ed6cac5ace41f459f373",
@@ -3795,7 +3795,7 @@
     "scripts/runtime/common/scripts/run-workspaces.py": "c0d2453ba1e57a269e083bd01abbe46bea58ba77a6f79de522bd57bda126123e",
     "scripts/runtime/common/scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/runtime/common/scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
-    "scripts/runtime/common/scripts/workflow-state.py": "eb26b9371ec634d32443352c9374f2723f4d98c9149589b6bbdc66847a4e5b04",
+    "scripts/runtime/common/scripts/workflow-state.py": "78d1e9c70a91aecc2c12419572f8538bb2dc864f2c367732fe97b2a9a1ba48a7",
     "scripts/runtime/lib/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
     "scripts/runtime/lib/composer.js": "b2fc106dc9f6cc5999238321c2437222e7ad76cdffd6bb4b312a0300f532ed03",
     "scripts/runtime/lib/development-policies.js": "9d3036e0dd2b2aaf070f3ec92f9e1d6d6830fe35cd8ebb1a78135c3ad792a2fd",

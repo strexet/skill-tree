@@ -277,10 +277,45 @@ def deferred_findings(frame):
     return frame.get('deferred_findings') or {}
 
 
-def open_findings(frame):
-    """Current review findings that no earlier accepted deferral carries with the same digest."""
-    deferred=deferred_findings(frame)
-    return [row for row in (frame['review'] or {}).get('findings',[]) if deferred.get(row['id'],{}).get('digest')!=row['digest']]
+def tracked_findings(frame):
+    findings = {row['id']: row for row in (frame.get('review') or {}).get('findings', [])}
+    for finding_id, deferred in deferred_findings(frame).items():
+        finding = deferred.get('finding') or {
+            'id': finding_id, 'digest': deferred['digest'], 'description': deferred['description'],
+        }
+        findings.setdefault(finding_id, finding)
+    return list(findings.values())
+
+
+def nonblocking(finding):
+    return (finding.get('severity') in ('nit', 'nonblocking', 'non-blocking')
+            and finding.get('blocking', False) is False)
+
+
+def finding_owner(frame, finding):
+    task_ids = frame['context'].get('task_ids', [])
+    owner = finding.get('task_id', task_ids[0] if len(task_ids) == 1 else None)
+    return owner if owner in task_ids else None
+
+
+def verified_deferral(store, frame, finding, successor_id, *, allow_history):
+    owner = finding_owner(frame, finding)
+    verify = getattr(store, 'verify_review_deferral_successor', None)
+    if not nonblocking(finding) or owner is None or verify is None:
+        return False
+    return verify(successor_id, finding['digest'], owner, allow_history=allow_history)
+
+
+def open_findings(store, frame):
+    """Keep earlier deferred findings until the same current obligation has a verified successor."""
+    deferred = deferred_findings(frame)
+    unresolved = []
+    for finding in tracked_findings(frame):
+        carried = deferred.get(finding['id'], {})
+        if (carried.get('finding') != finding
+                or not verified_deferral(store, frame, finding, carried.get('successor_id'), allow_history=True)):
+            unresolved.append(finding)
+    return unresolved
 
 
 def evidence_artifacts(store,value):
@@ -312,6 +347,9 @@ def next_value(store,frame):
     if frame['phase'] in {'implement','checks','review','resolution','fix','re-review','ready'}:
         try:fresh_plan(store,frame)
         except (OrchestrationError,dg.DecisionError) as error:return {**result,'action':'prerequisite','prerequisites':[str(error)]}
+    if frame['phase'] == 'ready' and open_findings(store, frame):
+        return {**result, 'action': 'prerequisite',
+                'prerequisites': ['A deferred obligation requires renewed review with a verified successor.']}
     decision=ledger(store,frame)
     if not decision:return {**result,'action':'phase'}
     result['decision_hash']=decision['decision_hash'];result['decision_id']=decision['id']
@@ -522,28 +560,86 @@ def mutate(store,command,payload):
                 clear_decision(store,frame);fresh_plan(store,frame);fresh_resolutions(store,frame);current=identity(payload.get('identity'));require(frame['phase'] in {'review','re-review','resolution','ready'} and current==frame['identity'] and frame['checks'] and frame['checks']['passed'] and frame['checks']['identity']==current and frame['checks']['required_checks_digest']==digest(frame['plan']['required_checks']),'Full review requires passing current checks and current plan/source identity')
                 findings=payload.get('findings');require(isinstance(findings,list) and all(isinstance(v,dict) and text(v.get('id')) and text(v.get('description')) and isinstance(v.get('digest'),str) and dg.SHA.fullmatch(v['digest']) for v in findings) and len({v['id'] for v in findings})==len(findings) and text(payload.get('review_id')) and text(payload.get('reference')),'A current full review requires exact findings and actual evidence')
                 review={'id':payload['review_id'],'identity':current,'findings':deepcopy(findings),'reference':payload['reference']};review['digest']=digest({k:v for k,v in review.items() if k!='reference'})
-                if frame['review']:
-                    retained={(v['id'],v['digest']) for v in findings};required={(v['id'],v['digest']) for v in open_findings(frame) if frame['resolutions'].get(v['id'],{}).get('disposition') not in {'reject','defer'}};require(required<=retained,'A repeated same-source review cannot erase unresolved or unfixed findings')
-                    if review['digest']==frame['review']['digest']:return deepcopy(frame)
-                meaningful=not frame['review'] or digest({'identity':current,'findings':findings})!=review_obligations(frame);detail={'previous_review':deepcopy(frame['review']),'previous_resolutions':deepcopy(frame['resolutions'])};frame.update(review=review,resolutions={},question_decision_id=None,question_context=None,acceptance=None,prepared_actor=None);frame['phase']='resolution' if open_findings(frame) else 'ready'
-                if meaningful:progress(frame)
+                carried = deferred_findings(frame)
+                revised = set()
+                for finding in findings:
+                    previous = carried.get(finding['id'], {}).get('finding')
+                    if previous is None or previous == finding:
+                        continue
+                    require(previous['digest'] != finding['digest'],
+                            'A changed finding requires a new digest before review')
+                    owner = finding_owner(frame, finding)
+                    require(owner is not None and owner == finding_owner(frame, previous),
+                            'A revised deferred finding must keep its exact owning task')
+                    revised.add(finding['id'])
+                required = {(row['id'], row['digest']) for row in open_findings(store, frame)
+                            if row['id'] not in revised
+                            and frame['resolutions'].get(row['id'], {}).get('disposition') != 'reject'}
+                retained = {(row['id'], row['digest']) for row in findings}
+                require(required <= retained, 'A repeated review cannot erase an unresolved or unfixed finding')
+                if (frame['review'] and review['digest'] == frame['review']['digest']
+                        and not (frame['phase'] == 'ready' and required)):
+                    return deepcopy(frame)
+                meaningful = not frame['review'] or digest({'identity':current,'findings':findings}) != review_obligations(frame)
+                detail = {'previous_review': deepcopy(frame['review']),
+                          'previous_resolutions': deepcopy(frame['resolutions'])}
+                frame.update(review=review, resolutions={}, question_decision_id=None,
+                             question_context=None, acceptance=None, prepared_actor=None)
+                frame['phase'] = 'resolution' if open_findings(store, frame) else 'ready'
+                if meaningful:
+                    progress(frame)
             elif command=='resolve':
-                clear_decision(store,frame);fresh_plan(store,frame);require(frame['phase']=='resolution' and text(payload.get('reference')),'Current finding resolution requires evidence');finding_id=payload.get('finding_id');disposition=payload.get('disposition');require(disposition in {'fix','reject','defer'},'A finding requires explicit fix, evidenced rejection or recorded deferral');finding=next((v for v in open_findings(frame) if v['id']==finding_id),None);require(finding is not None,'Only an open current review finding requires resolution');receipt=accepted(store,frame,payload.get('decision_receipt'),'finding-resolution','technical',finding_id);require(receipt['answer']==disposition,'Finding disposition differs from the actual accepted decision')
-                if disposition=='reject':require(isinstance(payload.get('evidence'),dict) and text(payload['evidence'].get('reference')) and payload['evidence'].get('identity')==frame['identity'],'Rejected findings require concrete evidence for the current source identity')
-                if disposition=='defer':require(isinstance(payload.get('evidence'),dict) and text(payload['evidence'].get('reference')) and payload['evidence'].get('identity')==frame['identity'],'Deferred findings require the recorded follow-up reference for the current source identity')
-                resolution={'disposition':disposition,'receipt':receipt,'reference':payload['reference'],'evidence':deepcopy(payload.get('evidence'))};previous=frame['resolutions'].get(finding_id)
-                if previous:
-                    require(previous['disposition']==disposition and previous['receipt']==receipt and previous['evidence']==resolution['evidence'],'A settled finding cannot be overwritten within the current review');return deepcopy(frame)
-                frame['resolutions'][finding_id]=resolution
-                if len(frame['resolutions'])==len(open_findings(frame)):
-                    dispositions={v['disposition'] for v in frame['resolutions'].values()}
-                    for key,value in frame['resolutions'].items():
-                        if value['disposition']=='defer':
-                            row=next(v for v in frame['review']['findings'] if v['id']==key)
-                            frame['deferred_findings']={**deferred_findings(frame),key:{'digest':row['digest'],'description':row['description'],'reference':value['evidence']['reference'],'receipt':deepcopy(value['receipt']),'review_id':frame['review']['id']}}
-                    frame['phase']='fix' if 'fix' in dispositions else 're-review' if 'reject' in dispositions else 'ready'
-                obligation=digest({'review':review_obligations(frame),'finding':finding_id,'disposition':disposition})
-                if obligation not in frame['resolved_obligations']:frame['resolved_obligations'].append(obligation);progress(frame)
+                clear_decision(store, frame)
+                fresh_plan(store, frame)
+                require(frame['phase'] == 'resolution' and text(payload.get('reference')),
+                        'Current finding resolution requires evidence')
+                finding_id = payload.get('finding_id')
+                disposition = payload.get('disposition')
+                require(disposition in {'fix', 'reject', 'defer'},
+                        'A finding requires explicit fix, evidenced rejection or recorded deferral')
+                finding = next((row for row in open_findings(store, frame) if row['id'] == finding_id), None)
+                require(finding is not None, 'Only an open current review finding requires resolution')
+                receipt = accepted(store, frame, payload.get('decision_receipt'),
+                                   'finding-resolution', 'technical', finding_id)
+                require(receipt['answer'] == disposition, 'Finding disposition differs from the actual accepted decision')
+                evidence = payload.get('evidence')
+                current_evidence = (isinstance(evidence, dict) and text(evidence.get('reference'))
+                                    and evidence.get('identity') == frame['identity'])
+                if disposition == 'reject':
+                    require(current_evidence, 'Rejected findings require concrete evidence for the current source identity')
+                deferred = dict(deferred_findings(frame))
+                if disposition == 'defer':
+                    require(nonblocking(finding), 'Only explicitly nonblocking findings may be deferred')
+                    require(current_evidence, 'Deferred findings require the recorded follow-up reference for the current source identity')
+                    successor_id = evidence.get('successor_id')
+                    require(verified_deferral(store, frame, finding, successor_id, allow_history=False),
+                            'Deferred findings require a verified open successor bound to the exact finding and task')
+                    deferred[finding_id] = {'digest': finding['digest'], 'description': finding['description'],
+                                            'reference': evidence['reference'], 'receipt': deepcopy(receipt),
+                                            'review_id': frame['review']['id'], 'successor_id': successor_id,
+                                            'finding': deepcopy(finding)}
+                else:
+                    deferred.pop(finding_id, None)
+                resolution = {'disposition': disposition, 'receipt': receipt, 'reference': payload['reference'],
+                              'evidence': deepcopy(evidence)}
+                previous = frame['resolutions'].get(finding_id)
+                if previous and previous['disposition'] != 'defer':
+                    require(previous['disposition'] == disposition and previous['receipt'] == receipt
+                            and previous['evidence'] == resolution['evidence'],
+                            'A settled finding cannot be overwritten within the current review')
+                    return deepcopy(frame)
+                frame['resolutions'][finding_id] = resolution
+                frame['deferred_findings'] = deferred
+                pending = {row['id'] for row in open_findings(store, frame)}
+                resolutions = frame['resolutions']
+                if all(key in resolutions and resolutions[key]['disposition'] != 'defer' for key in pending):
+                    dispositions = {resolutions[key]['disposition'] for key in pending}
+                    frame['phase'] = 'fix' if 'fix' in dispositions else 're-review' if 'reject' in dispositions else 'ready'
+                obligation = digest({'review': review_obligations(frame), 'finding': finding_id,
+                                     'disposition': disposition})
+                if obligation not in frame['resolved_obligations']:
+                    frame['resolved_obligations'].append(obligation)
+                    progress(frame)
             elif command=='fix':
                 clear_decision(store,frame);fresh_plan(store,frame);fresh_resolutions(store,frame);require(frame['phase']=='fix' and text(payload.get('reference')),'Only accepted current findings authorize the fix phase');ids=payload.get('fixed_ids');require(isinstance(ids,list) and len(ids)==len(set(ids)) and set(ids)=={key for key,value in frame['resolutions'].items() if value['disposition']=='fix'},'Fix evidence must cover exactly the accepted findings');current=identity(payload.get('identity'));detail={'review':deepcopy(frame['review']),'resolutions':deepcopy(frame['resolutions'])}
                 if 'evidence_artifacts' in payload:

@@ -35,6 +35,12 @@ When a completed operation leads to new local repository development, offer the 
 
 While owner input is pending, continue independent authorized work when possible and keep the blocked work separate. Preserve the current checkpoint and existing continuation and approval rules. When the owner already supplied the exact choice or authorization, proceed within the authorized scope.
 
+## Deferring a review finding
+
+Only an explicitly nonblocking finding can be deferred. Record the related follow-up through canonical intake. Use the reviewed task as the direct parent. A review covering several tasks must name the owning task in the finding's `task_id`. Include a `Review finding SHA-256 <digest>` bullet in the source evidence. Keep the marker and parent association when promoting the follow-up. Supply the exact open Pending or Ready ID as `evidence.successor_id`, alongside current review identity and concrete reference, after the finding-bound disposition is accepted.
+
+Core checks the successor and scope during resolution, later review and completion. A unique promoted follow-up can preserve the original Pending lineage when the finding marker survives. A completed successor also requires a registered completion proof binding the finding marker, reviewed task and Pending origin. A missing, ambiguous or mismatched successor leaves the finding unresolved. A later review may omit a verified deferral while the obligation remains recorded. A finding with changed content requires a new digest. Loss of the successor still blocks completion. A finding that becomes blocking needs current resolution. Earlier unverified deferral receipts remain available as history and require current review before reuse.
+
 ## Actual actor handoff
 
 The host supplies a separate resolver context for Auto decisions. Significant decisions require an independent critic. Substantive disagreement requires an independent arbiter. Reusing an executor, actor or context under another label supplies no independence. Actual host tools create and execute actor contexts outside metadata writer locks; the Python helper prepares and validates records rather than invoking a native tool.

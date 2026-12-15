@@ -1997,11 +1997,18 @@ sys.stdin.readline()
         return self.review_change(frame,'accept-decision')
 
     def test_task_completion_records_a_deferred_review_nit(self):
-        tid=self.task();identity,receipt=self.review_candidate(tid)
+        tid = self.task()
+        nit_digest = wf.digest(b'nit')
+        successor = wf.intake(self.store, {'title': 'Correct the evidence label',
+            'description': 'Correct the incorrect image list label.',
+            'expected_behavior': 'Name the exact image list.',
+            'relation': 'followup', 'related_task_id': tid, 'root_task_id': tid,
+            'source': 'Review finding SHA-256 '+nit_digest})['id']
+        identity,receipt=self.review_candidate(tid)
         frame=self.review_frame({'kind':'task','task_ids':[tid]},identity,kinds=('specification-acceptance','technical'))
         request={'id':'behavior','task_id':tid,'check_id':'behavior','attempt_id':receipt['attempt_id']}
         frame=self.review_change(frame,'checks',identity=identity,reused_checks=[request])
-        nit={'id':'N1','description':'The evidence label names the wrong image list.','digest':wf.digest(b'nit')}
+        nit={'id':'N1','description':'The evidence label names the wrong image list.','digest':nit_digest,'severity':'nit'}
         frame=self.review_change(frame,'review',identity=identity,review_id='RV-fixture',findings=[nit],reference='Fixture review.')
         completion={'task_id':tid,'review_id':frame['id'],'outcome':'The observable value remains preserved.',
                     'acceptance':[{'criterion':'Preserve the value.','result':'pass','evidence':['report.json']}],
@@ -2011,13 +2018,95 @@ sys.stdin.readline()
         frame=self.owner_decision(frame,'defer',purpose='finding-resolution',finding_id='N1',question={
             'id':'n1','kind':'technical','text':'Resolve N1?','recommendation':'defer',
             'options':[{'id':'fix','text':'Fix.'},{'id':'reject','text':'Reject.'},{'id':'defer','text':'Defer to the follow-up.'}]})
-        frame=self.review_change(frame,'resolve',finding_id='N1',disposition='defer',decision_receipt=frame['acceptance'],
-                                 reference='Owner scoped the label out.',evidence={'identity':identity,'reference':'Follow-up P-fixture.'})
+        fields = {'finding_id':'N1','disposition':'defer','decision_receipt':frame['acceptance'],
+                  'reference':'Owner scoped the label out.'}
+        evidence = {'identity':identity,'reference':'The related follow-up records the evidence label.'}
+        with self.assertRaisesRegex(wf.WorkflowError, 'verified open successor'):
+            self.review_change(frame,'resolve',**fields,evidence={**evidence,'successor_id':wf.identity('P')})
+        source = self.store.source_root/'source.py'
+        original = source.read_bytes()
+        source.write_text('value = 3\n')
+        with self.assertRaisesRegex(wf.WorkflowError, 'current sealed task candidate'):
+            self.review_change(frame,'resolve',**fields,evidence={**evidence,'successor_id':successor})
+        source.write_bytes(original)
+        frame = self.review_change(frame,'resolve',**fields,evidence={**evidence,'successor_id':successor})
         self.assertEqual(frame['phase'],'ready')
+        frame = self.review_change(frame, 'review', identity=identity, review_id='RV-later', findings=[],
+                                   reference='Later review retains the verified deferred obligation.')
+        self.assertEqual(frame['phase'],'ready')
+        current = self.store.text()
+        self.store.future.write_text(wf.remove(current, {successor}))
+        with self.assertRaisesRegex(wf.WorkflowError, 'current clean implementation review'):
+            wf.complete(self.store, completion)
+        with self.assertRaisesRegex(wf.WorkflowError, 'cannot erase'):
+            self.review_change(frame, 'review', identity=identity, review_id='RV-erasure', findings=[],
+                               reference='The missing successor would leave an unresolved obligation.')
+        ledger = self.store.owned(wf.OUTCOME_LEDGER)
+        ledger.parent.mkdir(parents=True, exist_ok=True)
+        self.assertFalse(ledger.exists())
+        ledger.write_text(json.dumps({'id':wf.identity('O'), 'task_id':wf.identity('T'),
+            'parent_pending_ids':[successor], 'related_task_id':tid, 'disposition':'completed',
+            'review_finding_sha256s':[nit_digest]})+'\n')
+        with self.assertRaisesRegex(wf.WorkflowError, 'current clean implementation review'):
+            wf.complete(self.store, completion)
+        ledger.unlink()
+        self.store.future.write_text(current)
         outcome=wf.complete(self.store,completion)
         self.assertEqual(outcome['deferred_review_findings'],[{'id':'N1','description':nit['description'],
-                                                                'reference':'Follow-up P-fixture.','review_id':'RV-fixture'}])
+            'reference':evidence['reference'],'review_id':'RV-fixture','successor_id':successor,
+            'finding_sha256':nit_digest}])
         self.assertEqual(outcome['task_git_commit']['deferred_review_findings'],outcome['deferred_review_findings'])
+
+    def test_verified_deferral_successor_retains_exact_promotion_and_completion_lineage(self):
+        parent = self.task('Parent reviewed task')
+        unrelated = self.task('Unrelated reviewed task')
+        finding_digest = wf.digest(b'original finding')
+        marker = 'Review finding SHA-256 '+finding_digest
+        intake = wf.intake(self.store, {'title': 'Resolve the linked fixture',
+            'description': 'Apply the required correction.', 'expected_behavior': 'Preserve the expected value.',
+            'relation': 'followup', 'related_task_id': parent, 'root_task_id': parent,'source':marker})
+        pid = intake['id']
+        verify = self.store.verify_review_deferral_successor
+        self.assertTrue(verify(pid, finding_digest, parent, allow_history=False))
+        self.assertFalse(verify(pid, finding_digest, unrelated, allow_history=False))
+        self.assertFalse(verify(pid, wf.digest(b'other finding'), parent, allow_history=False))
+
+        helper = wf.owned_module('skill_tree_decision_orchestration',
+                                 Path(wf.__file__).with_name('decision-orchestration.py'))
+        frame = {'context': {'kind':'controller', 'task_ids':[parent, unrelated]}}
+        finding = {'digest': finding_digest, 'severity':'nit'}
+        self.assertFalse(helper.verified_deferral(self.store, frame, finding, pid, allow_history=False))
+        self.assertFalse(helper.verified_deferral(self.store, frame, {**finding, 'task_id':unrelated},
+                                                  pid, allow_history=False))
+        self.assertTrue(helper.verified_deferral(self.store, frame, {**finding, 'task_id':parent},
+                                                 pid, allow_history=False))
+
+        parent_body = wf.resolve(wf.parse(self.store.text()), [parent])[0]['body']
+        body = parent_body[parent_body.index('Goal:'):].rstrip()+'\n\nSource:\n- '+marker+'\n'
+        r = wf.process(self.store, {'selectors':[pid],
+            'dispositions':{pid:{'status':'promoted','reason':'Follow-up source and checks are known.'}},
+            'tasks':[{'title':'Implement the linked fixture','body':body,'parent_pending_ids':[pid]}]})
+        child, = r['created_ids']
+        self.assertFalse(verify(pid, finding_digest, parent, allow_history=False))
+        self.assertTrue(verify(pid, finding_digest, parent, allow_history=True))
+        self.assertTrue(verify(child, finding_digest, parent, allow_history=False))
+        identity, receipt = self.review_candidate(child, controller=True)
+        frame = self.review_frame({'kind':'task','task_ids':[child]}, identity)
+        request = {'id':'behavior','task_id':child,'check_id':'behavior','attempt_id':receipt['attempt_id']}
+        frame = self.review_change(frame, 'checks', identity=identity, reused_checks=[request])
+        frame = self.review_change(frame, 'review', identity=identity, review_id='RV-successor',
+                                   findings=[], reference='The completed successor has a current clean review.')
+        result = wf.complete(self.store, {'task_id':child, 'review_id':frame['id'],
+            'outcome':'The scoped value remains visible.',
+            'acceptance':[{'criterion':'Preserve the value.','result':'pass','evidence':['report.json']}],
+            'source_fingerprints':wf.fingerprints(self.store,['source.py'])})
+        self.assertEqual(result['review_finding_sha256s'], [finding_digest])
+        verify = self.store.verify_review_deferral_successor
+        self.assertTrue(verify(pid, finding_digest, parent, allow_history=True))
+        self.assertTrue(verify(child, finding_digest, parent, allow_history=True))
+        self.assertFalse(verify(child, finding_digest, unrelated, allow_history=True))
+        with patch.object(self.store, 'outcomes', return_value=[{**result, 'related_task_id':unrelated}]):
+            self.assertFalse(verify(child, finding_digest, unrelated, allow_history=True))
 
     def test_task_completion_commit_carries_validated_caller_trailers(self):
         tid=self.task();identity,receipt=self.review_candidate(tid)
