@@ -431,6 +431,360 @@ def compare(experiment):
             'factor_still_needed': target / ratio if ratio else None, 'target_met': ratio >= target if ratio else None}
 
 
+def _number(value):
+    return type(value) in (float, int) and 0 <= value < float('inf')
+
+
+def _label(value):
+    if not isinstance(value, str) or not value.strip() or len(value) > 512:
+        raise ValueError('Missing or oversized identity')
+    return value
+
+
+def _seconds(intervals):
+    # Wall span is observable. Durations on different lanes can overlap.
+    lanes = {k: [] for k in ('model', 'queue', 'local', 'owner')}
+    for lane, left, right in intervals:
+        if lane not in lanes or not _number(left) or not _number(right) or left > right:
+            raise ValueError('Invalid monotonic interval')
+        lanes[lane].append((left, right))
+
+    def length(rows):
+        last = total = 0
+        for a, b in sorted(rows):
+            total += max(0, b - max(a, last))
+            last = max(last, b)
+        return total
+
+    all_rows = [r for rows in lanes.values() for r in rows]
+    if not all_rows:
+        return None
+    span = max(b for _, b in all_rows) - min(a for a, _ in all_rows)
+    return {**{k: length(v) for k, v in lanes.items()}, 'elapsed': span,
+            'unknown': max(0, span - length(all_rows))}
+
+
+def _inventory(parents):
+    known = set()
+    for actor in parents:
+        path = set()
+        while actor is not None and actor not in known:
+            if _label(actor) not in parents or actor in path:
+                raise ValueError('Unresolved or cyclic parent inventory')
+            path.add(actor)
+            actor = parents[actor]
+        known.update(path)
+    return known
+
+
+def ledger(data):
+    """One operation per ledger. Attempts are chronological, usage fields are deltas."""
+    operation = _label(data['operation'])
+    attempts = data['attempts']
+    if not 0 < len(attempts) <= 10000 or len(data['parents']) > 10000:
+        raise ValueError('Attempt or actor count outside ledger limits')
+    inventory = _inventory(data['parents'])
+    actors, seen, attempts_seen, issues = set(), set(), set(), set()
+    cases, intervals, buckets = {}, [], Counter()
+    measured, estimates, prices, states = [], [], [], Counter()
+    for row in attempts:
+        task, context, model, stage, effort, provider = (
+            _label(row[k]) for k in ('task', 'context', 'model', 'stage', 'effort', 'provider'))
+        attempt = row['attempt']
+        if (context not in inventory or row.get('operation', operation) != operation
+                or count(attempt) is None or (task, context, attempt) in attempts_seen):
+            raise ValueError('Invalid or repeated attempt binding')
+        attempts_seen.add((task, context, attempt))
+        actors.add(context)
+        status = row['status']
+        if status not in ('accepted', 'failed', 'cancelled', 'superseded', 'completed'):
+            raise ValueError('Unknown attempt status')
+        states[status] += 1
+        case = cases.setdefault(checksum(task), {'accepted': False, 'attempts': 0, 'gross': 0})
+        if case['accepted']:
+            raise ValueError('An accepted task is terminal')
+        case['attempts'] += 1
+        case['accepted'] = status == 'accepted'
+        samples = {}
+        for request in row['requests']:
+            key = (provider, _label(request['id']))
+            counts = {k: count(request['usage'].get(k)) for k in FIELDS}
+            if (request.get('model') != model or key in seen
+                    or (key in samples and samples[key] != counts)):
+                raise ValueError('Response reuse or conflicting usage')
+            samples[key] = counts
+        seen.update(samples)
+        summed = totals(list(samples.values()))
+        previous = row.get('previous', dict.fromkeys(FIELDS, 0))
+        if (row.get('issues') or not samples or any(
+                n is None or count(previous.get(k)) is None or
+                count(row.get('host', {}).get(k)) != previous[k] + n for k, n in summed.items())):
+            issues.add('partial or unreconciled counters')
+        else:
+            measured.append(summed)
+            gross = sum(summed.values())
+            case['gross'] += gross
+            buckets[checksum([stage, provider, model, effort])] += gross
+            rates = data.get('rates', {}).get(provider + '/' + model)
+            if isinstance(rates, list) and len(rates) == 4 and all(map(_number, rates)):
+                prices.append(sum(summed[k] * r for k, r in zip(FIELDS, rates)) / 1e6)
+        if count(row.get('estimate')) is not None:
+            estimates.append(row['estimate'])
+        intervals.extend(row.get('intervals', []))
+    if actors != inventory:
+        issues.add('unobserved actor')
+    usage_sum = totals(measured)
+    gross = sum(usage_sum.values()) if not issues else None
+    accepted = sum(c['accepted'] for c in cases.values())
+    costs = sorted(c['gross'] for c in cases.values())
+    if issues:
+        for case in cases.values():
+            case['gross'] = None
+    return {'operation': checksum(operation), 'attempts': len(attempts), 'states': dict(states),
+            'actors': len(actors), 'cases': cases, 'accepted': accepted, 'tasks': len(cases),
+            'first_pass': sum(c['accepted'] and c['attempts'] == 1 for c in cases.values()),
+            'p95': costs[(95 * len(costs) - 1) // 100] if not issues else None,
+            'gross': gross, 'usage': usage_sum if not issues else None,
+            'non_read': gross - usage_sum['cache_read'] if not issues else None,
+            'per_accepted': gross / accepted if accepted and not issues else None,
+            'estimate': sum(estimates) if len(estimates) == len(attempts) else None,
+            'usd': sum(prices) if len(prices) == len(attempts) and not issues else None,
+            'by_stage_profile': dict(buckets) if not issues else None,
+            'seconds': _seconds(intervals) if all(a.get('intervals') for a in attempts) else None,
+            'issues': sorted(issues)}
+
+
+def _arm(rows):
+    import statistics
+    times = sorted(r['seconds'] for r in rows if not r['network'])
+    timing = {'flagged': len(rows) - len(times), 'all_seconds': sum(r['seconds'] for r in rows),
+              'median': statistics.median(times) if times else None,
+              'p95': times[(95 * len(times) - 1) // 100] if times else None,
+              'variance': statistics.pvariance(times) if times else None}
+    accepted = sum(r['passed'] and r['mandatory'] for r in rows)
+    gross = sum(r['gross'] for r in rows)
+    return {'gross': gross, 'accepted': accepted, 'timing': timing,
+            'per_accepted': gross / accepted if accepted else None}
+
+
+def paired_outcomes(data):
+    """Fixed-workload analysis. Precommit the design digest independently before collecting trials."""
+    import random
+    design = data['design']
+    control, cases, repeats = design['control'], design['cases'], count(design['repeats'])
+    fields = ('start', 'endpoint', 'permissions', 'checks', 'model', 'effort', 'host', 'phase', 'workload')
+    if (checksum(design) != data['design_sha256'] or not all(_label(control[k]) for k in fields)
+            or not isinstance(cases, dict) or not cases or set(cases).intersection(design['calibration'])
+            or not repeats or repeats * len(cases) != len(data['trials']) or len(data['trials']) > 10000):
+        raise ValueError('Invalid or overlapping cohort')
+    grouped = {(_label(k), i) for k in cases for i in range(repeats)}
+    regressions, deltas = set(), defaultdict(list)
+    for row in data['trials']:
+        key = (row['case'], count(row['repeat']))
+        if (key not in grouped or row['control'] != control or row['regime'] not in ('cold', 'warm')
+                or row['order'] != ('AB', 'BA')[key[1] % 2]):
+            raise ValueError('Duplicate, unmatched, reordered or invalid pair')
+        grouped.remove(key)
+        a, b = row['baseline'], row['candidate']
+        for arm in (a, b):
+            if (not count(arm['gross']) or not _number(arm['seconds'])
+                    or any(type(arm[k]) is not bool for k in ('passed', 'mandatory', 'network'))
+                    or len(arm['blind']) != 3 or not all(_number(s) and s <= 100 for s in arm['blind'])):
+                raise ValueError('Missing cost or invalid quality or timing evidence')
+        score_change = (sum(b['blind']) - sum(a['blind'])) / 3
+        if not b['mandatory'] or (a['passed'] and not b['passed']) or score_change < -2:
+            regressions.add(key[0])
+        deltas[key[0]].append((a['gross'] - b['gross'], score_change))
+    stats = {k: _arm([r[k] for r in data['trials']]) for k in ('baseline', 'candidate')}
+    a, b = (stats[k]['per_accepted'] for k in ('baseline', 'candidate'))
+    ratio = a / b if a and b else None
+    per_case = {k: [sum(z) / repeats for z in zip(*deltas[k])] for k in sorted(deltas)}
+    # Clustered bootstrap, deterministic for replay. Repeats never increase the independent case count.
+    rng = random.Random(1729)
+    effects = list(per_case.values())
+    samples = [sum(row[0] for row in rng.choices(effects, k=len(effects))) / len(effects)
+               for _ in range(1000)]
+    lower = sorted(samples)[49]
+    supported = (not regressions and len(effects) >= 8 and repeats >= 2 and lower > 0
+                 and ratio is not None and ratio > 1 and
+                 all({r['regime'] for r in data['trials'] if r['case'] == k} == {'cold', 'warm'}
+                     for k in cases))
+    return {**stats, 'tasks': len(cases), 'pairs': len(data['trials']), 'ratio': ratio,
+            'lower_saving_tokens': lower, 'regressions': sorted(regressions),
+            'per_task_savings_and_score_change': per_case, 'qualified': supported,
+            'design_sha256': data['design_sha256']}
+
+
+# Versioned evidence is external data. An exact identity is never a model preference.
+MODEL_KEYS = {('codex','gpt-6.2-sol','high'), ('codex','gpt-6.3-astra','max'),
+              ('claude','claude-opus-5-5','high'),
+              *(('claude', m, effort) for m in ('claude-haiku-5-5','claude-sonnet-5-5')
+                for effort in ('high','low'))}
+DIMENSIONS = dict(complexity=('local','closure'), clarity=('specified','exclusions','unambiguous'),
+                  risk=('reversible','low_impact'), oracle=('independent_oracle','test_source'))
+
+
+def _pin(value):
+    return isinstance(value, str) and len(value) == 64 and all(c in '0123456789abcdef' for c in value)
+
+
+def _exact(value, fields):
+    return isinstance(value, dict) and set(value) == set(fields.split())
+
+
+def _schema(value, fields):
+    return _exact(value, 'version ' + fields) and type(value['version']) is int and value['version'] == 1
+
+
+def assess(task):
+    """External facts need evidence. Derive locality and available test sources from current bytes."""
+    import runpy
+    facts, evidence = {}, {}
+    factors = task.get('factors') if _schema(task, 'source factors') else None
+    names = {name for group in DIMENSIONS.values() for name in group} - {'local','test_source'}
+    if isinstance(factors, dict) and set(factors) <= names:
+        for name, item in factors.items():
+            if (_exact(item, 'value evidence') and _pin(item['evidence']) and type(item['value']) is bool):
+                facts[name] = item['value']
+                evidence[name] = item['evidence']
+    try:
+        # Same deployed reader and fail-closed language subset as execution.
+        reader = runpy.run_path(str(Path(__file__).with_name('workflow-focus.py')))
+        source = task['source']
+        selection = reader['source'](source)
+        inventory = source['manifest']
+        kinds = Counter(entry['kind'] for entry in inventory['files'].values())
+        facts['local'] = (selection['mode'] == 'focused' and len(inventory['roots']) == 1
+                          and len(selection['declarations']) == kinds['code'] == 1
+                          and not kinds['config'] and not kinds['generated']
+                          and selection['declarations'][0]['path'] == inventory['roots'][0].rsplit(':',1)[0])
+        facts['test_source'] = kinds['test'] > 0
+        evidence['source'] = selection['inventory']
+    except (ValueError, KeyError, TypeError, OSError, RecursionError, OverflowError):
+        pass
+    dimensions = {d: all(facts.get(k) for k in group) for d, group in DIMENSIONS.items()}
+    unknowns = sorted(names - facts.keys()) + ([] if 'source' in evidence else ['source'])
+    return dict(dimensions=dimensions, evidence=evidence, unknowns=unknowns,
+                reasons=sorted(k for k in facts if not facts[k]), eligible=all(dimensions.values()),
+                clarification=not dimensions['clarity'], dispatch=False)
+
+
+def _known(key):
+    return (_exact(key, 'provider model effort host client operation task_class regime endpoint')
+            and all(isinstance(s, str) and s == s.strip() and s and len(s) <= 128 and
+                    s.lower() not in ('unknown','latest','*') for s in key.values())
+            and (key['provider'], key['model'], key['effort']) in MODEL_KEYS)
+
+
+def profile(data):
+    """Look up one exact study. Its underlying matched trials must still be verified before advice."""
+    keep = dict(matched=False, fallback='configured', dispatch=False)
+    if not (_schema(data, 'key validity records') and _known(data['key']) and _pin(data['validity'])
+            and isinstance(data['records'],list)):
+        return dict(keep, reason='unknown version or scope')
+    matches = [r for r in data['records'] if isinstance(r,dict) and r.get('key') == data['key']]
+    if len(matches) != 1:
+        return dict(keep, reason='missing or conflicting evidence')
+    row = matches[0]
+    if not _exact(row, 'key validity measured expires cases pairs lower_saving timing rates status evidence fallback'):
+        return dict(keep, reason='incomplete record')
+    try:
+        current = datetime.now(timezone.utc).date()
+        start, end = [datetime.strptime(row[k], '%Y-%m-%d').date() for k in ('measured','expires')]
+    except (ValueError,TypeError):
+        return dict(keep, reason='unknown validity')
+    if not (start <= current < end and row['validity'] == data['validity'] and _pin(row['evidence'])
+            and row['fallback'] == 'configured' and row['timing'] == 'stable' and row['status'] == 'held-out'
+            and count(row['cases']) and row['cases'] >= 8 and count(row['pairs']) and row['pairs'] >= 2*row['cases']
+            and _number(row['lower_saving']) and row['lower_saving'] > 0 and isinstance(row['rates'],list)
+            and len(row['rates']) == 4 and all(map(_number,row['rates']))):
+        return dict(keep, reason='stale or insufficient measurements')
+    return {**keep, 'matched': True, 'identity':checksum(data['key']), 'evidence':row['evidence'],
+            'record':checksum(row), 'reason':'verify underlying trials'}
+
+
+def _unique(items):
+    if len(dict(items)) != len(items):
+        raise ValueError('Duplicate evidence field')
+    return dict(items)
+
+
+
+def _trial_cost(arm, setting, strong, budget):
+    parts, actors = arm['parts'], arm['actors']
+    if (arm['role_key'] != setting or arm['planning'] != strong or arm['final'] != strong
+            or arm['unchanged_controls'] is not True or arm['network'] is not False
+            or count(arm['missed']) != 0 or count(arm['failures']) not in (0,1)
+            or not _number(arm['usd']) or arm['usd'] > budget
+            or not _exact(actors, 'execution repair intermediate final')
+            or any(not _label(a) for a in actors.values())
+            or {actors['execution'], actors['repair']} & {actors['intermediate'], actors['final']}
+            or actors['final'] == actors['intermediate']
+            or not _exact(parts, 'triage planning execution intermediate repair final retries escalation')
+            or any(count(n) is None for n in parts.values()) or sum(parts.values()) != arm['gross']
+            or any(not parts[k] for k in ('planning','execution','final',setting['operation']))
+            or (arm['failures'] and not (parts['retries'] or parts['escalation']))):
+        raise ValueError('incompatible trial')
+    return arm['usd']
+
+
+def route(payload):
+    """Shadow evaluation only. Never dispatch, spend, retry or change an active model."""
+    keep = dict(advice='configured', dispatch=False, price_only=False)
+
+    def evaluate():
+        request = payload['request']
+        if (not _exact(payload,'request expected') or checksum(request) != payload['expected']
+                or not _schema(request,'policy task profile study')):
+            return dict(keep, reason='refresh pinned inputs')
+        policy, registry, study = request['policy'], request['profile'], request['study']
+        if (not _exact(policy, 'strong authorized available pinned budget_usd failures pending_effects validity')
+                or policy['pinned'] is not False or policy['pending_effects'] != []
+                or count(policy['failures']) not in (0,1) or not _number(policy['budget_usd'])
+                or not policy['budget_usd'] or not assess(request['task'])['eligible']):
+            return dict(keep, reason='retain configured roles or reconcile pending work')
+        result = profile(registry)
+        if not result['matched'] or result['evidence'] != checksum(study):
+            return dict(keep, reason='verify exact measured profile')
+        strong, other = policy['strong'], registry['key']
+        stage = other['operation']
+        if (stage not in ('execution','intermediate','repair') or not _known(strong) or strong == other
+                or any(strong[k] != other[k] for k in ('host','client','operation','task_class','regime','endpoint'))
+                or any(not isinstance(policy[k],list) or strong not in policy[k] or other not in policy[k]
+                       for k in ('authorized','available'))):
+            return dict(keep, reason='protected or unavailable stage or fallback')
+        design = study['design']
+        c = design['control']
+        if (c['baseline'] != strong or c['candidate'] != other or c['phase'] != stage
+                or any(c[k] != strong[k] for k in ('host','model','effort','endpoint'))
+                or c['validity'] != policy['validity'] or c['validity'] != registry['validity']
+                or other['regime'] != 'cold-warm' or other['task_class'] != 'local'
+                or any(v != other['task_class'] for v in design['cases'].values())):
+            return dict(keep, reason='unmatched workload or control')
+        report = paired_outcomes(study)
+        record, = (r for r in registry['records'] if isinstance(r,dict) and r.get('key') == other)
+        prices = {}
+        for arm, setting in [('baseline',strong), ('candidate',other)]:
+            prices[arm] = sum(_trial_cost(row[arm],setting,strong,policy['budget_usd']) for row in study['trials'])
+        a, b = report['baseline'], report['candidate']
+        cheaper = (a['accepted'] and b['accepted']
+                   and prices['candidate'] * a['accepted'] < prices['baseline'] * b['accepted'])
+        if report['ratio'] is not None and report['ratio'] <= 1:
+            return dict(keep, reason='no gross saving', price_only=bool(cheaper))
+        if (not report['qualified'] or report['tasks'] != record['cases'] or report['pairs'] != record['pairs']
+                or report['lower_saving_tokens'] != record['lower_saving']
+                or b['timing']['median'] > a['timing']['median'] or b['timing']['p95'] > a['timing']['p95']
+                or prices['candidate'] * a['accepted'] > prices['baseline'] * b['accepted']):
+            return dict(keep, reason='insufficient gain or quality, cost or timing regression')
+        return {**keep, 'advice':'shadow', 'stage':stage, 'candidate':result['identity'],
+                'estimated_factor':report['ratio'], 'evidence':result['evidence']}
+
+    try:
+        return evaluate()
+    except (ValueError, KeyError, TypeError, OSError, ArithmeticError, RecursionError, IndexError):
+        return dict(keep, reason='verify complete data and approvals')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -443,8 +797,22 @@ def main():
     field.add_argument('--end', required=True)
     replay = commands.add_parser('compare')
     replay.add_argument('experiment', type=Path)
+    commands.add_parser('pairs').add_argument('record', type=Path)
+    commands.add_parser('ledger').add_argument('record', type=Path)
+    readers = {'assess': assess, 'profile': profile, 'route': route}
+    for cmd in readers:
+        commands.add_parser(cmd).add_argument('record', type=Path)
     args = parser.parse_args()
-    if args.command == 'capture':
+    if args.command in readers:
+        try:
+            result = readers[args.command](json.loads(args.record.read_bytes(), object_pairs_hook=_unique))
+        except (ValueError, KeyError, TypeError, OSError, RecursionError, OverflowError):
+            parser.exit(2, 'Retain the configured route and supply complete evidence.\n')
+    elif args.command == 'pairs':
+        result = paired_outcomes(json.loads(args.record.read_text()))
+    elif args.command == 'ledger':
+        result = ledger(json.loads(args.record.read_text()))
+    elif args.command == 'capture':
         result = capture(args.jsonl, args.provider)
     elif args.command == 'census':
         result = census(args.claude_project, args.start, args.end)

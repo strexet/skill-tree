@@ -175,6 +175,53 @@ def refresh_summary(result):
             'phase': active.get('phase'), 'stop_reason': active.get('stop_reason')}
 
 
+def private_receipt_path(path):
+    info = path.lstat()
+    if (path.is_symlink() or path.resolve(strict=True) != path
+            or os.name == 'posix' and (info.st_uid != os.getuid() or info.st_mode & 0o077)):
+        raise WorkflowError('Use a private owned receipt path without symlinks')
+    return path
+
+
+def observation_summary(command, result, task_id, component):
+    """Project existing results. Never turn a historical observation into an effect grant."""
+    summary = {'schema': 1, 'operation': command, 'authorizes_action': False,
+               'next_action': 'Expand the verified receipt for detail. Revalidate before any effect.'}
+    if command == 'history':
+        return {**summary, 'task_id': task_id, 'component': component, 'count': len(result),
+                'latest': [{k: row.get(k) for k in ('task_id', 'run_id', 'disposition')}
+                           for row in result[-3:]], 'omitted': max(0, len(result) - 3)}
+    registry = result if command == 'runs' else result.get('run_registry', {})
+    active = result.get('active_run') or {}
+    runs = registry.get('runs', {})
+    pending = [{key: row.get(key) for key in ('phase', 'current_task_id', 'next_action', 'stop_reason')}
+               | {'id': rid} for rid, row in runs.items() if not row.get('finished_at')
+               and row.get('phase') not in ('cancelled', 'completed')]
+    if active and active.get('id') not in runs:
+        pending.append({k: active.get(k) for k in ('id', 'phase', 'current_task_id', 'next_action', 'stop_reason')})
+    summary.update(queue_id=registry.get('queue_id'), run_count=len(runs), open=pending)
+    if command == 'index':
+        summary.update(refresh_summary(result), task_count=len(result.get('tasks', [])),
+                       checks={tid: entry.get('stage') for tid, entry in result.get('task_progress', {}).items()})
+    return summary
+
+
+def expand_observation(row, directory):
+    if not isinstance(row, dict) or row.get('schema') != 1 or directory is None:
+        raise WorkflowError('Versioned observations require the original private receipt directory')
+    ref = row.get('receipt')
+    if not isinstance(ref, dict) or not isinstance(ref.get('path'), str):
+        raise WorkflowError('Missing observation receipt')
+    path = Path(ref['path'])
+    if path.parent != directory:
+        raise WorkflowError('Receipt is outside the selected directory')
+    private_receipt_path(path)
+    text = read_output_receipt(ref)
+    if len(text.encode()) != row.get('bytes'):
+        raise WorkflowError('Receipt length changed')
+    return text
+
+
 def prose_diagnostics(text):
     path=Path(__file__).with_name('validate-document-rules.py')
     rules=owned_module('skill_tree_document_rules',path)
@@ -337,7 +384,10 @@ def parse(text, *, boundary_preflight=None):
     return entries
 
 def index(text):
-    return [{k:v for k,v in t.items() if k not in {'body','start','end'}} for t in parse(text)]
+    return task_index(parse(text))
+
+def task_index(tasks):
+    return [{k:v for k,v in t.items() if k not in {'body','start','end'}} for t in tasks]
 
 def resolve(tasks, selectors, queue=None):
     eligible=[t for t in tasks if queue is None or t['queue']==queue]
@@ -808,7 +858,9 @@ class Store:
         return False
     def load(self,text=None):
         text=self.text() if text is None else text
-        value={'format':FORMAT,'source_hash':digest(text.encode()),'schema':2,'tasks':index(text),'active_run':None,'task_progress':{}}
+        return self._load_parsed(text, parse(text))
+    def _load_parsed(self,text,tasks):
+        value={'format':FORMAT,'source_hash':digest(text.encode()),'schema':2,'tasks':task_index(tasks),'active_run':None,'task_progress':{}}
         self.owned('.skill-tree/documents/future.json')
         if self.state.exists():
             old=json.loads(self.state.read_text())
@@ -827,7 +879,7 @@ class Store:
             else:value=workspaces.project(self,value)
             for retained in historical_runs(value.get('run_registry',{})).values():validate_run(retained)
             value['task_progress']=old.get('task_progress')
-            validate_progress(value,parse(text),self.completed_outcome_ids())
+            validate_progress(value,tasks,self.completed_outcome_ids())
         return value
     def outcome_projection(self):
         path = self.owned(OUTCOME_LEDGER)
@@ -2485,6 +2537,193 @@ def delivery_trace(task_id, runs):
                     'inspect-publication' if grant.get('pr') else 'inspect-outcome'}
 
 
+def observed_runs(state):
+    runs = historical_runs(state.get('run_registry') or {})
+    active = state.get('active_run')
+    if active:
+        if active['id'] in runs and runs[active['id']] != active:
+            raise WorkflowError('Conflicting checkpoint for the active run')
+        runs[active['id']] = active
+    return list(runs.values())
+
+
+def observation_generation(store):
+    return [digest(store.text().encode())] + [file_hash(path) if path.exists() else None for path in
+            (store.owned('.skill-tree/documents/future.json'), store.owned(OUTCOME_LEDGER))]
+
+
+def group_work(store, request):
+    """Dependency layers describe reads only. The serial controller chooses every executable task."""
+    if (not isinstance(request, dict) or set(request) - {'expected_snapshot'} not in ({'group'}, {'run_id'})):
+        raise WorkflowError('Choose an explicit group preview or one frozen run')
+    before = observation_generation(store)
+    text = store.text()
+    tasks = parse(text)
+    state = store._load_parsed(text, tasks)
+    completed = {o['task_id']: o for o in store.outcomes() if o['disposition'] == 'completed'}
+    run = None
+    if 'run_id' in request:
+        matches = [r for r in observed_runs(state) if r['id'] == request['run_id']]
+        if len(matches) != 1:
+            raise WorkflowError('Missing or ambiguous frozen run')
+        run = matches[0]
+        ids = run['snapshot']
+        if not ids or len(ids) != len(set(ids)):
+            raise WorkflowError('Invalid frozen inventory')
+        pending = False
+        closure = verified_dependency_scope(store, tasks, run, completed, observed_state=state)
+        outside = closure - set(ids)
+    else:
+        group = request['group']
+        if not isinstance(group, dict) or 'view' in group:
+            raise WorkflowError('Group work requires canonical filters')
+        selection = group_selection(store, group, observation=(text, tasks, state))
+        ids = selection['ids']
+        pending = group['queue'] == 'pending'
+        outside = set(selection['outside_dependencies'])
+    index = {t['id']: t for t in tasks}
+    active = set(ids)
+    done = set()
+    rows, graph, consumers, held = [], {}, {}, {}
+    ctx = pending_dependency_context(store, tasks) if pending else None
+    for tid in ids:
+        task = index.get(tid)
+        if not pending and tid in completed:
+            item = completed[tid]
+            if task or run and (tid not in run['completed_ids'] or
+                                run.get('completion_refs', {}).get(tid, item['id']) != item['id']):
+                raise WorkflowError('Reconcile conflicting task completion ' + tid)
+            done.add(tid)
+            for edge in item.get('depends_on', []):
+                consumers.setdefault(edge, []).append(tid)
+            rows.append(dict(id=tid, status='completed', outcome=item['id'], depends_on=item.get('depends_on', []),
+                             checks=[check['id'] for check in item.get('validation_plan', [])]))
+            continue
+        if not task or task['queue'] != ('Pending Queue' if pending else 'Prioritized Next Changes'):
+            raise WorkflowError('Missing original task ' + tid)
+        progress = state.get('task_progress', {}).get(tid, {})
+        row = dict(id=tid, status=task['status'], priority=task['priority'],
+                   checks=[] if pending else [c['id'] for c in check_specs(task)])
+        if pending:
+            edges = task.get(PENDING_DEPENDENCY_FIELD, [])
+            blocks = pending_dependency_blockers([tid], active, *ctx)
+            row.update(blocks)
+            external = set(blocks['outside_pending_dependencies'] + blocks['unresolved_pending_dependencies'])
+            outside.update(external)
+        else:
+            edges = task['depends_on']
+            external = set(edges) - active - completed.keys()
+            row['accepted_prerequisites'] = sorted(set(edges) & completed.keys())
+        for edge in edges:
+            consumers.setdefault(edge, []).append(tid)
+        graph[tid] = [e for e in edges if e in active]
+        row['depends_on'] = edges
+        if external:
+            held[tid] = 'outside-dependency'
+        if not pending and (task['status'] != 'Ready' or progress.get('stage') == 'blocked'):
+            held[tid] = 'inspect-hold'
+        if run and (run['phase'] in ('completed','cancelled') or run.get('director_question_hold')
+                    or tid in run['completed_ids']
+                    or tid not in run.get('admitted_task_ids', ids)
+                    or progress.get('run_id') not in (None,run['id'])):
+            held[tid] = 'inspect-run'
+        rows.append(row)
+    validate_dependency_graph(graph, done)
+    layers = []
+    remaining = active - done
+    while remaining:
+        layer = [tid for tid in ids if tid in remaining and tid not in held and not remaining.intersection(graph[tid])]
+        if not layer:
+            break
+        layers.append(layer)
+        remaining.difference_update(layer)
+    result = dict(ids=ids, tasks=rows, layers=layers, consumers=consumers, outside=sorted(outside),
+                  held=held, blocked=sorted(remaining), source_hash=state['source_hash'], write_slots=0,
+                  next='inspect-controller' if run else 'inspect-selection')
+    if run:
+        result['run'] = {k: run.get(k) for k in ('id', 'phase', 'current_task_id', 'next_action')}
+    stamp = digest(dump([before, result]).encode())
+    if (before != observation_generation(store) or before[0] != state['source_hash']
+            or request.get('expected_snapshot', stamp) != stamp):
+        raise WorkflowError('Group observation changed. Rebuild the frozen scope.')
+    return {**result, 'snapshot': stamp}
+
+
+def task_status(store, request):
+    """Report one bounded observation. No returned hash grants a transition."""
+    if (not isinstance(request, dict) or set(request) - {'selectors', 'group', 'expected_snapshot'}
+            or 'group' in request and 'selectors' in request):
+        raise WorkflowError('Choose exact selectors, one group or the next prioritized task')
+
+    before = observation_generation(store)
+    text = store.text()
+    tasks = parse(text)
+    state = store._load_parsed(text, tasks)
+    runs = observed_runs(state)
+    outcomes = store.outcomes()
+    completed = {o['task_id']: o for o in outcomes if o['disposition'] == 'completed'}
+    records = {o['task_id']: o for o in outcomes}
+    ties = []
+    if 'group' in request:
+        group = request['group']
+        if not isinstance(group, dict) or 'view' in group:
+            raise WorkflowError('Status uses the exact group filters without a view')
+        chosen = group_selection(store, group, observation=(text, tasks, state))['tasks']
+    elif 'selectors' in request:
+        names = request['selectors']
+        if (not isinstance(names, list) or not names
+                or any(not isinstance(v, str) or not v.strip() for v in names)):
+            raise WorkflowError('Select one or more exact task IDs or names')
+        chosen = []
+        for name in names:
+            if name in records and not any(t['id'] == name for t in tasks):
+                o = records[name]
+                chosen.append({**o, 'id': name, 'outcome_id': o['id'], 'status': o['disposition'], 'queue': 'history'})
+            else:
+                chosen.extend(resolve(tasks, [name]))
+        if len(set(t['id'] for t in chosen)) != len(chosen):
+            raise WorkflowError('Repeated selection')
+    else:
+        ready = resolve(tasks, [], 'Prioritized Next Changes')
+        highest = max((t['priority'] for t in ready), default=None)
+        tied = [t for t in ready if t['priority'] == highest]
+        ties = [t['id'] for t in tied] if len(tied) > 1 else []
+        chosen = tied[:1]
+    ids = {t['id'] for t in chosen}
+    pending = None
+    rows = []
+    for task in chosen:
+        tid = task['id']
+        row = {key: task[key] for key in ('id', 'title', 'queue', 'status', 'topic', 'priority',
+               'parent_pending_ids', 'intake_batch_ids', 'outcome_id', 'depends_on', PENDING_DEPENDENCY_FIELD)
+               if key in task}
+        if task['queue'] == 'Pending Queue':
+            if pending is None:
+                pending = pending_dependency_context(store, tasks)
+            row.update(pending_dependency_blockers([tid], ids, *pending))
+            held = row['outside_pending_dependencies'] or row['unresolved_pending_dependencies']
+            row['next'] = 'resolve-prerequisites' if held else 'process-pending'
+        elif task['queue'] == 'Prioritized Next Changes':
+            deps = verified_dependency_scope(store, tasks, {'snapshot': [tid]}, completed, observed_state=state) - {tid}
+            row['outside_dependencies'] = sorted(deps - ids)
+            row['completed_dependencies'] = sorted(deps & completed.keys())
+            row['next'] = ('inspect-hold' if task['status'] != 'Ready' else
+                           'inspect-dependencies' if deps - completed.keys() else 'select-ready')
+        else:
+            row['next'] = 'inspect-outcome' if 'outcome_id' in row else 'inspect-backlog'
+        delivery = delivery_trace(tid, runs)
+        if delivery:
+            row['task_next'] = row['next']
+            row.update(delivery)
+        rows.append(row)
+    result = {'source_hash': state['source_hash'], 'queue_id': (state.get('run_registry') or {}).get('queue_id'),
+              'items': rows, 'ties': ties, 'detail': 'read, decision-trace or history by exact ID'}
+    stamp = digest(dump([before, result]).encode())
+    if before != observation_generation(store) or before[0] != state['source_hash'] or request.get('expected_snapshot', stamp) != stamp:
+        raise WorkflowError('Status changed. Repeat the exact read before continuing.')
+    return {**result, 'snapshot': stamp}
+
+
 def decision_trace(store, request):
     """Select by provenance, never by an old PR's characterization of owner intent."""
     if (not isinstance(request, dict) or len(request) != 1
@@ -2494,8 +2733,8 @@ def decision_trace(store, request):
     if not isinstance(term, str) or not term.strip():
         raise WorkflowError('Select a nonempty decision reference')
     text = store.text()
-    state = store.load(text)
     tasks = parse(text)
+    state = store._load_parsed(text, tasks)
     pending = {t['id']: t for t in tasks if t['queue'] == 'Pending Queue'}
     origins = {}
     links = {}
@@ -2529,9 +2768,7 @@ def decision_trace(store, request):
             origin = origins.setdefault(item['id'], {})
             origin.setdefault('topic', item.get('topic'))
             origin.setdefault('batch', batch['id'])
-    runs = list((state.get('run_registry') or {}).get('runs', {}).values())
-    if state.get('active_run'):
-        runs.append(state['active_run'])
+    runs = observed_runs(state)
     rows = []
     for pid, origin in origins.items():
         receipt, disposition = receipts.get(pid, (None, None))
@@ -2543,7 +2780,7 @@ def decision_trace(store, request):
         base = {'pending_id': pid, 'processing_id': receipt, 'topic': origin.get('topic'),
                 'intake_batch_id': origin.get('batch'), 'source_recorded': bool(origin.get('source'))}
         if pid in pending:
-            view, = pending_task_view(store, [pid])
+            view, = pending_task_view(store, [pid], observed_tasks=tasks)
             held = sorted(set(view.get('outside_pending_dependencies', []) + view.get('unresolved_pending_dependencies', [])))
             rows.append({**base, 'title': view['title'], 'status': 'Pending', 'prerequisites': held,
                          'next': 'resolve-prerequisites' if held else 'process-pending'})
@@ -2567,8 +2804,8 @@ def decision_source(task):
             'batch': next(iter(task.get('intake_batch_ids', [])), None)}
 
 
-def pending_task_view(store, selectors):
-    tasks = parse(store.text())
+def pending_task_view(store, selectors, *, observed_tasks=None):
+    tasks = parse(store.text()) if observed_tasks is None else observed_tasks
     selected = resolve(tasks, selectors, 'Pending Queue')
     for task in selected:
         if task.get(POLICY_REQUIREMENTS):
@@ -2584,7 +2821,7 @@ def pending_task_view(store, selectors):
     ]
 
 
-def group_selection(store, payload):
+def group_selection(store, payload, *, observation=None):
     """Resolve an explicit group from one read of the canonical queue."""
     queues = {'pending': 'Pending Queue', 'prioritized': 'Prioritized Next Changes'}
     if (not isinstance(payload, dict) or set(payload)-{'queue', 'topic', 'intake_batch_ids', 'view'}
@@ -2610,9 +2847,13 @@ def group_selection(store, payload):
         if receipt is None:
             raise WorkflowError('Unknown intake batch: '+batch_id)
         receipt_members[batch_id] = {item['id'] for item in receipt['items']}
-    queue = store.owned('.skill-tree/documents/future.md').read_bytes()
-    text = queue.decode('utf-8')
-    tasks = parse(text)
+    if observation is None:
+        queue = store.owned('.skill-tree/documents/future.md').read_bytes()
+        text = queue.decode('utf-8')
+        tasks = parse(text)
+    else:
+        text, tasks, state = observation
+        queue = text.encode('utf-8')
     requested = set(batch_ids)
     group = sorted(
         (task for task in tasks if task['queue'] == queues[payload['queue']]
@@ -2630,7 +2871,8 @@ def group_selection(store, payload):
     selected_ids = set(ids)
     if payload['queue']=='prioritized':
         completed = {item['task_id']:item for item in store.outcomes() if item['disposition']=='completed'}
-        outside = verified_dependency_scope(store,tasks,{'snapshot':ids},completed) - selected_ids
+        outside = verified_dependency_scope(store,tasks,{'snapshot':ids},completed,
+                                            observed_state=state if observation is not None else None) - selected_ids
     else:
         outside = dependency_scope(tasks,{'snapshot':ids}) - selected_ids
     pending_blockers = {}
@@ -6034,8 +6276,8 @@ def fingerprints(store,paths,*,file_overrides=None):
     result={}
     generated=pnpm_source_pruner(store.source_root)
     for rel in paths:
-        path=store.source_root/rel
-        if Path(rel).is_absolute() or '..' in Path(rel).parts or not path.resolve().is_relative_to(store.source_root):raise WorkflowError('Source fingerprint requires repository-relative path')
+        path=binding_path(store.source_root,rel)
+        if not path.resolve().is_relative_to(store.source_root):raise WorkflowError('Source fingerprint requires repository-relative path')
         prune=generated if 'node_modules' not in Path(rel).parts else None
         if path.is_dir():
             result[rel]=binding_snapshot(store.source_root,[rel],prune_directory=prune,file_overrides=file_overrides)
@@ -7264,10 +7506,11 @@ def compatible_profile_admission(store):
     return {'status':'admitted','operation_id':retained['operation_id'],'admission':admitted,'replayed':False}
 
 
-def completed_dependency_order(store, outcomes, roots):
+def completed_dependency_order(store, outcomes, roots, *, observed_state=None):
     if not roots:
         return []
-    runs = historical_runs(store.load().get('run_registry') or {})
+    state = store.load() if observed_state is None else observed_state
+    runs = historical_runs(state.get('run_registry') or {})
     order = []
     visiting = set()
     done = set()
@@ -7297,9 +7540,9 @@ def completed_dependency_order(store, outcomes, roots):
     return order
 
 
-def verified_dependency_scope(store, tasks, run, completed):
+def verified_dependency_scope(store, tasks, run, completed, *, observed_state=None):
     scope = dependency_scope(tasks,run)
-    return scope | set(completed_dependency_order(store, completed, sorted(scope & completed.keys())))
+    return scope | set(completed_dependency_order(store, completed, sorted(scope & completed.keys()), observed_state=observed_state))
 
 
 def dependency_scope(tasks,run):
@@ -7479,21 +7722,33 @@ def effective_check_inputs(root, recipe, command, diagnostics=None, *, file_over
     files = {}
     argv_files = []
     for arg in command[1:]:
-        if not isinstance(arg, str) or arg.startswith('-'):
+        if not isinstance(arg, str):
             continue
+        if arg.startswith('-'):
+            if not arg.startswith('--') or '=' not in arg:
+                continue
+            arg = arg.split('=', 1)[1]
         path = root / arg
-        if path.is_relative_to(root) and path.is_file():
-            argv_files.append(path.relative_to(root).as_posix())
+        if path != root and path.is_relative_to(root):
+            relative = path.relative_to(root).as_posix()
+            if '..' in path.relative_to(root).parts or path.is_symlink() or path.is_file():
+                binding_path(root, relative)
+                argv_files.append(relative)
     for rel in dict.fromkeys(paths + argv_files):
         path = binding_path(root, rel)
-        if path.is_file():
-            files[rel] = file_overrides[rel] if rel in file_overrides else file_hash(path)
-        elif path.is_dir():
-            files[rel] = binding_snapshot(root, [rel], prune_directory=lambda p: p.name == '__pycache__',
-                                          file_overrides=file_overrides)
+        if path.is_file() or path.is_dir():
+            # Include modes and names, even for untracked helpers and file-valued options.
+            entries = {name: [file_overrides[name] if name in file_overrides else file_hash(item),
+                              item.stat().st_mode & 0o7777]
+                       for name, item in binding_sources(root, [rel])}
+            files[rel] = digest(dump([path.stat().st_mode, entries]).encode())
         else:
             raise WorkflowError('Declared check runtime input is unavailable: '+rel)
-    context = {'paths': files}
+    platform = [sys.platform, sys.implementation.cache_tag]
+    if hasattr(os, 'uname'):
+        info = os.uname()
+        platform.extend([info.machine, info.release])
+    context = {'paths': files, 'platform': platform}
     if declaration['git'] == 'effective':
         environment = local_check_runner_environment()
         settings, scopes = effective_git_settings(root, environment)
@@ -7850,6 +8105,8 @@ def check_key_values(check,recipe,sources,basis,diagnostics,execution,group,inva
     runtime=basis.get('runtime_inputs')
     if runtime is not None:
         values.update(('runtime-input:'+path,value) for path,value in runtime['paths'].items())
+        if 'platform' in runtime:
+            values['runtime-platform'] = runtime['platform']
         if 'git_sha256' in runtime:
             scopes=diagnostics.get('git_scopes')
             if scopes is None:
@@ -11540,7 +11797,7 @@ def orchestration_plan_file(store, context, plan):
 
 def orchestration_drive(store, payload):
     """Commit only consequences of an already observed decision, using ordinary writers."""
-    allowed = {'orchestration_id', 'expected_source_hash'}
+    allowed = {'orchestration_id', 'expected_source_hash', 'expected_orchestration_hash'}
     if set(payload) - allowed:
         raise WorkflowError('Drive requires the selected orchestration and its current queue guard')
     helper = owned_module('skill_tree_decision_orchestration', Path(__file__).with_name('decision-orchestration.py'))
@@ -11549,6 +11806,8 @@ def orchestration_drive(store, payload):
     while True:
         action = orchestration_action(store, 'orchestration-next', query)
         frame = action['frame']
+        if not transitions and payload.get('expected_orchestration_hash', frame['orchestration_hash']) != frame['orchestration_hash']:
+            raise WorkflowError('The selected decision changed. Refresh the frontier.')
         receipt = frame.get('acceptance')
         change = None
         if (action['action'] == 'accept-decision'
@@ -12998,12 +13257,12 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
     parser.add_argument('--compact-receipts',type=Path,metavar='DIR',
-                        help='Return the compact refresh result and retain its complete output in DIR.')
+                        help='Keep full output in DIR for refresh, index, runs or history. Use the same DIR for observation reads.')
     parser.add_argument('--standalone',action='store_true',help='Use the canonical queue and selected checkout without attaching to a registered controller.')
     parser.add_argument('--preview',type=Path,help='Retained Force Process Preview JSON')
     parser.add_argument('--receipt',type=Path,help='Original Process Pending receipt JSON')
@@ -13017,13 +13276,23 @@ def main(argv=None):
         if (args.preflight or args.proposal_sha256 is not None) and (cmd != 'process' or args.input is None):
             raise WorkflowError('Processing preflight and reviewed proposal guards require process with an input file')
         if args.compact_receipts is not None:
-            if cmd != 'refresh':
-                raise WorkflowError('Only refresh accepts --compact-receipts')
+            if cmd not in ('refresh', 'runs', 'index', 'history', 'receipt-read'):
+                raise WorkflowError('Unsupported compact receipt command')
             directory = compact_receipt_directory(args.compact_receipts)
+            if cmd != 'refresh':
+                if args.compact_receipts.absolute() != directory:
+                    raise WorkflowError('Supply the resolved private receipt directory')
+                private_receipt_path(directory)
         if cmd == 'receipt-read':
             if args.input is None:
                 raise WorkflowError('Receipt reading requires the original compact result')
-            print(read_output_receipt(json.loads(args.input.read_text())['receipt']), end='')
+            row = json.loads(args.input.read_text())
+            if not isinstance(row, dict):
+                raise WorkflowError('Expected a receipt object')
+            if 'schema' in row or args.compact_receipts is not None:
+                print(expand_observation(row, directory if args.compact_receipts else None), end='')
+            else:
+                print(read_output_receipt(row['receipt']), end='')
             return 0
         if args.catalog_only and cmd != 'manifest':
             raise WorkflowError('Only manifest accepts --catalog-only')
@@ -13045,6 +13314,18 @@ def main(argv=None):
                 raise WorkflowError('Ready preview requires one exact input file')
             print(dump(ready_cycle_preview(Store(args.root,allow_unselected=True,neutral=True),
                                            json.loads(args.input.read_text()))),end='')
+            return 0
+        if cmd=='group-work':
+            if args.apply or args.run_id or args.names is not None or args.id or not args.input or args.expected_source_hash:
+                raise WorkflowError('Group work requires one read-only request')
+            print(dump(group_work(Store(args.root, allow_unselected=True, neutral=True),
+                                  json.loads(args.input.read_text()))), end='')
+            return 0
+        if cmd=='task-status':
+            if args.apply or args.run_id or args.names is not None or (args.id and args.input) or args.expected_source_hash:
+                raise WorkflowError('Task status requires a read-only ID or snapshot request')
+            request = {'selectors': [args.id]} if args.id else json.loads(args.input.read_text()) if args.input else {}
+            print(dump(task_status(Store(args.root, allow_unselected=True, neutral=True), request)), end='')
             return 0
         if cmd=='decision-trace':
             if args.apply or args.run_id or args.names is not None or (args.id and args.input):
@@ -13230,7 +13511,14 @@ def main(argv=None):
         elif cmd=='cycle':result=record_cycle(store)
         else:result={'removed' if args.apply else 'candidates':prune(store,args.apply)}
         if args.compact_receipts is not None:
-            result = {**refresh_summary(result), 'receipt': retain_output_receipt(directory, dump(result))}
+            output = dump(result)
+            ref = retain_output_receipt(directory, output)
+            if cmd == 'refresh':
+                result = {**refresh_summary(result), 'receipt': ref}
+            else:
+                private_receipt_path(Path(ref['path']))
+                result = {**observation_summary(cmd, result, args.id, args.component),
+                          'bytes': len(output.encode()), 'receipt': ref}
         print(json.dumps(result,ensure_ascii=True,indent=2,sort_keys=True)+'\n' if cmd in HOOK_COMMANDS else dump(result),end='');return 0
     except (WorkflowError,workspaces.RunError,OSError,json.JSONDecodeError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
         result = {'ok': False, 'error': str(exc), **workspaces.lock_error_details(exc, args.command)}

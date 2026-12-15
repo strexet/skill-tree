@@ -109,3 +109,7 @@ A fixed local sample from `2026-12-09T00:00:00Z` through the exclusive cutoff `2
 | Ambiguous | 6 | 12 | 146015 | 376232 | 3031 |
 
 The mixed total of 4,561,619,825 tokens includes cache reads. The separate project history contains 78 completed runs and 96 distinct tasks in the window. Matching operation receipts and independent host reconciliation remain unavailable for the sample. Billing and savings remain unknown.
+
+## Repeated observations
+
+Where available, a host can preserve a private checkpoint for the same operation, actor, scope and generation. Suppress only an acknowledged, unchanged observation. Keep the full sealed role input, prior answers, rationale, evidence, obligations, authority and outstanding exceptions. Return to the ordinary detailed request on a gap. For orchestration-drive the optional expected_orchestration_hash binds the initial decision to the inspected frame. The current queue guard and the ordinary writer checks still apply.

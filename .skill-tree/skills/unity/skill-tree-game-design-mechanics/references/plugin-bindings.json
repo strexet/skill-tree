@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "9b52abc0dba153424f36966660fe15982d8325831c8b873e075227926a0bbb87",
+  "identity": "c979dadc660b75c1b6133875bda27e1c8ef166d1f1c9a5b858a7c89a69cd5cf2",
   "operation": "skill-tree-game-design-mechanics",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "09e10b6706e98cd14388a342fe9b9aa8fc026150b7ab21e2e1be4e7f4db3f35e",
     "agents/openai.yaml": "c9e00fd0fb389ec12450dac951ed2f82b39a328c7ed40bf41bfbfc86a03707ba",
-    "references/decision-governance.md": "1843ed3d69a73e4ac97c5d02a318755ee57f36c4a820736528fb56ca3f7ac1b5",
+    "references/decision-governance.md": "5ba2e7c714d3ac80817f69ac737cf344ecee931a32fbbb98cb4228ea2aeb699e",
     "references/document-rules.md": "1c2d6814ca2b6697b5a544262ea4016be33bd0fa4c23ee0a95d81d908b566691",
     "references/game-design-atlas.md": "453a6d8ffd8f66a4233677c22dba3efae509e216a744050dcc316629cd934401",
     "references/game-design-disciplines.md": "32e10ab3012d47f34302e79a7fa25ff3f1811b88b87b4b834e8fe6ea2c5f6a1b",
@@ -3764,7 +3764,7 @@
     "references/ugui-testing.md": "873c236f793ff3c9ece8f0d0346c5c48513e8220406fce216751571c58b79073",
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
-    "references/validation-policy.md": "63a183b1f149cdb6f45b5a6276f76c07e1ca9adf51b591c2f7e733ad5f788a59",
+    "references/validation-policy.md": "e656d02d39d4ab119ec368f9d906283e4d827510cf4dd8ad6d521f1a2d3910a1",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "bde4973756be60f7faa2c64059aabced96665cef3c9bfadde861418649cfbe30",
@@ -3783,7 +3783,7 @@
     "scripts/run-workspaces.py": "78fc0186667ae1b1841378ad166297cdb1b545819ba33c4c40cefb60deabfeea",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1745a2bbe090e67c79ea787f60cb9467b5d14be27c95f93355f54cc79f39b534",
-    "scripts/workflow-state.py": "9d92f69918a95c94ec3c2b93552137d0b9d6e8f89a50538001ccac35c0612250"
+    "scripts/workflow-state.py": "299dc6ff9bd10df7718cafea19fd6304d83cfb98b4c76069d1d28b61ce95b4aa"
   },
   "packages": {},
   "parameter_defaults": {},

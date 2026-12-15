@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "561f549da6d6619adadeda0d550cadd775855ced3ace37d093c7c518d3ed7ab6",
+  "identity": "42c299904cd5a7cc26dfb46d7ea373f081baf9144282d433ac2b615748482dc0",
   "operation": "skill-tree-plugins",
   "operations": {
     "skill-tree-2d": {
@@ -3750,12 +3750,12 @@
   "owned_resources": {
     "SKILL.md": "fd6f086469b34ab40958854c7c7be6842c9f3309ea08f186794b09030fb8394e",
     "agents/openai.yaml": "05361a5803d50f723d9c7d64dd54bacb972915af37230cb2a1af690c615e0d6f",
-    "references/decision-governance.md": "1843ed3d69a73e4ac97c5d02a318755ee57f36c4a820736528fb56ca3f7ac1b5",
+    "references/decision-governance.md": "5ba2e7c714d3ac80817f69ac737cf344ecee931a32fbbb98cb4228ea2aeb699e",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "e5f88c18abfc77d1ea024244d341b6181092c52962f22db70ade8f2ebbf06cd5",
-    "references/validation-policy.md": "63a183b1f149cdb6f45b5a6276f76c07e1ca9adf51b591c2f7e733ad5f788a59",
+    "references/validation-policy.md": "e656d02d39d4ab119ec368f9d906283e4d827510cf4dd8ad6d521f1a2d3910a1",
     "references/web-development.md": "67bb456b2322e102e84e198ba89468159f59d05d7bed2c996d4eb97db38b1d90",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
@@ -3775,7 +3775,7 @@
     "scripts/run-workspaces.py": "78fc0186667ae1b1841378ad166297cdb1b545819ba33c4c40cefb60deabfeea",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1745a2bbe090e67c79ea787f60cb9467b5d14be27c95f93355f54cc79f39b534",
-    "scripts/workflow-state.py": "9d92f69918a95c94ec3c2b93552137d0b9d6e8f89a50538001ccac35c0612250"
+    "scripts/workflow-state.py": "299dc6ff9bd10df7718cafea19fd6304d83cfb98b4c76069d1d28b61ce95b4aa"
   },
   "packages": {},
   "parameter_defaults": {},
