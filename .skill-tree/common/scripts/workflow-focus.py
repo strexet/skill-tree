@@ -378,7 +378,68 @@ def response(payload):
                 contract_sha256=payload['expected'], value=value, next='validate-with-owner-schema')
 
 
-COMMANDS = {'response': response, 'handoff': handoff, 'instructions': instructions, 'source': source}
+def line_span(span):
+    require(isinstance(span, list) and len(span) == 2 and all(type(n) is int for n in span)
+            and 1 <= span[0] <= span[1], 'exact positive inclusive lines required')
+    return span
+
+
+def edit_scope(payload):
+    """Preflight one top-level function. The authorized host must verify both digests around the edit."""
+    keys(payload, 'spec expected')
+    spec = payload['spec']
+    keys(spec, 'root path sha256 mode declaration span edits')
+    require(payload['expected'] == digest(spec), 'refresh edit scope')
+    path = owned(spec['root'], spec['path'])
+    data = path.read_bytes()
+    mode = path.stat().st_mode
+    require(path.suffix == '.py' and digest(data) == spec['sha256']
+            and type(spec['mode']) is int and mode == spec['mode'], 'stale Python input')
+    text = data.decode('utf-8')
+    lines = text.splitlines(keepends=True)
+    require(not any(ch in text for ch in ('\v', '\f', '\x1c', '\x1d', '\x1e', '\x85', '\u2028', '\u2029'))
+            and '\r' not in text.replace('\r\n', ''), 'unsupported source line break')
+    def target(program):
+        try:
+            tree = ast.parse(program)
+        except SyntaxError as exc:
+            raise ValueError('invalid Python source') from exc
+        declarations = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+        found = [n for n in ast.walk(tree) if isinstance(n, declarations) and n.name == spec['declaration']]
+        require(len(found) == 1 and found[0] in tree.body and not isinstance(found[0], ast.ClassDef)
+                and not any(isinstance(n, declarations) for n in list(ast.walk(found[0]))[1:]),
+                'missing, nested or ambiguous declaration')
+        return found[0]
+    node = target(text)
+    start, stop = line_span(spec['span'])
+    require((node.lineno, node.end_lineno) == (start, stop), 'declaration span changed')
+    require(isinstance(spec['edits'], list) and spec['edits'], 'missing edits')
+    previous = start
+    for edit in spec['edits']:
+        keys(edit, 'lines original replacement')
+        a, b = line_span(edit['lines'])
+        old, new = edit['original'], edit['replacement']
+        require(previous < a <= b <= stop and nonempty(old) and isinstance(new, str) and old != new
+                and ''.join(lines[a-1:b]) == old and (b == len(lines) or not new or new.endswith('\n')),
+                'stale, overlapping or out-of-scope edit')
+        width = b-a+1
+        require(sum(lines[i:i+width] == lines[a-1:b] for i in range(start-1, stop-width+1)) == 1,
+                'ambiguous match within the selected function')
+        previous = b
+    revised = lines.copy()
+    for edit in reversed(spec['edits']):
+        a, b = edit['lines']
+        revised[a-1:b] = [edit['replacement']]
+    program = ''.join(revised)
+    after = target(program)
+    require(after.lineno == start and after.end_lineno == stop + len(program.splitlines()) - len(lines),
+            'edit changes declaration boundaries')
+    require(path.read_bytes() == data and path.stat().st_mode == mode, 'source changed during preflight')
+    return dict(path=spec['path'], original=spec['sha256'], mode=mode, predicted=digest(program.encode()),
+                next='verify-host-diff-and-run-checks')
+
+
+COMMANDS = {'edit-scope': edit_scope, 'response': response, 'handoff': handoff, 'instructions': instructions, 'source': source}
 
 
 def main():

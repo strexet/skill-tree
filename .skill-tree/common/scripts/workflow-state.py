@@ -6178,8 +6178,8 @@ def fingerprints(store,paths,*,file_overrides=None):
     result={}
     generated=pnpm_source_pruner(store.source_root)
     for rel in paths:
-        path=store.source_root/rel
-        if Path(rel).is_absolute() or '..' in Path(rel).parts or not path.resolve().is_relative_to(store.source_root):raise WorkflowError('Source fingerprint requires repository-relative path')
+        path=binding_path(store.source_root,rel)
+        if not path.resolve().is_relative_to(store.source_root):raise WorkflowError('Source fingerprint requires repository-relative path')
         prune=generated if 'node_modules' not in Path(rel).parts else None
         if path.is_dir():
             result[rel]=binding_snapshot(store.source_root,[rel],prune_directory=prune,file_overrides=file_overrides)
@@ -7624,21 +7624,33 @@ def effective_check_inputs(root, recipe, command, diagnostics=None, *, file_over
     files = {}
     argv_files = []
     for arg in command[1:]:
-        if not isinstance(arg, str) or arg.startswith('-'):
+        if not isinstance(arg, str):
             continue
+        if arg.startswith('-'):
+            if not arg.startswith('--') or '=' not in arg:
+                continue
+            arg = arg.split('=', 1)[1]
         path = root / arg
-        if path.is_relative_to(root) and path.is_file():
-            argv_files.append(path.relative_to(root).as_posix())
+        if path != root and path.is_relative_to(root):
+            relative = path.relative_to(root).as_posix()
+            if '..' in path.relative_to(root).parts or path.is_symlink() or path.is_file():
+                binding_path(root, relative)
+                argv_files.append(relative)
     for rel in dict.fromkeys(paths + argv_files):
         path = binding_path(root, rel)
-        if path.is_file():
-            files[rel] = file_overrides[rel] if rel in file_overrides else file_hash(path)
-        elif path.is_dir():
-            files[rel] = binding_snapshot(root, [rel], prune_directory=lambda p: p.name == '__pycache__',
-                                          file_overrides=file_overrides)
+        if path.is_file() or path.is_dir():
+            # Include modes and names, even for untracked helpers and file-valued options.
+            entries = {name: [file_overrides[name] if name in file_overrides else file_hash(item),
+                              item.stat().st_mode & 0o7777]
+                       for name, item in binding_sources(root, [rel])}
+            files[rel] = digest(dump([path.stat().st_mode, entries]).encode())
         else:
             raise WorkflowError('Declared check runtime input is unavailable: '+rel)
-    context = {'paths': files}
+    platform = [sys.platform, sys.implementation.cache_tag]
+    if hasattr(os, 'uname'):
+        info = os.uname()
+        platform.extend([info.machine, info.release])
+    context = {'paths': files, 'platform': platform}
     if declaration['git'] == 'effective':
         environment = local_check_runner_environment()
         settings, scopes = effective_git_settings(root, environment)
@@ -7995,6 +8007,8 @@ def check_key_values(check,recipe,sources,basis,diagnostics,execution,group,inva
     runtime=basis.get('runtime_inputs')
     if runtime is not None:
         values.update(('runtime-input:'+path,value) for path,value in runtime['paths'].items())
+        if 'platform' in runtime:
+            values['runtime-platform'] = runtime['platform']
         if 'git_sha256' in runtime:
             scopes=diagnostics.get('git_scopes')
             if scopes is None:
