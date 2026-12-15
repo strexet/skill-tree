@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "c0ce19890e2285ba66bf482d7472cc31de6146f75ea88e5420f4352a032cce3c",
+  "identity": "a87ed1331f331ddcc77271ce05af37ff5db63b61fc42160bee0c3a922c8f24cd",
   "operation": "skill-tree-director-plan",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "374c9e033c5a11ab57e01cc7ac2c91c0e1300b5229030b6d9ed11687b16d42ee",
     "agents/openai.yaml": "9a5e285f8859258bf1e5a7451e8c4cadd5082642d7e3baf994b9d27b05c54a29",
-    "references/decision-governance.md": "cc7c0291ec764b86d4974da91a9273dc24759b16d76ac68fa37826827fdbce3e",
+    "references/decision-governance.md": "e5289aad72909c32d1045fca62e69ee9cd74d5b1e3f422cfe3aa141997ce9c53",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/director-capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
     "references/director-workflow.md": "387473b30079d825e41e709f32701656922aa6b96b36cd5574191c25423a531a",
@@ -3779,7 +3779,7 @@
     "scripts/runtime/common/scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/runtime/common/scripts/context-search.py": "6fd5830f2be9d707dab5347fdcf1c01be8716dc8ce5f183c3120e9af28e2f4f0",
     "scripts/runtime/common/scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
-    "scripts/runtime/common/scripts/decision-orchestration.py": "9e521c5415f47caa372a4c6d9bea91818e71756cd5e624e5a5fc9367a90769f9",
+    "scripts/runtime/common/scripts/decision-orchestration.py": "039d8ae2e2eb5dd1670919569e63f5ff3b4da4ce4b840398ab37c9907f22bea4",
     "scripts/runtime/common/scripts/director-dispatch.py": "e5666d5640aa3bcc507bbc20ce772549461f798d42715d5f4fdf59d0e486d440",
     "scripts/runtime/common/scripts/director-handoff.py": "73746f063f2c00a94d64ebed9307d736cddcf9d9b232005edb38c680bc6c5bd6",
     "scripts/runtime/common/scripts/director-objectives.py": "18a0e664d1eb9074983a22abf27ecb4076d2bd1b3d24ed6cac5ace41f459f373",

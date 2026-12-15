@@ -1,0 +1,18 @@
+F
+======================================================================
+FAIL: test_scoped_drive_resumes_exact_actor_and_preserves_review (__main__.OrchestrationTests.test_scoped_drive_resumes_exact_actor_and_preserves_review)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<checkout>/.skill-tree/tests/test-decision-orchestration.py", line 527, in test_scoped_drive_resumes_exact_actor_and_preserves_review
+    _, actual = self.replay_role_handoff(True)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/.skill-tree/tests/test-decision-orchestration.py", line 486, in replay_role_handoff
+    role('resolver', 'accept')
+  File "<checkout>/.skill-tree/tests/test-decision-orchestration.py", line 461, in role
+    self.assertEqual(original, actor, 'Missing sealed actor identity')
+AssertionError: None != {'id': 'resolver-1', 'context_id': 'resolver-context-1'} : Missing sealed actor identity
+
+----------------------------------------------------------------------
+Ran 1 test in 0.243s
+
+FAILED (failures=1)

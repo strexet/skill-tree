@@ -427,6 +427,113 @@ class OrchestrationTests(unittest.TestCase):
         with self.assertRaises(flow.OrchestrationError):self.change(frame,'review',identity=self.identity(),review_id='early',findings=[],reference='Missing actual checks.')
         self.assertEqual(self.snapshot(),before)
 
+    def replay_role_handoff(self, driven):
+        """Use the installed command dispatcher with synthetic independent decisions."""
+        store = wf.Store(self.root, allow_unselected=True, neutral=True)
+        calls = []
+
+        def call(command, **request):
+            calls.append(command)
+            return wf.orchestration_action(store, 'orchestration-' + command, request)
+
+        frame = call('start', request_id='handoff', context=self.context(), authority=self.authority(),
+                     executor=self.actor('executor'), capabilities={'independent_actors': True})
+        query = {'orchestration_id': frame['id']}
+
+        def write(command, **fields):
+            nonlocal frame
+            frame = call(command, **query, expected_orchestration_revision=frame['revision'],
+                         expected_orchestration_hash=frame['orchestration_hash'], **fields)
+
+        def observe():
+            return call('drive' if driven else 'next', **query)
+
+        def current_guard(frontier):
+            return {'revision': frontier['expected_orchestration_revision'],
+                    'orchestration_hash': frontier['expected_orchestration_hash'], 'phase': frontier['phase']}
+
+        def role(name, answer, n=1):
+            pending = observe()
+            self.assertEqual((pending['action'], pending['role']), ('delegate', name))
+            actor = self.actor(name, n)
+            write('prepare-actor', actor=actor, input_digest=pending['input_digest'],
+                  expected_decision_hash=pending['decision_hash'], creation_evidence=self.creation(actor))
+            wait = observe()
+            self.assertEqual(wait, observe())  # lost acknowledgement, same outstanding actor
+            self.assertEqual(wait['action'], 'wait-actor')
+            original = wait.get('actor') if driven else wait['input']['actor']
+            self.assertEqual(original, actor, 'Missing sealed actor identity')
+            sealed = call('handoff', **query, input_digest=wait['input_digest'])
+            self.assertEqual(flow.digest(sealed['input']), wait['input_digest'])
+            self.assertEqual(sealed['input']['actor'], original)
+            if answer == 'fix':
+                self.assertEqual(wait['input']['finding'] if driven else frame['review']['findings'][0],
+                                 self.finding())
+            evidence = {'kind':'delegated-agent', 'provider':'unit-host', 'tool':'fixture',
+                        'reference':'Synthetic return', 'creation_reference':self.creation(actor)['reference'],
+                        'actor_id':actor['id'], 'actor_context_id':actor['context_id']}
+            fields = dict(attempt_id=wait['attempt_id'], input_digest=wait['input_digest'],
+                          expected_decision_hash=wait['decision_hash'],
+                          result={'status':'agree' if name == 'critic' else 'answered',
+                                  'answer':answer, 'rationale':'Bounded fixture choice.'})
+            with self.assertRaises(wf.WorkflowError):
+                write('record-actor', evidence={**evidence, 'actor_id':'substitution'}, **fields)
+            with self.assertRaises(wf.WorkflowError):
+                call('handoff', **query, input_digest=sha('stale'))
+            self.assertEqual(observe(), wait)
+            write('record-actor', evidence=evidence, **fields)
+
+        write('research', reference='Fixture research.')
+        write('plan', plan_digest=sha('plan'), required_checks=['unit'], reference='Fixture plan.')
+        write('question', purpose='plan', question=self.question(kind='specification-acceptance',
+                                                                 significance='significant'))
+        role('resolver', 'accept')
+        role('critic', 'accept')
+        if driven:
+            accepted_plan = observe()
+            self.assertEqual(accepted_plan['transitions'], ['accept-decision', 'accept-plan'])
+            frame = current_guard(accepted_plan)
+        else:
+            write('accept-decision')
+            write('accept-plan', decision_receipt=frame['acceptance'])
+        self.assertEqual(frame['phase'], 'implement')
+        write('implement', identity=self.identity(), reference='Synthetic change.')
+        self.assertEqual(observe()['phase'], 'checks')
+        results = [{'id':'unit', 'status':'passed', 'reference':'Original check.'}]
+        write('checks', identity=self.identity(), results=results)
+        finding = self.finding()
+        write('review', identity=self.identity(), review_id='one', findings=[finding], reference='Original review.')
+        write('question', purpose='finding-resolution', finding_id=finding['id'],
+              question=self.resolution_question('fix'))
+        role('resolver', 'fix', 2)
+        self.assertEqual(frame['review']['findings'], [finding])
+        if driven:
+            accepted = observe()
+            self.assertEqual(accepted['transitions'], ['accept-decision'])
+            self.assertEqual(accepted['accepted_answer'], 'fix')
+            self.assertEqual(observe()['transitions'], [])
+            receipt = accepted['acceptance']
+            frame = current_guard(accepted)
+        else:
+            write('accept-decision')
+            receipt = frame['acceptance']
+        write('resolve', finding_id=finding['id'], disposition='fix', decision_receipt=receipt,
+              reference='Apply the scoped correction.')
+        write('fix', identity=self.identity(2), fixed_ids=[finding['id']], reference='Correction.')
+        self.assertIsNone(frame['checks'])
+        write('checks', identity=self.identity(2),
+              results=[{'id':'unit', 'status':'passed', 'reference':'Current check.'}])
+        self.assertEqual(frame['phase'], 're-review')
+        write('review', identity=self.identity(2), review_id='two', findings=[], reference='Clean review.')
+        self.assertEqual(frame['phase'], 'ready')
+        return calls, (frame['phase'], frame['checks'], frame['review']['findings'], frame['identity'])
+
+    def test_scoped_drive_resumes_exact_actor_and_preserves_review(self):
+        _, actual = self.replay_role_handoff(True)
+        with tempfile.TemporaryDirectory() as baseline, patch.object(self, 'root', Path(baseline)):
+            _, expected = self.replay_role_handoff(False)
+        self.assertEqual(actual, expected)
+
     def test_finding_fix_requires_resolution_checks_and_clean_current_rereview(self):
         finding=self.finding();frame=self.reviewed([finding]);self.assertEqual(frame['phase'],'resolution')
         question=self.question(options=[{'id':'fix','text':'Fix the evidenced finding.'},{'id':'reject','text':'Reject with current evidence.'}],recommendation='fix')

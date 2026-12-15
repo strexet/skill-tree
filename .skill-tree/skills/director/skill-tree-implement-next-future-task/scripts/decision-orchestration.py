@@ -409,9 +409,12 @@ def scoped_frontier(action):
                   expected_orchestration_hash=frame['orchestration_hash'])
     if action.get('acceptance'):
         result['acceptance'] = reference(action['acceptance'])
+        result['accepted_answer'] = deepcopy(action['acceptance']['answer'])
     if action['action'] not in {'delegate', 'ask-owner', 'wait-actor', 'wait-owner'}:
         return result
     sealed = action['input']
+    if action['action'] == 'wait-actor':
+        result['actor'] = deepcopy(sealed['actor'])
     result['input'] = {key: deepcopy(sealed[key]) for key in
                        ('role', 'context', 'question', 'authority', 'prior_role_results')}
     if frame['question_purpose'] == 'plan':
