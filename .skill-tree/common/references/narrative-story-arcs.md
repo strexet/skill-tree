@@ -1,6 +1,6 @@
 # Work-Level Story Arcs
 
-A story arc connects a thematic question and a sequence of meaningful changes across a work. Start with the work profile, intended experience, continuity and permitted predecessor outcomes. Keep unresolved owner choices visible. Use a composition model only when the model helps diagnose the selected arc.
+A story arc connects a thematic question and a sequence of meaningful changes across a work. Start with the work profile, intended experience, continuity and permitted predecessor outcomes. Keep unresolved owner choices visible. Use a composition model only when the model helps diagnose the selected arc. The optional [Vonnegut story-shapes card](narrative-craft-composition.md#vonnegut) compares changes in a protagonist’s fortune across playable routes.
 
 ## Build the arc map
 

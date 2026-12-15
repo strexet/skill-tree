@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "827ac52f0cd57aafb80eb0de18a06e11724786e20487ee234daf0f110b3e532b",
+  "identity": "4e1e5759da436414298c0d002adbeb7e4f113d6f97231a0156a2d6d4f88d8637",
   "operation": "skill-tree-repo-documentation",
   "operations": {
     "skill-tree-2d": {
@@ -3758,12 +3758,13 @@
     "references/pending-task-format.md": "4c0c1ff62c07fbbd3c2e85320e5f74ef73ced158a0ff347c3cef22d1cd67cfa9",
     "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    "references/project-profile.md": "1460952e6c8108923e43b21ade7a59b2851e739b5e1218b1406de30f0f732a87",
+    "references/project-profile.md": "e5f88c18abfc77d1ea024244d341b6181092c52962f22db70ade8f2ebbf06cd5",
     "references/repository-discovery-checklist.md": "a112230c076fea515c437e3e7407c575ee6690d772eaa28e68f80c720c7a621c",
     "references/run-workspaces.md": "e675a9c66e180378df80b0b9662e1bbbfb1aa951282f8d37f3304939b6b9802c",
-    "references/validation-policy.md": "3658cf7ce1a08fe31c6e9ef4e1d7360dd9aa5cbcdefae3321671b7f606e73afe",
+    "references/validation-policy.md": "0d88bbe0c3f23feb82a55472be5deaa64aa6d403210da3f46167f2c3d022dd8b",
     "references/web-development.md": "67bb456b2322e102e84e198ba89468159f59d05d7bed2c996d4eb97db38b1d90",
     "references/workflow-metadata.md": "af751cb47e199f63dfd0079f364d3f0abcaa7522938935b9388cd92c18213b1b",
+    "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
     "scripts/decision-orchestration.py": "9e521c5415f47caa372a4c6d9bea91818e71756cd5e624e5a5fc9367a90769f9",
     "scripts/director-dispatch.py": "e5666d5640aa3bcc507bbc20ce772549461f798d42715d5f4fdf59d0e486d440",
@@ -3782,7 +3783,7 @@
     "scripts/validate-document-rules.py": "1f19fe0450a1bc8210953660950f45169e729d46196bcd75464ee32faa46f8a7",
     "scripts/validate-future-document.py": "54647bb7dc7b7ec670d29a2f395b3bee53b90ff37bc646ce5d3aa98d562518d5",
     "scripts/validate-repository-documentation.py": "99a7cf90c80f2e6fa5c2b2641e63de281076ec952b74b20807ade38576f10fb4",
-    "scripts/workflow-state.py": "78d1e9c70a91aecc2c12419572f8538bb2dc864f2c367732fe97b2a9a1ba48a7"
+    "scripts/workflow-state.py": "cac9fa6cf83d81d1be1d5805fd66daaa019a59ddc9612d6d0f1d775182f3ce64"
   },
   "packages": {},
   "parameter_defaults": {},

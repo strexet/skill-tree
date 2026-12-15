@@ -35,6 +35,7 @@
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py"
     }
   },
@@ -74,6 +75,7 @@
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py"
     }
   },
@@ -113,6 +115,7 @@
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py"
     }
   },
@@ -152,6 +155,7 @@
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py"
     }
   },
@@ -191,6 +195,7 @@
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py"
     }
   },
@@ -227,6 +232,7 @@
       "plugin-sources.js": "lib/plugin-sources.js",
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "3d-stages.py": "common/scripts/3d-stages.py",
       "3d-model-providers.py": "common/scripts/3d-model-providers.py",
@@ -234,6 +240,9 @@
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
+      "3d-library/contracts.py": "common/scripts/3d-library/contracts.py",
+      "3d-library/inventory.py": "common/scripts/3d-library/inventory.py",
+      "3d-library/library.py": "common/scripts/3d-library/library.py",
       "3d-review/review.py": "common/scripts/3d-review/review.py",
       "3d-review/visual.py": "common/scripts/3d-review/visual.py",
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
@@ -275,6 +284,7 @@
       "plugin-sources.js": "lib/plugin-sources.js",
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "3d-stages.py": "common/scripts/3d-stages.py",
       "3d-model-providers.py": "common/scripts/3d-model-providers.py",
@@ -282,6 +292,9 @@
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
+      "3d-library/contracts.py": "common/scripts/3d-library/contracts.py",
+      "3d-library/inventory.py": "common/scripts/3d-library/inventory.py",
+      "3d-library/library.py": "common/scripts/3d-library/library.py",
       "3d-review/review.py": "common/scripts/3d-review/review.py",
       "3d-review/visual.py": "common/scripts/3d-review/visual.py",
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
@@ -323,6 +336,7 @@
       "plugin-sources.js": "lib/plugin-sources.js",
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "3d-stages.py": "common/scripts/3d-stages.py",
       "3d-model-providers.py": "common/scripts/3d-model-providers.py",
@@ -330,6 +344,9 @@
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
+      "3d-library/contracts.py": "common/scripts/3d-library/contracts.py",
+      "3d-library/inventory.py": "common/scripts/3d-library/inventory.py",
+      "3d-library/library.py": "common/scripts/3d-library/library.py",
       "3d-review/review.py": "common/scripts/3d-review/review.py",
       "3d-review/visual.py": "common/scripts/3d-review/visual.py",
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
@@ -370,6 +387,7 @@
       "plugin-sources.js": "lib/plugin-sources.js",
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "3d-stages.py": "common/scripts/3d-stages.py",
       "3d-model-providers.py": "common/scripts/3d-model-providers.py",
@@ -377,6 +395,9 @@
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
+      "3d-library/contracts.py": "common/scripts/3d-library/contracts.py",
+      "3d-library/inventory.py": "common/scripts/3d-library/inventory.py",
+      "3d-library/library.py": "common/scripts/3d-library/library.py",
       "3d-review/review.py": "common/scripts/3d-review/review.py",
       "3d-review/visual.py": "common/scripts/3d-review/visual.py",
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
@@ -417,6 +438,7 @@
       "plugin-sources.js": "lib/plugin-sources.js",
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "3d-stages.py": "common/scripts/3d-stages.py",
       "3d-model-providers.py": "common/scripts/3d-model-providers.py",
@@ -424,6 +446,9 @@
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
+      "3d-library/contracts.py": "common/scripts/3d-library/contracts.py",
+      "3d-library/inventory.py": "common/scripts/3d-library/inventory.py",
+      "3d-library/library.py": "common/scripts/3d-library/library.py",
       "3d-review/review.py": "common/scripts/3d-review/review.py",
       "3d-review/visual.py": "common/scripts/3d-review/visual.py",
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
@@ -464,6 +489,7 @@
       "plugin-sources.js": "lib/plugin-sources.js",
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "3d-stages.py": "common/scripts/3d-stages.py",
       "3d-model-providers.py": "common/scripts/3d-model-providers.py",
@@ -471,6 +497,9 @@
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
+      "3d-library/contracts.py": "common/scripts/3d-library/contracts.py",
+      "3d-library/inventory.py": "common/scripts/3d-library/inventory.py",
+      "3d-library/library.py": "common/scripts/3d-library/library.py",
       "3d-review/review.py": "common/scripts/3d-review/review.py",
       "3d-review/visual.py": "common/scripts/3d-review/visual.py",
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
@@ -507,6 +536,7 @@
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py"
     }
   },
@@ -543,6 +573,7 @@
       "select-prioritized-task.py": "common/scripts/select-prioritized-task.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "api-contract-locks.js": "lib/api-contract-locks.js",
       "development-policies.js": "lib/development-policies.js"
@@ -576,6 +607,7 @@
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py"
     }
   },
@@ -634,6 +666,7 @@
       "runtime/common/scripts/run-workspaces.py": "common/scripts/run-workspaces.py",
       "runtime/common/scripts/task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "runtime/common/scripts/validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "runtime/common/scripts/build-candidate.py": "common/scripts/build-candidate.py",
       "runtime/common/scripts/workflow-state.py": "common/scripts/workflow-state.py",
       "runtime/lib/composer.js": "lib/composer.js",
       "runtime/lib/execution-bindings.js": "lib/execution-bindings.js",
@@ -700,6 +733,7 @@
       "runtime/common/scripts/run-workspaces.py": "common/scripts/run-workspaces.py",
       "runtime/common/scripts/task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "runtime/common/scripts/validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "runtime/common/scripts/build-candidate.py": "common/scripts/build-candidate.py",
       "runtime/common/scripts/workflow-state.py": "common/scripts/workflow-state.py",
       "runtime/lib/composer.js": "lib/composer.js",
       "runtime/lib/execution-bindings.js": "lib/execution-bindings.js",
@@ -766,6 +800,7 @@
       "runtime/common/scripts/run-workspaces.py": "common/scripts/run-workspaces.py",
       "runtime/common/scripts/task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "runtime/common/scripts/validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "runtime/common/scripts/build-candidate.py": "common/scripts/build-candidate.py",
       "runtime/common/scripts/workflow-state.py": "common/scripts/workflow-state.py",
       "runtime/lib/composer.js": "lib/composer.js",
       "runtime/lib/director-canary.js": "lib/director-canary.js",
@@ -833,6 +868,7 @@
       "runtime/common/scripts/run-workspaces.py": "common/scripts/run-workspaces.py",
       "runtime/common/scripts/task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "runtime/common/scripts/validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "runtime/common/scripts/build-candidate.py": "common/scripts/build-candidate.py",
       "runtime/common/scripts/workflow-state.py": "common/scripts/workflow-state.py",
       "runtime/lib/composer.js": "lib/composer.js",
       "runtime/lib/execution-bindings.js": "lib/execution-bindings.js",
@@ -899,6 +935,7 @@
       "runtime/common/scripts/run-workspaces.py": "common/scripts/run-workspaces.py",
       "runtime/common/scripts/task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "runtime/common/scripts/validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "runtime/common/scripts/build-candidate.py": "common/scripts/build-candidate.py",
       "runtime/common/scripts/workflow-state.py": "common/scripts/workflow-state.py",
       "runtime/lib/composer.js": "lib/composer.js",
       "runtime/lib/execution-bindings.js": "lib/execution-bindings.js",
@@ -966,6 +1003,7 @@
       "runtime/common/scripts/run-workspaces.py": "common/scripts/run-workspaces.py",
       "runtime/common/scripts/task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "runtime/common/scripts/validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "runtime/common/scripts/build-candidate.py": "common/scripts/build-candidate.py",
       "runtime/common/scripts/workflow-state.py": "common/scripts/workflow-state.py",
       "runtime/lib/composer.js": "lib/composer.js",
       "runtime/lib/execution-bindings.js": "lib/execution-bindings.js",
@@ -1032,6 +1070,7 @@
       "runtime/common/scripts/run-workspaces.py": "common/scripts/run-workspaces.py",
       "runtime/common/scripts/task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "runtime/common/scripts/validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "runtime/common/scripts/build-candidate.py": "common/scripts/build-candidate.py",
       "runtime/common/scripts/workflow-state.py": "common/scripts/workflow-state.py",
       "runtime/lib/composer.js": "lib/composer.js",
       "runtime/lib/execution-bindings.js": "lib/execution-bindings.js",
@@ -1107,6 +1146,7 @@
       "runtime/common/scripts/run-workspaces.py": "common/scripts/run-workspaces.py",
       "runtime/common/scripts/task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "runtime/common/scripts/validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "runtime/common/scripts/build-candidate.py": "common/scripts/build-candidate.py",
       "runtime/common/scripts/workflow-state.py": "common/scripts/workflow-state.py",
       "runtime/lib/composer.js": "lib/composer.js",
       "runtime/lib/execution-bindings.js": "lib/execution-bindings.js",
@@ -1173,6 +1213,7 @@
       "runtime/common/scripts/run-workspaces.py": "common/scripts/run-workspaces.py",
       "runtime/common/scripts/task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "runtime/common/scripts/validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "runtime/common/scripts/build-candidate.py": "common/scripts/build-candidate.py",
       "runtime/common/scripts/workflow-state.py": "common/scripts/workflow-state.py",
       "runtime/lib/composer.js": "lib/composer.js",
       "runtime/lib/execution-bindings.js": "lib/execution-bindings.js",
@@ -1224,6 +1265,7 @@
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "validate-future-document.py": "common/scripts/validate-future-document.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py"
     }
   },
@@ -1264,6 +1306,7 @@
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "api-contract-locks.js": "lib/api-contract-locks.js",
       "development-policies.js": "lib/development-policies.js",
@@ -1302,6 +1345,7 @@
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py"
     }
   },
@@ -1337,6 +1381,7 @@
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py"
     }
   },
@@ -1371,6 +1416,7 @@
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py"
     }
   },
@@ -1411,6 +1457,7 @@
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "api-contract-locks.js": "lib/api-contract-locks.js",
       "development-policies.js": "lib/development-policies.js"
@@ -1449,6 +1496,7 @@
       "select-prioritized-task.py": "common/scripts/select-prioritized-task.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py"
     }
   },
@@ -1549,6 +1597,7 @@
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py"
     }
   },
@@ -1578,6 +1627,7 @@
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py"
     }
   },
@@ -1611,6 +1661,7 @@
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "api-contract-locks.js": "lib/api-contract-locks.js",
       "development-policies.js": "lib/development-policies.js"
@@ -1648,6 +1699,7 @@
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "validate-future-document.py": "common/scripts/validate-future-document.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py"
     }
   },
@@ -1685,6 +1737,7 @@
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "validate-future-document.py": "common/scripts/validate-future-document.py",
       "validate-repository-documentation.py": "common/scripts/validate-repository-documentation.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py"
     }
   },
@@ -1722,6 +1775,7 @@
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "validate-future-document.py": "common/scripts/validate-future-document.py",
       "validate-repository-documentation.py": "common/scripts/validate-repository-documentation.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "api-contract-locks.js": "lib/api-contract-locks.js",
       "development-policies.js": "lib/development-policies.js"
@@ -1762,6 +1816,7 @@
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "api-contract-locks.js": "lib/api-contract-locks.js",
       "development-policies.js": "lib/development-policies.js"
@@ -1785,6 +1840,7 @@
       "decision-orchestration.py": "common/scripts/decision-orchestration.py",
       "run-workspaces.py": "common/scripts/run-workspaces.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "whats-next.py": "common/scripts/whats-next.py"
     }

@@ -1,0 +1,113 @@
+{
+  "aliases": {
+    "wall lantern": "wall-light"
+  },
+  "entries": [
+    {
+      "artifacts": [
+        {
+          "path": "evidence/brass-artifact.json",
+          "sha256": "a3ea49b76d223de453270e06bd952868b717b05250c9abf67a5292709c04329b"
+        }
+      ],
+      "capabilities": [
+        "aged-brass"
+      ],
+      "dependencies": [],
+      "id": "material.aged-brass",
+      "kind": "material",
+      "resource_id": "material.aged-brass",
+      "revision": "r001",
+      "source": "source.local-fixture@r001",
+      "status": "accepted",
+      "validations": [
+        {
+          "evidence": {
+            "path": "evidence/material-aged-brass-validation.json",
+            "sha256": "185e0521dfb6c5dbacba5945f8390dcc73abaedc1880684e34e6edb32951f142"
+          },
+          "origin": "fixture",
+          "profile": "profile.pc@r001",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "artifacts": [
+        {
+          "path": "evidence/lantern-artifact.json",
+          "sha256": "b898dc5953ed0951a4409f023626006e5509daed27288bd32561c7804e8b9336"
+        }
+      ],
+      "capabilities": [
+        "wall-light"
+      ],
+      "dependencies": [
+        "material.aged-brass@r001"
+      ],
+      "id": "prop.lantern",
+      "kind": "prop",
+      "morphology": "wall-mounted",
+      "resource_id": "prop.lantern",
+      "revision": "r001",
+      "source": "source.local-fixture@r001",
+      "status": "accepted",
+      "validations": [
+        {
+          "evidence": {
+            "path": "evidence/prop-lantern-validation.json",
+            "sha256": "2b51784c76f30b9d0eab9340ef56fa6b5e42390ec600c5df3382b81e6727dcc2"
+          },
+          "origin": "fixture",
+          "profile": "profile.pc@r001",
+          "status": "pass"
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "sources": [
+    {
+      "edition": "local-synthetic",
+      "files": [
+        {
+          "path": "evidence/lantern-artifact.json",
+          "sha256": "b898dc5953ed0951a4409f023626006e5509daed27288bd32561c7804e8b9336"
+        },
+        {
+          "path": "evidence/brass-artifact.json",
+          "sha256": "a3ea49b76d223de453270e06bd952868b717b05250c9abf67a5292709c04329b"
+        }
+      ],
+      "id": "source.local-fixture",
+      "permissions": {
+        "game_use": {
+          "conditions": [],
+          "status": "allowed"
+        },
+        "modify": {
+          "conditions": [],
+          "status": "allowed"
+        },
+        "raw_distribution": {
+          "conditions": [],
+          "status": "unknown"
+        },
+        "team_transfer": {
+          "conditions": [],
+          "status": "unknown"
+        }
+      },
+      "revision": "r001",
+      "rights_evidence": {
+        "path": "evidence/source-rights.json",
+        "sha256": "773cb36935a727983a93f6cf5b3c2b4a7e638d2c118a86c1ebbc29fbee6b7dd9"
+      },
+      "terms": {
+        "path": "evidence/fixture-terms.txt",
+        "sha256": "6e67b4f95998008a28b07efb911c9f556885cfa8a2726ba0cad2526cf42e99fc"
+      },
+      "tier": "fixture"
+    }
+  ]
+}

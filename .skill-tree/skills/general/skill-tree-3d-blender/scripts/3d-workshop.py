@@ -281,10 +281,21 @@ def job_snapshot(catalog, job):
 def local_binding(root, snapshot, target):
     if not snapshot["write_paths"]:
         return None, []
-    record = read_record(rooted(root, LOCAL + "/bindings.json"), "local bindings")
+    binding = resolve_binding(root, snapshot["target"], target)
+    project = Path(binding["project_path"])
+    return binding, [str(rooted(project, relative)) for relative in snapshot["write_paths"]]
+
+
+def resolve_binding(root, target_ref, target, *, required=True):
+    path = rooted(root, LOCAL + "/bindings.json")
+    if not path.exists() and not required:
+        return None
+    record = read_record(path, "local bindings")
     rows = record.get("bindings")
     require(isinstance(rows, list) and all(isinstance(row, dict) for row in rows), "Invalid local bindings")
-    matching = [row for row in rows if row.get("target") == snapshot["target"]]
+    matching = [row for row in rows if row.get("target") == target_ref]
+    if not matching and not required:
+        return None
     require(len(matching) == 1, "Exactly one local binding for the target revision is required")
     row = matching[0]
     path = row.get("checkout_path")
@@ -293,9 +304,108 @@ def local_binding(root, snapshot, target):
     checkout = Path(path).resolve(strict=True)
     project = rooted(checkout, target["project_subpath"], allow_root=True)
     require(project.is_dir(), "The bound project directory is unavailable")
-    return {"checkout_id": row["checkout_id"], "project_path": str(project)}, [
-        str(rooted(project, relative)) for relative in snapshot["write_paths"]
-    ]
+    return {"checkout_id": row["checkout_id"], "project_path": str(project)}
+
+
+NEUTRAL_STYLE = {"form": "readable", "surface-detail": "restrained", "lighting": "shape-readable"}
+STYLE_FIELDS = {*NEUTRAL_STYLE, "rendering", "genre", "mood", "palette", "realism", "treatments"}
+UNITY_STYLE_PATH = f"{LOCAL}/project-styles/unity-project.json"
+
+
+def style_scope(root, target, fixture):
+    if fixture:
+        require(matches(ID, target), "Fixture style requires a stable target ID")
+        return {"kind": "fixture", "target": target}
+    require(isinstance(target, dict) and set(target) == {"id", "revision", "checkout_id"}
+            and matches(ID, target["checkout_id"]), "Style requires the exact live target binding")
+    target_ref = reference(target)
+    if rooted(root, "contracts/workshop.json").exists():
+        catalog = Catalog(root)
+        if target_ref in catalog.targets:
+            project = catalog.targets[target_ref]
+            binding = resolve_binding(root, target_ref, project, required=False)
+            if binding is not None:
+                require(binding["checkout_id"] == target["checkout_id"],
+                        "Style target checkout differs from the binding")
+                return {"kind": "catalog", "project": catalog.project["id"],
+                        "repository": project["repository_identity"], "subpath": project["project_subpath"]}
+    filesystem = root.stat()
+    root_id = digest({"device": filesystem.st_dev, "inode": filesystem.st_ino})
+    if all(rooted(root, directory).is_dir() for directory in ("Assets", "ProjectSettings")):
+        return {"kind": "unity", "project": root_id}
+    return {"kind": "unbound", "target": target["id"], "root": root_id}
+
+
+def style_revision(scope, effective, predecessor=None, directive=None):
+    value = {"scope": scope, "effective": effective, "predecessor": predecessor, "directive": directive}
+    return {**value, "revision": digest(value)}
+
+
+def style_history(root, scope):
+    relative = UNITY_STYLE_PATH if scope["kind"] == "unity" else f"{LOCAL}/project-styles/{digest(scope)}.json"
+    path = rooted(root, relative)
+    initial = style_revision(scope, NEUTRAL_STYLE)
+    if not path.exists():
+        return path, [initial]
+    history = read_record(path, "project style history")
+    require(history.get("scope") == scope, "Project style history belongs to another scope")
+    rows = history.get("revisions")
+    require(isinstance(rows, list) and rows and rows[0] == initial, "Invalid project style baseline")
+    previous = None
+    for row in rows:
+        require(isinstance(row, dict)
+                and row == style_revision(scope, row.get("effective"), previous, row.get("directive")),
+                "Project style history has a mismatched revision")
+        previous = row["revision"]
+    return path, rows
+
+
+def apply_style(effective, direction):
+    operation, changes = direction.get("operation"), direction.get("changes")
+    require(operation in {"add", "replace"} and isinstance(changes, dict) and changes
+            and set(changes) <= STYLE_FIELDS, "Use add or explicit replace with named style fields")
+    result = dict(effective)
+    for field, value in changes.items():
+        if value is None and operation == "replace" and field not in NEUTRAL_STYLE:
+            result.pop(field, None)
+        elif field == "treatments":
+            treatments = text_list(value, field)
+            require(all(item.strip() == item and item.strip() for item in treatments),
+                    "Style treatments require nonempty plain text")
+            result[field] = (list(dict.fromkeys(result.get(field, []) + treatments))
+                             if operation == "add" else treatments)
+        else:
+            require(isinstance(value, str) and value.strip() == value and value.strip(),
+                    f"Invalid style value: {field}")
+            require(operation == "replace" or result.get(field, value) == value,
+                    f"Use explicit replacement to change {field}")
+            result[field] = value
+    return result
+
+
+def style_direction(record, expected_scope):
+    require(record.get("origin") == "owner" and record.get("scope") == expected_scope
+            and all(isinstance(record.get(key), str) and record[key].strip()
+                    for key in ("observation", "reference")),
+            "Style requires an observed owner instruction for the exact scope")
+    required = {"schema", "origin", "scope", "observation", "reference", "operation", "changes"}
+    if expected_scope["kind"] == "project":
+        required.add("predecessor")
+    require(set(record) == required, "Style instruction has unknown or missing fields")
+    return record
+
+
+def write_style(root, scope, direction):
+    require(scope["kind"] != "unbound", "Project style writes require Unity or a bound workshop project")
+    record = style_direction(direction["record"], {"kind": "project", "project": scope})
+    path, rows = style_history(root, scope)
+    current = rows[-1]
+    require(record.get("predecessor") == current["revision"], "Project style predecessor has changed")
+    effective = apply_style(current["effective"], record)
+    revised = style_revision(scope, effective, current["revision"], direction)
+    path.parent.mkdir(exist_ok=True)
+    atomic_record(path, {"schema": 1, "scope": scope, "revisions": rows + [revised]})
+    return revised
 
 
 def atomic_record(path, value, temporary_dir=None):

@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "project": {
+    "id": "project.sandbox",
+    "revision": "r001",
+    "defaults": {
+      "requirements": {
+        "units": "meter",
+        "up_axis": "y"
+      },
+      "preferences": {
+        "palette": "warm",
+        "surface": "matte"
+      }
+    }
+  },
+  "families": [
+    {
+      "id": "family.prop",
+      "revision": "r001",
+      "defaults": {
+        "requirements": {
+          "pivot": "base"
+        },
+        "preferences": {
+          "palette": "neutral"
+        }
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": "prop.metric-wedge",
+      "revision": "r001",
+      "family": "family.prop@r001",
+      "overrides": {
+        "requirements": {
+          "pivot": "origin"
+        }
+      },
+      "dependencies": [
+        "recipe.r17@r001"
+      ]
+    }
+  ],
+  "recipes": [
+    {
+      "id": "recipe.r01",
+      "revision": "r001",
+      "dependencies": []
+    },
+    {
+      "id": "recipe.r02",
+      "revision": "r001",
+      "dependencies": []
+    },
+    {
+      "id": "recipe.r10",
+      "revision": "r001",
+      "dependencies": []
+    },
+    {
+      "id": "recipe.r11",
+      "revision": "r001",
+      "dependencies": []
+    },
+    {
+      "id": "recipe.r17",
+      "revision": "r001",
+      "dependencies": []
+    }
+  ],
+  "targets": [
+    {
+      "id": "target.sandbox",
+      "revision": "r001",
+      "roles": [
+        "lab",
+        "review"
+      ],
+      "repository_identity": "skill-tree-sandbox",
+      "project_subpath": ".",
+      "allowed_roots": [
+        "Assets/ArtGenerated"
+      ]
+    }
+  ],
+  "environments": [
+    {
+      "id": "environment.neutral",
+      "revision": "r001",
+      "target": "target.sandbox@r001",
+      "scene": "Assets/Scenes/SampleScene.unity"
+    }
+  ]
+}

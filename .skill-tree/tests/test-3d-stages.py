@@ -123,6 +123,222 @@ class ArtStages(unittest.TestCase):
     def record_provider(self, attempt, claim, **result):
         return self.provider_call("provider-record", attempt, claim=claim["id"], result=result)["operation"]
 
+    def test_project_style_resolves_neutral_reference_for_each_asset_kind(self):
+        self.init(goal="references")
+        projects = (self.root / "game-one", self.root / "game-two")
+        for project in projects:
+            (project / "Assets").mkdir(parents=True)
+            (project / "ProjectSettings").mkdir()
+        styles = []
+        assets = (("cat", "quadruped", "quadruped-square"), ("knight", "humanoid", "humanoid-t"),
+                  ("lantern", "static-prop", "object-neutral"), ("forest", "unclassified", None))
+        for project in projects:
+            scoped = []
+            for asset, family, pose in assets:
+                target = {"id": "unity", "revision": "r1", "checkout_id": "local"}
+                basis = project / f"{asset}.json"
+                basis.write_text('{"schema":1}')
+                pin = {"path": basis.name, "sha256": sha256(basis.read_bytes()).hexdigest()}
+                if pose:
+                    symmetry = {"kind": "mirrored", "basis": pin, "scene": "Scene", "symmetry_frame": "world",
+                                "axes": ["Y"], "subjects": ["body"], "closed_subjects": ["body"],
+                                "pose": pose, "state": "neutral"}
+                else:
+                    symmetry = {"kind": "not-applicable", "asset_class": "location", "basis": pin}
+                plan = {"asset": asset, "target": target, "goal": "references", "stages": self.plan,
+                        "neutral-symmetry": symmetry, "asset-family": family}
+                stages.execute(project, asset, "init", plan)
+                packet = stages.execute(project, asset, "begin", {"stage": "references", "actor": "artist"})
+                scoped.append(packet["attempt"]["packet"]["reference-style"])
+            self.assertTrue(all(style == scoped[0] for style in scoped))
+            styles.append(scoped[0])
+        for style in styles:
+            self.assertEqual(style["effective"], {
+                "form": "readable", "surface-detail": "restrained", "lighting": "shape-readable",
+            })
+        self.assertNotEqual(styles[0]["scope"], styles[1]["scope"])
+        self.assertNotEqual(styles[0]["digest"], styles[1]["digest"])
+
+    def style_direction(self, scope, changes, *, predecessor=None, operation="add", origin="owner"):
+        value = {"origin": origin, "scope": scope, "changes": changes, "operation": operation,
+                 "observation": "Observed owner instruction for this exact scope.",
+                 "reference": "Fixture owner turn"}
+        if predecessor is not None:
+            value["predecessor"] = predecessor
+        return self.artifact(value)
+
+    def style_host(self, scope, directive, reference="Fixture owner turn"):
+        return self.artifact({"origin": "skill-tree-host", "project": scope,
+                              "directive": directive, "receipt_reference": reference})
+
+    def test_live_project_style_rejects_other_project_and_unobserved_directives(self):
+        def use(project, **request):
+            return stages.execute(project, "reference", "style", {
+                "target": {"id": "unity", "revision": "r1", "checkout_id": "local"}, **request})
+
+        original, other = self.root / "original", self.root / "other"
+        for project in (original, other):
+            (project / "Assets").mkdir(parents=True)
+            (project / "ProjectSettings").mkdir()
+        baseline = use(original)
+        second = use(other)
+        direction = self.style_direction({"kind": "project", "project": baseline["scope"]},
+                                         {"rendering": "cartoon"}, predecessor=baseline["revision"])
+        allowed = self.style_host(baseline["scope"], direction)
+        wrong = self.style_host(baseline["scope"], direction, "Other owner turn")
+        for pin in (direction, allowed, wrong):
+            raw = (self.root / pin["path"]).read_bytes()
+            for project in (original, other):
+                (project / pin["path"]).write_bytes(raw)
+        for extras in ({}, {"trusted-host": direction}, {"trusted-host": wrong}):
+            with self.assertRaisesRegex(ValueError, "separate host evidence"):
+                use(original, directive=direction, **extras)
+            self.assertEqual(use(original), baseline)
+        with self.assertRaisesRegex(ValueError, "separate host evidence"):
+            use(other, directive=direction, **{"trusted-host": allowed})
+        self.assertEqual(use(other), second)
+        current = use(original, directive=direction, **{"trusted-host": allowed})
+        self.assertEqual(current["effective"]["rendering"], "cartoon")
+        relative = Path(stages.workshop.UNITY_STYLE_PATH)
+        copied = other / relative
+        copied.parent.mkdir(parents=True, exist_ok=True)
+        copied.write_bytes((original / relative).read_bytes())
+        with self.assertRaisesRegex(ValueError, "history belongs to another scope"):
+            use(other)
+        copied.unlink()
+        moved = self.root / "moved"
+        original.rename(moved)
+        self.assertEqual(use(moved), current)
+
+    def test_project_style_updates_freeze_resumptions_and_preserve_history(self):
+        self.init(goal="references")
+        early = self.begin("references")
+        initial = early["packet"]["reference-style"]
+        target = {"target": "target.test", "fixture": True}
+        revision = self.call("style", **target)
+        scope = {"kind": "project", "project": revision["scope"]}
+        style = self.style_direction(scope, {"rendering": "cartoon"}, predecessor=revision["revision"])
+        update = self.call("style", **target, directive=style)
+        self.assertEqual(update["predecessor"], revision["revision"])
+        self.assertEqual(update["directive"]["evidence"], style)
+        self.assertEqual(self.begin("references"), early)
+        self.init(goal="references")
+        self.assertEqual(self.begin("references")["packet"]["reference-style"], initial)
+        self.assertEqual(self.call("style", **target, directive=self.style_direction(
+            scope, {"treatments": ["outlines"]}, predecessor=update["revision"]))["effective"]["treatments"],
+            ["outlines"])
+        current = self.call("style", **target)
+        self.assertEqual(current["effective"]["rendering"], "cartoon")
+        for invalid in (style,
+                        self.style_direction(scope, {"rendering": "ink"}, predecessor=current["revision"]),
+                        self.style_direction(scope, {"rendering": "ink"}, predecessor=current["revision"],
+                                             origin="assistant"),
+                        self.style_direction({"kind": "asset", "id": "asset.test"}, {"rendering": "ink"})):
+            with self.assertRaises(ValueError):
+                self.call("style", **target, directive=invalid)
+            self.assertEqual(self.call("style", **target), current)
+        changed = self.call("style", **target, directive=self.style_direction(
+            scope, {"rendering": "ink"}, predecessor=current["revision"], operation="replace"))
+        self.assertEqual(changed["effective"]["rendering"], "ink")
+        self.assertEqual(changed["effective"]["treatments"], ["outlines"])
+        review = self.submit(early, self.references())
+        self.review(review)
+        accepted = self.approve(review)["attempt"]
+        self.assertEqual(self.call("inspect")["state"]["stages"]["references"]["current"], accepted)
+        self.call("revise", stage="references", attempt=early["id"],
+                  resolution={"method": "owner-revision", "reason": "Use current direction for a new concept."})
+        revised = self.begin("references")
+        self.assertEqual(revised["packet"]["reference-style"]["project-revision"], changed["revision"])
+        self.assertEqual(self.call("inspect")["state"]["stages"]["references"]["history"][0]["seal"],
+                         accepted["seal"])
+
+    def test_project_style_realistic_and_scoped_overrides_do_not_write_defaults(self):
+        self.init(goal="references")
+        target = {"target": "target.test", "fixture": True}
+        baseline = self.call("style", **target)
+        scope = {"kind": "project", "project": baseline["scope"]}
+        current = self.call("style", **target, directive=self.style_direction(
+            scope, {"palette": "warm"}, predecessor=baseline["revision"]))
+        plan = {**target, "asset": "asset.test", "goal": "references", "stages": self.plan}
+        for kind, identifier in (("asset", "asset.test"), ("scene", "cave")):
+            direction = self.style_direction({"kind": kind, "id": identifier},
+                                             {"palette": "cool"}, operation="replace")
+            route = {"scene": "cave", "directive": direction}
+            stages.execute(self.root, kind, "init", {**plan, "reference-style": route})
+            packet = stages.execute(self.root, kind, "begin", {"stage": "references", "actor": "artist"})
+            style = packet["attempt"]["packet"]["reference-style"]
+            self.assertEqual(style["effective"]["palette"], "cool")
+            self.assertEqual(style["project-revision"], current["revision"])
+        with self.assertRaises(ValueError):
+            stages.execute(self.root, "mismatch", "init", {**plan, "reference-style": {
+                "directive": self.style_direction({"kind": "asset", "id": "other"}, {"genre": "fantasy"})}})
+        stages.execute(self.root, "study", "init", {**plan, "reference-style": {"mode": "realistic"}})
+        packet = stages.execute(self.root, "study", "begin", {"stage": "references", "actor": "artist"})
+        self.assertEqual(packet["attempt"]["packet"]["reference-style"]["effective"], {})
+        self.assertEqual(self.call("style", **target), current)
+
+    def test_bound_style_scope_survives_target_revision_and_rejects_a_mismatched_checkout(self):
+        (self.root / "contracts").mkdir()
+        target = {"id": "game", "repository_identity": "game-repo", "roles": ["delivery"],
+                  "project_subpath": ".", "allowed_roots": ["Assets"]}
+        catalog = {"schema": 1, "project": {"id": "art", "revision": "r1", "defaults": {}},
+                   "families": [], "assets": [], "recipes": [], "environments": [],
+                   "targets": [{**target, "revision": revision} for revision in ("r1", "r2")]}
+        (self.root / "contracts/workshop.json").write_text(json.dumps(catalog))
+        original = {"id": "game", "revision": "r1", "checkout_id": "local"}
+        unbound = self.call("style", target=original)["scope"]
+        self.assertEqual(unbound["kind"], "unbound")
+        state = {"target": original, "asset": "lantern", "fixture": False}
+        local_directive = self.style_direction({"kind": "asset", "id": "lantern"}, {"genre": "fantasy"})
+        local_intent = stages.reference_style_intent({
+            "directive": local_directive, "trusted-host": self.style_host(unbound, local_directive),
+        })
+        frozen = stages.freeze_reference_style(self.root, state, local_intent)
+        self.assertEqual(stages.freeze_reference_style(self.root, state, local_intent, frozen), frozen)
+        another = self.root / "unbound-workshop"
+        another.mkdir()
+        self.assertNotEqual(stages.workshop.style_scope(another, original, False), unbound)
+        for pin in (local_directive, local_intent["trusted-host"]):
+            (another / pin["path"]).write_bytes((self.root / pin["path"]).read_bytes())
+        with self.assertRaisesRegex(ValueError, "separate host evidence"):
+            stages.freeze_reference_style(another, state, local_intent)
+        local = self.root / "workshop-local"
+        local.mkdir()
+        checkout = self.root / "checkout"
+        checkout.mkdir()
+        bindings = [{"target": f"game@{revision}", "checkout_id": "local", "checkout_path": str(checkout)}
+                    for revision in ("r1", "r2")]
+        (local / "bindings.json").write_text(json.dumps({"schema": 1, "bindings": bindings}))
+        with self.assertRaisesRegex(ValueError, "renew or remove"):
+            stages.freeze_reference_style(self.root, state, local_intent, frozen)
+        self.assertEqual(stages.freeze_reference_style(self.root, state, {"mode": "stylized"})["scope"]["kind"],
+                         "catalog")
+        initial = self.call("style", target=original)
+        scope = {"kind": "project", "project": initial["scope"]}
+        directive = self.style_direction(scope, {"palette": "warm"}, predecessor=initial["revision"])
+        current = self.call("style", target=original, directive=directive,
+                            **{"trusted-host": self.style_host(initial["scope"], directive)})
+        self.assertEqual(self.call("style", target={**original, "revision": "r2"}), current)
+        with self.assertRaisesRegex(ValueError, "differs from the binding"):
+            self.call("style", target={**original, "checkout_id": "another-checkout"})
+
+    def test_legacy_stage_resumes_without_resolving_project_style(self):
+        self.init(goal="references")
+        old = self.call("inspect")["state"]
+        old.pop("reference-style")
+        old.pop("style-intent")
+        record = self.root / "workshop-local" / "stages" / f"{old['run']}.json"
+        record.write_text(json.dumps(old))
+        self.init(goal="references")
+        attempt = self.begin("references")
+        self.assertNotIn("reference-style", attempt["packet"])
+        review = self.submit(attempt, self.references())
+        self.review(review)
+        self.approve(review)
+        self.call("revise", stage="references", attempt=attempt["id"],
+                  resolution={"method": "owner-revision", "reason": "Apply the current style on revision."})
+        self.assertIn("reference-style", self.begin("references")["packet"])
+
     def test_provider_selection_defaults_and_legacy_replay(self):
         self.init("blockout")
         state_path = self.root / "workshop-local/stages/test-workflow.json"

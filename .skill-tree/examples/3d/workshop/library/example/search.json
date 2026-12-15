@@ -1,0 +1,16 @@
+{
+  "library": "inventory.json",
+  "query": {
+    "capabilities": [
+      "Wall Lantern"
+    ],
+    "kind": "prop",
+    "limit": 3,
+    "morphology": "wall-mounted",
+    "profile": "profile.pc@r001",
+    "rights": [
+      "game_use"
+    ]
+  },
+  "schema": 1
+}

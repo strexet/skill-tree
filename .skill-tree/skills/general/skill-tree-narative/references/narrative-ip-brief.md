@@ -10,6 +10,8 @@ Use the brief to initialize a setting or test a broad premise before drafting de
 4. Outline one location, two or three relevant participants, an opening state, a choice and immediate feedback. State the playable boundary and any desired longer-term consequence separately.
 5. Separate confirmed author direction, reversible suggestions and unresolved decisions. Ask only material questions. When two requirements conflict, present distinct viable alternatives and explain what each alternative changes.
 
+Which genre expectation frames the playable episode, and where does the episode deliberately vary the expectation?
+
 ## Reusable brief
 
 | Entry | Record |
