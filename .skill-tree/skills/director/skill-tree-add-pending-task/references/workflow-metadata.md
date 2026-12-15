@@ -186,6 +186,12 @@ Round payloads supply stable question IDs, prerequisite IDs, task/semantic-field
 
 Session-only commands write only the session through the canonical writer lock. Revisions atomically update task definitions, derived index/manifest and session while preserving parked runs, claims, counters and progress. The lock snapshots session files as owned mutable inputs. Every stale/conflicting guard, invalid task/dependency or unmatched answer/confirmation rejects before mutation. Separate semantic projections cover goals, scope, exclusions, dependencies, acceptance, validation, required plugin policy and remaining substantive content; the validation signature alone supplies insufficient coverage.
 
+## Accepted Processing review
+
+Use a Pending orchestration with purpose `processing` and the exact preflight proposal. Plan acceptance binds the original Pending fingerprints and proposal digest to that orchestration. The reviewed writer records the receipt and its reference under `.skill-tree/history/processing/scopes/` in the same transaction as the queue change. The reference binds the full receipt, including dispositions and allocated identities, to the resulting retained and produced task bodies.
+
+After publication, reload the accepted orchestration and use the current queue hash for implementation evidence, checks and review. A missing receipt, a mismatched scope or a changed result blocks review. Inspect the existing records before retrying review. Never repeat the processing write to recover a review. Other Pending decisions still require live Pending entries.
+
 ## Post-processing session records
 
 `process` freezes the inspected output proposal and current owned after-Processing configuration before the writer. The transaction publishes blocked task definitions, the task index and each matching `required-processing` CL record together. The `processing_requirements` record retains the exact configured order, scope, owned task markers, contributions, affected rechecks and registered chain identities. A matching typed task application creates the shared hold. Empty and generic-only configurations use ordinary Processing. Mixed chains preserve eligible generic occurrences in the original order. The exact source and guarded proposed output identities remain mandatory through commit.
