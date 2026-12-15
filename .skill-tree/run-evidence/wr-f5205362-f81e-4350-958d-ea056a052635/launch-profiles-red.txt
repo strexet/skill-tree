@@ -1,0 +1,5 @@
+Expected failure before the fix
+FAIL: test_sibling_launch_profile_mismatch_keeps_the_exact_scope_unclaimed (__main__.RunWorkspaceTests.test_sibling_launch_profile_mismatch_keeps_the_exact_scope_unclaimed)
+Ran 1 test in 3.495s
+FAILED (failures=1)
+The canonical profile differs from the admitted source generation

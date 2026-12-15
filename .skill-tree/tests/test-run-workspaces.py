@@ -579,6 +579,58 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
         if before is not None:
             self.assertEqual(self.store.state.read_bytes(), before)
 
+    def test_sibling_launch_profile_mismatch_keeps_the_exact_scope_unclaimed(self):
+        self.install_web_project(flavor='general')
+        task = self.task('Check the launch profile before reservation')
+        destination = self.base / 'delivery'
+        base = self.call(self.root, 'rev-parse', 'HEAD')
+        options = {'implementation_operation': 'work-through-next', 'worktree': str(destination)}
+        canonical = self.root / ws.PROFILE_FILE
+        original = canonical.read_bytes()
+
+        def sibling(name, skill):
+            launch = self.base / name
+            self.call(self.root, 'worktree', 'add', '-b', name, launch, base)
+            subprocess.run(['node', str(CORE/'bin/install.js'), '--target', str(launch),
+                            '--only', 'codex', '--project', '--flavor', 'general', '--skills', skill],
+                           check=True, capture_output=True, timeout=30)
+            return wf.Store(launch, allow_unselected=True, neutral=True)
+
+        different = sibling('different', 'skill-tree-implement-all')
+        launch_profile = different.source_root / ws.PROFILE_FILE
+        launch_before = launch_profile.read_bytes()
+        before = self.store.state.read_bytes()
+        branches = self.call(self.root, 'show-ref')
+        trees = self.call(self.root, 'worktree', 'list', '--porcelain')
+        with self.assertRaises(ws.RunError) as raised:
+            wf.start(different, 'next', task, workspace=options)
+        message = str(raised.exception)
+        self.assertIn('launch=' + json.loads(launch_before)['identity'][:12], message)
+        self.assertIn('canonical=' + json.loads(original)['identity'][:12], message)
+        self.assertIn('isolated launch checkout', message)
+        self.assert_no_reservation(destination, before)
+        self.assertEqual(self.call(self.root, 'show-ref'), branches)
+        self.assertEqual(self.call(self.root, 'worktree', 'list', '--porcelain'), trees)
+        self.assertEqual(canonical.read_bytes(), original)
+        self.assertEqual(launch_profile.read_bytes(), launch_before)
+
+        try:
+            canonical.write_text(json.dumps({**json.loads(original), 'project_root': str(self.base)}))
+            with self.assertRaisesRegex(ws.RunError, 'different project root'):
+                wf.start(different, 'next', task, workspace=options)
+            self.assert_no_reservation(destination, before)
+        finally:
+            canonical.write_bytes(original)
+
+        compatible = sibling('compatible', 'skill-tree-work-through-next')
+        run = wf.start(compatible, 'next', task, workspace=options)
+        self.assertEqual(run['admitted_task_ids'], [task])
+        self.assertEqual(run['workspace']['base_commit'], base)
+        self.assertEqual(self.location(run), destination)
+        self.assertEqual(wf.prepare_worktree_profile(wf.Store(destination, run['id']))['status'], 'admitted')
+        self.assertEqual(canonical.read_bytes(), original)
+        self.assertEqual(launch_profile.read_bytes(), launch_before)
+
     def test_start_refuses_a_conflicting_base_profile_before_claims(self):
         """Start refuses, before any claim, branch or worktree, a local or remote base whose committed profile
         selects a provider outside the canonical generation."""

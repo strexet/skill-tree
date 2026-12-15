@@ -517,8 +517,18 @@ def verified_initial_profile(store, identity):
         raise RunError('Restore the verified canonical profile before reserving a worktree')
     content = profile.read_bytes()
     receipt = json.loads(content)
-    if receipt.get('identity') != identity or receipt.get('project_root') != str(store.root):
-        raise RunError('The canonical profile differs from the admitted source generation')
+    if receipt.get('project_root') != str(store.root):
+        raise RunError('The canonical profile belongs to a different project root. Restore the verified canonical profile.')
+    generation = receipt.get('identity')
+    if generation != identity:
+        # Only expose verified-format fingerprints. The mismatch can also reflect
+        # different provider or package selections at the same release version.
+        if not all(isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value)
+                   for value in (identity, generation)):
+            raise RunError('Invalid profile identity. Verify the canonical and launch installations before start.')
+        raise RunError(f'Profile generation mismatch before reservation (launch={identity}, canonical={generation}). '
+                       'Use an isolated launch checkout at the intended base with the verified canonical generation, '
+                       'then retry the same task selection.')
     manager_relative = '.skill-tree/installation/source/lib/installation.js'
     manager = store.root/manager_relative
     installed = manager.read_bytes() if manager.is_file() and not manager.is_symlink() else b''
