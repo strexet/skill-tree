@@ -60,13 +60,81 @@ def describe(item):
 def check(path,warnings_as_errors=False):
     return [describe(item) for item in inspect(path) if item['severity']=='error' or warnings_as_errors]
 
-def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('paths',type=Path,nargs='+');parser.add_argument('--warnings-as-errors',action='store_true');args=parser.parse_args(argv);items=[]
-    for path in args.paths:
-        candidates=sorted(path.rglob('*.md')) if path.is_dir() else [path]
+def report(items, strict):
+    errors = [describe(item) for item in items if item['severity'] == 'error' or strict]
+    warnings = [describe(item) for item in items if item['severity'] == 'warning']
+    return {'ok': not errors, 'errors': errors, 'warnings': warnings, 'diagnostics': items}
+
+
+def compact_report(files, strict):
+    paths, rules, groups = {}, {}, []
+    failed = False
+    for path, items in files:
+        rows = []
+        for item in items:
+            key = (item['rule'], item['severity'], item['message'])
+            rows.append([rules.setdefault(key, len(rules)), item['line'], item['column'], item['excerpt']])
+            failed |= strict or item['severity'] == 'error'
+        groups.append([paths.setdefault(str(path), len(paths)), rows])
+    return {'schema': 1, 'strict': strict, 'exit': int(failed), 'paths': list(paths),
+            'rules': list(map(list, rules)), 'files': groups}
+
+
+def decode_compact(data):
+    """Expand a compact JSON report without a second filesystem read."""
+    def entry(table, index):
+        if type(index) is not int or not 0 <= index < len(table):
+            raise ValueError('Invalid diagnostic index')
+        return table[index]
+
+    if (not isinstance(data, dict) or type(data.get('schema')) is not int or data['schema'] != 1
+            or type(data.get('strict')) is not bool or type(data.get('exit')) is not int
+            or any(not isinstance(data.get(key), list) for key in ('paths', 'rules', 'files'))):
+        raise ValueError('Invalid compact document report')
+    items = []
+    try:
+        for index, rows in data['files']:
+            path = entry(data['paths'], index)
+            if not isinstance(path, str) or not isinstance(rows, list):
+                raise ValueError('Invalid document group')
+            for key, line, column, excerpt in rows:
+                rule, severity, message = entry(data['rules'], key)
+                if (severity not in ('error', 'warning') or not all(isinstance(s, str) for s in (rule, message, excerpt))
+                        or any(type(n) is not int or n < 1 for n in (line, column))):
+                    raise ValueError('Invalid document diagnostic')
+                items.append(dict(rule=rule, severity=severity, message=message, line=line,
+                                  column=column, excerpt=excerpt, path=path))
+    except (TypeError, KeyError) as exc:
+        raise ValueError('Invalid compact document rows') from exc
+    result = report(items, data['strict'])
+    if data['exit'] != int(not result['ok']):
+        raise ValueError('Inconsistent document verdict')
+    return result
+
+
+def inspect_files(paths):
+    for path in paths:
+        candidates = sorted(path.rglob('*.md')) if path.is_dir() else [path]
         for candidate in candidates:
-            if 'artifacts' not in candidate.parts and 'fixtures' not in candidate.parts:items.extend(inspect(candidate))
-    errors=[describe(item) for item in items if item['severity']=='error' or args.warnings_as_errors]
-    warnings=[describe(item) for item in items if item['severity']=='warning']
-    print(json.dumps({'ok':not errors,'errors':errors,'warnings':warnings,'diagnostics':items},indent=2));return int(bool(errors))
-if __name__=='__main__':raise SystemExit(main())
+            if 'artifacts' not in candidate.parts and 'fixtures' not in candidate.parts:
+                yield candidate, inspect(candidate)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('paths', type=Path, nargs='+')
+    parser.add_argument('--warnings-as-errors', action='store_true')
+    parser.add_argument('--compact', action='store_true', help='Emit indexed per-file diagnostics')
+    args = parser.parse_args(argv)
+    files = inspect_files(args.paths)
+    if args.compact:
+        packed = compact_report(files, args.warnings_as_errors)
+        print(json.dumps(packed, separators=(',', ':')))
+        return packed['exit']
+    result = report([item for _, group in files for item in group], args.warnings_as_errors)
+    print(json.dumps(result, indent=2))
+    return int(not result['ok'])
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
