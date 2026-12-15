@@ -278,6 +278,82 @@ def compact(packet_data):
             'full_ledger_sha256': digest(changes), 'expand': 'packet with the same pinned request'}
 
 
+def repair(payload):
+    """Project complete trusted review history. A suggested fix is not a disposition or authorization."""
+    def label(value):
+        return isinstance(value, str) and bool(value.strip())
+
+    def identity(value):
+        require(isinstance(value, dict) and set(value) == {'target', 'head'} and
+                all(label(v) and re.fullmatch('[a-f0-9]{40}(?:[a-f0-9]{24})?', v) for v in value.values()),
+                'exact candidate required')
+        return value
+
+    request = payload['request']
+    require(set(payload) == {'expected', 'request'} and digest(request) == payload['expected']
+            and set(request) == {'task', 'identity', 'executor', 'effect', 'rounds'}, 'refresh original reviews')
+    current = identity(request['identity'])
+    rounds = request['rounds']
+    require(label(request['task']) and label(request['executor']) and isinstance(rounds, list)
+            and 0 < len(rounds) <= 1000 and request['effect'] in ('known', 'unknown', 'cancelled'),
+            'incomplete review history')
+    seen, attempts = {}, []
+    for review in rounds:
+        require(set(review) == {'identity', 'attempt', 'reviewer', 'checks', 'evidence', 'findings'}
+                and all(label(review[k]) for k in ('attempt', 'reviewer', 'evidence'))
+                and review['reviewer'] != request['executor'] and review['attempt'] not in attempts
+                and review['checks'] in ('passed', 'failed', 'interrupted', 'due')
+                and isinstance(review['findings'], list), 'incomplete, repeated or non-independent review')
+        revision = identity(review['identity'])
+        attempts.append(review['attempt'])
+        present = set()
+        for row in review['findings']:
+            require(set(row) == {'id', 'status', 'scope', 'reproduce', 'cause', 'evidence', 'severity'}
+                    and all(label(row[k]) for k in ('id', 'reproduce', 'cause', 'evidence', 'severity'))
+                    and row['id'] not in present and isinstance(row['scope'], list)
+                    and row['scope'] and all(map(label, row['scope'])), 'incomplete or duplicate finding')
+            name = row['id']
+            present.add(name)
+            old = seen.get(name)
+            closed = row['status'] in ('dismissed', 'verified-fixed')
+            require(row['status'] in ('open', 'disputed') or closed and old, 'unverified disposition')
+            require(not old or old['row']['cause'] == row['cause'], 'conflicting finding identity')
+            if closed and (old['revision'] != revision or not old['closed']):
+                require(row['evidence'] != old['row']['evidence'], 'refresh disposition evidence')
+            failure = digest([row['scope'], row['cause'], row['reproduce']])
+            repeats = 0 if closed else 1 + (old['repeats'] if old and old['signature'] == failure else 0)
+            seen[name] = dict(row=row, revision=revision, signature=failure, repeats=repeats,
+                              attempt=review['attempt'], closed=closed)
+        for name, old in seen.items():
+            if old['revision'] != revision:
+                old['closed'] = False
+    last = rounds[-1]
+    stale = last['identity'] != current
+    pending = {key: item for key, item in seen.items() if not item['closed'] or item['revision'] != current}
+    if request['effect'] == 'cancelled':
+        action = 'stop'
+    elif request['effect'] == 'unknown' or last['checks'] == 'interrupted':
+        action = 'reconcile-original'
+    elif stale:
+        action = 'refresh-review'
+    elif any(key not in present or item['row']['status'] == 'disputed' for key, item in pending.items()):
+        action = 'resolve-findings'
+    elif any(item['repeats'] >= 2 for item in pending.values()):
+        action = 'expand-context'
+    elif pending:
+        action = 'inspect-fix'
+    elif last['checks'] != 'passed':
+        action = 'validate'
+    else:
+        action = 'independent-final-review'
+    return dict(task=request['task'], identity=current, next=action, history=payload['expected'],
+                attempts=attempts, outstanding=sorted(pending), full_review_required=True,
+                checks='due' if stale else last['checks'],
+                dispositions={k: dict(status=v['row']['status'], attempt=v['attempt'], evidence=v['row']['evidence'],
+                                      current=k not in pending) for k, v in seen.items()},
+                fix=[item['row'] for item in pending.values()] if action == 'inspect-fix' else [])
+
+
 def unique(pairs):
     require(len(dict(pairs)) == len(pairs), 'duplicate JSON field')
     return dict(pairs)
@@ -285,13 +361,15 @@ def unique(pairs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['inventory', 'generated', 'packet', 'compact'])
+    parser.add_argument('command', choices=['inventory', 'generated', 'packet', 'compact', 'repair'])
     parser.add_argument('--input', type=Path, required=True)
     parser.add_argument('--trusted-inputs', help='reviewed local generator input pin authorizing code execution')
     args = parser.parse_args()
     try:
         query = json.loads(args.input.read_bytes(), object_pairs_hook=unique)
-        if args.command == 'inventory':
+        if args.command == 'repair':
+            result = repair(query)
+        elif args.command == 'inventory':
             result = inventory(query)
         elif args.command in ('packet', 'compact'):
             result = packet(query, args.trusted_inputs)
