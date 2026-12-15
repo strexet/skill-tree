@@ -174,6 +174,110 @@ def generated(query, trusted):
     return derivations(query, trusted)[0]
 
 
+def expanded(root, revisions, names):
+    """Expose exact blobs at either endpoint, even for an unchanged dependency."""
+    import base64
+    require(all(any(p in values for values in revisions.values()) for p in names), 'missing original detail')
+    output = {p: {} for p in names}
+    for key, entries in revisions.items():
+        selected = {p: entries[p] for p in names if p in entries}
+        payload = blobs(root, selected)
+        for p, (mode, kind, oid) in selected.items():
+            value = {'mode': mode, 'kind': kind, 'oid': oid}
+            if kind == 'blob':
+                try:
+                    value['text'] = payload[oid].decode()
+                except UnicodeDecodeError:
+                    value['base64'] = base64.b64encode(payload[oid]).decode()
+            output[p][key] = value
+    return output
+
+
+def check_current(root, query, request):
+    refs = request.get('references')
+    if request['stage'] == 'historical':
+        require(refs is None, 'historical material has no current references')
+        return
+    require(isinstance(refs, dict) and set(refs) == {'target', 'head'}, 'pin current local review refs')
+    for key, name in refs.items():
+        if name != 'HEAD':
+            require(isinstance(name, str) and name.startswith(('refs/heads/', 'refs/remotes/')), 'invalid ref')
+            git(root, 'check-ref-format', name)
+        require(git(root, 'rev-parse', '--verify', name).decode().strip() == query[key],
+                'review ref moved, fetch and rebuild the full review')
+
+
+def packet(payload, trusted=None):
+    """Fresh full scope only. Never read or inherit a prior approval or a caller-provided proof."""
+    import base64
+    require(set(payload) in ({'request', 'expected'}, {'request', 'expected', 'detail'}), 'unexpected packet fields')
+    request = payload['request']
+    require(set(request) - {'references'} == {'revisions', 'requirements', 'stage', 'consumers', 'checks', 'findings'}
+            and digest(request) == payload['expected'], 'refresh all current review inputs')
+    require(request['stage'] in ('implementation', 'final', 'pr', 'historical'), 'unknown review stage')
+    for key in ('requirements', 'consumers', 'checks', 'findings'):
+        values = request[key]
+        require(isinstance(values, list) and (values or key == 'findings'), 'missing ' + key)
+        if key in ('requirements', 'consumers'):
+            require(all(isinstance(x, str) and x.strip() for x in values), 'missing ' + key)
+        else:
+            require(all(isinstance(x, dict) and isinstance(x.get('id'), str) and x['id'].strip()
+                        for x in values) and len({x['id'] for x in values}) == len(values), 'ambiguous ' + key)
+    require(all(row.get('evidence') for row in request['checks']), 'missing check evidence')
+    query = request['revisions']
+    root, revisions = pinned(query)
+    check_current(root, query, request)
+    head, target = query['head'], query['target']
+    git(root, 'merge-base', '--is-ancestor', target, head)
+    base, candidate = revisions['target'], revisions['head']
+    changed = {p for p in base.keys() | candidate.keys() if base.get(p) != candidate.get(p)}
+    require(changed, 'empty review')
+    proof, proved = derivations(query, trusted) if trusted is not None else (None, set())
+    changes, patches = {}, {}
+    for name in sorted(changed):
+        derived = name in proved
+        changes[name] = dict(target=base.get(name), head=candidate.get(name),
+                             route='derived' if derived else 'direct')
+        if not derived:
+            patch = git(root, '--literal-pathspecs', 'diff', '--binary', '--full-index', '--no-color',
+                        '--no-ext-diff', '--no-textconv', '--no-renames', target, head, '--', name)
+            require(patch, 'missing direct review material')
+            try:
+                patches[name] = patch.decode()
+            except UnicodeDecodeError:
+                patches[name] = {'base64': base64.b64encode(patch).decode()}
+    require(set(patches) == changed - proved, 'incomplete review')
+    extra = payload.get('detail', [])
+    require(isinstance(extra, list) and all(isinstance(p, str) for p in extra), 'select exact detail paths')
+    # A mismatch that has no diff still needs its original bytes. An expected but absent file stays in proof.direct.
+    divergent = set(proof['direct']) if proof else set()
+    retained = set(request['consumers']) | set(extra) | ((divergent - changed) & (base.keys() | candidate.keys()))
+    detail = expanded(root, revisions, sorted(retained))
+    check_current(root, query, request)
+    return {**request, 'expected': payload['expected'], 'full_review_required': True, 'derivation': proof,
+            'changes': changes, 'patches': patches, 'detail': detail}
+
+
+def compact(packet_data):
+    """Factor only proved paths into exact products of package roots and relative resources."""
+    by_root = {}
+    primary = {}
+    changes = packet_data['changes']
+    for path, row in changes.items():
+        if row['route'] != 'derived':
+            primary[path] = row
+            continue
+        chunks = path.split('/', 4)
+        name, relative = ('/'.join(chunks[:4]), chunks[4]) if len(chunks) == 5 else ('', path)
+        by_root.setdefault(name, []).append(relative)
+    groups = {}
+    for package, files in sorted(by_root.items()):
+        groups.setdefault(tuple(sorted(files)), []).append(package)
+    products = [dict(packages=packages, files=list(files)) for files, packages in groups.items()]
+    return {**packet_data, 'changes': primary, 'derived_path_products': products,
+            'full_ledger_sha256': digest(changes), 'expand': 'packet with the same pinned request'}
+
+
 def unique(pairs):
     require(len(dict(pairs)) == len(pairs), 'duplicate JSON field')
     return dict(pairs)
@@ -181,7 +285,7 @@ def unique(pairs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['inventory', 'generated'])
+    parser.add_argument('command', choices=['inventory', 'generated', 'packet', 'compact'])
     parser.add_argument('--input', type=Path, required=True)
     parser.add_argument('--trusted-inputs', help='reviewed local generator input pin authorizing code execution')
     args = parser.parse_args()
@@ -189,6 +293,10 @@ def main():
         query = json.loads(args.input.read_bytes(), object_pairs_hook=unique)
         if args.command == 'inventory':
             result = inventory(query)
+        elif args.command in ('packet', 'compact'):
+            result = packet(query, args.trusted_inputs)
+            if args.command == 'compact':
+                result = compact(result)
         else:
             result = generated(query, args.trusted_inputs)
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
