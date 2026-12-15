@@ -1088,6 +1088,7 @@
       "runtime/tests/fixtures/director/story/carry-hand.json": "tests/fixtures/director/story/carry-hand.json",
       "runtime/lib/api-contract-locks.js": "lib/api-contract-locks.js",
       "runtime/lib/development-policies.js": "lib/development-policies.js",
+      "workflow-focus.py": "common/scripts/workflow-focus.py",
       "workflow-usage.py": "common/scripts/workflow-usage.py"
     }
   },
@@ -1312,6 +1313,7 @@
       "api-contract-locks.js": "lib/api-contract-locks.js",
       "development-policies.js": "lib/development-policies.js",
       "validate-future-document.py": "common/scripts/validate-future-document.py",
+      "workflow-focus.py": "common/scripts/workflow-focus.py",
       "workflow-usage.py": "common/scripts/workflow-usage.py"
     }
   },
