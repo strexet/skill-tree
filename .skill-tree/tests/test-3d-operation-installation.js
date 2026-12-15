@@ -56,6 +56,8 @@ test('the scoped 3D operation installs and verifies without its source in every 
     ], `Install ${operation} for ${flavor}`);
   }
 
+  const catalogRoot = path.join(scratch, 'catalog-example');
+  fs.cpSync(path.join(source, 'examples/3d/workshop/library/example'), catalogRoot, {recursive: true});
   fs.rmSync(fixtureSource, { recursive: true });
   for (const flavor of Object.keys(profiles)) {
     const target = path.join(scratch, flavor);
@@ -115,6 +117,23 @@ test('the scoped 3D operation installs and verifies without its source in every 
       assert.match(rules.revision, /^[a-f0-9]{64}$/);
       assert.equal(rules.rules['consistent-views'].enabled, false);
       assert.equal(rules.rules['consistent-views'].origins.enabled, 'asset-family:humanoid');
+      const library = path.join(skills, name, 'scripts', '3d-library', 'library.py');
+      const catalog = (action, fixture) => {
+        const inspected = spawnSync('python3', [
+          library, '--root', catalogRoot, action, '--input', `${action}.json`,
+          ...(fixture ? ['--fixture'] : []),
+        ], {cwd: scratch, encoding: 'utf8', timeout: 10_000});
+        assert.ifError(inspected.error);
+        assert.equal(inspected.status, 0, inspected.stderr);
+        return JSON.parse(inspected.stdout);
+      };
+      assert.equal(catalog('search', true).action, 'use');
+      assert.equal(catalog('search', false).candidates[0].rights.status, 'unknown');
+      const coverage = catalog('coverage', true);
+      assert.deepEqual(coverage.scenarios.map(row => row.state), ['covered', 'gap', 'gap']);
+      assert.equal(coverage.unique_resource_count, 1);
+      assert.equal(catalog('coverage', false).unique_resource_count, 0);
+      assert.ok(!fs.existsSync(path.join(path.dirname(library), '__pycache__')));
     }
     const installedStages = path.join(installed, 'scripts', '3d-stages.py');
     assert.ok(fs.statSync(path.join(installed, 'scripts', '3d-provider-blender.py')).isFile(), flavor);
