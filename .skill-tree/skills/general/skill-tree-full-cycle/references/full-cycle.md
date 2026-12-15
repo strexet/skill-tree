@@ -4,11 +4,43 @@ Use `skill-tree-full-cycle` for a direct owner request to deliver one understood
 
 Use the existing leaf contracts and helpers. The full cycle owns routing and the handoff between receipts. Leaf operations own the actual requirements, effects, decisions, checks and evidence.
 
+## Command routing
+
+Use the bundled helper from the Full Cycle package directory. The examples use `$canonical` for the canonical project root and `$worktree` for the exact registered checkout. Run only the commands required at the current stage.
+
+Start the before hook with the original request context and the `before` anchor. Hook commands use the invocation chain. Omit `--standalone` on both commands.
+
+```sh
+python3 scripts/workflow-state.py hook-start "$canonical" --input before.json
+```
+
+A completed `noop` needs no follow-up. For a recorded chain, supply the returned chain ID as `chain_id` in `next.json` and follow the current action before continuing.
+
+```sh
+python3 scripts/workflow-state.py hook-next "$canonical" --input next.json
+```
+
+For a new group, use `--standalone` for intake, processing and initial launch. Inspect the preflight result and obtain plan acceptance before applying the same proposal with the reviewed digest. The group launch requires the approved snapshot and delivery authorization. Reuse existing receipts on resume.
+
+```sh
+python3 scripts/workflow-state.py intake "$canonical" --standalone --input intake.json
+python3 scripts/workflow-state.py process "$canonical" --standalone --preflight --input process.json
+python3 scripts/workflow-state.py process "$canonical" --standalone --proposal-sha256 "$proposal_sha256" --input process.json
+python3 scripts/workflow-state.py start "$canonical" --standalone --mode all --input start.json
+```
+
+After registration, use the returned `WR-` identity as `$run_id`. Run profile preparation only for a pending profile handoff. Continue the same run with `advance`. Never combine `--run-id` with `--standalone`.
+
+```sh
+python3 scripts/workflow-state.py prepare-worktree-profile "$worktree" --run-id "$run_id"
+python3 scripts/workflow-state.py advance "$worktree" --run-id "$run_id"
+```
+
 ## Capture and research
 
 1. Read the [intake contract](pending-task-intake.md), [future workflow](future-workflow.md), [controller contract](orchestration.md), [run workspace contract](run-workspaces.md) and [PR review cycle](pr-review-cycle.md). Resolve the canonical queue and original owner request. Establish the exact task boundaries and repository before mutation.
 2. Use Add Pending for the original request. Use `scripts/workflow-state.py intake <canonical-root> --standalone --input <intake.json>` to keep the new request outside existing controllers. Capture each understood item once under one caller-held `IB-` identity, with the current queue source hash. Retain the intake identity and exact Pending IDs. Resume from the owned intake receipt after an uncertain intake result.
-3. Use Process Pending with the exact outstanding Pending IDs from the intake receipt and the inspected queue hash. Research the current sources and record each disposition. Apply the researched result with `scripts/workflow-state.py process <canonical-root> --standalone --input <process.json>`. Retain the processing receipt, including the exact created or reused prioritized IDs, in the resumable handoff. A retained item or blocked prioritized item holds the group. Review explicit reuse of an existing task against the authorized scope before admission. Prioritized group search can help reconcile provenance, but a shared batch or topic alone cannot define the implementation scope.
+3. Use Process Pending with the exact outstanding Pending IDs from the intake receipt and the inspected queue hash. Research the current sources and record each disposition. Apply the researched result with `scripts/workflow-state.py process <canonical-root> --standalone --proposal-sha256 <reviewed-digest> --input <process.json>`. Retain the processing receipt, including the exact created or reused prioritized IDs, in the resumable handoff. A retained item or blocked prioritized item holds the group. Review explicit reuse of an existing task against the authorized scope before admission. Prioritized group search can help reconcile provenance, but a shared batch or topic alone cannot define the implementation scope.
 4. If a processing response is missing, reconcile the actual Pending rows, prioritized provenance and any retained processing receipts. Continue only when all original dispositions and exact output identities are established. A missing Pending row gives no proof of resolution. Avoid replaying processing for already promoted or resolved items. If research verifies that the entire request is already satisfied, report the recorded dispositions and close the delivery without creating an empty PR.
 
 ### Continue a partitioned Director intake
