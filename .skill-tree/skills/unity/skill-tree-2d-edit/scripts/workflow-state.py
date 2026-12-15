@@ -2602,6 +2602,46 @@ def assignment_hold(row, tid, state, owners, *, run_id=None):
     return None
 
 
+def released_group_outcomes(store, registry, run, frozen, runs, outcomes):
+    # A partial close releases unfinished claims. Only the original receipt can
+    # distinguish a later result from an already satisfied external prerequisite.
+    if run['id'] not in registry.get('archived_runs', {}):
+        return {}
+    candidates = [o for o in outcomes if o['task_id'] in frozen and o.get('run_id') != run['id']]
+    if not candidates:
+        return {}
+    original = Store(store.root, run['id'], route_queue=False, neutral=True)
+    preview = partial_finished(original, registry)['preview']
+    released = set(preview['claims'])
+    if (not set(preview['remaining_ids']) <= released
+            or released.intersection(run.get('completion_refs', {}))
+            or released.intersection(run['completed_ids'])):
+        raise WorkflowError('Reconcile the archived group claims')
+    result = {}
+    for item in candidates:
+        tid = item['task_id']
+        if tid not in released:
+            continue
+        owner = item.get('run_id')
+        refs = [r for r in runs if tid in r.get('completion_refs', {})]
+        edges = item.get('depends_on')
+        if (tid in result or not valid_id(item.get('id'), 'O') or item['disposition'] not in TERMINAL
+                or not isinstance(edges, list) or any(not valid_id(e, 'T') for e in edges)
+                or len(set(edges)) != len(edges) or 'run_id' not in item
+                or (owner is None and refs)
+                or (owner is not None and (len(refs) != 1 or refs[0]['id'] != owner
+                    or refs[0]['completion_refs'][tid] != item['id']
+                    or (tid in refs[0]['completed_ids']) != (item['disposition'] == 'completed')))):
+            raise WorkflowError('Reconcile a released group outcome ' + tid)
+        cancellation = refs[0].get('cancellation') if refs else None
+        if cancellation and (item['disposition'] != 'cancelled' or cancellation.get('task_id') != tid
+                or cancellation.get('run_id') != owner or cancellation.get('outcome_id') != item['id']
+                or cancellation.get('outcome_sha256') != digest(dump(item).encode())):
+            raise WorkflowError('Reconcile the subsequent cancellation receipt ' + tid)
+        result[tid] = item
+    return result
+
+
 def group_work(store, request):
     """Dependency layers describe reads only. The serial controller chooses every executable task."""
     if (not isinstance(request, dict) or set(request) - {'expected_snapshot'} not in ({'group'}, {'run_id'})):
@@ -2613,6 +2653,7 @@ def group_work(store, request):
     outcomes = store.outcomes()
     completed = {o['task_id']: o for o in outcomes if o['disposition'] == 'completed'}
     closed = {}
+    released = {}
     archived = (state.get('run_registry') or {}).get('archived_runs', {})
     runs = observed_runs(state)
     owners = observed_assignments(runs, archived)
@@ -2651,6 +2692,11 @@ def group_work(store, request):
         roots = list(ids)
         admitted = set(run.get('admitted_task_ids', roots))
         frozen = set(roots) | admitted | set(run.get('required_ids', []))
+        released = released_group_outcomes(store, state.get('run_registry') or {}, run, frozen, runs, outcomes)
+        # Later accepted outcomes still require the complete proof and ancestry checks below.
+        closed.update(released)
+        lineage.extend({'id': tid, 'depends_on': o['depends_on']} for tid, o in released.items()
+                       if tid not in completed)
         closure = verified_dependency_scope(store, lineage, {'snapshot': sorted(frozen)}, completed,
                                             observed_state=state)
         ancestry = [{'id': tid, 'depends_on': completed[tid].get('depends_on', [])}
@@ -2676,7 +2722,7 @@ def group_work(store, request):
     ctx = pending_dependency_context(store, tasks) if pending else None
     for tid in ids:
         task = index.get(tid)
-        if not pending and tid in completed:
+        if not pending and tid in completed and tid not in released:
             item = completed[tid]
             # A previously completed prerequisite was verified by verified_dependency_scope.
             # It is never a completion of this run merely because it was admitted.
@@ -2702,8 +2748,11 @@ def group_work(store, request):
                 consumers.setdefault(edge, []).append(tid)
             graph[tid] = [e for e in edges if e in active]
             held[tid] = 'inspect-outcome'
-            rows.append(dict(id=tid, status=item['disposition'], outcome=item['id'], depends_on=edges,
-                             checks=[check['id'] for check in item.get('validation_plan', [])]))
+            row = dict(id=tid, status=item['disposition'], outcome=item['id'], depends_on=edges,
+                       checks=[check['id'] for check in item.get('validation_plan', [])])
+            if tid in released:
+                row.update(released=True, run_id=item['run_id'])
+            rows.append(row)
             continue
         if not task or task['queue'] != ('Pending Queue' if pending else 'Prioritized Next Changes'):
             raise WorkflowError('Missing original task ' + tid)
@@ -2718,7 +2767,7 @@ def group_work(store, request):
         else:
             edges = task['depends_on']
             external = set(edges) - active - completed.keys()
-            row['accepted_prerequisites'] = sorted(set(edges) & completed.keys())
+            row['accepted_prerequisites'] = sorted((set(edges) & completed.keys()) - released.keys())
         for edge in edges:
             consumers.setdefault(edge, []).append(tid)
         graph[tid] = [e for e in edges if e in active]

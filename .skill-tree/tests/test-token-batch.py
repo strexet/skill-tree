@@ -219,6 +219,62 @@ class Batch(unittest.TestCase):
                 self.assertEqual(view['held'][d],'inspect-run')
                 self.assertFalse(view['layers'])
 
+    def test_released_member_belongs_to_the_later_run(self):
+        for root in (False, True):
+            for disposition in ('completed','cancelled'):
+                with self.subTest(root=root,disposition=disposition):
+                    case = fixture['WorkflowStateTests']()
+                    case.setUp()
+                    self.addCleanup(case.doCleanups)
+                    store = case.store
+                    consumer = case.main('Consumer')['id']
+                    task = case.main('Released')
+                    tid = task['id']
+                    store.future.write_text(wf.rewrite_meta(store.text(),consumer,{'depends_on':[tid]}))
+                    later = wf.start(store,'next',tid)
+                    if disposition == 'completed':
+                        outcome = case.complete(task)
+                    else:
+                        outcome = wf.complete(store,dict(task_id=tid,disposition=disposition,
+                                                        outcome='Closed by the subsequent owner.'))
+                    state = store.load()
+                    owner = state.pop('active_run')
+                    owner['phase'] = 'completed' if disposition == 'completed' else 'cancelled'
+                    owner['completed_contract_sha256s'] = {tid:wf.completed_contract_sha256(outcome)}
+                    members = [consumer,tid]
+                    before = dict(id=wf.identity('WR'),phase='stopped',snapshot=members if root else [consumer],
+                                  required_ids=members,admitted_task_ids=members,completion_refs={},completed_ids=[])
+                    old_id = before['id']
+                    registry = state['run_registry'] = {'queue_id':'local','runs':{later['id']:owner}}
+                    body = wf.dump(dict(checkpoint=before,queue_id='local',run_id=old_id,
+                                        preview=dict(claims=members,remaining_ids=members)))
+                    path = store.owned(wf.partial_finish_receipt_path(old_id))
+                    path.parent.mkdir(exist_ok=True,parents=True)
+                    path.write_text(body)
+                    registry['archived_runs'] = {old_id:dict(checkpoint=before,status='partially-completed',
+                                                              receipt_sha256=wf.file_hash(path))}
+                    def observe():
+                        with patch.object(store,'_load_parsed',return_value=state):
+                            return wf.group_work(store,{'run_id':old_id})
+                    view = observe()
+                    row, = [r for r in view['tasks'] if r['id']==tid]
+                    self.assertEqual(row['run_id'],later['id'])
+                    self.assertEqual(row['outcome'],outcome['id'])
+                    self.assertEqual(row['status'],disposition)
+                    self.assertTrue(row['released'])
+                    self.assertEqual(view['held'][tid],'inspect-outcome')
+                    self.assertEqual(view['tasks'][0]['accepted_prerequisites'],[])
+                    self.assertEqual(view['layers'],[])
+                    self.assertEqual(view['write_slots'],0)
+                    self.assertEqual(before['completed_ids'],[])
+                    for bad in ([outcome,outcome],[dict(outcome,id=wf.identity('O'))],
+                                [dict(outcome,run_id=wf.identity('WR'))]):
+                        with patch.object(store,'outcomes',return_value=bad), self.assertRaises(wf.WorkflowError):
+                            observe()
+                    path.write_text(body+' ')
+                    with self.assertRaises(wf.WorkflowError):
+                        observe()
+
     def test_removed_eligibility_and_cancellation(self):
         run = wf.start(self.store, 'all')
         state = self.store.load()
