@@ -182,6 +182,75 @@ class Changes(unittest.TestCase):
         link.symlink_to('alternate.txt')
         self.assertTrue(wf.reconcile_check(c.store,inspect)['stale'])
 
+    def test_unverifiable_alias_permits_cancellation_without_a_pass(self):
+        for mode in ('removed','recipe','broken','external'):
+            with self.subTest(mode=mode):
+                c = runpy.run_path(str(here/'test-workflow-state.py'))['WorkflowStateTests']()
+                c.setUp()
+                self.addCleanup(c.doCleanups)
+                _,task = c.git_task_fixture(validation_alias='validation-chain.cs')
+                s = c.store
+                check = {'task_id':task['id'],'check_id':'behavior'}
+                a = wf.prepare_check(s,check)
+                if mode == 'removed':
+                    s.future.write_text(s.text().replace('"id": "behavior"','"id": "another"'))
+                elif mode == 'recipe':
+                    s.future.write_text(s.text().replace('"recipe_id": "static-inspection"',
+                                                         '"recipe_id": "unit-probe"'))
+                else:
+                    link = c.root/'intermediate.cs'
+                    link.unlink()
+                    if mode == 'external':
+                        link.symlink_to(self.p)
+                request = c._check_request(task,a)
+                observed = wf.reconcile_check(s,request)
+                self.assertTrue(observed['stale'])
+                self.assertIsNone(observed['observed']['key'])
+                cancel = dict(request,action='cancel',expected_key=a['key'],expected_definition=a['definition'],
+                              observed=observed['observed'],cleanup='The fixture never started a runner.')
+                with self.assertRaises(wf.WorkflowError):
+                    wf.reconcile_check(s,dict(cancel,expected_key='0'*64))
+                receipt = wf.reconcile_check(s,cancel)
+                self.assertEqual(receipt['status'],'cancelled-no-result')
+                self.assertNotIn('result',s.load()['task_progress'][task['id']]['checks']['behavior'])
+
+    def test_legacy_unit_attempt_with_an_alias_cannot_pass(self):
+        c = runpy.run_path(str(here/'test-workflow-state.py'))['WorkflowStateTests']()
+        c.setUp()
+        self.addCleanup(c.doCleanups)
+        config = c.store.base/'config/repository.json'
+        recipe = {'lane':'unit','input_paths':[],'argv':[sys.executable,'-V']}
+        config.write_text(wf.dump({'schema':1,'role':'source','recipes':{'unit-probe':recipe}}))
+        (c.root/'legacy.cs').symlink_to('source.cs')
+        body = c.body().replace('static-inspection','unit-probe').replace('["source.cs"]','["legacy.cs"]')
+        task = c.promote(c.pending(),'Legacy alias',body=body)
+        wf.begin_task(c.store,{'task_id':task['id']})
+        req = {'task_id':task['id'],'check_id':'behavior'}
+        with self.assertRaises(wf.WorkflowError):
+            wf.prepare_check(c.store,req)
+        # Reconstruct the original on-disk attempt using the previous byte-only file identity.
+        with patch.object(wf,'fingerprints',return_value={'legacy.cs':wf.file_hash(c.root/'source.cs')}):
+            a = wf.prepare_check(c.store,req)
+        request = c._check_request(task,a)
+        observed = wf.reconcile_check(c.store,request)
+        self.assertTrue(observed['stale'])
+        self.assertIsNone(observed['observed']['key'])
+        cancel = dict(request,action='cancel',expected_key=a['key'],expected_definition=a['definition'],
+                      observed=observed['observed'],cleanup='No runner started for the old attempt.')
+        self.assertEqual(wf.reconcile_check(c.store,cancel)['status'],'cancelled-no-result')
+        with self.assertRaises(wf.WorkflowError):
+            wf.prepare_check(c.store,req)
+
+    def test_positional_directories_are_not_implicit_file_arguments(self):
+        (self.root/'directory').mkdir()
+        (self.root/'alias').symlink_to('directory',target_is_directory=True)
+        for arg in ('directory','..','alias'):
+            self.assertEqual(self.inputs(arg)['paths'],{})
+        with self.assertRaises(wf.WorkflowError):
+            self.inputs(declared=['alias'])
+        with self.assertRaises(wf.WorkflowError):
+            self.inputs('--source=../escape')
+
     def test_unverified_paths(self):
         (self.root/'dir').mkdir()
         for target in ('file.py', 'absent'):

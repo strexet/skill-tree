@@ -7777,13 +7777,17 @@ def effective_check_inputs(root, recipe, command, diagnostics=None, *, file_over
     for arg in command[1:]:
         if not isinstance(arg, str):
             continue
-        if arg.startswith('-'):
+        positional = not arg.startswith('-')
+        if not positional:
             # An arbitrary option may name an output created by the check itself.
             # Additional input options belong in the explicit runtime path inventory.
             if not arg.startswith(('--source=', '--file=')):
                 continue
             arg = arg.split('=', 1)[1]
         path = root / arg
+        if positional and path.is_dir():
+            # Directory traversal is bound only through the explicit path inventory.
+            continue
         if path != root and path.is_relative_to(root):
             relative = path.relative_to(root).as_posix()
             if '..' in path.relative_to(root).parts or path.is_symlink() or path.is_file():
@@ -8750,6 +8754,21 @@ def pending_check_attempt(slot):
         return attempt
     return None
 
+def drift_fingerprints(store,paths,*,static_files=False):
+    # A formerly valid input can disappear or no longer be admissible. Preserve the
+    # pending attempt for reconciliation without creating a reusable fingerprint.
+    try:
+        return fingerprints(store,paths,static_files=static_files)
+    except WorkflowError:
+        observed={}
+        for path in paths:
+            try:
+                observed.update(fingerprints(store,[path],static_files=static_files))
+            except WorkflowError:
+                observed[path]=None
+        return observed
+
+
 def observed_recipe_input_drift(store,attempt):
     recipe=attempt['recipe']
     paths=recipe.get('input_paths',[])
@@ -8769,7 +8788,7 @@ def observed_recipe_input_drift(store,attempt):
     expected_environment = browser['recipe_environment'] if browser else attempt['environment_identity']
     if not unlaunched_build and original_environment != expected_environment:
         return None
-    current=fingerprints(store,paths)
+    current=drift_fingerprints(store,paths)
     return current if current!=original else None
 
 def prepared_browser_sessions(prepared):
@@ -8781,7 +8800,7 @@ def prepared_browser_sessions(prepared):
 def check_drift(store,state,task,check_id,attempt):
     current=next((check for check in check_specs(task) if check['id']==check_id),None)
     static_files=static_file_check(current,attempt.get('recipe',{}))
-    sources=fingerprints(store,list(attempt['sources']),static_files=static_files)
+    sources=drift_fingerprints(store,list(attempt['sources']),static_files=static_files)
     observed={'key':None,'definition':task_signature(task),'sources':sources}
     direct=any(observed[key]!=attempt[key] for key in ('definition','sources'))
     launch_drift=False
