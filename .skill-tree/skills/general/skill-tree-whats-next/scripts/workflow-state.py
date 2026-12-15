@@ -3990,6 +3990,92 @@ def cancelled_check_report_digest(checkout, relative, receipt):
     return digest(raw)
 
 
+def cleanup_outcome_revision(store, run, outcome, source_head):
+    """Use only the recorded task revision on the delivered branch, never a path search."""
+    commits = outcome.get('commits', [])
+    if 'task_git_commit' in outcome:
+        receipt = outcome['task_git_commit']
+        revision = receipt.get('commit') if isinstance(receipt, dict) else None
+        if commits and commits != [revision]:
+            raise WorkflowError('Recorded task commit and outcome revisions disagree')
+    elif isinstance(commits, list) and len(commits) == 1:
+        revision = commits[0]
+    else:
+        # Without a unique task revision, only the delivered source can prove a blob.
+        return source_head
+    if revision == source_head:
+        return source_head
+
+    def ancestor(parent, child):
+        return workspaces.local_git(store.root, 'merge-base', '--is-ancestor', parent, child,
+                                    accepted=(0, 1, 128)).returncode == 0
+
+    base = run.get('workspace', {}).get('base_commit')
+    if (not backlog_commit_id(revision) or not backlog_commit_id(base) or revision == base
+            or workspaces.local_git(store.root, 'cat-file', '-t', revision, accepted=(0, 128)).stdout != b'commit\n'
+            or not ancestor(base, revision) or not ancestor(revision, source_head)):
+        raise WorkflowError('The delivered source no longer contains a recorded task commit')
+    return revision
+
+
+def archived_red_report(store, run, outcome, check, reference, revision, source_head, checkout=None):
+    """Recognize only private negative controls sealed in the completed check contract."""
+    rid, tid = run['id'], outcome['task_id']
+    red = check.get('red', {})
+    name = check['check']['id'] + '-red.txt'
+    relative = '.skill-tree/run-evidence/' + rid.lower() + '/' + name
+    archive = '.skill-tree/artifacts/check-executions/' + rid.lower() + '/' + name
+    if (not valid_id(rid, 'WR') or '/' in name or '\\' in name or reference['path'] != relative
+            or red.get('result') != 'red' or red.get('classification') != 'executed-control'
+            or red.get('failure_category') != 'expected-behavior'
+            or run.get('completion_refs', {}).get(tid) != outcome['id']
+            or run.get('completed_contract_sha256s', {}).get(tid) != completed_contract_sha256(outcome)):
+        return None
+    if (any(workspaces.local_git(store.root, 'ls-tree', '-z', commit, '--', relative).stdout
+            for commit in {revision, source_head})
+            or (checkout and binding_path(checkout, relative).exists())
+            or not workspaces.ignored_by_checkout(store.root, archive)
+            or workspaces.local_git(store.root, 'ls-files', '-z', '--', archive).stdout):
+        return None
+    try:
+        raw = read_check_artifact(store.root, archive)
+        if len(raw) <= 65536 and digest(raw) == reference['sha256']:
+            store.owned(archive)
+            return archive
+    except (OSError, WorkflowError, NotImplementedError):
+        return None
+    return None
+
+
+def cleanup_outcome_evidence(store, run, outcome, source_head, checkout, canonical):
+    """Keep provenance until every occurrence has been checked at its own revision."""
+    revision = cleanup_outcome_revision(store, run, outcome, source_head)
+    if revision != source_head and outcome['task_id'] in run.get('completed_contract_sha256s', {}):
+        verify_completed_contract(store, outcome, {run['id']: run})
+    # Match the actual occurrence, never an equal path/digest in a different receipt.
+    negative = {id(ref): check for check in outcome.get('check_results', [])
+                for ref in check.get('red', {}).get('evidence', [])}
+    hashes = {}
+    for item in cleanup_evidence_records(outcome):
+        if not item.get('available', True):
+            continue
+        path, expected = item['path'], item['sha256']
+        if revision != source_head:
+            if path not in hashes:
+                hashes[path] = workspaces.committed_file_hash(store.root, revision, path)
+            if hashes[path] is not None:
+                if hashes[path] != expected:
+                    raise WorkflowError('Required evidence differs at the accepted task commit: ' + path)
+                continue
+        if id(item) in negative:
+            archive = archived_red_report(store, run, outcome, negative[id(item)], item,
+                                          revision, source_head, checkout)
+            if archive:
+                canonical.append({'path':path, 'sha256':expected, 'status':'canonical', 'canonical_path':archive})
+                continue
+        yield item
+
+
 def cleanup_source_evidence(store, run, source_head, checkout=None, publication=None):
     """Verify committed evidence and account for evidence the project ignores.
 
@@ -4000,16 +4086,13 @@ def cleanup_source_evidence(store, run, source_head, checkout=None, publication=
     outcomes = [row for row in store.outcomes() if row.get('run_id') == run['id']]
     if {row['task_id']:row['id'] for row in outcomes} != run.get('completion_refs', {}):
         raise WorkflowError('The controller completion evidence ledger is unavailable or changed')
+    ignored = []
+    evidence = list(cleanup_evidence_records([run.get('revalidated_checks', {}),
+                                              run.get('revalidation_source_reviews', {})]))
     for row in outcomes:
-        commit = row.get('task_git_commit', {}).get('commit')
-        if commit and workspaces.local_git(store.root, 'merge-base', '--is-ancestor',
-                commit, source_head, accepted=(0, 1, 128)).returncode:
-            raise WorkflowError('The delivered source no longer contains a recorded task commit')
-    evidence = list(cleanup_evidence_records([outcomes, run.get('revalidated_checks', {}),
-                                             run.get('revalidation_source_reviews', {})]))
+        evidence.extend(cleanup_outcome_evidence(store, run, row, source_head, checkout, ignored))
     evidence.extend(cleanup_publication_evidence(store, run, publication))
     evidence.extend(cleanup_local_check_evidence(store, run, checkout))
-    ignored = []
     recorded = {(item['path'], item['sha256']) for item in evidence if item.get('available', True)}
     cancelled = {(item['path'], item['sha256']) for item in evidence if item.get(CANCELLED_REPORT)}
     cancelled -= {(item['path'], item['sha256']) for item in evidence if not item.get(CANCELLED_REPORT)}
@@ -4105,7 +4188,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         if removal is not None:
             result['removal'] = removal
         for key, rows in (('ignored_evidence', [row for row in ignored or [] if row['status'] != 'canonical']),
-                          ('canonical_evidence', [{'path':row['path'], 'sha256':row['sha256']}
+                          ('canonical_evidence', [{k:row[k] for k in ('path','sha256','canonical_path') if k in row}
                                                   for row in ignored or [] if row['status'] == 'canonical'])):
             if rows:
                 result[key] = rows
@@ -4158,7 +4241,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         retained.update(workspaces.cleanup_initial_setup(path, run))
         retained.update(workspaces.cleanup_installed_files(path, run))
         # The content guard rehashes worktree bytes; evidence copies survive removal.
-        retained.update({item['path']:item['sha256'] for item in ignored})
+        retained.update({item['path']:item['sha256'] for item in ignored if 'canonical_path' not in item})
         initial = run.get('initial_profile', {})
         owned_profile = initial.get('profile_sha256') if initial.get('status') == 'admitted' else None
         workspaces.cleanup_source_guard(path, scope['source_ref'], scope['source_head'], retained, owned_profile)
@@ -5766,6 +5849,7 @@ def history(store,task_id=None,component=None):
         proof_store=store
         committed = None
         archived_evidence = False
+        source_head = None
         if valid_id(outcome['task_id'],'B') and outcome.get('disposition') in {'completed','merged'}:
             commits=outcome.get('commits')
             if isinstance(commits,list) and commits and backlog_commit_id(commits[-1]):
@@ -5779,18 +5863,30 @@ def history(store,task_id=None,component=None):
                 committed = (outcome.get('task_git_commit') or {}).get('commit')
                 archived_evidence = attach_partial_history_checkout(proof_store, records, locator, outcome['run_id'])
             elif cleanup.get('status') == 'removed' or not proof_store.source_root.exists():
-                committed = cleanup.get('attempt', {}).get('scope', {}).get('source_head')
+                source_head = cleanup.get('attempt', {}).get('scope', {}).get('source_head')
+                if source_head:
+                    run = registry[outcome['run_id']]
+                    committed = cleanup_outcome_revision(store, run, outcome, source_head)
 
         def history_fingerprint(relative):
             if committed:
                 return workspaces.committed_file_hash(store.root, committed, relative)
             return fingerprints(proof_store, [relative])[relative]
 
-        def history_evidence(reference):
+        def history_evidence(reference, red_check=None):
             if not committed:
                 return evidence_pointer(proof_store, reference)
             fingerprint = history_fingerprint(reference['path'])
+            if fingerprint is None and source_head and committed != source_head:
+                # The file may have been committed when the delivery was assembled.
+                delivered = workspaces.committed_file_hash(store.root, source_head, reference['path'])
+                if delivered and delivered == reference.get('sha256'):
+                    return {**reference, 'available':True, 'git_commit':source_head}
             available = bool(reference.get('sha256')) and fingerprint == reference['sha256']
+            if not available and red_check and source_head:
+                archive = archived_red_report(store, run, outcome, red_check, reference, committed, source_head)
+                if archive:
+                    return {**reference, 'available':True, 'canonical_path':archive}
             if not available and archived_evidence and reference.get('sha256'):
                 return evidence_pointer(proof_store, reference)
             if not available and outcome.get('run_id') and retained_history_evidence(store, outcome['run_id'], reference):
@@ -5803,7 +5899,9 @@ def history(store,task_id=None,component=None):
         for item in view.get('check_results',[]):
             for key in ['result','red']:
                 if key in item:
-                    proof=item[key];proof['evidence']=[history_evidence(ref) for ref in proof.get('evidence',[])]
+                    proof=item[key]
+                    proof['evidence']=[history_evidence(ref, item if key == 'red' else None)
+                                       for ref in proof.get('evidence',[])]
                     proof['source_fingerprints_match']=all(history_fingerprint(path)==expected
                         for path, expected in proof.get('sources', {}).items())
         result.append(view)
