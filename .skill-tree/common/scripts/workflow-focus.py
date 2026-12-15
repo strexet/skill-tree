@@ -439,7 +439,110 @@ def edit_scope(payload):
                 next='verify-host-diff-and-run-checks')
 
 
-COMMANDS = {'edit-scope': edit_scope, 'response': response, 'handoff': handoff, 'instructions': instructions, 'source': source}
+def worker_inventory(scope):
+    import unicodedata
+    keys(scope, 'operation generation owner coordinator members limit')
+    members = scope['members']
+    require(isinstance(members, dict) and type(scope['limit']) is int and 0 < len(members) <= scope['limit']
+            and type(scope['generation']) is int and scope['generation'] >= 0
+            and all(nonempty(scope[k]) for k in ('owner', 'operation', 'coordinator')), 'invalid parent scope')
+    actors, checkouts, resources, tasks, writes = {scope['coordinator']}, set(), set(), set(), []
+    for worker, row in members.items():
+        keys(row, 'actor task project grant checkout contract resources writes hooks checks')
+        require(nonempty(worker) and all(nonempty(row[k]) for k in
+                ('actor', 'task', 'project', 'grant', 'checkout', 'contract')), 'missing actor or scope')
+        for k in ('resources', 'writes', 'hooks', 'checks'):
+            require(strings(row[k], empty=k != 'checks') and len(set(row[k])) == len(row[k]), 'invalid ' + k)
+        task = (row['project'], row['task'])
+        require(row['actor'] not in actors and row['checkout'] not in checkouts and task not in tasks
+                and not resources.intersection(row['resources']), 'conflicting actor, resource or assignment')
+        actors.add(row['actor'])
+        checkouts.add(row['checkout'])
+        resources.update(row['resources'])
+        tasks.add(task)
+        for path in row['writes']:
+            parts = unicodedata.normalize('NFC', path).casefold().split('/')
+            require('\\' not in path and not {'.', '..', '', '.git'}.intersection(parts), 'unsafe path')
+            parts = [row['project']] + parts
+            require(not any(parts[:len(p)] == p or p[:len(parts)] == parts for p in writes), 'overlapping writes')
+            writes.append(parts)
+    return members
+
+
+def workers(payload):
+    """Use complete host event history. Only the acknowledgement delta goes to the coordinator."""
+    keys(payload, 'request expected acknowledged')
+    query = payload['request']
+    keys(query, 'scope events')
+    require(digest(query) == payload['expected'] and isinstance(query['events'], list), 'refresh worker evidence')
+    scope = query['scope']
+    members = worker_inventory(scope)
+    key = digest(scope)
+    prior = payload['acknowledged']
+    if prior is not None:
+        keys(prior, 'scope positions')
+        require(prior['scope'] == key and isinstance(prior['positions'], dict)
+                and set(prior['positions']) <= set(members), 'refresh original worker inventory')
+    positions = prior['positions'] if prior is not None else {}
+    latest, hashes, updates = {}, {}, []
+    signals = {'running', 'waiting', 'manual', 'failed', 'crashed', 'unknown', 'cancelled', 'complete'}
+    for event in query['events']:
+        keys(event, 'worker binding project generation sequence status checks hooks evidence updates')
+        worker, number = event['worker'], event['sequence']
+        require(worker in members and type(number) is int and number >= 0, 'unknown worker or event')
+        row = members[worker]
+        require(event['binding'] == digest([scope, worker]) and type(event['generation']) is int
+                and event['generation'] == scope['generation'] and event['project'] == row['project'],
+                'stale generation, actor or wrong project')
+        require(event['status'] in signals and strings(event['updates'], empty=True) and nonempty(event['evidence'])
+                and isinstance(event['checks'], dict) and isinstance(event['hooks'], dict), 'incomplete evidence')
+        chain = hashes.setdefault(worker, [])
+        label = digest(event)
+        if number < len(chain):
+            require(chain[number] == label, 'conflicting result, reconcile original')
+            continue
+        require(number == len(chain) and (not chain or latest[worker]['status'] in ('running', 'waiting')),
+                'missing event or terminal worker, reconcile original')
+        chain.append(label)
+        latest[worker] = event
+        if worker in positions:
+            position = positions[worker]
+            keys(position, 'count history')
+            require(type(position['count']) is int and position['count'] > 0, 'invalid cursor')
+            if number < position['count']:
+                continue
+        updates.extend(event['updates'])
+    for worker, position in positions.items():
+        require(worker in hashes and len(hashes[worker]) >= position['count']
+                and digest(hashes[worker][:position['count']]) == position['history'], 'reconcile missing history')
+    observed = {w: dict(count=len(seq), history=digest(seq)) for w, seq in hashes.items()}
+    changed = {w: e for w, e in latest.items() if observed[w] != positions.get(w)}
+    missing = sorted(members.keys() - latest.keys())
+    outstanding = {}
+    for worker, event in latest.items():
+        member = members[worker]
+        status = event['status']
+        if status != 'complete':
+            outstanding[worker] = status
+        elif (event['checks'] != dict.fromkeys(member['checks'], 'pass')
+              or event['hooks'] != dict.fromkeys(member['hooks'], 'accepted')):
+            outstanding[worker] = 'inspect-evidence'
+    reasons = set(outstanding.values())
+    if reasons.intersection({'unknown', 'crashed'}):
+        action = 'reconcile-original'
+    elif reasons.intersection({'cancelled', 'manual'}):
+        action = 'inspect-hold'
+    elif missing or reasons.intersection({'failed', 'inspect-evidence'}):
+        action = 'expand-original'
+    elif outstanding:
+        action = 'wait-event'
+    else:
+        action = 'inspect-receipts'
+    return dict(next=action, checkpoint=dict(scope=key, positions=observed), changed=changed,
+                missing=missing, outstanding=outstanding, updates=updates, dispatch=False)
+
+
+COMMANDS = {'workers': workers, 'edit-scope': edit_scope, 'response': response, 'handoff': handoff, 'instructions': instructions, 'source': source}
 
 
 def main():
