@@ -554,6 +554,67 @@ def ledger(data):
             'issues': sorted(issues)}
 
 
+def _arm(rows):
+    import statistics
+    times = sorted(r['seconds'] for r in rows if not r['network'])
+    timing = {'flagged': len(rows) - len(times), 'all_seconds': sum(r['seconds'] for r in rows),
+              'median': statistics.median(times) if times else None,
+              'p95': times[(95 * len(times) - 1) // 100] if times else None,
+              'variance': statistics.pvariance(times) if times else None}
+    accepted = sum(r['passed'] and r['mandatory'] for r in rows)
+    gross = sum(r['gross'] for r in rows)
+    return {'gross': gross, 'accepted': accepted, 'timing': timing,
+            'per_accepted': gross / accepted if accepted else None}
+
+
+def paired_outcomes(data):
+    """Fixed-workload analysis. Precommit the design digest independently before collecting trials."""
+    import random
+    design = data['design']
+    control, cases, repeats = design['control'], design['cases'], count(design['repeats'])
+    fields = ('start', 'endpoint', 'permissions', 'checks', 'model', 'effort', 'host', 'phase', 'workload')
+    if (checksum(design) != data['design_sha256'] or not all(_label(control[k]) for k in fields)
+            or not isinstance(cases, dict) or not cases or set(cases).intersection(design['calibration'])
+            or not repeats or repeats * len(cases) != len(data['trials']) or len(data['trials']) > 10000):
+        raise ValueError('Invalid or overlapping cohort')
+    grouped = {(_label(k), i) for k in cases for i in range(repeats)}
+    regressions, deltas = set(), defaultdict(list)
+    for row in data['trials']:
+        key = (row['case'], count(row['repeat']))
+        if (key not in grouped or row['control'] != control or row['regime'] not in ('cold', 'warm')
+                or row['order'] != ('AB', 'BA')[key[1] % 2]):
+            raise ValueError('Duplicate, unmatched, reordered or invalid pair')
+        grouped.remove(key)
+        a, b = row['baseline'], row['candidate']
+        for arm in (a, b):
+            if (not count(arm['gross']) or not _number(arm['seconds'])
+                    or any(type(arm[k]) is not bool for k in ('passed', 'mandatory', 'network'))
+                    or len(arm['blind']) != 3 or not all(_number(s) and s <= 100 for s in arm['blind'])):
+                raise ValueError('Missing cost or invalid quality or timing evidence')
+        score_change = (sum(b['blind']) - sum(a['blind'])) / 3
+        if not b['mandatory'] or (a['passed'] and not b['passed']) or score_change < -2:
+            regressions.add(key[0])
+        deltas[key[0]].append((a['gross'] - b['gross'], score_change))
+    stats = {k: _arm([r[k] for r in data['trials']]) for k in ('baseline', 'candidate')}
+    a, b = (stats[k]['per_accepted'] for k in ('baseline', 'candidate'))
+    ratio = a / b if a and b else None
+    per_case = {k: [sum(z) / repeats for z in zip(*deltas[k])] for k in sorted(deltas)}
+    # Clustered bootstrap, deterministic for replay. Repeats never increase the independent case count.
+    rng = random.Random(1729)
+    effects = list(per_case.values())
+    samples = [sum(row[0] for row in rng.choices(effects, k=len(effects))) / len(effects)
+               for _ in range(1000)]
+    lower = sorted(samples)[49]
+    supported = (not regressions and len(effects) >= 8 and repeats >= 2 and lower > 0
+                 and ratio is not None and ratio > 1 and
+                 all({r['regime'] for r in data['trials'] if r['case'] == k} == {'cold', 'warm'}
+                     for k in cases))
+    return {**stats, 'tasks': len(cases), 'pairs': len(data['trials']), 'ratio': ratio,
+            'lower_saving_tokens': lower, 'regressions': sorted(regressions),
+            'per_task_savings_and_score_change': per_case, 'qualified': supported,
+            'design_sha256': data['design_sha256']}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -566,9 +627,12 @@ def main():
     field.add_argument('--end', required=True)
     replay = commands.add_parser('compare')
     replay.add_argument('experiment', type=Path)
+    commands.add_parser('pairs').add_argument('record', type=Path)
     commands.add_parser('ledger').add_argument('record', type=Path)
     args = parser.parse_args()
-    if args.command == 'ledger':
+    if args.command == 'pairs':
+        result = paired_outcomes(json.loads(args.record.read_text()))
+    elif args.command == 'ledger':
         result = ledger(json.loads(args.record.read_text()))
     elif args.command == 'capture':
         result = capture(args.jsonl, args.provider)
