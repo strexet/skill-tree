@@ -54,7 +54,7 @@ VIEW_NAMES = ("front", "side", "top")
 SYMMETRY_STAGES = {"references", "clay", "blockout", "detail"}
 NEUTRAL_POSES = {"humanoid-t", "humanoid-arms-down", "quadruped-square", "species-neutral", "object-neutral"}
 COMMANDS = ("init", "inspect", "next", "begin", "submit", "review", "approve",
-            "repair", "reconcile", "revise", "rules", "provider-handoff", *sorted(providers.ACTIONS))
+            "repair", "reconcile", "revise", "rules", "style", "provider-handoff", *sorted(providers.ACTIONS))
 
 
 def dependencies(plan, stage):
@@ -385,6 +385,71 @@ def read_pin(root, pin, name):
     return workshop.read_record(workshop.rooted(root, pin["path"]), name)
 
 
+def observed_style_direction(root, request, fixture, scope):
+    pin = request["directive"]
+    record = read_pin(root, pin, "style-directive")
+    direction = {"evidence": pin, "record": record}
+    if not fixture:
+        host = request.get("trusted-host")
+        require(host is not None, "Live style needs separate host evidence for the exact owner directive")
+        proof = read_pin(root, host, "style-host-evidence")
+        require(not workshop.rooted(root, host["path"]).samefile(workshop.rooted(root, pin["path"]))
+                and proof == {"schema": 1, "origin": "skill-tree-host", "directive": pin, "project": scope,
+                              "receipt_reference": record.get("reference")},
+                "Live style needs separate host evidence for the exact owner directive")
+        direction["trusted-host"] = host
+    return direction
+
+
+def project_style(root, request):
+    require(set(request) <= {"schema", "target", "fixture", "directive", "trusted-host"}
+            and type(request.get("fixture", False)) is bool, "Style requires a target and optional owner directive")
+    target, fixture = request.get("target"), request.get("fixture", False)
+    if "directive" not in request:
+        require("trusted-host" not in request, "Host evidence requires the exact style directive")
+        scope = workshop.style_scope(root, target, fixture)
+        return workshop.style_history(root, scope)[1][-1]
+    with workshop.writer(root):
+        scope = workshop.style_scope(root, target, fixture)
+        return workshop.write_style(root, scope, observed_style_direction(root, request, fixture, scope))
+
+
+def reference_style_intent(request):
+    require(isinstance(request, dict) and set(request) <= {"mode", "scene", "directive", "trusted-host"},
+            "Reference style requires a mode and optional local direction")
+    intent = {"mode": "stylized", **request}
+    require(intent["mode"] in {"stylized", "realistic"}, "Unknown reference style mode")
+    if "scene" in intent:
+        require(require_id(intent["scene"]), "Reference scene needs a stable ID")
+    require(intent["mode"] != "realistic" or "directive" not in intent,
+            "A realistic study omits stylization overrides")
+    require("trusted-host" not in intent or "directive" in intent, "Host evidence requires the exact style directive")
+    return intent
+
+
+def freeze_reference_style(root, state, intent, previous=None):
+    snapshot = {"scope": None, "mode": intent["mode"], "effective": {}, "project-revision": None}
+    if intent["mode"] == "stylized":
+        scope = workshop.style_scope(root, state["target"], state["fixture"])
+        current = workshop.style_history(root, scope)[1][-1]
+        snapshot.update(scope=scope, effective=current["effective"], **{"project-revision": current["revision"]})
+        if "directive" in intent:
+            direction = previous.get("local-direction") if previous else None
+            if direction is not None:
+                require(previous["scope"] == scope, "Project scope changed; renew or remove the local style directive")
+            else:
+                direction = observed_style_direction(root, intent, state["fixture"], scope)
+                record = direction["record"]
+                allowed = [{"kind": "asset", "id": state["asset"]}]
+                if "scene" in intent:
+                    allowed.append({"kind": "scene", "id": intent["scene"]})
+                require(record.get("scope") in allowed, "Local style directive names a different asset or scene")
+                workshop.style_direction(record, record["scope"])
+            snapshot["local-direction"] = direction
+            snapshot["effective"] = workshop.apply_style(snapshot["effective"], direction["record"])
+    return {**snapshot, "digest": digest(snapshot)}
+
+
 def submit(root, state, stage, attempt, request):
     candidate = request["candidate"]
     require(isinstance(candidate, dict) and set(candidate) == {"revision", "artifacts", "technical"},
@@ -559,6 +624,8 @@ def patch(root, path, state, action, request):
         packet = {"asset": state["asset"], "target": state["target"], "stage": stage, "producer": actor,
                   **deepcopy(scope), "predecessors": {dep: item["seal"] for dep, item in preds.items()},
                   "supplied": supplied}
+        if stage == "references" and "reference-style" in state:
+            packet["reference-style"] = deepcopy(state["reference-style"])
         if stage in {"blockout", "texture"} and "provider" in state:
             packet["provider"] = state["provider"]
         policy = stage_rules(root, state, stage)
@@ -665,6 +732,17 @@ def patch(root, path, state, action, request):
                 require(action != "repair", "Replan changed authority or source inputs explicitly")
                 load_pins(root, resolution["inputs"])
                 state["plan"][stage]["inputs"] = resolution["inputs"]
+            if action == "revise" and stage == "references":
+                if "reference-style" in resolution:
+                    intent = reference_style_intent(resolution["reference-style"])
+                    previous_style = None
+                else:
+                    intent = state.get("current-style-intent", state.get("style-intent", {"mode": "stylized"}))
+                    previous_style = attempt["packet"].get("reference-style")
+                state["reference-style"] = freeze_reference_style(root, state, intent, previous_style)
+                state["current-style-intent"] = intent
+            else:
+                require("reference-style" not in resolution, "Only an explicit reference revision can change style")
             attempt["resolution"] = resolution
             slot["history"].append(attempt)
             del slot["current"]
@@ -682,6 +760,8 @@ def patch(root, path, state, action, request):
 
 def execute(root, run, action, request):
     require(require_id(run), "Run requires an exact stable ID")
+    if action == "style":
+        return project_style(root, request)
     path = workshop.rooted(root, f"{workshop.LOCAL}/stages/{run}.json")
     if action in {"inspect", "next", "rules", "provider-handoff"}:
         state = workshop.read_record(path, "stage workflow")
@@ -733,10 +813,20 @@ def execute(root, run, action, request):
                     policy = stage_rules(root, state, stage, overrides)
                     reason = geometry_plan_hold(stage, plan[stage], policy)
                     require(reason is None, reason)
+            intent = reference_style_intent(request.get("reference-style", {}))
+            require("references" in plan or "reference-style" not in request,
+                    "Reference style requires a references stage")
             if previous is not None:
                 prior_plan = {"provider": providers.LOCAL_PROVIDER, **previous, "stages": {}}
+                for field in ("reference-style", "current-style-intent", "style-intent"):
+                    prior_plan.pop(field, None)
                 require(prior_plan == state, "Run already belongs to another plan")
+                require(intent == previous.get("style-intent", {"mode": "stylized"}),
+                        "Run already belongs to another reference style request")
                 return {"status": "existing", "steps": frontier(root, previous)}
+            if "references" in plan:
+                state["style-intent"] = intent
+                state["reference-style"] = freeze_reference_style(root, state, intent)
             path.parent.mkdir(exist_ok=True)
             workshop.atomic_record(path, state)
             return {"status": "created", "steps": frontier(root, state)}
