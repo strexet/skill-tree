@@ -615,6 +615,101 @@ def paired_outcomes(data):
             'design_sha256': data['design_sha256']}
 
 
+# Versioned evidence is external data. An exact identity is never a model preference.
+MODEL_KEYS = {('codex','gpt-6.2-sol','high'), ('codex','gpt-6.3-astra','max'),
+              ('claude','claude-opus-5-5','high'),
+              *(('claude', m, effort) for m in ('claude-haiku-5-5','claude-sonnet-5-5')
+                for effort in ('high','low'))}
+DIMENSIONS = dict(complexity=('local','closure'), clarity=('specified','exclusions','unambiguous'),
+                  risk=('reversible','low_impact'), oracle=('independent_oracle','test_source'))
+
+
+def _pin(value):
+    return isinstance(value, str) and len(value) == 64 and all(c in '0123456789abcdef' for c in value)
+
+
+def _exact(value, fields):
+    return isinstance(value, dict) and set(value) == set(fields.split())
+
+
+def _schema(value, fields):
+    return _exact(value, 'version ' + fields) and type(value['version']) is int and value['version'] == 1
+
+
+def assess(task):
+    """External facts need evidence. Derive locality and available test sources from current bytes."""
+    import runpy
+    facts, evidence = {}, {}
+    factors = task.get('factors') if _schema(task, 'source factors') else None
+    names = {name for group in DIMENSIONS.values() for name in group} - {'local','test_source'}
+    if isinstance(factors, dict) and set(factors) <= names:
+        for name, item in factors.items():
+            if (_exact(item, 'value evidence') and _pin(item['evidence']) and type(item['value']) is bool):
+                facts[name] = item['value']
+                evidence[name] = item['evidence']
+    try:
+        # Same deployed reader and fail-closed language subset as execution.
+        reader = runpy.run_path(str(Path(__file__).with_name('workflow-focus.py')))
+        source = task['source']
+        selection = reader['source'](source)
+        inventory = source['manifest']
+        kinds = Counter(entry['kind'] for entry in inventory['files'].values())
+        facts['local'] = (selection['mode'] == 'focused' and len(inventory['roots']) == 1
+                          and len(selection['declarations']) == kinds['code'] == 1
+                          and not kinds['config'] and not kinds['generated']
+                          and selection['declarations'][0]['path'] == inventory['roots'][0].rsplit(':',1)[0])
+        facts['test_source'] = kinds['test'] > 0
+        evidence['source'] = selection['inventory']
+    except (ValueError, KeyError, TypeError, OSError, RecursionError, OverflowError):
+        pass
+    dimensions = {d: all(facts.get(k) for k in group) for d, group in DIMENSIONS.items()}
+    unknowns = sorted(names - facts.keys()) + ([] if 'source' in evidence else ['source'])
+    return dict(dimensions=dimensions, evidence=evidence, unknowns=unknowns,
+                reasons=sorted(k for k in facts if not facts[k]), eligible=all(dimensions.values()),
+                clarification=not dimensions['clarity'], dispatch=False)
+
+
+def _known(key):
+    return (_exact(key, 'provider model effort host client operation task_class regime endpoint')
+            and all(isinstance(s, str) and s == s.strip() and s and len(s) <= 128 and
+                    s.lower() not in ('unknown','latest','*') for s in key.values())
+            and (key['provider'], key['model'], key['effort']) in MODEL_KEYS)
+
+
+def profile(data):
+    """Look up one exact study. Its underlying matched trials must still be verified before advice."""
+    keep = dict(matched=False, fallback='configured', dispatch=False)
+    if not (_schema(data, 'key validity records') and _known(data['key']) and _pin(data['validity'])
+            and isinstance(data['records'],list)):
+        return dict(keep, reason='unknown version or scope')
+    matches = [r for r in data['records'] if isinstance(r,dict) and r.get('key') == data['key']]
+    if len(matches) != 1:
+        return dict(keep, reason='missing or conflicting evidence')
+    row = matches[0]
+    if not _exact(row, 'key validity measured expires cases pairs lower_saving timing rates status evidence fallback'):
+        return dict(keep, reason='incomplete record')
+    try:
+        current = datetime.now(timezone.utc).date()
+        start, end = [datetime.strptime(row[k], '%Y-%m-%d').date() for k in ('measured','expires')]
+    except (ValueError,TypeError):
+        return dict(keep, reason='unknown validity')
+    if not (start <= current < end and row['validity'] == data['validity'] and _pin(row['evidence'])
+            and row['fallback'] == 'configured' and row['timing'] == 'stable' and row['status'] == 'held-out'
+            and count(row['cases']) and row['cases'] >= 8 and count(row['pairs']) and row['pairs'] >= 2*row['cases']
+            and _number(row['lower_saving']) and row['lower_saving'] > 0 and isinstance(row['rates'],list)
+            and len(row['rates']) == 4 and all(map(_number,row['rates']))):
+        return dict(keep, reason='stale or insufficient measurements')
+    return {**keep, 'matched': True, 'identity':checksum(data['key']), 'evidence':row['evidence'],
+            'record':checksum(row), 'reason':'verify underlying trials'}
+
+
+def _unique(items):
+    if len(dict(items)) != len(items):
+        raise ValueError('Duplicate evidence field')
+    return dict(items)
+
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -629,8 +724,16 @@ def main():
     replay.add_argument('experiment', type=Path)
     commands.add_parser('pairs').add_argument('record', type=Path)
     commands.add_parser('ledger').add_argument('record', type=Path)
+    readers = {'assess': assess, 'profile': profile}
+    for cmd in readers:
+        commands.add_parser(cmd).add_argument('record', type=Path)
     args = parser.parse_args()
-    if args.command == 'pairs':
+    if args.command in readers:
+        try:
+            result = readers[args.command](json.loads(args.record.read_bytes(), object_pairs_hook=_unique))
+        except (ValueError, KeyError, TypeError, OSError, RecursionError, OverflowError):
+            parser.exit(2, 'Retain the configured route and supply complete evidence.\n')
+    elif args.command == 'pairs':
         result = paired_outcomes(json.loads(args.record.read_text()))
     elif args.command == 'ledger':
         result = ledger(json.loads(args.record.read_text()))
