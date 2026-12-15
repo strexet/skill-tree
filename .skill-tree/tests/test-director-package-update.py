@@ -33,7 +33,7 @@ def native_install(source, root, flavor, picks):
     subprocess.run(['node','-e',js,str(source),str(root),flavor,json.dumps(rows)],check=True,capture_output=True)
 
 
-class UpdateTransactionTests(unittest.TestCase):
+class UpdateTransactionFixture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         temp = tempfile.TemporaryDirectory()
@@ -104,6 +104,8 @@ class UpdateTransactionTests(unittest.TestCase):
         payload = {'intake_batch_id':U.D.WF.identity('IB'),'expected_source_hash':U.fingerprint(self.child/U.FUTURE),'items':[item]} if group else item
         return U.D.WF.intake(U.D.WF.Store(self.child,route_queue=False,neutral=True),payload)
 
+
+class UpdateTransactionTests(UpdateTransactionFixture):
     def test_native_interruption_after_effect_offline_resume_late_pending_and_rollback(self):
         self.add_pending('Initial real captured task')
         old = {root:self.profile(root) for root in (self.service,self.child)}
@@ -148,7 +150,7 @@ class UpdateTransactionTests(unittest.TestCase):
             self.assertIn('all three',result['error'])
         self.assertEqual(self.profile(self.service),before)
 
-    def test_read_only_area_and_second_director_checkout_are_held_before_any_recipient_writes(self):
+    def test_read_only_area_and_overlapping_director_checkout_are_held_before_any_recipient_writes(self):
         raw = self.profile(self.child)
         # Bind a different area under the ordinary registry API; place its read scope in a distinct repository.
         other = self.base/'read'
@@ -167,7 +169,11 @@ class UpdateTransactionTests(unittest.TestCase):
         self.fixture.git(self.service,'add','host.txt')
         self.fixture.git(self.service,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
                          '-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null','commit','-m','Initial Director')
-        self.fixture.git(self.service,'worktree','add','--detach',str(self.base/'other-director'))
+        sibling = self.base/'independent-director'
+        self.fixture.git(self.service,'worktree','add','--detach',str(sibling))
+        self.assertEqual(U.director_git(self.service)[0]['topology']['peers'],
+                         [{'path':str(sibling), 'kind':'external'}])
+        self.fixture.git(self.service,'worktree','add','--detach',str(self.service/'other-director'))
         held = self.run_update('preview',self.inputs)
         self.assertFalse(held['ok'])
         self.assertIn('worktree',held['error'])

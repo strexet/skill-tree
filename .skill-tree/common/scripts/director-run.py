@@ -486,10 +486,10 @@ class DirectorRun:
         integrated = {name for name in steps.values() if name is not None}
         return current['head'], integrated, child, runs
 
-    def _area_for_run(self, state, spec):
+    def _area_for_run(self, state, spec, **qualification):
         if 'implement_all' not in state:
-            return self.check_area(spec)
-        return self.check_area(spec, approved_head=lambda root: self._managed_incorporation(state, root)[0])
+            return self.check_area(spec, **qualification)
+        return self.check_area(spec, approved_head=lambda root: self._managed_incorporation(state, root)[0], **qualification)
 
     @staticmethod
     def _managed_assignment_paths(spec, child, task):
@@ -1688,8 +1688,139 @@ class DirectorRun:
                    *sorted(inputs), accepted=(0, 1)).returncode, 'The integration changed the accepted child inputs')
         return merged
 
+    def _verify_legacy_completions(self, state, *, locked):
+        plan = self._plan_for(state)
+        self.current_plan(plan)
+        specs = {spec['id']: spec for spec in plan['assignments']}
+        assignments = state['assignments']
+        events = state['timeline']
+        D._require(state['phase'] == 'running' and _assignments_complete(state)
+                   and set(assignments) == set(state['authority']) <= specs.keys()
+                   and events and events[-1]['event'] == 'assignment-completed'
+                   and 'supervision' not in state,
+                   'Select an unmanaged legacy run with a terminal receipt for every assignment')
+        dispatch = D.WF.director_dispatch_helper()
+        for name, item in assignments.items():
+            spec, completed = specs[name], item['completed']
+            D._object(completed, {'task_id','outcome_id','outcome_sha256','child_run_id','check_key'})
+            task, worker, outcome = (completed[key] for key in ('task_id','child_run_id','outcome_id'))
+            start = item['dispatches'].get('start', {})
+            matches = [event for event in events if event['event'] == 'assignment-completed'
+                       and event.get('assignment_id') == name]
+            D._require('launch' in state['authority'][name] and not item['blocker']
+                       and all(q['phase'] == 'delivered' for q in item['questions'].values())
+                       and all(effect['status'] == 'recorded' for effect in item['dispatches'].values())
+                       and start.get('result', {}).get('id') == worker
+                       and self._child_task(spec, item, 'start') == task
+                       and len(matches) == 1 and all(matches[0].get(key) == completed[key]
+                           for key in ('child_run_id','task_id','outcome_id')),
+                       'The recorded launch, questions or assignment completion are inconsistent')
+            child = D.WF.Store(self.check_area(spec, receipt_only=True), neutral=True)
+            if not locked or child.root != self.registry.root:
+                dispatch._require_read_handoff(child)
+            registry = dispatch.canonical_owner(child, spec['area']['queue_id'])
+            identity, key = dispatch.envelope('start', self._envelope(state, spec))
+            _, receipt = dispatch._receipt(child, identity, key)
+            run = registry['runs'].get(worker)
+            results = [row for row in child.outcomes() if row.get('id') == outcome]
+            D._require(receipt and receipt['receipt_sha256'] == start['receipt_sha256']
+                       and receipt['plan_sha256'] == state['plan_sha256'] and receipt['result']['id'] == worker
+                       and run and run['phase'] == 'completed' and run['completion_refs'].get(task) == outcome
+                       and len(results) == 1 and D._digest(results[0]) == completed['outcome_sha256']
+                       and (results[0]['run_id'], results[0]['task_id'], results[0]['disposition']) == (worker, task, 'completed')
+                       and any(entry['check']['id'] == spec['check'] and entry['result']['result'] == 'pass'
+                               and entry['result']['key'] == completed['check_key'] and entry['result']['evidence']
+                               for entry in results[0]['check_results']),
+                       'The canonical child run, outcome or assignment check changed')
+            if not locked or child.root != self.registry.root:
+                dispatch._require_read_handoff(child)
+
+    def reconcile_completed(self, payload):
+        """Preview a legacy terminal transition. Only an exact reviewed digest admits a write."""
+        D._object(payload, {'director_run_id'}, {'expected_run_sha256'})
+        key = {'director_run_id': payload['director_run_id']}
+        def inspect(apply):
+            relative, state, sha = self._load(key['director_run_id'])
+            last = state['timeline'][-1] if state['timeline'] else {}
+            if state['phase'] == 'completed' and last.get('event') == 'run-completed' and last.get('reconciled_from'):
+                if apply:
+                    _same_guard(last['reconciled_from'], payload['expected_run_sha256'])
+            else:
+                if apply:
+                    _same_guard(sha, payload['expected_run_sha256'])
+                self._verify_legacy_completions(state, locked=apply)
+                if apply:
+                    state['phase'] = 'completed'
+                    _event(state, 'run-completed', phase='completed', reconciled_from=sha)
+                    sha = self._write(relative, state, sha)
+            return {**key, 'status': 'completed' if state['phase'] == 'completed' else 'eligible',
+                    'run_sha256': sha, 'plan_sha256': state['plan_sha256'],
+                    'receipts': {name: item['completed'] for name, item in state['assignments'].items()}}
+        if 'expected_run_sha256' not in payload:
+            return inspect(False)
+        with self.store.lock(local_delivery={'kind': 'director-run-assignment-complete', 'sha256': D._digest(payload)}):
+            return inspect(True)
+
+    def _profile_transition(self, spec, root, operation):
+        """Correlate one Director update with its still-live, native Core activation."""
+        D._require(D.WF.valid_id(operation, 'DU'), 'Select the exact applied update_operation_id')
+        update = D.WF.owned_module('director_completion_update', Path(__file__).with_name('director-package-update.py'))
+        area = spec['area']
+        project = area['id']
+        before = area['qualification']['profile_sha256']
+        try:
+            job = update.journal(self.registry.root, operation)
+            plan, step = job['plan'], job['steps'][project]
+            record, = (row for row in plan['recipients'] if row['id'] == project)
+            native = plan['native'][project]
+            areas, bindings, _ = self.registry._load()
+            registered = areas['areas'][project]
+            owner = bindings['queues'][area['queue_id']]
+            expected = {'kind':'core', **update.anchors(root), 'owner':owner,
+                        'queue_id':area['queue_id'], 'repository_id':area['repo_id']}
+            D._require(job['status'] == step['status'] == 'applied' and project in plan['projects']
+                       and area['scope'] == '.' and registered['role'] == spec['role'] != 'source-maintenance'
+                       and spec['capability'] in registered['capabilities']
+                       and all(record[key] == value for key, value in expected.items()),
+                       'The applied update does not cover this registered Core area')
+            profile, after = D._read(root, update.PROFILE)
+            D._require(D._sha(before) and D._sha(after) and before != after
+                       and native['before'] == before and native['after'] == after
+                       and profile['project_root'] == str(root) and profile['flavor'] == native['flavor']
+                       and profile['source_version'] == native['version'] == plan['version'],
+                       'The applied update does not link the frozen and current profiles')
+            native_id = update.native_id(operation, project)
+            receipt, receipt_sha = D._read(root, f'.skill-tree/artifacts/setup-operations/{native_id}.json')
+            last, last_sha = D._read(root, update.LAST)
+            D._require(isinstance(receipt, dict) and isinstance(last, dict),
+                       'The native update receipt or activation journal is unavailable')
+            # Reconstruct the native guarded install request from the verified profile's
+            # release inputs. The installed maintenance bundle contains only a subset.
+            scope = {'source':profile['source_digests'], 'flavor':native['flavor'], 'selections':[],
+                     'bridges':native['bridges'], 'shared_workflow':'preserve-installed-layout',
+                     'development_policy':None, 'recover_pending':True, 'recover_plugins':False,
+                     'guarded_activation_proof':job['seal']}
+            request = D._digest({'kind':'install', 'scope':scope, 'workflow_layout':receipt['workflow_layout']})
+            D._require(receipt['schema'] == 1 and receipt['kind'] == 'install'
+                       and receipt['status'] == 'completed' and receipt['stage'] == 'complete'
+                       and receipt['operation_id'] == native_id and receipt['request_sha256'] == request
+                       and receipt_sha == step['native_receipt_sha256'] and receipt['before']['profile_sha256'] == before
+                       and receipt['observed']['profile_sha256'] == after and receipt['before']['core_last_sha256'] != last_sha
+                       and last_sha == step['last_sha256'] == receipt['activation_journal_sha256'] == receipt['observed']['core_last_sha256']
+                       and last['schema'] == 1 and last['channel'] == 'core' and last['project_root'] == str(root)
+                       and last['guarded_operation'] == {'id':native_id, 'request_sha256':request}
+                       and [(row['old'], row['next']) for row in last['entries'] if row['dest'] == update.PROFILE]
+                       == [(D._digest({'':before}), D._digest({'':after}))]
+                       and not any(D._safe_path(root, '.skill-tree/installation/' + name).exists()
+                                   for name in ('.journal.json', '.plugin-journal.json', '.install-lock')),
+                       'The exact native profile activation is unavailable or changed')
+            return {'operation_id':operation, 'seal':job['seal'], 'area_id':project, 'before':before, 'after':after,
+                    'native_receipt_sha256':receipt_sha, 'activation_journal_sha256':last_sha}
+        except (KeyError, TypeError, AttributeError, OSError, ValueError) as error:
+            raise D.DirectorError(f'Cannot verify the applied profile transition for {project}: {error}') from error
+
     def complete_assignment(self, payload):
-        D._object(payload, GUARD | {'assignment_id', 'outcome_id'}, {'publication_id', 'merge_request'})
+        D._object(payload, GUARD | {'assignment_id', 'outcome_id'}, {'publication_id', 'merge_request', 'update_operation_id'})
         D._require('merge_request' not in payload or 'publication_id' in payload, 'Select the original publication for the merge request')
         run_id, name = payload['director_run_id'], payload['assignment_id']
         _, state, sha = self._load(run_id)
@@ -1702,12 +1833,16 @@ class DirectorRun:
                    'Resolve the assignment before recording completion')
         D._require(D.WF.valid_id(payload['outcome_id'], 'O'), 'Completion requires an exact child outcome ID')
         integration_required = 'publication_id' in payload
+        qualification = {}
+        if 'update_operation_id' in payload:
+            root = self.check_area(spec, receipt_only=True)
+            qualification['profile_transition'] = self._profile_transition(spec, root, payload['update_operation_id'])
         if 'implement_all' in state:
             D._require(not integration_required, 'Managed completion uses the existing checked incorporation frontier')
-            root = self._area_for_run(state, spec)
+            root = self._area_for_run(state, spec, **qualification)
         else:
             try:
-                root = self.check_area(spec)
+                root = self.check_area(spec, **qualification)
             except D.DirectorError:
                 integration_required = True
                 root = self.check_area(spec, receipt_only=True)
@@ -1733,13 +1868,14 @@ class DirectorRun:
         D._require(all(D.WF.evidence_pointer(evidence_store, item)['available'] for item in check[0]['evidence'])
                    and check[0].get('sources') and D.WF.fingerprints(evidence_store, list(check[0]['sources'])) == check[0]['sources'],
                    'The matching child check evidence is no longer current')
-        if integration_required:
+        if integration_required or qualification:
             frozen = (spec['child'].get('body_sha256') if spec['child'].get('task_id') == task_id
                       else assignment['dispatches'].get('process', {}).get('result', {}).get('task_sha256'))
             D._require(D._sha(frozen) and matches[0].get('task_context', {}).get('content_fingerprint') == frozen,
                        'The terminal child outcome differs from the frozen assignment definition')
+        if integration_required:
             merged = self._integrated_completion(child, spec, actual, matches[0], check[0], payload.get('publication_id'), payload.get('merge_request'))
-            self.check_area(spec, approved_head=lambda _: merged)
+            self.check_area(spec, approved_head=lambda _: merged, **qualification)
         if 'implement_all' in state:
             reviewed = actual['delivery'].get('reviewed_source')
             D._require(reviewed, 'Managed assignment requires the exact reviewed child source')
@@ -1752,13 +1888,19 @@ class DirectorRun:
                                       for path in changed),
                        'The reviewed child commit writes outside the frozen assignment scope')
         completed = {'outcome_id': payload['outcome_id'], 'task_id': task_id, 'child_run_id': actual['id'],
-                     'outcome_sha256': D._digest(matches[0]), 'check_key': check[0]['key']}
+                     'outcome_sha256': D._digest(matches[0]), 'check_key': check[0]['key'], **qualification}
         with self.store.lock(local_delivery={'kind': 'director-run-assignment-complete', 'sha256': D._digest(payload)}):
             rel, state, sha = self._load(run_id)
             _same_guard(sha, payload['expected_run_sha256'])
+            if qualification:
+                D._require(self._profile_transition(spec, root, payload['update_operation_id']) == qualification['profile_transition'],
+                           'The applied profile transition changed during completion')
             if integration_required:
                 self.check_area(spec, approved_head=lambda _: self._integrated_completion(
-                    child, spec, actual, matches[0], check[0], payload.get('publication_id'), payload.get('merge_request')))
+                    child, spec, actual, matches[0], check[0], payload.get('publication_id'), payload.get('merge_request')),
+                    **qualification)
+            elif qualification:
+                self._area_for_run(state, spec, **qualification)
             target = state['assignments'][name]
             previous = target.get('completed')
             D._require(previous is None or previous == completed, 'Child completion identity changed')
@@ -1999,7 +2141,7 @@ def run(registry, planner, command, payload, *, compact_receipts=None):
         current = {'revision': plan['objective']['objective_revision'], 'sha256': plan['objective']['objective_sha256']}
         D._require(ledger['current'] == current, 'The frozen Director objective is no longer current')
 
-    def check_area(assignment, *, approved_head=None, receipt_only=False):
+    def check_area(assignment, *, approved_head=None, receipt_only=False, profile_transition=None):
         areas, bindings, sources = registered()
         identity = assignment['area']
         area = areas['areas'].get(identity['id'])
@@ -2009,12 +2151,13 @@ def run(registry, planner, command, payload, *, compact_receipts=None):
         if receipt_only:
             # Receipt recovery verifies the original destination without requalifying fresh effects.
             return root
-        if approved_head is None:
-            qualification = sources.qualify(area, assignment['capability'])
-        else:
+        qualified_head = None
+        if approved_head is not None:
             current = approved_head(root)
             D._require(D.WS.checked_out_branch(root)['head'] == current, 'Managed target changed after incorporation inspection')
-            qualification = sources.qualify(area, assignment['capability'], qualified_head=identity['qualification']['head'])
+            qualified_head = identity['qualification']['head']
+        qualification = sources.qualify(area, assignment['capability'], qualified_head=qualified_head,
+                                        profile_transition=profile_transition)
         D._require(qualification == identity['qualification'],
                    'The planned child source, profile or capability qualification changed')
         D._require(set(assignment['effects']) <= set(area['allowed_effects']), 'Registered area effect authority changed')
@@ -2039,7 +2182,7 @@ def run(registry, planner, command, payload, *, compact_receipts=None):
         return engine.managed_selection(child, payload['queue_id'], target, payload.get('task_ids'))
     if command == 'run-status':
         return engine.status(payload, compact_receipts=compact_receipts)
-    methods = {'run-start': engine.start, 'run-dispatch': engine.dispatch, 'verify-intake': engine.verify_intake,
+    methods = {'update-reconcile': engine.reconcile_completed, 'run-start': engine.start, 'run-dispatch': engine.dispatch, 'verify-intake': engine.verify_intake,
                'run-complete-assignment': engine.complete_assignment, 'run-supervise': engine.supervise,
                'run-advance-all': engine.advance_all,
                'decide-open': engine.open_question, 'decide-answer': engine.answer}

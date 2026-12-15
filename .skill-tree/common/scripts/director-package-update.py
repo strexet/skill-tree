@@ -142,6 +142,110 @@ def file_map(root, paths, exclusions=()):
     return result
 
 
+def worktree_topology(root, common, locator, ref):
+    # Keep the canonical HEAD separate. Rollback may advance that one branch,
+    # but every field of every additional Git registration must stay exact.
+    raw = D.WS.local_git(root, 'worktree', 'list', '--porcelain', '-z').stdout
+    primary, _, linked = raw.partition(b'\0\0')
+    require(primary.startswith(b'worktree ' + os.fsencode(root) + b'\0'),
+            'The receiving root must own the primary Git worktree')
+    registered = {}
+    for record in linked.split(b'\0\0'):
+        if not record:
+            continue
+        name, *fields = record.decode().split('\0')
+        path = Path(name.removeprefix('worktree '))
+        require(name == 'worktree ' + str(path) and path not in registered and 'branch ' + ref not in fields,
+                'Ambiguous Git worktree registration or shared receiving branch')
+        registered[path] = fields
+
+    bound, runs = {}, {}
+    if locator is not None:
+        require(locator['canonical_root'] == str(root) and not any(locator.get(key) for key in
+                ('pending_worktrees', 'unverified_worktrees', 'archived_worktrees')),
+                'Pending or unverified worktree ownership requires explicit reconciliation')
+        state = D._canonical_queue_state(root, locator)
+        assert_idle(state)
+        runs = state['run_registry']['runs']
+        for rid, location in locator['worktrees'].items():
+            require(rid in runs and D._absolute_checkout_path(location) and Path(location) not in bound,
+                    'Unknown or duplicate worktree locator. Reconcile the original queue with recover-locator')
+            bound[Path(location)] = rid
+    if not registered and not bound:
+        return {}  # Preserve earlier sealed single-checkout update journals.
+
+    files, directories, peers = {}, [], []
+    repo_id = D.WS.repo_id(root) if bound else None
+    branches = {(run.get('workspace') or {}).get('branch') for run in runs.values()}
+    for path in sorted(registered.keys() | bound.keys()):
+        rid, fields = bound.get(path), registered.get(path)
+        # Claude places independent checkouts beside its skills. Native preview
+        # and activation also exclude every nested peer from the actual write set.
+        nested = (path.parent == root/'.claude/worktrees' and fields is not None or
+                  rid is not None and (common/'skill-tree-worktrees') in path.parents)
+        require(path.is_absolute() and path.resolve() == path and
+                (nested or not any(D.WS.worktree_paths_overlap(path, other) for other in (root, common))) and
+                not any(D.WS.worktree_paths_overlap(path, Path(peer['path'])) for peer in peers),
+                'An overlapping or aliased worktree requires separate ownership inspection')
+        peer = {'path': str(path), 'kind': 'external'}
+        peers.append(peer)
+        if rid:
+            run = runs[rid]
+            spec = run.get('workspace') or {}
+            branch, owner = spec.get('branch'), spec.get('cleanup_owner')
+            require(spec.get('repo_id') == repo_id and spec.get('worktree_id', rid) == rid and
+                    isinstance(branch, str) and branch and
+                    run.get('workspace_state', 'ready') == 'ready' and not D.WS.initial_profile_pending(run) and
+                    (fields is None or 'branch refs/heads/' + branch in fields),
+                    'The retained worktree repository, registration or branch changed')
+            move = D.WS.verified_move_chain(run, owner)
+            origin = move['to_locator_sha256'] if move else D.WS.cleanup_origin_sha256(run)
+            require(origin is None or origin == D.WS.locator_path_sha256(path),
+                    'The retained worktree location changed. Reconcile it with recover-workspace')
+            peer.update(kind='terminal', run_id=rid, run_sha256=seal(run))
+            if fields is None:
+                # Missing paths never authorize deletion, locator edits or claim release.
+                require(D.WS.path_absent(path) and origin is not None,
+                        'Unproven stale worktree binding. Reconcile the exact queue with recover-locator')
+                if owner is not None:
+                    _, _, _, registration = D.WS.cleanup_worktree_owner(root, state['run_registry'], run)
+                    require(D.WS.path_absent(registration), 'The retained worktree registration still exists')
+                    files[str(registration)] = None
+                files[str(path)] = None
+                peer['kind'] = 'stale-terminal'
+                continue
+        else:
+            require(not any(field.removeprefix('branch refs/heads/') in branches for field in fields
+                            if field.startswith('branch refs/heads/')),
+                    'A retained run branch lacks its original worktree locator. Use recover-locator')
+        require(path.is_dir() and not any(field.startswith(('locked', 'prunable')) for field in fields),
+                'A locked or missing Git worktree requires separate reconciliation')
+        if rid and (owner is not None or D.WS.workspace_owner_token(run)):
+            verified = D.WS.directed_owner(root, path, run, locator['queue_id'])
+            registration = common/'worktrees'/verified['registration']
+        else:
+            verified = None
+            registration = D.WS.linked_registration(root, path)
+        marker = registration/'skill-tree-owner.json'
+        raw_owner = read(marker)
+        require((raw_owner is None and verified is None) or
+                (raw_owner is not None and verified is not None and json.loads(raw_owner) == verified),
+                'An unverified worktree owner requires its original queue binding')
+        files[str(marker)] = digest(raw_owner) if raw_owner is not None else None
+        directories.extend((anchors(path), anchors(registration)))
+        for file in (path/'.git', registration/'gitdir', registration/'commondir'):
+            files[str(file)] = fingerprint(file)
+        peer_state, files[str(path/STATE)] = D._read(path, STATE)
+        if peer_state is not None:
+            assert_idle(peer_state)
+        for name in ('.skill-tree/.writer-lock', '.skill-tree/.transaction.json',
+                     '.skill-tree/installation/.install-lock', '.skill-tree/installation/.journal.json'):
+            file = D._safe_path(path, name)
+            require(D.WS.path_absent(file), 'A linked worktree has an active writer or installation')
+            files[str(file)] = None
+    return {'topology': {'peers': peers, 'linked_sha256': digest(linked), 'files': files, 'directories': directories}}
+
+
 def receiving_git(root):
     probe = D.WS.local_git(root, 'rev-parse', '--show-toplevel', accepted=(0,128))
     if probe.returncode:
@@ -151,17 +255,13 @@ def receiving_git(root):
     checkout = Path(os.fsdecode(probe.stdout).strip()).resolve(strict=True)
     require(checkout == root, 'The receiving directory must own its Git checkout')
     common = D._checkout_common(root)
-    listing = D.WS.local_git_text(root, 'worktree', 'list', '--porcelain')
-    require(sum(line.startswith('worktree ') for line in listing.splitlines()) == 1,
-            'An additional Git worktree overlaps the selected canonical checkout')
-    locator = D.WS.read_runtime(common / 'skill-tree-runtime.json')
-    if locator is not None:
-        require(Path(locator['canonical_root']) == root and not any(locator.get(key) for key in
-                ('worktrees','pending_worktrees','unverified_worktrees')), 'Active or retained worktrees overlap this recipient')
-        D._inspect_owner(root)
-    return {**anchors(common), 'checkout': str(root), 'locator_sha256': fingerprint(common/'skill-tree-runtime.json'),
-            'head': D.WS.local_git_text(root,'rev-parse','--verify','HEAD'),
-            'ref': D.WS.local_git_text(root,'symbolic-ref','--quiet','HEAD')}
+    locator = common/'skill-tree-runtime.json'
+    before = fingerprint(locator)
+    ref = D.WS.local_git_text(root, 'symbolic-ref', '--quiet', 'HEAD')
+    topology = worktree_topology(root, common, D.WS.read_runtime(locator), ref)
+    require(fingerprint(locator) == before, 'The worktree locator changed during inspection')
+    return {**anchors(common), 'checkout': str(root), 'locator_sha256': before, 'ref': ref,
+            'head': D.WS.local_git_text(root, 'rev-parse', '--verify', 'HEAD'), **topology}
 
 
 def director_git(root):
@@ -204,6 +304,14 @@ def checkout_identity(registry, root, selection):
         require(git is not None and git['root'] == binding['git_common_dir'], 'The registered Git owner changed')
         result.append({'id': project, 'kind': 'core', **anchors(checkout), 'owner': binding,
                        'queue_id': area['queue_id'], 'repository_id': area['repo_id'], 'git': [git]})
+    # A peer of one recipient can itself contain a different installation.
+    owners = {Path(row['root']) for row in result}
+    for row in result:
+        for git in row['git']:
+            for peer in git.get('topology', {}).get('peers', []):
+                require(not any(D.WS.worktree_paths_overlap(Path(peer['path']), other)
+                                for other in owners if str(other) != git['checkout']),
+                        'A linked worktree overlaps another receiving installation')
     return result
 
 
@@ -249,7 +357,11 @@ def descriptor(root):
 def assert_idle(state):
     registry = state.get('run_registry') or {}
     require(not state.get('active_run') and not registry.get('claims') and not registry.get('resources') and
-            all(run.get('phase') in ('completed','cancelled') for run in registry.get('runs', {}).values()) and
+            all(run.get('phase') in ('completed', 'cancelled') and
+                run.get('delivery', {}).get('implementation') == run['phase'] and D.WS.delivery_finished(run) and
+                (run['phase'] == 'cancelled' or run['delivery'].get('order_completed', True) is True) and
+                not run.get('maintenance') and run['delivery'].get('worktree_cleanup', {}).get('status') != 'prepared'
+                for run in registry.get('runs', {}).values()) and
             not any(row.get('stage') == 'implementing' for row in state.get('task_progress', {}).values()),
             'The recipient has active work, claims or resource reservations')
 
@@ -330,6 +442,17 @@ const observed = p => fs.existsSync(p) ? c.hash(fs.readFileSync(p)) : null;
 const profilePath = c.safe(root,core.PROFILE);
 const need = (condition, message) => {if (!condition) throw Error(message);};
 const same = (a,b) => c.json(a) === c.json(b);
+const directoryKey = name=>path.resolve(root,name).normalize('NFD').toLowerCase()+path.sep;
+const nested = observation.git.flatMap(g=>g.topology?.peers??[])
+  .map(peer=>directoryKey(peer.path)).filter(name=>name.startsWith(directoryKey(root)));
+function guardWorktrees(names){
+  if(!nested.length)return;
+  for(const name of names){
+    const target=directoryKey(name);
+    need(nested.every(peer=>!target.startsWith(peer)&&!peer.startsWith(target)),
+         'An installation destination overlaps a linked worktree: '+name);
+  }
+}
 const host=require('node:os').hostname();
 const marker={kind:'release-rollback',id:nativeId,request_sha256:proof};
 function writeRecord(target, data, exclusive=false) {
@@ -385,10 +508,16 @@ function reclaimLock(){
 }
 function rollbackPin(bytes){
   const journal=JSON.parse(bytes);
+  guardWorktrees(journal.entries.map(entry=>entry.dest));
   need(journal.project_root===root&&same(journal.guarded_operation,marker),'Foreign native rollback generation');
   writeRecord(request.rollbackPin,{root,nativeId,proof,previous:request.last,sha256:c.hash(bytes)},true);
 }
 function frontier() {
+  if(nested.length && (mode==='apply'||mode==='rollback')){
+    const paths=core.transactionPaths();
+    const journal=c.readJson(root,paths.journal,null)??(mode==='rollback'?c.readJson(root,paths.last,null):null);
+    if(journal)guardWorktrees(journal.entries.map(entry=>entry.dest));
+  }
   for (const [file,expected] of Object.entries(observation.files)) {
     const current = fs.lstatSync(file,{throwIfNoEntry:false});
     need(!current || current.isFile() && !current.isSymbolicLink(),'Invalid protected input: '+file);
@@ -401,10 +530,12 @@ function frontier() {
   }
   for(const g of observation.git) {
     const git=(...args)=>cp.execFileSync('git',['-C',g.checkout,...args],{encoding:'utf8'}).trim();
+    const [primary,...linked]=git('worktree','list','--porcelain','-z').split('\0\0');
     need(fs.realpathSync(git('rev-parse','--show-toplevel'))===g.checkout && git('rev-parse','--verify','HEAD')===g.head &&
          git('symbolic-ref','--quiet','HEAD')===g.ref &&
          fs.realpathSync(git('rev-parse','--path-format=absolute','--git-common-dir'))===g.root &&
-         git('worktree','list','--porcelain').split('\n').filter(line=>line.startsWith('worktree ')).length===1,
+         primary.startsWith('worktree '+g.checkout+'\0') &&
+         c.hash(linked.join('\0\0'))===(g.topology?.linked_sha256??c.hash('')),
          'The registered receiving Git checkout or worktrees changed');
   }
 }
@@ -423,6 +554,7 @@ function describe(plan){
   need(same(destinations(before),destinations(after)),'The update would change installed provider selection');
   const owned=new Set([core.PROFILE,...Object.keys(before.destinations),...Object.keys(before.bridges||{}),
     ...Object.keys(after.bridges||{}),...Object.keys(before.bundle_digests),...Object.keys(after.bundle_digests)]);
+  guardWorktrees([...owned,...Object.keys(plan.changes)]);
   need(plan.delta.every(name=>owned.has(name)),'Native plan would overwrite protected or unowned data');
   // Include exact inputs and next bytes of every planned write, including owner text surrounding managed bridges.
   const delta=Object.fromEntries([...plan.delta].sort().map(rel=>[rel,
@@ -533,23 +665,37 @@ catch(error){process.stderr.write(error.message);process.exitCode=2;}
 def observation(service, recipient, actual, launchers):
     root = Path(recipient['root'])
     files = {str(root / name): value for name, value in actual['files'].items()}
-    for key in (FUTURE, STATE, NAV, '.skill-tree/.transaction.json'):
+    files[str(root/STATE)] = actual['state_sha256']
+    for key in (FUTURE, NAV, '.skill-tree/.transaction.json'):
         files[str(root / key)] = fingerprint(D._safe_path(root, key))
     files.update(launchers)
     for key in (D.REGISTRY, D.BINDINGS):
         files[str(service / key)] = fingerprint(D._safe_path(service, key))
     paths = [root, service]
+    peer_directories = []
     for git in recipient['git']:
+        topology = git.get('topology', {})
+        files.update(topology.get('files', {}))
+        peer_directories.extend(topology.get('directories', []))
         common = Path(git['root'])
         paths.append(common)
         path = common / 'skill-tree-runtime.json'
         files[str(path)] = git['locator_sha256']
         checkout = Path(git['checkout'])
+        state = actual['state']
         if checkout != root:
             paths.append(checkout)
-            for key in (STATE, '.skill-tree/.writer-lock', '.skill-tree/.transaction.json'):
+            state, files[str(checkout/STATE)] = D._read(checkout, STATE)
+            if state is not None:
+                assert_idle(state)
+            for key in ('.skill-tree/.writer-lock', '.skill-tree/.transaction.json'):
                 files[str(checkout / key)] = fingerprint(D._safe_path(checkout, key))
-    directories = [{k: str(v) for k,v in anchors(path).items()} for path in dict.fromkeys(paths)]
+        runs = (state or {}).get('run_registry', {}).get('runs', {})
+        require(all(peer['run_sha256'] == seal(runs.get(peer['run_id']))
+                    for peer in topology.get('peers', []) if 'run_id' in peer),
+                'Terminal worktree evidence changed during observation')
+    expected = [anchors(path) for path in dict.fromkeys(paths)] + peer_directories
+    directories = [{k: str(v) for k,v in row.items()} for row in expected]
     return {'coordinator':str(service),'files': files, 'directories': directories, 'git': recipient['git']}
 
 
@@ -1016,11 +1162,16 @@ def advance(root, job, *, rollback, offline):
 
 def execute(action, directory, request):
     root = service_root(directory, request.get('operation_id') if isinstance(request,dict) and action != 'update-preview' else None)
+    if action == 'update-reconcile':
+        object_fields(request, ('director_run_id',), ('expected_run_sha256',))
+        guard = coordinator(root) if 'expected_run_sha256' in request else contextlib.nullcontext()
+        with guard:
+            return {'ok': True, **D._run_helper(D.DirectorRegistry(root), action, request)}
     if action == 'update-preview':
         with coordinator(root):
             return preview(root, request)
     if action == 'update-status' and request == {'outbox': True}:
-        return {'status': 'read-only', 'reports': sibling('director-update-report').outbox_status(root)}
+        return {'ok': True, 'status': 'read-only', 'reports': sibling('director-update-report').outbox_status(root)}
     if action == 'update-status':
         object_fields(request, ('operation_id',))
         job = journal(root,request['operation_id'])
@@ -1055,7 +1206,7 @@ def execute(action, directory, request):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['update-'+s for s in ('preview','apply','status','rollback','report')])
+    parser.add_argument('action', choices=['update-'+s for s in ('preview','apply','status','rollback','report','reconcile')])
     parser.add_argument('director_root')
     parser.add_argument('--input', required=True, type=Path)
     args = parser.parse_args(argv)

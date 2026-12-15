@@ -153,6 +153,14 @@ python3 -B director-release-package.py unpack --archive "$package" --sha256 "$pa
 python3 -B "$staging/.skill-tree/common/scripts/director-package-update.py" update-preview "$director" --input preview.json
 ```
 
+### Recover legacy completed assignments before preview
+
+Use the verified release helper above even when an older installation lacks the operation. Run `update-reconcile` with `{"director_run_id":"DR-…"}` for one retained running Director record. The preview reads the frozen plan, launch receipts, child queue and outcome checks. Review the returned assignments and `run_sha256`. To confirm that exact transition, repeat the command with `{"director_run_id":"DR-…","expected_run_sha256":"…"}`. Replay of the same confirmation returns the recorded completion. No child run, branch, checkout or release operation changes. A paused, supervised, managed, disputed or incomplete run needs the original workflow. Repeat `update-preview` after reconciliation.
+
+Independent Git worktrees and verified terminal worker checkouts can remain in place. The update seals the registrations, branches, ownership and missing terminal paths. Apply and rollback recheck the same topology. Inspect active claims, unfinished delivery, overlaps or unverified registrations separately. Restore the original queue binding with `recover-locator` when ownership evidence is available. A stale terminal entry never grants cleanup permission.
+
+### Review and apply the update
+
 For an installed Director that includes the update command, use the `entry` returned by `project-route` for `package-update`. When selecting an existing archive, the online preview independently rebuilds the official revision and compares both digests before running the installer. The request names the absolute archive path, seal inputs and the exact registered projects. An empty list updates only the Director. To deliver future errors immediately, configure the authoritative original source checkout and queue once in the optional `original` field. A source acquisition cache and a maintenance clone serve different roles from the original writable checkout.
 
 ```json

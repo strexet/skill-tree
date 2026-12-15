@@ -1057,6 +1057,7 @@
       "runtime/common/scripts/director-handoff.py": "common/scripts/director-handoff.py",
       "runtime/common/scripts/director-objectives.py": "common/scripts/director-objectives.py",
       "runtime/common/scripts/context-search.py": "common/scripts/context-search.py",
+      "runtime/common/scripts/director-package-update.py": "common/scripts/director-package-update.py",
       "runtime/common/scripts/director-plan-adapters.py": "common/scripts/director-plan-adapters.py",
       "runtime/common/scripts/director-plans.py": "common/scripts/director-plans.py",
       "runtime/common/scripts/director-questions.py": "common/scripts/director-questions.py",

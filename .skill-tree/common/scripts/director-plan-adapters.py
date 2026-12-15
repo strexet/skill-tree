@@ -80,7 +80,7 @@ class PlanSources:
         observed = self.fixture_bytes(area, row)
         return {'manifest_sha256': sha, 'record_sha256': observed} if observed == row['sha256'] else None
 
-    def qualify(self, area, capability, *, qualified_head=None):
+    def qualify(self, area, capability, *, qualified_head=None, profile_transition=None):
         if capability not in {'core-task', 'narrative-canon', 'fixture-canon', 'fixture-artifact', 'fixture-consumer'}:
             return None
         try:
@@ -88,6 +88,12 @@ class PlanSources:
             profile = self.owned_profile(area, root)
             if profile is None:
                 return None
+            if profile_transition is not None:
+                # Completion already proved the exact activation. Verify the live generation
+                # before reproducing the frozen digest with every other input still current.
+                if profile != profile_transition['after'] or area['id'] != profile_transition['area_id']:
+                    return None
+                profile = profile_transition['before']
             if capability.startswith('fixture-'):
                 evidence = self.fixture_evidence(area, capability)
             elif capability == 'narrative-canon':
