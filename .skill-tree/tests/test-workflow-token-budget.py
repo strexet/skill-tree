@@ -203,5 +203,54 @@ class WorkflowBudget(unittest.TestCase):
             self.assertEqual(replay['cache-disabled'][mode]['requests'], 4)
 
 
+class ReviewGapTests(unittest.TestCase):
+    def setUp(self):
+        self.tool = load('review_idle', CORE / 'examples/performance/speedup/measure.py')
+
+    def test_scoped_reviewer_material_and_results(self):
+        self.assertTrue(hasattr(self.tool, 'review_study'), 'No gap-aware reviewer comparison')
+        study = self.tool.review_material()
+        seal = meter.checksum(study)
+        self.assertEqual(self.tool.retrieve_review(seal), study)
+        with self.assertRaises(ValueError):
+            self.tool.retrieve_review('0' * 64)
+        self.assertIn('approval is True and checks', study['candidate'])
+        self.assertIn('OWNER_SIGNOFF', study['stops'])
+        self.assertFalse(self.tool.review_study([])['qualified'])
+
+    def test_idle_pairs_reject_missed_obligations_and_partial_costs(self):
+        path = self.tool.ROOT / 'experiments/reviewer-context.json'
+        pairs = json.loads(path.read_text())['idle_pairs']
+        report = self.tool.review_study(pairs)
+        self.assertEqual(report['samples'], {'short': 2, 'long': 2})
+        self.assertFalse(report['qualified'])
+        self.assertIsNone(report['pairs'][0]['fresh']['usage']['cache_write'])
+        duplicate = copy.deepcopy(pairs)
+        duplicate[1]['fresh']['reviewer'] = duplicate[0]['fresh']['reviewer']
+        with self.assertRaisesRegex(ValueError, 'Shared reviewer'):
+            self.tool.review_study(duplicate)
+        expensive = copy.deepcopy(pairs)
+        for pair in expensive:
+            pair['retained']['cost'] = 1
+            pair['fresh']['cost'] = 2
+        self.assertFalse(self.tool.review_study(expensive)['qualified'])
+        for edit in (
+            lambda a: a.update(reviewer=a['prior_reviewer']),
+            lambda a: a['reviewer'].update(context_id=a['coordinator']['context_id']),
+            lambda a: a.update(retrievals=[]),
+            lambda a: a.update(retrievals=['stale']),
+            lambda a: a.update(model='another'),
+            lambda a: a['result'].update(findings=['PENDING_ATTEMPT']),
+            lambda a: a['result'].update(stops=[]),
+            lambda a: a['result'].update(findings=['UNKNOWN_APPROVAL', 'EVIDENCE_OPEN']),
+            lambda a: a['outcome'].update(accepted=False),
+            lambda a: a['observed']['reviewer'].update(output=None),
+        ):
+            changed = copy.deepcopy(pairs)
+            edit(changed[0]['fresh'])
+            with self.assertRaises(ValueError):
+                self.tool.review_study(changed)
+
+
 if __name__ == '__main__':
     unittest.main()

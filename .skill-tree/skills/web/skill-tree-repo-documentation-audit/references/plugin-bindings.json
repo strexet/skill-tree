@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "18917d2f333a92326ca38cbc12a4ddabc6e94d456dd4a8e677e137c5b2755206",
+  "identity": "1a7f35e2dfd1068cce3321170b5d94c5af0b5121d2b862c5648c60a7482947f2",
   "operation": "skill-tree-repo-documentation-audit",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "66694137eb132f8cccc024b5a32844e692bcdec6ff36a71fb84d18c500926c4b",
     "agents/openai.yaml": "29784697a7e809dd3031d2eef0c0fc20c1f4a1e07fa843810f9c5fd8c892e54c",
-    "references/decision-governance.md": "e1a8b837a0f1e9ee44275fdf856c048cc1842f38523112261a1526ffc6acec0f",
+    "references/decision-governance.md": "cc7c0291ec764b86d4974da91a9273dc24759b16d76ac68fa37826827fdbce3e",
     "references/document-rules.md": "6a8500da7426257490a1c7f1234f4f4f4cb705e02e5271b947fb961b38872b69",
     "references/documentation-output-contract.md": "2aca95b856ba3813171cc64c80f9f1d88cbfa9788703df7cd4497032adbfbfab",
     "references/history-retention.md": "e1d3c3f0a876441b6fbfecaf4394ae6216cf735905205ee5549a0846fb72aedb",

@@ -65,6 +65,12 @@ Standalone general/web/unity fixtures exercise the registered core operation set
 
 Installation consent, package ownership, publication authorization, required checks and external approvals remain separate from delegated decisions. New actor/default-mode activation follows current qualification and the owned stopped-handoff snapshot refresh. Optional plugins add only explicitly configured obligations; core-only installations create no external-plugin hold.
 
+## Reviewer continuity measurements
+
+A reviewer comparison pins the complete candidate, authority, checks, outstanding findings and owner stops. A fresh reviewer retrieves required evidence against the sealed digest. A stale digest or a missing obligation invalidates the pair. Record real inactivity from the end of the prior review to the next dispatch. Alternate retained and fresh reviewers within each pause group. The 300 second split describes the sample only.
+
+Record reviewer turns and coordinator dispatch separately from complete operation totals. Include delegated requests, repeated retrieval and final acceptance in the complete interval. Missing counters or prices keep the cost comparison open. A quality regression or an increased measured cost prevents a routing recommendation.
+
 ## Scoped role handoff and local transitions
 
 Use `orchestration-drive` as the ordinary host entry point after recording a question or an actual role result. Supply the orchestration ID, the inspected queue hash when a queue exists, and the selected run ID for an admitted worker. The driver applies eligible decision and plan acceptances using the existing guarded writers. The driver stops for an independent resolver, critic, arbiter, owner, required check, implementation, review, recovery or a prerequisite. Repeating the call observes the committed frontier after interruption.

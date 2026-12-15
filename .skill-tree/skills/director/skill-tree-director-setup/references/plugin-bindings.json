@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "b15eaed43bb51b0ae879f3f39db32e69708f1ac71bffe6fd96e9d9ab54d708d6",
+  "identity": "56660100086b603db77c60b4bc3a49b4c86e36a495e10368d3764e6e80e40e5c",
   "operation": "skill-tree-director-setup",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "35aad4c7cdec9a0519f6d6b37ed37484223248988ea736210b320e7129f98fd3",
     "agents/openai.yaml": "65f95e5a936a3cb77423a2bd863cb474a99a01e70a63c8d0015e6044ffdc6b91",
-    "references/decision-governance.md": "e1a8b837a0f1e9ee44275fdf856c048cc1842f38523112261a1526ffc6acec0f",
+    "references/decision-governance.md": "cc7c0291ec764b86d4974da91a9273dc24759b16d76ac68fa37826827fdbce3e",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/director-capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
     "references/director-workflow.md": "0ee028211edffb165b9613daeeb5f020bdc8730f1ef07f23bb834c60558822d4",

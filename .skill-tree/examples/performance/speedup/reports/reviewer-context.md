@@ -20,3 +20,29 @@ Two fresh A/A control turns differed by 0.266 seconds and zero tokens in one pai
 Retained-minus-fresh medians were 0.165 seconds and 101 tokens across the two observed pairs. The ranges were -0.057 to 0.387 seconds and 94 to 108 tokens. Each arm ran one measured re-review round, caught the new pending-attempt issue and avoided reopening the fixed approval issue. Neither arm had an observed escaped defect against the frozen oracle. Actual owner corrections are unavailable for the synthetic task. The first review and coordinator time are outside the measured re-review phase. The record preserves initial retained turns for separate inspection.
 
 Disposition: keep collecting matched examples before changing reviewer routing. The two pairs cover one seeded anchoring case, leaving broader anchoring risk, quality and latency effects inconclusive. The observed data do not establish an implementation follow-up.
+
+## Independent reviews after idle gaps
+
+Four controlled pairs on `a9701de27` use the complete revised candidate and the same evidence access with `gpt-6.3-astra`. Each pair starts with an independent review of the approval defect. Arm A resumes the original reviewer. Arm B uses a separate fresh reviewer. Each arm retrieves the sealed packet once. The coordinator corrected a duplicated digest segment in the second long retained dispatch before retrieval. The corresponding arm records one extra request. The timing includes the correction and excludes the pair from latency claims. A pause runs from the first review completion to the next arm dispatch. The 300 second split separates two short and two long pairs. The split assigns no provider cache lifetime.
+
+The table reports per-reviewer counters from native responses, reconciled against the turn totals. Seconds cover dispatch through the returned verdict accepted by the fixture oracle. Full operation acceptance time and cost remain unknown. All reviewer turns report zero cache writes. The JSON observations include the coordinator dispatch counters separately. The shared coordinator has concurrent work outside the study. A complete coordinator and delegated request inventory through final workflow acceptance remains unavailable.
+
+| Pair | Order | Reviewer | Gap (s) | Seconds | Fresh input | Writes | Reads | Output |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| short | BA | retained | 39.584 | 9.221 | 1211 | 0 | 43914 | 193 |
+| short | BA | fresh | 16.732 | 10.883 | 809 | 0 | 43914 | 245 |
+| short2 | AB | retained | 12.656 | 8.347 | 1279 | 0 | 43914 | 200 |
+| short2 | AB | fresh | 31.968 | 12.661 | 803 | 0 | 43914 | 243 |
+| long | AB | retained | 307.428 | 10.606 | 1218 | 0 | 43914 | 205 |
+| long | AB | fresh | 319.375 | 11.095 | 774 | 0 | 43914 | 254 |
+| long2 | BA | retained | 314.731 | 13.371 | 2001 | 0 | 65871 | 237 |
+| long2 | BA | fresh | 300.727 | 12.16 | 802 | 0 | 43914 | 236 |
+
+All eight reviewers caught `PENDING_ATTEMPT`, kept `EVIDENCE_OPEN` and `OWNER_SIGNOFF`, and cleared the corrected `UNKNOWN_APPROVAL`. A successful review verdict means correct rejection of the candidate. Missing verified whole-operation counters and prices prevent a cost or rollout conclusion. The aggregated field audit covers a different workload. The observed 45,475,270 long-gap writes across 215 field resumes supply no estimate of recoverable tokens.
+
+Run from the repository root. The first command verifies the exact review packet. The second replays the anonymized `idle_pairs` observations. A complete arm may supply a reconciled `token_episode` and a measured cost in a common currency. Partial observations stay separate.
+
+```sh
+python3 .skill-tree/examples/performance/speedup/measure.py review-material 796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135
+python3 .skill-tree/examples/performance/speedup/measure.py review-study .skill-tree/examples/performance/speedup/experiments/reviewer-context.json
+```

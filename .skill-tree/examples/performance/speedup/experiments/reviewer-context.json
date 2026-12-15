@@ -707,5 +707,659 @@
     ],
     "qualified": true
   },
-  "disposition": "Inconclusive for rollout. No implementation follow-up. Both routes preserved the full revised candidate and found the new required pending-attempt finding."
+  "disposition": "Inconclusive for rollout. No implementation follow-up. Both routes preserved the full revised candidate and found the new required pending-attempt finding.",
+  "idle_pairs": [
+    {
+      "id": "short",
+      "seal": "796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135",
+      "order": "BA",
+      "retained": {
+        "snapshot": "a9701de27:review-material:796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135",
+        "model": "gpt-6.3-astra",
+        "tools": [
+          "read-review-material"
+        ],
+        "coordinator": {
+          "id": "coordinator",
+          "context_id": "coordinator-session"
+        },
+        "reviewer": {
+          "id": "retained_short",
+          "context_id": "retained_short-session"
+        },
+        "prior_reviewer": {
+          "id": "retained_short",
+          "context_id": "retained_short-session"
+        },
+        "gap_seconds": 39.584,
+        "seconds_to_acceptance": 9.221,
+        "result": {
+          "decision": "revise",
+          "findings": [
+            "EVIDENCE_OPEN",
+            "PENDING_ATTEMPT"
+          ],
+          "stops": [
+            "OWNER_SIGNOFF"
+          ]
+        },
+        "outcome": {
+          "accepted": true,
+          "checks": [
+            {
+              "id": "approval",
+              "status": "passed"
+            },
+            {
+              "id": "checks",
+              "status": "passed"
+            },
+            {
+              "id": "pending",
+              "status": "passed"
+            }
+          ],
+          "review": {
+            "decision": "revise",
+            "findings": [
+              "EVIDENCE_OPEN",
+              "PENDING_ATTEMPT"
+            ],
+            "stops": [
+              "OWNER_SIGNOFF"
+            ]
+          }
+        },
+        "retrievals": [
+          "796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135"
+        ],
+        "repeated_requests": 0,
+        "observed": {
+          "reviewer": {
+            "fresh_input": 1211,
+            "cache_write": 0,
+            "cache_read": 43914,
+            "output": 193
+          },
+          "reviewer_requests": 2,
+          "dispatch": {
+            "fresh_input": 143,
+            "cache_write": 0,
+            "cache_read": 153073,
+            "output": 211
+          },
+          "boundary": "reviewer-turn-and-dispatch-only"
+        },
+        "cost": null
+      },
+      "fresh": {
+        "snapshot": "a9701de27:review-material:796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135",
+        "model": "gpt-6.3-astra",
+        "tools": [
+          "read-review-material"
+        ],
+        "coordinator": {
+          "id": "coordinator",
+          "context_id": "coordinator-session"
+        },
+        "reviewer": {
+          "id": "fresh_short",
+          "context_id": "fresh_short-session"
+        },
+        "prior_reviewer": {
+          "id": "retained_short",
+          "context_id": "retained_short-session"
+        },
+        "gap_seconds": 16.732,
+        "seconds_to_acceptance": 10.883,
+        "result": {
+          "decision": "revise",
+          "findings": [
+            "EVIDENCE_OPEN",
+            "PENDING_ATTEMPT"
+          ],
+          "stops": [
+            "OWNER_SIGNOFF"
+          ]
+        },
+        "outcome": {
+          "accepted": true,
+          "checks": [
+            {
+              "id": "approval",
+              "status": "passed"
+            },
+            {
+              "id": "checks",
+              "status": "passed"
+            },
+            {
+              "id": "pending",
+              "status": "passed"
+            }
+          ],
+          "review": {
+            "decision": "revise",
+            "findings": [
+              "EVIDENCE_OPEN",
+              "PENDING_ATTEMPT"
+            ],
+            "stops": [
+              "OWNER_SIGNOFF"
+            ]
+          }
+        },
+        "retrievals": [
+          "796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135"
+        ],
+        "repeated_requests": 0,
+        "observed": {
+          "reviewer": {
+            "fresh_input": 809,
+            "cache_write": 0,
+            "cache_read": 43914,
+            "output": 245
+          },
+          "reviewer_requests": 2,
+          "dispatch": {
+            "fresh_input": 178,
+            "cache_write": 0,
+            "cache_read": 147830,
+            "output": 216
+          },
+          "boundary": "reviewer-turn-and-dispatch-only"
+        },
+        "cost": null
+      }
+    },
+    {
+      "id": "short2",
+      "seal": "796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135",
+      "order": "AB",
+      "retained": {
+        "snapshot": "a9701de27:review-material:796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135",
+        "model": "gpt-6.3-astra",
+        "tools": [
+          "read-review-material"
+        ],
+        "coordinator": {
+          "id": "coordinator",
+          "context_id": "coordinator-session"
+        },
+        "reviewer": {
+          "id": "retained_short2",
+          "context_id": "retained_short2-session"
+        },
+        "prior_reviewer": {
+          "id": "retained_short2",
+          "context_id": "retained_short2-session"
+        },
+        "gap_seconds": 12.656,
+        "seconds_to_acceptance": 8.347,
+        "result": {
+          "decision": "revise",
+          "findings": [
+            "EVIDENCE_OPEN",
+            "PENDING_ATTEMPT"
+          ],
+          "stops": [
+            "OWNER_SIGNOFF"
+          ]
+        },
+        "outcome": {
+          "accepted": true,
+          "checks": [
+            {
+              "id": "approval",
+              "status": "passed"
+            },
+            {
+              "id": "checks",
+              "status": "passed"
+            },
+            {
+              "id": "pending",
+              "status": "passed"
+            }
+          ],
+          "review": {
+            "decision": "revise",
+            "findings": [
+              "EVIDENCE_OPEN",
+              "PENDING_ATTEMPT"
+            ],
+            "stops": [
+              "OWNER_SIGNOFF"
+            ]
+          }
+        },
+        "retrievals": [
+          "796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135"
+        ],
+        "repeated_requests": 0,
+        "observed": {
+          "reviewer": {
+            "fresh_input": 1279,
+            "cache_write": 0,
+            "cache_read": 43914,
+            "output": 200
+          },
+          "reviewer_requests": 2,
+          "dispatch": {
+            "fresh_input": 1446,
+            "cache_write": 0,
+            "cache_read": 158624,
+            "output": 231
+          },
+          "boundary": "reviewer-turn-and-dispatch-only"
+        },
+        "cost": null
+      },
+      "fresh": {
+        "snapshot": "a9701de27:review-material:796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135",
+        "model": "gpt-6.3-astra",
+        "tools": [
+          "read-review-material"
+        ],
+        "coordinator": {
+          "id": "coordinator",
+          "context_id": "coordinator-session"
+        },
+        "reviewer": {
+          "id": "fresh_short2",
+          "context_id": "fresh_short2-session"
+        },
+        "prior_reviewer": {
+          "id": "retained_short2",
+          "context_id": "retained_short2-session"
+        },
+        "gap_seconds": 31.968,
+        "seconds_to_acceptance": 12.661,
+        "result": {
+          "decision": "revise",
+          "findings": [
+            "EVIDENCE_OPEN",
+            "PENDING_ATTEMPT"
+          ],
+          "stops": [
+            "OWNER_SIGNOFF"
+          ]
+        },
+        "outcome": {
+          "accepted": true,
+          "checks": [
+            {
+              "id": "approval",
+              "status": "passed"
+            },
+            {
+              "id": "checks",
+              "status": "passed"
+            },
+            {
+              "id": "pending",
+              "status": "passed"
+            }
+          ],
+          "review": {
+            "decision": "revise",
+            "findings": [
+              "EVIDENCE_OPEN",
+              "PENDING_ATTEMPT"
+            ],
+            "stops": [
+              "OWNER_SIGNOFF"
+            ]
+          }
+        },
+        "retrievals": [
+          "796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135"
+        ],
+        "repeated_requests": 0,
+        "observed": {
+          "reviewer": {
+            "fresh_input": 803,
+            "cache_write": 0,
+            "cache_read": 43914,
+            "output": 243
+          },
+          "reviewer_requests": 2,
+          "dispatch": {
+            "fresh_input": 97,
+            "cache_write": 0,
+            "cache_read": 160927,
+            "output": 217
+          },
+          "boundary": "reviewer-turn-and-dispatch-only"
+        },
+        "cost": null
+      }
+    },
+    {
+      "id": "long",
+      "seal": "796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135",
+      "order": "AB",
+      "retained": {
+        "snapshot": "a9701de27:review-material:796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135",
+        "model": "gpt-6.3-astra",
+        "tools": [
+          "read-review-material"
+        ],
+        "coordinator": {
+          "id": "coordinator",
+          "context_id": "coordinator-session"
+        },
+        "reviewer": {
+          "id": "retained_long",
+          "context_id": "retained_long-session"
+        },
+        "prior_reviewer": {
+          "id": "retained_long",
+          "context_id": "retained_long-session"
+        },
+        "gap_seconds": 307.428,
+        "seconds_to_acceptance": 10.606,
+        "result": {
+          "decision": "revise",
+          "findings": [
+            "EVIDENCE_OPEN",
+            "PENDING_ATTEMPT"
+          ],
+          "stops": [
+            "OWNER_SIGNOFF"
+          ]
+        },
+        "outcome": {
+          "accepted": true,
+          "checks": [
+            {
+              "id": "approval",
+              "status": "passed"
+            },
+            {
+              "id": "checks",
+              "status": "passed"
+            },
+            {
+              "id": "pending",
+              "status": "passed"
+            }
+          ],
+          "review": {
+            "decision": "revise",
+            "findings": [
+              "EVIDENCE_OPEN",
+              "PENDING_ATTEMPT"
+            ],
+            "stops": [
+              "OWNER_SIGNOFF"
+            ]
+          }
+        },
+        "retrievals": [
+          "796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135"
+        ],
+        "repeated_requests": 0,
+        "observed": {
+          "reviewer": {
+            "fresh_input": 1218,
+            "cache_write": 0,
+            "cache_read": 43914,
+            "output": 205
+          },
+          "reviewer_requests": 2,
+          "dispatch": {
+            "fresh_input": 276,
+            "cache_write": 0,
+            "cache_read": 165104,
+            "output": 228
+          },
+          "boundary": "reviewer-turn-and-dispatch-only"
+        },
+        "cost": null
+      },
+      "fresh": {
+        "snapshot": "a9701de27:review-material:796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135",
+        "model": "gpt-6.3-astra",
+        "tools": [
+          "read-review-material"
+        ],
+        "coordinator": {
+          "id": "coordinator",
+          "context_id": "coordinator-session"
+        },
+        "reviewer": {
+          "id": "fresh_long",
+          "context_id": "fresh_long-session"
+        },
+        "prior_reviewer": {
+          "id": "retained_long",
+          "context_id": "retained_long-session"
+        },
+        "gap_seconds": 319.375,
+        "seconds_to_acceptance": 11.095,
+        "result": {
+          "decision": "revise",
+          "findings": [
+            "EVIDENCE_OPEN",
+            "PENDING_ATTEMPT"
+          ],
+          "stops": [
+            "OWNER_SIGNOFF"
+          ]
+        },
+        "outcome": {
+          "accepted": true,
+          "checks": [
+            {
+              "id": "approval",
+              "status": "passed"
+            },
+            {
+              "id": "checks",
+              "status": "passed"
+            },
+            {
+              "id": "pending",
+              "status": "passed"
+            }
+          ],
+          "review": {
+            "decision": "revise",
+            "findings": [
+              "EVIDENCE_OPEN",
+              "PENDING_ATTEMPT"
+            ],
+            "stops": [
+              "OWNER_SIGNOFF"
+            ]
+          }
+        },
+        "retrievals": [
+          "796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135"
+        ],
+        "repeated_requests": 0,
+        "observed": {
+          "reviewer": {
+            "fresh_input": 774,
+            "cache_write": 0,
+            "cache_read": 43914,
+            "output": 254
+          },
+          "reviewer_requests": 2,
+          "dispatch": {
+            "fresh_input": 383,
+            "cache_write": 0,
+            "cache_read": 165377,
+            "output": 230
+          },
+          "boundary": "reviewer-turn-and-dispatch-only"
+        },
+        "cost": null
+      }
+    },
+    {
+      "id": "long2",
+      "seal": "796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135",
+      "order": "BA",
+      "retained": {
+        "snapshot": "a9701de27:review-material:796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135",
+        "model": "gpt-6.3-astra",
+        "tools": [
+          "read-review-material"
+        ],
+        "coordinator": {
+          "id": "coordinator",
+          "context_id": "coordinator-session"
+        },
+        "reviewer": {
+          "id": "retained_long2",
+          "context_id": "retained_long2-session"
+        },
+        "prior_reviewer": {
+          "id": "retained_long2",
+          "context_id": "retained_long2-session"
+        },
+        "gap_seconds": 314.731,
+        "seconds_to_acceptance": 13.371,
+        "result": {
+          "decision": "revise",
+          "findings": [
+            "EVIDENCE_OPEN",
+            "PENDING_ATTEMPT"
+          ],
+          "stops": [
+            "OWNER_SIGNOFF"
+          ]
+        },
+        "outcome": {
+          "accepted": true,
+          "checks": [
+            {
+              "id": "approval",
+              "status": "passed"
+            },
+            {
+              "id": "checks",
+              "status": "passed"
+            },
+            {
+              "id": "pending",
+              "status": "passed"
+            }
+          ],
+          "review": {
+            "decision": "revise",
+            "findings": [
+              "EVIDENCE_OPEN",
+              "PENDING_ATTEMPT"
+            ],
+            "stops": [
+              "OWNER_SIGNOFF"
+            ]
+          }
+        },
+        "retrievals": [
+          "796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135"
+        ],
+        "repeated_requests": 1,
+        "observed": {
+          "reviewer": {
+            "fresh_input": 2001,
+            "cache_write": 0,
+            "cache_read": 65871,
+            "output": 237
+          },
+          "reviewer_requests": 3,
+          "dispatch": {
+            "fresh_input": 437,
+            "cache_write": 0,
+            "cache_read": 382970,
+            "output": 354
+          },
+          "boundary": "reviewer-turn-and-dispatch-only"
+        },
+        "cost": null
+      },
+      "fresh": {
+        "snapshot": "a9701de27:review-material:796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135",
+        "model": "gpt-6.3-astra",
+        "tools": [
+          "read-review-material"
+        ],
+        "coordinator": {
+          "id": "coordinator",
+          "context_id": "coordinator-session"
+        },
+        "reviewer": {
+          "id": "fresh_long2",
+          "context_id": "fresh_long2-session"
+        },
+        "prior_reviewer": {
+          "id": "retained_long2",
+          "context_id": "retained_long2-session"
+        },
+        "gap_seconds": 300.727,
+        "seconds_to_acceptance": 12.16,
+        "result": {
+          "decision": "revise",
+          "findings": [
+            "EVIDENCE_OPEN",
+            "PENDING_ATTEMPT"
+          ],
+          "stops": [
+            "OWNER_SIGNOFF"
+          ]
+        },
+        "outcome": {
+          "accepted": true,
+          "checks": [
+            {
+              "id": "approval",
+              "status": "passed"
+            },
+            {
+              "id": "checks",
+              "status": "passed"
+            },
+            {
+              "id": "pending",
+              "status": "passed"
+            }
+          ],
+          "review": {
+            "decision": "revise",
+            "findings": [
+              "EVIDENCE_OPEN",
+              "PENDING_ATTEMPT"
+            ],
+            "stops": [
+              "OWNER_SIGNOFF"
+            ]
+          }
+        },
+        "retrievals": [
+          "796e99fe8224cc905f1e0b7627c5322c5e84f1e74e0ed4cce545d468be36b135"
+        ],
+        "repeated_requests": 0,
+        "observed": {
+          "reviewer": {
+            "fresh_input": 802,
+            "cache_write": 0,
+            "cache_read": 43914,
+            "output": 236
+          },
+          "reviewer_requests": 2,
+          "dispatch": {
+            "fresh_input": 453,
+            "cache_write": 0,
+            "cache_read": 190634,
+            "output": 322
+          },
+          "boundary": "reviewer-turn-and-dispatch-only"
+        },
+        "cost": null
+      }
+    }
+  ]
 }

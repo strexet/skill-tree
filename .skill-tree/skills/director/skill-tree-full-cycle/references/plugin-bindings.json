@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "a7ea671cff87b96066a4d766880d7516c3cc319fe834f6823ed812a482348f1a",
+  "identity": "715916f699df2f6f35106f8183d3e4203e925ea7f14711fdd177971ba6225c6d",
   "operation": "skill-tree-full-cycle",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "6d28b2c33b130ab8abaae101da9e23a55dfaa7f5e12a7ebf5e4776d8c32144b5",
     "agents/openai.yaml": "933166dc9c923a9ed6cd25d7643a1286f07098e92da951331941505e8a2c425c",
-    "references/decision-governance.md": "e1a8b837a0f1e9ee44275fdf856c048cc1842f38523112261a1526ffc6acec0f",
+    "references/decision-governance.md": "cc7c0291ec764b86d4974da91a9273dc24759b16d76ac68fa37826827fdbce3e",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/document-rules.md": "6a8500da7426257490a1c7f1234f4f4f4cb705e02e5271b947fb961b38872b69",
     "references/full-cycle.md": "377836945b5fa8dc11149adcd2dc7845ce48e969d16b138f0f370c018c309045",

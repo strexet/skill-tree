@@ -1,0 +1,13 @@
+F........
+======================================================================
+FAIL: test_scoped_reviewer_material_and_results (__main__.ReviewGapTests.test_scoped_reviewer_material_and_results)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<checkout>/.skill-tree/tests/test-workflow-token-budget.py", line 211, in test_scoped_reviewer_material_and_results
+    self.assertTrue(hasattr(self.tool, 'review_study'), 'No gap-aware reviewer comparison')
+AssertionError: False is not true : No gap-aware reviewer comparison
+
+----------------------------------------------------------------------
+Ran 9 tests in 1.982s
+
+FAILED (failures=1)
