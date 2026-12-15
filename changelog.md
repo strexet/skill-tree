@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.16.6 (2026-12-15)
+
+### Added
+
+- Record project reference style and freeze the selected revision in the G1 reference packet. [PR #95](https://github.com/strexet/skill-tree/pull/95)
+- Verify the agreed fixes, Git candidate, temporary signing inputs, and artifact SHA-256 for declared test-build checks. [PR #96](https://github.com/strexet/skill-tree/pull/96)
+- Search the local 3D catalog and report coverage using pinned rights, dependency, and target-profile evidence. [PR #97](https://github.com/strexet/skill-tree/pull/97)
+
+### Documentation
+
+- Preserve the measured Web UX pilot results and the limits of the comparisons. [PR #93](https://github.com/strexet/skill-tree/pull/93)
+- Add optional branching-story guidance with four story shapes and a worked two-route example. [PR #94](https://github.com/strexet/skill-tree/pull/94)
+
 ## 0.16.5 (2026-12-15)
 
 ### Added

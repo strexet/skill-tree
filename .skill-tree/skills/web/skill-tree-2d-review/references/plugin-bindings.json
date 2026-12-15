@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "3f09b4ab7e2c071360ea2d4f67095ddd716152ef03015733e49480dea07f042c",
+  "identity": "e5bea7028006d3989cb841bc9fd7ce58062c05430c2abcf05ce0a127fc569ddd",
   "operation": "skill-tree-2d-review",
   "operations": {
     "skill-tree-2d": {
@@ -3754,7 +3754,7 @@
     "references/decision-governance.md": "e1a8b837a0f1e9ee44275fdf856c048cc1842f38523112261a1526ffc6acec0f",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
-    "references/project-profile.md": "1460952e6c8108923e43b21ade7a59b2851e739b5e1218b1406de30f0f732a87",
+    "references/project-profile.md": "e5f88c18abfc77d1ea024244d341b6181092c52962f22db70ade8f2ebbf06cd5",
     "references/validation-policy.md": "0d88bbe0c3f23feb82a55472be5deaa64aa6d403210da3f46167f2c3d022dd8b",
     "references/web-development.md": "67bb456b2322e102e84e198ba89468159f59d05d7bed2c996d4eb97db38b1d90",
     "scripts/2d-art-review.py": "86205735e9db78c380e17a892cb21db27cb71a0129d2b8adb7bf80d57b3fc99f",
