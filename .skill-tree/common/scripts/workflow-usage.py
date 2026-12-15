@@ -431,6 +431,129 @@ def compare(experiment):
             'factor_still_needed': target / ratio if ratio else None, 'target_met': ratio >= target if ratio else None}
 
 
+def _number(value):
+    return type(value) in (float, int) and 0 <= value < float('inf')
+
+
+def _label(value):
+    if not isinstance(value, str) or not value.strip() or len(value) > 512:
+        raise ValueError('Missing or oversized identity')
+    return value
+
+
+def _seconds(intervals):
+    # Wall span is observable. Durations on different lanes can overlap.
+    lanes = {k: [] for k in ('model', 'queue', 'local', 'owner')}
+    for lane, left, right in intervals:
+        if lane not in lanes or not _number(left) or not _number(right) or left > right:
+            raise ValueError('Invalid monotonic interval')
+        lanes[lane].append((left, right))
+
+    def length(rows):
+        last = total = 0
+        for a, b in sorted(rows):
+            total += max(0, b - max(a, last))
+            last = max(last, b)
+        return total
+
+    all_rows = [r for rows in lanes.values() for r in rows]
+    if not all_rows:
+        return None
+    span = max(b for _, b in all_rows) - min(a for a, _ in all_rows)
+    return {**{k: length(v) for k, v in lanes.items()}, 'elapsed': span,
+            'unknown': max(0, span - length(all_rows))}
+
+
+def _inventory(parents):
+    known = set()
+    for actor in parents:
+        path = set()
+        while actor is not None and actor not in known:
+            if _label(actor) not in parents or actor in path:
+                raise ValueError('Unresolved or cyclic parent inventory')
+            path.add(actor)
+            actor = parents[actor]
+        known.update(path)
+    return known
+
+
+def ledger(data):
+    """One operation per ledger. Attempts are chronological, usage fields are deltas."""
+    operation = _label(data['operation'])
+    attempts = data['attempts']
+    if not 0 < len(attempts) <= 10000 or len(data['parents']) > 10000:
+        raise ValueError('Attempt or actor count outside ledger limits')
+    inventory = _inventory(data['parents'])
+    actors, seen, attempts_seen, issues = set(), set(), set(), set()
+    cases, intervals, buckets = {}, [], Counter()
+    measured, estimates, prices, states = [], [], [], Counter()
+    for row in attempts:
+        task, context, model, stage, effort, provider = (
+            _label(row[k]) for k in ('task', 'context', 'model', 'stage', 'effort', 'provider'))
+        attempt = row['attempt']
+        if (context not in inventory or row.get('operation', operation) != operation
+                or count(attempt) is None or (task, context, attempt) in attempts_seen):
+            raise ValueError('Invalid or repeated attempt binding')
+        attempts_seen.add((task, context, attempt))
+        actors.add(context)
+        status = row['status']
+        if status not in ('accepted', 'failed', 'cancelled', 'superseded', 'completed'):
+            raise ValueError('Unknown attempt status')
+        states[status] += 1
+        case = cases.setdefault(checksum(task), {'accepted': False, 'attempts': 0, 'gross': 0})
+        if case['accepted']:
+            raise ValueError('An accepted task is terminal')
+        case['attempts'] += 1
+        case['accepted'] = status == 'accepted'
+        samples = {}
+        for request in row['requests']:
+            key = (provider, _label(request['id']))
+            counts = {k: count(request['usage'].get(k)) for k in FIELDS}
+            if (request.get('model') != model or key in seen
+                    or (key in samples and samples[key] != counts)):
+                raise ValueError('Response reuse or conflicting usage')
+            samples[key] = counts
+        seen.update(samples)
+        summed = totals(list(samples.values()))
+        previous = row.get('previous', dict.fromkeys(FIELDS, 0))
+        if (row.get('issues') or not samples or any(
+                n is None or count(previous.get(k)) is None or
+                count(row.get('host', {}).get(k)) != previous[k] + n for k, n in summed.items())):
+            issues.add('partial or unreconciled counters')
+        else:
+            measured.append(summed)
+            gross = sum(summed.values())
+            case['gross'] += gross
+            buckets[checksum([stage, provider, model, effort])] += gross
+            rates = data.get('rates', {}).get(provider + '/' + model)
+            if isinstance(rates, list) and len(rates) == 4 and all(map(_number, rates)):
+                prices.append(sum(summed[k] * r for k, r in zip(FIELDS, rates)) / 1e6)
+        if count(row.get('estimate')) is not None:
+            estimates.append(row['estimate'])
+        intervals.extend(row.get('intervals', []))
+    if actors != inventory:
+        issues.add('unobserved actor')
+    usage_sum = totals(measured)
+    gross = sum(usage_sum.values()) if not issues else None
+    accepted = sum(c['accepted'] for c in cases.values())
+    costs = sorted(c['gross'] for c in cases.values())
+    if issues:
+        for case in cases.values():
+            case['gross'] = None
+    return {'operation': checksum(operation), 'attempts': len(attempts), 'states': dict(states),
+            'actors': len(actors), 'cases': cases, 'accepted': accepted, 'tasks': len(cases),
+            'first_pass': sum(c['accepted'] and c['attempts'] == 1 for c in cases.values()),
+            'p95': costs[(95 * len(costs) - 1) // 100] if not issues else None,
+            'gross': gross, 'usage': usage_sum if not issues else None,
+            'non_read': gross - usage_sum['cache_read'] if not issues else None,
+            'per_accepted': gross / accepted if accepted and not issues else None,
+            'estimate': sum(estimates) if len(estimates) == len(attempts) else None,
+            'usd': sum(prices) if len(prices) == len(attempts) and not issues else None,
+            'by_stage_profile': dict(buckets) if not issues else None,
+            'seconds': _seconds(intervals) if all(a.get('intervals') for a in attempts) else None,
+            'issues': sorted(issues)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -443,8 +566,11 @@ def main():
     field.add_argument('--end', required=True)
     replay = commands.add_parser('compare')
     replay.add_argument('experiment', type=Path)
+    commands.add_parser('ledger').add_argument('record', type=Path)
     args = parser.parse_args()
-    if args.command == 'capture':
+    if args.command == 'ledger':
+        result = ledger(json.loads(args.record.read_text()))
+    elif args.command == 'capture':
         result = capture(args.jsonl, args.provider)
     elif args.command == 'census':
         result = census(args.claude_project, args.start, args.end)
