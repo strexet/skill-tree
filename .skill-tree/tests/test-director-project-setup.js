@@ -200,9 +200,9 @@ test('installed Setup registers existing, default and custom projects with selec
       assert.throws(() => invoke('project-route',{operation:'skill-tree-full-cycle',project_id:'site',
         task_ids:['T-00000000-0000-4000-8000-000000000000']}), /Full Cycle starts from a fresh intake\. Route an existing Ready task through implement-next/);
       const next = invoke('project-route',{operation:'implement-next',project_id:'site'});
-      assert.ok(next.limitations.includes('director-dispatch-external-commit-separate-pr-delivery'), JSON.stringify(next));
-      assert.ok(!invoke('project-route',{operation:'implement-next',project_id:'site',route:'direct'}).limitations
-        .includes('director-dispatch-external-commit-separate-pr-delivery'));
+      assert.equal(next.commit_model,'core-scoped-commit');
+      assert.equal(next.delivery_requires,'frozen-assignment-grant');
+      assert.equal(invoke('project-route',{operation:'implement-next',project_id:'site',route:'direct'}).delivery_requires,undefined);
       assert.equal(git(root,'rev-parse','HEAD'),head);
       assert.equal(invoke('project-route',{operation:'intake',project_id:'site'}).project.id, 'site');
       assert.equal(invoke('project-route',{operation:'project-read'}).project.id, 'site');

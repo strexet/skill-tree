@@ -362,6 +362,24 @@ def integration_branch(root, override=None):
     return branch(root, override)
 
 
+def delivery_remote_digest(root, remote):
+    if (not isinstance(remote,str) or not remote or remote.startswith('-')
+            or remote not in local_git_text(root, 'remote').splitlines()):
+        raise RunError('Select an exact registered delivery remote')
+    urls = [local_git_text(root, 'remote', 'get-url', *flags, '--all', remote).splitlines()
+            for flags in ((), ('--push',))]
+    if any(len(rows) != 1 for rows in urls):
+        raise RunError('Delivery requires a single fetch and push remote')
+    encoded = json.dumps(urls, ensure_ascii=False, indent=2, sort_keys=True)+'\n'
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def verify_delivery_remote(root, command):
+    if ('expected_remote_sha256' in command
+            and delivery_remote_digest(root,command.get('remote','origin')) != command['expected_remote_sha256']):
+        raise RunError('The approved delivery remote changed')
+
+
 def launch_targets(root, options):
     """Resolve a single launch without changing the owner request or the project default."""
     result = deepcopy(options)
@@ -410,6 +428,7 @@ def workspace_identity(store, rid, payload, existing=False, launch=None, defer_f
     remote = payload.get('remote', 'origin'); base = launch_base(store.root, payload)
     if remote.startswith('-') or remote not in git(store.root, 'remote').splitlines():
         raise RunError('Unknown remote')
+    verify_delivery_remote(store.root,payload)
     url = git(store.root, 'remote', 'get-url', remote)
     if re.search(r'://[^/@]+:[^/@]+@', url) or '?' in url:
         raise RunError('Credential-bearing remote URL cannot enter metadata')
@@ -718,15 +737,22 @@ def remote_target(root, spec):
     return match[1]
 
 
+def qualified_remote_base(root, payload):
+    remote = payload.get('remote','origin')
+    if not isinstance(remote,str) or remote.startswith('-') or remote not in git(root,'remote').splitlines():
+        raise RunError('Unknown remote')
+    verify_delivery_remote(root,payload)
+    commit = remote_target(root, {'remote':remote, 'base_branch':launch_base(root,payload)})
+    if payload.get('expected_base_commit',commit) != commit:
+        raise RunError('The qualified remote target changed before admission')
+    return commit
+
+
 def preflight_remote_base(store, admission, payload):
     """Check the remote base profile before claims through a private ref removed afterwards."""
+    verify_delivery_remote(store.root,payload)
     if 'expected_base_commit' in payload and not payload.get('local_base'):
-        remote = payload.get('remote','origin')
-        if remote.startswith('-') or remote not in git(store.root,'remote').splitlines():
-            raise RunError('Unknown remote')
-        spec = {'remote':remote, 'base_branch':launch_base(store.root,payload)}
-        if remote_target(store.root,spec) != payload['expected_base_commit']:
-            raise RunError('The qualified remote target changed before admission')
+        qualified_remote_base(store.root,payload)
     if admission['identity'] == 'repository-local' or payload.get('local_base') or not runtime(store.root):
         return
     remote = payload.get('remote', 'origin')
@@ -759,6 +785,7 @@ def finish_provisioning(store, rid, path):
         workspace_owner_token(run, required=True)
         proof = run.get('provisioning', {})
         spec = run['workspace']
+        verify_delivery_remote(store.root,run.get('delivery',{}).get('directed_remote',{}))
         location = locator.get('pending_worktrees', {}).get(rid, locator['worktrees'].get(rid))
         if locator_path_sha256(path) != run['cleanup_origin_sha256'] or (location and location != str(path)):
             if run.get('dispatch_workspace_sha256'):

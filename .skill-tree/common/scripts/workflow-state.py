@@ -2614,8 +2614,15 @@ def _start_selection(store,mode,selector,workspace,text=None):
 PR_INTEGRATION_REQUIRED = 'Target integration requires the pull request review and fix cycle'
 
 
-def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directed=False,managed_queue_guard=None):
+def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directed=False,managed_queue_guard=None,directed_scope=None):
     dispatch,options=child_dispatch('start',workspace or {},start_context={'mode':mode,'selector':selector,'limits':limits})
+    authorized_child = (directed_scope is not None and dispatch is not None and not reviewed_directed
+                        and mode == 'next' and options.get('implementation_operation') == 'work-through-next'
+                        and directed_scope == dispatch.start_authority())
+    if ('directed_scope' in options or directed_scope is not None and not authorized_child
+            or dispatch and not authorized_child and ('delivery_authorization' in options or
+                                                       'full_cycle_delivery' in options or 'full_cycle_wave' in options)):
+        raise WorkflowError('A directed delivery requires the verified assignment and original Director authorization')
     if dispatch:
         with store.lock():
             replay=dispatch.observed(store)
@@ -2631,7 +2638,7 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
     wave=options.get('full_cycle_wave')
     if 'full_cycle_delivery' in options:
         grant=options.get('delivery_authorization',{})
-        if (options['full_cycle_delivery'] is not True or dispatch or operation
+        if (options['full_cycle_delivery'] is not True or (dispatch and not authorized_child)
                 or not store.neutral or store.run_id or options.get('local_base')
                 or not options.get('expected_source_hash') or not isinstance(grant,dict)
                 or grant.get('pr') is not True or type(grant.get('merge')) is not bool
@@ -2640,7 +2647,7 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
             raise WorkflowError('Full Cycle delivery requires the standalone remote route and the original owner grant')
     if 'full_cycle_wave' in options:
         authorization=options.get('delivery_authorization',{})
-        if (wave!={'slots':2} or mode!='all' or selector or operation or not store.neutral or store.run_id
+        if (wave!={'slots':2} or mode!='all' or selector or dispatch or not store.neutral or store.run_id
                 or not isinstance(options.get('snapshot_ids'),list) or len(options['snapshot_ids'])<2
                 or not options.get('expected_source_hash') or not isinstance(authorization,dict)
                 or authorization.get('pr') is not True or type(authorization.get('merge')) is not bool
@@ -2654,13 +2661,13 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
     if reviewed_directed and not directed_local:
         raise WorkflowError('A supervised child requires the exact directed local work-through-next route')
     if operation is not None:
-        if (dispatch and not directed_local) or not store.neutral or store.run_id or operation!={'next':'work-through-next','all':'implement-all'}.get(mode):
+        if (dispatch and not (directed_local or authorized_child)) or not store.neutral or store.run_id or operation!={'next':'work-through-next','all':'implement-all'}.get(mode):
             raise WorkflowError('New controller Git policy requires the matching standalone operation and mode')
         authorization=options.get('delivery_authorization',{})
         if not isinstance(authorization,dict) or any(
                 key in authorization and type(authorization[key]) is not bool for key in ('pr','merge')):
             raise WorkflowError('Controller Git delivery authorization requires explicit Boolean delivery flags')
-        if authorization.get('pr') is not True:
+        if authorization.get('pr') is not True and not authorized_child:
             launch=workspaces.checked_out_branch(store.source_root)
             if 'managed_expected_launch' in options and (
                     not reviewed_directed or options['managed_expected_launch']!=launch):
@@ -2677,6 +2684,11 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
             raise WorkflowError('Start source guard requires the inspected queue SHA-256')
         if not dispatch:store.guard(expected_hash)
     admission=admit_profile(store)
+    # A directed dispatch stores the original workspace in an immutable child
+    # receipt before provisioning. Pin the remote revision before that write.
+    directed_base = None
+    if dispatch and not options.get('local_base') and not review_policy:
+        directed_base = options.get('expected_base_commit') or workspaces.qualified_remote_base(store.root, options)
     if not review_policy:
         try:workspaces.preflight_remote_base(store,admission,options)
         except workspaces.BaseProfileConflict:
@@ -2731,6 +2743,13 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
             path=workspaces.provision(store,run,options)
             if run['workspace']['base_commit'] is not None:
                 store.base_profile_preflight(admission,run['workspace']['base_commit'])
+            if directed_base is not None:
+                run['workspace']['base_commit'] = directed_base
+            if authorized_child and grant:
+                run['delivery']['directed_authorization'] = deepcopy(grant)
+                if 'expected_remote_sha256' in options:
+                    run['delivery']['directed_remote'] = {'remote':options.get('remote','origin'),
+                                                           'expected_remote_sha256':options['expected_remote_sha256']}
             if managed_queue_guard is not None:
                 run['delivery']['required_merge_method']='merge'
             workspaces.reserve_initial_profile(store,run,path,done)

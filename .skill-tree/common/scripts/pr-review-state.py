@@ -173,6 +173,7 @@ def checkout_delivery(root, current_branch):
     if (not run or locator.get('queue_id') != registry.get('queue_id')
             or run.get('workspace',{}).get('branch') != current_branch):
         raise ReviewError('The retained source branch or delivery owner changed')
+    ws.verify_delivery_remote(canonical, run.get('delivery',{}).get('directed_remote',{}))
     return run
 
 
@@ -236,10 +237,11 @@ def parameters(current_branch, payload, *, root=None):
     result['merge']=bool(positive)
     result['merge_explicit']=bool(positive or negative)
     result['target_explicit']=bool(choices['target_branch'])
-    if delivery.get('final_qualification'):
+    if delivery.get('final_qualification') or delivery.get('directed_authorization'):
+        limit = delivery.get('directed_authorization',grant)
         if (result['target_branch'] != bound_delivery_target(run) or
-                result['merge'] and grant.get('merge') is not True):
-            raise ReviewError('The Full Cycle target and merge consent must match the original grant')
+                result['merge'] and limit.get('merge') is not True):
+            raise ReviewError('The delivery target and merge consent must match the original grant')
     result['authorization']={'pr':payload.get('instruction_origin','owner')=='owner','merge':bool(positive),'origin':payload.get('instruction_origin','owner'),'instruction_digest':digest(text),'target_branch':result['target_branch']}
     return result
 
@@ -741,6 +743,8 @@ def requires_director_merge_commit(run):
 def bound_delivery_target(run):
     local_review = run.get('reviewed_local_delivery') or {}
     delivery = run.get('delivery', {})
+    if delivery.get('directed_authorization'):
+        return delivery['directed_authorization']['target_branch']
     if delivery.get('final_qualification'):
         return delivery['final_qualification']['target_branch']
     legacy_receipt = (delivery.get('implementation_receipt_sha256')
@@ -795,6 +799,12 @@ def matching_publication_run(registry, canonical, caller, record, relative, *, a
             matches.append(run)
     if len(matches) > 1:
         raise ReviewError('Publication run identity is ambiguous')
+    if matches:
+        ws.verify_delivery_remote(canonical, matches[0].get('delivery',{}).get('directed_remote',{}))
+        limit = matches[0].get('delivery',{}).get('directed_authorization')
+        if limit and (limit['target_branch'] != saved['target_branch']
+                      or record.get('authorization',{}).get('merge') and limit['merge'] is not True):
+            raise ReviewError('The directed publication exceeds the assignment grant')
     return matches[0] if matches else None
 
 

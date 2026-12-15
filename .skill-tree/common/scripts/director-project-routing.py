@@ -183,8 +183,8 @@ def task_preview(D, director_root, summary, request, operation, mode):
         elif operation != 'intake':
             limitations.append('director-dispatch-requires-one-exact-task-per-assignment')
         if operation == 'implement-next':
-            # An unsupervised directed start keeps the external-commit policy: delivery uses a separately recorded PR.
-            limitations.append('director-dispatch-external-commit-separate-pr-delivery')
+            summary['commit_model'] = 'core-scoped-commit'
+            summary['delivery_requires'] = 'frozen-assignment-grant'
     if operation == 'implement-all' and mode == 'director' and required_effect in project['allowed_effects']:
         selection = D._run_helper(D.DirectorRegistry(director_root), 'managed-selection',
                                   {'checkout': project['checkout'], 'queue_id': project['queue_id'],

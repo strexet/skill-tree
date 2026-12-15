@@ -204,7 +204,7 @@ class DirectorRun:
 
     def start(self, payload):
         D._object(payload, SELECTOR | {'director_run_id', 'plan_sha256', 'assignment_ids', 'owner', 'authority',
-                                      'approved_defaults'}, {'process_spec_sha256', 'supervision', 'implement_all'})
+                                      'approved_defaults'}, {'process_spec_sha256', 'supervision', 'implement_all', 'delivery'})
         owner = _host_owner(payload['owner'])
         supervision = payload.get('supervision')
         if 'supervision' in payload:
@@ -239,10 +239,31 @@ class DirectorRun:
             D._require(old['start_sha256'] == operation['sha256'], 'Director run already owns a different launch')
             return self._view(old, old_sha, plan)
         self.current_plan(plan)
+        grants = payload.get('delivery', {})
+        D._require(isinstance(grants, dict) and grants.keys() <= authority.keys()
+                   and not (grants and ('implement_all' in payload or supervision)),
+                   'Delivery requires selected, unsupervised ordinary assignments')
+        delivery = {}
         # Managed admission qualifies every selected assignment inside the scope freeze.
         if 'implement_all' not in payload:
             for name in chosen:
-                self.check_area(assignments[name])
+                spec = assignments[name]
+                root = self.check_area(spec)
+                if name in grants:
+                    grant = grants[name]
+                    D._object(grant, {'pr', 'target_branch', 'remote', 'owner_instruction'},
+                              {'merge', 'full_cycle_delivery'})
+                    target = spec.get('target_branch')
+                    proof = spec['area'].get('qualification', {})
+                    D._require('launch' in authority[name] and spec.get('workspace') == 'recorded-worktree'
+                               and D.WF.valid_id(spec['child'].get('task_id'), 'T') and spec.get('write_paths')
+                               and target and target == proof.get('target_branch') == grant['target_branch']
+                               and proof.get('warning') != 'target-unavailable' and grant['pr'] is True
+                               and type(grant.get('merge', False)) is bool and grant.get('full_cycle_delivery', True) is True
+                               and _supervision_text(grant['owner_instruction']),
+                               'Delivery requires an exact scoped child launch, target and explicit owner PR authority')
+                    delivery[name] = {**grant, 'merge':grant.get('merge', False),
+                                      'remote_sha256':D.WS.delivery_remote_digest(root, grant['remote'])}
         managed, admission = (self._freeze_managed_scope(payload['implement_all'], assignments, chosen, authority)
                               if 'implement_all' in payload else (None, None))
         with self.store.lock(local_delivery=operation):
@@ -268,6 +289,9 @@ class DirectorRun:
                      'process_spec_sha256': process_specs,
                      'assignments': {aid: {'dispatches': {}, 'questions': {}, 'blocker': None} for aid in chosen},
                      'start_sha256': operation['sha256']}
+            if delivery:
+                state['delivery'] = delivery
+                state['delivery_sha256'] = D._digest({'start': operation['sha256'], 'delivery': delivery})
             if managed is not None:
                 state['implement_all'] = managed
             if supervision:
@@ -711,6 +735,8 @@ class DirectorRun:
                 status[name]['next'] = None
         result = {'director_run_id': state['director_run_id'], 'plan_sha256': state['plan_sha256'], 'phase': state['phase'],
                   'run_sha256': sha, 'assignments': status}
+        if 'delivery' in state:
+            result['delivery'] = deepcopy(state['delivery'])
         if 'supervision' in state:
             result['supervision'] = self._supervision_view(state)
         if 'implement_all' in state:
@@ -1463,6 +1489,12 @@ class DirectorRun:
                                'Managed child prerequisite evidence is unavailable or stale: ' + dependency)
             else:
                 D._require(not candidate['depends_on'], 'Child start requires separate review of dependencies outside the exact assignment')
+                if 'write_paths' in spec:
+                    preview = D.WF.owned_module('director_ready_preview', Path(__file__).with_name('parallel-preview.py'))
+                    allowed = self._managed_assignment_paths(spec, child, None)
+                    D._require(all(any(Path(path).is_relative_to(scope) for scope in allowed)
+                                   for path in preview.touch_paths(child.source_root, candidate)),
+                               'Child task Touch exceeds the frozen assignment write scope')
         return requested, {'mode': 'next', 'selector': child_id, 'limits': None}
 
     def _reject_superseded(self, relative, state, sha, effect):
@@ -1537,11 +1569,33 @@ class DirectorRun:
                     expected_launch = existing['managed_expected_launch']
                 request = {**request, 'managed_expected_launch': expected_launch}
             reviewed_directed = operation == 'start' and ('supervision' in current or managed)
+            scoped = (operation == 'start' and not reviewed_directed and 'target_branch' in spec
+                      and (existing is None or existing.get('scoped_start')))
             if reviewed_directed:
                 D._require(request.get('local_base') is True and _supervision_text(request.get('base_branch'))
                            and _supervision_text(request.get('local_base_authorization')),
                            'A supervised directed launch requires an explicit authorized local base')
                 request = {**request, 'implementation_operation': 'work-through-next'}
+            elif scoped:
+                request = {**request, 'implementation_operation': 'work-through-next'}
+                if 'delivery' in current or 'delivery_sha256' in current:
+                    grants = current.get('delivery')
+                    D._require(isinstance(grants, dict) and current.get('delivery_sha256') == D._digest(
+                        {'start': current['start_sha256'], 'delivery': grants}), 'Director launch delivery authority changed')
+                    if name in grants:
+                        grant = grants[name]
+                        remote = grant['remote']
+                        D._require(request.get('remote', remote) == remote
+                                   and D.WS.delivery_remote_digest(root, remote) == grant['remote_sha256'],
+                                   'The approved child delivery remote changed')
+                        request.update(remote=remote, expected_remote_sha256=grant['remote_sha256'],
+                                       delivery_authorization={key:grant[key] for key in
+                                       ('pr', 'merge', 'target_branch', 'owner_instruction')})
+                        if grant.get('full_cycle_delivery'):
+                            D._require(not request.get('local_base')
+                                       and request.get('base_branch', spec['target_branch']) == spec['target_branch'],
+                                       'Full Cycle requires the exact remote target as base')
+                            request['full_cycle_delivery'] = True
             request = {**request, 'director_dispatch': envelope}
             directed = helper.ChildDispatch(operation, request, start)
             if not recovering:
@@ -1552,6 +1606,8 @@ class DirectorRun:
                                                                         'failure_key': None, 'failures': 0}
                 if managed:
                     current['assignments'][name]['dispatches'][operation]['managed_expected_launch'] = expected_launch
+                if scoped:
+                    current['assignments'][name]['dispatches'][operation]['scoped_start'] = True
                 _event(current, 'dispatch-prepared', assignment_id=name, operation=operation)
                 self._write(rel, current, current_sha)
             else:
@@ -1579,6 +1635,12 @@ class DirectorRun:
             elif reviewed_directed:
                 D.WF.start(child, start['mode'], start['selector'], start['limits'], request,
                            reviewed_directed=True, managed_queue_guard=managed_guard)
+            elif scoped:
+                if 'expected_remote_sha256' in request:
+                    D._require(D.WS.delivery_remote_digest(root, request['remote']) == request['expected_remote_sha256'],
+                               'The approved delivery remote changed after dispatch preparation')
+                D.WF.start(child, start['mode'], start['selector'], start['limits'], request,
+                           directed_scope=directed.start_authority())
             else:
                 helper.apply(child, {'operation': operation, 'request': request,
                                      **({'start': start} if start is not None else {})})
@@ -1661,8 +1723,10 @@ class DirectorRun:
         workspace = run['workspace']
         target = D.WS.checked_out_branch(child.root)
         base = spec['area']['qualification']['head']
-        D._require(workspace['base_commit'] == base and workspace['repo_id'] == D.WS.repo_id(child.root)
-                   and target['ref'] == 'refs/heads/' + workspace['base_branch'],
+        branch = spec.get('target_branch', workspace['base_branch'])
+        D._require((workspace['base_branch'] != branch or workspace['base_commit'] == base)
+                   and workspace['repo_id'] == D.WS.repo_id(child.root)
+                   and target['ref'] == 'refs/heads/' + branch,
                    'The child launch and frozen target branch must match the delivery')
         if publication_id is None:
             D._require(run['delivery'].get('status') == 'merged',
@@ -1682,14 +1746,14 @@ class DirectorRun:
             identity, authority = record['identity'], record['authorization']
             D._require(all(identity.get(key) == value for key, value in {
                 'repo_id': workspace['repo_id'], 'remote': workspace['remote'], 'remote_id': workspace.get('remote_id'),
-                'source_branch': workspace['branch'], 'target_branch': workspace['base_branch']}.items())
+                'source_branch': workspace['branch'], 'target_branch': branch}.items())
                 and authority.get('origin') == 'owner' and authority.get('pr') is True
-                and authority.get('merge') is True and authority.get('target_branch') == workspace['base_branch'],
+                and authority.get('merge') is True and authority.get('target_branch') == branch,
                 'The publication does not belong to the exact child source and authorized target')
             merged, source = record.get('merge_commit'), identity.get('head')
             pr = D.WF.owned_module('director_pr_receipts', Path(__file__).with_name('pr-review-state.py'))
             repository = pr.merge_repository(child.root, record, {'pr': record['pr']})
-            required = {'operation': 'merge', 'head': source, 'target_branch': workspace['base_branch'],
+            required = {'operation': 'merge', 'head': source, 'target_branch': branch,
                         'number': record['pr']['number'], 'method': 'merge'}
             request = merge_request if merge_request is not None else {**required, 'repository': repository}
             D._require(isinstance(request, dict) and all(request.get(key) == value for key, value in required.items())
@@ -1707,7 +1771,7 @@ class DirectorRun:
                    'Target drift exceeds the exact child integration')
         commits = outcome.get('commits') or []
         D._require(commits and all(isinstance(commit, str) and re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', commit)
-                   and not D.WS.local_git(child.root, 'merge-base', '--is-ancestor', base, commit, accepted=(0, 1)).returncode
+                   and not D.WS.local_git(child.root, 'merge-base', '--is-ancestor', workspace['base_commit'], commit, accepted=(0, 1)).returncode
                    and not D.WS.local_git(child.root, 'merge-base', '--is-ancestor', commit, source, accepted=(0, 1)).returncode
                    for commit in commits), 'The integrated source does not contain the accepted child commits')
         inputs = set(check['sources']) | set(outcome.get('source_fingerprints', {}))
