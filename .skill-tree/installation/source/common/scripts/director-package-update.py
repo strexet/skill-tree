@@ -512,7 +512,16 @@ function rollbackPin(bytes){
   need(journal.project_root===root&&same(journal.guarded_operation,marker),'Foreign native rollback generation');
   writeRecord(request.rollbackPin,{root,nativeId,proof,previous:request.last,sha256:c.hash(bytes)},true);
 }
+function ignoreCheck(policy, destinations, bridges){
+  need(typeof core.verifyHiddenInstall==='function','The selected release lacks hidden installation preview support');
+  return core.verifyHiddenInstall(root, policy, Object.keys(destinations).sort(), bridges);
+}
 function frontier() {
+  if(accepted?.hidden_install){
+    const change=accepted.hidden_install;
+    need(same(ignoreCheck(change.after,accepted.destinations,accepted.bridges),change.ignore_check),
+         'The approved hidden installation ignore rules changed');
+  }
   if(nested.length && (mode==='apply'||mode==='rollback')){
     const paths=core.transactionPaths();
     const journal=c.readJson(root,paths.journal,null)??(mode==='rollback'?c.readJson(root,paths.last,null):null);
@@ -561,12 +570,18 @@ function describe(plan){
     {before:plan.expected[rel],after:c.hash(c.json(plan.changes[rel]))}]));
   const oldHash=observed(profilePath), newHash=c.hash(c.json(after));
   need(oldHash!==newHash || !plan.delta.length,'Equal profile receipts cannot authorize other activation writes');
+  const hidden=request.hiddenInstall??accepted?.hidden_install?.after;
+  const bridges=Object.keys(before.bridges||{}).sort();
+  if(hidden)need(same(hidden,after.hidden_install),'The selected release did not plan the requested hidden installation');
   return {before:oldHash,after:newHash,flavor:before.flavor,
+    ...(hidden?{hidden_install:{before:before.hidden_install??null,after:hidden,
+      ignore_check:ignoreCheck(hidden,after.destinations,bridges)}}:{}),
     from_version:before.source_version,version:after.source_version,
-    bridges:Object.keys(before.bridges||{}).sort(),destinations:destinations(before),delta};
+    bridges,destinations:destinations(before),delta};
 }
 function options(plan){
-  return {bridges:plan.bridges,operationId:nativeId,guardedActivationProof:proof,recoverPluginPending:false};
+  return {bridges:plan.bridges,operationId:nativeId,guardedActivationProof:proof,recoverPluginPending:false,
+    ...(plan.hidden_install?{hiddenInstall:plan.hidden_install.after}:{})};
 }
 function original(plan){
   return core.guardedInstallOperation(root,source,plan.flavor,[],options(plan));
@@ -588,10 +603,19 @@ function run(){
   if(mode==='preview'){
     const p=verifyOld();
     if(request.workspace){
-      // The public Director dry-run applies its exact current/historical launcher ownership checks.
-      require(path.join(source,'lib/director-workspace.js')).installDirector(request.workspace,source,[],{dryRun:true});
+      // Check launcher ownership without composing the old service with the new release's reader list.
+      require(path.join(source,'lib/director-workspace.js')).installDirector(request.workspace,source,[],{
+        dryRun:true,
+        verifyLegacy(previous){
+          need(previous===root,'The legacy Director service differs from the update recipient');
+          const current=verifyOld();
+          need(same(current,p),'The original Director generation changed during preview');
+          return current;
+        }
+      });
     }
-    return describe(core.plan(root,source,p.flavor,[],{bridges:Object.keys(p.bridges||{}).sort()}));
+    return describe(core.plan(root,source,p.flavor,[],{bridges:Object.keys(p.bridges||{}).sort(),
+      hiddenInstall:request.hiddenInstall}));
   }
   if(mode==='old') {verifyOld();need(observed(profilePath)===accepted.before,'Original generation changed');return {};}
   if(mode==='apply'||mode==='rollback'){
@@ -703,7 +727,7 @@ def native_id(operation, recipient):
     return 'OP-' + str(uuid.uuid5(uuid.NAMESPACE_URL, (operation or '') + '/' + recipient))
 
 
-def native(source, mode, rec, observed, plan=None, operation=None, proof=None, last=None):
+def native(source, mode, rec, observed, plan=None, operation=None, proof=None, last=None, *, hidden_prefix=None):
     directory = job_dir(Path(observed['coordinator']),operation) if operation and mode in ('apply','rollback') else None
     operation = native_id(operation, rec['id'])
     workspace = D.director_workspace(Path(rec['root'])) if rec['kind'] == 'director' else None
@@ -712,6 +736,8 @@ def native(source, mode, rec, observed, plan=None, operation=None, proof=None, l
                'observation': observed, 'accepted': plan, 'proof': proof, 'last': last,
                'lockPin':str(D._safe_path(directory,'native-lock-'+rec['id']+'.json')) if directory else None,
                'rollbackPin':str(D._safe_path(directory,'rollback-'+rec['id']+'.json')) if directory else None}
+    if hidden_prefix is not None:
+        payload['hiddenInstall'] = {'branch_prefix': hidden_prefix}
     env = D.WS.local_git_environment()
     for name in ('NODE_PATH', 'NODE_OPTIONS'):
         env.pop(name, None)
@@ -807,7 +833,8 @@ def summary(job):
             'seal': job.get('seal'), 'revision': job.get('revision'), 'version': plan.get('version'),
             'archive_sha256':plan.get('sha256'), 'evidence': evidence(job),
             'recipients': [{**{k: row[k] for k in ('id','kind','root')},
-                            **{k:plan['native'][row['id']][k] for k in ('flavor','from_version','version','before','after')},
+                            **{k:v for k,v in plan['native'][row['id']].items()
+                               if k in ('flavor','from_version','version','before','after','hidden_install')},
                             'protected_sha256': seal(plan['protected'][row['id']]),
                             'planned_writes': len(plan['native'][row['id']]['delta']),
                             **job['steps'][row['id']]}
@@ -873,7 +900,7 @@ def preview(root, request):
     recipient = 'director'
     persist(root,job)
     try:
-        object_fields(request, ('projects',), ('package','sha256','revision','original'))
+        object_fields(request, ('projects',), ('package','sha256','revision','original','hidden_install'))
         trio = {'package','sha256','revision'} & request.keys()
         require(not trio or len(trio) == 3, 'Supply all three approved release archive fields or select the official main')
         job['original'] = sibling('director-update-report').default_original(root)
@@ -890,6 +917,10 @@ def preview(root, request):
         selection = request['projects']
         require(isinstance(selection, list) and all(D._token(s) and len(s)<=100 and s != 'director' for s in selection)
                 and len(set(selection)) == len(selection), 'Select distinct registered receiving project IDs')
+        hidden = request.get('hidden_install', {})
+        require(isinstance(hidden, dict) and set(hidden).issubset(selection)
+                and all(isinstance(prefix, str) and prefix.strip() for prefix in hidden.values()),
+                'Map hidden_install from selected project IDs to nonempty branch prefixes')
         cached = directory / 'package.tar'
         if trio:
             revision, expected = request['revision'], request['sha256']
@@ -930,7 +961,7 @@ def preview(root, request):
                     'installed_version': json.loads(old_profile).get('source_version')} if old_profile else {})
                 snapshots[recipient] = protected(checkout)
                 observed = observation(root, row, snapshots[recipient], launchers)
-                plan = native(source, 'preview', row, observed)
+                plan = native(source, 'preview', row, observed, hidden_prefix=hidden.get(recipient))
                 require((plan['flavor'] == 'director') == (recipient == 'director'), 'Unexpected receiving installation flavor')
                 migration(manifest, plan)
                 plans[recipient] = plan

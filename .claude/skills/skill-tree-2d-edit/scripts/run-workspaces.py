@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import socket
 import stat
 import subprocess
@@ -110,12 +111,50 @@ def delivery_finished(run):
                 and isinstance(evidence[0].get('path'), str) and sha256(evidence[0].get('sha256')))
     return delivery.get('status') in TERMINAL or (delivery.get('status')=='pr-ready' and not delivery.get('authorization',{}).get('merge'))
 
+class GitCommandError(RunError):
+    """Only these diagnostics are safe to forward through remote and PR guards."""
+
+
+def git_failure_detail(error):
+    return ' (' + str(error) + ')' if isinstance(error, GitCommandError) else ''
+
+
+def git_action(args):
+    # Never echo arbitrary argv, including config values, URLs and ref names.
+    while args and args[0] in ('-c', '--literal-pathspecs'):
+        args = args[2:] if args[0] == '-c' else args[1:]
+    if args[:2] == ('rev-parse', '--git-path'):
+        return 'rev-parse --git-path'
+    if args and args[0] in {
+        'add', 'apply', 'cat-file', 'check-ignore', 'check-ref-format', 'clone', 'commit', 'commit-tree',
+        'config', 'diff', 'diff-tree', 'fetch', 'for-each-ref', 'hash-object', 'init', 'ls-files',
+        'ls-remote', 'ls-tree', 'merge', 'merge-base', 'merge-tree', 'push', 'read-tree', 'reflog',
+        'remote', 'restore', 'rev-list', 'rev-parse', 'show', 'show-ref', 'sparse-checkout', 'status',
+        'symbolic-ref', 'update-index', 'update-ref', 'worktree', 'write-tree',
+    }:
+        return args[0]
+    return 'operation'
+
+
+def run_git_command(command, args, *, accepted=(0,), timeout=45, **options):
+    try:
+        result = subprocess.run(command, capture_output=True, timeout=timeout, **options)
+    except subprocess.TimeoutExpired:
+        raise GitCommandError(f'Git {git_action(args)} timed out after {timeout} seconds') from None
+    code = result.returncode
+    if code in accepted:
+        return result
+    reason = f'exit code {code}'
+    if code < 0:
+        try:
+            reason = 'signal ' + signal.Signals(-code).name
+        except ValueError:
+            reason = f'signal {-code}'
+    raise GitCommandError(f'Git {git_action(args)} failed with {reason}')
+
+
 def git(root, *args, git_options=()):
-    result = subprocess.run(['git', '-C', str(root), *map(str, git_options), *map(str, args)],
-                            capture_output=True, text=True, timeout=45)
-    if result.returncode:
-        # Remote errors can contain credentials. Keep diagnostics deliberately bounded.
-        raise RunError('Git operation failed: ' + ' '.join(str(a) for a in args[:2]))
+    result = run_git_command(['git', '-C', str(root), *map(str, git_options), *map(str, args)], args, text=True)
     return result.stdout.strip()
 
 def common_dir(root):
@@ -801,9 +840,9 @@ def preflight_remote_base(store, admission, payload):
     def probe(operation, *args):
         try:
             return git(store.root, operation, *args)
-        except (RunError, OSError, subprocess.TimeoutExpired):
+        except (RunError, OSError, subprocess.TimeoutExpired) as error:
             # Neither remote arguments nor transport diagnostics belong in the handoff.
-            raise RunError('Remote Git preflight failed before reservation (' + operation + '). '
+            raise RunError('Remote Git preflight failed before reservation (' + operation + ')' + git_failure_detail(error) + '. '
                            'Check network access, remote read credentials and local Git permissions, '
                            'then retry start with the same selection.') from None
 
@@ -1367,9 +1406,9 @@ def cleanup_target_head(root, target_ref, remote=None, remote_id=None):
         raise RunError('The recorded publication remote identity changed')
     environment = {**os.environ, 'GIT_TERMINAL_PROMPT':'0', 'GCM_INTERACTIVE':'never'}
     arguments = local_git_args(root, 'ls-remote', '--exit-code', '--refs', '--', remote, target_ref)
-    result = subprocess.run(arguments, capture_output=True, env=environment, stdin=subprocess.DEVNULL, timeout=8)
+    result = run_git_command(arguments, ('ls-remote',), env=environment, stdin=subprocess.DEVNULL, timeout=8)
     fields = result.stdout.split()
-    if result.returncode or len(fields) != 2 or fields[1] != target_ref.encode():
+    if len(fields) != 2 or fields[1] != target_ref.encode():
         raise RunError('The live publication target could not be verified')
     return fields[0].decode('ascii')
 
@@ -1720,11 +1759,8 @@ def local_git(root, *args, accepted=(0,), index=None, literal_pathspecs=True, gi
     if not literal_pathspecs:
         for name in ('LITERAL', 'GLOB', 'NOGLOB', 'ICASE'):
             environment.pop('GIT_' + name + '_PATHSPECS', None)
-    result = subprocess.run(local_git_args(root, *git_options, *args, literal_pathspecs=literal_pathspecs),
-                            env=environment, capture_output=True, timeout=45)
-    if result.returncode not in accepted:
-        raise RunError('Local Git operation failed: ' + str(args[0]))
-    return result
+    command = local_git_args(root, *git_options, *args, literal_pathspecs=literal_pathspecs)
+    return run_git_command(command, args, env=environment, accepted=accepted)
 
 
 def local_git_text(root, *args):

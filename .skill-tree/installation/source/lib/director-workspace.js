@@ -132,10 +132,10 @@ function installSourceSupportsLayout(source) {
   }
 }
 
-function inspectOwnedWorkspace(canonical, home, previous, source) {
+function inspectOwnedWorkspace(canonical, home, previous, source, verifyLegacy = manager.verify) {
   const {co_located: coLocated} = relocation(canonical, "inspect");
   if (previous !== home) {
-    const legacyProfile = manager.verify(previous, path.join(previous, ".skill-tree/installation/source"));
+    const legacyProfile = verifyLegacy(previous, path.join(previous, ".skill-tree/installation/source"));
     if (legacyProfile.flavor !== "director") throw Error("Legacy Director ownership could not be verified");
     const maintenance = path.join(previous, "sources/skill-tree");
     if (fs.lstatSync(path.join(maintenance, manager.PROFILE), {throwIfNoEntry:false})) {
@@ -217,7 +217,7 @@ function setupLock(home, previous, operation) {
   }
 }
 
-function installDirector(workspace, source, providers, {dryRun = false, verify = false} = {}) {
+function installDirector(workspace, source, providers, {dryRun = false, verify = false, verifyLegacy} = {}) {
   const {canonical, home, current} = workspaceLocations(workspace);
   const previous = readDescriptor(current);
   const moving = current !== home || fs.existsSync(path.join(home, relocationJournal));
@@ -271,7 +271,7 @@ function installDirector(workspace, source, providers, {dryRun = false, verify =
   }
   if (dryRun) {
     if (moving) {
-      inspectOwnedWorkspace(canonical, home, current, source);
+      inspectOwnedWorkspace(canonical, home, current, source, verifyLegacy);
       return message + "\nPreview: move the retained Director workspace to the new storage path.";
     }
     if (fs.existsSync(home)) manager.install(home, source, "director", selections, {dryRun: true});

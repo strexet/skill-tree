@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from typing import NamedTuple, Optional
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 import uuid
@@ -671,6 +672,7 @@ def reviewed(record,snapshot,payload,*,store=None):
             state.pop('code_review', None)
             state['phase'] = 'code-review'
         elif snapshot.get('pr'):
+            refresh_hidden_selection(store, record, snapshot)
             if record.get('final_qualification') or required_target_checks(store, snapshot):
                 coverage=payload.get('final_validation_coverage')
                 state['coverage']=full_cycle_coverage(state,snapshot['changed_files'],coverage)
@@ -845,6 +847,34 @@ def _verify_early_publication(registry, canonical, caller, run, record, relative
         ws.local_git(caller, 'merge-base', '--is-ancestor', saved['head'], head)
 
 
+def prior_branch_delivery(store, registry, run, record, relative):
+    """Prove that a branch-only match belongs to a separately completed merge."""
+    policy = record.get('final_qualification', {})
+    owner = policy.get('run_id')
+    prior = registry['runs'].get(owner)
+    if not prior or owner == run['id'] or prior.get('phase') != 'completed':
+        return False
+    delivery = prior.get('delivery', {})
+    merge = record.get('merge_commit')
+    saved = record['identity']
+    if (record.get('schema') != 1 or record.get('status') != 'merged' or not publication_complete(record)
+            or relative != f".skill-tree/history/publications/pub-{record.get('publication_id')}.json"
+            or not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?', merge or '')
+            or not (record.get('pr') or {}).get('id') or not record.get('authorization', {}).get('pr')
+            or delivery.get('implementation') != 'completed' or delivery.get('order_completed') is not True
+            or delivery.get('publication') != relative
+            or any(delivery.get(k) != record[k] for k in ('pr', 'status', 'merge_commit', 'authorization', 'final_qualification'))
+            or any(rid != owner and other.get('delivery', {}).get('publication') == relative
+                   for rid, other in registry['runs'].items())):
+        return False
+    for workspace in (prior['workspace'], run['workspace']):
+        if (saved['source_branch'] != workspace['branch'] or saved['target_branch'] != workspace['base_branch']
+                or any(saved.get(k) != workspace.get(k) for k in ('repo_id', 'remote', 'remote_id'))):
+            return False
+    return ws.local_git(store.root, 'merge-base', '--is-ancestor', merge,
+                        run['workspace']['base_commit'], accepted=(0, 1)).returncode == 0
+
+
 def finish_publication(store, state, run):
     """Return a delivery projection under the queue writer, leaving PR history unchanged."""
     delivery = deepcopy(run['delivery'])
@@ -855,8 +885,9 @@ def finish_publication(store, state, run):
         path = _review_path(store.owned, path.stem[4:])
         relative = path.relative_to(store.root).as_posix()
         record = json.loads(path.read_bytes())
-        if (relative == linked or record.get('identity', {}).get('source_branch') == run['workspace']['branch']
-                or record.get('final_qualification', {}).get('run_id') == run['id']):
+        if (relative == linked or record.get('final_qualification', {}).get('run_id') == run['id']
+                or (record.get('identity', {}).get('source_branch') == run['workspace']['branch']
+                    and not prior_branch_delivery(store, state['run_registry'], run, record, relative))):
             candidates.append((relative, record))
     if not candidates and linked == 'not-requested':
         return delivery
@@ -1566,7 +1597,7 @@ def prepare_review_round(store, record, publication_id, snapshot, source_checkou
     try:
         published = ws.git(root, 'ls-remote', '--exit-code', '--refs', '--', destinations[0], source_ref)
     except ws.RunError as error:
-        raise ReviewError('Could not verify the published PR source ' + source_ref) from error
+        raise ReviewError('Could not verify the published PR source ' + source_ref + ws.git_failure_detail(error)) from None
     if published != current['head'] + '\t' + source_ref:
         raise ReviewError('The published PR head changed. Refresh the provider snapshot before reviewing')
 
@@ -2073,6 +2104,8 @@ def final_validation_candidate(record, snapshot):
                       if record.get('scope_extensions') else {}),
                    'files': sorted(snapshot['changed_files']),
                    'definition': record['final_validation']['definition_sha256'],
+                   **({'selection': record['final_validation']['selection'],
+                       'checks': record['final_validation']['checks']} if 'selection' in record['final_validation'] else {}),
                    **({'policy':record['final_validation']['policy_sha256']}
                       if 'policy_sha256' in record['final_validation'] else {}),
                    **({'coverage':record['final_validation'].get('coverage'),
@@ -2201,24 +2234,111 @@ def local_delivery_policy(root, base, head):
     return ignored_validation_input(root, DELIVERY_POLICY)
 
 
+class TargetValidationPolicy(NamedTuple):
+    required: list
+    optional: dict
+    local_sha256: Optional[str]
+    selectors: dict
+
+
+SNAPSHOT_ARGUMENT = re.compile(r'\{(base|base_oid|head|target_branch)\}')
+
+
+def hidden_selector(link):
+    if set(link) - {'path', 'check_id', 'when'}:
+        raise ReviewError('Unknown hidden check selector field')
+    if 'when' not in link:
+        return {}
+    when = link['when']
+    if not isinstance(when, dict) or not when or set(when) - {'target_branches', 'paths'}:
+        raise ReviewError('Hidden check selector requires target_branches or paths')
+    for key, values in when.items():
+        if (not isinstance(values, list) or not values
+                or any(not isinstance(value, str) or not value.strip() or '\0' in value for value in values)
+                or len(set(values)) != len(values)):
+            raise ReviewError('Hidden check selector requires distinct nonempty strings')
+        for value in values:
+            name = value[:-3] if key == 'paths' and value.endswith('/**') else value
+            if (any(part in ('', '.', '..') for part in name.split('/'))
+                    or any(char in name for char in '*?[]\\')):
+                raise ReviewError('Hidden check selector requires exact branches, files or directory/** paths')
+    return when
+
+
+def select_hidden_checks(root, snapshot, policy, definition):
+    # Compare every original template, including commands outside the current diff.
+    verify_full_cycle_suite(policy, definition)
+    values = {'head': snapshot['head'], 'base_oid': snapshot['base_oid'],
+              'target_branch': snapshot['target_branch'],
+              'base': 'refs/remotes/' + snapshot['remote'] + '/' + snapshot['target_branch']}
+    paths = sorted(snapshot['changed_files'])
+    if any('paths' in rule for rule in policy.selectors.values()):
+        # Git's ordinary rename display can hide a removal from a protected subtree.
+        raw = ws.local_git(root, 'diff', '--no-renames', '--name-only', '--no-ext-diff', '--no-textconv',
+                           '-z', values['base_oid']+'...'+values['head'], '--').stdout
+        paths = sorted(os.fsdecode(path) for path in raw.split(b'\0') if path)
+    checks, selection = [], {}
+    for check in definition['checks']:
+        name = check['id']
+        rule = policy.selectors[name]
+        reason = 'unconditional'
+        matched = None
+        if 'target_branches' in rule and values['target_branch'] not in rule['target_branches']:
+            reason = 'target-unmatched'
+        elif 'paths' in rule:
+            matched = next((path for path in paths for pattern in rule['paths']
+                            if (path.startswith(pattern[:-2]) if pattern.endswith('/**') else path == pattern)), None)
+            reason = 'paths-unmatched' if matched is None else 'path-matched'
+        elif rule:
+            reason = 'target-matched'
+        required = reason not in ('target-unmatched', 'paths-unmatched')
+        selection[name] = {'required': required, 'reason': reason, 'when': rule}
+        if matched is not None:
+            selection[name]['matched_path'] = matched
+        if required:
+            argv = [SNAPSHOT_ARGUMENT.sub(lambda token: values[token[1]], arg) for arg in check['argv']]
+            checks.append({'id': name, 'argv': argv})
+    if not checks:
+        raise ReviewError('Hidden selectors must require at least one check for the current change')
+    definition.update(checks=checks, selection=selection)
+    return policy._replace(required=[(definition['path'], row['id'], row['argv']) for row in checks])
+
+
+def refresh_hidden_selection(store, record, snapshot, definition=None):
+    state = record['final_validation']
+    if 'selection' not in state:
+        return
+    if definition is None:
+        _, _, definition, _ = final_validation_inputs(store, snapshot, state['path'])
+    if any(state.get(key) != definition.get(key) for key in ('policy_sha256', 'definition_sha256')):
+        raise ReviewError('Final validation definition differs from the original publication declaration')
+    if state['checks'] != definition['checks'] or state['selection'] != definition['selection']:
+        state.update(definition, phase='code-review')
+        state.pop('code_review', None)
+        state.pop('coverage', None)
+
+
 def final_validation_inputs(store, snapshot, path):
     with offline_candidate_git():
         root, checkout = final_validation_checkout(store, snapshot)
         policy = target_final_validation_policy(store.root, snapshot['base_oid'], snapshot['head'])
-        required, _, policy_sha = policy
-        if policy_sha is None:
+        if policy.local_sha256 is None:
             definition = final_validation_definition(root, snapshot['head'], path)
         else:
-            if not isinstance(path, str) or {row[0] for row in required} != {path}:
+            if not isinstance(path, str) or {row[0] for row in policy.required} != {path}:
                 raise ReviewError('Select the exact hidden target recipe suite path')
             definition = parse_final_definition(path, ignored_validation_input(store.root, path))
-            definition['policy_sha256'] = policy_sha
+            definition['policy_sha256'] = policy.local_sha256
+            if any(policy.selectors.values()) or any(SNAPSHOT_ARGUMENT.search(arg) for check in definition['checks']
+                                                      for arg in check['argv']):
+                policy = select_hidden_checks(root, snapshot, policy, definition)
         return root, checkout, definition, policy
 
 
 def target_final_validation_policy(root, base, head):
     required=[]
     optional={}
+    selectors={}
     delivery_only=DELIVERY_POLICY
     local = local_delivery_policy(root, base, head)
     for path in ('.skill-tree/config/repository.json','.skill-tree/validation-recipes.json',delivery_only):
@@ -2255,6 +2375,8 @@ def target_final_validation_policy(root, base, head):
                 if (not isinstance(link,dict) or not isinstance(link.get('path'),str)
                         or not isinstance(link.get('check_id'),str) or not isinstance(recipe.get('argv'),list)):
                     raise ReviewError('Invalid target delivery-validation link')
+                if local is not None:
+                    selectors[link['check_id']] = hidden_selector(link)
                 required.append((link['path'],link['check_id'],recipe['argv']))
         if path=='.skill-tree/validation-recipes.json':
             optional=config.get('full_cycle_optional_checks',{})
@@ -2262,7 +2384,8 @@ def target_final_validation_policy(root, base, head):
             or any(not isinstance(check,str) or not re.fullmatch('[a-z][a-z0-9-]{0,63}',check) for check in ids)
             for ids in optional.values())):
         raise ReviewError('Full Cycle optional checks require suite paths and explicit check IDs')
-    return required, optional, hashlib.sha256(local).hexdigest() if local is not None else None
+    return TargetValidationPolicy(required, optional, hashlib.sha256(local).hexdigest() if local is not None else None,
+                                  selectors)
 
 
 def required_target_checks(store, snapshot):
@@ -2279,7 +2402,7 @@ def required_target_checks(store, snapshot):
         if (not snapshot.get('candidate_objects_required')
                 and ws.local_git(store.root,'cat-file','-e',base+'^{commit}',accepted=(0,1,128)).returncode):
             return []
-        return target_final_validation_policy(store.root,base,snapshot['head'])[0]
+        return target_final_validation_policy(store.root,base,snapshot['head']).required
 
 
 def effective_final_checks(state):
@@ -2288,18 +2411,18 @@ def effective_final_checks(state):
 
 
 def verify_full_cycle_suite(policy, state):
-    required, optional, policy_sha = policy
-    if policy_sha is not None:
+    required = policy.required
+    if policy.local_sha256 is not None:
         ids = [row[1] for row in required]
         if len(set(ids)) != len(ids) or set(ids) != {row['id'] for row in state['checks']}:
             raise ReviewError('Hidden final validation requires a distinct target recipe for every check')
     checks={check['id']:check['argv'] for check in effective_final_checks(state)}
     for _,check,argv in required:
         if checks.get(check)!=argv:
-            if policy_sha is not None:
+            if policy.local_sha256 is not None:
                 raise ReviewError('Hidden suite must retain the exact target recipe check: '+check)
             raise ReviewError('Full Cycle suite must retain the committed target recipe check: '+check)
-    if not checks or any(row['check_id'] not in optional.get(state['path'],[])
+    if not checks or any(row['check_id'] not in policy.optional.get(state['path'],[])
                         for row in state.get('exclusions',[])):
         raise ReviewError('Current target policy does not permit the Full Cycle check exclusion')
 
@@ -2327,7 +2450,7 @@ def declare_final_validation(store, record, snapshot, request, *, existing, payl
         raise ReviewError('Declare final validation before publication closes')
     _, _, definition, policy = final_validation_inputs(store, snapshot, request['path'])
     state = record.get('final_validation')
-    target_required=policy[0]
+    target_required=policy.required
     if full_cycle:
         excluded=request.get('exclude_checks',[])
         known={check['id'] for check in definition['checks']}
@@ -2348,6 +2471,8 @@ def declare_final_validation(store, record, snapshot, request, *, existing, payl
                                       for check in sorted(excluded)]
     if full_cycle or target_required:
         verify_full_cycle_suite(policy, definition)
+    if state is not None and state.get('path') == definition['path']:
+        refresh_hidden_selection(store, record, snapshot, definition)
     if state is not None or (existing and not full_cycle and not target_required):
         if (state is None or state.get('policy_sha256') != definition.get('policy_sha256')
                 or any(state.get(key) != value for key, value in definition.items())
@@ -2375,7 +2500,7 @@ def verified_final_validation(store, record, snapshot, *, require_review=True):
     if (state.get('policy_sha256') != definition.get('policy_sha256')
             or any(state.get(key) != value for key, value in definition.items())):
         raise ReviewError('Final validation definition differs from the original publication declaration')
-    if record.get('final_qualification') or policy[0]:
+    if record.get('final_qualification') or policy.required:
         verify_full_cycle_suite(policy, state)
         full_cycle_coverage(state,snapshot['changed_files'],state.get('coverage'))
     return root, candidate, checkout
@@ -2506,6 +2631,7 @@ def final_validation_handoff(store, record, snapshot):
         if findings:
             return {'action': 'resolve-findings', 'finding_ids': [finding['id'] for finding in findings]}
         next_action = {'action': 'review'}
+        refresh_hidden_selection(store, record, snapshot)
         if record.get('final_qualification') or required_target_checks(store, snapshot):
             next_action.update(coverage_field='review.final_validation_coverage',
                                check_ids=[check['id'] for check in state['checks']])
@@ -3718,6 +3844,18 @@ def publication_complete(record):
         return record.get('local_target_sync', {}).get('status') == 'synchronized'
     return record['status'] == 'pr-ready' and not record['authorization'].get('merge')
 
+def wait_for_ready_installation(store, wf):
+    """Wait before reading the publication or acquiring either writer lock."""
+    lock = store.base / 'installation/.install-lock'
+    deadline = ws.monotonic() + ws.METADATA_LOCK_WAIT_SECONDS
+    while lock.exists():
+        remaining = deadline - ws.monotonic()
+        if remaining <= 0:
+            raise wf.InstallationLockBusy(
+                'Installation lock exists. Refresh the provider snapshot and retry ready after release.')
+        ws.sleep(min(0.1, remaining))
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command',choices=['parameters','preflight','focused-feedback','prepare-handoff','prepare-review-round','init','observe','review','ready','receipt-read','merge-gate','merge-denial-preview','publication-recovery-preview','creation-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
@@ -3806,6 +3944,8 @@ def dispatch(args):
                 directory = wf.compact_receipt_directory(args.compact_receipts)
             store = (wf.Store(canonical,allow_unselected=True,neutral=True) if explicit_source
                      else wf.Store(root,allow_unselected=True))
+            if args.command == 'ready' and snapshot.get('state') == 'OPEN':
+                wait_for_ready_installation(store, wf)
             cleanup_run_id = None
             source_checkout = None
             with ws.publication_lock(root, snapshot.get('remote','origin'),

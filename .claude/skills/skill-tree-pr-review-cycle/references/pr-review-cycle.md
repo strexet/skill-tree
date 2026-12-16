@@ -28,7 +28,7 @@ For example, the following `.skill-tree/config/delivery-validation.json` require
   "recipes": {
     "diff": {
       "lane": "unit",
-      "argv": ["git", "diff", "--check", "origin/develop...HEAD"],
+      "argv": ["git", "diff", "--check", "{base_oid}...{head}"],
       "delivery_validation": {"path": ".skill-tree/config/product-suite.json", "check_id": "diff"}
     }
   }
@@ -38,8 +38,24 @@ For example, the following `.skill-tree/config/delivery-validation.json` require
 The corresponding `.skill-tree/config/product-suite.json` contains the exact commands.
 
 ```json
-{"checks":[{"id":"diff","argv":["git","diff","--check","origin/develop...HEAD"]}]}
+{"checks":[{"id":"diff","argv":["git","diff","--check","{base_oid}...{head}"]}]}
 ```
+
+The hidden policy and suite must contain identical argument templates for every check, including skipped checks. The helper expands four tokens once in each argument. `{base_oid}` and `{head}` identify the reviewed commits. `{target_branch}` names the target branch. `{base}` names the verified remote tracking reference, such as `refs/remotes/origin/develop`. Use the commit IDs for fixed comparisons. Pass branch names as literal arguments and keep branch names out of shell program text.
+
+A recipe can limit a check through the optional `when` object inside `delivery_validation`. For example, the following link selects a build on either listed target when the diff includes the Dockerfile or a file under `c/vgpu/`.
+
+```json
+{
+  "path": ".skill-tree/config/product-suite.json",
+  "check_id": "vgpu-arm64",
+  "when": {"target_branches": ["develop", "zavod"], "paths": ["c/vgpu/**", "Dockerfile.worker"]}
+}
+```
+
+Each supplied list requires at least one match. Branch names and file paths use exact case. A trailing `/**` includes the directory contents recursively. Deletions and both sides of renames participate. An omitted condition imposes no restriction. Keep a general check for all changes because an empty selection blocks qualification.
+
+The publication records the rules, decisions and reasons in `final_validation.selection` for policies with tokens or conditions. The handoff lists the selected IDs for review coverage. Each required receipt binds the expanded command to the reviewed candidate. Review the current selection again after a head or base change.
 
 Select commands and coverage for the actual product change. Include every mandatory check. Declare one recipe per check and a single suite path. Both JSON files must be regular files of at most 64 KiB. The publication binds both SHA-256 digests. Missing, changed, tracked or linked local inputs block qualification.
 
@@ -171,6 +187,8 @@ Plugin findings enter the publication finding ledger through a guarded ordinary 
 When `prepare-review-round` returns `review`, inspect `diff_coverage.individual` and the canonical patch for each group in `diff_coverage.copies`. Each group names every covered path, both Git blob IDs and the file mode. The helper groups regular files only when the registered flavor and operation map the destination to a changed canonical source and both versions have identical Git blobs. Changed registration, generator, modes or independent output bytes require individual inspection. `full_diff_argv` retains the exact original diff and accepts a path after `--`. Include all original provider paths in the review receipt.
 
 ## Ready and merge boundaries
+
+For an open PR, `ready` waits up to three seconds for a current installation transaction before acquiring the publication and queue locks. The wait performs no provider calls and never removes the installation lock. Readiness then checks the current publication, review and evidence against the supplied snapshot. If contention persists or another transaction starts before the writer enters, preserve the publication and the lock. After release, refresh the provider snapshot and repeat `ready` for the same publication. A changed head or base requires a new review. The merge gate still requires fresh provider state.
 
 Merge authorization derives only from direct owner instructions or owner-origin boolean parameters. Quoted, fenced and inline code examples supply no authorization. Non-owner parameters cannot replace retained authorization. The merge gate requires owner origin and both PR and merge authorization.
 
