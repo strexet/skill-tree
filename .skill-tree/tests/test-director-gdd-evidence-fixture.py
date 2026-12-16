@@ -122,7 +122,7 @@ class GddFixture:
         worktree = self.root / slug
         run = WF.start(self.store, 'next', selector=task, workspace={'local_base': True,
                        'local_base_authorization': 'Disposable local GDD receipt fixture only.',
-                       'base_branch': 'develop', 'branch': f'fixture/{slug}', 'worktree': str(worktree)})
+                       'base_branch': 'develop', 'branch': f'test/{slug}', 'worktree': str(worktree)})
         selected = WF.Store(worktree, run_id=run['id'])
         WF.advance(selected)
         WF.begin_task(selected, {'task_id': task})

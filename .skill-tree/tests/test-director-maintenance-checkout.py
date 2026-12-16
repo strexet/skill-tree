@@ -71,6 +71,16 @@ class MaintenanceCheckoutTests(unittest.TestCase):
         self.assertEqual(maintenance.inspect(self.service, 'game-one'), one)
         self.assertEqual(self.git(self.seed, 'branch', '--format=%(refname:short)'), 'develop')
 
+    def test_opaque_project_id_requires_a_descriptive_subject(self):
+        with self.assertRaisesRegex(ValueError, 'maintenance_subject'):
+            maintenance.prepare(self.service, 'app-482')
+        chosen = maintenance.prepare(self.service, 'app-482', subject='payments')
+        self.assertEqual(chosen['branch'], 'maintenance/repair-payments-workflows')
+        self.assertEqual(maintenance.inspect(self.service, 'app-482'), chosen)
+        self.assertEqual(maintenance.prepare(self.service, 'app-482'), chosen)
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            maintenance.prepare(self.service, 'app-482', subject='orders')
+
     def test_new_upstream_commit_only_changes_the_next_project_base(self):
         first = maintenance.prepare(self.service, 'one')
         (self.seed / 'README.md').write_text('Upstream revision two')
@@ -201,7 +211,7 @@ class MaintenanceCheckoutTests(unittest.TestCase):
             maintenance.prepare(self.service, 'tool')
         result = maintenance.prepare(self.service, 'tool')
         self.assertEqual(maintenance.inspect(self.service, 'tool'), result)
-        self.assertEqual(self.git(Path(result['checkout']), 'branch', '--list', 'skill-tree/tool').count('skill-tree/tool'), 1)
+        self.assertEqual(self.git(Path(result['checkout']), 'branch', '--list', 'maintenance/repair-tool-workflows').count('maintenance/repair-tool-workflows'), 1)
 
     def test_rejects_foreign_destination_changed_remote_and_branch(self):
         sources = self.service / 'sources'
