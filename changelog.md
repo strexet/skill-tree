@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.17.0 (2026-12-16)
+
+### Added
+
+- Choose an integration branch for a project or a single Full Cycle. Launch existing Ready tasks, carry the approved target and merge permission through Director assignments, and add tasks to an open independent cycle with a fresh review. [PR #102](https://github.com/strexet/skill-tree/pull/102)
+- Trace owner decisions from intake to delivery. Preserve isolated worktrees during package updates, verify ownership through rollback, and reconcile older Director runs with complete assignment receipts. [PR #102](https://github.com/strexet/skill-tree/pull/102)
+- Measure workflow usage and reuse verified context across task, handoff and review steps. [PR #98](https://github.com/strexet/skill-tree/pull/98) and [PR #103](https://github.com/strexet/skill-tree/pull/103)
+
+### Fixed
+
+- Verify cleanup evidence against the commit that accepted each task. [PR #99](https://github.com/strexet/skill-tree/pull/99)
+- Verify the original Pending selection after processing and identify mismatched launch profiles before reservation. [PR #100](https://github.com/strexet/skill-tree/pull/100)
+- Check the current publication snapshot before initializing a pull request. [PR #101](https://github.com/strexet/skill-tree/pull/101)
+
+### Documentation
+
+- Explain how to record critic agreement and retry the original attempt. [PR #104](https://github.com/strexet/skill-tree/pull/104)
+
 ## 0.16.6 (2026-12-15)
 
 ### Added
