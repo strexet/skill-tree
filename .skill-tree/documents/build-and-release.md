@@ -12,7 +12,28 @@ Version changes, commits, publication, push, tags and external PR operations req
 
 For the Skill Tree source repository, synchronize the accepted release on `main` into `develop` under the repository's delivery policy. Verify that the exact release commit is present on the intended `develop` branch before qualifying the source repository's installation. An unpublished local release remains a local input until the owner authorizes publication.
 
-Activate the full source-repository profile from the accepted release, verify the installed package set and commit the tracked installation on `develop`. The tracked `.skill-tree/installation/profile.json` records the `project_root` of the checkout that ran the previous installation. In a new standalone checkout of `develop`, run `node .skill-tree/installation/manager.js --rebind` before activating the release. The installer otherwise stops with a foreign ownership receipt error that names the recorded root. The rebound `project_root` is part of the installation commit. Record the release commit and the separate installation commit. Preserve the live queue, derive navigation from the current queue when needed, and keep unrelated local changes outside the installation commit. Check the launch prerequisites from the branch and worktree that own the next run. [Installation closeout](install.md#deliver-and-verify-an-installation) applies to each additional receiving repository under that repository's branch policy.
+The tracked `.skill-tree/installation/profile.json` records the `project_root` of the checkout that installed the packages. In a new standalone clone **after** the installation commit, run `node .skill-tree/installation/manager.js --rebind` and then `node .skill-tree/installation/manager.js --verify`. A successful rebind changes only the local receipt's checkout path.
+
+### Rebind before activation
+
+Between the release merge and the installation commit, the previous installation may still depend on older inputs such as `package.json`. A direct rebind on `develop` can report `refresh-required`. In a clean, isolated standalone clone, set `release_oid` to the verified release commit. Check that the last installation commit still owns the same tracked packages. Run the following block with `sh -e` to stop on any failed check.
+
+~~~sh
+test "$(git branch --show-current)" = develop
+test -z "$(git status --porcelain)"
+git merge-base --is-ancestor "$release_oid" develop
+previous_install=$(git log -1 --format=%H -- .skill-tree/installation/profile.json)
+test -n "$previous_install"
+git diff --quiet "$previous_install" develop -- .skill-tree/installation .agents/skills .claude/skills
+git switch --detach "$previous_install"
+node .skill-tree/installation/manager.js --rebind
+node .skill-tree/installation/manager.js --verify
+git switch develop
+git merge-base --is-ancestor "$release_oid" HEAD
+test "$(git diff --name-only)" = .skill-tree/installation/profile.json
+~~~
+
+Carry the local receipt back to `develop` without committing on the detached revision. If the previous generation cannot be verified or the tracked packages differ, inspect the installation history before proceeding. Never edit the receipt manually. On `develop`, activate the full source-repository profile from the accepted release, verify the installed package set and commit the tracked installation including the rebound `project_root`. Record the release commit and the separate installation commit. Preserve the live queue, derive navigation from the current queue when needed, and keep unrelated local changes outside the installation commit. Check the launch prerequisites from the branch and worktree that own the next run. [Installation closeout](install.md#deliver-and-verify-an-installation) applies to each additional receiving repository under that repository's branch policy.
 
 ## Publish the installation package
 
