@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "778dd22d7e6e1e6434ff9a548bd355451a38c8a63026a3215950f9dec7906cba",
+  "identity": "7bd89dfe74c4ac38044b52483db62cb7bcbc8a7523966c9c503b1a5ba1b34a96",
   "operation": "skill-tree-game-design",
   "operations": {
     "skill-tree-2d": {
@@ -3764,7 +3764,7 @@
     "references/ugui-testing.md": "873c236f793ff3c9ece8f0d0346c5c48513e8220406fce216751571c58b79073",
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
-    "references/validation-policy.md": "451b3a53f6753d87980ebecf422ab747ef22ccd5f66844d0003c80452a1a1b1c",
+    "references/validation-policy.md": "438d22ee58956111fdca317290979e020c31560e4fcfd1563aaf2f9e8e43add8",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "e74ed24014d8ac9b8d7ce4c750906bf2e9f6a7b87bdd340ac5b664a000ab3bd3",
     "scripts/decision-orchestration.py": "0bf087c78e537da2538dcc7b6b8bf38aba3e2eb78d67a5edb10fe992151b3b84",

@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "003835eeff2ad2edbd15ca5824b8a9afc33cd7d51d8ba739281403aadaf2a164",
+  "identity": "599462ec37f895a245b064542195efe33f4781589d83feab5c71fef0deeafed0",
   "operation": "skill-tree-3d-unity",
   "operations": {
     "skill-tree-2d": {
@@ -3764,7 +3764,7 @@
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "f52bad86f65f18cbcef57206751536292adc06b033c27b8462e428058212eb6f",
     "references/run-workspaces.md": "cd6e4c6fb688dd8b9396f2555cc5db8545fe7d2ef277d1961b1003b750ade414",
-    "references/validation-policy.md": "451b3a53f6753d87980ebecf422ab747ef22ccd5f66844d0003c80452a1a1b1c",
+    "references/validation-policy.md": "438d22ee58956111fdca317290979e020c31560e4fcfd1563aaf2f9e8e43add8",
     "references/workflow-metadata.md": "7256d24801ee56a56b073bb9654c04ee661402d44fddf5b5bf6dfdb73b8e567e",
     "scripts/3d-library/contracts.py": "64dbae4455cb40e6f0ac79b49da05c246ea1217201d93dc900c2affcea9e1171",
     "scripts/3d-library/inventory.py": "d4de867378916ad7124700bebdd6462af71325cdee492eb13371c3fb818cc6be",

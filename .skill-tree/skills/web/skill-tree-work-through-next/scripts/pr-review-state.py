@@ -845,6 +845,34 @@ def _verify_early_publication(registry, canonical, caller, run, record, relative
         ws.local_git(caller, 'merge-base', '--is-ancestor', saved['head'], head)
 
 
+def prior_branch_delivery(store, registry, run, record, relative):
+    """Prove that a branch-only match belongs to a separately completed merge."""
+    policy = record.get('final_qualification', {})
+    owner = policy.get('run_id')
+    prior = registry['runs'].get(owner)
+    if not prior or owner == run['id'] or prior.get('phase') != 'completed':
+        return False
+    delivery = prior.get('delivery', {})
+    merge = record.get('merge_commit')
+    saved = record['identity']
+    if (record.get('schema') != 1 or record.get('status') != 'merged' or not publication_complete(record)
+            or relative != f".skill-tree/history/publications/pub-{record.get('publication_id')}.json"
+            or not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?', merge or '')
+            or not (record.get('pr') or {}).get('id') or not record.get('authorization', {}).get('pr')
+            or delivery.get('implementation') != 'completed' or delivery.get('order_completed') is not True
+            or delivery.get('publication') != relative
+            or any(delivery.get(k) != record[k] for k in ('pr', 'status', 'merge_commit', 'authorization', 'final_qualification'))
+            or any(rid != owner and other.get('delivery', {}).get('publication') == relative
+                   for rid, other in registry['runs'].items())):
+        return False
+    for workspace in (prior['workspace'], run['workspace']):
+        if (saved['source_branch'] != workspace['branch'] or saved['target_branch'] != workspace['base_branch']
+                or any(saved.get(k) != workspace.get(k) for k in ('repo_id', 'remote', 'remote_id'))):
+            return False
+    return ws.local_git(store.root, 'merge-base', '--is-ancestor', merge,
+                        run['workspace']['base_commit'], accepted=(0, 1)).returncode == 0
+
+
 def finish_publication(store, state, run):
     """Return a delivery projection under the queue writer, leaving PR history unchanged."""
     delivery = deepcopy(run['delivery'])
@@ -855,8 +883,9 @@ def finish_publication(store, state, run):
         path = _review_path(store.owned, path.stem[4:])
         relative = path.relative_to(store.root).as_posix()
         record = json.loads(path.read_bytes())
-        if (relative == linked or record.get('identity', {}).get('source_branch') == run['workspace']['branch']
-                or record.get('final_qualification', {}).get('run_id') == run['id']):
+        if (relative == linked or record.get('final_qualification', {}).get('run_id') == run['id']
+                or (record.get('identity', {}).get('source_branch') == run['workspace']['branch']
+                    and not prior_branch_delivery(store, state['run_registry'], run, record, relative))):
             candidates.append((relative, record))
     if not candidates and linked == 'not-requested':
         return delivery

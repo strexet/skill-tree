@@ -47,7 +47,7 @@ python3 scripts/workflow-state.py advance "$worktree" --run-id "$run_id"
 
 ### Processing hook contexts
 
-Use the installed Processing helper for `hook-start` with operation `skill-tree-process-future-pending`. Supply the event, request ID, executor, authority, mode and current queue hash as in the [plugin contract](plugin-invocation.md). Give each context its own stable `id`. Invoke each hook at its own boundary without `--standalone`.
+Use the installed Processing helper for `hook-start` with operation `skill-tree-process-future-pending`. Supply the event, request ID, executor, authority, mode and current queue hash as in the [plugin contract](plugin-invocation.md). Give each context a stable `id`. Invoke each hook at the corresponding boundary without `--standalone`.
 
 The following examples show the context fields for two selected Pending items. Replace `$p1` and `$p2` with the exact selected P-IDs. The `before` example uses anchor `before`. For anchor `after`, choose one of the two remaining examples. Here `$t1` came from `$p1` and `$t2` came from `$p2`.
 
@@ -61,7 +61,7 @@ The following examples show the context fields for two selected Pending items. R
 
 Read task IDs from the successful processing receipt's `created_ids` and `reused_ids`. Keep only actual Pending parents of the tasks selected for the event. One task can have several parents and still uses `task`. Use `task-group` for several tasks. A selection with no produced task supplies no task IDs.
 
-For the Processing plan, derive the fingerprints of the exact selected items with the workflow helper's `actual_hook_context(store, {"id": context_id, "kind": "pending", "purpose": "processing", "pending_ids": selected_ids})`. The whole queue digest belongs in `expected_source_hash`. Bind `plan_digest` to the preflight `proposal_sha256`. Rebuild the selection and repeat preflight if its fingerprints change before actor dispatch or acceptance.
+For the Processing plan, derive the fingerprints of the exact selected items with the workflow helper's `actual_hook_context(store, {"id": context_id, "kind": "pending", "purpose": "processing", "pending_ids": selected_ids})`. The whole queue digest belongs in `expected_source_hash`. Bind `plan_digest` to the preflight `proposal_sha256`. Rebuild the selection and repeat preflight if the selected fingerprints change before actor dispatch or acceptance.
 
 ## Start with existing Ready tasks
 

@@ -109,6 +109,39 @@ class EarlyPublicationTests(fixture.IsolatedGitFixture):
         self.assertTrue(pr.ws.delivery_finished(result))
         self.assertEqual(path.read_bytes(), before)
 
+    def test_reused_branch_keeps_an_independently_completed_publication(self):
+        self.prepare()
+        path, record = self.legacy(status='merged')
+        store = self.local.selected
+        state = store.load()
+        run = state['active_run']
+        previous = 'WR-' + str(uuid.uuid4())
+        policy = {**run['delivery']['final_qualification'], 'run_id': previous}
+        record.update(final_qualification=policy, merge_commit=self.snapshot['base_oid'],
+                      local_target_sync={'status': 'synchronized'})
+        record['identity']['head'] = self.snapshot['base_oid']
+        relative = path.relative_to(store.root).as_posix()
+        done = {**run['delivery'], 'status': 'merged', 'implementation': 'completed', 'order_completed': True,
+                'publication': relative, 'final_qualification': policy, 'merge_commit': record['merge_commit'],
+                'pr': self.snapshot['pr'], 'authorization': record['authorization']}
+        prior = {**run, 'id': previous, 'phase': 'completed', 'delivery': done}
+        state['run_registry']['runs'][previous] = prior
+        path.write_text(json.dumps(record))
+        before = path.read_bytes()
+        self.assertEqual(pr.finish_publication(store, state, run), run['delivery'])
+        self.assertEqual(path.read_bytes(), before)
+        for change in ({'order_completed': False}, {'publication': 'not-requested'}, {'pr': None}, {'authorization': {}},
+                       {'merge_commit': self.snapshot['head']}):
+            with self.subTest(change=change):
+                prior['delivery'] = {**done, **change}
+                with self.assertRaises(pr.ReviewError):
+                    pr.finish_publication(store, state, run)
+        # Matching receipts for a commit outside the frozen base must still stop.
+        prior['delivery'] = {**done, 'merge_commit': self.snapshot['head']}
+        path.write_text(json.dumps({**record, 'merge_commit': self.snapshot['head']}))
+        with self.assertRaises(pr.ReviewError):
+            pr.finish_publication(store, state, run)
+
     def test_wrong_grant_head_remote_and_duplicate_early_records_cannot_finish(self):
         self.prepare()
         path, record = self.legacy()
