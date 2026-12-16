@@ -1873,6 +1873,22 @@ if args[0] == 'api':
             state = neutral.load()
             state['run_registry']['runs'][other['id']]['delivery']['publication'] = carrier.relative_to(self.root).as_posix()
             neutral.save(neutral.text(),state)
+        # Pointing an unrelated active run at the carrier cannot grant early publication.
+        ungranted = neutral.state.read_bytes()
+        code, denied = local_invoke(changed_snapshot)
+        self.assertEqual(code, 2)
+        self.assertIn('exact original Full Cycle owner grant', denied['error'])
+        self.assertEqual(neutral.state.read_bytes(), ungranted)
+        self.assertEqual(carrier.read_bytes(), after)
+
+        # Exercise the separate completed-run mirror transaction and retry.
+        with neutral.lock():
+            state = neutral.load()
+            linked = state['run_registry']['runs'][other['id']]
+            linked['phase'] = 'completed'
+            linked['delivery'].update(implementation='completed', status=original['status'],
+                                      authorization=original['authorization'])
+            neutral.save(neutral.text(), state)
         before_mirror = neutral.state.read_bytes()
         navigation = neutral.base/'skill-tree.json'
         before_navigation = navigation.read_bytes()
@@ -2230,11 +2246,11 @@ class FullCycleQualificationTests(IsolatedGitFixture):
         self.suite={'checks':[self.check]}
         self.publication=None
 
-    def prepare(self, *, started_as_full_cycle=True):
+    def prepare(self, *, started_as_full_cycle=True, finish=True, merge=True):
         local=self.local
         task=local.task('Deliver through exact final validation')
         options={'expected_source_hash':self.wf.file_hash(local.store.future),
-            'delivery_authorization':{'pr':True,'merge':True,'target_branch':'develop','owner_instruction':self.instruction}}
+            'delivery_authorization':{'pr':True,'merge':merge,'target_branch':'develop','owner_instruction':self.instruction}}
         if started_as_full_cycle:
             options['full_cycle_delivery']=True
         self.run=self.wf.start(self.wf.Store(local.root,neutral=True),'next',task,workspace=options)
@@ -2246,7 +2262,8 @@ class FullCycleQualificationTests(IsolatedGitFixture):
         local.git(local.source,'add','source.py','report.json','final-suite.json')
         local.git(local.source,'commit','-m','Fixture delivers source and final suite')
         self.wf.advance(local.selected)
-        self.wf.finish(local.selected)
+        if finish:
+            self.wf.finish(local.selected)
         (local.root/'.git/info/exclude').write_text('.skill-tree/local/\n')
         self.snapshot={
             'repo_id':self.run['workspace']['repo_id'],'remote':'origin',
@@ -2260,6 +2277,50 @@ class FullCycleQualificationTests(IsolatedGitFixture):
             'reviews':[],'comments':[],'threads':[],
         }
         self.refresh_head()
+
+    def test_early_publication_retries_linked_mirror_with_original_pr_only_grant(self):
+        self.instruction = 'Open a PR to develop without merge'
+        self.prepare(finish=False,merge=False)
+        local = self.local
+        state = local.selected.state
+        publications = local.root/'.skill-tree/history/publications'
+        initial = state.read_bytes()
+        self.invoke('init',merge=False,instruction='A different request without merge',
+                    error='exact original Full Cycle owner grant')
+        self.assertEqual(state.read_bytes(),initial)
+        self.assertEqual(list(publications.glob('pub-*.json')),[])
+
+        self.invoke('init',merge=False,full_cycle_run_id=self.run['id'])
+        delivery = local.selected.load()['active_run']['delivery']
+        self.assertEqual(delivery['implementation'],'in-progress')
+        self.assertFalse(delivery['authorization']['merge'])
+        carrier = local.root/delivery['publication']
+        navigation = local.selected.base/'skill-tree.json'
+        before = (state.read_bytes(),carrier.read_bytes(),navigation.read_bytes())
+        changed = {**self.snapshot,'comments':[{'body':'New provider evidence.'}]}
+        self.assertNotEqual(json.loads(before[1])['snapshot_key'],pr.review_key(changed))
+        request = local.base/'early-observe.json'
+        request.write_text(json.dumps({'snapshot':changed,'source_checkout':str(local.source)}))
+        output = io.StringIO()
+        with patch.object(pr,'owned_module',return_value=self.wf), redirect_stdout(output), \
+                patch.object(self.wf.Store,'save',side_effect=OSError('Early mirror write failed')) as save:
+            code = pr.main(['observe',str(local.source),'--input',str(request),'--publication-id',self.publication])
+        self.assertEqual(code,2)
+        self.assertIn('Early mirror write failed',json.loads(output.getvalue())['error'])
+        save.assert_called_once()
+        self.assertIn(delivery['publication'],save.call_args.kwargs['extras'])
+        self.assertEqual((state.read_bytes(),carrier.read_bytes(),navigation.read_bytes()),before)
+
+        updated = self.invoke('observe',merge=False,snapshot=changed,source_checkout=str(local.source))
+        self.assertEqual(updated['snapshot_key'],pr.review_key(changed))
+        self.assertEqual(json.loads(carrier.read_bytes())['snapshot_key'],updated['snapshot_key'])
+        current = local.selected.load()['active_run']
+        self.assertEqual(current['id'],self.run['id'])
+        self.assertEqual(current['delivery']['pr'],changed['pr'])
+        self.assertEqual(current['delivery']['authorization'],delivery['authorization'])
+        self.assertEqual(current['delivery']['implementation'],'in-progress')
+        self.assertFalse(current['delivery']['order_completed'])
+        self.assertEqual(navigation.read_bytes(),before[2])
 
     def refresh_head(self):
         local=self.local
