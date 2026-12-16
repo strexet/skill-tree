@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "0ecff49140ce5a39f9f3f89e7208f0af60b6714bbc151d454594f6ab5bc47b31",
+  "identity": "f801e5f7652b06ae6db82a8dd8c699c8488cc52b36bdc04099f59379652a157f",
   "operation": "skill-tree-pr-review-cycle",
   "operations": {
     "skill-tree-2d": {
@@ -3783,7 +3783,7 @@
     "scripts/validate-document-rules.py": "1745a2bbe090e67c79ea787f60cb9467b5d14be27c95f93355f54cc79f39b534",
     "scripts/workflow-focus.py": "ddbc5bb3d73c0043e7a0ca3712a57261b2204543db15ec23c889cba0c1100385",
     "scripts/workflow-review.py": "e3415e8bb85a4f07952b1a375551fa6286caf6b89a9c9adbc328f6a8fe2291b5",
-    "scripts/workflow-state.py": "22026a650f55f16a9542591e98105ee55db3be68e5752a4ca13e243697ff8f51",
+    "scripts/workflow-state.py": "bad0f29ad5ed8d7acc6a9c9bccc929be7f1096e64edd5bfd4af599f934018b3f",
     "scripts/workflow-usage.py": "178895c5a9fb08d2f8bca006dce5c857c416acaf7a9906771dc3f2fca5224611"
   },
   "packages": {},
