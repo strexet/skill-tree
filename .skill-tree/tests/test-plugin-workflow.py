@@ -226,6 +226,29 @@ class PluginInvocationTests(unittest.TestCase):
             self.start(request)
         self.assertEqual(self.files(), before)
 
+    def test_full_cycle_before_keeps_pending_ids_out_of_request_context(self):
+        operation = 'skill-tree-full-cycle'
+        request = self.request(rows=[self.row(operation=operation)])
+        request['event']['operation'] = operation
+        selected = [wf.identity('P'), wf.identity('P')]
+        request['context'].update(instruction='Process ' + selected[0], pending_ids=selected)
+        before = self.files()
+        with self.assertRaises(ValueError) as refusal:
+            self.start(request)
+        self.assertEqual(self.files(), before)
+        message = str(refusal.exception)
+        for term in ('request', 'pending_ids', 'pending context'):
+            self.assertIn(term, message.lower())
+        for identity in selected:
+            self.assertNotIn(identity, message)
+
+        del request['context']['pending_ids']
+        self.assertEqual(self.start(request)['context'], request['context'])
+        pending = {**self.context(), 'kind': 'pending', 'pending_ids': selected}
+        self.assertEqual(engine().context(pending), pending)
+        with self.assertRaises(ValueError):
+            engine().context({**pending, 'pending_ids': [selected[0]] * 2})
+
     def test_explicit_overrides_are_frozen_before_any_attempt(self):
         request = self.request(); request['configuration']['run_overrides'] = {'first-a':{'values':{'marker':'run-only'}}}
         frame = self.start(request)

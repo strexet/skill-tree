@@ -57,6 +57,10 @@ def context(value):
     value=clone(value);require(isinstance(value,dict) and value.get('kind') in KINDS and text(value.get('id')),'An actual typed operation context is required')
     require(all(isinstance(value.get(key),str) and SHA.fullmatch(value[key]) for key in ['semantic_fingerprint','content_fingerprint']),'Current semantic and content fingerprints are required')
     kind=value['kind'];allowed={'pending':{'pending_ids'},'task':{'task_ids','pending_ids'},'task-group':{'task_ids','pending_ids'},'controller':{'task_ids'},'review':{'task_ids'}}.get(kind,set())
+    if kind == 'request':
+        require('pending_ids' not in value,
+                'A request context cannot include pending_ids. Keep the original instruction in the request '
+                'and pass selected pending_ids in a pending context for processing.')
     for key,prefix in [('task_ids','T'),('pending_ids','P')]:
         if key in value:
             ids=value[key];require(key in allowed and isinstance(ids,list) and ids and all(identity(item,prefix) for item in ids) and len(ids)==len(set(ids)),'Context must retain distinct actual task or Pending identities')
