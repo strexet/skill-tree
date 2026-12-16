@@ -83,6 +83,10 @@ class WorkflowError(ValueError):
     pass
 
 
+class StaleWriterInput(WorkflowError):
+    writer_result = 'stale'
+
+
 class WriterLockBusy(WorkflowError):
     lock_kind = 'queue-writer'
 
@@ -662,6 +666,7 @@ class Store:
         finally:
             self._writer_active=False;self._hook_preflights={};self._hook_active_admissions=[];self._hook_business_committed=False
             path.unlink(missing_ok=True)
+            workspaces.release_observed_lock()
     def replace(self,path,content):
         path.parent.mkdir(parents=True,exist_ok=True)
         fd,temp=tempfile.mkstemp(prefix='transaction-',dir=path.parent)
@@ -1003,7 +1008,7 @@ class Store:
         return {task['id']:digest(task['body'].encode()) for task in parse(text) if task['id'] in ids}
 
     def guard(self,expected):
-        if expected and file_hash(self.future)!=expected: raise WorkflowError('Source changed since inspection; reread selected task')
+        if expected and file_hash(self.future)!=expected: raise StaleWriterInput('Source changed since inspection; reread selected task')
 
 def validate_run(run):
     required={'id','mode','snapshot','root_task_id','current_task_id','phase','required_ids','deferred_ids','pending_ids','processing_results','completed_ids','limits','next_action','stop_reason','admission','admitted_task_ids','admitted_groups'}
@@ -2808,8 +2813,115 @@ def group_work(store, request):
     return {**result, 'snapshot': stamp}
 
 
+def context_decisions(store):
+    """Include decision-only changes in the observation without a second writable index."""
+    folder = store.owned('.skill-tree/decisions')
+    if folder.is_symlink():
+        raise WorkflowError('Unsafe decision directory')
+    records = {}
+    if folder.exists():
+        for path in sorted(folder.iterdir()):
+            if path.name.startswith('dg-') and path.suffix == '.json':
+                if path.is_symlink() or not path.is_file():
+                    raise WorkflowError('Unsafe decision path')
+                records[path.name] = digest(path.read_bytes())
+    return records
+
+
+def selected_context(store, request):
+    """Discovery is advisory. Expansion never grants a decision, acceptance or write."""
+    extra = {'view', 'expected_snapshot', 'expand_ids'}
+    before = observation_generation(store)
+    ledger = context_decisions(store)
+    status = task_status(store, {k:v for k,v in request.items() if k not in extra})
+    stamp = digest(dump([status['snapshot'], ledger]).encode())
+    if request.get('expected_snapshot', stamp) != stamp:
+        raise WorkflowError('Context changed. Repeat discovery before expansion.')
+    if 'expand_ids' not in request:
+        fields = ('id','title','priority','status','next','outside_dependencies',
+                  'outside_pending_dependencies','unresolved_pending_dependencies','blocking_pending_promotions')
+        result = dict(queue_id=status['queue_id'], snapshot=stamp, ties=status['ties'],
+                      items=[{k:row[k] for k in fields if row.get(k) is not None} for row in status['items']])
+    else:
+        selected = request['expand_ids']
+        members = {row['id'] for row in status['items']}
+        if (request.get('expected_snapshot') != stamp or not isinstance(selected,list) or not selected
+                or any(not isinstance(i,str) or i not in members for i in selected)
+                or len(set(selected)) != len(selected)):
+            raise WorkflowError('Expand distinct observed IDs with the original snapshot')
+        tasks = parse(store.text())
+        by_id = {t['id']:t for t in tasks}
+        outcomes = {o['task_id']:o for o in store.outcomes()}
+        state = store.load()
+        pending, promoted, _, _ = pending_dependency_context(store, tasks)
+        todo = list(selected)
+        bodies, evidence, progress, origins = {}, {}, {}, set()
+        while todo:
+            tid = todo.pop()
+            if tid in bodies:
+                continue
+            row = by_id.get(tid) or outcomes.get(tid)
+            if not row:
+                raise WorkflowError('Missing context for '+tid)
+            if tid in outcomes:
+                verify_completed_contract(store, row)
+            body = row.get('body') or completed_task_body(store,row)
+            if not body:
+                raise WorkflowError('Full requirements unavailable for '+tid)
+            bodies[tid] = body
+            origins.update(row.get('parent_pending_ids',[]))
+            todo.extend(row.get('depends_on',[]))
+            for pid in pending.get(tid,[]):
+                if pid in pending:
+                    todo.append(pid)
+                else:
+                    todo.extend(promoted.get(pid,[]))
+            todo.extend(t['id'] for t in tasks if t['queue']=='Pending Queue'
+                        and t.get('related_task_id')==tid and t['relation'] in ('subtask','blocker'))
+            current = state.get('task_progress',{}).get(tid,{})
+            checks = list(row.get('check_results',[])) + list(current.get('checks',{}).values())
+            if current:
+                progress[tid] = {'stage':current['stage'], 'checks':{
+                    k:(v.get('result') or {}).get('result') for k,v in current.get('checks',{}).items()}}
+            refs = list(row.get('evidence',[]))
+            for check in checks:
+                refs.extend((check.get('result') or {}).get('evidence',[]))
+            for ref in refs:
+                if not isinstance(ref,dict) or not ref.get('sha256'):
+                    raise WorkflowError('Unverified evidence for '+tid)
+                evidence[ref['path']] = evidence_pointer(store,ref,required=True)
+        relevant = set(bodies) | origins
+        decisions = []
+        helper = decision_helper()
+        for filename, sha in ledger.items():
+            raw = store.owned('.skill-tree/decisions/'+filename).read_bytes()
+            if digest(raw) != sha:
+                raise WorkflowError('Decision changed during expansion')
+            try:
+                ctx = json.loads(raw)['context']
+            except (TypeError, KeyError, ValueError) as exc:
+                raise WorkflowError('Unreadable context decision') from exc
+            if relevant.intersection(ctx.get('task_ids',[]) + ctx.get('pending_ids',[])):
+                try:
+                    record = helper.read(store,'DG-'+filename[3:-5])
+                except ValueError as exc:
+                    raise WorkflowError(str(exc)) from exc
+                decisions.append({key:record[key] for key in
+                                  ('id','revision','state','question','acceptance','decision_hash')})
+        result = dict(snapshot=stamp, selected=selected, requirements=bodies, decisions=decisions,
+                      progress=progress, evidence=list(evidence.values()),
+                      status=task_status(store,{'selectors':list(bodies)})['items'])
+        for ref in evidence.values():
+            evidence_pointer(store,ref,required=True)
+    if before != observation_generation(store) or ledger != context_decisions(store):
+        raise WorkflowError('Context changed during inspection')
+    return result
+
+
 def task_status(store, request):
     """Report one bounded observation. No returned hash grants a transition."""
+    if isinstance(request,dict) and request.get('view') == 'compact':
+        return selected_context(store,request)
     if (not isinstance(request, dict) or set(request) - {'selectors', 'group', 'expected_snapshot'}
             or 'group' in request and 'selectors' in request):
         raise WorkflowError('Choose exact selectors, one group or the next prioritized task')
@@ -6636,11 +6748,36 @@ def history(store,task_id=None,component=None):
         result.append(view)
     return result
 
+def package_resources(root, package):
+    """Enumerate every directory afresh. Keep Path ordering, including prefix siblings."""
+    if '__pycache__' in package.parts:
+        return []
+    paths = []
+    pending = [(package, package.relative_to(root).parts)]
+    while pending:
+        directory, prefix = pending.pop()
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    if entry.name == '__pycache__':
+                        continue
+                    parts = prefix + (entry.name,)
+                    if entry.is_dir(follow_symlinks=False):
+                        pending.append((entry.path, parts))
+                    elif entry.is_file():
+                        paths.append(parts)
+        except OSError:
+            # Delegate exceptional traversal to the runtime's glob/stat error policy.
+            return [p.relative_to(root).as_posix() for p in sorted(package.rglob('*'))
+                    if p.is_file() and '__pycache__' not in p.parts]
+    if os.name == 'nt':
+        return [p.as_posix() for p in sorted(Path(*parts) for parts in paths)]
+    return ['/'.join(parts) for parts in sorted(paths)]
+
+
 def package_catalog(root, entrypoints):
     return [{'name': entry.parent.name, 'entrypoint': entry.relative_to(root).as_posix(),
-             'resources': [resource.relative_to(root).as_posix()
-                           for resource in sorted(entry.parent.rglob('*'))
-                           if resource.is_file() and '__pycache__' not in resource.parts]}
+             'resources': package_resources(root, entry.parent)}
             for entry in sorted(entrypoints) if entry.is_file()]
 
 
@@ -13549,7 +13686,19 @@ def main(argv=None):
     parser.add_argument('--receipt',type=Path,help='Original Process Pending receipt JSON')
     parser.add_argument('--expected-preview-sha256',help='SHA-256 of the Preview accepted during plan review')
     parser.add_argument('--direct-project',action='store_true',help='Use the product queue when the owner explicitly selects direct Core routing.')
+    parser.add_argument('--writer-observation', metavar='REQUEST_ID', help='Emit bounded writer timing JSON on stderr')
+    parser.add_argument('--writer-attempt', type=int, default=1, help='Caller attempt number for the same request')
     args=parser.parse_args(argv)
+    if args.writer_observation is None:
+        return dispatch_command(args)
+    if not args.writer_observation or not 1 <= args.writer_attempt <= 2147483647:
+        parser.error('Supply a nonempty operation ID and a positive attempt number')
+    with workspaces.observe_writer(args.command, args.writer_observation, args.run_id,
+                                    args.writer_attempt, lambda row: print(json.dumps(row), file=sys.stderr)):
+        return dispatch_command(args)
+
+
+def dispatch_command(args):
     try:
         cmd=args.command
         if args.preflight and args.proposal_sha256 is not None:
@@ -13802,6 +13951,7 @@ def main(argv=None):
                           'bytes': len(output.encode()), 'receipt': ref}
         print(json.dumps(result,ensure_ascii=True,indent=2,sort_keys=True)+'\n' if cmd in HOOK_COMMANDS else dump(result),end='');return 0
     except (WorkflowError,workspaces.RunError,OSError,json.JSONDecodeError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
+        workspaces.writer_result(exc)
         result = {'ok': False, 'error': str(exc), **workspaces.lock_error_details(exc, args.command)}
         if hasattr(exc, 'diagnostics'):
             result['diagnostics'] = exc.diagnostics

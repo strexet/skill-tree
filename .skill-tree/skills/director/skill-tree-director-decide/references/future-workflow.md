@@ -6,6 +6,14 @@ Pending Queue contains understood intake awaiting research. Prioritized Next Cha
 
 Add Pending preserves imperatives and conditional branches in the future task description without executing the described operations. A separate explicit owner instruction to capture, process and implement supplies the subsequent workflow scope. The [intake contract](pending-task-intake.md) owns the distinction; descriptive verbs and helper source text never independently activate a controller.
 
+## Compact discovery before task decisions
+
+For a multi-task comparison, run `workflow-state.py task-status <root> --input <request.json>` with `{"view":"compact","group":{"queue":"prioritized","topic":"example"}}`. Exact `selectors` or the default next task also work. Choose IDs from the returned rows. Keep document order for ties. For a known single task prefer the ordinary complete read when discovery saves no input.
+
+Before a decision or write, repeat the same request with `expected_snapshot` from the returned `snapshot` and `expand_ids` containing the exact chosen IDs. Read the entire returned requirements, prerequisite statuses, holds, decisions and verified evidence. Resolve outstanding decisions through the owning workflow. Read required artifacts and expand any retained compact output through `receipt-read` before relying on the contents. A changed snapshot requires fresh discovery. Unavailable material requires inspection through the original full reader and blocks dependent action. The existing writer, run, decision and receipt guards remain mandatory.
+
+Count discovery, expansion, repeated retrieval, corrections and delegated reads per accepted operation before enabling the compact route for a workload. Compare wrong selections, omissions and missed holds against the detailed route. Keep detailed reads when quality or savings remain unverified.
+
 ## Process Pending
 
 Before requesting plan review, run `workflow-state.py process <repository> --standalone --preflight --input <proposal.json>`. Use the same exact selection and source guard intended for the writer. Resolve all reported wording, dependency, validation and recipe issues and repeat the preview. The returned contracts use provisional task and processing IDs. The projection includes required post-processing holds and lists changes to existing parent contracts. A configured clarification uses the same marker for the preview and guarded publication.
