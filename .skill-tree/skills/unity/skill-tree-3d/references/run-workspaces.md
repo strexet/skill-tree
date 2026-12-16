@@ -24,6 +24,8 @@ Before `start` reserves claims, a branch or a worktree, an installed project che
 
 ### Access recovery
 
+Git inspection reports the action and a signal name, exit code or timeout. For example, `Git rev-parse --git-path failed with signal SIGTERM` means the process was interrupted. The result cannot establish whether a file or remote ref exists. Recheck the same read against the current checkout and remote. For an interrupted write, inspect the actual refs and recorded operation before resuming. The helpers omit transport output and configuration arguments because both can contain credentials.
+
 A failed remote Git preflight identifies the failed operation before reservation. Check network access, remote read credentials and local Git permissions. Retry `start` with the original selection. A successful query with no matching branch reports a missing remote target. Verify the selected base branch before retrying.
 
 A write denial at the linked checkout installation lock occurs after reservation. Restore write access to the linked checkout and repeat the recorded `prepare-worktree-profile` handoff with the original run ID. Keep the existing branch, worktree and claims. An occupied lock follows the existing lock recovery procedure. Preserve the lock until the owner releases the lock.

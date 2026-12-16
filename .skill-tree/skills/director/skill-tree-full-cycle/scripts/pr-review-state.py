@@ -1566,7 +1566,7 @@ def prepare_review_round(store, record, publication_id, snapshot, source_checkou
     try:
         published = ws.git(root, 'ls-remote', '--exit-code', '--refs', '--', destinations[0], source_ref)
     except ws.RunError as error:
-        raise ReviewError('Could not verify the published PR source ' + source_ref) from error
+        raise ReviewError('Could not verify the published PR source ' + source_ref + ws.git_failure_detail(error)) from None
     if published != current['head'] + '\t' + source_ref:
         raise ReviewError('The published PR head changed. Refresh the provider snapshot before reviewing')
 
