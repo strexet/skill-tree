@@ -480,7 +480,10 @@ def prepare_actor(store,buffer,frame,payload):
 
 def record_actor(store,buffer,frame,payload):
     decision=ledger(store,frame);require(decision is not None and payload.get('expected_decision_hash')==decision['decision_hash'],'Current original DG bytes are required')
-    request=frame['actor_requests'].get(payload.get('attempt_id'));require(request is not None and payload.get('input_digest')==request['input_digest'],'Result does not match the sealed original actor input')
+    request = frame['actor_requests'].get(payload.get('attempt_id'))
+    require(request is not None and payload.get('input_digest') == request['input_digest'],
+            'Result does not match the sealed original actor input. '
+            'Use the attempt_id and input_digest from the original wait-actor or wait-owner action.')
     evidence=payload.get('evidence');creation=request['creation_evidence']
     if creation is not None:require(isinstance(evidence,dict) and evidence.get('creation_reference')==creation['reference'] and evidence.get('provider')==creation['provider'] and text(evidence.get('tool')),'Result must reference the original actual host creation and observed message event')
     timing=_host_observations(evidence,creation)

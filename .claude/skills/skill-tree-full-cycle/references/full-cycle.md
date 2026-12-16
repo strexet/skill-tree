@@ -15,7 +15,9 @@ Use the existing leaf contracts and helpers. The full cycle owns routing and the
 
 Use the bundled helper from the Full Cycle package directory. The examples use `$canonical` for the canonical project root and `$worktree` for the exact registered checkout. Run only the commands required at the current stage.
 
-Start the before hook with the original request context and the `before` anchor. Hook commands use the invocation chain. Omit `--standalone` on both commands.
+Start the `before` hook with `kind: "request"` and the original `instruction`. Keep any P-IDs in the instruction text and omit `pending_ids` from the request context. For Pending processing, use `kind: "pending"` with the distinct selected `pending_ids`. The `during` and `after` hooks use the admitted controller context with the run ID and selected `task_ids`.
+
+Hook commands use the invocation chain. Omit `--standalone` on both commands.
 
 ```sh
 python3 scripts/workflow-state.py hook-start "$canonical" --input before.json
