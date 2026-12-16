@@ -12340,6 +12340,16 @@ def orchestration_action(store,command,payload):
             else:
                 decision_context_guard(store,context,allow_stale=cleanup)
             if cleanup:return
+            # A whole-queue hash can pass the schema while describing the wrong
+            # selection. Check before review and again at each actor boundary.
+            if context.get('kind') == 'pending' and (
+                    (processing_plan and command == 'orchestration-plan') or
+                    (command in {'orchestration-next', 'orchestration-prepare-actor', 'orchestration-handoff'}
+                     and frame['phase'] == 'plan-review' and (frame.get('plan') or {}).get('processing_preflight'))):
+                if actual_hook_context(store, context) != context:
+                    raise WorkflowError('The selected Pending fingerprints differ before plan review. '
+                                        'Rebuild the context with actual_hook_context for the selected Pending IDs '
+                                        'and repeat Processing preflight.')
             if command=='orchestration-plan':
                 orchestration_plan_file(store,context,{'reference':payload.get('reference') or '', 'digest':payload.get('plan_digest')})
             elif frame and command not in {'orchestration-resume','orchestration-switch-mode','orchestration-usage-scope'}:
