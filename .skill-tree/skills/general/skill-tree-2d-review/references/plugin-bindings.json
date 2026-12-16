@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "4ecf65f09de434895354c412a4ae795d897725816dc773e6571d21d631e25821",
+  "identity": "92393a80158a54e9c33f070cd6461d6a56428d0592d20f8afb5e3793ccbac6d9",
   "operation": "skill-tree-2d-review",
   "operations": {
     "skill-tree-2d": {
@@ -3755,7 +3755,7 @@
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
     "references/project-profile.md": "d96273ad5816fef5a8b93e596f4195764360b88a14222f878b180aea834c9d41",
-    "references/validation-policy.md": "9dd9129dd7e5d50f038ab8c3b4f43b9d435b50e9f26fdc8f8f664d50542068cb",
+    "references/validation-policy.md": "451b3a53f6753d87980ebecf422ab747ef22ccd5f66844d0003c80452a1a1b1c",
     "scripts/2d-art-review.py": "86205735e9db78c380e17a892cb21db27cb71a0129d2b8adb7bf80d57b3fc99f",
     "scripts/2d-brief.py": "370ad1bc19936f68e7296dcabf123f1d0a3a4715004d4fb19730e7297b6e556b",
     "scripts/2d-canon.py": "3e6f19f9adc5fe1b89152bbcb5e119dc7d35370a0b585a9585f3ed5d5c6b3d36",
@@ -3784,7 +3784,7 @@
     "scripts/run-workspaces.py": "817e9836bb038e86e75500b7d03d085988d4dd7e2a50789fd4577effb11d4777",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1745a2bbe090e67c79ea787f60cb9467b5d14be27c95f93355f54cc79f39b534",
-    "scripts/workflow-state.py": "f1967ef9b44d14bec5924b0dbd648937cdc8cd0eb4f582ddf25f6e68f55de335"
+    "scripts/workflow-state.py": "2228a2ea2c3841e8bbf8c4f4a5cdb71497c0a2d687fe55ccd4656477ef04a802"
   },
   "packages": {},
   "parameter_defaults": {},

@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "b7d86c81e2a26ac7f11e2c4c7a5244bfee32971665f544ceeeda23c49752a6c7",
+  "identity": "59ea5b5988decb757d33c75112c89cf900f30d294b0e2e2f9fe47f6c781c2e76",
   "operation": "skill-tree-clarify-tasks",
   "operations": {
     "skill-tree-2d": {
@@ -3764,7 +3764,7 @@
     "references/ugui-testing.md": "873c236f793ff3c9ece8f0d0346c5c48513e8220406fce216751571c58b79073",
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
-    "references/validation-policy.md": "9dd9129dd7e5d50f038ab8c3b4f43b9d435b50e9f26fdc8f8f664d50542068cb",
+    "references/validation-policy.md": "451b3a53f6753d87980ebecf422ab747ef22ccd5f66844d0003c80452a1a1b1c",
     "references/workflow-metadata.md": "7256d24801ee56a56b073bb9654c04ee661402d44fddf5b5bf6dfdb73b8e567e",
     "scripts/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
@@ -3787,7 +3787,7 @@
     "scripts/select-prioritized-task.py": "93f12ac5a333fb072bf8d9d849d08e3b422af856d582d492902647efe35c896f",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1745a2bbe090e67c79ea787f60cb9467b5d14be27c95f93355f54cc79f39b534",
-    "scripts/workflow-state.py": "f1967ef9b44d14bec5924b0dbd648937cdc8cd0eb4f582ddf25f6e68f55de335"
+    "scripts/workflow-state.py": "2228a2ea2c3841e8bbf8c4f4a5cdb71497c0a2d687fe55ccd4656477ef04a802"
   },
   "packages": {},
   "parameter_defaults": {},

@@ -3684,7 +3684,7 @@ def validation_impact(store, payload, *, state=None, tasks=None):
             'potential_check_count':len(affected),'runtime_resources':resources,'prerequisites':prerequisites}
 
 
-def retained_revalidation_check(store, state, task, check, entry, *, historical):
+def retained_revalidation_check(store, state, task, check, entry, *, historical, drift=None):
     record = entry.get('result')
     if not record or record.get('result') != 'pass':
         return None
@@ -3692,6 +3692,13 @@ def retained_revalidation_check(store, state, task, check, entry, *, historical)
         sessions = record.get('execution_sessions',{}) if historical or record.get('prepared_browser_session') else None
         observed = check_snapshot(store,task,check,state,historical_sessions=sessions)
         if record['key'] != observed['key'] or record['definition'] != observed['definition']:
+            # Use the admission snapshot. Historical results retain an
+            # environment digest without a per-file runtime inventory.
+            if (drift is not None and record['definition'] == observed['definition']
+                    and record.get('sources') == observed['sources'] and observed['recipe'].get('runtime_inputs')
+                    and record.get('environment_identity')
+                    and record['environment_identity'] != observed['environment_identity']):
+                drift['runtime_environment_changed'] = True
             return None
         verify_current_local_check_receipt(store,observed['recipe'],record)
         verify_current_build_receipt(store,observed['recipe'],record)
@@ -8817,8 +8824,9 @@ def stale_completed_checks(store,state,task_ids=None):
         by_check = {entry['check']['id']:entry for entry in results}
         for check in check_specs(task):
             entry = by_check.get(check['id'],{})
-            if pending or not retained_revalidation_check(store,state,task,check,entry,historical=True):
-                stale.append({'task_id':tid,'check_id':check['id']})
+            gap = {'task_id': tid, 'check_id': check['id']}
+            if pending or not retained_revalidation_check(store,state,task,check,entry,historical=True,drift=gap):
+                stale.append(gap)
     return stale
 
 def uncovered_completion_sources(store,tid,results):
@@ -8844,7 +8852,10 @@ def completed_source_gap(store,state,record):
     if any(value is None for value in current.values()):raise WorkflowError('Completed dependency source input is unavailable: '+tid)
     stale = stale_completed_checks(store,state,[tid]) if has_completed_check_contract(record) else []
     if stale:
-        return stale[0]
+        first = stale[0]
+        if current != expected:
+            first.pop('runtime_environment_changed', None)
+        return first
     if current==expected:
         return None
     results=run.get('revalidated_checks',{}).get(tid)
@@ -8885,6 +8896,11 @@ def require_completed_dependencies(store,state,completed,roots):
     context = {**state,'active_run':execution_run(state['active_run'] or {})}
     gap = required_completed_gap(store,context,completed,roots)
     if gap:
+        if gap.get('runtime_environment_changed'):
+            raise WorkflowError(
+                f"Completed dependency {gap['task_id']} has matching recorded sources, but check {gap['check_id']} "
+                "has changed runtime inputs or recipe environment. Run advance with the same run ID, "
+                "rerun and review the due checks, then use accept-revalidation before resuming the consumer.")
         if 'source_review' in gap:
             raise WorkflowError('Completed dependency revalidation does not cover recorded source fingerprints: '+gap['task_id'])
         raise WorkflowError('Completed dependency requires reviewed source integration into the selected worktree: '+gap['task_id'])
