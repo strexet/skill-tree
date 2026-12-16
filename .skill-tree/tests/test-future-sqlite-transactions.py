@@ -13,6 +13,13 @@ io = pilot.io
 mp = multiprocessing.get_context('spawn')
 
 
+def process(name, *args):
+    # The suite loader imports hyphenated test files under a synthetic module
+    # name. A fresh interpreter can always import runpy and reopen the source.
+    return mp.Process(target=runpy.run_path,
+                      args=(str(Path(__file__).resolve()),dict(job=name,arguments=args),'pilot_worker'))
+
+
 def add(tag):
     return dict(kind='intake',payload=dict(title=tag,description='One request.',
                                         expected_behavior='Keep one receipt.'))
@@ -56,7 +63,7 @@ class Transactions(unittest.TestCase):
 
     def burst(self, db, q, count, runs=None):
         start, out = mp.Barrier(count), mp.Queue()
-        jobs = [mp.Process(target=race,args=(db,q,start,out,i,runs[i%2] if runs else None))
+        jobs = [process('race',db,q,start,out,i,runs[i%2] if runs else None)
                 for i in range(count)]
         try:
             for job in jobs:
@@ -136,7 +143,7 @@ class Transactions(unittest.TestCase):
                                        'artifact','published','verified','ack')):
             db = self.base/stage
             q = io.initialize(db,self.image)
-            job = mp.Process(target=interrupt,args=(db,q,stage))
+            job = process('interrupt',db,q,stage)
             job.start()
             job.join(30)
             self.assertEqual(job.exitcode,37)
@@ -159,5 +166,7 @@ class Transactions(unittest.TestCase):
         self.assertEqual(pilot.snapshot(db)[1],1)
 
 
-if __name__=='__main__':
+if __name__=='pilot_worker':
+    {'race':race, 'interrupt':interrupt}[job](*arguments)
+elif __name__=='__main__':
     unittest.main()
