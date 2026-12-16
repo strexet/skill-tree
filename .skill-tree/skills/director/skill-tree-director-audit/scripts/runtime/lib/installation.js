@@ -569,9 +569,17 @@ function verifyHiddenInstall(root, policy, destinations, bridges){
   throw Error('Invalid hidden installation branch prefix');
  const directories=['.skill-tree',...destinations];
  const tracked=git(['--literal-pathspecs','ls-files','-z','--',...directories]);
- const ignored=git(['check-ignore','--no-index','--stdin','-z'],directories.map(d=>d+'/').join('\0')+'\0');
- if(tracked.status!==0||tracked.stdout||ignored.status!==0||ignored.stdout.split('\0').length!==directories.length+1)
+ const ignored=git(['check-ignore','--no-index','--verbose','--stdin','-z'],directories.map(d=>d+'/').join('\0')+'\0');
+ const fields=ignored.stdout?.split('\0')||[];
+ const rules=directories.map((directory,index)=>{
+  const [source,line,pattern,path]=fields.slice(index*4,index*4+4);
+  return {source,line,pattern,path};
+ });
+ // Verbose check-ignore also reports negated patterns. Only positive matches authorize hidden files.
+ if(tracked.status!==0||tracked.stdout||ignored.status!==0||fields.length!==4*directories.length+1||
+    rules.some((rule,i)=>!rule.source||!rule.pattern||rule.pattern.startsWith('!')||rule.path!==directories[i]+'/'))
   throw Error('A hidden installation requires untracked, ignored tooling directories in the project Git repository');
+ return rules;
 }
 
 function plan(root,source,flavor,selections,options={}){
@@ -1600,4 +1608,4 @@ function localMain(root,source,args){
   const result=refresh(root,source,args.includes('--dry-run'));console.log(c.json({action:result.action,changed:result.delta,facts:result.profile.facts,gaps:result.profile.gaps,operation_id:result.operation_id,navigation_refresh:result.navigation_refresh}));return 0;
  }catch(error){console.error(error.message);if(error.operation_id)console.error('Setup operation '+error.operation_id);return 2;}
 }
-module.exports={INSTALL,PROFILE,filesAt,treeHash,receipt,verifyOwned,bridgeBlock,transactionPaths,recover,transaction,locked,queueRoot,workflowState,hasActiveOperation,readHookRecords,pendingHookOperation,stoppedWorkflow,plan,install,guardedInstallOperation,guardedMissingDestination,initialWorktreeProfile,inheritedProfileConflict,inheritedProfilePreflight,verify,verifyTaskGroupingProfile,uninstall,refresh,maintainDeliveredProfile,maintainCompatibleWorktreeProfile,rollback,resumeRollback,rebind,localMain,updateDevelopmentPolicy};
+module.exports={INSTALL,PROFILE,filesAt,treeHash,receipt,verifyOwned,bridgeBlock,transactionPaths,recover,transaction,locked,queueRoot,workflowState,hasActiveOperation,readHookRecords,pendingHookOperation,stoppedWorkflow,plan,install,guardedInstallOperation,guardedMissingDestination,initialWorktreeProfile,inheritedProfileConflict,inheritedProfilePreflight,verify,verifyHiddenInstall,verifyTaskGroupingProfile,uninstall,refresh,maintainDeliveredProfile,maintainCompatibleWorktreeProfile,rollback,resumeRollback,rebind,localMain,updateDevelopmentPolicy};

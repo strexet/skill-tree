@@ -627,7 +627,7 @@ async function main(argv = process.argv.slice(2), {promptFactory} = {}) {
     const setup = explicit || (interactive && !args.dryRun && !args.verify && !args.uninstall && coreOK);
     if (!explicit || (!args.dryRun && args.plugins === null)) {
       console.log(JSON.stringify(rows, null, 2));
-      if (rows.some(row => row.ok) && !args.verify && !args.uninstall) console.log(setupAdvice);
+      if (rows.some(row => row.ok) && !args.verify && !args.uninstall) console.error(setupAdvice);
     }
     if (!setup) return coreOK ? 0 : 1;
 
