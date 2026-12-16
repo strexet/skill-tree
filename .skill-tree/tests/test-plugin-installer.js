@@ -137,7 +137,7 @@ test('installer child timeouts fail with transport diagnostics while nonzero exi
 });
 
 function output(run) {
-  return JSON.parse(run.stdout.split('\nDocumentation setup remains separate:')[0]);
+  return JSON.parse(run.stdout);
 }
 
 function stage(run) {
