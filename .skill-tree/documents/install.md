@@ -39,7 +39,7 @@ node .skill-tree/bin/install.js --project --target "$project" --flavor general -
 node "$project/.skill-tree/installation/manager.js" --verify
 ```
 
-The installer records `hidden_install.branch_prefix` in the local profile. Updates, profile refresh and linked worktree setup preserve the selection. Hidden installation requires ignored, untracked tooling directories and refuses instruction bridges. Resolve tracked files or existing bridge ownership separately before installation. The installer leaves existing branches and commits intact. The [workspace contract](../common/references/run-workspaces.md) describes the branch and commit rules.
+The installer records `hidden_install.branch_prefix` in the local profile. Updates, profile refresh and linked worktree setup preserve the selection. Hidden installation requires ignored, untracked tooling directories and refuses instruction bridges. Resolve tracked files or existing bridge ownership separately before installation. The installer leaves existing branches and commits intact. The [workspace contract](../common/references/run-workspaces.md) describes the branch and commit rules. Configure the [ignored local delivery policy and suite](../common/references/pr-review-cycle.md#hidden-project-validation) before PR qualification.
 
 ### Local maintenance
 

@@ -14,7 +14,38 @@ The helper records the anticipated generation before activation and verifies the
 
 During review and fixes, run the smallest regression that addresses each finding. Use the full local suite for final qualification after the code review converges. Preserve the required provider checks, discussions, approvals and merge authorization throughout the cycle.
 
-Declare the suite through `init` with `"final_validation": {"path": "path/to/final-suite.json"}`. Full Cycle publications inherit the final qualification requirement from the exact registered run. Standalone PR review can opt in at initial publication. The selected file must be a regular file committed on the source candidate. The publication pins the exact file bytes, check IDs and argument vectors.
+Declare the suite through `init` with `"final_validation": {"path": "path/to/final-suite.json"}`. Full Cycle publications inherit the final qualification requirement from the exact registered run. Standalone PR review can opt in at initial publication. For tracked installations, the selected file must be a regular file committed on the source candidate. The publication pins the exact file bytes, check IDs and argument vectors.
+
+### Hidden project validation
+
+Keep the delivery policy and suite under the ignored `.skill-tree/config/` directory in the canonical project checkout. A linked checkout executes the commands against the reviewed source. The policy belongs to the project and remains outside the PR. A tracked target retains the committed policy. The local mode requires an ignored, untracked installation without instruction bridges. A project can add a local delivery policy to an existing ignored installation before enabling neutral Git history for future runs.
+
+For example, the following `.skill-tree/config/delivery-validation.json` requires a whitespace check on the change against the project target.
+
+```json
+{
+  "schema": 1,
+  "recipes": {
+    "diff": {
+      "lane": "unit",
+      "argv": ["git", "diff", "--check", "origin/develop...HEAD"],
+      "delivery_validation": {"path": ".skill-tree/config/product-suite.json", "check_id": "diff"}
+    }
+  }
+}
+```
+
+The corresponding `.skill-tree/config/product-suite.json` contains the exact commands.
+
+```json
+{"checks":[{"id":"diff","argv":["git","diff","--check","origin/develop...HEAD"]}]}
+```
+
+Select commands and coverage for the actual product change. Include every mandatory check. Declare one recipe per check and a single suite path. Both JSON files must be regular files of at most 64 KiB. The publication binds both SHA-256 digests. Missing, changed, tracked or linked local inputs block qualification.
+
+For an open publication without a suite, repeat `init` with the original grant, publication ID, current provider snapshot and `"final_validation":{"path":".skill-tree/config/product-suite.json"}`. Review the complete diff with coverage, prepare a fresh attempt, execute the exact commands and record the receipts before `ready`. A changed head, base or path set requires current review and evidence.
+
+### Check selection
 
 For Full Cycle, select checks from the current repository rules, affected behavior and existing review requirements. The suite includes the check IDs and exact arguments declared by linked target delivery-validation recipes. A combined suite can consolidate checks from multiple linked paths. A clean review includes `final_validation_coverage` keyed by suite check ID, with exact changed paths for each check and complete combined diff coverage. The review evidence explains the check selection. A moved base requires current target policy and evidence.
 
