@@ -31,7 +31,9 @@ For a product repository, ignore the local tooling directories before installati
 /.agents/skills/skill-tree-*/
 ```
 
-Choose a neutral project branch prefix and run the release installer from the release directory. Use the same command for an owned upgrade. Select only the required providers.
+For a registered project, use the Director [release update](#update-from-a-verified-main-release). The `update-preview` request accepts a branch prefix for each selected project that needs a hidden installation. For example, `{"projects":["example"],"hidden_install":{"example":"work/"}}` switches the registered project during the sealed update. A missing entry preserves the current setting. Configure the ignore rules in the project `.gitignore` or the local `.git/info/exclude` before preview. Check the old and new profile settings and the effective rule for every destination. Apply and roll back through the same Director operation.
+
+For a standalone installation or an owned standalone upgrade, choose a neutral project branch prefix and run the release installer from the release directory. Select only the required providers.
 
 ```sh
 node .skill-tree/bin/install.js --project --target "$project" --flavor general --only codex --only claude-code --hidden-install work/ --dry-run

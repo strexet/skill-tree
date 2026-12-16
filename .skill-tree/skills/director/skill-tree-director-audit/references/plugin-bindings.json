@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "7f50983f4cb982953baffde5c87cccb99743164da64669041aa6c6ef618c7037",
+  "identity": "e499835800c92f4c19e87d2e9520774e73ecaa9f1c72e592f235a3152bdde3df",
   "operation": "skill-tree-director-audit",
   "operations": {
     "skill-tree-2d": {
@@ -3753,7 +3753,7 @@
     "references/decision-governance.md": "b439f907bcde47001234ac4a15b5d1c28f14f4869969b2d09c4eb90b432dd43e",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/director-capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
-    "references/director-workflow.md": "bfaf09e0c7be39f1da724f9553e4eb03b97f640c347b6d2c91434ed4855406ed",
+    "references/director-workflow.md": "971e0adc1c676995168b1680930213051172913a97acc7e7c13d4904eae034df",
     "references/document-rules.md": "1c2d6814ca2b6697b5a544262ea4016be33bd0fa4c23ee0a95d81d908b566691",
     "references/future-workflow.md": "01316795345b2fbd1fdfefee9f892c41802dab8a9993aae3c7c74a65b74f1d57",
     "references/history-retention.md": "e1d3c3f0a876441b6fbfecaf4394ae6216cf735905205ee5549a0846fb72aedb",
@@ -3808,7 +3808,7 @@
     "scripts/runtime/lib/composer.js": "b7b0b66100c9c28b14f669cf65d8a9e0c7f9c4916a51584348806d8d41542525",
     "scripts/runtime/lib/development-policies.js": "9d3036e0dd2b2aaf070f3ec92f9e1d6d6830fe35cd8ebb1a78135c3ad792a2fd",
     "scripts/runtime/lib/execution-bindings.js": "4087f0855eac260dc7ec4008be24015b3645ac7f53e11b3f7f7eccab5434a852",
-    "scripts/runtime/lib/installation.js": "c0829b970c7a32dc00fb864bbf8bde4fb52fe09a8cbc69f9d97ba5ed3b539905",
+    "scripts/runtime/lib/installation.js": "b11060013724bb949b9cf5ac368600f84095dcec4681f028cbce222a92690ea3",
     "scripts/runtime/lib/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
     "scripts/runtime/lib/plugin-composition.js": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835",
     "scripts/runtime/lib/plugin-parameters.js": "8567e45a1fa6dd764579ac5b2abf23f88154a985907c001c3670d8b11f826915",

@@ -404,7 +404,7 @@ def preview(D, root, workspace, settings, profile, products, request):
                 'entry':package_entry(D, root, settings, profile, 'skill-tree-director-setup'),
                 'command':'update-preview', 'input':{'projects':selected}, 'projects':products,
                 'source':{'repository':'https://github.com/strexet/skill-tree.git','ref':'refs/heads/main'},
-                'optional_release_inputs':['package', 'sha256', 'revision']}
+                'optional_release_inputs':['package', 'sha256', 'revision'], 'optional_project_inputs':['hidden_install']}
     if operation == 'profile-refresh':
         D._require(mode == 'director' and D._token(chosen) and 'task_ids' not in request,
                    'A managed profile refresh requires one exact registered project')

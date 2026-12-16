@@ -223,6 +223,16 @@ Use `run-supervise` action `usage-scope` to enumerate the coordinator and all as
 
 Open `project-menu` in the dedicated Director service. Route the workspace operation `package-update` through `project-route`. Use the returned Setup entry with `update-preview <director-root> --input <request.json>`. With only the registered project IDs, Director resolves the official main revision and builds the release package. To select a previously approved archive, supply all three release fields together: archive, SHA-256 and full main revision. An empty project list selects the Director alone.
 
+To enable a hidden installation during an update, include a `hidden_install` map in the preview request. The following example changes only the first project.
+
+```json
+{"projects":["example","second"],"hidden_install":{"example":"work/"}}
+```
+
+Only selected project IDs can receive a prefix. Omitted projects keep the existing profile setting. The installer requires a neutral branch prefix, untracked tooling directories, effective ignore rules and no instruction bridges. The project can use `.gitignore` or `.git/info/exclude`. A Director that predates the option needs the verified release helper for preview.
+
+Review the profile digests and each requested recipient's `hidden_install.before`, `hidden_install.after` and `hidden_install.ignore_check`. Each ignore entry identifies the path, source file, line and pattern. The seal binds the settings and effective rules. A changed rule requires a fresh preview before activation. Use the operation ID and seal for `update-apply` and `update-rollback`. Use the operation ID alone for `update-status`. Rollback restores the previous owned profile.
+
 Use `update-reconcile` with an exact `director_run_id` for an older running record with complete assignments. The verified release helper supports preview before installation. Review the plan and terminal child receipts. Repeat with the returned digest as `expected_run_sha256` to confirm one transition. Retry the original confirmation after interruption. Managed runs, live work, unresolved questions and unverifiable receipts require separate recovery.
 
 Preserve isolated external and verified terminal worktrees. Review registration and locator evidence. Resolve overlapping paths, claims and unknown owners before update. Apply and rollback retain the sealed topology, including proven missing terminal paths. Use `update-status` with `{"outbox":true}` to distinguish queued failures from confirmed original Pending tasks.
