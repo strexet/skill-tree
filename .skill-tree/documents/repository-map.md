@@ -15,6 +15,7 @@
 | `.agents/skills/` | Installed general execution snapshot for repository development. |
 | `.skill-tree/installation/` | Owned installation receipt, local manager and maintenance bundle. |
 | `.skill-tree/documents/` | Current documentation, task definitions and progress. |
+| [Activity monitor](../examples/monitor/index.html) | Offline HTML design preview with fictional Director assignments, provider activity and task queues. |
 | [Director workflow](director-workflow.md) | Coordination ownership, immutable cross-area references, authorization and pilot gates. |
 | `.skill-tree/history/` | Audit records, compact task outcomes and retained workflow evidence. |
 | `.skill-tree/artifacts/` | Ignored detailed reports and local audit probes. |
