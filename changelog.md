@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.17.2 (2026-12-16)
+
+### Fixed
+
+- Qualify a pull request from an ignored project installation. The local delivery policy and suite are pinned by SHA-256. Readiness still requires evidence for the reviewed head, base and changed files. Tracked projects keep their committed validation policy. [PR #107](https://github.com/strexet/skill-tree/pull/107)
+- Use `--project --hidden-install work/` to choose a project branch prefix and omit the task trailer from new commits. The local task record retains the commit SHA. Existing commits and branches stay intact. [PR #107](https://github.com/strexet/skill-tree/pull/107)
+
+### Changed
+
+- Speed up Future manifest generation and test storage behavior under contention. [PR #106](https://github.com/strexet/skill-tree/pull/106)
+
 ## 0.17.1 (2026-12-16)
 
 ### Fixed
