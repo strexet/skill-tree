@@ -2073,6 +2073,8 @@ def final_validation_candidate(record, snapshot):
                       if record.get('scope_extensions') else {}),
                    'files': sorted(snapshot['changed_files']),
                    'definition': record['final_validation']['definition_sha256'],
+                   **({'policy':record['final_validation']['policy_sha256']}
+                      if 'policy_sha256' in record['final_validation'] else {}),
                    **({'coverage':record['final_validation'].get('coverage'),
                        'exclusions':record['final_validation'].get('exclusions',[])}
                       if record.get('final_qualification') or 'coverage' in record['final_validation'] else {})})
@@ -2139,6 +2141,10 @@ def final_validation_definition(root, head, path):
     raw = ws.local_git(root, 'cat-file', 'blob', blob).stdout
     if _regular_input(full, 'Final validation definition', 65536) != raw:
         raise ReviewError('Final validation definition differs from the reviewed commit')
+    return parse_final_definition(path, raw)
+
+
+def parse_final_definition(path, raw):
     definition = json.loads(raw)
     checks = definition.get('checks') if isinstance(definition, dict) and set(definition) == {'checks'} else None
     if not isinstance(checks, list) or not checks:
@@ -2155,45 +2161,100 @@ def final_validation_definition(root, head, path):
     return {'path': path, 'definition_sha256': hashlib.sha256(raw).hexdigest(), 'checks': checks}
 
 
+DELIVERY_POLICY = '.skill-tree/config/delivery-validation.json'
+
+
+def ignored_validation_input(root, path):
+    full = _profile_path(root, path)
+    if (not path.startswith('.skill-tree/config/') or not path.endswith('.json')
+            or ws.local_git(root, 'check-ignore', '-q', '--', path, accepted=(0, 1),
+                            literal_pathspecs=False).returncode):
+        raise ReviewError('Hidden final validation requires ignored JSON files under .skill-tree/config/')
+    raw = _regular_input(full, 'Hidden final validation files', 65536)
+    if raw is None:
+        raise ReviewError('Missing hidden final validation input: '+path)
+    return raw
+
+
+def local_delivery_policy(root, base, head):
+    # Only the canonical installation can supply commands. A PR checkout cannot
+    # replace the target policy by committing an ignored file or a profile.
+    if ws.local_git(root, 'ls-tree', '-z', base, '--', '.skill-tree').stdout:
+        return None
+    profile_path = _profile_path(root, ws.PROFILE_FILE)
+    if not profile_path.is_file():
+        return None
+    profile = json.loads(_regular_input(profile_path, 'Installation profiles', 16*1024*1024))
+    if not isinstance(profile, dict):
+        raise ReviewError('Invalid installation profile for final validation')
+    configured = 'hidden_install' in profile
+    # A retained ignored install can opt into local validation by supplying
+    # the policy before upgrading the separate branch and commit defaults.
+    if not configured and not os.path.lexists(root/DELIVERY_POLICY):
+        return None
+    if (profile.get('format') != 'skill-tree-profile' or profile.get('project_root') != str(root)
+            or profile.get('bridges') or ws.local_git(root, 'ls-files', '-z', '--', '.skill-tree').stdout
+            or ws.local_git(root, 'ls-tree', '-z', head, '--', '.skill-tree').stdout
+            or ws.local_git(root, 'check-ignore', '-q', '--', '.skill-tree/', accepted=(0, 1),
+                            literal_pathspecs=False).returncode):
+        raise ReviewError('Local delivery policy requires an ignored, untracked project installation')
+    return ignored_validation_input(root, DELIVERY_POLICY)
+
+
 def final_validation_inputs(store, snapshot, path):
     with offline_candidate_git():
         root, checkout = final_validation_checkout(store, snapshot)
-        return root, checkout, final_validation_definition(root, snapshot['head'], path)
+        policy = target_final_validation_policy(store.root, snapshot['base_oid'], snapshot['head'])
+        required, _, policy_sha = policy
+        if policy_sha is None:
+            definition = final_validation_definition(root, snapshot['head'], path)
+        else:
+            if not isinstance(path, str) or {row[0] for row in required} != {path}:
+                raise ReviewError('Select the exact hidden target recipe suite path')
+            definition = parse_final_definition(path, ignored_validation_input(store.root, path))
+            definition['policy_sha256'] = policy_sha
+        return root, checkout, definition, policy
 
 
-def target_final_validation_policy(root, base):
+def target_final_validation_policy(root, base, head):
     required=[]
     optional={}
-    delivery_only='.skill-tree/config/delivery-validation.json'
+    delivery_only=DELIVERY_POLICY
+    local = local_delivery_policy(root, base, head)
     for path in ('.skill-tree/config/repository.json','.skill-tree/validation-recipes.json',delivery_only):
-        entry=ws.local_git(root,'ls-tree','-z',base,'--',path).stdout
-        if not entry:
-            continue
-        match=re.fullmatch(rb'100(?:644|755) blob ([a-f0-9]{40}|[a-f0-9]{64})\t[^\0]+\0',entry)
-        if not match:
-            raise ReviewError('Final validation target policy requires committed regular recipe files')
-        oid=match[1].decode()
-        if int(ws.local_git_text(root,'cat-file','-s',oid))>65536:
-            raise ReviewError('Final validation target policy exceeds the read limit')
-        config=json.loads(ws.local_git(root,'cat-file','blob',oid).stdout)
+        if local is not None:
+            if path != delivery_only:
+                continue
+            config = json.loads(local)
+        else:
+            entry=ws.local_git(root,'ls-tree','-z',base,'--',path).stdout
+            if not entry:
+                continue
+            match=re.fullmatch(rb'100(?:644|755) blob ([a-f0-9]{40}|[a-f0-9]{64})\t[^\0]+\0',entry)
+            if not match:
+                raise ReviewError('Final validation target policy requires committed regular recipe files')
+            oid=match[1].decode()
+            if int(ws.local_git_text(root,'cat-file','-s',oid))>65536:
+                raise ReviewError('Final validation target policy exceeds the read limit')
+            config=json.loads(ws.local_git(root,'cat-file','blob',oid).stdout)
         if not isinstance(config,dict):
-            raise ReviewError('Invalid committed final validation target recipes')
+            raise ReviewError('Invalid final validation target recipes')
         if path==delivery_only and (set(config)!={'schema','recipes'} or not config.get('recipes')):
-            raise ReviewError('Committed target-only validation requires explicit final check recipes')
+            raise ReviewError('Target-only validation requires explicit final check recipes')
         if path=='.skill-tree/config/repository.json' and config.get('role')!='source':
             continue
         if type(config.get('schema')) is not int or config['schema']!=1 or not isinstance(config.get('recipes',{}),dict):
-            raise ReviewError('Invalid committed final validation target recipes')
+            raise ReviewError('Invalid final validation target recipes')
         for recipe in config.get('recipes',{}).values():
             if not isinstance(recipe,dict):
-                raise ReviewError('Invalid committed final validation target recipe')
+                raise ReviewError('Invalid final validation target recipe')
             link=recipe.get('delivery_validation')
             if path==delivery_only and link is None:
-                raise ReviewError('Target-only validation recipes require a committed final validation link')
+                raise ReviewError('Target-only validation recipes require a final validation link')
             if link is not None:
                 if (not isinstance(link,dict) or not isinstance(link.get('path'),str)
                         or not isinstance(link.get('check_id'),str) or not isinstance(recipe.get('argv'),list)):
-                    raise ReviewError('Invalid committed target delivery-validation link')
+                    raise ReviewError('Invalid target delivery-validation link')
                 required.append((link['path'],link['check_id'],recipe['argv']))
         if path=='.skill-tree/validation-recipes.json':
             optional=config.get('full_cycle_optional_checks',{})
@@ -2201,7 +2262,7 @@ def target_final_validation_policy(root, base):
             or any(not isinstance(check,str) or not re.fullmatch('[a-z][a-z0-9-]{0,63}',check) for check in ids)
             for ids in optional.values())):
         raise ReviewError('Full Cycle optional checks require suite paths and explicit check IDs')
-    return required, optional
+    return required, optional, hashlib.sha256(local).hexdigest() if local is not None else None
 
 
 def required_target_checks(store, snapshot):
@@ -2218,7 +2279,7 @@ def required_target_checks(store, snapshot):
         if (not snapshot.get('candidate_objects_required')
                 and ws.local_git(store.root,'cat-file','-e',base+'^{commit}',accepted=(0,1,128)).returncode):
             return []
-        return target_final_validation_policy(store.root,base)[0]
+        return target_final_validation_policy(store.root,base,snapshot['head'])[0]
 
 
 def effective_final_checks(state):
@@ -2226,11 +2287,17 @@ def effective_final_checks(state):
     return [check for check in state['checks'] if check['id'] not in excluded]
 
 
-def verify_full_cycle_suite(root, base, state):
-    required,optional=target_final_validation_policy(root,base)
+def verify_full_cycle_suite(policy, state):
+    required, optional, policy_sha = policy
+    if policy_sha is not None:
+        ids = [row[1] for row in required]
+        if len(set(ids)) != len(ids) or set(ids) != {row['id'] for row in state['checks']}:
+            raise ReviewError('Hidden final validation requires a distinct target recipe for every check')
     checks={check['id']:check['argv'] for check in effective_final_checks(state)}
     for _,check,argv in required:
         if checks.get(check)!=argv:
+            if policy_sha is not None:
+                raise ReviewError('Hidden suite must retain the exact target recipe check: '+check)
             raise ReviewError('Full Cycle suite must retain the committed target recipe check: '+check)
     if not checks or any(row['check_id'] not in optional.get(state['path'],[])
                         for row in state.get('exclusions',[])):
@@ -2258,9 +2325,9 @@ def declare_final_validation(store, record, snapshot, request, *, existing, payl
         raise ReviewError('Final validation declaration requires one exact definition path')
     if snapshot.get('state') in {'CLOSED', 'MERGED'}:
         raise ReviewError('Declare final validation before publication closes')
-    root, _, definition = final_validation_inputs(store, snapshot, request['path'])
+    _, _, definition, policy = final_validation_inputs(store, snapshot, request['path'])
     state = record.get('final_validation')
-    target_required=required_target_checks(store,snapshot)
+    target_required=policy[0]
     if full_cycle:
         excluded=request.get('exclude_checks',[])
         known={check['id'] for check in definition['checks']}
@@ -2280,9 +2347,10 @@ def declare_final_validation(store, record, snapshot, request, *, existing, payl
             definition['exclusions']=[{'check_id':check,'owner_instruction_sha256':instruction_hash}
                                       for check in sorted(excluded)]
     if full_cycle or target_required:
-        verify_full_cycle_suite(root,snapshot['base_oid'],definition)
+        verify_full_cycle_suite(policy, definition)
     if state is not None or (existing and not full_cycle and not target_required):
-        if (state is None or any(state.get(key) != value for key, value in definition.items())
+        if (state is None or state.get('policy_sha256') != definition.get('policy_sha256')
+                or any(state.get(key) != value for key, value in definition.items())
                 or state.get('exclusions',[])!=definition.get('exclusions',[])):
             raise ReviewError('The publication already binds a different final validation declaration')
         return
@@ -2303,11 +2371,12 @@ def verified_final_validation(store, record, snapshot, *, require_review=True):
     candidate = final_validation_candidate(record, snapshot)
     if require_review and (state.get('code_review') != candidate or unresolved_findings(record, snapshot, store)):
         raise FinalReviewRequired('Complete the current code review and resolve findings before final validation')
-    root, checkout, definition = final_validation_inputs(store, snapshot, state['path'])
-    if any(state.get(key) != value for key, value in definition.items()):
+    root, checkout, definition, policy = final_validation_inputs(store, snapshot, state['path'])
+    if (state.get('policy_sha256') != definition.get('policy_sha256')
+            or any(state.get(key) != value for key, value in definition.items())):
         raise ReviewError('Final validation definition differs from the original publication declaration')
-    if record.get('final_qualification') or required_target_checks(store,snapshot):
-        verify_full_cycle_suite(root,snapshot['base_oid'],state)
+    if record.get('final_qualification') or policy[0]:
+        verify_full_cycle_suite(policy, state)
         full_cycle_coverage(state,snapshot['changed_files'],state.get('coverage'))
     return root, candidate, checkout
 
@@ -2542,10 +2611,16 @@ def ready(record,snapshot,*,store=None):
     if record.get('final_qualification'):
         if record['final_qualification']['target_branch']!=snapshot['target_branch']:
             raise ReviewError('Full Cycle final qualification belongs to the original target')
-        if 'final_validation' not in record:
-            raise ReviewError('Full Cycle requires a committed final validation suite before readiness')
-    if 'final_validation' not in record and required_target_checks(store,snapshot):
-        raise ReviewError('The current target requires a committed final validation suite before readiness')
+    if 'final_validation' not in record:
+        full_cycle = record.get('final_qualification')
+        if full_cycle or required_target_checks(store,snapshot):
+            if store is not None and (store.root/DELIVERY_POLICY).is_file() and ws.local_git(
+                    store.root, 'check-ignore', '-q', '--', DELIVERY_POLICY, accepted=(0, 1),
+                    literal_pathspecs=False).returncode == 0:
+                raise ReviewError('Declare the hidden final validation suite before readiness')
+            if full_cycle:
+                raise ReviewError('Full Cycle requires a committed final validation suite before readiness')
+            raise ReviewError('The current target requires a committed final validation suite before readiness')
     if 'final_validation' in record:
         if record.get('inspection', {}).get('key') != review_key(snapshot):
             raise ReviewError('Inspect current provider discussions and checks before readiness')
