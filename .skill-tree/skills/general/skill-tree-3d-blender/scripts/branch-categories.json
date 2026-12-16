@@ -1,0 +1,4 @@
+[
+  "feature", "bugfix", "fix", "hotfix", "refactor", "perf", "docs", "test",
+  "build", "ci", "style", "chore", "maintenance", "release", "revert", "integration"
+]

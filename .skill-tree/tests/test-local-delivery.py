@@ -1480,7 +1480,7 @@ class LocalDeliveryTests(unittest.TestCase):
         self.start_reviewed_controller('next')
         self.assertEqual(self.run['workspace']['base_commit'],self.start_head)
         self.assertEqual(self.run['workspace']['base_branch'],'release/example')
-        self.assertEqual(self.run['workspace']['branch'], 'skill-tree/' + self.run['id'].lower())
+        self.assertEqual(self.run['workspace']['branch'], 'maintenance/selected-local-delivery')
         self.assertEqual(self.git(self.source, 'branch', '--show-current'), self.run['workspace']['branch'])
         self.assertEqual(self.git(self.root,'branch','--show-current'),'main')
         task=self.accept_scoped_source(self.tid)
@@ -1622,6 +1622,7 @@ class LocalDeliveryTests(unittest.TestCase):
         self.assertEqual(attempt['generated_conflicts'],[output]);self.assertEqual(attempt['conflicting_paths'],[])
         self.assertEqual(self.current_target('prepare',owner_instruction=owner,expected_target_head=advanced,generated_paths=[output]),attempt)
         aid=attempt['id'];area=Path(attempt['worktree'])
+        self.assertEqual(self.git(area,'branch','--show-current'), 'integration/merge-second-scoped-candidate')
         original_outputs=wf.current_target_outputs
         def interrupted_regeneration(*args):
             original_outputs(*args)

@@ -612,7 +612,7 @@ class DirectorUpgradeQualification(unittest.TestCase):
         worktree = self.base/'active-worktree'
         data = self.base/'controller.json'
         write_json(data,{'local_base':True,'local_base_authorization':'Isolated offline qualification',
-                         'base_branch':'main','branch':'fixture/active','worktree':str(worktree)})
+                         'base_branch':'main','branch':'test/active-upgrade','worktree':str(worktree)})
         result = run([sys.executable,'-I','-B',self.child/CORE_ENTRY,'start',self.child,'--id',selected,'--input',data])
         controller = json.loads(result.stdout)
         self.assertEqual(controller['id'],read(self.child/STATE)['run_registry']['claims'][selected])

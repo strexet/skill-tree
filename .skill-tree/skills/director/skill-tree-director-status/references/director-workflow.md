@@ -100,6 +100,8 @@ Run `operation-receipt` through Director Audit with the exact installation or Di
 
 Open the selected workspace and invoke `skill-tree-director`. Use the installed Setup entry with `project-menu` to read the current choices. For `project-preview` and `project-setup`, pass the Director directory and `--input` with a JSON file. For example, `{"kind":"new","name":"example"}` places the project in the workspace's `example/` folder. Supply `path` for a different location. For an existing project supply `{"kind":"existing","name":"site","path":"/absolute/path"}`. Show the proposed path, profile and hosts before applying the user's choice. The registration reports the verified child queue and source maintenance branch. Repeat the original project choice to verify the registration and refresh the owned project packages if the menu reports a Core routing upgrade.
 
+For new project maintenance work, use a short descriptive project name. For an opaque project ID, pass a readable `maintenance_subject` in preview and setup. For example, `"maintenance_subject":"payments"` selects `maintenance/repair-payments-workflows`. Repeated setup must preserve the registered branch. For directed implementation, select the change category and describe the actual correction or feature in `branch`, for example `bugfix/restore-login`. Never use a host namespace or task identifier.
+
 ## Preview first-time setup
 
 Use `setup-preview <absolute-director-root> --input <request.json>` with a `workspace` object to review first-time setup. The request contains a portable `director_id`, a workspace `kind` of `new` or `existing`, an explicitly selected `source`, and the selected `areas`. A source names an absolute local Skill Tree source `checkout` and a local `revision`. The source checkout must already match the selected revision and contain the exact committed package inputs. The coordinator selects the Director flavor.
@@ -226,10 +228,10 @@ Open `project-menu` in the dedicated Director service. Route the workspace opera
 To enable a hidden installation during an update, include a `hidden_install` map in the preview request. The following example changes only the first project.
 
 ```json
-{"projects":["example","second"],"hidden_install":{"example":"work/"}}
+{"projects":["example","second"],"hidden_install":{"example":"maintenance/"}}
 ```
 
-Only selected project IDs can receive a prefix. Omitted projects keep the existing profile setting. The installer requires a neutral branch prefix, untracked tooling directories, effective ignore rules and no instruction bridges. The project can use `.gitignore` or `.git/info/exclude`. A Director that predates the option needs the verified release helper for preview.
+Only selected project IDs can receive a prefix. Omitted projects keep the existing profile setting. The installer requires a neutral change category, untracked tooling directories, effective ignore rules and no instruction bridges. The project can use `.gitignore` or `.git/info/exclude`. A Director that predates the option needs the verified release helper for preview.
 
 Review the profile digests and each requested recipient's `hidden_install.before`, `hidden_install.after` and `hidden_install.ignore_check`. Each ignore entry identifies the path, source file, line and pattern. The seal binds the settings and effective rules. A changed rule requires a fresh preview before activation. Use the operation ID and seal for `update-apply` and `update-rollback`. Use the operation ID alone for `update-status`. Rollback restores the previous owned profile.
 

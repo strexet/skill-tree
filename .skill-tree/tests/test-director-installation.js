@@ -231,7 +231,7 @@ test('an owned upgrade preserves plugin bytes, queue and the stopped schema-3 ru
   const worktree = path.join(directory, 'recorded-worktree');
   const launched = core(project, 'start', {
     local_base: true, local_base_authorization: 'Disposable local fixture.', base_branch: 'develop',
-    branch: 'codex/director-install-fixture', worktree,
+    branch: 'test/director-install-fixture', worktree,
   }, ['--id', task]);
   const [program, ...options] = launched.profile_handoff.argv;
   const admitted = JSON.parse(pass(spawn(program, options)));
@@ -332,7 +332,7 @@ test('guided bootstrap applies only the reviewed projects and resumes a partial 
   const queue = core(existing, 'workspace-setup', {}).queue_id;
   const run = core(existing, 'start', {
     local_base: true, local_base_authorization: 'Disposable local fixture.', base_branch: 'develop',
-    branch: 'codex/retained-bootstrap-fixture', worktree: path.join(directory, 'active-worktree'),
+    branch: 'test/retained-bootstrap-fixture', worktree: path.join(directory, 'active-worktree'),
   }, ['--id', task]);
   const [program, ...options] = run.profile_handoff.argv;
   const admitted = JSON.parse(pass(spawn(program, options)));

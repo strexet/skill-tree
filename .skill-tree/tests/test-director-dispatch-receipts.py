@@ -69,7 +69,7 @@ class DispatchTests(unittest.TestCase):
     def start_request(self, suffix='lantern'):
         return {'director_dispatch': self.area, 'expected_source_hash': WF.file_hash(self.child().future),
                 'local_base': True, 'local_base_authorization': 'Disposable local fixture only.',
-                'base_branch': 'develop', 'branch': 'fixture/' + suffix, 'worktree': str(self.base / suffix)}
+                'base_branch': 'develop', 'branch': 'test/dispatch-' + suffix, 'worktree': str(self.base / suffix)}
 
     def observe(self, operation):
         return DISPATCH.observe(self.child(), {'operation': operation, 'director_dispatch': self.area})
