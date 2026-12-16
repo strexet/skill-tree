@@ -3885,7 +3885,7 @@ COMMIT_TRAILER=re.compile(r'([A-Za-z][A-Za-z0-9-]{0,63}): (\S[^\r\n]{0,255})')
 
 
 def commit_trailers(value):
-    """Validate caller trailers appended after the Core Skill-Tree-Task trailer."""
+    """Validate caller trailers and reserve the optional Core task trailer."""
     if value is None:
         return []
     if (not isinstance(value,list) or len(value)>8 or len(set(value))!=len(value)

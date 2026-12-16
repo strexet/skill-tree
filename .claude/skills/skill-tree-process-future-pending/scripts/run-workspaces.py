@@ -14,7 +14,8 @@ import stat
 import subprocess
 import tempfile
 from threading import Timer
-from time import monotonic, sleep
+from time import monotonic, sleep, perf_counter_ns
+from contextvars import ContextVar
 import unicodedata
 import uuid
 
@@ -408,9 +409,35 @@ def launch_base(root, payload):
     return branch(root,payload['base_branch']) if 'base_branch' in payload else integration_branch(root)
 
 
+def hidden_install(root):
+    path = Path(root) / PROFILE_FILE
+    if not path.exists() and not path.is_symlink():
+        return None
+    if path.resolve() != path or not path.is_file():
+        raise RunError('The installation profile must be a regular project file')
+    profile = json.loads(path.read_bytes())
+    if 'hidden_install' not in profile:
+        return None
+    policy = profile['hidden_install']
+    if (profile.get('project_root') != str(root) or not isinstance(policy, dict)
+            or set(policy) != {'branch_prefix'} or not isinstance(policy['branch_prefix'], str)
+            or not policy['branch_prefix']):
+        raise RunError('Verify the hidden installation profile for this checkout')
+    return policy
+
+
+def require_neutral(value):
+    if re.search(r'skill[._ -]*tree', value, re.I):
+        raise RunError('A hidden installation requires neutral branch names, task titles and trailers')
+
+
 def working_branch(root, run_id, payload):
-    name = payload.get('branch', payload.get('branch_prefix', 'skill-tree/') + run_id.lower())
-    return branch(root, name)
+    policy = hidden_install(root)
+    prefix = 'skill-tree/' if policy is None else policy['branch_prefix']
+    name = branch(root, payload.get('branch', payload.get('branch_prefix', prefix) + run_id.lower()))
+    if policy is not None:
+        require_neutral(name)
+    return name
 
 def workspace_identity(store, rid, payload, existing=False, launch=None, defer_fetch=False):
     if launch is not None:
@@ -1530,16 +1557,78 @@ def resource(store, payload):
 METADATA_LOCK_WAIT_SECONDS = 3
 
 
-def acquire_metadata_lock(path, *, wait_seconds):
-    deadline = monotonic() + wait_seconds
-    while True:
+_writer_trace = ContextVar('writer_trace', default=None)
+
+
+def writer_result(error):
+    trace = _writer_trace.get()
+    if trace is not None:
+        trace['result'] = getattr(error, 'lock_kind', None) or getattr(error, 'writer_result', 'error')
+
+
+@contextmanager
+def observe_writer(command, operation_id, run_id, attempt, sink):
+    """Emit one bounded record after cleanup. Never include request or exception text."""
+    def opaque(value):
+        return hashlib.sha256(value.encode()).hexdigest() if value else None
+    trace = dict(schema=1, command=command, operation_id=opaque(operation_id), run_id=opaque(run_id),
+                 attempt=attempt, locks=0, probes=0, wait_ns=0, hold_ns=0, result='success')
+    token = _writer_trace.set(trace)
+    start = perf_counter_ns()
+    try:
+        yield
+    except BaseException as error:
+        writer_result(error)
+        raise
+    finally:
+        _writer_trace.reset(token)
+        end = perf_counter_ns()
+        trace.update(start_ns=start, end_ns=end, total_ns=end-start)
+        trace['other_ns'] = end-start-trace['wait_ns']-trace['hold_ns']
         try:
-            return os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        except FileExistsError:
-            remaining = deadline - monotonic()
-            if remaining <= 0:
-                raise
-            sleep(min(0.1, remaining))
+            sink(trace)
+        except Exception:
+            pass  # An optional diagnostic failure must never replay a write.
+
+
+def release_observed_lock():
+    trace = _writer_trace.get()
+    if trace is not None and trace.get('depth'):
+        trace['depth'] -= 1
+        if not trace['depth']:
+            trace['hold_ns'] += perf_counter_ns() - trace.pop('acquired')
+            del trace['depth']
+
+
+def acquire_metadata_lock(path, *, wait_seconds):
+    trace = _writer_trace.get()
+    if trace is not None:
+        start = perf_counter_ns()
+        if trace.get('depth'):
+            trace['hold_ns'] += start - trace['acquired']
+    deadline = monotonic() + wait_seconds
+    try:
+        while True:
+            if trace is not None:
+                trace['probes'] += 1
+            try:
+                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise
+                sleep(min(0.1, remaining))
+            else:
+                if trace is not None:
+                    trace['locks'] += 1
+                    trace['depth'] = trace.get('depth', 0) + 1
+                return fd
+    finally:
+        if trace is not None:
+            end = perf_counter_ns()
+            trace['wait_ns'] += end - start
+            if trace.get('depth'):
+                trace['acquired'] = end
 
 
 def lock_error_details(error, command, *, action=None):
@@ -1564,6 +1653,7 @@ def publication_lock(root, remote, target, *, wait_seconds=0):
         yield
     finally:
         path.unlink(missing_ok=True)
+        release_observed_lock()
 
 def requires_worktree_locator(run):
     delivery = run.get('delivery', {})
@@ -2026,13 +2116,18 @@ def task_review_identity(baseline, candidate, task_content):
 
 def create_task_commit(root, baseline, candidate, task_id, title, trailers=()):
     signing=local_git_policy(root, merge=False, signed=True)
-    message = f'{title}\n\nSkill-Tree-Task: {task_id}' + ''.join('\n' + trailer for trailer in trailers)
+    if hidden_install(root) is None:
+        trailers = [f'Skill-Tree-Task: {task_id}', *trailers]
+    else:
+        for value in (title, *trailers):
+            require_neutral(value)
+    message = title + ('\n\n' + '\n'.join(trailers) if trailers else '')
     return local_git_text(root, 'commit-tree', candidate['tree'], signing, '-p', baseline['head'], '-m', message)
 
 
 @contextmanager
 def prepare_ref_update(root, source_head, commit, hooks):
-    args = local_git_args(root, '-c', f'core.hooksPath={hooks}', 'update-ref', '-m', 'Skill Tree task commit', '--stdin')
+    args = local_git_args(root, '-c', f'core.hooksPath={hooks}', 'update-ref', '-m', 'Task commit', '--stdin')
     with subprocess.Popen(args, env=local_git_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, text=True) as process:
         timer = Timer(45, process.terminate)
@@ -2366,7 +2461,7 @@ def local_git_lock(path):
 @contextmanager
 def local_ref_transaction(root, hooks, source_ref, source_head, target_ref, target_head, merge, verify_refs=()):
     args = local_git_args(root, '-c', f'core.hooksPath={hooks}', 'update-ref', '-m',
-                          'Skill Tree local merge', '--stdin')
+                          'Local merge', '--stdin')
     with subprocess.Popen(args, env=local_git_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, text=True) as process:
         timer = Timer(45, process.terminate)

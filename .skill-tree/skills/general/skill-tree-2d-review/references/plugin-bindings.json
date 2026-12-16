@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "3f350fd344d2fd778782d3104cb41d0790479d1d1d490f695e4560f337673235",
+  "identity": "0b193f9095e82b280d7fb1e024d78bc245546f1d6c8ac3a0bb041cfdbf035ed3",
   "operation": "skill-tree-2d-review",
   "operations": {
     "skill-tree-2d": {
@@ -3754,7 +3754,7 @@
     "references/decision-governance.md": "b439f907bcde47001234ac4a15b5d1c28f14f4869969b2d09c4eb90b432dd43e",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
-    "references/project-profile.md": "fcb5dda9dd93f204fbf50822978c9f72e45e5cc70bc98905fc1561e93dfd8258",
+    "references/project-profile.md": "d96273ad5816fef5a8b93e596f4195764360b88a14222f878b180aea834c9d41",
     "references/validation-policy.md": "9dd9129dd7e5d50f038ab8c3b4f43b9d435b50e9f26fdc8f8f664d50542068cb",
     "scripts/2d-art-review.py": "86205735e9db78c380e17a892cb21db27cb71a0129d2b8adb7bf80d57b3fc99f",
     "scripts/2d-brief.py": "370ad1bc19936f68e7296dcabf123f1d0a3a4715004d4fb19730e7297b6e556b",
@@ -3781,10 +3781,10 @@
     "scripts/plugin-registry.js": "7aefa14eab27e35d9687842e1d2ed0b2b5fc52c8dad4ccb1c0c6fa71ecdf7005",
     "scripts/plugin-runtime.js": "62caaa416cb4f375fef45edb71c1cbe3b2f9c0acb734a95e0b9099470cf6c8a5",
     "scripts/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
-    "scripts/run-workspaces.py": "eec56437b3cba1767ae143ea813d57caa796e87da19a0108a58b1df2e5a13a45",
+    "scripts/run-workspaces.py": "270b44558f60675be6a1f785a88c38515fd39e8ad8c93aa1a087d1b74fd0eac0",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "1745a2bbe090e67c79ea787f60cb9467b5d14be27c95f93355f54cc79f39b534",
-    "scripts/workflow-state.py": "94f644665fbe704bafb4cda986c514bf71bdab6e64c381f0b0aa7f54aa794475"
+    "scripts/workflow-state.py": "61c736b08add662fa73a9420018a9418338465278a061067e8e803e5a5a39466"
   },
   "packages": {},
   "parameter_defaults": {},
