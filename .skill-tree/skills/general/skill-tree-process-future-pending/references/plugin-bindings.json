@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "34860e2acb608dba6f51927a53646310bda6e5b911d9e3b29cc92cc664faf2bd",
+  "identity": "ea285a221c348a1aaa0724845f0feab72a17eb6f99fee663adce98d8b6e293ab",
   "operation": "skill-tree-process-future-pending",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "ac07900756d15f0e69bd6e4cfe2cb967b55ec91b1e5fc448d1a2df39c498b53a",
     "agents/openai.yaml": "9c213332d595206b3757ae4452a4e0e73acccce3b36a3b992f855ae317aa1bbb",
-    "references/decision-governance.md": "262d989d556c0fbd978378c96202afc2da4efd16e783a8692e43ea7b14e8d861",
+    "references/decision-governance.md": "b439f907bcde47001234ac4a15b5d1c28f14f4869969b2d09c4eb90b432dd43e",
     "references/document-rules.md": "1c2d6814ca2b6697b5a544262ea4016be33bd0fa4c23ee0a95d81d908b566691",
     "references/future-workflow.md": "ecb5628f5be8678325d0cb5105ee9bee2c4538f8f598286aaa5085539e2aef2f",
     "references/history-retention.md": "e1d3c3f0a876441b6fbfecaf4394ae6216cf735905205ee5549a0846fb72aedb",
@@ -3765,7 +3765,7 @@
     "references/workflow-observations.md": "5fdf62e63a1fdc94095b42a1d4d6bf1b1d815fb66c1d34396969cbeefb837d6f",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "e74ed24014d8ac9b8d7ce4c750906bf2e9f6a7b87bdd340ac5b664a000ab3bd3",
-    "scripts/decision-orchestration.py": "bde4973756be60f7faa2c64059aabced96665cef3c9bfadde861418649cfbe30",
+    "scripts/decision-orchestration.py": "0bf087c78e537da2538dcc7b6b8bf38aba3e2eb78d67a5edb10fe992151b3b84",
     "scripts/director-dispatch.py": "6022c6ae8cbad41fda26b4349535a12b21b83bc9f7fef0e43f4fe19a072a24d0",
     "scripts/package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
     "scripts/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",

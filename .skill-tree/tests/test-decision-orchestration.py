@@ -390,6 +390,28 @@ class OrchestrationTests(unittest.TestCase):
     def test_absent_host_capability_is_visible_without_manual_fallback(self):
         frame=self.change(self.start(capabilities={'independent_actors':False}),'question',question=self.question(),purpose='decision');self.assertEqual(self.action(frame)['action'],'prerequisite');self.assertEqual(frame['mode'],'auto');self.assertIsNone(frame['acceptance'])
 
+    def test_actor_result_requires_the_prepared_digest_on_the_same_attempt(self):
+        frame = self.change(self.start(), 'question', question=self.question(), purpose='decision')
+        preview = self.action(frame)
+        frame = self.prepare(frame)
+        waiting = self.action(frame)
+        self.assertNotEqual(preview['input_digest'], waiting['input_digest'])
+        self.assertEqual(waiting['input_digest'], frame['prepared_actor']['input_digest'])
+        before = self.snapshot()
+        stale = {**waiting, 'input_digest': preview['input_digest']}
+        with patch.object(self, 'action', return_value=stale), self.assertRaises(flow.OrchestrationError) as refusal:
+            self.answer(frame)
+        self.assertEqual(self.snapshot(), before)
+        message = str(refusal.exception)
+        for field in ('input_digest', 'wait-actor', 'attempt_id'):
+            self.assertIn(field, message)
+        for source in (preview, waiting):
+            self.assertNotIn(source['input_digest'], message)
+
+        answered = self.answer(frame)
+        self.assertEqual(list(answered['actor_requests']), [waiting['attempt_id']])
+        self.assertEqual(self.change(answered, 'accept-decision')['acceptance']['answer'], 'accept')
+
     def test_creation_identity_and_sealed_input_are_current(self):
         frame=self.change(self.start(),'question',question=self.question(),purpose='decision');action=self.action(frame);before=self.snapshot();actor=self.actor()
         for extra in [{'input_digest':'0'*64},{'creation_evidence':self.creation({**actor,'context_id':'counterfeit'})}]:

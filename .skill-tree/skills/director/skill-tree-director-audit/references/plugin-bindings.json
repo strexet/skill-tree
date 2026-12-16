@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "0667fbb49ec5548a9bdd4327ee28f1de2068986dcd9114faa6c220f593784a85",
+  "identity": "17490485ae68dd948fc84b3fc64b1cd16e4d3899f6b196c1391a025211ce1215",
   "operation": "skill-tree-director-audit",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "6c30a766f1f7a8fbdd08cdf8e4a00e1f341fe53eb541505fbadbe7f604a49a37",
     "agents/openai.yaml": "8a366400c980d7f4bc6ab27694b7dbb1d957283f2dcfdd835c4530f3a40b8a81",
-    "references/decision-governance.md": "262d989d556c0fbd978378c96202afc2da4efd16e783a8692e43ea7b14e8d861",
+    "references/decision-governance.md": "b439f907bcde47001234ac4a15b5d1c28f14f4869969b2d09c4eb90b432dd43e",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/director-capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
     "references/director-workflow.md": "bfaf09e0c7be39f1da724f9553e4eb03b97f640c347b6d2c91434ed4855406ed",
@@ -3779,7 +3779,7 @@
     "scripts/runtime/common/scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/runtime/common/scripts/context-search.py": "6fd5830f2be9d707dab5347fdcf1c01be8716dc8ce5f183c3120e9af28e2f4f0",
     "scripts/runtime/common/scripts/decision-governance.py": "e74ed24014d8ac9b8d7ce4c750906bf2e9f6a7b87bdd340ac5b664a000ab3bd3",
-    "scripts/runtime/common/scripts/decision-orchestration.py": "bde4973756be60f7faa2c64059aabced96665cef3c9bfadde861418649cfbe30",
+    "scripts/runtime/common/scripts/decision-orchestration.py": "0bf087c78e537da2538dcc7b6b8bf38aba3e2eb78d67a5edb10fe992151b3b84",
     "scripts/runtime/common/scripts/director-audit.py": "9de973263ff7fd4b7816b16230516f63f699af06cfb5c9bf7ef72c6659db4bc7",
     "scripts/runtime/common/scripts/director-dispatch.py": "6022c6ae8cbad41fda26b4349535a12b21b83bc9f7fef0e43f4fe19a072a24d0",
     "scripts/runtime/common/scripts/director-handoff.py": "73746f063f2c00a94d64ebed9307d736cddcf9d9b232005edb38c680bc6c5bd6",
