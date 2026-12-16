@@ -17,6 +17,12 @@ GAPS = ('product-source-behavior', 'native-runtime', 'arbitrary-logs')
 UNAVAILABLE = (ValueError, OSError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired)
 
 
+MISSING_AGENTS = frozenset({
+    'Missing AGENTS.md',
+    'Missing manifest file: AGENTS.md. Restore the declared file from a matching source revision or backup.',
+})
+
+
 def child_response(checkout):
     # Run the independently invoked validator from the reviewed Director copy.
     # Its inputs and cwd are the child project. A fresh cache prefix avoids
@@ -122,7 +128,9 @@ class WorkspaceAudit:
             return {**project, 'auditor': audit, 'status': 'unavailable', 'reason': 'child-audit-scope-changed'}
         # Raw diagnostics stay in the child. A digest binds actual stdout.
         verdict = 'pass' if response['ok'] else 'findings'
-        result = {'verdict': verdict, 'error_count': len(response['errors']),
+        missing = inputs['AGENTS.md'] is None and not MISSING_AGENTS.isdisjoint(response['errors'])
+        result = {'verdict': verdict, 'finding_codes': ['missing-agents-file'] if missing else [],
+                  'error_count': len(response['errors']),
                   'warning_count': len(response['warnings']), 'stdout_sha256': wf.digest(capture.stdout)}
         return {**project, 'auditor': audit, 'status': 'observed', 'result': result}
 

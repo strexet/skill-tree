@@ -396,8 +396,12 @@ def actor_scope(frame):
         sealed = request['input']
         if sealed['role'] != 'owner':
             actors.append({'role': sealed['role'], **sealed['actor'], 'attempt_id': request['attempt_id']})
-    return {'operation_id': frame['id'], 'phase': frame['phase'], 'revision': frame['revision'],
-            'orchestration_hash': frame['orchestration_hash'], 'actors': actors}
+    scope = {'operation_id': frame['id'], 'phase': frame['phase'], 'revision': frame['revision'],
+             'orchestration_hash': frame['orchestration_hash'], 'actors': actors}
+    if frame['context'].get('kind') == 'task':
+        scope.update(task_ids=deepcopy(frame['context'].get('task_ids')), run_id=frame['context'].get('run_id'),
+                     required_checks=deepcopy((frame.get('plan') or {}).get('required_checks')))
+    return scope
 
 
 def scoped_frontier(action):
@@ -409,9 +413,12 @@ def scoped_frontier(action):
                   expected_orchestration_hash=frame['orchestration_hash'])
     if action.get('acceptance'):
         result['acceptance'] = reference(action['acceptance'])
+        result['accepted_answer'] = deepcopy(action['acceptance']['answer'])
     if action['action'] not in {'delegate', 'ask-owner', 'wait-actor', 'wait-owner'}:
         return result
     sealed = action['input']
+    if action['action'] == 'wait-actor':
+        result['actor'] = deepcopy(sealed['actor'])
     result['input'] = {key: deepcopy(sealed[key]) for key in
                        ('role', 'context', 'question', 'authority', 'prior_role_results')}
     if frame['question_purpose'] == 'plan':

@@ -65,10 +65,63 @@ Standalone general/web/unity fixtures exercise the registered core operation set
 
 Installation consent, package ownership, publication authorization, required checks and external approvals remain separate from delegated decisions. New actor/default-mode activation follows current qualification and the owned stopped-handoff snapshot refresh. Optional plugins add only explicitly configured obligations; core-only installations create no external-plugin hold.
 
+## Reviewer continuity measurements
+
+A reviewer comparison pins the complete candidate, authority, checks, outstanding findings and owner stops. A fresh reviewer retrieves required evidence against the sealed digest. A stale digest or a missing obligation invalidates the pair. Record real inactivity from the end of the prior review to the next dispatch. Alternate retained and fresh reviewers within each pause group. The 300 second split describes the sample only.
+
+Record reviewer turns and coordinator dispatch separately from complete operation totals. Include delegated requests, repeated retrieval and final acceptance in the complete interval. Missing counters or prices keep the cost comparison open. A quality regression or an increased measured cost prevents a routing recommendation.
+
 ## Scoped role handoff and local transitions
 
 Use `orchestration-drive` as the ordinary host entry point after recording a question or an actual role result. Supply the orchestration ID, the inspected queue hash when a queue exists, and the selected run ID for an admitted worker. The driver applies eligible decision and plan acceptances using the existing guarded writers. The driver stops for an independent resolver, critic, arbiter, owner, required check, implementation, review, recovery or a prerequisite. Repeating the call observes the committed frontier after interruption.
 
 Create a fresh role context and prepare the original attempt. Send the prepared frontier's `input` and retain the sealed `input_digest` for the return. The scoped input contains the actual question, options, authority, applicable plan or finding and preceding role results. `orchestration-handoff` reads the complete sealed envelope by orchestration ID and current input digest. A changed attempt or execution snapshot requires ordinary reconciliation. The optional plan reference `sha256-file:<relative path>` binds the plan digest to a file in the selected checkout. A waiting plan reviewer can request `material: "plan"` through the same handoff to fetch the verified UTF-8 text. Changed or missing bytes require a revised plan. Read-only `orchestration-next` and `orchestration-drive` then report `plan_superseded` with the recorded digest as a prerequisite and deliver no actor input. When `orchestration-plan` replaces the stale plan while a question is still unanswered, the plan event records `superseded_decision` with the decision ID and both plan digests.
 
+### Recording a critic verdict
+
+For `orchestration-record-actor`, record the critic verdict in `result.status`. Use `agree` for agreement or `disagree` for disagreement. Include the observed public rationale in `result.rationale`. For agreement, omit `result.answer` or copy the exact option ID from `input.prior_role_results.resolver.result.answer`. The resolver and arbiter use `answered` for an option selection.
+
+For example, a critic agreeing with a resolver who selected `accept` can return the following `result` object.
+
+```json
+{"status":"agree","answer":"accept","rationale":"The plan covers the selected task and preserves the required checks."}
+```
+
+After a rejected result, run `orchestration-drive` again. If the original attempt remains pending with the same sealed input, correct the fields and resubmit the observed verdict with the original actor evidence. Reconcile any uncertain outcome before retrying.
+
+### Resuming plan and finding decisions
+
+Check the installed `workflow-state.py --help` for both `orchestration-drive` and `orchestration-handoff`. Four inspected 0.16.2 packages expose both commands. The inspected 0.14.0 package lacks both. An older host must stop and request a compatible owned package or use the existing supported manual transitions under the current authority. Never install an upgrade from a handoff. No active repository consumer requires a temporary role script. Private adapters remain outside the operation.
+
+Use the installed helper with the current root and the original run ID where applicable. Retain the source hash for queue mutations. Use the returned orchestration revision and hash on each guarded write.
+
+1. Submit research and `orchestration-plan` with the current digest, reference and required checks. Submit `orchestration-question` for the plan. Call `orchestration-drive` and stop at the required role or owner.
+2. On delegation, use `orchestration-prepare-actor` with the original decision hash, input digest and real creation evidence. Repeat the drive after interruption. A waiting frontier returns the same attempt, sealed digest and original `actor` on current packages. Use `orchestration-handoff` with the orchestration ID and digest for the complete input, including the actor on packages lacking the projection. Use the optional plan material request only for a hash-bound plan. Reconcile an uncertain return against the original attempt.
+3. Submit `orchestration-record-actor` with the exact identity, attempt, sealed digest, decision hash and observed evidence. Drive again. A significant choice requires an independent critic. Disagreement requires arbitration. Wait for actual owner input on the owner route.
+4. Stop for implementation, actual checks and full review. After a finding question, repeat the role steps. Use the accepted `accepted_answer` and separate `acceptance` reference for `orchestration-resolve` against the original finding. On older projections, read the current accepted frame to verify the disposition. A fix needs `orchestration-fix`, checks for the new identity and a current re-review. A stale plan, unknown effect or unresolved finding prevents readiness.
+
+Four alternating pairs of in-process fixture replays reached equal ready outcomes with matching identities, checks and findings. Each arm made 43 outer dispatcher calls including interruption and refusal probes. Explicit writes took 0.824–0.825 seconds with a median of 0.824 seconds. The driver took 1.207–1.251 seconds with a median of 1.231 seconds. Both arms used zero temporary role scripts. The driver supplies the original actor and disposition in the scoped return. Model requests and savings remain unknown. Synthetic role decisions provide no native host qualification.
+
 For measurement, capture the complete host request streams for the coordinator and every delegated context. `orchestration-usage-scope` supplies the exact recorded actor inventory including earlier attempts. The Full Cycle and Director Run packages carry `scripts/workflow-usage.py` for privacy-preserving capture and paired replay. Compare accepted, equivalent operations with the same model and reconcile independent host totals. A provider field without a measurement stays unknown.
+
+## Mixed sessions and closed workers
+
+Run `workflow-usage.py census <project-log-directory> --start <inclusive> --end <exclusive>` with timezone-aware timestamps. Additional project directories can follow the first directory. Keep the original read-only log inventory and completion sidecars local. For a fixed local inventory, pass the selected paths as `sources` to `census`. Preserve original sidecar modification times. Schema 2 publishes aggregate counts only.
+
+The mixed view counts one vector per provider and response ID. Fresh input excludes cache creation and cache reads. Equal copies across contexts count once globally in the ambiguous bucket and contribute to no actor. Conflicting vectors yield unknown counters. Missing counters remain unknown. A worker requires a positive `finished` marker with a sidecar timestamp after or at the last observed event and before cutoff. Partial logs and workers reopened after the marker lack confirmed closure. A turn boundary followed by a new request counts as a resume. Only explicit retry links count as retries. A zero link count leaves unmarked retries unknown.
+
+Join request IDs to response references. Measure elapsed seconds by merging overlapping intervals from the start to the last response block in the same file. Worker time covers matched intervals in closed files, including intervals with ambiguous token ownership. Unmatched starts and invalid intervals contribute no invented duration. Coverage gaps remain visible. Census totals never establish cost per accepted operation. Task-bound replay requires the exact actor inventory, independent host totals, current accepted frame, completed run receipt, matching task outcomes and passing check receipts with evidence. A task name in a transcript grants no attribution.
+
+A fixed local sample from `2026-12-09T00:00:00Z` through the exclusive cutoff `2026-12-15T07:43:27Z` covered five parent logs and 268 finished worker logs. The 42,745 metered rows represented 23,126 responses. Six responses crossed contexts with equal counters. Of 23,242 request starts, 116 lacked a metered response. The sample contained 615 resumes across 169 workers. Observed elapsed unions measured 122,069.63 seconds overall and 109,698.02 seconds in closed worker logs.
+
+| Population | Responses | Fresh input | Cache creation | Cache read | Output |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mixed | 23126 | 49668 | 150094714 | 4394078541 | 17396902 |
+| Closed workers with unique ownership | 18887 | 39238 | 134071294 | 3414360123 | 14917011 |
+| Ambiguous | 6 | 12 | 146015 | 376232 | 3031 |
+
+The mixed total of 4,561,619,825 tokens includes cache reads. The separate project history contains 78 completed runs and 96 distinct tasks in the window. Matching operation receipts and independent host reconciliation remain unavailable for the sample. Billing and savings remain unknown.
+
+## Repeated observations
+
+Where available, a host can preserve a private checkpoint for the same operation, actor, scope and generation. Suppress only an acknowledged, unchanged observation. Keep the full sealed role input, prior answers, rationale, evidence, obligations, authority and outstanding exceptions. Return to the ordinary detailed request on a gap. For orchestration-drive the optional expected_orchestration_hash binds the initial decision to the inspected frame. The current queue guard and the ordinary writer checks still apply.

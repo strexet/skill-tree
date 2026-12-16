@@ -1057,6 +1057,7 @@
       "runtime/common/scripts/director-handoff.py": "common/scripts/director-handoff.py",
       "runtime/common/scripts/director-objectives.py": "common/scripts/director-objectives.py",
       "runtime/common/scripts/context-search.py": "common/scripts/context-search.py",
+      "runtime/common/scripts/director-package-update.py": "common/scripts/director-package-update.py",
       "runtime/common/scripts/director-plan-adapters.py": "common/scripts/director-plan-adapters.py",
       "runtime/common/scripts/director-plans.py": "common/scripts/director-plans.py",
       "runtime/common/scripts/director-questions.py": "common/scripts/director-questions.py",
@@ -1087,6 +1088,8 @@
       "runtime/tests/fixtures/director/story/carry-hand.json": "tests/fixtures/director/story/carry-hand.json",
       "runtime/lib/api-contract-locks.js": "lib/api-contract-locks.js",
       "runtime/lib/development-policies.js": "lib/development-policies.js",
+      "workflow-focus.py": "common/scripts/workflow-focus.py",
+      "workflow-review.py": "common/scripts/workflow-review.py",
       "workflow-usage.py": "common/scripts/workflow-usage.py"
     }
   },
@@ -1311,6 +1314,8 @@
       "api-contract-locks.js": "lib/api-contract-locks.js",
       "development-policies.js": "lib/development-policies.js",
       "validate-future-document.py": "common/scripts/validate-future-document.py",
+      "workflow-focus.py": "common/scripts/workflow-focus.py",
+      "workflow-review.py": "common/scripts/workflow-review.py",
       "workflow-usage.py": "common/scripts/workflow-usage.py"
     }
   },
@@ -1460,7 +1465,10 @@
       "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "api-contract-locks.js": "lib/api-contract-locks.js",
-      "development-policies.js": "lib/development-policies.js"
+      "development-policies.js": "lib/development-policies.js",
+      "workflow-focus.py": "common/scripts/workflow-focus.py",
+      "workflow-review.py": "common/scripts/workflow-review.py",
+      "workflow-usage.py": "common/scripts/workflow-usage.py"
     }
   },
   "skill-tree-implement-next-future-task": {
@@ -1497,7 +1505,10 @@
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "build-candidate.py": "common/scripts/build-candidate.py",
-      "workflow-state.py": "common/scripts/workflow-state.py"
+      "workflow-state.py": "common/scripts/workflow-state.py",
+      "workflow-focus.py": "common/scripts/workflow-focus.py",
+      "workflow-review.py": "common/scripts/workflow-review.py",
+      "workflow-usage.py": "common/scripts/workflow-usage.py"
     }
   },
   "skill-tree-narative": {
@@ -1664,7 +1675,10 @@
       "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "api-contract-locks.js": "lib/api-contract-locks.js",
-      "development-policies.js": "lib/development-policies.js"
+      "development-policies.js": "lib/development-policies.js",
+      "workflow-focus.py": "common/scripts/workflow-focus.py",
+      "workflow-review.py": "common/scripts/workflow-review.py",
+      "workflow-usage.py": "common/scripts/workflow-usage.py"
     }
   },
   "skill-tree-process-future-pending": {
@@ -1700,7 +1714,10 @@
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "validate-future-document.py": "common/scripts/validate-future-document.py",
       "build-candidate.py": "common/scripts/build-candidate.py",
-      "workflow-state.py": "common/scripts/workflow-state.py"
+      "workflow-state.py": "common/scripts/workflow-state.py",
+      "workflow-focus.py": "common/scripts/workflow-focus.py",
+      "workflow-review.py": "common/scripts/workflow-review.py",
+      "workflow-usage.py": "common/scripts/workflow-usage.py"
     }
   },
   "skill-tree-repo-documentation": {
@@ -1819,7 +1836,10 @@
       "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "api-contract-locks.js": "lib/api-contract-locks.js",
-      "development-policies.js": "lib/development-policies.js"
+      "development-policies.js": "lib/development-policies.js",
+      "workflow-focus.py": "common/scripts/workflow-focus.py",
+      "workflow-review.py": "common/scripts/workflow-review.py",
+      "workflow-usage.py": "common/scripts/workflow-usage.py"
     }
   },
   "skill-tree-whats-next": {
