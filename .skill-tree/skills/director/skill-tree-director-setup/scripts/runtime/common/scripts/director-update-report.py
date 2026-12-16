@@ -35,7 +35,7 @@ def bind_original(path, queue_id):
                'Select the canonical owning checkout of the original queue')
     metadata, _ = D._read(root, '.skill-tree/config/repository.json')
     D._require(metadata and metadata.get('role') == 'source'
-               and D.WS.local_git_text(root, 'rev-list', '--max-parents=0', 'HEAD') == SOURCE_GENESIS,
+               and D.WS.root_commits(root, local=True) == SOURCE_GENESIS,
                'The selected checkout does not own the original Skill Tree repository lineage')
     return {'path': str(root), 'queue_id': queue_id, 'repository_id': repository, 'owner': owner}
 
