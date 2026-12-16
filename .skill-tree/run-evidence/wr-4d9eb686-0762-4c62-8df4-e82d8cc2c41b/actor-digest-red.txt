@@ -1,0 +1,5 @@
+Expected failure before the fix
+FAIL: test_actor_result_requires_the_prepared_digest_on_the_same_attempt (__main__.OrchestrationTests.test_actor_result_requires_the_prepared_digest_on_the_same_attempt)
+AssertionError: 'input_digest' not found in 'Result does not match the sealed original actor input'
+Ran 1 test in 0.035s
+FAILED (failures=1)

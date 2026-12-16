@@ -1,0 +1,5 @@
+Expected failure before the fix
+FAIL: test_full_cycle_before_keeps_pending_ids_out_of_request_context (__main__.PluginInvocationTests.test_full_cycle_before_keeps_pending_ids_out_of_request_context)
+AssertionError: 'request' not found in 'context must retain distinct actual task or pending identities'
+Ran 1 test in 0.080s
+FAILED (failures=1)

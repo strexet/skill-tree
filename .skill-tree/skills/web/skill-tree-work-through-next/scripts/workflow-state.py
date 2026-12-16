@@ -10519,6 +10519,10 @@ def review_check_evidence(store,identity,scope,state=None):
         entry=state['task_progress'].get(tid,{})
         baseline=entry.get('task_git_baseline');candidate=entry.get('task_git_candidate')
         recovery_head=(entry.get('task_git_attempt') or {}).get('commit')
+        if (entry.get('stage') == 'awaiting-validation' and not candidate
+                and worker_commit_model(state['active_run'] or {}, entry)['kind'] == 'external-commit'):
+            raise WorkflowError('An external-commit task has no sealed Core candidate for check reuse. '
+                                'Run fresh review checks and submit results through orchestration-checks.')
         if (not baseline or not candidate or entry.get('stage')!='awaiting-validation'
                 or workspaces.task_review_identity(baseline,candidate,task['body'])!=identity
                 or workspaces.task_commit_candidate(store.source_root,baseline,candidate['paths'],
