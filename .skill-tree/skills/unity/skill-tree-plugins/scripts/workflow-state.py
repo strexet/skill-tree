@@ -83,6 +83,10 @@ class WorkflowError(ValueError):
     pass
 
 
+class StaleWriterInput(WorkflowError):
+    writer_result = 'stale'
+
+
 class WriterLockBusy(WorkflowError):
     lock_kind = 'queue-writer'
 
@@ -662,6 +666,7 @@ class Store:
         finally:
             self._writer_active=False;self._hook_preflights={};self._hook_active_admissions=[];self._hook_business_committed=False
             path.unlink(missing_ok=True)
+            workspaces.release_observed_lock()
     def replace(self,path,content):
         path.parent.mkdir(parents=True,exist_ok=True)
         fd,temp=tempfile.mkstemp(prefix='transaction-',dir=path.parent)
@@ -1003,7 +1008,7 @@ class Store:
         return {task['id']:digest(task['body'].encode()) for task in parse(text) if task['id'] in ids}
 
     def guard(self,expected):
-        if expected and file_hash(self.future)!=expected: raise WorkflowError('Source changed since inspection; reread selected task')
+        if expected and file_hash(self.future)!=expected: raise StaleWriterInput('Source changed since inspection; reread selected task')
 
 def validate_run(run):
     required={'id','mode','snapshot','root_task_id','current_task_id','phase','required_ids','deferred_ids','pending_ids','processing_results','completed_ids','limits','next_action','stop_reason','admission','admitted_task_ids','admitted_groups'}
@@ -13681,7 +13686,19 @@ def main(argv=None):
     parser.add_argument('--receipt',type=Path,help='Original Process Pending receipt JSON')
     parser.add_argument('--expected-preview-sha256',help='SHA-256 of the Preview accepted during plan review')
     parser.add_argument('--direct-project',action='store_true',help='Use the product queue when the owner explicitly selects direct Core routing.')
+    parser.add_argument('--writer-observation', metavar='REQUEST_ID', help='Emit bounded writer timing JSON on stderr')
+    parser.add_argument('--writer-attempt', type=int, default=1, help='Caller attempt number for the same request')
     args=parser.parse_args(argv)
+    if args.writer_observation is None:
+        return dispatch_command(args)
+    if not args.writer_observation or not 1 <= args.writer_attempt <= 2147483647:
+        parser.error('Supply a nonempty operation ID and a positive attempt number')
+    with workspaces.observe_writer(args.command, args.writer_observation, args.run_id,
+                                    args.writer_attempt, lambda row: print(json.dumps(row), file=sys.stderr)):
+        return dispatch_command(args)
+
+
+def dispatch_command(args):
     try:
         cmd=args.command
         if args.preflight and args.proposal_sha256 is not None:
@@ -13934,6 +13951,7 @@ def main(argv=None):
                           'bytes': len(output.encode()), 'receipt': ref}
         print(json.dumps(result,ensure_ascii=True,indent=2,sort_keys=True)+'\n' if cmd in HOOK_COMMANDS else dump(result),end='');return 0
     except (WorkflowError,workspaces.RunError,OSError,json.JSONDecodeError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
+        workspaces.writer_result(exc)
         result = {'ok': False, 'error': str(exc), **workspaces.lock_error_details(exc, args.command)}
         if hasattr(exc, 'diagnostics'):
             result['diagnostics'] = exc.diagnostics

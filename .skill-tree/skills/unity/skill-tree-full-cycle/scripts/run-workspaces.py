@@ -14,7 +14,8 @@ import stat
 import subprocess
 import tempfile
 from threading import Timer
-from time import monotonic, sleep
+from time import monotonic, sleep, perf_counter_ns
+from contextvars import ContextVar
 import unicodedata
 import uuid
 
@@ -1530,16 +1531,78 @@ def resource(store, payload):
 METADATA_LOCK_WAIT_SECONDS = 3
 
 
-def acquire_metadata_lock(path, *, wait_seconds):
-    deadline = monotonic() + wait_seconds
-    while True:
+_writer_trace = ContextVar('writer_trace', default=None)
+
+
+def writer_result(error):
+    trace = _writer_trace.get()
+    if trace is not None:
+        trace['result'] = getattr(error, 'lock_kind', None) or getattr(error, 'writer_result', 'error')
+
+
+@contextmanager
+def observe_writer(command, operation_id, run_id, attempt, sink):
+    """Emit one bounded record after cleanup. Never include request or exception text."""
+    def opaque(value):
+        return hashlib.sha256(value.encode()).hexdigest() if value else None
+    trace = dict(schema=1, command=command, operation_id=opaque(operation_id), run_id=opaque(run_id),
+                 attempt=attempt, locks=0, probes=0, wait_ns=0, hold_ns=0, result='success')
+    token = _writer_trace.set(trace)
+    start = perf_counter_ns()
+    try:
+        yield
+    except BaseException as error:
+        writer_result(error)
+        raise
+    finally:
+        _writer_trace.reset(token)
+        end = perf_counter_ns()
+        trace.update(start_ns=start, end_ns=end, total_ns=end-start)
+        trace['other_ns'] = end-start-trace['wait_ns']-trace['hold_ns']
         try:
-            return os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        except FileExistsError:
-            remaining = deadline - monotonic()
-            if remaining <= 0:
-                raise
-            sleep(min(0.1, remaining))
+            sink(trace)
+        except Exception:
+            pass  # An optional diagnostic failure must never replay a write.
+
+
+def release_observed_lock():
+    trace = _writer_trace.get()
+    if trace is not None and trace.get('depth'):
+        trace['depth'] -= 1
+        if not trace['depth']:
+            trace['hold_ns'] += perf_counter_ns() - trace.pop('acquired')
+            del trace['depth']
+
+
+def acquire_metadata_lock(path, *, wait_seconds):
+    trace = _writer_trace.get()
+    if trace is not None:
+        start = perf_counter_ns()
+        if trace.get('depth'):
+            trace['hold_ns'] += start - trace['acquired']
+    deadline = monotonic() + wait_seconds
+    try:
+        while True:
+            if trace is not None:
+                trace['probes'] += 1
+            try:
+                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise
+                sleep(min(0.1, remaining))
+            else:
+                if trace is not None:
+                    trace['locks'] += 1
+                    trace['depth'] = trace.get('depth', 0) + 1
+                return fd
+    finally:
+        if trace is not None:
+            end = perf_counter_ns()
+            trace['wait_ns'] += end - start
+            if trace.get('depth'):
+                trace['acquired'] = end
 
 
 def lock_error_details(error, command, *, action=None):
@@ -1564,6 +1627,7 @@ def publication_lock(root, remote, target, *, wait_seconds=0):
         yield
     finally:
         path.unlink(missing_ok=True)
+        release_observed_lock()
 
 def requires_worktree_locator(run):
     delivery = run.get('delivery', {})

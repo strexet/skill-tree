@@ -2,6 +2,8 @@
 
 ## Ownership and locations
 
+Pass `--writer-observation REQUEST_ID --writer-attempt 1` to an ordinary workflow command for a single JSON timing row on standard error. Use a fresh opaque ID for each logical operation. Preserve the ID and increment the attempt on a caller retry. Keep command output and diagnostics separate. Send timing rows from one host and boot to `python3 .skill-tree/scripts/measure-writer.py` on standard input. The report groups hashed run and operation IDs, counts lock probes separately from retries and measures wait, hold and remaining dispatch time in nanoseconds. Nested wait takes precedence over hold. Total dispatch excludes interpreter startup, parsing and export. Use a caller clock for the complete CLI interval. A missing row or transport acknowledgement supplies no outcome. Reconcile the original request before retrying.
+
 For an ordinary refresh handoff, run `workflow-state.py refresh <repository> --compact-receipts <directory>` with the usual source guard and run selection. Choose an existing local directory for the complete receipts. The compact result carries the queue ID, source hash, selected run ID, phase and stop reason. A legacy queue can have a null queue ID. An idle queue has a null run ID and phase.
 
 The `receipt` reference names a private file containing the exact UTF-8 bytes of the complete command output and the SHA-256 of the file. Save the compact JSON and use `workflow-state.py receipt-read <repository> --input <compact.json>` to verify and print the original bytes, including after the queue changes. Keep the receipt directory for as long as a consumer needs the referenced bytes. Callers that need the complete JSON immediately can use the existing command without the compact option.
