@@ -588,8 +588,16 @@ function run(){
   if(mode==='preview'){
     const p=verifyOld();
     if(request.workspace){
-      // The public Director dry-run applies its exact current/historical launcher ownership checks.
-      require(path.join(source,'lib/director-workspace.js')).installDirector(request.workspace,source,[],{dryRun:true});
+      // Check launcher ownership without composing the old service with the new release's reader list.
+      require(path.join(source,'lib/director-workspace.js')).installDirector(request.workspace,source,[],{
+        dryRun:true,
+        verifyLegacy(previous){
+          need(previous===root,'The legacy Director service differs from the update recipient');
+          const current=verifyOld();
+          need(same(current,p),'The original Director generation changed during preview');
+          return current;
+        }
+      });
     }
     return describe(core.plan(root,source,p.flavor,[],{bridges:Object.keys(p.bridges||{}).sort()}));
   }
