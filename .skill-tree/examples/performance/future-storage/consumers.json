@@ -1,0 +1,230 @@
+{
+  "cases": {
+    "core": "Queue pair, receipts and ledger. Full export, select, intake, processing and restart.",
+    "worktrees": "Registry, claims, resource tokens, locator and events. Checkpoint and restart.",
+    "validation": "Document bytes and validation contracts. Parse, select, audit and reject stale pairs.",
+    "director": "Canonical project queue and scope. Inspect project routing and reject queue drift.",
+    "plugins": "Hook decisions and progress. Run installed dispatch and preserve holds.",
+    "publication": "PR navigation, completion references and queue identity. Reconcile navigation offline.",
+    "updater": "Install gates, migration and restoration. Verify ownership and preserve progress.",
+    "installed": "Installed package inventory, standalone and shared runtime. Compare CLI reads and writes.",
+    "research": "Read-only or disposable benchmarks. Check references against the file interface."
+  },
+  "consumers": [
+    {
+      "path": "common/scripts/director-audit.py",
+      "case": "director",
+      "access": "direct"
+    },
+    {
+      "path": "common/scripts/director-bootstrap.py",
+      "case": "director",
+      "access": "direct"
+    },
+    {
+      "path": "common/scripts/director-evidence.py",
+      "case": "director",
+      "access": "adapter"
+    },
+    {
+      "path": "common/scripts/director-handoff.py",
+      "case": "director",
+      "access": "adapter"
+    },
+    {
+      "path": "common/scripts/director-maintenance.py",
+      "case": "director",
+      "access": "direct"
+    },
+    {
+      "path": "common/scripts/director-objectives.py",
+      "case": "director",
+      "access": "adapter"
+    },
+    {
+      "path": "common/scripts/director-package-update.py",
+      "case": "director",
+      "access": "direct"
+    },
+    {
+      "path": "common/scripts/director-plan-adapters.py",
+      "case": "director",
+      "access": "direct"
+    },
+    {
+      "path": "common/scripts/director-plans.py",
+      "case": "director",
+      "access": "adapter"
+    },
+    {
+      "path": "common/scripts/director-project-routing.py",
+      "case": "director",
+      "access": "direct"
+    },
+    {
+      "path": "common/scripts/director-project-setup.py",
+      "case": "director",
+      "access": "adapter"
+    },
+    {
+      "path": "common/scripts/director-questions.py",
+      "case": "director",
+      "access": "adapter"
+    },
+    {
+      "path": "common/scripts/director-run.py",
+      "case": "director",
+      "access": "adapter"
+    },
+    {
+      "path": "common/scripts/director-source-repair.py",
+      "case": "director",
+      "access": "direct"
+    },
+    {
+      "path": "common/scripts/director-state.py",
+      "case": "director",
+      "access": "direct"
+    },
+    {
+      "path": "common/scripts/director-update-report.py",
+      "case": "director",
+      "access": "direct"
+    },
+    {
+      "path": "common/scripts/director-workspace-audit.py",
+      "case": "director",
+      "access": "adapter"
+    },
+    {
+      "path": "common/scripts/director-workspace-migration.py",
+      "case": "director",
+      "access": "direct"
+    },
+    {
+      "path": "common/scripts/parallel-preview.py",
+      "case": "core",
+      "access": "direct"
+    },
+    {
+      "path": "common/scripts/plugin-hooks.js",
+      "case": "plugins",
+      "access": "adapter"
+    },
+    {
+      "path": "common/scripts/plugin-processing.py",
+      "case": "plugins",
+      "access": "direct"
+    },
+    {
+      "path": "common/scripts/pr-review-state.py",
+      "case": "publication",
+      "access": "direct"
+    },
+    {
+      "path": "common/scripts/run-workspaces.py",
+      "case": "worktrees",
+      "access": "direct"
+    },
+    {
+      "path": "common/scripts/select-prioritized-task.py",
+      "case": "validation",
+      "access": "adapter"
+    },
+    {
+      "path": "common/scripts/task-grouping-migration.py",
+      "case": "core",
+      "access": "direct"
+    },
+    {
+      "path": "common/scripts/validate-future-document.py",
+      "case": "validation",
+      "access": "adapter"
+    },
+    {
+      "path": "common/scripts/validate-repository-documentation.py",
+      "case": "validation",
+      "access": "direct"
+    },
+    {
+      "path": "common/scripts/whats-next.py",
+      "case": "core",
+      "access": "direct"
+    },
+    {
+      "path": "common/scripts/workflow-state.py",
+      "case": "core",
+      "access": "direct"
+    },
+    {
+      "path": "scripts/agent-conformance.py",
+      "case": "research",
+      "access": "direct"
+    },
+    {
+      "path": "scripts/measure-group-latency.py",
+      "case": "research",
+      "access": "direct"
+    },
+    {
+      "path": "lib/composer.js",
+      "case": "core",
+      "access": "adapter"
+    },
+    {
+      "path": "lib/director-canary.js",
+      "case": "director",
+      "access": "direct"
+    },
+    {
+      "path": "lib/director-workspace.js",
+      "case": "director",
+      "access": "direct"
+    },
+    {
+      "path": "lib/installation.js",
+      "case": "updater",
+      "access": "direct"
+    },
+    {
+      "path": "lib/plugin-composition.js",
+      "case": "plugins",
+      "access": "adapter"
+    },
+    {
+      "path": "lib/plugin-lifecycle.js",
+      "case": "plugins",
+      "access": "direct"
+    },
+    {
+      "path": "lib/plugin-runtime.js",
+      "case": "plugins",
+      "access": "adapter"
+    },
+    {
+      "path": "bin/install.js",
+      "case": "updater",
+      "access": "adapter"
+    },
+    {
+      "path": "skills/director/*/scripts/workflow-state.py",
+      "case": "installed",
+      "access": "generated"
+    },
+    {
+      "path": "skills/general/*/scripts/workflow-state.py",
+      "case": "installed",
+      "access": "generated"
+    },
+    {
+      "path": "skills/unity/*/scripts/workflow-state.py",
+      "case": "installed",
+      "access": "generated"
+    },
+    {
+      "path": "skills/web/*/scripts/workflow-state.py",
+      "case": "installed",
+      "access": "generated"
+    }
+  ]
+}
