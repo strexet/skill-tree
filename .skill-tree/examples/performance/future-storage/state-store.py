@@ -102,6 +102,13 @@ def check_generation(c, generation):
 
 def apply(path, queue, revision, op, request, *, point=lambda stage: None, timeout=3,
           generation=None, observe=None):
+    return _apply(path,queue,revision,op,request,transition,point=point,timeout=timeout,
+                  generation=generation,observe=observe)
+
+
+def _apply(path, queue, revision, op, request, transform, *, point=lambda stage: None,
+           timeout=3, generation=None, observe=None):
+    """The offline cycle runner supplies a trusted local transform, never a request callback."""
     require(type(revision) is int and revision>=0 and isinstance(op,str) and 0<len(op)<=256,
             'Invalid request identity')
     signature = io.sha(io.encode([queue,generation,revision,request]))
@@ -117,7 +124,7 @@ def apply(path, queue, revision, op, request, *, point=lambda stage: None, timeo
         if revision!=current:
             raise Stale('Stale revision')
         before = io.export(c)
-        after, result = transition(before,request)
+        after, result = transform(before,request)
         target = io.fingerprint(after)
         following = revision+1
         _, rows = io.project(after)
@@ -140,9 +147,9 @@ def apply(path, queue, revision, op, request, *, point=lambda stage: None, timeo
     return receipt
 
 
-def recover(path, point=lambda stage: None, observe=None):
+def recover(path, point=lambda stage: None, observe=None, *, timeout=3):
     """Rebuild the latest immutable export. Intermediate snapshots may be coalesced."""
-    with transaction(path,write=True,observe=observe) as c:
+    with transaction(path,write=True,observe=observe,timeout=timeout) as c:
         _, rev, digest = metadata(c)
         image = io.export(c)
         name = path.with_name(path.name+f'.export-{rev}-{digest}')
