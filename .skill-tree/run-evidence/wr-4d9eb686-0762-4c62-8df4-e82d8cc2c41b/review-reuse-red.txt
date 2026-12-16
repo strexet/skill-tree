@@ -1,0 +1,5 @@
+Expected failure before the fix
+FAIL: test_external_commit_review_requires_fresh_results_without_consuming_receipt (__main__.ValidationProgressTests.test_external_commit_review_requires_fresh_results_without_consuming_receipt)
+AssertionError: 'external-commit' not found in 'Check reuse requires the current sealed task candidate'
+Ran 1 test in 0.530s
+FAILED (failures=1)

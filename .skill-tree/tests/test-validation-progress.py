@@ -1928,6 +1928,27 @@ sys.stdin.readline()
         with self.assertRaisesRegex(wf.WorkflowError,'explicit boundary timing'):
             wf.validation_preflight(self.store,request)
 
+    def test_external_commit_review_requires_fresh_results_without_consuming_receipt(self):
+        tid = self.task()
+        self.progress(tid)
+        receipt = self.passed(tid)
+        identity = {'head': '1' * 40, 'base_oid': '2' * 40,
+                    'source_digest': wf.file_hash(self.root / 'source.py')}
+        frame = self.review_frame({'kind': 'task', 'task_ids': [tid]}, identity)
+        before = self.store.state.read_bytes()
+        with self.assertRaises(wf.WorkflowError) as refusal:
+            wf.orchestration_action(self.store, 'orchestration-check-evidence',
+                                    {'orchestration_id': frame['id']})
+        self.assertEqual(self.store.state.read_bytes(), before)
+        for term in ('external-commit', 'fresh', 'orchestration-checks'):
+            self.assertIn(term, str(refusal.exception))
+
+        self.assertEqual((self.root / 'source.py').read_text(), 'value = 1\n')
+        reviewed = self.review_change(frame, 'checks', identity=identity, results=[
+            {'id': 'behavior', 'status': 'passed', 'reference': 'Read the current fixture value.'}])
+        self.assertEqual(reviewed['phase'], 'review')
+        self.assertEqual(self.store.load()['task_progress'][tid]['checks']['behavior']['result'], receipt)
+
     def test_review_incorporates_actual_check_only_and_revalidates_artifacts_before_review(self):
         tid=self.task();identity,receipt=self.review_candidate(tid)
         frame=self.review_frame({'kind':'task','task_ids':[tid]},identity)
