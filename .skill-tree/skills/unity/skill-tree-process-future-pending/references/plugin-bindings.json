@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "3e7fca14cbe51d5f09fba275e7367c020175eceff8c4b8cf9ced91b8ed8e308d",
+  "identity": "34a838552b2025838ef422a8a111477a2a004a57b397adf2b66e083a026a634a",
   "operation": "skill-tree-process-future-pending",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "fb05dea7d4aa9b01c59b5507eb3c7775dcf053c5a6f440a1cbb2d61fc0ebd421",
     "agents/openai.yaml": "023f9a22405bde798cae41ca0c751df2691e6b81cb350fa4950ab9f25f5f810c",
-    "references/decision-governance.md": "5ba2e7c714d3ac80817f69ac737cf344ecee931a32fbbb98cb4228ea2aeb699e",
+    "references/decision-governance.md": "262d989d556c0fbd978378c96202afc2da4efd16e783a8692e43ea7b14e8d861",
     "references/document-rules.md": "1c2d6814ca2b6697b5a544262ea4016be33bd0fa4c23ee0a95d81d908b566691",
     "references/future-workflow.md": "ecb5628f5be8678325d0cb5105ee9bee2c4538f8f598286aaa5085539e2aef2f",
     "references/history-retention.md": "e1d3c3f0a876441b6fbfecaf4394ae6216cf735905205ee5549a0846fb72aedb",
@@ -3767,7 +3767,7 @@
     "references/workflow-metadata.md": "5a4b1b3a3f0124da1a898bb0ec209d33d88f2e79de91e052285463470f56d28d",
     "references/workflow-observations.md": "5fdf62e63a1fdc94095b42a1d4d6bf1b1d815fb66c1d34396969cbeefb837d6f",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
-    "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
+    "scripts/decision-governance.py": "e74ed24014d8ac9b8d7ce4c750906bf2e9f6a7b87bdd340ac5b664a000ab3bd3",
     "scripts/decision-orchestration.py": "bde4973756be60f7faa2c64059aabced96665cef3c9bfadde861418649cfbe30",
     "scripts/director-dispatch.py": "6022c6ae8cbad41fda26b4349535a12b21b83bc9f7fef0e43f4fe19a072a24d0",
     "scripts/inspect-unity-repository.py": "794230aca0f338a9d5a6ce7dd62df2016c9d13fb9622174429f9188225fb78e9",

@@ -77,6 +77,18 @@ Use `orchestration-drive` as the ordinary host entry point after recording a que
 
 Create a fresh role context and prepare the original attempt. Send the prepared frontier's `input` and retain the sealed `input_digest` for the return. The scoped input contains the actual question, options, authority, applicable plan or finding and preceding role results. `orchestration-handoff` reads the complete sealed envelope by orchestration ID and current input digest. A changed attempt or execution snapshot requires ordinary reconciliation. The optional plan reference `sha256-file:<relative path>` binds the plan digest to a file in the selected checkout. A waiting plan reviewer can request `material: "plan"` through the same handoff to fetch the verified UTF-8 text. Changed or missing bytes require a revised plan. Read-only `orchestration-next` and `orchestration-drive` then report `plan_superseded` with the recorded digest as a prerequisite and deliver no actor input. When `orchestration-plan` replaces the stale plan while a question is still unanswered, the plan event records `superseded_decision` with the decision ID and both plan digests.
 
+### Recording a critic verdict
+
+For `orchestration-record-actor`, record the critic verdict in `result.status`. Use `agree` for agreement or `disagree` for disagreement. Include the observed public rationale in `result.rationale`. For agreement, omit `result.answer` or copy the exact option ID from `input.prior_role_results.resolver.result.answer`. The resolver and arbiter use `answered` for an option selection.
+
+For example, a critic agreeing with a resolver who selected `accept` can return the following `result` object.
+
+```json
+{"status":"agree","answer":"accept","rationale":"The plan covers the selected task and preserves the required checks."}
+```
+
+After a rejected result, run `orchestration-drive` again. If the original attempt remains pending with the same sealed input, correct the fields and resubmit the observed verdict with the original actor evidence. Reconcile any uncertain outcome before retrying.
+
 ### Resuming plan and finding decisions
 
 Check the installed `workflow-state.py --help` for both `orchestration-drive` and `orchestration-handoff`. Four inspected 0.16.2 packages expose both commands. The inspected 0.14.0 package lacks both. An older host must stop and request a compatible owned package or use the existing supported manual transitions under the current authority. Never install an upgrade from a handoff. No active repository consumer requires a temporary role script. Private adapters remain outside the operation.
