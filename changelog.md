@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.1 (2026-12-16)
+
+### Fixed
+
+- Explain when an external commit requires fresh review checks and when Core can reuse verified results.
+- Identify the prepared actor digest and attempt ID required to return a decision.
+- Show where to pass selected Pending IDs when starting a Full Cycle.
+
+[PR #105](https://github.com/strexet/skill-tree/pull/105) adds recovery instructions and regression tests for all three cases. Existing validation rules remain in force.
+
 ## 0.17.0 (2026-12-16)
 
 ### Added
