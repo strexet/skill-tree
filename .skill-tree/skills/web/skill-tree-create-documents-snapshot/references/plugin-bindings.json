@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "039fcbf4930e5b7072586063e8b5da60342dfa27b47f65d84f26e87ad3a8554a",
+  "identity": "6a64bf99d6d265cdbe4c20557a69b58f95759fbdb1e82ea9e95602d1bf8e040a",
   "operation": "skill-tree-create-documents-snapshot",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "c13be56fac83c007e72084e1e6a0ed85ef52c41af1d4490f7851a4eaa225e03b",
     "agents/openai.yaml": "870ad8c1d5c0644618f1b1082212c2a9c09dafcd58a21c532d876f723f7dd77a",
-    "references/decision-governance.md": "5ba2e7c714d3ac80817f69ac737cf344ecee931a32fbbb98cb4228ea2aeb699e",
+    "references/decision-governance.md": "262d989d556c0fbd978378c96202afc2da4efd16e783a8692e43ea7b14e8d861",
     "references/document-rules.md": "1c2d6814ca2b6697b5a544262ea4016be33bd0fa4c23ee0a95d81d908b566691",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
@@ -3761,7 +3761,7 @@
     "references/web-development.md": "67bb456b2322e102e84e198ba89468159f59d05d7bed2c996d4eb97db38b1d90",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/create-documentation-snapshot.py": "612aea11e766621747490ddeb13dd24e980cdd30c499d0756635b1c3cce1df93",
-    "scripts/decision-governance.py": "18e8c33d3c2b150e13ee76492402cc6cd0ae8e17aa6ca63063f3bb8e92385286",
+    "scripts/decision-governance.py": "e74ed24014d8ac9b8d7ce4c750906bf2e9f6a7b87bdd340ac5b664a000ab3bd3",
     "scripts/decision-orchestration.py": "bde4973756be60f7faa2c64059aabced96665cef3c9bfadde861418649cfbe30",
     "scripts/director-dispatch.py": "6022c6ae8cbad41fda26b4349535a12b21b83bc9f7fef0e43f4fe19a072a24d0",
     "scripts/package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",

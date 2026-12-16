@@ -142,6 +142,29 @@ class DecisionGovernanceTests(unittest.TestCase):
         self.assertEqual(before,self.snapshot());actor=self.actor('critic',2);record=self.prepare(record,'critic',actor=actor);record=self.answer(record,'critic',status='agree',actor=actor);record=self.change(record,'accept')
         self.assertEqual(record['state'],'accepted');self.assertEqual(set(record['acceptance']['role_receipts']),{'resolver','critic'})
 
+    def test_critic_verdict_in_answer_keeps_the_same_attempt_for_retry(self):
+        record = self.start(mode='auto', question=self.question(significance='significant'))
+        record = self.answer(self.prepare(record), answer='text')
+        record = self.prepare(record, 'critic')
+        attempt = record['prepared_attempt_id']
+        before = self.snapshot()
+
+        with self.assertRaises(governance.DecisionError) as refused:
+            self.answer(record, 'critic', status='answered', answer='agree')
+        self.assertEqual(self.snapshot(), before)
+        message = str(refused.exception).lower()
+        for field in ('critic', 'status', 'agree', 'disagree', 'resolver', 'answer'):
+            self.assertIn(field, message)
+        self.assertNotIn('text', message)
+
+        pending = governance.read(self.store, record['id'])
+        self.assertEqual(pending['prepared_attempt_id'], attempt)
+        recorded = self.answer(pending, 'critic', status='agree', answer='text')
+        self.assertEqual(recorded['attempts'][attempt]['status'], 'agree')
+        accepted = self.change(recorded, 'accept')
+        self.assertEqual(accepted['acceptance']['answer'], 'text')
+        self.assertEqual(set(accepted['acceptance']['role_receipts']), {'resolver', 'critic'})
+
     def test_critic_agreement_cannot_approve_a_different_declared_answer(self):
         record=self.answer(self.prepare(self.start(mode='auto',question=self.question(significance='significant'))));record=self.prepare(record,'critic');before=self.snapshot()
         with self.assertRaises(governance.DecisionError):self.answer(record,'critic',status='agree',answer='text')

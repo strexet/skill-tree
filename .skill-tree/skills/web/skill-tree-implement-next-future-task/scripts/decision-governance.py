@@ -219,7 +219,13 @@ def _record(record,payload):
     for key,field in [('actor_id','id'),('actor_context_id','context_id')]:
         _require((owner and key not in evidence) or evidence.get(key)==attempt['actor'][field],'Result came from another actor identity or context')
     status=result['status']
-    _require(status in ({'agree','disagree','unavailable','failed','cancelled'} if role=='critic' else {'answered','unavailable','failed','cancelled'}),'Result outcome is invalid for the original role')
+    if role == 'critic':
+        _require(status in {'agree', 'disagree', 'unavailable', 'failed', 'cancelled'},
+                 'Critic verdicts require agree or disagree in result.status. '
+                 'For agreement, omit result.answer or repeat the exact resolver answer.')
+    else:
+        _require(status in {'answered', 'unavailable', 'failed', 'cancelled'},
+                 'Result outcome is invalid for the original role')
     if status=='answered' or 'answer' in result:_require(result.get('answer') in {v['id'] for v in record['question']['options']},'Answer must reference a declared option')
     if role=='critic' and status=='agree' and 'answer' in result:
         _require(result['answer']==_roles(record)['resolver']['result']['answer'],'Critic agreement cannot name another resolver candidate')
