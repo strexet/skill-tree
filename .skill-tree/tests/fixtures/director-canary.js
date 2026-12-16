@@ -140,7 +140,7 @@ function fixture(t, providers = ['codex']) {
     [pending]: {status: 'promoted', reason: 'The fixture defines exact scope.'}},
   tasks: [{title: 'Check snapshot member extension', body, parent_pending_ids: [pending]}]}).created_ids[0];
   const opened = workflow(owner, local, 'start', {local_base: true, local_base_authorization: 'Local fixture only.',
-    base_branch: 'develop', branch: 'codex/canary-fixture', worktree: target}, '--id', task);
+    base_branch: 'develop', branch: 'test/canary-fixture', worktree: target}, '--id', task);
   const admitted = JSON.parse(run(owner, opened.profile_handoff.argv));
   assert.equal(admitted.status, 'admitted');
   assert.equal(admitted.run_id, opened.id);

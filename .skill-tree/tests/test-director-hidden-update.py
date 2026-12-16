@@ -24,7 +24,7 @@ class HiddenUpdateTests(updates.UpdateTransactionFixture):
 
     def preview(self):
         before = self.profile(self.child)
-        prepared = self.run_update('preview', dict(self.inputs, hidden_install={'child': 'work/'}))
+        prepared = self.run_update('preview', dict(self.inputs, hidden_install={'child': 'maintenance/'}))
         self.assertTrue(prepared['ok'], prepared.get('error'))
         self.assertEqual(prepared['status'], 'prepared')
         self.assertEqual(before, self.profile(self.child))
@@ -32,7 +32,7 @@ class HiddenUpdateTests(updates.UpdateTransactionFixture):
         self.assertNotIn('hidden_install', director)
         change = child['hidden_install']
         self.assertIsNone(change['before'])
-        self.assertEqual(change['after'], {'branch_prefix': 'work/'})
+        self.assertEqual(change['after'], {'branch_prefix': 'maintenance/'})
         rules = change['ignore_check']
         self.assertEqual({row['path'] for row in rules}, {'.skill-tree/', *[d+'/' for d in json.loads(before)['destinations']]})
         approved = {k: prepared[k] for k in ('operation_id', 'seal')}
@@ -70,8 +70,8 @@ class HiddenUpdateTests(updates.UpdateTransactionFixture):
 
     def test_unselected_projects_tracked_destinations_and_changed_ignore_rules_are_refused(self):
         profiles = {root: self.profile(root) for root in (self.service, self.child)}
-        for invalid in (None, 'work/', {'director': 'work/'}, {'maintenance': 'work/'}, {'child': ''},
-                        {'child': ['work/']}, {'child': 'skill-tree/'}, {'child': 'work/'}):
+        for invalid in (None, 'maintenance/', {'director': 'maintenance/'}, {'maintenance': 'maintenance/'}, {'child': ''},
+                        {'child': ['maintenance/']}, {'child': 'skill-tree/'}, {'child': 'maintenance/'}):
             held = self.run_update('preview', dict(self.inputs, hidden_install=invalid))
             self.assertFalse(held['ok'], invalid)
         rules = self.ignore(local=False)
@@ -83,7 +83,7 @@ class HiddenUpdateTests(updates.UpdateTransactionFixture):
         self.assertIn('ignore', held['error'].lower())
         self.assertEqual({root: self.profile(root) for root in profiles}, profiles)
         rules.write_text(rules.read_text()+'!/.skill-tree/\n')
-        self.assertFalse(self.run_update('preview', dict(self.inputs, hidden_install={'child': 'work/'}))['ok'])
+        self.assertFalse(self.run_update('preview', dict(self.inputs, hidden_install={'child': 'maintenance/'}))['ok'])
 
 
 if __name__ == '__main__':
