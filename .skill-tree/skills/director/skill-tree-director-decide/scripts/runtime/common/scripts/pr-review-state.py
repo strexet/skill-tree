@@ -3718,6 +3718,18 @@ def publication_complete(record):
         return record.get('local_target_sync', {}).get('status') == 'synchronized'
     return record['status'] == 'pr-ready' and not record['authorization'].get('merge')
 
+def wait_for_ready_installation(store, wf):
+    """Wait before reading the publication or acquiring either writer lock."""
+    lock = store.base / 'installation/.install-lock'
+    deadline = ws.monotonic() + ws.METADATA_LOCK_WAIT_SECONDS
+    while lock.exists():
+        remaining = deadline - ws.monotonic()
+        if remaining <= 0:
+            raise wf.InstallationLockBusy(
+                'Installation lock exists. Refresh the provider snapshot and retry ready after release.')
+        ws.sleep(min(0.1, remaining))
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command',choices=['parameters','preflight','focused-feedback','prepare-handoff','prepare-review-round','init','observe','review','ready','receipt-read','merge-gate','merge-denial-preview','publication-recovery-preview','creation-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
@@ -3806,6 +3818,8 @@ def dispatch(args):
                 directory = wf.compact_receipt_directory(args.compact_receipts)
             store = (wf.Store(canonical,allow_unselected=True,neutral=True) if explicit_source
                      else wf.Store(root,allow_unselected=True))
+            if args.command == 'ready' and snapshot.get('state') == 'OPEN':
+                wait_for_ready_installation(store, wf)
             cleanup_run_id = None
             source_checkout = None
             with ws.publication_lock(root, snapshot.get('remote','origin'),
