@@ -6636,11 +6636,36 @@ def history(store,task_id=None,component=None):
         result.append(view)
     return result
 
+def package_resources(root, package):
+    """Enumerate every directory afresh. Keep Path ordering, including prefix siblings."""
+    if '__pycache__' in package.parts:
+        return []
+    paths = []
+    pending = [(package, package.relative_to(root).parts)]
+    while pending:
+        directory, prefix = pending.pop()
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    if entry.name == '__pycache__':
+                        continue
+                    parts = prefix + (entry.name,)
+                    if entry.is_dir(follow_symlinks=False):
+                        pending.append((entry.path, parts))
+                    elif entry.is_file():
+                        paths.append(parts)
+        except OSError:
+            # Delegate exceptional traversal to the runtime's glob/stat error policy.
+            return [p.relative_to(root).as_posix() for p in sorted(package.rglob('*'))
+                    if p.is_file() and '__pycache__' not in p.parts]
+    if os.name == 'nt':
+        return [p.as_posix() for p in sorted(Path(*parts) for parts in paths)]
+    return ['/'.join(parts) for parts in sorted(paths)]
+
+
 def package_catalog(root, entrypoints):
     return [{'name': entry.parent.name, 'entrypoint': entry.relative_to(root).as_posix(),
-             'resources': [resource.relative_to(root).as_posix()
-                           for resource in sorted(entry.parent.rglob('*'))
-                           if resource.is_file() and '__pycache__' not in resource.parts]}
+             'resources': package_resources(root, entry.parent)}
             for entry in sorted(entrypoints) if entry.is_file()]
 
 
