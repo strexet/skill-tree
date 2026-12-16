@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "e66a03acafd4ecccded10dd62219fe301851bb645ad28d2cc79253cd7a2a8c33",
+  "identity": "4e8edc21f3c2658f583165b6533418702ff62d2a81edd2c0492f5de0846568fd",
   "operation": "skill-tree-2d-create",
   "operations": {
     "skill-tree-2d": {
@@ -3754,7 +3754,7 @@
     "references/decision-governance.md": "b439f907bcde47001234ac4a15b5d1c28f14f4869969b2d09c4eb90b432dd43e",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
-    "references/project-profile.md": "f52bad86f65f18cbcef57206751536292adc06b033c27b8462e428058212eb6f",
+    "references/project-profile.md": "9cfad1c1569a5ee1a02489a075ac984b1a32508c4319db6e4ef6ce77390194cd",
     "references/validation-policy.md": "438d22ee58956111fdca317290979e020c31560e4fcfd1563aaf2f9e8e43add8",
     "scripts/2d-art-review.py": "86205735e9db78c380e17a892cb21db27cb71a0129d2b8adb7bf80d57b3fc99f",
     "scripts/2d-brief.py": "370ad1bc19936f68e7296dcabf123f1d0a3a4715004d4fb19730e7297b6e556b",

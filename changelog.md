@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.3 (2026-12-16)
+
+### Fixed
+
+- Validate pull requests into different branches from one hidden project policy. Command templates use the reviewed base, head and target. Branch and path conditions select required checks, record skipped checks and bind exact command arguments to each receipt. [PR #109](https://github.com/strexet/skill-tree/pull/109)
+- Switch a registered project to a hidden installation with a per-project branch prefix in Director. Preview shows both profile settings and the effective Git ignore rules. The same sealed operation supports activation, status, recovery and rollback. [PR #109](https://github.com/strexet/skill-tree/pull/109)
+- Keep installer preview and installation output parseable as JSON. Setup advice goes to standard error. [PR #109](https://github.com/strexet/skill-tree/pull/109)
+- Verify the original Director installation during upgrades of legacy workspaces. [PR #108](https://github.com/strexet/skill-tree/pull/108)
+- Diagnose interrupted Git reads and recover workflow handoffs during queue changes, profile updates and branch reuse. [PR #110](https://github.com/strexet/skill-tree/pull/110)
+
 ## 0.17.2 (2026-12-16)
 
 ### Fixed
