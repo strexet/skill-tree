@@ -86,7 +86,7 @@ class EvidenceFixture:
         worktree = self.base / (name + '-standalone')
         run = WF.start(root, 'next', selector=task_id, workspace={'local_base': True,
                        'local_base_authorization': 'Disposable local Director evidence fixture only.',
-                       'base_branch': 'develop', 'branch': f'fixture/{name}-existing', 'worktree': str(worktree)})
+                       'base_branch': 'develop', 'branch': f'test/{name}-existing', 'worktree': str(worktree)})
         store = WF.Store(worktree, run_id=run['id'])
         (worktree / output).write_bytes(self.payload)
         log = f'{name}/review.txt'

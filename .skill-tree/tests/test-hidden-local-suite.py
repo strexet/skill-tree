@@ -31,7 +31,7 @@ class HiddenFinalValidation(fixtures.IsolatedGitFixture):
         local.git(root, 'push', 'origin', 'develop')
         subprocess.check_output(['node', CORE/'bin/install.js', '--project', '--target', root, '--only', 'codex',
                                  '--flavor', 'general', '--skills', 'skill-tree-full-cycle',
-                                 *(['--hidden-install', 'work/'] if hidden_option else [])])
+                                 *(['--hidden-install', 'maintenance/'] if hidden_option else [])])
         task = local.task('Check the product change')
         options = dict(expected_source_hash=self.wf.file_hash(local.store.future),
                        delivery_authorization=dict(pr=True, merge=True, target_branch='develop',
@@ -96,7 +96,7 @@ class HiddenFinalValidation(fixtures.IsolatedGitFixture):
         self.review(cover=True)
         self.execute('retained')
         self.assertEqual(self.invoke('ready')['status'], 'pr-ready')
-        self.assertTrue(self.snapshot['source_branch'].startswith('skill-tree/'))
+        self.assertEqual(self.snapshot['source_branch'], 'test/check-product-change')
 
     def test_local_target_requirement_cannot_be_omitted_or_replaced(self):
         self.prepare_product(full_cycle=False)

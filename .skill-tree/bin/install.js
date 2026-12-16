@@ -25,7 +25,7 @@ Options:
   --source <path>               Explicit local Skill Tree source repository
   --copy                        Copy skill folders
   --symlink                     Unsupported for project specialization
-  --hidden-install <prefix>     Keep direct project tools ignored and use a neutral branch prefix (e.g. work/)
+  --hidden-install <prefix>     Keep direct project tools ignored and use a change category (e.g. maintenance/)
   --with-init                   Add marker-fenced instruction bridge
   --shared-runtime              Use the project-owned workflow runtime with --project
   --dry-run                     Print plan without writes or network

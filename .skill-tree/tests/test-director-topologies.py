@@ -1339,7 +1339,7 @@ raise SystemExit(entry['main'](sys.argv[3:]))
         start = {**key, 'expected_run_sha256': parent['run_sha256'], 'assignment_id': 'game-run', 'operation': 'start',
                  'request': {'expected_source_hash': sha((self.external/QUEUE).read_bytes()),
                              'local_base': True, 'local_base_authorization': 'Disposable local fixture.',
-                             'base_branch': 'develop', 'branch': 'codex/topology-game', 'worktree': str(worktree)}}
+                             'base_branch': 'develop', 'branch': 'test/topology-game', 'worktree': str(worktree)}}
         launch = self.director('run-dispatch', start)
         external_run = launch['result']['id']
         marker = Path(self.git(worktree, 'rev-parse', '--absolute-git-dir').strip())/'skill-tree-owner.json'
@@ -1812,7 +1812,7 @@ raise SystemExit(entry['main'](sys.argv[3:]))
                         'assignment_id': name, 'operation': 'start',
                         'request': {'expected_source_hash': sha((root / QUEUE).read_bytes()), 'local_base': True,
                                     'local_base_authorization': 'Disposable supervised topology fixture.',
-                                    'base_branch': 'develop', 'branch': 'codex/topology-' + name,
+                                    'base_branch': 'develop', 'branch': 'test/topology-' + name,
                                     'worktree': str(coordinator)}}
             if name == 'story-followup':
                 self.assertEqual(inspected['assignments'][name]['dependencies'], ['story'])

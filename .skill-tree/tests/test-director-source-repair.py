@@ -118,7 +118,7 @@ require(lib).install(root, source, 'director', names.map(name=>({name, rel: '.ag
                 'interface': {'kind': 'skill-tree', 'version': 1}, 'allowed_effects': ['status', *effects]}
 
     def workspace(self, name):
-        return {'base_branch': 'develop', 'branch': 'codex/' + name, 'worktree': str(self.base / name),
+        return {'base_branch': 'develop', 'branch': 'bugfix/' + name, 'worktree': str(self.base / name),
                 'local_base': True, 'local_base_authorization': 'Disposable local fixture.'}
 
     def task(self, store, title, sources):

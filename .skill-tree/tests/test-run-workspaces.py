@@ -491,7 +491,7 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
         overlaps = [first_path/'nested-profile-target', peer_registration/'nested-profile-target']
         siblings = []
         for index, nested in enumerate(overlaps,1):
-            task_id = self.task('Preserve active sibling boundary '+str(index))
+            task_id = self.task('Preserve active '+('checkout' if index == 1 else 'registration')+' boundary')
             run = wf.start(wf.Store(self.root, neutral=True), 'next', task_id, workspace={
                 'implementation_operation':'work-through-next', 'worktree':str(nested),
             })
@@ -655,7 +655,8 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
         self.assertEqual(state['run_registry']['runs'], {})
         self.assertEqual(state['run_registry']['claims'], {})
         self.assertFalse(path.exists())
-        self.assertEqual(self.call(self.root, 'for-each-ref', '--format=%(refname)', 'refs/heads/skill-tree/'), '')
+        heads = self.call(self.root, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').splitlines()
+        self.assertFalse([name for name in heads if '/' in name and name != 'release/example'])
         self.assertEqual(self.call(self.root, 'for-each-ref', '--format=%(refname)', 'refs/skill-tree/'), '')
         locator = ws.runtime(self.root)
         self.assertEqual(locator['worktrees'], {})
@@ -1204,7 +1205,7 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
                     'target_branch':'develop','owner_instruction':'Run two isolated fixture tasks.'}}
         run=wf.start(wf.Store(self.root,neutral=True),'all',workspace=options)
         self.call(self.root,'switch','develop')
-        other=self.start(outside,branch='codex/separate-resource-check')
+        other=self.start(outside,branch='test/separate-resource-check')
         store=wf.Store(self.location(run),run['id'])
         other_store=wf.Store(self.location(other),other['id'])
         view=wf.worker_handoff(store,{'action':'wave-preview'})
@@ -1353,25 +1354,25 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
         with self.assertRaisesRegex(ws.RunError,'registered controller checkout'):
             ws.worker_checkout(self.location(first),str(self.location(second)))
     def test_default_workspace_uses_remote_develop_and_stable_run_branch(self):
-        tid=self.task();run=self.start(tid);path=self.location(run)
+        tid=self.task('Add product search');run=self.start(tid);path=self.location(run)
         self.assertEqual(run['workspace']['base_branch'],'develop')
-        self.assertEqual(run['workspace']['branch'], 'skill-tree/' + run['id'].lower())
+        self.assertEqual(run['workspace']['branch'], 'feature/add-product-search')
         self.assertEqual(self.call(path, 'branch', '--show-current'), run['workspace']['branch'])
         self.assertNotEqual(path,self.root)
         self.assertEqual(run['workspace']['base_commit'],self.call(self.root,'rev-parse','origin/develop'))
         state=wf.Store(path).load();self.assertEqual(state['active_run']['id'],run['id']);self.assertEqual(state['run_registry']['claims'][tid],run['id'])
         self.assertEqual(wf.Store(path).root,self.root)
     def test_explicit_workspace_prefix_overrides_default(self):
-        run = self.start(self.task(), branch_prefix='project/')
-        self.assertEqual(run['workspace']['branch'], 'project/' + run['id'].lower())
+        run = self.start(self.task('Repair access checks'), branch_prefix='hotfix/')
+        self.assertEqual(run['workspace']['branch'], 'hotfix/repair-access-checks')
     def test_registered_schema_is_rejected_by_single_run_only_helpers(self):
         raw=json.loads(self.store.state.read_text());self.assertEqual(raw['schema'],3);self.assertIsNone(raw['active_run'])
         self.assertNotEqual(raw['schema'],2)
     def test_two_runs_different_bases_and_explicit_selection(self):
         a=self.task('First');b=self.task('Second');first=self.start(a)
-        second = self.start(b, base_branch='release/example', branch='host/second',
-                            branch_prefix='project/', worktree=str(self.base/'second'))
-        self.assertEqual(second['workspace']['branch'], 'host/second')
+        second = self.start(b, base_branch='release/example', branch='test/secondary-checkout',
+                            branch_prefix='test/', worktree=str(self.base/'second'))
+        self.assertEqual(second['workspace']['branch'], 'test/secondary-checkout')
         registry=wf.Store(self.root,allow_unselected=True).load()['run_registry'];self.assertEqual(len(registry['runs']),2);self.assertEqual(second['workspace']['base_branch'],'release/example')
         with self.assertRaisesRegex(ws.RunError,'Multiple runs'):wf.Store(self.root).load()
         self.assertEqual(wf.Store(self.root,first['id']).load()['active_run']['id'],first['id'])
@@ -1471,7 +1472,7 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
         request = self.base/'start.json'
         request.write_text(json.dumps({
             'expected_source_hash': wf.file_hash(self.store.future),
-            'branch': 'fixture/full-cycle',
+            'branch': 'test/launch-preflight',
             'worktree': str(destination),
             'full_cycle_delivery': True,
             'delivery_authorization': {
@@ -1519,7 +1520,7 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
         self.assertEqual(set(registry['runs']), {run['id']})
         self.assertEqual(registry['claims'], {task: run['id']})
         self.assertEqual(self.location(run), destination)
-        self.assertEqual(self.call(destination, 'branch', '--show-current'), 'fixture/full-cycle')
+        self.assertEqual(self.call(destination, 'branch', '--show-current'), 'test/launch-preflight')
         self.assertIn(f'worktree {destination}', self.call(self.root, 'worktree', 'list', '--porcelain'))
 
     def test_group_preview_from_linked_checkout_uses_canonical_queue_and_frozen_scope(self):

@@ -4,7 +4,7 @@
     "check": "inspect-design-rule",
     "check_key": "868293309ca3683ea13dadcdda24fd8bc67ac5878274ec81d79582e960c153f8",
     "evidence_sha256": "b74ba7c916312c94b14c1fe130369a63516245a914faf65c0abc86464bd8cc6c",
-    "outcome_sha256": "1c7acabad5a3f79c5489f5e3d52f3b8dae06edc7a56819092934ada1a5dd030f",
+    "outcome_sha256": "570122a503c1ded531c1723cdce9c6ab1d7ea415fa41b605fb414d3c044732cf",
     "source": "game/observed-rule.json"
   },
   "controls": {
@@ -58,10 +58,10 @@
   "omissions": [
     "Live GDD adoption and private source input remain outside the fixture."
   ],
-  "prior_acceptance_sha256": "ce4d649cd785e10a91db26f1511135c6c4152d9e4eb143adc5f77ba808e8f0ed",
+  "prior_acceptance_sha256": "ae31ab6e7bb394c7bce6178237092ac8e2a348e257338d6db59fa4c099a405d8",
   "producer": {
     "area": "fixture-design",
-    "queue": "Q-663f912e-aa78-43b9-8407-508801ac2a77",
+    "queue": "Q-46122a48-41f5-4e91-8d10-74657a572b27",
     "record": "lantern-release",
     "revision": "r001",
     "sha256": "09195c4ce430a8f3ffae915d38d4cb47103def46afd652f8057e0ecd144bc51f"
@@ -73,7 +73,7 @@
     "common/scripts/director-plan-adapters.py": "ad8cf9238d3ce8bf761e366934456049da4d9a06478933c90055938732ce77c4",
     "domains/director/capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
     "tests/fixtures/director/gdd-evidence/accepted-rule.json": "09195c4ce430a8f3ffae915d38d4cb47103def46afd652f8057e0ecd144bc51f",
-    "tests/test-director-gdd-evidence-fixture.py": "1fc9637111a56dcd9aaa414ad39c63fff64280d11433b7d298ab2245b36dca10"
+    "tests/test-director-gdd-evidence-fixture.py": "9c4e40b95b6963ad169843b231ea429fd53c4adf3d527bb2283bbdb312f9cefc"
   },
   "source_feasibility": {
     "artworkshop": {
@@ -91,5 +91,5 @@
       "status": "unsupported"
     }
   },
-  "unaffected_acceptance_sha256": "b4166639c10603ad6cb690d6aea7430dada4294221a91b1dc32233192007d158"
+  "unaffected_acceptance_sha256": "aa9f8b810cc9976e96164bc454ea568a4f2e22788ee111748aa7651bd09efcba"
 }

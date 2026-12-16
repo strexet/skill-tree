@@ -45,23 +45,23 @@ class HiddenHistory(unittest.TestCase):
 
     def test_installed_policy_and_default_history(self):
         subprocess.check_output(self.install)
-        self.assertEqual(ws.working_branch(self.root, 'WR-ABC', {}), 'skill-tree/wr-abc')
+        self.assertEqual(ws.working_branch(self.root, 'Fix imports', {}), 'bugfix/fix-imports')
         self.assertEqual(self.commit(), 'Fix imports\n\nSkill-Tree-Task: T-example')
-        subprocess.check_output([*self.install, '--hidden-install', 'work/'])
+        subprocess.check_output([*self.install, '--hidden-install', 'maintenance/'])
         subprocess.check_output(self.install)
         for action in ('--refresh-profile', '--verify'):
             subprocess.check_output(['node', self.profile.with_name('manager.js'), action])
-        self.assertEqual(json.loads(self.profile.read_text())['hidden_install'], {'branch_prefix':'work/'})
-        self.assertEqual(ws.working_branch(self.root, 'WR-ABC', {}), 'work/wr-abc')
-        self.assertEqual(ws.working_branch(self.root, 'WR-ABC', {'branch':'topic'}), 'topic')
-        self.assertEqual(ws.working_branch(self.root, 'WR-ABC', {'branch_prefix':'fix/'}), 'fix/wr-abc')
+        self.assertEqual(json.loads(self.profile.read_text())['hidden_install'], {'branch_prefix':'maintenance/'})
+        self.assertEqual(ws.working_branch(self.root, 'Fix imports', {}), 'maintenance/fix-imports')
+        self.assertEqual(ws.working_branch(self.root, 'Fix imports', {'branch':'bugfix/restore-imports'}), 'bugfix/restore-imports')
+        self.assertEqual(ws.working_branch(self.root, 'Fix imports', {'branch_prefix':'fix/'}), 'fix/fix-imports')
         self.assertEqual(self.commit(), 'Fix imports')
         extra = 'Co-Authored-By: Reviewer <reviewer@example.invalid>'
         self.assertEqual(self.commit(extra), 'Fix imports\n\n'+extra)
         with self.assertRaises(ws.RunError):
             self.commit('Tool: Skill Tree')
         with self.assertRaises(ws.RunError):
-            ws.working_branch(self.root, 'WR-ABC', {'branch':'skill-tree/task'})
+            ws.working_branch(self.root, 'Fix imports', {'branch':'skill-tree/task'})
         self.assertFalse(self.git('status', '--porcelain'))
         self.assertEqual(self.git('ls-files'), '.gitignore')
         self.git('add', '-f', '.skill-tree/installation/profile.json')
@@ -69,7 +69,7 @@ class HiddenHistory(unittest.TestCase):
         self.assertNotEqual(verify.returncode, 0)
 
     def test_initial_worktree_uses_hidden_profile(self):
-        subprocess.check_output([*self.install, '--hidden-install', 'product/'])
+        subprocess.check_output([*self.install, '--hidden-install', 'bugfix/'])
         helper = self.root/'.agents/skills/skill-tree-full-cycle/scripts/workflow-state.py'
         docs = self.root/'.skill-tree/documents'
         docs.mkdir(parents=True, exist_ok=True)
@@ -99,19 +99,20 @@ class HiddenHistory(unittest.TestCase):
             run = invoke('start', dict(worktree=str(target), delivery_authorization=dict(pr=True,target_branch='develop')),
                          '--standalone', '--mode', 'next', '--id', task)
             subprocess.check_output(run['profile_handoff']['argv'])
-            self.assertEqual(self.git('-C',target,'branch','--show-current'), 'product/'+run['id'].lower())
-            self.assertEqual(ws.hidden_install(target), {'branch_prefix':'product/'})
+            self.assertEqual(self.git('-C',target,'branch','--show-current'), 'bugfix/preserve-imports')
+            self.assertEqual(ws.hidden_install(target), {'branch_prefix':'bugfix/'})
             self.assertFalse(self.git('-C',target,'status','--porcelain'))
 
     def test_unsafe_installations_stop_before_writing(self):
-        for args in (['--hidden-install','bad..name/'], ['--hidden-install','skill-tree/'],
-                     ['--hidden-install','work/', '--with-init']):
+        for args in (['--hidden-install','bad..name/'], ['--hidden-install','codex/'],
+                     ['--hidden-install','claude/'], ['--hidden-install','work/'], ['--hidden-install','skill-tree/'],
+                     ['--hidden-install','maintenance/', '--with-init']):
             result = subprocess.run([*self.install,*args], text=True, capture_output=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(self.profile.exists())
         self.assertFalse((self.root/'AGENTS.md').exists())
         (self.root/'.gitignore').write_text('/.skill-tree/\n')
-        self.assertNotEqual(subprocess.run([*self.install,'--hidden-install','work/'], capture_output=True).returncode, 0)
+        self.assertNotEqual(subprocess.run([*self.install,'--hidden-install','maintenance/'], capture_output=True).returncode, 0)
         self.assertFalse(self.profile.exists())
 
 

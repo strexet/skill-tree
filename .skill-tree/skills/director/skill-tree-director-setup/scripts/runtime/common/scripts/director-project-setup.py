@@ -117,7 +117,7 @@ def flavor_for(path):
 
 
 def locations(root, request):
-    D._object(request, {'kind', 'name'}, {'flavor', 'path'})
+    D._object(request, {'kind', 'name'}, {'flavor', 'path', 'maintenance_subject'})
     name, kind = request['name'], request['kind']
     D._require(D._token(name) and len(name) <= 64 and name not in ('skill-tree-source', 'coordinator'),
                'Use a lowercase project ID beginning with a letter and containing letters, numbers or hyphens')
@@ -411,6 +411,13 @@ def run(raw_root, command, request):
                    'The project ID is already bound to another project')
     if previous:
         verify_choice(previous)
+    maintenance = D.WF.owned_module('director_maintenance', Path(__file__).with_name('director-maintenance.py'))
+    subject = request.get('maintenance_subject')
+    if 'maintenance_subject' in request:
+        D._require(isinstance(subject, str), 'Supply a descriptive maintenance_subject')
+        plan['maintenance_subject'] = subject
+    if not previous or subject is not None:
+        maintenance.maintenance_branch(root, name, (previous or {}).get('maintenance'), subject)
     if command == 'project-preview':
         return {**plan, 'status':'preview', 'excluded_setup_paths': list(B.RECEIVING_TRANSIENTS)}
     operations = D.WF.owned_module('director_setup_operations', Path(__file__).with_name('setup-operation-receipts.py'))
@@ -431,7 +438,6 @@ def run(raw_root, command, request):
         previous, _ = D._read(root, record)
         if previous:
             verify_choice(previous)
-        maintenance = D.WF.owned_module('director_maintenance', Path(__file__).with_name('director-maintenance.py'))
         if replayed:
             D._require(previous and D._inspect_owner(path)[0] == previous.get('queue_id')
                        and D._inspect_profile(path)['flavor'] == flavor, 'Registered project identity changed')
@@ -451,7 +457,7 @@ def run(raw_root, command, request):
                 protect_storage(path, home=root.relative_to(path), apply=False)
             return {**previous,'operation_id':operation_id,'replayed':True}
         B.protect_coordinator_storage(root)
-        source = maintenance.prepare(root, name)
+        source = maintenance.prepare(root, name, subject=subject)
         if not previous:
             ensure_project(root, path, request['kind'], flavor, name, hosts, pkg, B)
         else:
