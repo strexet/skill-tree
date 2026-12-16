@@ -845,6 +845,34 @@ def _verify_early_publication(registry, canonical, caller, run, record, relative
         ws.local_git(caller, 'merge-base', '--is-ancestor', saved['head'], head)
 
 
+def prior_branch_delivery(store, registry, run, record, relative):
+    """Prove that a branch-only match belongs to a separately completed merge."""
+    policy = record.get('final_qualification', {})
+    owner = policy.get('run_id')
+    prior = registry['runs'].get(owner)
+    if not prior or owner == run['id'] or prior.get('phase') != 'completed':
+        return False
+    delivery = prior.get('delivery', {})
+    merge = record.get('merge_commit')
+    saved = record['identity']
+    if (record.get('schema') != 1 or record.get('status') != 'merged' or not publication_complete(record)
+            or relative != f".skill-tree/history/publications/pub-{record.get('publication_id')}.json"
+            or not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?', merge or '')
+            or not (record.get('pr') or {}).get('id') or not record.get('authorization', {}).get('pr')
+            or delivery.get('implementation') != 'completed' or delivery.get('order_completed') is not True
+            or delivery.get('publication') != relative
+            or any(delivery.get(k) != record[k] for k in ('pr', 'status', 'merge_commit', 'authorization', 'final_qualification'))
+            or any(rid != owner and other.get('delivery', {}).get('publication') == relative
+                   for rid, other in registry['runs'].items())):
+        return False
+    for workspace in (prior['workspace'], run['workspace']):
+        if (saved['source_branch'] != workspace['branch'] or saved['target_branch'] != workspace['base_branch']
+                or any(saved.get(k) != workspace.get(k) for k in ('repo_id', 'remote', 'remote_id'))):
+            return False
+    return ws.local_git(store.root, 'merge-base', '--is-ancestor', merge,
+                        run['workspace']['base_commit'], accepted=(0, 1)).returncode == 0
+
+
 def finish_publication(store, state, run):
     """Return a delivery projection under the queue writer, leaving PR history unchanged."""
     delivery = deepcopy(run['delivery'])
@@ -855,8 +883,9 @@ def finish_publication(store, state, run):
         path = _review_path(store.owned, path.stem[4:])
         relative = path.relative_to(store.root).as_posix()
         record = json.loads(path.read_bytes())
-        if (relative == linked or record.get('identity', {}).get('source_branch') == run['workspace']['branch']
-                or record.get('final_qualification', {}).get('run_id') == run['id']):
+        if (relative == linked or record.get('final_qualification', {}).get('run_id') == run['id']
+                or (record.get('identity', {}).get('source_branch') == run['workspace']['branch']
+                    and not prior_branch_delivery(store, state['run_registry'], run, record, relative))):
             candidates.append((relative, record))
     if not candidates and linked == 'not-requested':
         return delivery
@@ -1566,7 +1595,7 @@ def prepare_review_round(store, record, publication_id, snapshot, source_checkou
     try:
         published = ws.git(root, 'ls-remote', '--exit-code', '--refs', '--', destinations[0], source_ref)
     except ws.RunError as error:
-        raise ReviewError('Could not verify the published PR source ' + source_ref) from error
+        raise ReviewError('Could not verify the published PR source ' + source_ref + ws.git_failure_detail(error)) from None
     if published != current['head'] + '\t' + source_ref:
         raise ReviewError('The published PR head changed. Refresh the provider snapshot before reviewing')
 
@@ -3718,6 +3747,18 @@ def publication_complete(record):
         return record.get('local_target_sync', {}).get('status') == 'synchronized'
     return record['status'] == 'pr-ready' and not record['authorization'].get('merge')
 
+def wait_for_ready_installation(store, wf):
+    """Wait before reading the publication or acquiring either writer lock."""
+    lock = store.base / 'installation/.install-lock'
+    deadline = ws.monotonic() + ws.METADATA_LOCK_WAIT_SECONDS
+    while lock.exists():
+        remaining = deadline - ws.monotonic()
+        if remaining <= 0:
+            raise wf.InstallationLockBusy(
+                'Installation lock exists. Refresh the provider snapshot and retry ready after release.')
+        ws.sleep(min(0.1, remaining))
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command',choices=['parameters','preflight','focused-feedback','prepare-handoff','prepare-review-round','init','observe','review','ready','receipt-read','merge-gate','merge-denial-preview','publication-recovery-preview','creation-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
@@ -3806,6 +3847,8 @@ def dispatch(args):
                 directory = wf.compact_receipt_directory(args.compact_receipts)
             store = (wf.Store(canonical,allow_unselected=True,neutral=True) if explicit_source
                      else wf.Store(root,allow_unselected=True))
+            if args.command == 'ready' and snapshot.get('state') == 'OPEN':
+                wait_for_ready_installation(store, wf)
             cleanup_run_id = None
             source_checkout = None
             with ws.publication_lock(root, snapshot.get('remote','origin'),
