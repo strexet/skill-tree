@@ -557,6 +557,23 @@ function bundle(source,flavor){
  files['manager.js']="#!/usr/bin/env node\n'use strict';\nconst path=require('node:path');\nconst manager=require('./source/lib/installation.js');\nprocess.exitCode=manager.localMain(path.resolve(__dirname,'../..'),path.join(__dirname,'source'),process.argv.slice(2));\n";
  return files;
 }
+function verifyHiddenInstall(root, policy, destinations, bridges){
+ if(policy===undefined)return;
+ const prefix=policy?.branch_prefix;
+ if(typeof prefix!=='string'||!prefix||Object.keys(policy).length!==1||/skill[._ -]*tree/i.test(prefix))
+  throw Error('A hidden installation requires a neutral branch prefix');
+ if(bridges.length)throw Error('Remove owned instruction bridges before a hidden installation');
+ const {spawnSync}=require('node:child_process');
+ const git=(args,input)=>spawnSync('git',['--no-optional-locks','-C',root,...args],{encoding:'utf8',input,timeout:10000});
+ if(git(['check-ref-format','--branch',prefix+'wr-example']).status!==0)
+  throw Error('Invalid hidden installation branch prefix');
+ const directories=['.skill-tree',...destinations];
+ const tracked=git(['--literal-pathspecs','ls-files','-z','--',...directories]);
+ const ignored=git(['check-ignore','--no-index','--stdin','-z'],directories.map(d=>d+'/').join('\0')+'\0');
+ if(tracked.status!==0||tracked.stdout||ignored.status!==0||ignored.stdout.split('\0').length!==directories.length+1)
+  throw Error('A hidden installation requires untracked, ignored tooling directories in the project Git repository');
+}
+
 function plan(root,source,flavor,selections,options={}){
  const profileBefore=treeHash(root,PROFILE);
  const inherited=options[INITIAL_TRACKED_PROFILE]?.();
@@ -583,7 +600,9 @@ function plan(root,source,flavor,selections,options={}){
  const previousLayout=usesSharedWorkflow(old);
  const ownedWorkflow=options.sharedRuntime??previousLayout;
  if(typeof ownedWorkflow!=='boolean')throw Error('Select an explicit supported workflow runtime layout');
- const profile=c.resolveProfile(source,root,flavor,options);
+ const hiddenInstall=options.hiddenInstall===undefined?old?.hidden_install:options.hiddenInstall;
+ verifyHiddenInstall(root,hiddenInstall,Object.keys(merged),[...Object.keys(old?.bridges||{}),...(options.bridges||[])]);
+ const profile=c.resolveProfile(source,root,flavor,{...options,hiddenInstall});
  const built=c.compose(source,profile,names,{ownedWorkflow,pluginRoot:options.pluginRoot}),changes={},destinations={...(old?.destinations||{})};
  const policyBefore=treeHash(root,development.CONFIG);
  if(Object.hasOwn(options,'developmentPolicy'))changes[development.CONFIG]=options.developmentPolicy;
@@ -659,7 +678,8 @@ function verify(root,source,allowForeign=false,operation){
  if(fs.existsSync(c.safe(root,transactionPaths().journal)))throw Error('Core installation recovery is required before profile verification');
  if(fs.existsSync(c.safe(root,transactionPaths('plugins').journal)))throw Error('Plugin installation recovery is required before profile verification');
  const p=receipt(root,true,allowForeign);verifyOwned(root,p,true,operation);const bundleSource=c.safe(root,INSTALL+'/source');
- const now=c.resolveProfile(bundleSource,root,p.flavor);
+ verifyHiddenInstall(root,p.hidden_install,Object.keys(p.destinations),Object.keys(p.bridges||{}));
+ const now=c.resolveProfile(bundleSource,root,p.flavor,{hiddenInstall:p.hidden_install});
  for(const field of ['source_version','inputs','inventory','facts','recipes','gaps','environment_id','execution_bindings','worktree_environment','plugins','development_policies'])if(c.json(now[field])!==c.json(p[field])){
   throw Object.assign(Error('Profile refresh-required or resolved profile mismatch: node .skill-tree/installation/manager.js --refresh-profile'),{code:'ST_PROFILE_REFRESH_REQUIRED'});
  }
@@ -724,6 +744,7 @@ function regenerateAgents(root,source,dryRun=false){
 }
 function installScope(source,flavor,selections,options){
  return {source:c.sourceInputs(source),flavor,selections,bridges:options.bridges??[],
+  ...(options.hiddenInstall!==undefined?{hidden_install:options.hiddenInstall}:{}),
   shared_workflow:options.sharedRuntime??'preserve-installed-layout',
   development_policy:options.developmentPolicy??null,recover_pending:options.recoverPending!==false,
   recover_plugins:options.recoverPluginPending!==false,
@@ -836,7 +857,7 @@ function install(root,source,flavor,selections,options={}){
   }
   options.guardPlan?.(result);
   transaction(root,result.changes,result.expected,()=>{
-   const current=c.resolveProfile(source,root,flavor,planned);
+   const current=c.resolveProfile(source,root,flavor,{...planned,hiddenInstall:result.profile.hidden_install});
    if(current.environment_id!==result.profile.environment_id)throw Error('Project inputs changed during profile staging; refresh from current inputs');
    options.guardPlan?.(result);
   },'core',session?(journalBytes)=>sealSetupActivation(root,session,journalBytes):options.sealInitialRuntime,
@@ -1120,7 +1141,7 @@ function initialWorktreeProfile(root, request, mode) {
  const expected = scope(original);
  const validate = candidate => {
   if (candidate.flavor !== original.flavor || !same(candidate.bundle_digests,original.bundle_digests) ||
-      !same(scope(candidate),expected) || usesSharedWorkflow(candidate)!==usesSharedWorkflow(original))
+      !same(candidate.hidden_install,original.hidden_install) || !same(scope(candidate),expected) || usesSharedWorkflow(candidate)!==usesSharedWorkflow(original))
    throw Error('Worktree profile requires the original owned flavor, source generation, runtime layout and provider destinations');
   if (!same(candidate.plugins,original.plugins)) {
    throw Error('Restore the original configured plugin generation in the exact worktree through the owned plugin setup path');
@@ -1142,7 +1163,7 @@ function initialWorktreeProfile(root, request, mode) {
    }
   } : {};
   install(target,source,original.flavor,selections,{...tracked,[INITIAL_WORKTREE_PROFILE]:isolated,recoverPending:false,
-   recoverPluginPending:false,sharedRuntime:usesSharedWorkflow(original),
+   recoverPluginPending:false,sharedRuntime:usesSharedWorkflow(original),hiddenInstall:original.hidden_install,
    sealInitialRuntime:request.runtime_receipt&&request.owner&&isolated
     ? journal=>{sealedRuntime=sealInitialWorktreeRuntime(target,registration,request.owner,journal);}
     : undefined,
@@ -1395,7 +1416,7 @@ function maintainCompatibleWorktreeProfile(root,request,mode){
   const verified=context();
   if(c.json(verified.input)!==c.json(input))throw Error('The compatible worktree input changed');
   if(sourceSha()!==request.plan.source_sha256||
-     c.resolveProfile(source,worktree,request.plan.install.flavor).environment_id!==request.plan.after.environment_id)
+     c.resolveProfile(source,worktree,request.plan.install.flavor,{hiddenInstall:receipt(worktree,true).hidden_install}).environment_id!==request.plan.after.environment_id)
    throw Error('The prepared worktree discovery inputs or owned source changed');
   if(setupProofBytes(root,'.skill-tree/.transaction.json')!==null)
    throw Error('Reconcile the original Core workflow transaction before worktree refresh');

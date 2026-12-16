@@ -269,6 +269,7 @@ function resolveProfile(source,root,flavor,options={}) {
  const development_policies=development.effective(policy);
  inputs[development.CONFIG]=development_policies.input_digest;
  const environment={flavor,inputs,facts,recipes,execution_bindings,worktree_environment,development_policies};
+ if(options.hiddenInstall!==undefined)environment.hidden_install=options.hiddenInstall;
  if(pluginComposition){
   const pluginRoot=options.pluginRoot??root;
   const pluginInputs=plugins.resolveInputs(pluginRoot,requiredJson(source,'templates/operations.json'),hash(pluginComposition));

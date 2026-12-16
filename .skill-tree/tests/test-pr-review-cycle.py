@@ -1873,6 +1873,22 @@ if args[0] == 'api':
             state = neutral.load()
             state['run_registry']['runs'][other['id']]['delivery']['publication'] = carrier.relative_to(self.root).as_posix()
             neutral.save(neutral.text(),state)
+        # Pointing an unrelated active run at the carrier cannot grant early publication.
+        ungranted = neutral.state.read_bytes()
+        code, denied = local_invoke(changed_snapshot)
+        self.assertEqual(code, 2)
+        self.assertIn('exact original Full Cycle owner grant', denied['error'])
+        self.assertEqual(neutral.state.read_bytes(), ungranted)
+        self.assertEqual(carrier.read_bytes(), after)
+
+        # Exercise the separate completed-run mirror transaction and retry.
+        with neutral.lock():
+            state = neutral.load()
+            linked = state['run_registry']['runs'][other['id']]
+            linked['phase'] = 'completed'
+            linked['delivery'].update(implementation='completed', status=original['status'],
+                                      authorization=original['authorization'])
+            neutral.save(neutral.text(), state)
         before_mirror = neutral.state.read_bytes()
         navigation = neutral.base/'skill-tree.json'
         before_navigation = navigation.read_bytes()

@@ -21,6 +21,28 @@ Install a dedicated coordinator with `node .skill-tree/bin/install.js --target <
 
 Dry-run reports facts, gaps, exact changed destinations and ownership conflicts without writes. Matching installations are verified no-ops. `--force` cannot adopt unowned content or discard local modifications. A stopped cleanup/handoff checkpoint precedes replacement during a controller. Optional `--with-init` inserts a receipt-owned bridge while preserving surrounding instructions. Scoped `--uninstall` removes only matching owned packages; `--with-init` removes the bridge when no packages remain.
 
+### Hidden project installation
+
+For a product repository, ignore the local tooling directories before installation. The following entries cover Codex and Claude Code.
+
+```gitignore
+/.skill-tree/
+/.claude/skills/skill-tree-*/
+/.agents/skills/skill-tree-*/
+```
+
+Choose a neutral project branch prefix and run the release installer from the release directory. Use the same command for an owned upgrade. Select only the required providers.
+
+```sh
+node .skill-tree/bin/install.js --project --target "$project" --flavor general --only codex --only claude-code --hidden-install work/ --dry-run
+node .skill-tree/bin/install.js --project --target "$project" --flavor general --only codex --only claude-code --hidden-install work/
+node "$project/.skill-tree/installation/manager.js" --verify
+```
+
+The installer records `hidden_install.branch_prefix` in the local profile. Updates, profile refresh and linked worktree setup preserve the selection. Hidden installation requires ignored, untracked tooling directories and refuses instruction bridges. Resolve tracked files or existing bridge ownership separately before installation. The installer leaves existing branches and commits intact. The [workspace contract](../common/references/run-workspaces.md) describes the branch and commit rules. Configure the [ignored local delivery policy and suite](../common/references/pr-review-cycle.md#hidden-project-validation) before PR qualification.
+
+### Local maintenance
+
 The installation receipt and concrete profile reside at `.skill-tree/installation/profile.json`. The `source_version` field identifies the source release; `config/flavors.json` owns the bundled release version and matches root `package.json`. Composed project profiles expose the same version. The local manager resolves the target from the bundle location, independent of caller working directory and source checkout.
 
 ```sh

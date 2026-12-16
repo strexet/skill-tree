@@ -25,6 +25,7 @@ Options:
   --source <path>               Explicit local Skill Tree source repository
   --copy                        Copy skill folders
   --symlink                     Unsupported for project specialization
+  --hidden-install <prefix>     Keep direct project tools ignored and use a neutral branch prefix (e.g. work/)
   --with-init                   Add marker-fenced instruction bridge
   --shared-runtime              Use the project-owned workflow runtime with --project
   --dry-run                     Print plan without writes or network
@@ -105,6 +106,10 @@ function parseArgs(argv) {
     else if (token === "--source") args.source = next();
     else if (token === "--copy") args.copy = true;
     else if (token === "--symlink") args.symlink = true;
+    else if (token === "--hidden-install") {
+      if (args.hiddenInstall) throw Error("--hidden-install cannot repeat");
+      args.hiddenInstall = {branch_prefix: next()};
+    }
     else if (token === "--with-init") args.withInit = true;
     else if (token === "--shared-runtime") args.sharedRuntime = true;
     else if (token === "--dry-run") args.dryRun = true;
@@ -501,6 +506,10 @@ async function main(argv = process.argv.slice(2), {promptFactory} = {}) {
   try {
     const args = parseArgs(argv);
     if (args.help) { console.log(usage()); return 0; }
+    if (args.hiddenInstall && (!args.project || args.withInit || args.uninstall || args.verify || args.list ||
+        args.listPlugins || args.configurePlugins || args.plugins !== null)) {
+      throw Error("Use --hidden-install <prefix> with --project and without instruction bridges.");
+    }
     if (args.sharedRuntime && (!args.project || args.uninstall || args.verify || args.list || args.listPlugins)) {
       throw Error("Use --shared-runtime with an explicit --project installation or its dry-run preview.");
     }
@@ -594,7 +603,7 @@ async function main(argv = process.argv.slice(2), {promptFactory} = {}) {
           result = manager.uninstall(target, selected, {dryRun: args.dryRun, withInit: args.withInit, recoverPluginPending: false});
         } else {
           result = manager.install(target, source, flavor, selected, {dryRun: args.dryRun, provider: provider.id,
-            sharedRuntime: args.sharedRuntime,
+            sharedRuntime: args.sharedRuntime, hiddenInstall: args.hiddenInstall,
             bridges: args.withInit && provider.bridgePath ? [provider.bridgePath] : [], recoverPluginPending: false});
         }
         rows.push({provider: provider.id, ok: true, action: result.action, flavor, changed: result.delta,
@@ -628,7 +637,7 @@ async function main(argv = process.argv.slice(2), {promptFactory} = {}) {
         stage = pendingPluginRecovery(manager, target) ? setupFailure({}, manager, target) :
           {status: "blocked", reason: "Every selected core provider and destination must verify before plugin setup."};
       } else if (args.dryRun) {
-        const planned = manager.plan(target, source, flavor, [...selections], {sharedRuntime:args.sharedRuntime});
+        const planned = manager.plan(target, source, flavor, [...selections], {sharedRuntime:args.sharedRuntime,hiddenInstall:args.hiddenInstall});
         stage = dryPluginStage(target, source, args, planned.profile, selections);
       } else {
         verifiedCore(manager, target, source, flavor, selections);
