@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "24203cce6053733312acf73b38f0146ee0f10129b828a0d699e98a08541dff81",
+  "identity": "9f8af5f6e94f272eec8919b4c27066fb34c63d66a702b46dd0e80104e6e79e9f",
   "operation": "skill-tree-director-run",
   "operations": {
     "skill-tree-2d": {
@@ -3784,7 +3784,7 @@
     "scripts/runtime/common/scripts/director-dispatch.py": "6022c6ae8cbad41fda26b4349535a12b21b83bc9f7fef0e43f4fe19a072a24d0",
     "scripts/runtime/common/scripts/director-handoff.py": "73746f063f2c00a94d64ebed9307d736cddcf9d9b232005edb38c680bc6c5bd6",
     "scripts/runtime/common/scripts/director-objectives.py": "18a0e664d1eb9074983a22abf27ecb4076d2bd1b3d24ed6cac5ace41f459f373",
-    "scripts/runtime/common/scripts/director-package-update.py": "c41a822e366f489cb2fd2e5fc9b1aab7e5bf830719b1b968833577f632348e59",
+    "scripts/runtime/common/scripts/director-package-update.py": "d2837710cc3e8abb051ab81a481b7015fc00d31e3717f8275cdd54e8c7d03dcb",
     "scripts/runtime/common/scripts/director-plan-adapters.py": "ad8cf9238d3ce8bf761e366934456049da4d9a06478933c90055938732ce77c4",
     "scripts/runtime/common/scripts/director-plans.py": "f5888e970967aa62c338d9181ff1753e00b82b5bc2466dfd8539be9d17353972",
     "scripts/runtime/common/scripts/director-questions.py": "f10e8d3fb1830bb5a3289148aa94067574e257676a77fc349eafa9a2f8696b34",

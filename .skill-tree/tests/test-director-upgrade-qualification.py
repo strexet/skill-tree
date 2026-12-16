@@ -455,9 +455,23 @@ class DirectorUpgradeQualification(unittest.TestCase):
         self.assertEqual(self.director,self.workspace/'.skill-tree-director')
         launcher = self.workspace/'.agents/skills/skill-tree-director/SKILL.md'
         before = (launcher.read_bytes(),(self.director/'workspace.json').read_bytes(),self.business(self.child))
+        scripts = self.director/'.agents/skills/skill-tree-director-run/scripts'
+        readers = [scripts/name for name in ('workflow-focus.py','workflow-review.py','workflow-usage.py')]
+        self.assertEqual([path.name for path in readers if path.is_file()],['workflow-usage.py'])
+        original = self.verify_install(self.director,'0.15.0')
+        # A recognizable launcher with owner edits still fails the exact launcher check.
+        edited = before[0]+b'\nLocal instructions.\n'
+        launcher.write_bytes(edited)
+        self.deny('preview',{**self.pin,'projects':['child']},'Director launcher conflicts')
+        self.assertEqual(launcher.read_bytes(),edited)
+        self.assertEqual((self.director/PROFILE).read_bytes(),original)
+        self.assertEqual(self.business(self.child),before[2])
+        launcher.write_bytes(before[0])
         order = self.preview()
         self.assertEqual(self.update('apply',{**order,'offline':True})['status'],'applied')
         self.verify_install(self.director,self.version)
+        for reader in readers:
+            self.assertEqual(reader.read_bytes(),(CORE/'common/scripts'/reader.name).read_bytes())
         self.assertEqual(self.update('status',{'operation_id':order['operation_id']},entry=self.setup)['status'],'applied')
         self.assertEqual(before,(launcher.read_bytes(),(self.director/'workspace.json').read_bytes(),self.business(self.child)))
         self.assertFalse((self.workspace/'.skill-tree/.director/workspace.json').exists())
