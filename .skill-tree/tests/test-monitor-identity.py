@@ -6,6 +6,7 @@ from pathlib import Path
 import runpy
 import subprocess
 import sys
+import tempfile
 import unittest
 from uuid import UUID
 
@@ -84,6 +85,55 @@ def decision(provider='codex', role='resolver', *, controller=False, n=1):
     request = dict(attempt_id=attempt, creation_evidence=proof, input=body,
                    input_digest=digest(body, decision=True))
     return dict(id=oid, context=context, actor_requests={attempt: request})
+
+
+class BenchmarkTests(unittest.TestCase):
+    benchmark = MONITOR / 'measure-identity.py'
+
+    def test_completed_source_guard_requires_the_exact_benchmark_and_bytes(self):
+        wf = runpy.run_path(str(MONITOR.parent / 'common/scripts/workflow-state.py'))
+        path = self.benchmark.relative_to(MONITOR.parent.parent).as_posix()
+        original = self.benchmark.read_bytes()
+        # Isolate the source guard from the rest of the check receipt machinery.
+        record = dict(task_id=task().task_id, source_fingerprints={path: sha256(original).hexdigest()})
+        state = dict(active_run=None, task_progress={})
+        with tempfile.TemporaryDirectory() as tmp:
+            store = wf['Store'](tmp, route_queue=False)
+            script = store.source_root / path
+            script.parent.mkdir(parents=True)
+            script.with_name('measure_identity.py').write_bytes(original)
+            gap = wf['completed_source_gap']
+            with self.assertRaisesRegex(wf['WorkflowError'], 'source input is unavailable'):
+                gap(store, state, record)
+            script.write_bytes(original + b'\n')
+            self.assertEqual(gap(store, state, record), {'task_id': record['task_id']})
+            script.write_bytes(original)
+            self.assertIsNone(gap(store, state, record))
+
+    def test_identity_benchmark_runs_from_an_unrelated_directory(self):
+        self.assertTrue(self.benchmark.is_file(), self.benchmark)
+        with tempfile.TemporaryDirectory() as cwd:
+            trial = subprocess.run(
+                [sys.executable, '-B', str(self.benchmark), '--blocks', '3', '--steps', '1'],
+                cwd=cwd, text=True, stdout=subprocess.PIPE, check=True, timeout=30)
+        report = json.loads(trial.stdout)
+        self.assertEqual(report['samples_per_arm'], 3)
+        self.assertCountEqual([case['runs'] for case in report['cases']], [1, 1, 2, 2, 4, 4])
+        for count in (1, 2, 4):
+            ordinary, large = sorted(case['index_bytes'] for case in report['cases'] if case['runs'] == count)
+            self.assertGreater(large, ordinary)
+            for detail in ('selected', 'padded_64k'):
+                self.check_times(report[detail][str(count)])
+        for case in report['cases']:
+            self.check_times(case['projection'])
+            for mode in ('cached', 'fresh'):
+                for arm in ('control_a', 'with_identity', 'control_b'):
+                    self.check_times(case[mode][arm])
+
+    def check_times(self, values):
+        for clock in ('cpu_us', 'wall_us'):
+            self.assertGreaterEqual(values[clock]['p50'], 0)
+            self.assertGreaterEqual(values[clock]['p95'], values[clock]['p50'])
 
 
 class IdentityTests(unittest.TestCase):
