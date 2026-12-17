@@ -2644,8 +2644,12 @@ def delivery_trace(task_id, runs):
     confirmed = bool(delivery.get('status') == 'merged' and delivery.get('order_completed') is True
                      and publication and publication != 'not-requested' and delivery.get('pr')
                      and isinstance(commit, str) and re.fullmatch('[0-9a-f]{40}(?:[0-9a-f]{24})?', commit))
+    external = delivery.get('external_deliveries', {}).get(task_id)
+    if external and backlog_commit_id(external.get('merge_commit')) and backlog_commit_id(external.get('target_head')):
+        confirmed, commit = True, external['merge_commit']
     active = run['phase'] not in ('completed', 'cancelled')
     return {'run_id': run['id'], 'phase': run['phase'], 'delivery': delivery.get('status'),
+            **({'external_delivery':external} if external else {}),
             'publication': publication, 'target_branch': grant.get('target_branch'),
             'merge_confirmed': confirmed, 'merge_commit': commit if confirmed else None,
             'next': 'inspect-run' if active else 'delivered' if confirmed else
@@ -4765,11 +4769,187 @@ def local_delivery_action(store, action, payload):
         return store.load()['active_run']['delivery']
 
 
-def cleanup_delivery_scope(store, run):
+def record_external_delivery(store, rid, payload):
+    """Attach exact task commits without transferring a publication or its review grant."""
+    if (store.root != store.source_root or not store.neutral or not valid_id(rid,'WR')
+            or not isinstance(payload,dict) or not re.fullmatch('[a-f0-9]{64}',str(payload.get('expected_source_hash')))):
+        raise WorkflowError('Select the canonical queue, exact completed run and expected_source_hash')
+    by_pr = 'receiving_publication_id' in payload
+    keys = {'receiving_publication_id','expected_publication_sha256'} if by_pr else {'merge_commit'}
+    equivalents = payload.get('receiving_commits',{})
+    if set(payload)-{'task_ids','expected_source_hash','receiving_commits'} != keys:
+        raise WorkflowError('Provide a receiving publication and digest or a verified target commit')
+    generation = observation_generation(store)
+    store.guard(payload['expected_source_hash'])
+    state = store.load()
+    registry = state.get('run_registry', {})
+    run = registry.get('runs',{}).get(rid,{})
+    ws, delivery = run.get('workspace',{}), run.get('delivery',{})
+    completed = run.get('completed_ids',[])
+    selected = payload.get('task_ids',completed)
+    if (run.get('phase')!='completed' or delivery.get('implementation')!='completed'
+            or not isinstance(selected,list) or not selected or any(t not in completed for t in selected)
+            or len(set(selected))!=len(selected) or not isinstance(equivalents,dict) or set(equivalents)-set(selected)
+            or run.get('maintenance') or run.get('director_question_hold')
+            or rid in registry.get('claims',{}).values()
+            or any(owner.get('run_id')==rid for owner in registry.get('resources',{}).values())):
+        raise WorkflowError('External delivery requires an inactive completed run and exact completed tasks')
+    request_id = digest(dump(payload).encode())
+    history = delivery.setdefault('external_receipts',{})
+    if request_id in history:
+        return history[request_id]
+    if (delivery.get('order_completed') or delivery.get('merge_commit') or delivery.get('local_integration')
+            or ws.get('repo_id') != workspaces.repo_id(store.root) or not ws.get('remote') or not ws.get('remote_id')):
+        raise WorkflowError('Select an undelivered run with a pinned repository and remote')
+    target = delivery.get('authorization',{}).get('target_branch') or ws.get('base_branch')
+    target_ref = 'refs/heads/'+workspaces.branch(store.root,target)
+    source_ref = 'refs/heads/'+workspaces.branch(store.root,ws['branch'])
+    source = workspaces.local_git_text(store.root,'rev-parse','--verify',source_ref+'^{commit}')
+    observed, writes = {}, {}
+
+    def publication(relative):
+        match = re.fullmatch(r'\.skill-tree/history/publications/pub-([a-f0-9]{32})\.json',relative)
+        if not match:
+            raise WorkflowError('Select an exact retained publication')
+        path = store.owned(relative)
+        if not path.is_file() or path.resolve()!=path:
+            raise WorkflowError('Publication receipt missing or redirected')
+        raw = path.read_bytes()
+        observed[relative] = digest(raw)
+        record = json.loads(raw)
+        identity, grant = record['identity'],record['authorization']
+        if (record.get('publication_id') != match[1] or record.get('schema')!=1
+                or not (record.get('pr') or {}).get('id') or grant.get('pr') is not True
+                or grant.get('origin')!='owner' or grant.get('target_branch')!=target
+                or identity.get('target_branch')!=target or record.get('same_repository') is False
+                or identity.get('head_repository')!=identity.get('base_repository')
+                or any(identity.get(key)!=ws[key] for key in ('repo_id','remote','remote_id'))):
+            raise WorkflowError('Publication identity, repository or target differs from the selected run')
+        return record
+
+    prior = delivery.get('publication')
+    original = None
+    if prior and prior!='not-requested':
+        original = publication(prior)
+        if (original['status'] not in {'closed','superseded'} or delivery['status']!=original['status']
+                or original['pr']!=delivery.get('pr') or original['identity']['source_branch']!=ws['branch']
+                or original['identity']['head']!=source or original.get('merge_commit')):
+            raise WorkflowError('Observe the exact closed original PR and branch head first')
+
+    def require_ancestor(parent, child):
+        if (not backlog_commit_id(parent) or not backlog_commit_id(child)
+                or workspaces.local_git(store.root,'cat-file','-t',parent,accepted=(0,128)).stdout!=b'commit\n'
+                or workspaces.local_git(store.root,'merge-base','--is-ancestor',parent,child,
+                                         accepted=(0,1,128)).returncode!=0):
+            raise WorkflowError('Commit ancestry is unverified. Fetch the exact target and receiving refs and retry.')
+
+    def live(ref):
+        return workspaces.cleanup_target_head(store.root,ref,ws['remote'],ws['remote_id'])
+
+    def exact_change(commit):
+        parents = workspaces.local_git_text(store.root,'rev-list','--parents','-1',commit).split()
+        if len(parents)!=2:
+            raise WorkflowError('Equivalent delivery requires single-parent commits')
+        return workspaces.local_git(store.root,'diff-tree','--no-commit-id','--no-renames',
+                                    '--raw','--no-abbrev','-r','-z',parents[1],commit).stdout
+
+    proof = {'target_branch':target, 'source_head':source}
+    merge = payload.get('merge_commit')
+    if by_pr:
+        key = payload['receiving_publication_id']
+        if not isinstance(key,str) or not re.fullmatch('[a-f0-9]{32}',key):
+            raise WorkflowError('Select the receiving publication ID')
+        relative = '.skill-tree/history/publications/pub-'+key+'.json'
+        receipt = publication(relative)
+        identity = receipt['identity']
+        if (observed[relative]!=payload['expected_publication_sha256'] or identity['source_branch']==ws['branch']
+                or receipt['pr']['id']==(delivery.get('pr') or {}).get('id')
+                or receipt['status'] not in {'pr-review-in-progress','pr-ready','merged'}
+                or not receipt['pr'].get('number') or not receipt['pr'].get('url')):
+            raise WorkflowError('Select a different current receiving PR at its inspected publication digest')
+        head = identity['head']
+        if receipt['status']=='merged':
+            merge = receipt.get('merge_commit')
+            require_ancestor(head,merge)
+        elif receipt.get('merge_commit') or live('refs/heads/'+workspaces.branch(store.root,identity['source_branch']))!=head:
+            raise WorkflowError('Receiving PR source head changed. Observe the current PR first.')
+        proof.update(publication=relative, publication_sha256=observed[relative], pr=receipt['pr'], head=head)
+    else:
+        head = merge
+        if not backlog_commit_id(merge):
+            raise WorkflowError('Supply the full external integration commit')
+    if merge:
+        target_head = live(target_ref)
+        require_ancestor(merge,target_head)
+        proof.update(merge_commit=merge,target_head=target_head)
+
+    outcomes = {o['task_id']:o for o in store.outcomes() if o.get('run_id')==rid and o['task_id'] in selected}
+    associations = delivery.setdefault('external_deliveries',{})
+    commits = {}
+    for tid in selected:
+        outcome = outcomes.get(tid)
+        if not outcome or outcome.get('disposition')!='completed' or run.get('completion_refs',{}).get(tid)!=outcome['id']:
+            raise WorkflowError('Missing accepted completion evidence for '+tid)
+        verify_completed_contract(store,outcome,registry['runs'])
+        task = outcome.get('task_git_commit',{})
+        revisions = outcome.get('commits') or [task.get('commit')]
+        if (len(revisions)!=1 or revisions[0]==ws['base_commit']
+                or task and (task.get('ref')!=source_ref or task.get('commit')!=revisions[0])):
+            raise WorkflowError('A unique accepted task revision is required for '+tid)
+        commit = revisions[0]
+        require_ancestor(ws['base_commit'],commit)
+        require_ancestor(commit,source)
+        old = associations.get(tid,{})
+        received = equivalents.get(tid,old.get('commit',commit))
+        require_ancestor(received,head)
+        if received!=commit:
+            change = exact_change(commit)
+            if not change or exact_change(received)!=change:
+                raise WorkflowError('The selected receiving commit changed different paths, modes or blobs')
+        if old.get('merge_commit') or by_pr and old and (old.get('publication')!=relative or old.get('pr')!=receipt['pr']):
+            raise WorkflowError('A conflicting external delivery already owns '+tid)
+        commits[tid] = received
+        associations[tid] = {**old,**proof,'source_commit':commit,'commit':received}
+    if by_pr:
+        receipt.setdefault('received_work',{}).setdefault(rid,{}).update(
+            {tid:associations[tid] for tid in selected})
+        writes[relative] = dump(receipt)
+        if (original and all(associations.get(t,{}).get('publication')==relative for t in completed)):
+            for tid in completed:
+                require_ancestor(associations[tid]['commit'],head)
+            successor = {'publication':relative,'pr':receipt['pr'],'head':head,
+                         'commits':{t:associations[t]['commit'] for t in completed}}
+            original.update(status='superseded',superseded_by=successor)
+            delivery.update(status='superseded',superseded_by=successor)
+            writes[prior] = dump(original)
+    if all(associations.get(t,{}).get('merge_commit') for t in completed):
+        if original:
+            delivery['original_disposition'] = original['status']
+        delivery.update(status='externally-merged',order_completed=True)
+    result = {'run_id':rid,'status':delivery['status'],'commits':commits,**proof}
+    history[request_id] = result
+    with store.lock():
+        if observation_generation(store)!=generation or source!=workspaces.local_git_text(
+                store.root,'rev-parse','--verify',source_ref+'^{commit}'):
+            raise WorkflowError('Run, task or source branch changed while verifying external delivery')
+        for path,sha in observed.items():
+            store.expect_unchanged(path,sha)
+        store.save(store.text(),state,extras=writes,update_navigation=False)
+    return result
+
+
+
+def cleanup_delivery_scope(store, run, archive=None):
     delivery = run['delivery']
     workspace = run['workspace']
-    if (run['phase'] != 'completed' or delivery['status'] != 'merged'
-            or delivery['implementation'] != 'completed' or delivery.get('order_completed') is not True
+    disposition = delivery.get('original_disposition') if delivery['status']=='externally-merged' else delivery['status']
+    retirement = disposition in {'closed','superseded'}
+    if run['phase'] != 'completed' or delivery['implementation'] != 'completed':
+        raise WorkflowError('Worktree cleanup requires completed implementation')
+    if retirement:
+        if not delivery.get('publication') or delivery['publication']=='not-requested' or delivery.get('merge_commit'):
+            raise WorkflowError('Retirement requires the original closed or superseded publication')
+    elif (archive is not None or delivery['status'] != 'merged' or delivery.get('order_completed') is not True
             or not workspaces.delivery_finished(run)):
         raise WorkflowError('Worktree cleanup requires confirmed completed merge delivery')
     if workspace['repo_id'] != workspaces.repo_id(store.root):
@@ -4784,15 +4964,19 @@ def cleanup_delivery_scope(store, run):
         authorization = record.get('authorization', {})
         has_launch_identity = run.get('reviewed_local_delivery') and workspace['remote'] is None
         remote_matches = (scope['remote'], scope['remote_id']) == (workspace['remote'], workspace.get('remote_id'))
-        if (record.get('status') != 'merged' or not record.get('pr', {}).get('id')
+        if retirement and (not isinstance(scope['remote'],str) or not scope['remote']
+                or not isinstance(scope['remote_id'],str) or not re.fullmatch('[a-f0-9]{64}',scope['remote_id'])
+                or record.get('publication_id')!=Path(publication).stem.removeprefix('pub-')):
+            raise WorkflowError('Retirement requires the original publication and remote identity')
+        if (record.get('status') != disposition or not record.get('pr', {}).get('id')
                 or record['pr'] != delivery.get('pr') or record.get('merge_commit') != delivery.get('merge_commit')
                 or record.get('same_repository') is not True or scope['repo_id'] != workspace['repo_id']
                 or scope['source_branch'] != workspace['branch']
                 or authorization.get('origin') != 'owner' or authorization.get('pr') is not True
                 or authorization.get('target_branch') != scope['target_branch']
                 or not (remote_matches or has_launch_identity)):
-            raise WorkflowError('The confirmed provider merge does not bind the exact controller source and repository')
-        source_head, merge_commit = scope['head'], record['merge_commit']
+            raise WorkflowError('The confirmed provider delivery does not bind the exact controller source and repository')
+        source_head, merge_commit = scope['head'], record.get('merge_commit')
         target_ref = 'refs/heads/'+workspaces.branch(store.root, scope['target_branch'])
         remote = {'remote':scope['remote'], 'remote_id':scope['remote_id'], 'publication':publication,
                   'pr_id':record['pr']['id']}
@@ -4809,8 +4993,12 @@ def cleanup_delivery_scope(store, run):
         target_ref = integration['preparation']['target_ref']
         source_head, merge_commit = integration['preparation']['source_head'], integration['merge']['commit']
     source_ref = 'refs/heads/'+workspaces.branch(store.root, workspace['branch'])
+    if retirement:
+        remote['disposition']=disposition
+        if archive is not None:
+            remote['archive']=archive_receipt(archive)
     if (not target_ref.startswith('refs/heads/') or source_ref == target_ref
-            or any(not re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', value) for value in (source_head, merge_commit))):
+            or any(not backlog_commit_id(value) for value in ([source_head] if retirement else [source_head,merge_commit]))):
         raise WorkflowError('The original delivery source, merge or target identity is invalid')
     workspaces.branch(store.root, target_ref.removeprefix('refs/heads/'))
     return dict(source_head=source_head, source_ref=source_ref, merge_commit=merge_commit, target_ref=target_ref, **remote)
@@ -5110,7 +5298,20 @@ def cleanup_source_evidence(store, run, source_head, checkout=None, publication=
     return ignored
 
 
-def cleanup_target_guard(store, scope):
+def archive_receipt(archive):
+    return {'kind':archive['kind'],'request_sha256':digest(dump(archive).encode()),
+            **({'sha256':archive['sha256']} if archive['kind']=='bundle' else {})}
+
+
+def cleanup_target_guard(store, scope, archive=None):
+    if 'disposition' in scope:
+        if archive is None or scope.get('archive')!=archive_receipt(archive):
+            raise WorkflowError('Retirement requires the original remote or bundle archive request')
+        if archive['kind']=='bundle':
+            workspaces.verify_retirement_bundle(store.root,store.source_root,archive,scope['source_ref'],scope['source_head'])
+        elif workspaces.cleanup_target_head(store.root,scope['source_ref'],scope['remote'],scope['remote_id'])!=scope['source_head']:
+            raise WorkflowError('The original published source branch no longer points to the exact archived head')
+        return
     tip = workspaces.cleanup_target_head(store.root, scope['target_ref'], scope.get('remote'), scope.get('remote_id'))
     if tip != scope['merge_commit'] and workspaces.local_git(
             store.root, 'merge-base', '--is-ancestor', scope['merge_commit'], tip, accepted=(0, 1, 128)).returncode:
@@ -5131,16 +5332,18 @@ def cleanup_hook_guard(store, run, scope):
             raise WorkflowError('The selected controller still has a pending hook actor')
 
 
-def cleanup_absence_delivery_guard(store,run,scope):
+def cleanup_absence_delivery_guard(store,run,scope,archive=None):
     source_ref = scope['source_ref']
     if (workspaces.local_git(store.root,'symbolic-ref','--quiet',source_ref,accepted=(0,1)).returncode == 0
             or workspaces.local_git_text(store.root,'rev-parse','--verify',source_ref+'^{commit}') != scope['source_head']):
         raise WorkflowError('The original worktree source branch or head changed after delivery')
-    cleanup_target_guard(store,scope)
+    cleanup_target_guard(store,scope,archive)
     return cleanup_source_evidence(store,run,scope['source_head'],publication=scope.get('publication'))
 
 
-def replay_worktree_cleanup(record, external_removal):
+def replay_worktree_cleanup(record, external_removal, archive=None):
+    if archive is not None and record.get('attempt',{}).get('scope',{}).get('archive')!=archive_receipt(archive):
+        raise WorkflowError('The archive differs from the original cleanup request')
     if external_removal is not None:
         request_sha = digest(dump(external_removal).encode())
         if record.get('attempt',{}).get('external_removal',{}).get('request_sha256') != request_sha:
@@ -5155,12 +5358,12 @@ def cleanup_deferral(result, error):
     return result
 
 
-def cleanup_after_merge(store, state, run, *, locked_scope=None, external_removal=None):
+def cleanup_after_merge(store, state, run, *, locked_scope=None, external_removal=None, archive=None):
     """Apply cleanup inside the original delivery locks or an exact-run retry."""
     delivery = run['delivery']
     record = delivery.get('worktree_cleanup', {})
     if record.get('status') == 'removed':
-        return replay_worktree_cleanup(record,external_removal)
+        return replay_worktree_cleanup(record,external_removal,archive)
     original = record.get('attempt')
 
     def persist(status, reason=None, *, removal=None, ignored=None):
@@ -5178,17 +5381,25 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
                 result[key] = rows
         if delivery.get('worktree_cleanup') != result:
             delivery['worktree_cleanup'] = result
+            if status=='removed' and archive is not None:
+                run['workspace_state']='removed'
             state['run_registry']['runs'][run['id']] = run
             store.save(store.text(), state, update_navigation=False)
         record = result
         return result
 
     try:
-        scope = cleanup_delivery_scope(store, run)
+        if run.get('stop_reason'):
+            instruction = ('Resolve the active maintenance or Director hold before retrying'
+                           if run.get('maintenance') or run.get('director_question_hold') else
+                           'After resolving the stop, use workflow-state.py checkpoint <canonical-root> --run-id '
+                           +run['id']+' --input resume.json with {"stop_reason":null}, then retry cleanup-worktree')
+            raise WorkflowError('Controller stop_reason='+str(run['stop_reason'])+'. '+instruction)
+        scope = cleanup_delivery_scope(store, run, archive)
         if locked_scope is not None and locked_scope != scope:
             raise WorkflowError('The delivery target changed before cleanup obtained its locks')
         registry = state['run_registry']
-        if (run.get('maintenance') or run.get('stop_reason') or run['id'] in registry['claims'].values()
+        if (run.get('maintenance') or run.get('director_question_hold') or run['id'] in registry['claims'].values()
                 or any(owner.get('run_id') == run['id'] for owner in registry['resources'].values())):
             raise WorkflowError('The selected controller still owns active work or resources')
         cleanup_hook_guard(store, run, scope)
@@ -5198,7 +5409,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
             locator_sha = workspaces.verify_external_worktree_removal(store.root,registry,run,external_removal['worktree'],original)
             if original and original['locator_sha256'] != locator_sha:
                 raise WorkflowError('External removal path differs from the original prepared cleanup')
-            ignored = cleanup_absence_delivery_guard(store,run,scope)
+            ignored = cleanup_absence_delivery_guard(store,run,scope,archive)
             if workspaces.verify_external_worktree_removal(store.root,registry,run,external_removal['worktree'],original) != locator_sha:
                 raise WorkflowError('The original worktree location changed during external acknowledgement')
             receipt = {'reference':external_removal['reference'],'request_sha256':digest(dump(external_removal).encode())}
@@ -5209,7 +5420,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         if path is None:
             if not original or not original.get('staged'):
                 raise WorkflowError('External worktree removal requires a separate acknowledgement')
-            ignored = cleanup_absence_delivery_guard(store,run,scope)
+            ignored = cleanup_absence_delivery_guard(store,run,scope,archive)
             for item in record.get('ignored_evidence', []):
                 if (item['status'] not in {'retained', 'retained-cancelled'}
                         or not retained_history_evidence(store, run['id'], item)):
@@ -5229,7 +5440,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         initial = run.get('initial_profile', {})
         owned_profile = initial.get('profile_sha256') if initial.get('status') == 'admitted' else None
         workspaces.cleanup_source_guard(path, scope['source_ref'], scope['source_head'], retained, owned_profile)
-        cleanup_target_guard(store, scope)
+        cleanup_target_guard(store, scope, archive)
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         reason = str(error) if isinstance(error, (WorkflowError, workspaces.RunError)) else 'Cleanup prerequisites could not be verified'
         if original:
@@ -5252,9 +5463,9 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
     persist('prepared', ignored=ignored)
     admitted = None
     try:
-        if cleanup_delivery_scope(store, run) != scope:
+        if cleanup_delivery_scope(store, run, archive) != scope:
             raise WorkflowError('The confirmed delivery changed during cleanup')
-        cleanup_target_guard(store, scope)
+        cleanup_target_guard(store, scope, archive)
         workspaces.cleanup_source_guard(staged, scope['source_ref'], scope['source_head'], retained, owned_profile)
         admitted = workspaces.restore_owned_profile(staged, scope['source_head'], owned_profile)
         workspaces.cleanup_source_guard(staged, scope['source_ref'], scope['source_head'], retained)
@@ -5280,8 +5491,14 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
 
 def cleanup_controller_worktree(store,payload=None):
     payload = {} if payload is None else payload
-    if not isinstance(payload,dict) or set(payload)-{'external_removal'}:
-        raise WorkflowError('Cleanup accepts only the scoped external removal acknowledgement')
+    if not isinstance(payload,dict) or set(payload)-{'external_removal','archive','inspect_ownership'}:
+        raise WorkflowError('Unsupported worktree cleanup request')
+    archive=payload.get('archive')
+    if 'archive' in payload and archive!={'kind':'remote'} and (
+            not isinstance(archive,dict) or set(archive)!={'kind','path','sha256'} or archive['kind']!='bundle'
+            or not isinstance(archive['path'],str) or not Path(archive['path']).is_absolute()
+            or not isinstance(archive['sha256'],str) or not re.fullmatch('[a-f0-9]{64}',archive['sha256'])):
+        raise WorkflowError('Choose remote archive or a bundle archive with an absolute path and SHA-256')
     external_removal = payload.get('external_removal')
     if 'external_removal' in payload and (
             not isinstance(external_removal,dict) or set(external_removal) != {'worktree','reference'}
@@ -5290,13 +5507,25 @@ def cleanup_controller_worktree(store,payload=None):
     if not valid_id(store.run_id, 'WR'):
         raise WorkflowError('Worktree cleanup requires the exact --run-id from the canonical checkout')
     run = store.load()['active_run']
-    if not run or run.get('delivery', {}).get('status') != 'merged':
-        raise WorkflowError('Select a controller with confirmed merge delivery')
+    if 'inspect_ownership' in payload:
+        request=payload['inspect_ownership']
+        if (set(payload)!={'inspect_ownership'} or not isinstance(request,dict)
+                or set(request)!={'worktree','reference'} or any(not isinstance(v,str) or not v.strip() for v in request.values())):
+            raise WorkflowError('Inspect ownership separately with the exact worktree and an evidence reference')
+        with store.lock():
+            state=store.load()
+            selected=state['active_run']
+            scope=cleanup_delivery_scope(store,selected)
+            return workspaces.inspect_cleanup_ownership(store,state,selected,scope,request)
+    if not run or run.get('delivery', {}).get('status') not in {'merged','closed','superseded','externally-merged'}:
+        raise WorkflowError('Select a controller with confirmed merge delivery or a closed or superseded publication')
+    if (run['delivery']['status']!='merged')!=(archive is not None):
+        raise WorkflowError('Only a closed or superseded publication requires an explicit retirement archive')
     previous = run['delivery'].get('worktree_cleanup', {})
     if previous.get('status') == 'removed':
-        return replay_worktree_cleanup(previous,external_removal)
+        return replay_worktree_cleanup(previous,external_removal,archive)
     try:
-        scope = cleanup_delivery_scope(store, run)
+        scope = cleanup_delivery_scope(store, run, archive)
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired):
         # The locked path records the bounded prerequisite without touching Git.
         scope = {}
@@ -5304,7 +5533,8 @@ def cleanup_controller_worktree(store,payload=None):
     target = scope['target_ref'].removeprefix('refs/heads/') if scope else run['id']
     with workspaces.publication_lock(store.root, remote, target), store.lock():
         state = store.load()
-        return cleanup_after_merge(store, state, state['active_run'], locked_scope=scope,external_removal=external_removal)
+        return cleanup_after_merge(store, state, state['active_run'], locked_scope=scope,
+                                   external_removal=external_removal,archive=archive)
 
 
 def require_reviewed_controller_inputs(store, run):
@@ -14053,7 +14283,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'pending-revise'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'pending-revise','record-external-delivery'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
@@ -14174,7 +14404,11 @@ def dispatch_command(args):
             raise WorkflowError('Direct project routing conflicts with a Director dispatch envelope')
         if cmd in routed_commands and not args.direct_project and not directed_request:
             guard_shared_project(store, include_canonical=cmd == 'capture-error', ready=payload if cmd=='start' else None)
-        if cmd in {'director-dispatch-read','director-dispatch'}:
+        if cmd=='record-external-delivery':
+            if not args.input or not args.run_id or args.names is not None or args.id or args.apply:
+                raise WorkflowError('External delivery requires --run-id and --input only')
+            result=record_external_delivery(Store(args.root,allow_unselected=True,neutral=True),args.run_id,payload)
+        elif cmd in {'director-dispatch-read','director-dispatch'}:
             if args.run_id or args.id or args.names is not None or args.apply:
                 raise WorkflowError('Director dispatch requires exact canonical child input')
             store=Store(args.root,allow_unselected=True,neutral=True)

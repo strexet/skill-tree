@@ -444,6 +444,11 @@ def reconcile(record,snapshot,*,retarget=None,verified_unpublished_head=None):
     if not same_publication_source(record['identity'], snapshot):
         raise ReviewError('Publication repository/source identity conflict')
     guard_merged_publication(record, snapshot)
+    if record.get('status') == 'superseded':
+        if (snapshot.get('state') != 'CLOSED' or snapshot.get('pr') != record['pr']
+                or any(record['identity'][key] != snapshot.get(key) for key in ('head','target_branch'))):
+            raise ReviewError('Supersession retains the original closed PR and source head')
+        return record
     if creation_observation_handoff(record):
         guard_creation_observation(record, snapshot)
     previous_target=record['identity']['target_branch']
@@ -469,7 +474,8 @@ def reconcile(record,snapshot,*,retarget=None,verified_unpublished_head=None):
             raise ReviewError('Reconcile the retained provider operations before changing an unpublished head')
     if pr:record['pr']=pr
     current_identity=identity(snapshot)
-    changed=record['identity']!=current_identity or record.get('snapshot_key')!=review_key(snapshot)
+    changed=(record['identity']!=current_identity or record.get('snapshot_key')!=review_key(snapshot)
+             or record.get('status')=='closed')
     if record['identity']!=current_identity:
         if 'final_validation' in record:
             record['final_validation'].pop('code_review', None)
@@ -483,7 +489,12 @@ def reconcile(record,snapshot,*,retarget=None,verified_unpublished_head=None):
     same_hook_scope = record['identity'] == current_identity and record.get('hook_key') == hook_key
     record['identity']=current_identity;record['snapshot_key']=review_key(snapshot);record['hook_key']=hook_key
     if snapshot.get('state')=='CLOSED':
-        record['status']='blocked';record['blocked_reason']='The selected PR is closed without merge';return record
+        if not isinstance(pr,dict) or not pr.get('id'):
+            raise ReviewError('Closed status requires the provider PR identity')
+        record.update(status='closed', order_completed=False, same_repository=snapshot.get('same_repository') is True)
+        record.pop('blocked_reason',None)
+        record.pop('review',None)
+        return record
     if snapshot.get('state')=='MERGED':
         if not record.get('pr') or not record['pr'].get('id'):raise ReviewError('Merged status requires the existing provider PR identity')
         integration = snapshot.get('merge_commit')
@@ -898,7 +909,7 @@ def finish_publication(store, state, run):
         raise ReviewError('The retained Full Cycle publication is missing or ambiguous')
     relative, record = candidates[0]
     _verify_early_publication(state['run_registry'], store.root, store.source_root, run, record, relative)
-    if (record.get('status') not in {'pr-ready', 'pr-review-in-progress', 'merged', 'blocked'}
+    if (record.get('status') not in {'pr-ready', 'pr-review-in-progress', 'merged', 'blocked', 'closed'}
             or (record['status'] == 'merged') != bool(record.get('merge_commit'))
             or record['status'] == 'merged' and (not (record.get('pr') or {}).get('id') or
                 not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?', record['merge_commit']))):
@@ -1378,6 +1389,7 @@ def publication_recovery_preview(root, publication_id, payload):
 
 def inspected(record,snapshot,payload):
     record=reconcile(record,snapshot)
+    if record['status'] in {'closed','superseded'}:raise ReviewError('The selected PR is closed')
     if any(payload.get(key)!=snapshot[key] for key in ['head','base_oid','target_branch']) or set(payload.get('files',[]))!=set(snapshot['changed_files']) or not all(payload.get(key) is True for key in ['context_inspected','discussions_inspected','checks_inspected']):raise ReviewError('Current complete core inspection is required')
     record['inspection']={'key':review_key(snapshot),'hook_key':hook_review_key(snapshot),'head':snapshot['head'],'base_oid':snapshot['base_oid'],'files':deepcopy(snapshot['changed_files']),'evidence':deepcopy(payload.get('evidence',[]))}
     return record
@@ -2784,6 +2796,7 @@ def ready(record,snapshot,*,store=None):
     if store is not None:record=_retire_review_hook_references(store,record,snapshot)
     record=reconcile(record,snapshot)
     if record['status']=='merged':return record
+    if record['status'] in {'closed','superseded'}:raise ReviewError('The selected PR is closed')
     if record['status']=='blocked':raise ReviewError(record['blocked_reason'])
     require_extended_head(record, snapshot)
     if (record.get('hook_chains') or any(record.get('review_requirements',{}).get('phases',{}).values())) and store is None:raise ReviewError('Current hook readiness requires the live owned store')
@@ -3246,7 +3259,7 @@ class GitHub:
 
 def new_record(snapshot,params):
     if not params['authorization'].get('pr'):raise ReviewError('Publication requires the direct owner invocation')
-    return {'schema':1,'identity':identity(snapshot),'snapshot_key':review_key(snapshot),'hook_key':hook_review_key(snapshot),'authorization':params['authorization'],'status':'pr-review-in-progress','pr':snapshot.get('pr'),'rounds':[],'operations':{},**({'require_exact_pair': True} if params.get('require_exact_pair') else {})}
+    return {'schema':1,'identity':identity(snapshot),'snapshot_key':review_key(snapshot),'hook_key':hook_review_key(snapshot),'authorization':params['authorization'],'status':'pr-review-in-progress','pr':snapshot.get('pr'),'rounds':[],'operations':{},**({'same_repository':snapshot['same_repository']} if 'same_repository' in snapshot else {}),**({'require_exact_pair': True} if params.get('require_exact_pair') else {})}
 
 def operation(record,key,request,result=None):
     record=deepcopy(record);ops=record.setdefault('operations',{});signature=digest(request)
@@ -4146,6 +4159,8 @@ def dispatch(args):
                             result['authorization']=params['authorization']
                     else:
                         if not record:raise ReviewError('Initialize or select the existing publication record')
+                        if args.command!='observe' and (record['status'] in {'closed','superseded'} or (snapshot or {}).get('state')=='CLOSED'):
+                            raise ReviewError('Observe the closed PR before further publication work')
                         run=None
                         if args.command in {'ready','merge-gate','final-validation'} or fresh_merge:
                             if snapshot.get('state') not in {'CLOSED','MERGED'} and record.get('status')!='merged':
@@ -4246,7 +4261,7 @@ def dispatch(args):
                         raise ReviewError('Finish Full Cycle implementation before merging the PR')
                     run = matching_publication_run(registry, canonical, root, result, relative,
                                                    attach=args.command == 'init' and not explicit_source)
-                    if result['status'] not in {'blocked','merged'} and 'final_qualification' in result:
+                    if result['status'] not in {'blocked','merged','closed','superseded'} and 'final_qualification' in result:
                         bind_full_cycle_qualification(result,run,snapshot or result['identity'],
                             payload if args.command=='init' else {},params if args.command=='init' else None)
                     if args.command=='final-validation' and payload['final_validation']['action']=='cancel':
@@ -4258,7 +4273,9 @@ def dispatch(args):
                             if partial != result['final_validation']['attempts'][attempt_id].get('partial_results', []):
                                 raise ReviewError('Partial final validation receipts changed before cancellation')
                     carrier_write={relative:json.dumps(result,sort_keys=True,indent=2)+'\n'}
-                    if not run:
+                    if run and run.get('delivery',{}).get('status')=='externally-merged' and result['status'] not in {'closed','superseded'}:
+                        raise ReviewError('External delivery retains the closed original publication')
+                    if not run or run.get('delivery',{}).get('status')=='externally-merged':
                         store.commit(carrier_write)
                     elif run['delivery'].get('implementation') == 'in-progress':
                         run['delivery'].update(publication=relative, pr=result.get('pr'), order_completed=False)

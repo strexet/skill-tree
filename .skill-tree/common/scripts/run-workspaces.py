@@ -79,6 +79,15 @@ TERMINAL = {'local-result', 'merged'}
 
 def delivery_finished(run):
     delivery=run.get('delivery',{})
+    if delivery.get('status')=='externally-merged':
+        records = delivery.get('external_deliveries')
+        tasks = run.get('completed_ids',[])
+        return (run.get('phase')=='completed' and delivery.get('implementation')=='completed'
+                and delivery.get('order_completed') is True and bool(tasks)
+                and isinstance(records,dict) and set(tasks)==set(records)
+                and all(isinstance(item,dict) and all(isinstance(item.get(k),str) and
+                        re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?',item[k])
+                        for k in ('commit','merge_commit','target_head')) for item in records.values()))
     if delivery.get('implementation') == 'cancelled' and run.get('phase') == 'cancelled' and run.get('cancellation'):
         return True
     if run.get('reviewed_local_delivery') and delivery.get('publication')=='not-requested':
@@ -1166,10 +1175,26 @@ def cleanup_origin_sha256(run):
     return known[0] if known else None
 
 
+def recovery_history_sha256(history):
+    return hashlib.sha256(json.dumps(history,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+
+
 def verified_move_chain(run, owner):
     anchor = cleanup_origin_sha256(run)
     prior = None
-    for receipt in run.get('workspace_recoveries',[]):
+    history = run.get('workspace_recoveries',[])
+    inspection = run.get('workspace_recovery_inspection',{})
+    count = inspection.get('count',0)
+    if count and (type(count) is not int or count < 1 or count > len(history)
+                  or inspection.get('history_sha256') != recovery_history_sha256(history[:count])
+                  or inspection.get('owner') != owner):
+        raise RunError('The inspected worktree recovery history or owner changed')
+    for index,receipt in enumerate(history):
+        if (index < count and isinstance(receipt,dict) and set(receipt)=={'branch','resolution'}
+                and receipt['branch']==run['workspace']['branch'] and isinstance(receipt['resolution'],str)
+                and receipt['resolution'].strip()
+                and inspection.get('locator_sha256')==(prior['to_locator_sha256'] if prior else anchor)):
+            continue
         if (not isinstance(receipt,dict) or receipt.get('kind') != 'verified-worktree-move'
                 or receipt.get('owner') != owner
                 or receipt.get('branch') != run['workspace']['branch']
@@ -1177,9 +1202,31 @@ def verified_move_chain(run, owner):
                        for key in ('from_locator_sha256','to_locator_sha256'))
                 or receipt['from_locator_sha256'] == receipt['to_locator_sha256']
                 or receipt['from_locator_sha256'] != (prior['to_locator_sha256'] if prior else anchor)):
-            raise RunError('A recovered worktree requires separate ownership inspection')
+            raise RunError('A recovered worktree requires separate ownership inspection. Run cleanup-worktree with inspect_ownership containing worktree and reference')
         prior = receipt
     return prior
+
+
+def inspect_cleanup_ownership(store,state,run,scope,request):
+    """Authenticate legacy re-registration receipts without granting ownership to a replacement path."""
+    registry = state['run_registry']
+    locator, owner, path, registration = cleanup_worktree_owner(store.root,registry,run)
+    history = run.get('workspace_recoveries',[])
+    if (str(path)!=request['worktree'] or not history or not cleanup_origin_sha256(run)
+            or run['delivery'].get('worktree_cleanup',{}).get('attempt')):
+        raise RunError('Inspect only the original recovered worktree before cleanup preparation')
+    proof = {'status':'verified','owner':owner,'locator_sha256':locator_path_sha256(path),
+             'history_sha256':recovery_history_sha256(history),'count':len(history),
+             'reference':request['reference'],'source_head':scope['source_head']}
+    inspected = {**run,'workspace_recovery_inspection':proof}
+    if (cleanup_checkout(store.root,registry,inspected,None)!=path
+            or not native_move_matches(store.root,run,locator,owner,registration,path,path)
+            or checked_out_branch(path)['head']!=scope['source_head']):
+        raise RunError('The original worktree ownership, registration or publication head changed')
+    if run.get('workspace_recovery_inspection')!=proof:
+        run['workspace_recovery_inspection']=proof
+        store.save(store.text(),state,update_navigation=False)
+    return {key:value for key,value in proof.items() if key!='owner'}
 
 
 def path_absent(path):
@@ -1539,6 +1586,39 @@ def cleanup_target_head(root, target_ref, remote=None, remote_id=None):
     if len(fields) != 2 or fields[1] != target_ref.encode():
         raise RunError('The live publication target could not be verified')
     return fields[0].decode('ascii')
+
+
+def verify_retirement_bundle(root,checkout,archive,source_ref,source_head):
+    """A header alone proves neither intact objects nor independence from the original repository."""
+    path = Path(archive['path'])
+    if (path.resolve()!=path or not path.is_file() or path.is_relative_to(checkout)
+            or path.is_relative_to(common_dir(root))):
+        raise RunError('Use a regular bundle outside the retired checkout and Git storage')
+    with tempfile.TemporaryDirectory(prefix='verify-worktree-archive-') as temporary:
+        directory = Path(temporary)
+        bundle = directory/'archive.bundle'
+        checksum = hashlib.sha256()
+        with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as source, bundle.open('xb') as copy:
+            identity = os.fstat(source.fileno())
+            if not stat.S_ISREG(identity.st_mode):
+                raise RunError('The selected archive must be a regular file')
+            for block in iter(lambda:source.read(1024*1024),b''):
+                checksum.update(block)
+                copy.write(block)
+        if checksum.hexdigest()!=archive['sha256']:
+            raise RunError('The selected bundle SHA-256 changed')
+        format_name = 'sha256' if len(source_head)==64 else 'sha1'
+        local_git(directory,'init','--bare','--template=','--object-format='+format_name)
+        local_git(directory,'bundle','verify',bundle)
+        heads = local_git_text(directory,'bundle','list-heads',bundle,source_ref)
+        if heads!=source_head+' '+source_ref:
+            raise RunError('The bundle does not retain the exact original source branch and head')
+        local_git(directory,'bundle','unbundle',bundle)
+        local_git(directory,'fsck','--no-reflogs','--no-dangling',source_head)
+        current = path.lstat()
+        if (not os.path.samestat(identity,current) or identity.st_ctime_ns!=current.st_ctime_ns
+                or path.resolve()!=path):
+            raise RunError('The selected bundle changed during verification')
 
 
 def repository_relative(relative):
@@ -2899,6 +2979,8 @@ def recover_workspace(store,payload):
     if not payload.get('resolution'):
         raise RunError('Explicit recovery requires preserved-work evidence and the resolved condition')
     observed = store.load().get('active_run') or {}
+    if observed.get('workspace_state')=='removed':
+        raise RunError('The archived worktree was already retired')
     if observed.get('provisioning') and observed.get('workspace_state') == 'ready' and 'previous_worktree' not in payload:
         located = runtime(store.root)['worktrees'].get(observed['id'])
         if located and (not payload.get('worktree') or Path(payload['worktree']).resolve() == Path(located)) and Path(located).exists() and not pending_verified_move(observed,located):
@@ -2915,6 +2997,8 @@ def recover_workspace(store,payload):
     with store.lock():
         text=store.text();state=store.load(text);run=state['active_run']
         if not run or not run.get('workspace'):raise RunError('Select the retained run before workspace recovery')
+        if run.get('workspace_state')=='removed':
+            raise RunError('The archived worktree was already retired')
         data=runtime(store.root);rid=run['id'];spec=run['workspace']
         reserved = run.get('workspace_state') == 'reserved'
         pending = data.get('pending_worktrees',{}).get(rid) if reserved else None
@@ -2966,6 +3050,10 @@ def recover_workspace(store,payload):
             else:
                 if run.get('workspace_state')!='reserved':raise RunError('Recorded source branch is missing; recover commits/dirty work before reconstruction')
                 git(store.root,'worktree','add','-b',spec['branch'],path,spec['base_commit'])
+        if (created and not owned and not reserved and spec.get('cleanup_owner')
+                and data['worktrees'].get(rid)==str(path) and locator_path_sha256(path)==cleanup_origin_sha256(run)):
+            # Only the exact checkout created here may receive a missing marker.
+            directed_owner(store.root,path,run,data['queue_id'],created=True)
         if owned:
             spec['cleanup_owner'] = directed_owner(store.root, path, run, data['queue_id'], created=created)
         activate_worktree_locator(store.root,data,rid,path)
