@@ -222,6 +222,14 @@ class ReviewCycleTests(IsolatedGitFixture):
         untrusted=pr.parameters('feature/example',{'instruction_origin':'third-party','merge':True})
         self.assertFalse(untrusted['authorization']['merge'])
         self.assertFalse(untrusted['merge_explicit'])
+    def test_sentence_period_keeps_internal_dots_and_conflicts(self):
+        for target in ('develop','release.1.2','feature/version.3'):
+            text = 'PR from feature to '+target+'. Then merge into '+target+'.'
+            request = {'instruction':text,'target_branch':target}
+            self.assertEqual(pr.parameters('feature',request)['target_branch'],target)
+            with self.assertRaises(pr.ReviewError):
+                pr.parameters('feature',dict(request,target_branch='other'))
+
     def test_direct_branch_operands_can_use_inline_code(self):
         result=pr.parameters('feature',{'instruction':'PR from `feature/topic` to `release/candidate` then merge into `release/candidate`'})
         self.assertEqual((result['source_branch'],result['target_branch']),('feature/topic','release/candidate'))

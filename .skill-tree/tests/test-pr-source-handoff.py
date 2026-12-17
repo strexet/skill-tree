@@ -17,7 +17,7 @@ pr = fixtures['pr']
 class SourceHandoffTests(fixtures['IsolatedGitFixture']):
     git = staticmethod(fixtures['ReviewRoundTargetTests'].git)
 
-    def setup_publication(self, *, requires_suite=False):
+    def setup_publication(self, *, requires_suite=False, linked=False):
         temporary = tempfile.TemporaryDirectory(prefix='pr-source-handoff-')
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
@@ -47,6 +47,10 @@ class SourceHandoffTests(fixtures['IsolatedGitFixture']):
                          'approvals_known': True, 'approvals_required': False,
                          'pr': {'id': 'PR_fixture', 'number': 7, 'url': 'https://github.example/org/repo/pull/7'}}
         self.publication = None
+        if linked:
+            self.source=original
+            self.selection={'source_checkout':str(original)}
+            return
         initial = self.invoke('init', {'snapshot': self.snapshot, 'target_branch': 'release'})
         self.publication = initial['publication_id']
         self.carrier = self.canonical / '.skill-tree/history/publications' / ('pub-' + self.publication + '.json')
@@ -71,6 +75,21 @@ class SourceHandoffTests(fixtures['IsolatedGitFixture']):
             code = pr.main(args)
         self.assertEqual(code, status, output.getvalue())
         return json.loads(output.getvalue())
+
+    def test_linked_initialization_verifies_source_target_and_remote(self):
+        self.setup_publication(linked=True)
+        for changes in ({'base_oid':self.head},{'head':self.base},{'remote_id':'a'*64},
+                        {'source_branch':'other'},{'changed_files':['other']},{'repo_id':'other'}):
+            self.invoke('init',{**self.selection,'snapshot':{**self.checked,**changes}},2)
+        (self.source/'unrelated').write_text('User data')
+        self.invoke('init',{**self.selection,'snapshot':self.checked},2)
+        (self.source/'unrelated').unlink()
+        result=self.invoke('init',{**self.selection,'snapshot':self.checked,'target_branch':'release'})
+        self.assertEqual(result['source_checkout']['path'],str(self.source))
+        self.assertEqual(self.git(self.canonical,'branch','--show-current'),'release')
+        carrier=self.canonical/'.skill-tree/history/publications'/('pub-'+result['publication_id']+'.json')
+        self.assertEqual(json.loads(carrier.read_bytes())['identity']['head'],self.head)
+        self.invoke('init',{**self.selection,'snapshot':self.checked},2)
 
     def test_snapshot_reads_provider_and_applies_exact_target_policy_without_writes(self):
         self.setup_publication()
