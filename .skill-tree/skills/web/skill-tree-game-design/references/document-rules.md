@@ -4,7 +4,9 @@ All Skill Tree-owned prose uses English. Exact identifiers, API symbols, file pa
 
 Live documents describe current project entities, responsibilities, behavior and limitations declaratively. Planned outcomes reside in future.md. Remove historical commentary, previous-version comparisons and changelog narratives from live documents. Structured history records remain permitted evidence.
 
-Replace pronouns with explicit subjects and references: developer, agent, target repository, selected task, queue, audit, validation profile or named component. Avoid ambiguous referents. Current source evidence outranks stale documentation. Mark unknown facts and validation gaps explicitly.
+Name the subject and avoid ambiguous references. A named entity can carry a reflexive emphasis or supply a nearby object reference within a clause. For example, `The report check itself`, `Read the records and sort them` and `Remove the strings without their paths` have local subjects or objects. A demonstrative followed by a named entity such as `this branch` is clear. Standalone subjects such as `It fails` still require an explicit entity. Current source evidence outranks stale documentation. Mark unknown facts and validation gaps explicitly.
+
+The validator preserves source coordinates while masking literal `I/O` and single-line quotations in paired guillemets. Unquoted prose and text after an unclosed opening guillemet remain subject to language checks. Context checks use local grammatical patterns. Reviewers verify meaning and resolve unclear references.
 
 Use lowercase kebab-case owned filenames/directories. Required discovery filenames, package manifests and technical identifiers retain prescribed spelling. Keep one canonical owner for each contract. Avoid repeated instructions, empty sections and speculative detail.
 

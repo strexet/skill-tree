@@ -95,6 +95,27 @@ class InstallationLockBusy(WorkflowError):
     lock_kind = 'installation'
 
 
+def check_installation_lock(store):
+    path = store.base/'installation/.install-lock'
+    if not path.exists():
+        return
+    details = []
+    try:
+        if path.is_file() and not path.is_symlink() and path.stat().st_size <= 4096:
+            owner = json.loads(path.read_bytes())
+            if isinstance(owner,dict):
+                if valid_id(owner.get('run_id'),'WR'):
+                    details.append('run_id='+owner['run_id'])
+                if type(owner.get('pid')) is int and owner['pid'] > 0:
+                    details.append('pid='+str(owner['pid']))
+                if isinstance(owner.get('host'),str) and re.fullmatch(r'[\w.-]{1,253}',owner['host']):
+                    details.append('host='+owner['host'])
+    except (OSError,ValueError,RecursionError):
+        pass
+    holder = ', '.join(details) or 'unavailable'
+    raise InstallationLockBusy('Installation lock exists (holder '+holder+'). Preserve the profile handoff and retry the same request after release')
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -643,7 +664,7 @@ class Store:
     @contextmanager
     def lock(self, *, local_delivery=None, wait_seconds=None):
         self.base.mkdir(exist_ok=True)
-        if (self.base/'installation/.install-lock').exists():raise InstallationLockBusy('Installation lock exists; retry the same request after the owned profile transaction')
+        check_installation_lock(self)
         path=self.base/'.writer-lock'
         try:
             if wait_seconds is None:
@@ -653,7 +674,7 @@ class Store:
             raise WriterLockBusy('Writer lock exists; verify owner PID/host before explicit lock removal') from exc
         try:
             os.write(fd,dump({'pid':os.getpid(),'host':socket.gethostname()}).encode());os.close(fd)
-            if (self.base/'installation/.install-lock').exists():raise InstallationLockBusy('Installation lock exists; preserve the profile handoff and retry the same request after release')
+            check_installation_lock(self)
             self._local_delivery = local_delivery
             self.recover()
             # Future callers also use direct paths. These four bounded inputs retain the
@@ -1379,6 +1400,84 @@ def intake(store,payload):
         return result
 
 
+PENDING_REVISION_FIELDS = {'description':'Description', 'expected_behavior':'Expected behavior',
+                           'context':'Current context'}
+
+
+def pending_revise(store, payload):
+    """Edit one open entry under the queue lock without changing the intake receipt."""
+    required = {'pending_id', 'expected_source_hash'}
+    editable = {'title', 'topic', PENDING_DEPENDENCY_FIELD, *PENDING_REVISION_FIELDS}
+    if (not isinstance(payload, dict) or not required < set(payload) or set(payload)-required-editable
+            or not valid_id(payload['pending_id'], 'P') or not payload['expected_source_hash']):
+        raise WorkflowError('Pending revision requires an exact P-ID, current expected_source_hash and editable fields')
+    pid = payload['pending_id']
+    with store.lock():
+        store.guard(payload['expected_source_hash'])
+        text = store.text()
+        tasks = parse(text)
+        task = next((t for t in tasks if t['queue']=='Pending Queue' and t['id']==pid), None)
+        if task is None:
+            raise WorkflowError('Select an existing Pending item by exact P-ID')
+        meta = {k:task[k] for k in FIELDS+OPTIONAL_FIELDS if k in task}
+        if 'topic' in payload:
+            meta['topic'] = payload['topic']
+            validate_grouping(meta, task['queue'])
+            require_grouped_intake_profile(store)
+        if PENDING_DEPENDENCY_FIELD in payload:
+            edges = payload[PENDING_DEPENDENCY_FIELD]
+            meta[PENDING_DEPENDENCY_FIELD] = edges
+            validate_metadata(meta, task['queue'])
+            graph = {t['id']:t.get(PENDING_DEPENDENCY_FIELD,[]) for t in tasks if t['queue']=='Pending Queue'}
+            if set(edges)-graph.keys()-set(graph[pid]):
+                raise WorkflowError('New Pending prerequisites must be current exact P-IDs')
+            graph[pid] = edges
+            validate_dependency_graph(graph, {p for ids in graph.values() for p in ids if p not in graph})
+            if not edges:
+                meta.pop(PENDING_DEPENDENCY_FIELD)
+        title = payload.get('title', task['title'])
+        if not isinstance(title, str) or not title.strip() or len(title.splitlines())!=1 or title!=title.strip():
+            raise WorkflowError('Pending title requires one nonempty line')
+        if title!=task['title'] and any(t['id']!=pid and normalized(t['title'])==normalized(title) for t in tasks):
+            raise WorkflowError('Pending title duplicates another task')
+        if 'title' in payload:
+            assert_prose(title)
+        body = re.sub(r'^###[^\n]+\n\s*```yaml\n.*?\n```\s*',
+                      '', task['body'], count=1, flags=re.S)
+        for key, label in PENDING_REVISION_FIELDS.items():
+            if key not in payload:
+                continue
+            value = payload[key]
+            if not isinstance(value, str) or not value.strip():
+                raise WorkflowError('Pending revision requires nonempty '+key)
+            section = label+':\n'+intake_bullets(value)+'\n\n'
+            assert_prose(section)
+            matches = list(re.finditer(r'(?m)^'+re.escape(label)+r':[ \t]*\n',body))
+            if len(matches)>1:
+                raise WorkflowError('Ambiguous Pending section: '+label)
+            if matches:
+                match = matches[0]
+                tail = body[match.end():]
+                boundary = re.search(r'(?m)^[^ \t\n-][^\n]*:[ \t]*$|^#{1,6} ',tail)
+                body = body[:match.start()]+section+(tail[boundary.start():] if boundary else '')
+            else:
+                body = body.rstrip()+'\n\n'+section
+        lines = text.splitlines(keepends=True)
+        lines[task['start']:task['end']] = [render(title,meta,body)]
+        updated = ''.join(lines)
+        after = parse(updated)
+        if ([(t['id'],t['queue']) for t in tasks]!=[(t['id'],t['queue']) for t in after]
+                or any(old['body']!=new['body'] for old,new in zip(tasks,after) if old['id']!=pid)):
+            raise WorkflowError('Pending revision cannot change another task or queue boundary')
+        result = {'pending_id':pid, 'changed_fields':sorted(set(payload)-required),
+                  'source_before':payload['expected_source_hash']}
+        writes = revision_queue_writes(store, result, updated)
+        store.guard(payload['expected_source_hash'])
+        store.commit(writes)
+        return result
+
+
+
 WORKFLOW_ERRORS = '.skill-tree/history/workflow-errors/'
 
 
@@ -1847,6 +1946,15 @@ def processing_helper():
     return module
 
 
+def processing_identities(specs, proposal_hash):
+    """Only the exact reviewed proposal may reuse a preview allocation."""
+    if proposal_hash is None:
+        return [spec.get('reuse_id') or identity('T') for spec in specs], identity('PR')
+    planned = [spec.get('reuse_id') or 'T-' + str(uuid.uuid5(uuid.NAMESPACE_URL, proposal_hash + '/' + str(i)))
+               for i, spec in enumerate(specs)]
+    return planned, 'PR-' + str(uuid.uuid5(uuid.NAMESPACE_URL, proposal_hash))
+
+
 def process(store,payload,*,reviewed_proposal=None):
     """Apply researched dispositions and publish optional holds atomically."""
     if reviewed_proposal is not None and digest(dump(payload).encode()) != reviewed_proposal:
@@ -1865,8 +1973,7 @@ def process(store,payload,*,reviewed_proposal=None):
     specs=payload.get('tasks',[])
     if not isinstance(specs,list) or any(not isinstance(spec,dict) for spec in specs):
         raise WorkflowError('Processing tasks require a list of objects')
-    assigned=[spec.get('reuse_id') or identity('T') for spec in specs]
-    pr=identity('PR')
+    assigned,pr=processing_identities(specs,reviewed_proposal)
     application=processing_helper() if specs else None
     prepared=(application.prepare_publication(store, payload, assigned, pr, reviewed_proposal=reviewed_proposal)
               if application else None)
@@ -1877,6 +1984,12 @@ def process(store,payload,*,reviewed_proposal=None):
         store.guard(payload.get('expected_source_hash'))
         text=store.text();state=store.load(text)
         if reviewed_proposal is not None:
+            if store.owned(processing_receipt_path(pr)).exists():
+                raise WorkflowError('The reviewed Processing proposal already has a receipt')
+            store.expect_unchanged(processing_receipt_path(pr),None)
+            terminal={outcome['task_id'] for outcome in store.outcomes()}
+            if any(not spec.get('reuse_id') and tid in terminal for tid,spec in zip(assigned,specs)):
+                raise WorkflowError('The reviewed Processing identity is already terminal')
             diagnostics = processing_diagnostics(store, payload, text)
             if diagnostics:
                 raise WorkflowError('The reviewed Processing proposal requires repair: ' + diagnostics[0]['message'])
@@ -2372,10 +2485,7 @@ def processing_preflight(store, proposal):
         specs = proposal.get('tasks', [])
         if not isinstance(specs, list) or any(not isinstance(spec, dict) for spec in specs):
             raise WorkflowError('Processing tasks require a list of objects')
-        # Stable illustrative identities keep repeated reads comparable. The writer owns actual allocations.
-        planned = [spec.get('reuse_id') or 'T-' + str(uuid.uuid5(uuid.NAMESPACE_URL, proposal_hash + '/' + str(i)))
-                   for i, spec in enumerate(specs)]
-        processing_id = 'PR-' + str(uuid.uuid5(uuid.NAMESPACE_URL, proposal_hash))
+        planned, processing_id = processing_identities(specs,proposal_hash)
         state = store.load(text)
         projected, receipt = _processing_proposal(store, proposal, text, state, planned, processing_id)
         if not diagnostics:
@@ -2579,8 +2689,12 @@ def delivery_trace(task_id, runs):
     confirmed = bool(delivery.get('status') == 'merged' and delivery.get('order_completed') is True
                      and publication and publication != 'not-requested' and delivery.get('pr')
                      and isinstance(commit, str) and re.fullmatch('[0-9a-f]{40}(?:[0-9a-f]{24})?', commit))
+    external = delivery.get('external_deliveries', {}).get(task_id)
+    if external and backlog_commit_id(external.get('merge_commit')) and backlog_commit_id(external.get('target_head')):
+        confirmed, commit = True, external['merge_commit']
     active = run['phase'] not in ('completed', 'cancelled')
     return {'run_id': run['id'], 'phase': run['phase'], 'delivery': delivery.get('status'),
+            **({'external_delivery':external} if external else {}),
             'publication': publication, 'target_branch': grant.get('target_branch'),
             'merge_confirmed': confirmed, 'merge_commit': commit if confirmed else None,
             'next': 'inspect-run' if active else 'delivered' if confirmed else
@@ -3285,7 +3399,8 @@ def _ready_cycle(store, text, state, task_ids, target, *, own_run=None):
         clarification_admission(store,tid,hook_gate=False)
     single = len(roots) == 1
     view = {'queue_id':registry['queue_id'], 'queue_sha256':digest(text.encode()), 'task_ids':roots,
-            'required_dependency_ids':sorted(scope-set(roots)), 'target_branch':target,
+            'required_dependency_ids':sorted(scope-set(roots)-completed.keys()),
+            'completed_dependency_ids':sorted(scope & completed.keys()), 'target_branch':target,
             'mode':'next' if single else 'all','selector':roots[0] if single else None}
     proof = {'selection':view,'completed':{tid:digest(dump(completed[tid]).encode()) for tid in scope & completed.keys()}}
     start = {'ready_scope':digest(dump(proof).encode()),'expected_source_hash':view['queue_sha256'],
@@ -3314,6 +3429,13 @@ PR_INTEGRATION_REQUIRED = 'Target integration requires the pull request review a
 
 def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directed=False,managed_queue_guard=None,directed_scope=None):
     dispatch,options=child_dispatch('start',workspace or {},start_context={'mode':mode,'selector':selector,'limits':limits})
+    requested_resume=options.get('resume_run_id')
+    if 'resume_run_id' in options:
+        if dispatch or store.run_id or not valid_id(requested_resume,'WR'):
+            raise WorkflowError('Resume requires the original standalone start and exact reserved resume_run_id')
+        options={key:value for key,value in options.items() if key!='resume_run_id'}
+    request={'mode':mode,'selector':selector,'limits':limits,'options':options,
+             'checkout':str(store.source_root),'standalone':store.neutral}
     authorized_child = (directed_scope is not None and dispatch is not None and not reviewed_directed
                         and mode == 'next' and options.get('implementation_operation') == 'work-through-next'
                         and directed_scope == dispatch.start_authority())
@@ -3415,10 +3537,21 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
         if not registry and (operation or workspaces.common_dir(store.root)):
             raise WorkflowError('Git controllers require workspace-setup before start')
         tasks,chosen,snapshot=_start_selection(store,mode,selector,options,text)
+        start_sha=digest(dump({**request,'resolved':options,'admission':admission}).encode())
+        retained=None
+        if registry and not dispatch and not store.run_id and (expected_hash or requested_resume):
+            owner=registry['claims'].get(chosen['id'])
+            candidate=registry['runs'].get(owner)
+            if (candidate and candidate.get('workspace_state')=='reserved'
+                    and not workspaces.director_dispatched(candidate)
+                    and candidate.get('provisioning',{}).get('start_sha256')==start_sha):
+                retained=candidate
+        if requested_resume and (not retained or retained['id']!=requested_resume):
+            raise WorkflowError('Resume requires the exact original request and reserved run claims')
         if 'director_ready' in options and not guard_shared_project(store,ready=options):
             raise WorkflowError('The registered Director route is unavailable. Refresh the project route')
         if 'ready_scope' in options:
-            preview=_ready_cycle(store,text,state,snapshot,grant.get('target_branch'))
+            preview=_ready_cycle(store,text,state,snapshot,grant.get('target_branch'),own_run=retained and retained['id'])
             expected=preview['start']
             if (dispatch or preview['mode']!=mode or preview['selector']!=selector
                     or any(options.get(key)!=value for key,value in expected.items() if key!='target_branch')):
@@ -3438,7 +3571,20 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
         if any(dep not in completed for dep in chosen['depends_on']):
             # The root waits for prerequisites; advance names the first actionable task.
             run['current_task_id']=None;run['next_action']=START_PREREQUISITE_ACTION
-        if registry:
+        if retained:
+            rid=retained['id']
+            if (any(retained.get(key)!=run[key] for key in ('mode','snapshot','root_task_id','admission',
+                    'admitted_task_ids','admitted_groups','limits'))
+                    or retained.get('implementation_operation')!=operation
+                    or retained.get('reviewed_local_delivery')!=review_policy
+                    or retained['delivery']['authorization']!=grant
+                    or set(retained['provisioning']['claims'])!=scope-completed.keys()
+                    or any(registry['claims'].get(tid)!=rid for tid in scope-completed.keys())):
+                raise WorkflowError('Reserved start scope, delivery or task claims changed')
+            path=workspaces.reserved_start_path(store,retained,options,title=chosen['title'],goal=section_body(chosen['body'],'Goal'))
+            run=retained
+            store.selected_run_id=store.run_id=rid
+        elif registry:
             if operation:
                 run['implementation_operation']=operation
             if review_policy:
@@ -3470,15 +3616,21 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
                 run['workspace']['dispatch_owner_token'] = str(uuid.uuid4())
             else:
                 run['provisioning']['owner_token'] = str(uuid.uuid4())
+                run['provisioning']['start_sha256'] = start_sha
             registry['runs'][run['id']]=run;store.selected_run_id=run['id'];store.run_id=run['id']
-        validate_run(run);state['active_run']=run
-        store.save(text,state,dispatch.extras(store,run) if dispatch else None)
-        if registry:
-            data = workspaces.runtime(store.root)
-            data.setdefault('pending_worktrees', {})[run['id']] = str(path)
-            workspaces.atomic(workspaces.runtime_file(store.root), data)
+        if not retained:
+            validate_run(run);state['active_run']=run
+            store.save(text,state,dispatch.extras(store,run) if dispatch else None)
+            if registry:
+                data = workspaces.runtime(store.root)
+                data.setdefault('pending_worktrees', {})[run['id']] = str(path)
+                workspaces.atomic(workspaces.runtime_file(store.root), data)
     if registry:
-        run = workspaces.finish_provisioning(store, run['id'], path)
+        try:
+            run = workspaces.finish_provisioning(store, run['id'], path)
+        except InstallationLockBusy as error:
+            hint = '' if dispatch or expected_hash else ' with resume_run_id='+run['id']
+            raise InstallationLockBusy(str(error)+hint+'. Waiting reservation '+run['id']) from error
     handoff = initial_profile_handoff(store,run)
     return {**run,'profile_handoff':handoff} if handoff else run
 
@@ -3523,6 +3675,27 @@ def declared_task_paths(task):
                     continue
             paths.append(declared)
     return paths
+
+
+def task_scope_guidance(store, task, paths):
+    """Report extra paths without admitting, excluding or modifying a file."""
+    declared, directories = set(), set()
+    for line in section_body(task['body'], 'Touch').splitlines():
+        if not line.startswith('- '):
+            continue
+        value = line[2:].strip().strip('`')
+        path = value.removesuffix('/')
+        if path == '.':
+            return {}
+        try:
+            declared.add(workspaces.worker_path(path))
+            if value.endswith('/') or (store.source_root/path).is_dir():
+                directories.add(path)
+        except workspaces.RunError:
+            continue
+    outside = sorted({path for path in paths if isinstance(path,str) and path not in declared
+                      and not any(path.startswith(root+'/') for root in directories)})
+    return {'outside_touch':outside, 'scope_warning':'Review changed paths outside the declared Touch section.'} if outside else {}
 
 
 READ_ONLY_RUN_LISTINGS=('index','runs')
@@ -3789,7 +3962,8 @@ def completed_revalidation_handoff(store,root,gap,state,completed,candidates):
     handoff = {'phase':'validate','task_id':task_id,'root_task_id':root,'completed_contract':True,
                'title':task['title'],'body':task['body']}
     if 'source_review' in gap:
-        return {**handoff,'checks':[],'source_review':gap['source_review']}
+        return {**handoff,'checks':[],'source_review':gap['source_review'],'next_action':'accept-revalidation',
+                'guidance':'Inspect uncovered sources. Submit source_review with the exact sources and evidence path and sha256 for a JSON report matching the supplied claims.'}
     group = task.get('validation_group_id')
     run = state['active_run']
     if group and task_id not in run.get('admitted_groups',{}).get(group,[]):
@@ -3797,6 +3971,8 @@ def completed_revalidation_handoff(store,root,gap,state,completed,candidates):
     kept, due = completed_revalidation_checks(store,state,task,completed[task_id])
     handoff['checks'] = due
     handoff['retained_check_ids'] = list(kept)
+    if not due:
+        handoff.update(revalidation_guidance())
     if not group or not due:
         return handoff
     eligible = set(candidates) & set(run['admitted_task_ids']) & set(run['required_ids'])
@@ -3852,7 +4028,7 @@ def advance(store):
         run['admitted_groups']=admitted_groups(parse(text),run)
         run['phase']=result['phase'];run['current_task_id']=result.get('task_id');run['root_task_id']=result.get('root_task_id',run['root_task_id'])
         if not result.get('profile_handoff'):
-            run['next_action']=result['phase']
+            run['next_action']=result.get('next_action',result['phase'])
         if result.get('task_id') and result['task_id'] not in run['required_ids']:run['required_ids'].append(result['task_id'])
         if result.get('completed_contract') and 'source_review' not in result:
             completed = {item['task_id']:item for item in store.outcomes() if item['disposition']=='completed'}
@@ -3951,6 +4127,14 @@ def complete_task_commit(store, text, state, task, payload, request_hash, check_
     entry=state['task_progress'].get(task['id'],{})
     baseline=entry.get('task_git_baseline')
     trailers=commit_trailers(payload.get('commit_trailers'))
+    body = payload.get('commit_body','')
+    if 'commit_body' in payload:
+        if (not isinstance(body,str) or not body.strip() or len(body.encode('utf-8','surrogatepass')) > 8192
+                or any(ch not in '\n\t' and unicodedata.category(ch) in {'Cc','Cs'} for ch in body)
+                or re.search(r'^\s*skill-tree-task\s*[:=]',body,re.I|re.M)):
+            raise WorkflowError('Commit body requires nonblank text up to 8192 UTF-8 bytes without control characters or reserved Skill-Tree-Task lines')
+        if baseline is None:
+            raise WorkflowError('Commit body applies only to a Core scoped task commit')
     if baseline is None:
         if trailers:
             raise WorkflowError('Commit trailers apply only to a Core scoped task commit')
@@ -3969,7 +4153,7 @@ def complete_task_commit(store, text, state, task, payload, request_hash, check_
         actual=workspaces.task_commit_candidate(store.source_root,baseline,candidate['paths'])
         if actual!=candidate:
             raise WorkflowError('The scoped task candidate changed after review')
-        commit=workspaces.create_task_commit(store.source_root,baseline,candidate,task['id'],task['title'],trailers)
+        commit=workspaces.create_task_commit(store.source_root,baseline,candidate,task['id'],task['title'],trailers,body=body)
         deferred=deferred_review_findings(frame)
         attempt={**({'deferred_review_findings':deferred} if deferred else {}),
                  'commit':commit,'request_sha256':request_hash,'review_id':payload['review_id'],
@@ -4041,12 +4225,17 @@ def complete(store,payload):
         if disposition=='completed':
             for accepted in payload['acceptance']:
                 required_refs={ref['path'] for item in validation_records if accepted['criterion'] in item['check']['criteria'] for ref in item['result']['evidence']}
-                if not required_refs.issubset({ref['path'] for ref in accepted['evidence']}):raise WorkflowError('Acceptance evidence does not match the required check receipts')
+                missing=required_refs-{ref['path'] for ref in accepted['evidence']}
+                if missing:
+                    raise WorkflowError('Acceptance evidence does not match the required check receipts for '
+                                        +accepted['criterion']+'. Missing paths: '+', '.join(sorted(missing)))
                 if (accepted['result']=='deferred')!=(accepted['criterion'] in deferred_criteria):
                     raise WorkflowError('An acceptance result is deferred exactly when a current check receipt defers the criterion: '+accepted['criterion'])
         task_context={'semantic_fingerprint':clarification_fingerprints(clarification_baselines([task]))[task['id']],'content_fingerprint':digest(task['body'].encode())}
         record={'task_context':task_context,'run_id':state['active_run']['id'] if state['active_run'] else None,'validation_group_id':task.get('validation_group_id'),'boundary_validation':task.get('boundary_validation','not-required'),'validation_plan':check_specs(task),'validation_signature':task_signature(task),'check_results':validation_records,'depends_on':task['depends_on'],'id':identity('O'),'task_id':task['id'],'title':task['title'],'root_task_id':task['root_task_id'],'related_task_id':task['related_task_id'],'parent_pending_ids':task['parent_pending_ids'],'disposition':disposition,'outcome':payload['outcome'],'acceptance':payload.get('acceptance',[]),'limitations':payload.get('limitations',[]),'followup_ids':payload.get('followup_ids',[]),'source_fingerprints':payload.get('source_fingerprints',{}),'commits':payload.get('commits',[]),'evidence':[evidence_pointer(store,e) for e in payload.get('evidence',[])],'recorded_at':now()}
         record.update(grouping_fields(task))
+        if disposition=='completed':
+            record.update(task_scope_guidance(store,task,state['task_progress'][task['id']].get('partial_work',[])))
         if disposition == 'completed' and task['relation'] == 'followup':
             finding_digests = review_finding_markers(task['body'])
             if finding_digests:
@@ -4625,11 +4814,187 @@ def local_delivery_action(store, action, payload):
         return store.load()['active_run']['delivery']
 
 
-def cleanup_delivery_scope(store, run):
+def record_external_delivery(store, rid, payload):
+    """Attach exact task commits without transferring a publication or its review grant."""
+    if (store.root != store.source_root or not store.neutral or not valid_id(rid,'WR')
+            or not isinstance(payload,dict) or not re.fullmatch('[a-f0-9]{64}',str(payload.get('expected_source_hash')))):
+        raise WorkflowError('Select the canonical queue, exact completed run and expected_source_hash')
+    by_pr = 'receiving_publication_id' in payload
+    keys = {'receiving_publication_id','expected_publication_sha256'} if by_pr else {'merge_commit'}
+    equivalents = payload.get('receiving_commits',{})
+    if set(payload)-{'task_ids','expected_source_hash','receiving_commits'} != keys:
+        raise WorkflowError('Provide a receiving publication and digest or a verified target commit')
+    generation = observation_generation(store)
+    store.guard(payload['expected_source_hash'])
+    state = store.load()
+    registry = state.get('run_registry', {})
+    run = registry.get('runs',{}).get(rid,{})
+    ws, delivery = run.get('workspace',{}), run.get('delivery',{})
+    completed = run.get('completed_ids',[])
+    selected = payload.get('task_ids',completed)
+    if (run.get('phase')!='completed' or delivery.get('implementation')!='completed'
+            or not isinstance(selected,list) or not selected or any(t not in completed for t in selected)
+            or len(set(selected))!=len(selected) or not isinstance(equivalents,dict) or set(equivalents)-set(selected)
+            or run.get('maintenance') or run.get('director_question_hold')
+            or rid in registry.get('claims',{}).values()
+            or any(owner.get('run_id')==rid for owner in registry.get('resources',{}).values())):
+        raise WorkflowError('External delivery requires an inactive completed run and exact completed tasks')
+    request_id = digest(dump(payload).encode())
+    history = delivery.setdefault('external_receipts',{})
+    if request_id in history:
+        return history[request_id]
+    if (delivery.get('order_completed') or delivery.get('merge_commit') or delivery.get('local_integration')
+            or ws.get('repo_id') != workspaces.repo_id(store.root) or not ws.get('remote') or not ws.get('remote_id')):
+        raise WorkflowError('Select an undelivered run with a pinned repository and remote')
+    target = delivery.get('authorization',{}).get('target_branch') or ws.get('base_branch')
+    target_ref = 'refs/heads/'+workspaces.branch(store.root,target)
+    source_ref = 'refs/heads/'+workspaces.branch(store.root,ws['branch'])
+    source = workspaces.local_git_text(store.root,'rev-parse','--verify',source_ref+'^{commit}')
+    observed, writes = {}, {}
+
+    def publication(relative):
+        match = re.fullmatch(r'\.skill-tree/history/publications/pub-([a-f0-9]{32})\.json',relative)
+        if not match:
+            raise WorkflowError('Select an exact retained publication')
+        path = store.owned(relative)
+        if not path.is_file() or path.resolve()!=path:
+            raise WorkflowError('Publication receipt missing or redirected')
+        raw = path.read_bytes()
+        observed[relative] = digest(raw)
+        record = json.loads(raw)
+        identity, grant = record['identity'],record['authorization']
+        if (record.get('publication_id') != match[1] or record.get('schema')!=1
+                or not (record.get('pr') or {}).get('id') or grant.get('pr') is not True
+                or grant.get('origin')!='owner' or grant.get('target_branch')!=target
+                or identity.get('target_branch')!=target or record.get('same_repository') is False
+                or identity.get('head_repository')!=identity.get('base_repository')
+                or any(identity.get(key)!=ws[key] for key in ('repo_id','remote','remote_id'))):
+            raise WorkflowError('Publication identity, repository or target differs from the selected run')
+        return record
+
+    prior = delivery.get('publication')
+    original = None
+    if prior and prior!='not-requested':
+        original = publication(prior)
+        if (original['status'] not in {'closed','superseded'} or delivery['status']!=original['status']
+                or original['pr']!=delivery.get('pr') or original['identity']['source_branch']!=ws['branch']
+                or original['identity']['head']!=source or original.get('merge_commit')):
+            raise WorkflowError('Observe the exact closed original PR and branch head first')
+
+    def require_ancestor(parent, child):
+        if (not backlog_commit_id(parent) or not backlog_commit_id(child)
+                or workspaces.local_git(store.root,'cat-file','-t',parent,accepted=(0,128)).stdout!=b'commit\n'
+                or workspaces.local_git(store.root,'merge-base','--is-ancestor',parent,child,
+                                         accepted=(0,1,128)).returncode!=0):
+            raise WorkflowError('Commit ancestry is unverified. Fetch the exact target and receiving refs and retry.')
+
+    def live(ref):
+        return workspaces.cleanup_target_head(store.root,ref,ws['remote'],ws['remote_id'])
+
+    def exact_change(commit):
+        parents = workspaces.local_git_text(store.root,'rev-list','--parents','-1',commit).split()
+        if len(parents)!=2:
+            raise WorkflowError('Equivalent delivery requires single-parent commits')
+        return workspaces.local_git(store.root,'diff-tree','--no-commit-id','--no-renames',
+                                    '--raw','--no-abbrev','-r','-z',parents[1],commit).stdout
+
+    proof = {'target_branch':target, 'source_head':source}
+    merge = payload.get('merge_commit')
+    if by_pr:
+        key = payload['receiving_publication_id']
+        if not isinstance(key,str) or not re.fullmatch('[a-f0-9]{32}',key):
+            raise WorkflowError('Select the receiving publication ID')
+        relative = '.skill-tree/history/publications/pub-'+key+'.json'
+        receipt = publication(relative)
+        identity = receipt['identity']
+        if (observed[relative]!=payload['expected_publication_sha256'] or identity['source_branch']==ws['branch']
+                or receipt['pr']['id']==(delivery.get('pr') or {}).get('id')
+                or receipt['status'] not in {'pr-review-in-progress','pr-ready','merged'}
+                or not receipt['pr'].get('number') or not receipt['pr'].get('url')):
+            raise WorkflowError('Select a different current receiving PR at its inspected publication digest')
+        head = identity['head']
+        if receipt['status']=='merged':
+            merge = receipt.get('merge_commit')
+            require_ancestor(head,merge)
+        elif receipt.get('merge_commit') or live('refs/heads/'+workspaces.branch(store.root,identity['source_branch']))!=head:
+            raise WorkflowError('Receiving PR source head changed. Observe the current PR first.')
+        proof.update(publication=relative, publication_sha256=observed[relative], pr=receipt['pr'], head=head)
+    else:
+        head = merge
+        if not backlog_commit_id(merge):
+            raise WorkflowError('Supply the full external integration commit')
+    if merge:
+        target_head = live(target_ref)
+        require_ancestor(merge,target_head)
+        proof.update(merge_commit=merge,target_head=target_head)
+
+    outcomes = {o['task_id']:o for o in store.outcomes() if o.get('run_id')==rid and o['task_id'] in selected}
+    associations = delivery.setdefault('external_deliveries',{})
+    commits = {}
+    for tid in selected:
+        outcome = outcomes.get(tid)
+        if not outcome or outcome.get('disposition')!='completed' or run.get('completion_refs',{}).get(tid)!=outcome['id']:
+            raise WorkflowError('Missing accepted completion evidence for '+tid)
+        verify_completed_contract(store,outcome,registry['runs'])
+        task = outcome.get('task_git_commit',{})
+        revisions = outcome.get('commits') or [task.get('commit')]
+        if (len(revisions)!=1 or revisions[0]==ws['base_commit']
+                or task and (task.get('ref')!=source_ref or task.get('commit')!=revisions[0])):
+            raise WorkflowError('A unique accepted task revision is required for '+tid)
+        commit = revisions[0]
+        require_ancestor(ws['base_commit'],commit)
+        require_ancestor(commit,source)
+        old = associations.get(tid,{})
+        received = equivalents.get(tid,old.get('commit',commit))
+        require_ancestor(received,head)
+        if received!=commit:
+            change = exact_change(commit)
+            if not change or exact_change(received)!=change:
+                raise WorkflowError('The selected receiving commit changed different paths, modes or blobs')
+        if old.get('merge_commit') or by_pr and old and (old.get('publication')!=relative or old.get('pr')!=receipt['pr']):
+            raise WorkflowError('A conflicting external delivery already owns '+tid)
+        commits[tid] = received
+        associations[tid] = {**old,**proof,'source_commit':commit,'commit':received}
+    if by_pr:
+        receipt.setdefault('received_work',{}).setdefault(rid,{}).update(
+            {tid:associations[tid] for tid in selected})
+        writes[relative] = dump(receipt)
+        if (original and all(associations.get(t,{}).get('publication')==relative for t in completed)):
+            for tid in completed:
+                require_ancestor(associations[tid]['commit'],head)
+            successor = {'publication':relative,'pr':receipt['pr'],'head':head,
+                         'commits':{t:associations[t]['commit'] for t in completed}}
+            original.update(status='superseded',superseded_by=successor)
+            delivery.update(status='superseded',superseded_by=successor)
+            writes[prior] = dump(original)
+    if all(associations.get(t,{}).get('merge_commit') for t in completed):
+        if original:
+            delivery['original_disposition'] = original['status']
+        delivery.update(status='externally-merged',order_completed=True)
+    result = {'run_id':rid,'status':delivery['status'],'commits':commits,**proof}
+    history[request_id] = result
+    with store.lock():
+        if observation_generation(store)!=generation or source!=workspaces.local_git_text(
+                store.root,'rev-parse','--verify',source_ref+'^{commit}'):
+            raise WorkflowError('Run, task or source branch changed while verifying external delivery')
+        for path,sha in observed.items():
+            store.expect_unchanged(path,sha)
+        store.save(store.text(),state,extras=writes,update_navigation=False)
+    return result
+
+
+
+def cleanup_delivery_scope(store, run, archive=None):
     delivery = run['delivery']
     workspace = run['workspace']
-    if (run['phase'] != 'completed' or delivery['status'] != 'merged'
-            or delivery['implementation'] != 'completed' or delivery.get('order_completed') is not True
+    disposition = delivery.get('original_disposition') if delivery['status']=='externally-merged' else delivery['status']
+    retirement = disposition in {'closed','superseded'}
+    if run['phase'] != 'completed' or delivery['implementation'] != 'completed':
+        raise WorkflowError('Worktree cleanup requires completed implementation')
+    if retirement:
+        if not delivery.get('publication') or delivery['publication']=='not-requested' or delivery.get('merge_commit'):
+            raise WorkflowError('Retirement requires the original closed or superseded publication')
+    elif (archive is not None or delivery['status'] != 'merged' or delivery.get('order_completed') is not True
             or not workspaces.delivery_finished(run)):
         raise WorkflowError('Worktree cleanup requires confirmed completed merge delivery')
     if workspace['repo_id'] != workspaces.repo_id(store.root):
@@ -4644,15 +5009,19 @@ def cleanup_delivery_scope(store, run):
         authorization = record.get('authorization', {})
         has_launch_identity = run.get('reviewed_local_delivery') and workspace['remote'] is None
         remote_matches = (scope['remote'], scope['remote_id']) == (workspace['remote'], workspace.get('remote_id'))
-        if (record.get('status') != 'merged' or not record.get('pr', {}).get('id')
+        if retirement and (not isinstance(scope['remote'],str) or not scope['remote']
+                or not isinstance(scope['remote_id'],str) or not re.fullmatch('[a-f0-9]{64}',scope['remote_id'])
+                or record.get('publication_id')!=Path(publication).stem.removeprefix('pub-')):
+            raise WorkflowError('Retirement requires the original publication and remote identity')
+        if (record.get('status') != disposition or not record.get('pr', {}).get('id')
                 or record['pr'] != delivery.get('pr') or record.get('merge_commit') != delivery.get('merge_commit')
                 or record.get('same_repository') is not True or scope['repo_id'] != workspace['repo_id']
                 or scope['source_branch'] != workspace['branch']
                 or authorization.get('origin') != 'owner' or authorization.get('pr') is not True
                 or authorization.get('target_branch') != scope['target_branch']
                 or not (remote_matches or has_launch_identity)):
-            raise WorkflowError('The confirmed provider merge does not bind the exact controller source and repository')
-        source_head, merge_commit = scope['head'], record['merge_commit']
+            raise WorkflowError('The confirmed provider delivery does not bind the exact controller source and repository')
+        source_head, merge_commit = scope['head'], record.get('merge_commit')
         target_ref = 'refs/heads/'+workspaces.branch(store.root, scope['target_branch'])
         remote = {'remote':scope['remote'], 'remote_id':scope['remote_id'], 'publication':publication,
                   'pr_id':record['pr']['id']}
@@ -4669,8 +5038,12 @@ def cleanup_delivery_scope(store, run):
         target_ref = integration['preparation']['target_ref']
         source_head, merge_commit = integration['preparation']['source_head'], integration['merge']['commit']
     source_ref = 'refs/heads/'+workspaces.branch(store.root, workspace['branch'])
+    if retirement:
+        remote['disposition']=disposition
+        if archive is not None:
+            remote['archive']=archive_receipt(archive)
     if (not target_ref.startswith('refs/heads/') or source_ref == target_ref
-            or any(not re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', value) for value in (source_head, merge_commit))):
+            or any(not backlog_commit_id(value) for value in ([source_head] if retirement else [source_head,merge_commit]))):
         raise WorkflowError('The original delivery source, merge or target identity is invalid')
     workspaces.branch(store.root, target_ref.removeprefix('refs/heads/'))
     return dict(source_head=source_head, source_ref=source_ref, merge_commit=merge_commit, target_ref=target_ref, **remote)
@@ -4970,7 +5343,20 @@ def cleanup_source_evidence(store, run, source_head, checkout=None, publication=
     return ignored
 
 
-def cleanup_target_guard(store, scope):
+def archive_receipt(archive):
+    return {'kind':archive['kind'],'request_sha256':digest(dump(archive).encode()),
+            **({'sha256':archive['sha256']} if archive['kind']=='bundle' else {})}
+
+
+def cleanup_target_guard(store, scope, archive=None):
+    if 'disposition' in scope:
+        if archive is None or scope.get('archive')!=archive_receipt(archive):
+            raise WorkflowError('Retirement requires the original remote or bundle archive request')
+        if archive['kind']=='bundle':
+            workspaces.verify_retirement_bundle(store.root,store.source_root,archive,scope['source_ref'],scope['source_head'])
+        elif workspaces.cleanup_target_head(store.root,scope['source_ref'],scope['remote'],scope['remote_id'])!=scope['source_head']:
+            raise WorkflowError('The original published source branch no longer points to the exact archived head')
+        return
     tip = workspaces.cleanup_target_head(store.root, scope['target_ref'], scope.get('remote'), scope.get('remote_id'))
     if tip != scope['merge_commit'] and workspaces.local_git(
             store.root, 'merge-base', '--is-ancestor', scope['merge_commit'], tip, accepted=(0, 1, 128)).returncode:
@@ -4991,16 +5377,18 @@ def cleanup_hook_guard(store, run, scope):
             raise WorkflowError('The selected controller still has a pending hook actor')
 
 
-def cleanup_absence_delivery_guard(store,run,scope):
+def cleanup_absence_delivery_guard(store,run,scope,archive=None):
     source_ref = scope['source_ref']
     if (workspaces.local_git(store.root,'symbolic-ref','--quiet',source_ref,accepted=(0,1)).returncode == 0
             or workspaces.local_git_text(store.root,'rev-parse','--verify',source_ref+'^{commit}') != scope['source_head']):
         raise WorkflowError('The original worktree source branch or head changed after delivery')
-    cleanup_target_guard(store,scope)
+    cleanup_target_guard(store,scope,archive)
     return cleanup_source_evidence(store,run,scope['source_head'],publication=scope.get('publication'))
 
 
-def replay_worktree_cleanup(record, external_removal):
+def replay_worktree_cleanup(record, external_removal, archive=None):
+    if archive is not None and record.get('attempt',{}).get('scope',{}).get('archive')!=archive_receipt(archive):
+        raise WorkflowError('The archive differs from the original cleanup request')
     if external_removal is not None:
         request_sha = digest(dump(external_removal).encode())
         if record.get('attempt',{}).get('external_removal',{}).get('request_sha256') != request_sha:
@@ -5015,12 +5403,12 @@ def cleanup_deferral(result, error):
     return result
 
 
-def cleanup_after_merge(store, state, run, *, locked_scope=None, external_removal=None):
+def cleanup_after_merge(store, state, run, *, locked_scope=None, external_removal=None, archive=None):
     """Apply cleanup inside the original delivery locks or an exact-run retry."""
     delivery = run['delivery']
     record = delivery.get('worktree_cleanup', {})
     if record.get('status') == 'removed':
-        return replay_worktree_cleanup(record,external_removal)
+        return replay_worktree_cleanup(record,external_removal,archive)
     original = record.get('attempt')
 
     def persist(status, reason=None, *, removal=None, ignored=None):
@@ -5038,17 +5426,25 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
                 result[key] = rows
         if delivery.get('worktree_cleanup') != result:
             delivery['worktree_cleanup'] = result
+            if status=='removed' and archive is not None:
+                run['workspace_state']='removed'
             state['run_registry']['runs'][run['id']] = run
             store.save(store.text(), state, update_navigation=False)
         record = result
         return result
 
     try:
-        scope = cleanup_delivery_scope(store, run)
+        if run.get('stop_reason'):
+            instruction = ('Resolve the active maintenance or Director hold before retrying'
+                           if run.get('maintenance') or run.get('director_question_hold') else
+                           'After resolving the stop, use workflow-state.py checkpoint <canonical-root> --run-id '
+                           +run['id']+' --input resume.json with {"stop_reason":null}, then retry cleanup-worktree')
+            raise WorkflowError('Controller stop_reason='+str(run['stop_reason'])+'. '+instruction)
+        scope = cleanup_delivery_scope(store, run, archive)
         if locked_scope is not None and locked_scope != scope:
             raise WorkflowError('The delivery target changed before cleanup obtained its locks')
         registry = state['run_registry']
-        if (run.get('maintenance') or run.get('stop_reason') or run['id'] in registry['claims'].values()
+        if (run.get('maintenance') or run.get('director_question_hold') or run['id'] in registry['claims'].values()
                 or any(owner.get('run_id') == run['id'] for owner in registry['resources'].values())):
             raise WorkflowError('The selected controller still owns active work or resources')
         cleanup_hook_guard(store, run, scope)
@@ -5058,7 +5454,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
             locator_sha = workspaces.verify_external_worktree_removal(store.root,registry,run,external_removal['worktree'],original)
             if original and original['locator_sha256'] != locator_sha:
                 raise WorkflowError('External removal path differs from the original prepared cleanup')
-            ignored = cleanup_absence_delivery_guard(store,run,scope)
+            ignored = cleanup_absence_delivery_guard(store,run,scope,archive)
             if workspaces.verify_external_worktree_removal(store.root,registry,run,external_removal['worktree'],original) != locator_sha:
                 raise WorkflowError('The original worktree location changed during external acknowledgement')
             receipt = {'reference':external_removal['reference'],'request_sha256':digest(dump(external_removal).encode())}
@@ -5069,7 +5465,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         if path is None:
             if not original or not original.get('staged'):
                 raise WorkflowError('External worktree removal requires a separate acknowledgement')
-            ignored = cleanup_absence_delivery_guard(store,run,scope)
+            ignored = cleanup_absence_delivery_guard(store,run,scope,archive)
             for item in record.get('ignored_evidence', []):
                 if (item['status'] not in {'retained', 'retained-cancelled'}
                         or not retained_history_evidence(store, run['id'], item)):
@@ -5089,7 +5485,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         initial = run.get('initial_profile', {})
         owned_profile = initial.get('profile_sha256') if initial.get('status') == 'admitted' else None
         workspaces.cleanup_source_guard(path, scope['source_ref'], scope['source_head'], retained, owned_profile)
-        cleanup_target_guard(store, scope)
+        cleanup_target_guard(store, scope, archive)
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         reason = str(error) if isinstance(error, (WorkflowError, workspaces.RunError)) else 'Cleanup prerequisites could not be verified'
         if original:
@@ -5112,9 +5508,9 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
     persist('prepared', ignored=ignored)
     admitted = None
     try:
-        if cleanup_delivery_scope(store, run) != scope:
+        if cleanup_delivery_scope(store, run, archive) != scope:
             raise WorkflowError('The confirmed delivery changed during cleanup')
-        cleanup_target_guard(store, scope)
+        cleanup_target_guard(store, scope, archive)
         workspaces.cleanup_source_guard(staged, scope['source_ref'], scope['source_head'], retained, owned_profile)
         admitted = workspaces.restore_owned_profile(staged, scope['source_head'], owned_profile)
         workspaces.cleanup_source_guard(staged, scope['source_ref'], scope['source_head'], retained)
@@ -5140,8 +5536,14 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
 
 def cleanup_controller_worktree(store,payload=None):
     payload = {} if payload is None else payload
-    if not isinstance(payload,dict) or set(payload)-{'external_removal'}:
-        raise WorkflowError('Cleanup accepts only the scoped external removal acknowledgement')
+    if not isinstance(payload,dict) or set(payload)-{'external_removal','archive','inspect_ownership'}:
+        raise WorkflowError('Unsupported worktree cleanup request')
+    archive=payload.get('archive')
+    if 'archive' in payload and archive!={'kind':'remote'} and (
+            not isinstance(archive,dict) or set(archive)!={'kind','path','sha256'} or archive['kind']!='bundle'
+            or not isinstance(archive['path'],str) or not Path(archive['path']).is_absolute()
+            or not isinstance(archive['sha256'],str) or not re.fullmatch('[a-f0-9]{64}',archive['sha256'])):
+        raise WorkflowError('Choose remote archive or a bundle archive with an absolute path and SHA-256')
     external_removal = payload.get('external_removal')
     if 'external_removal' in payload and (
             not isinstance(external_removal,dict) or set(external_removal) != {'worktree','reference'}
@@ -5150,13 +5552,25 @@ def cleanup_controller_worktree(store,payload=None):
     if not valid_id(store.run_id, 'WR'):
         raise WorkflowError('Worktree cleanup requires the exact --run-id from the canonical checkout')
     run = store.load()['active_run']
-    if not run or run.get('delivery', {}).get('status') != 'merged':
-        raise WorkflowError('Select a controller with confirmed merge delivery')
+    if 'inspect_ownership' in payload:
+        request=payload['inspect_ownership']
+        if (set(payload)!={'inspect_ownership'} or not isinstance(request,dict)
+                or set(request)!={'worktree','reference'} or any(not isinstance(v,str) or not v.strip() for v in request.values())):
+            raise WorkflowError('Inspect ownership separately with the exact worktree and an evidence reference')
+        with store.lock():
+            state=store.load()
+            selected=state['active_run']
+            scope=cleanup_delivery_scope(store,selected)
+            return workspaces.inspect_cleanup_ownership(store,state,selected,scope,request)
+    if not run or run.get('delivery', {}).get('status') not in {'merged','closed','superseded','externally-merged'}:
+        raise WorkflowError('Select a controller with confirmed merge delivery or a closed or superseded publication')
+    if (run['delivery']['status']!='merged')!=(archive is not None):
+        raise WorkflowError('Only a closed or superseded publication requires an explicit retirement archive')
     previous = run['delivery'].get('worktree_cleanup', {})
     if previous.get('status') == 'removed':
-        return replay_worktree_cleanup(previous,external_removal)
+        return replay_worktree_cleanup(previous,external_removal,archive)
     try:
-        scope = cleanup_delivery_scope(store, run)
+        scope = cleanup_delivery_scope(store, run, archive)
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired):
         # The locked path records the bounded prerequisite without touching Git.
         scope = {}
@@ -5164,7 +5578,8 @@ def cleanup_controller_worktree(store,payload=None):
     target = scope['target_ref'].removeprefix('refs/heads/') if scope else run['id']
     with workspaces.publication_lock(store.root, remote, target), store.lock():
         state = store.load()
-        return cleanup_after_merge(store, state, state['active_run'], locked_scope=scope,external_removal=external_removal)
+        return cleanup_after_merge(store, state, state['active_run'], locked_scope=scope,
+                                   external_removal=external_removal,archive=archive)
 
 
 def require_reviewed_controller_inputs(store, run):
@@ -6683,15 +7098,25 @@ def require_committed_source_inputs(store,owned,sources):
                     pass
     workspaces.require_committed_check_inputs(store.source_root,owned,sources,ignored_directories=excluded)
 
-def audit(store,payload):
+def standalone_index_writes(store):
+    """Rebuild only the projection, preserving controller and progress metadata verbatim."""
+    store.verify_future_integrity()
+    writes=revision_queue_writes(store,{},store.text())
+    del writes[FUTURE_QUEUE]
+    return writes
+
+
+def audit(store,payload,*,standalone=False):
     with store.lock():
+        if standalone:store.guard(payload.get('expected_source_hash'))
         if not payload.get('scope') or not payload.get('sources') or 'checks' not in payload or 'coverage_gaps' not in payload:raise WorkflowError('Audit requires scope, inspected sources, checks and coverage gaps')
         for gap in payload['coverage_gaps']:assert_prose(gap)
         record=deepcopy(payload);record['id']=identity('A');record['recorded_at']=now();record['source_fingerprints']=fingerprints(store,payload['sources'])
         for finding in record.get('findings',[]):
             if not finding.get('id') or not finding.get('observation'):raise WorkflowError('Audit finding requires stable ID and observation')
             assert_prose(finding['observation'])
-        store.commit({'.skill-tree/history/audits/audit-'+record['id'].lower()+'.json':dump(record)})
+        writes=standalone_index_writes(store) if standalone else {}
+        store.commit({**writes,'.skill-tree/history/audits/audit-'+record['id'].lower()+'.json':dump(record)})
     prune(store,True);return record
 
 def evidence_pointer(store,reference,required=False):
@@ -9119,7 +9544,7 @@ def mark_implemented(store,payload):
         if not entry or entry['stage']=='blocked':raise WorkflowError('Begin or resume implementation before marking the unit implemented')
         assert_scope(store,state,parse(text),task['id'])
         paths=payload.get('changed_files',[])
-        result={'task_id':task['id'],'phase':'validate','checks':check_specs(task)}
+        result={'task_id':task['id'],'phase':'validate','checks':check_specs(task),**task_scope_guidance(store,task,paths)}
         baseline=entry.get('task_git_baseline')
         if baseline is not None:
             if entry.get('task_git_attempt'):
@@ -9798,7 +10223,11 @@ def prepare_check(store,payload, *, local_runner=None):
         if not entry or entry['stage']=='blocked':raise WorkflowError('Begin implementation before check preparation')
         assert_scope(store,state,parse(text),task['id'])
         slot=entry['checks'].get(check['id'],{})
-        if pending_check_attempt(slot):raise WorkflowError('Recover and close the original pending check attempt before preparing another control')
+        if original:=pending_check_attempt(slot):
+            raise WorkflowError('Recover and close the original pending check attempt before preparing another control. '
+                f"Use reconcile-check action=inspect task_id={task['id']} check_id={check['id']} attempt_id={original['attempt_id']}. "
+                'Recover an available result. Only after verifying no result and cleanup, use action=cancel with the same IDs, '
+                'expected_key, expected_definition, exact observed object and cleanup evidence for the original runner.')
         if state['active_run']:
             target=execution_run(state['active_run']);enforce_limits(target);target['admitted_groups']=admitted_groups(parse(text),target)
         profile, profile_path, profile_hash = verified_recipe_profile(store,state)
@@ -10575,6 +11004,11 @@ def deferred_task_criteria(records):
     return result
 
 
+def revalidation_guidance():
+    return {'next_action':'accept-revalidation',
+            'guidance':'Submit accept-revalidation with task_id to accept the current checks. Advance again and supply source_review only if requested for uncovered sources.'}
+
+
 def record_check(store,payload):
     with store.lock():
         text=store.text()
@@ -10582,6 +11016,11 @@ def record_check(store,payload):
         record,changed=record_check_result(store,state,payload)
         if changed:
             store.save(text,state)
+        tid=payload['task_id']
+        if state['task_progress'].get(tid,{}).get('revalidation') and record.get('result')=='pass':
+            outcome=next(item for item in store.outcomes() if item['task_id']==tid and item['disposition']=='completed')
+            _,due=completed_revalidation_checks(store,state,validation_task(store,tid),outcome)
+            if not due:return {**record,**revalidation_guidance()}
         return record
 
 
@@ -11589,8 +12028,7 @@ def _hook_context_links(store,result):
 
 
 def _hook_admitted_context(store,value):
-    # Completed outcomes retain the exact consumed task bytes for readiness only.
-    # Runtime preparation still requires live selected tasks in actual_hook_context.
+    # Readiness and after-boundary reports may bind exact consumed task fingerprints.
     if value.get('kind')=='pending':return _hook_admitted_pending_context(store,value)
     if value.get('kind') not in {'task','task-group'}:return actual_hook_context(store,value)
     ids=value['task_ids'];open_tasks={task['id']:task for task in parse(store.text()) if task['queue']=='Prioritized Next Changes'}
@@ -11737,14 +12175,15 @@ def _hook_scope_source_hash(store,relative):
     return binding_snapshot(store.source_root,[relative],excluded=list(HOOK_MUTABLE_SOURCE_PATHS)) if path.is_dir() else file_hash(path)
 
 
-def _hook_scope_sources(store,ctx,original=None):
+def _hook_scope_sources(store,ctx,original=None,*,allow_completed=False):
     if original is not None:
         paths=list(original['input'].get('scope_source_snapshot',{}))
     else:
         paths=deepcopy(ctx.get('source_paths',[]))
         if not isinstance(paths,list):raise WorkflowError('Explicit scoped source files require a bounded path list')
         if ctx['kind'] in {'task','task-group'}:
-            selected=resolve(parse(store.text()),ctx['task_ids'],'Prioritized Next Changes')
+            selected=([validation_task(store,tid) for tid in ctx['task_ids']] if allow_completed
+                      else resolve(parse(store.text()),ctx['task_ids'],'Prioritized Next Changes'))
             paths.extend(relative for task in selected for check in check_specs(task) for relative in check['sources'])
     result={}
     for relative in paths:
@@ -11913,14 +12352,24 @@ def _hook_action(store,command,payload,*,private_delivery_provider=None,private_
     session=application.linked(effective,ctx) if application else None
     if session:application.guard_package(effective,session,package_root)
     completed_processing=bool(session and frame and frame['state']=='complete' and cmd=='next')
-    ctx=application.readiness_context(effective,session,frame) if completed_processing else actual_hook_context(effective,ctx)
+    ev=payload.get('event') if frame is None else frame['event']
+    after_task=(not session and isinstance(ev,dict) and ev.get('anchor')=='after'
+                and ctx.get('kind') in {'task','task-group'})
+    if after_task:
+        ids=ctx.get('task_ids')
+        if (not isinstance(ids,list) or not ids or not all(valid_id(tid,'T') for tid in ids) or len(set(ids))!=len(ids)):
+            raise WorkflowError('After hooks require exact distinct selected task IDs')
+        for tid in set(ids) & effective.completed_outcome_ids():
+            validation_task(effective,tid)
+    context_reader=_hook_admitted_context if after_task else actual_hook_context
+    ctx=application.readiness_context(effective,session,frame) if completed_processing else context_reader(effective,ctx)
     if session and frame and not completed_processing:application.check_live(session,frame,ctx)
     run_locator=None
     if ctx.get('run_id'):
         selected=Store(execution_root,ctx['run_id']);selected.load()
         if selected.source_root!=execution_root:raise WorkflowError('Hook execution must use the actual linked controller worktree')
         run_locator=workspaces.runtime_file(effective.root)
-    ev=payload.get('event') if frame is None else frame['event'];configuration=frame['configuration'] if frame else None
+    configuration=frame['configuration'] if frame else None
     request={'runtime_action':'freeze-chain' if frame is None else 'readiness-plan' if cmd=='next' and frame['state']=='complete' else 'occurrence-plan','project_root':str(execution_root),'event':ev,'context':ctx,'capabilities':deepcopy(payload.get('capabilities',(locator or {}).get('capabilities',[]))),'adapter':deepcopy(payload.get('adapter',(locator or {}).get('adapter',{'provider':'codex','mechanism':'source-backed-context'})))}
     if orchestration_id:request['orchestration_id']=orchestration_id
     if frame is None:
@@ -11945,7 +12394,7 @@ def _hook_action(store,command,payload,*,private_delivery_provider=None,private_
         if not session and not proof.get('bindings') and not proof.get('unresolved') and not helper.applicable_prerequisites(candidate,proof) and not payload.get('supersedes_chain_id') and not existing:
             return {'status':'noop','state':'complete','bindings':[]}
     original_source=frame['attempts'].get(payload.get('attempt_id') or frame.get('prepared_attempt_id')) if frame is not None and cmd in {'invoke','record','accept','next'} else None
-    scoped_sources=_hook_scope_sources(effective,ctx,original_source)
+    scoped_sources=_hook_scope_sources(effective,ctx,original_source,allow_completed=after_task)
     proof['scope_source_snapshot']=scoped_sources
     normalized={key:deepcopy(value) for key,value in payload.items() if key not in {'proof','private_secrets','package_root'}};normalized['context']=ctx
     if frame is None:normalized.update(configuration=configuration,event=proof['event'])
@@ -12016,7 +12465,7 @@ def _hook_action(store,command,payload,*,private_delivery_provider=None,private_
             if not normalized.get('expected_source_hash'):raise WorkflowError('Hook mutation requires the inspected existing queue source hash')
             effective.guard(normalized['expected_source_hash'])
         elif normalized.get('expected_source_hash') is not None:raise WorkflowError('Hook queue context changed; reread before mutation')
-        if actual_hook_context(effective,ctx)!=ctx:raise WorkflowError('The actual selected hook scope changed during preparation')
+        if context_reader(effective,ctx)!=ctx:raise WorkflowError('The actual selected hook scope changed during preparation')
         frontier=proof.get('guard') or {}
         if (frame is None or business) and proof['event'].get('boundary_id')==processing_helper().BOUNDARY:processing_scope_guard(effective,ctx,package_root=package_root)
         if session:
@@ -12696,9 +13145,36 @@ def clarification_decision_policy(record,payload):
     if mode=='auto' and (not isinstance(executor,dict) or set(executor)!={'id','context_id'} or any(not isinstance(v,str) or not v.strip() for v in executor.values())):raise WorkflowError('Auto clarification requires the actual executor identity and context')
     return {'decision_mode':mode,'decision_authority':authority,'decision_executor':executor}
 
+def clarification_advance_answers(record, evidence):
+    answers = evidence.get('answers')
+    if (record['mode'] != 'explicit' or clarification_decision_mode(record) != 'manual'
+            or set(evidence) != {'kind', 'reference', 'instruction', 'answers'}
+            or not isinstance(evidence['reference'], str) or not evidence['reference'].strip()
+            or evidence['instruction'] != 'record-without-reconfirmation'
+            or not isinstance(answers, dict) or not answers or set(answers) != set(record['questions'])):
+        raise WorkflowError('Advance authority requires an explicit owner instruction and all prior submitted answers')
+    rounds = {item['id']: item for item in record['rounds']}
+    for key, text in answers.items():
+        answer = record['answers'].get(key, {})
+        original = rounds.get(answer.get('round_id'), {})
+        revision = record['questions'][key]['revision']
+        if (not isinstance(text, str) or not text.strip() or text != answer.get('answer')
+                or answer.get('valid') is not True or answer.get('decision_receipt') is not None
+                or answer.get('question_revision') != revision or original.get('question_revisions', {}).get(key) != revision
+                or original.get('decision_mode_epoch', 0) != record.get('decision_mode_epoch', 0)
+                or clarification_evidence(answer.get('evidence'))['kind'] != 'submitted-answer'):
+            raise WorkflowError('Advance authority requires the current submitted owner answer for ' + key)
+    return deepcopy(evidence)
+
+
 def clarification_answer_evidence(store,record,payload,purpose,question_id=None):
     reference=payload.get('decision_receipt')
     mode=clarification_decision_mode(record)
+    evidence=payload.get('evidence')
+    if isinstance(evidence,dict) and evidence.get('kind')=='advance-owner-answers':
+        if purpose!='confirmation' or reference is not None:
+            raise WorkflowError('Advance authority applies only to manual confirmation of prior answers')
+        return clarification_advance_answers(record,evidence),None
     if reference is None:
         if mode!='manual':raise WorkflowError('Auto clarification requires a current delegated decision receipt')
         return clarification_evidence(payload.get('evidence')),None
@@ -12762,6 +13238,25 @@ def clarification_tasks(store,task_ids,text=None):
     if any(o['task_id'] in selected for o in store.outcomes()):raise WorkflowError('Terminal task definitions cannot be clarified or revised')
     return sorted(result,key=lambda t:-t['priority'])
 
+def clarification_members(store, record, text=None):
+    """Keep immutable scope and historical baselines; only edit live members."""
+    completed=store.completed_outcome_ids()
+    ids=record['task_ids']
+    done=[tid for tid in ids if tid in completed]
+    live=[tid for tid in ids if tid not in completed]
+    if not live:raise WorkflowError('Clarification scope is entirely terminal')
+    if not set(record.get('completed_task_ids',[])).issubset(done):
+        raise WorkflowError('Missing clarification completion evidence')
+    if done:
+        if record['mode']=='required-processing' or any(t['id'] in done for t in parse(store.text() if text is None else text)):
+            raise WorkflowError('Conflicting terminal clarification definition')
+        record['completed_task_ids']=done
+    tasks=clarification_tasks(store,live,text)
+    baselines=clarification_baselines(tasks)
+    baselines.update({tid:record['baselines'][tid] for tid in done})
+    return tasks,baselines
+
+
 def clarification_text_semantics(value):
     # Only supported presentation equivalence is normalized; literals stay case-sensitive.
     chunks=re.split(r'(```[^\n]*\n.*?\n```|`[^`\n]*`)',value,flags=re.S);result=[]
@@ -12780,10 +13275,12 @@ def clarification_text_semantics(value):
 
 def clarification_semantics(task):
     body=re.sub(r'^###[^\n]+\n\s*```yaml\n.*?\n```\s*','',task['body'],count=1,flags=re.S)
-    sections={};heading='content';fenced=False
+    sections={};heading='content';fence=None
     for line in body.splitlines(keepends=True):
-        if line.startswith('```'):fenced=not fenced
-        match=None if fenced else re.fullmatch(r'([A-Z][A-Za-z /-]+):\s*\n?',line)
+        if fence:
+            if line.strip().startswith(fence) and not line.strip().strip(fence[0]):fence=None
+        elif opening:=re.match(r'^ {0,3}(`{3,}|~{3,})',line):fence=opening[1]
+        match=None if fence else re.fullmatch(r'([A-Z][A-Za-z /-]+(?:\([^()\n]+\))?):\s*\n?',line)
         if match:heading=match[1];sections.setdefault(heading,[])
         else:sections.setdefault(heading,[]).append(line)
     mapping={'Goal':'goal','Scope':'scope','Touch':'scope','Out of scope':'exclusions','Exclusions':'exclusions','Acceptance':'acceptance','Validation':'validation','Required plugin policy':'required_plugin_policy'}
@@ -12804,16 +13301,19 @@ def clarification_baselines(tasks):
 def clarification_fingerprints(baselines):
     return {tid:digest(dump(baseline['fields']).encode()) for tid,baseline in baselines.items()}
 
-def clarification_invalidate(record,baselines):
+def clarification_invalidate(record,baselines,applied=()):
     changed={tid:{field for field,value in baseline['fields'].items() if value!=record['baselines'][tid]['fields'].get(field)} for tid,baseline in baselines.items()}
     invalid=set()
     for key,answer in record['answers'].items():
         question=record['questions'][key]
-        if any(changed.get(tid,set())&set(fields) for tid,fields in question['bindings'].items()):invalid.add(key)
+        if any(changed.get(tid,set())&set(fields) for tid,fields in question['bindings'].items()):
+            if key not in applied:invalid.add(key)
+        elif key in applied:raise WorkflowError('Applied answer requires a change in a bound field')
     while True:
         expanded=invalid|{key for key,q in record['questions'].items() if set(q['prerequisites'])&invalid}
         if expanded==invalid:break
         invalid=expanded
+    if invalid.intersection(applied):raise WorkflowError('Applied answer has a stale prerequisite')
     for key in invalid:
         if key in record['answers']:record['answers'][key]['valid']=False
     semantic_change=any(changed.values())
@@ -12843,7 +13343,8 @@ def clarification_admission(store,task_id,hook_gate=True):
                 fresh=fresh and clarification_fingerprints(clarification_baselines([tasks[tid]]))[tid]==record['semantic_fingerprints'].get(tid)
             else:
                 # Successful guarded completion removes the definition; immutable history retains acceptance.
-                fresh=fresh and tid in done and done[tid]['recorded_at']>=(record.get('confirmation') or {}).get('recorded_at','')
+                fresh=fresh and tid in done and (tid in record.get('completed_task_ids',[]) or
+                    done[tid]['recorded_at']>=(record.get('confirmation') or {}).get('recorded_at',''))
         if record['state']=='complete' and fresh and clarification_acceptance_current(store,record):
             if record['mode']=='required-interview':satisfied.append(record)
             continue
@@ -12858,7 +13359,10 @@ def clarification_admission(store,task_id,hook_gate=True):
 
 def clarification_acceptance_current(store,record):
     confirmation=record.get('confirmation')
-    if not confirmation:return False
+    if not isinstance(confirmation,dict) or not isinstance(confirmation.get('evidence'),dict):return False
+    if confirmation['evidence'].get('kind')=='advance-owner-answers' and (
+            confirmation.get('wording_approved') is not False or confirmation.get('task_ids')!=record['task_ids']
+            or confirmation.get('semantic_fingerprints')!=record['semantic_fingerprints']):return False
     if 'decision_mode' in record and (confirmation.get('decision_mode')!=clarification_decision_mode(record) or confirmation.get('decision_mode_epoch')!=record.get('decision_mode_epoch',0)):return False
     try:
         clarification_answer_evidence(store,record,{'evidence':confirmation.get('evidence'),'decision_receipt':confirmation.get('decision_receipt')},'confirmation')
@@ -12895,6 +13399,44 @@ def registered_clarification_worktree(store, task_id):
     return True
 
 
+def clarification_source_matches(store, source):
+    if not isinstance(source, dict) or not source.get('sha256'):
+        return False
+    relative = source.get('path')
+    if set(source) == {'path', 'sha256'}:
+        return file_hash(binding_path(store.source_root, relative)) == source['sha256']
+    if set(source) != {'path', 'sha256', 'git_ref', 'commit_oid'}:
+        return False
+    ref, commit = source['git_ref'], source['commit_oid']
+    if (not isinstance(ref, str) or not re.fullmatch(r'refs/(?:heads/|remotes/[^/]+/).+', ref)
+            or not isinstance(commit, str) or not re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', commit)
+            or not isinstance(relative, str) or '\\' in relative or '\0' in relative or re.match(r'^[A-Za-z]:', relative)
+            or any(part in {'', '.', '..'} for part in relative.split('/'))):
+        return False
+    root = store.source_root.resolve()
+    try:
+        env = {**workspaces.local_git_environment(), 'GIT_NO_LAZY_FETCH': '1', 'GIT_ALLOW_PROTOCOL': ''}
+
+        def git(*args, accepted=(0,)):
+            return workspaces.run_git_command(workspaces.local_git_args(root, *args), args,
+                                              env=env, accepted=accepted, timeout=10)
+
+        if (Path(os.fsdecode(git('rev-parse', '--show-toplevel').stdout.rstrip(b'\n'))) != root
+                or workspaces.common_dir(root) != workspaces.common_dir(store.root)):
+            return False
+        git('check-ref-format', ref)
+        if (git('symbolic-ref', '--quiet', ref, accepted=(0, 1)).returncode == 0
+                or git('show-ref', '--verify', '--hash', ref).stdout.strip() != commit.encode()
+                or git('cat-file', '-t', commit).stdout.strip() != b'commit'):
+            return False
+        entry = git('ls-tree', '-z', commit, '--', relative).stdout
+        match = re.fullmatch(rb'100(?:644|755) blob ([a-f0-9]{40}|[a-f0-9]{64})\t([^\0]+)\0', entry)
+        return bool(match and match[2] == os.fsencode(relative)
+                    and digest(git('cat-file', 'blob', match[1].decode()).stdout) == source['sha256'])
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False
+
+
 def clarification_stale_facts(store,record,*,admitted_task_id=None):
     origin=digest(str(store.source_root.resolve()).encode())
     canonical_origin=digest(str(store.root.resolve()).encode())
@@ -12906,7 +13448,7 @@ def clarification_stale_facts(store,record,*,admitted_task_id=None):
     return [
         key for key,fact in record['facts'].items()
         if fact.get('source_origin') not in accepted_origins
-        or any(file_hash(binding_path(store.source_root,source['path']))!=source['sha256'] for source in fact['sources'])
+        or any(not clarification_source_matches(store,source) for source in fact['sources'])
     ]
 
 def clarification_write(store,record,writes=None):
@@ -12948,7 +13490,8 @@ def clarification_questions(record,specs):
         if not isinstance(key,str) or not re.fullmatch(r'[a-z][a-z0-9-]*',key) or key in seen:raise WorkflowError('Questions require unique stable lowercase IDs')
         seen.add(key)
         if any(not isinstance(spec.get(field),str) or not spec[field].strip() for field in ['text','recommendation']):raise WorkflowError('Every question requires text and a recommendation')
-        if not isinstance(bindings,dict) or not bindings or not set(bindings).issubset(record['task_ids']):raise WorkflowError('Questions bind exact selected tasks')
+        if (not isinstance(bindings,dict) or not bindings or not set(bindings).issubset(record['task_ids'])
+                or set(bindings).intersection(record.get('completed_task_ids',[]))):raise WorkflowError('Questions bind exact live selected tasks')
         for fields in bindings.values():
             if not isinstance(fields,list) or not fields or len(set(fields))!=len(fields) or not set(fields).issubset(CLARIFICATION_FIELDS):raise WorkflowError('Question bindings require explicit semantic fields')
         if not isinstance(prerequisites,list) or any(not isinstance(v,str) for v in prerequisites) or len(set(prerequisites))!=len(prerequisites) or key in prerequisites:raise WorkflowError('Invalid question prerequisites')
@@ -12986,9 +13529,8 @@ def clarification_round(store,record,payload):
     if not isinstance(facts,list):raise WorkflowError('Source facts require a list')
     for fact in facts:
         if not isinstance(fact,dict) or not isinstance(fact.get('id'),str) or not re.fullmatch(r'[a-z][a-z0-9-]*',fact['id']) or not fact.get('observation') or not isinstance(fact.get('limitations'),list) or not fact.get('sources'):raise WorkflowError('Source facts require stable identity, observation, inspected sources and limitations')
-        for source in fact['sources']:
-            path=binding_path(store.source_root,source['path'])
-            if not source.get('sha256') or file_hash(path)!=source['sha256']:raise WorkflowError('Source fact does not match inspected source bytes')
+        if not isinstance(fact['sources'],list) or any(not clarification_source_matches(store,source) for source in fact['sources']):
+            raise WorkflowError('Source fact does not match inspected source bytes or the exact Git ref and commit')
         record['facts'][fact['id']]={**deepcopy(fact),'source_origin':digest(str(store.source_root.resolve()).encode())}
     fact_contexts=application.fact_contexts(store,record) if application else {}
     if application:application.invalidate_fact_answers(record,fact_contexts)
@@ -13028,12 +13570,18 @@ def clarification_revise(store,record,payload,base_text=None):
     # Validate existing checkpoint without projecting or persisting a selected implementation run.
     state=Store(store.root,allow_unselected=True,neutral=True).load(text);persisted=json.loads(store.state.read_text()) if store.state.exists() else state
     for spec in specs:
-        if not isinstance(spec,dict) or set(spec)-{'task_id','title','body','depends_on'}:raise WorkflowError('Task revision permits only selected task content, title and dependencies')
+        if not isinstance(spec,dict) or set(spec)-{'task_id','title','body','depends_on','priority'}:raise WorkflowError('Task revision permits only selected task content, title, dependencies and Ready priority')
         tid=spec.get('task_id')
         if tid not in record['task_ids'] or tid in seen:raise WorkflowError('Task revision requires exact unique selected tasks')
         seen.add(tid);task=clarification_tasks(store,[tid],text)[0]
         clarification_progress_guard(persisted,tid)
         meta={key:deepcopy(task[key]) for key in FIELDS+OPTIONAL_FIELDS if key in task}
+        if 'priority' in spec:
+            active=persisted.get('active_run') or {}
+            if (task['status']!='Ready' or tid in (persisted.get('run_registry') or {}).get('claims',{})
+                    or tid in persisted.get('task_progress',{}) or tid in active.get('snapshot',[])):
+                raise WorkflowError('Priority revision requires an unclaimed Ready task')
+            meta['priority']=spec['priority']
         if 'depends_on' in spec:meta['depends_on']=spec['depends_on']
         match=re.match(r'^###[^\n]+\n\s*```yaml\n.*?\n```\s*',task['body'],re.S)
         body=spec.get('body',task['body'][match.end():]);title=spec.get('title',task['title'])
@@ -13055,14 +13603,42 @@ def clarification_revise(store,record,payload,base_text=None):
         application=processing_helper()
         for old,new in zip(before_tasks,tasks):
             if old['id'] in seen:application.guard_revision(store,record,old,new)
-    before_baselines=clarification_baselines([task for task in before_tasks if task['id'] in record['task_ids']]);before_semantics=clarification_fingerprints(before_baselines)
-    baselines=clarification_baselines(clarification_tasks(store,record['task_ids'],text));after_semantics=clarification_fingerprints(baselines);changed=clarification_invalidate(record,baselines)
+    before_baselines=clarification_baselines([task for task in before_tasks if task['id'] in record['task_ids']])
+    before_baselines.update({tid:record['baselines'][tid] for tid in record.get('completed_task_ids',[])})
+    before_semantics=clarification_fingerprints(before_baselines)
+    _,baselines=clarification_members(store,record,text)
+    after_semantics=clarification_fingerprints(baselines)
+    applied=payload.get('applied_answers',[])
+    if (not isinstance(applied,list) or any(not isinstance(key,str) for key in applied)
+            or len(set(applied))!=len(applied)):raise WorkflowError('List distinct applied answer IDs')
+    if applied:
+        if record['mode']=='required-processing' or clarification_decision_mode(record)!='manual' or clarification_stale_facts(store,record):
+            raise WorkflowError('Applying answers requires a current manual clarification')
+        for key in applied:
+            answer=record['answers'].get(key,{})
+            question=record['questions'].get(key,{})
+            source=next((r for r in record['rounds'] if r['id']==answer.get('round_id')),None)
+            if (not answer.get('valid') or answer.get('decision_receipt') or not source
+                    or source.get('decision_mode_epoch',0)!=record.get('decision_mode_epoch',0)
+                    or answer['question_revision']!=question.get('revision')
+                    or any(source['semantic_fingerprints'][tid]!=before_semantics[tid] for tid in question['bindings'])):
+                raise WorkflowError('Applied answer is missing or stale: '+key)
+            clarification_evidence(answer['evidence'])
+    changed=clarification_invalidate(record,baselines,applied)
+    stale=[]
+    for path in sorted((store.base/'clarifications').glob('*.json')):
+        other=clarification_read(store,'CL-'+path.stem[3:])
+        if other['id']==record['id'] or other['state']!='complete':continue
+        affected=[tid for tid in other['task_ids'] if tid in seen and changed[tid]
+                  and other['semantic_fingerprints'].get(tid)==before_semantics[tid]]
+        if affected:stale.append({'session_id':other['id'],'task_ids':affected})
     revision_fingerprints={tid:{'before':{'semantic_fingerprint':before_semantics[tid],'content_fingerprint':before_baselines[tid]['content_hash']},'after':{'semantic_fingerprint':after_semantics[tid],'content_fingerprint':baselines[tid]['content_hash']}} for tid in record['task_ids']}
     record['task_revisions'].append({'id':identity('TR'),'task_ids':[tid for tid in record['task_ids'] if tid in seen],'task_fingerprints':revision_fingerprints,'content_changed_task_ids':[tid for tid in record['task_ids'] if before_baselines[tid]['content_hash']!=baselines[tid]['content_hash']],'source_before':digest(old_text.encode()),'source_after':digest(text.encode()),'changed_fields':{key:sorted(value) for key,value in changed.items()},'recorded_at':now()})
-    return _clarification_queue_writes(store,record,text,persisted)
+    record['task_revisions'][-1].update(applied_answers=applied,stale_sessions=stale)
+    return revision_queue_writes(store,record,text,persisted)
 
 
-def _clarification_queue_writes(store,record,text,persisted=None):
+def revision_queue_writes(store,record,text,persisted=None):
     if persisted is None:
         neutral=Store(store.root,allow_unselected=True,neutral=True)
         state=neutral.load()
@@ -13090,7 +13666,7 @@ def clarification_mutate(store,command,payload):
                             'execution_snapshot':prepared['proof']['execution_snapshot'],
                             'required_bindings':list(application._selected(prepared['configuration'],prepared['proof']))}
     with store.lock():
-        record=clarification_guard(store,payload);tasks=clarification_tasks(store,record['task_ids']);baselines=clarification_baselines(tasks)
+        record=clarification_guard(store,payload);tasks,baselines=clarification_members(store,record)
         if any(baselines[tid]['identity']!=record['baselines'][tid]['identity'] for tid in record['task_ids']):raise WorkflowError('Selected task provenance or relationship identity changed; preserve the clarification and resolve the conflict')
         application=processing_helper() if record['mode']=='required-processing' else None
         if command.startswith('clarify-processing-') and not application:raise WorkflowError('An actual required post-processing session is needed')
@@ -13113,7 +13689,7 @@ def clarification_mutate(store,command,payload):
             record['stale_facts']=clarification_stale_facts(store,record)
             if record['stale_facts']:record.update(state='blocked',clarity=None,confirmation=None,next_action='Research changed or unavailable source facts in the original execution checkout: '+', '.join(record['stale_facts']))
         elif any(baselines[tid]['content_hash']!=record['baselines'][tid]['content_hash'] for tid in record['task_ids']):raise WorkflowError('Selected task source changed; resume clarification to reconcile drift')
-        writes=_clarification_queue_writes(store,record,reopened) if reopened else None
+        writes=revision_queue_writes(store,record,reopened) if reopened else None
         if command=='clarify-round':
             if record['state']=='complete':raise WorkflowError('Completed clarification requires semantic drift before another round')
             clarification_round(store,record,payload)
@@ -13150,10 +13726,13 @@ def clarification_mutate(store,command,payload):
             if not retained:
                 evidence,decision_receipt=clarification_answer_evidence(store,record,payload,'confirmation')
                 record['confirmation']={'task_ids':record['task_ids'],'semantic_fingerprints':record['semantic_fingerprints'],'evidence':evidence,'recorded_at':now()}
+                if evidence.get('kind')=='advance-owner-answers':record['confirmation']['wording_approved']=False
                 if 'decision_mode' in record:record['confirmation'].update(decision_mode=clarification_decision_mode(record),decision_mode_epoch=record.get('decision_mode_epoch',0))
                 if decision_receipt is not None:record['confirmation']['decision_receipt']=decision_receipt
             record.update(state='complete',next_action='Report clarification acceptance; wait for a separate implementation instruction')
-            if application:writes=_clarification_queue_writes(store,record,application.finalize(store,record,frames))
+            if record['confirmation'].get('wording_approved') is False:
+                record['next_action']='Report the recorded advance answers without claiming wording approval. Await a separate implementation instruction.'
+            if application:writes=revision_queue_writes(store,record,application.finalize(store,record,frames))
         elif command=='clarify-switch-mode':
             if clarification_pending_decisions(store,record):raise WorkflowError('Reconcile or cancel the original pending delegated decision before switching mode')
             if application:
@@ -13749,7 +14328,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'pending-revise','record-external-delivery'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
@@ -13843,9 +14422,15 @@ def dispatch_command(args):
             payload=json.loads(args.input.read_text()) if args.input else {}
             print(dump(completion_prose_preview(payload)),end='')
             return 0
+        if cmd=='process' and not args.run_id and (args.preflight or args.proposal_sha256 is not None):
+            args.standalone=True
+        if cmd=='pending-revise':
+            if args.run_id or args.names is not None or args.id or args.apply or not args.input:
+                raise WorkflowError('Pending revision requires queue-only input without a run or other selectors')
+            args.standalone=True
         if args.standalone and cmd in READ_ONLY_RUN_LISTINGS and not args.run_id:
             raise WorkflowError(f'The read-only {cmd} command needs no standalone routing; omit --standalone')
-        if args.standalone and (cmd not in {'intake','capture-error','process','start','begin','implemented','prepare-check',
+        if args.standalone and (cmd not in {'refresh','audit','pending-revise','intake','capture-error','process','start','begin','implemented','prepare-check',
                 'record-check','reconcile-check','resume-task','complete'} or args.run_id):
             raise WorkflowError('Standalone routing requires a scoped standalone command without a run ID')
         if cmd == 'capture-error' and (not args.standalone or args.id or args.names is not None or args.apply):
@@ -13856,7 +14441,7 @@ def dispatch_command(args):
             if args.run_id or args.names is not None or args.apply or (args.id and cmd!='start'):
                 raise WorkflowError('Directed dispatch cannot infer a child or select another run')
             store=Store(args.root,allow_unselected=True,neutral=True)
-        routed_commands={'intake','capture-error','process','start','begin'}|BACKLOG_COMMANDS
+        routed_commands={'pending-revise','intake','capture-error','process','start','begin'}|BACKLOG_COMMANDS
         if args.direct_project and cmd not in routed_commands:
             raise WorkflowError('Direct project routing requires an applicable project queue operation')
         directed_request=cmd in {'intake','process','start'} and 'director_dispatch' in payload
@@ -13864,7 +14449,11 @@ def dispatch_command(args):
             raise WorkflowError('Direct project routing conflicts with a Director dispatch envelope')
         if cmd in routed_commands and not args.direct_project and not directed_request:
             guard_shared_project(store, include_canonical=cmd == 'capture-error', ready=payload if cmd=='start' else None)
-        if cmd in {'director-dispatch-read','director-dispatch'}:
+        if cmd=='record-external-delivery':
+            if not args.input or not args.run_id or args.names is not None or args.id or args.apply:
+                raise WorkflowError('External delivery requires --run-id and --input only')
+            result=record_external_delivery(Store(args.root,allow_unselected=True,neutral=True),args.run_id,payload)
+        elif cmd in {'director-dispatch-read','director-dispatch'}:
             if args.run_id or args.id or args.names is not None or args.apply:
                 raise WorkflowError('Director dispatch requires exact canonical child input')
             store=Store(args.root,allow_unselected=True,neutral=True)
@@ -13908,7 +14497,12 @@ def dispatch_command(args):
             with store.lock():
                 store.verify_future_integrity()
                 store.guard(payload.get('expected_source_hash'))
-                text=store.text();result=store.load(text);store.save(text,result)
+                if args.standalone:
+                    writes=standalone_index_writes(store)
+                    store.commit(writes)
+                    result=json.loads(writes[FUTURE_STATE])
+                else:
+                    text=store.text();result=store.load(text);store.save(text,result)
         elif cmd=='index':result=store.load()
         elif cmd=='read':result=resolve(parse(store.text()),[args.id])[0]
         elif cmd=='select':
@@ -13930,6 +14524,7 @@ def dispatch_command(args):
             helper=owned_module('skill_tree_task_grouping_migration',Path(__file__).with_name('task-grouping-migration.py'))
             helper.wf=SimpleNamespace(**globals())
             result=helper.migrate(store,cmd,payload)
+        elif cmd=='pending-revise':result=pending_revise(store,payload)
         elif cmd=='intake':result=intake(store,payload)
         elif cmd=='capture-error':result=capture_error(store,payload)
         elif cmd in BACKLOG_COMMANDS:
@@ -14010,7 +14605,7 @@ def dispatch_command(args):
         elif cmd in {'partial-delivery-preview','partial-delivery','partial-delivery-checks'}:result=partial_delivery(store,cmd,payload)
         elif cmd in {'partial-finish-preview','partial-finish'}:result=partial_finish(store,cmd,payload)
         elif cmd=='finish':result=finish(store,payload)
-        elif cmd=='audit':result=audit(store,payload)
+        elif cmd=='audit':result=audit(store,payload,standalone=args.standalone)
         elif cmd=='history':result=history(store,args.id,args.component)
         elif cmd=='cycle':result=record_cycle(store)
         else:result={'removed' if args.apply else 'candidates':prune(store,args.apply)}

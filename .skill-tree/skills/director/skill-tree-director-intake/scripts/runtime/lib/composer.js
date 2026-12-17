@@ -156,6 +156,13 @@ function resolveProfile(source,root,flavor,options={}) {
  const fixed=['package.json','package-lock.json','npm-shrinkwrap.json','yarn.lock','pnpm-lock.yaml','bun.lock','bun.lockb','.nvmrc','.node-version','pyproject.toml','pytest.ini','Cargo.toml','ProjectSettings/ProjectVersion.txt','ProjectSettings/EditorSettings.asset','ProjectSettings/ProjectSettings.asset','Packages/manifest.json','Packages/packages-lock.json','.skill-tree/validation-recipes.json','.skill-tree/worktree-profile.json'];
  if(pluginRegistry)fixed.push('.skill-tree/config/repository.json','.skill-tree/installation/plugins.json');
  const entries=directoryEntries(),discovered=inventory(root,rules.inventory,entries),inputs={};
+ const solutions=flavor==='general'?[...entries(root)].filter(([name,item])=>
+  /\.slnx?$/i.test(name)&&(item.isFile()||item.isSymbolicLink())).map(([name])=>name).sort():[];
+ if(solutions.length) {
+  fixed.push('global.json');
+  discovered.push(...solutions);
+  discovered.sort();
+ }
  function readInput(relative,encoding) {
   const found=exactEntry(root,relative,entries);
   if(!found)return null;
@@ -189,6 +196,14 @@ function resolveProfile(source,root,flavor,options={}) {
   if(/echo\s+["']?Error: no test specified/.test(command))continue;
   const lane=/playwright|cypress|--browser\b/.test(command)||/browser|e2e/.test(name)?'browser':/test:(api|integration)/.test(name)?'integration':/^(dev|start|preview)$/.test(name)?'server':name==='build'?'build':/lint|typecheck|check/.test(name)?'static':'unit';
   recipes['script-'+name.replace(/:/g,'-')]={lane,argv:[manager,'run',name],command_digest:hash(command),input_paths:['package.json',...locks,...discovered.filter(p=>/config|policy/.test(p))],qualification:'static-recipe; runner unqualified'};
+ }
+ if(solutions.length && inputs['global.json']!==null) {
+  facts.dotnet_solutions=solutions;
+  if(inputs['package.json']===null && !locks.length)facts.package_manager='dotnet';
+  if(solutions.length===1)recipes['dotnet-test']={
+   lane:'unit',argv:['dotnet','test','./'+solutions[0],'--no-restore'],
+   input_paths:['global.json',solutions[0]],qualification:'static-recipe; runner unqualified'
+  };
  }
  const unityLayout=flavor==='unity'||(flavor==='director'&&inputs['ProjectSettings/ProjectVersion.txt']!==null);
  if(unityLayout){
