@@ -87,6 +87,10 @@ class Investigation(unittest.TestCase):
         stream = self.request['stream']
         preview = invoke(self.root, stream, 'feedback-shadow')
         self.assertEqual(preview['thresholds']['2'][0]['episode'], self.request['episode'])
+        group, = preview['notifications']['2']
+        self.assertEqual(group['episodes'], preview['thresholds']['2'])
+        self.assertEqual(group['run'], stream['scope']['run'])
+        self.assertFalse(preview['automatic'])
         result = invoke(self.root, self.request)
         self.assertEqual(result['decision'], 'product-mismatch')
         self.assertEqual(result['gaps'], ['no-check-attempt'])

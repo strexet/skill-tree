@@ -42,7 +42,9 @@ def shadow(stream):
     try:
         for event in stream['events']:
             session.add(event)
-        return {'thresholds': SIGNALS['evaluate'](session), 'automatic': False}
+        policies = SIGNALS['evaluate'](session)
+        groups = {n: SIGNALS['group_by_run'](alerts) for n, alerts in policies.items()}
+        return dict(thresholds=policies, notifications=groups, automatic=False)
     finally:
         session.close()
 

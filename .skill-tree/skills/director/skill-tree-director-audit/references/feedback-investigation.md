@@ -23,6 +23,8 @@ A miss describes one failed correction delivered to the owner. Use a comment for
 
 The output compares one, two, three and five missed revisions. Each threshold also accepts a direct objection, harm or contradiction. The host selects an open episode and an explicitly evaluated threshold. The offline pilot uses `feedback_pilot.freeze` before independent labels and `feedback_pilot.score` after labeling. The pilot has no activation authority.
 
+Each threshold has an episode list in `thresholds` and a run summary in `notifications`. The top-level binding identifies the first triggering delivery. Each entry in `trace` records the contributing event, delivery, candidate, attempt and reasons under the same criterion and goal. Keep feedback about a shipped build on that build while a source fix awaits packaging. When combining sessions, call `group_by_run` separately for each threshold. Use `match_causes` with exact delivered criteria to score wrong reasons even when two alerts share a run.
+
 ## Inspect one open episode
 
 Run `python3 -B scripts/director-entry.py feedback-investigate <director-root> --input <review.json>` only on an explicit audit request. Use a whole registered project with audit access and the exact admitted task and available run checkout. Include the original `stream`, `area_id`, selected `episode`, integer `threshold`, Boolean `audit`, Unix expiry seconds in `expires` within one hour and the SHA-256 of the reviewed evidence file in `evidence_sha256`.

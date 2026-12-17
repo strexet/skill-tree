@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "d8e43b2aaa5ff97ff8574850eb944b42b194b15a750910023624512c1e92f51b",
+  "identity": "1d86e704af30a46357bfebf0426a0789948c9ab08f33520e88748ecc3f73c24a",
   "operation": "skill-tree-director-setup",
   "operations": {
     "skill-tree-2d": {
@@ -3801,8 +3801,8 @@
     "scripts/runtime/common/scripts/director-update-report.py": "4f031a7ba32a6b73804238cefc33702d0f652c06050d6a538b09b9e3ef31b9ea",
     "scripts/runtime/common/scripts/feedback_events.py": "615c8af5f23d45e563cef3e98d33805341ad1363fd5f556e6a67aa7a9afff581",
     "scripts/runtime/common/scripts/feedback_filing.py": "ac9414a3cf03b9c8e1f82c1747e55bb0fcd1cf5b1cbffbf6dc0c4095f8678917",
-    "scripts/runtime/common/scripts/feedback_investigation.py": "de1f47db6e5da7c737dd26a3c56a264e615bbf01abfdf5aa1224e3cc517ae282",
-    "scripts/runtime/common/scripts/feedback_signals.py": "a96ffc42a224f9b8376a33f0ab2bf965124dc226f7ad1c1a2bc93fc45db91e8f",
+    "scripts/runtime/common/scripts/feedback_investigation.py": "4127d454931cd619b53063e76bb1e78d93b791758725846c91fb521b5a288b9c",
+    "scripts/runtime/common/scripts/feedback_signals.py": "56081c6ec1564d779b3050aa04b29143b1cf9e3431cd9ab11ec4771934b7cc89",
     "scripts/runtime/common/scripts/narrative-state.py": "ad6618d06fc1b2cac79694a64ff5733bdd03a330e0714851e04e185d108c1388",
     "scripts/runtime/common/scripts/parallel-preview.py": "c224707a26e36a829657f165c15a657cd504d5f640e1c7ab15e2914c20283ffc",
     "scripts/runtime/common/scripts/plugin-invocation.py": "b857d8b2ebfdf1ea7d3fe693a5b92af47f0486dcf34b9d63e7c431353a410ada",
