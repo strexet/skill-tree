@@ -1,6 +1,7 @@
 """Coordinate one explicitly authorized Director run and its Manual questions."""
 from __future__ import annotations
 
+from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import os
@@ -935,7 +936,9 @@ class DirectorRun:
                    and start['result']['id'] == child_run_id and self._child_task(spec, current, 'start') == task_id,
                    'Supervision requires the exact recorded ordinary child start and task')
         root = self._area_for_run(state, spec)
-        child = D.WF.Store(root, neutral=True)
+        # The area already resolved the owner. Receipt verification checks that
+        # exact root and its locator again. Do not reroute either store via Git.
+        child = D.WF.Store(root, route_queue=False, neutral=True)
         receipt, run = self._supervised_start_receipt(child, self._envelope(state, spec))
         receipt = receipt or {}; run = run or {}
         D._require(not D.WF.workspaces.initial_profile_pending(run),
@@ -947,7 +950,7 @@ class DirectorRun:
                    and run.get('delivery', {}).get('publication') == 'not-requested'
                    and set(run.get('admitted_task_ids', [])) >= {task_id} and run.get('root_task_id') == task_id,
                    'Supervision requires the exact eligible local child controller and admitted task')
-        scoped = D.WF.Store(root, run_id=child_run_id)
+        scoped = D.WF.Store(root, route_queue=False, run_id=child_run_id)
         child_state = scoped.load()
         tasks = D.WF.parse(scoped.text())
         task = D.WF.resolve(tasks, [task_id], 'Prioritized Next Changes')[0]
@@ -1144,6 +1147,41 @@ class DirectorRun:
                 parent.update(last_progress_at=now,
                               progress_reference='Verified nested worker receipt '+attempt['receipt_sha256'])
 
+    def _peer_advanced(self, payload, path, before):
+        # An unlocked observation only buys time to acquire the writer. It
+        # cannot authorize a transition or replace the locked read below.
+        try:
+            if before is None or D.WF.ledger_generation(path) == before:
+                return False
+            _, state, sha = self._load(payload['director_run_id'])
+            policy = state['supervision']
+            unit = policy['units'][payload['unit_id']]
+            return (policy['host'] == socket.gethostname()
+                    and unit['current_generation'] == payload['generation']
+                    and self._current_attempt(unit)['actor_id'] == payload['actor_id']
+                    and payload['expected_run_sha256'] in self._supervised_worker_frontier(state, sha))
+        except (ValueError, KeyError, TypeError, OSError):
+            return False
+
+    @contextmanager
+    def _supervision_writer(self, payload, owner):
+        if payload['action'] not in COHERENT_WORKER_ACTIONS:
+            with self.store.lock(local_delivery=owner, wait_seconds=0):
+                yield
+            return
+        path = D._safe_path(self.registry.root, run_path(payload['director_run_id']))
+        before = D.WF.ledger_generation(path)
+        with ExitStack() as stack:
+            # At most one extra window after a compatible peer commit. Catch
+            # only acquisition failures, never a failure inside the operation.
+            try:
+                stack.enter_context(self.store.lock(local_delivery=owner, wait_seconds=SUPERVISION_LOCK_WAIT_SECONDS))
+            except D.WF.WriterLockBusy:
+                if not self._peer_advanced(payload, path, before):
+                    raise
+                stack.enter_context(self.store.lock(local_delivery=owner, wait_seconds=SUPERVISION_LOCK_WAIT_SECONDS))
+            yield
+
     def supervise(self, payload):
         D._require(isinstance(payload, dict) and isinstance(payload.get('action'), str), 'Select a supervised run action')
         action = payload['action']
@@ -1173,8 +1211,7 @@ class DirectorRun:
         request = D._digest({key: value for key, value in payload.items() if key != 'expected_run_sha256'})
         owner = {'kind': 'director-run-supervision', 'request': request}
         compatible = action in COHERENT_WORKER_ACTIONS
-        wait_seconds = SUPERVISION_LOCK_WAIT_SECONDS if compatible else 0
-        with self.store.lock(local_delivery=owner, wait_seconds=wait_seconds):
+        with self._supervision_writer(payload, owner):
             relative, state, sha = self._load(payload['director_run_id'])
             policy = state.get('supervision')
             D._require(policy and policy['host'] == socket.gethostname(), 'Supervision requires the original local host and opt-in run')

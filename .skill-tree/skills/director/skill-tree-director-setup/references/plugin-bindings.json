@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "54c1e78c4cce36c794cd73188532c2173dc1d4fb09f5c1e2df387b68237ee9f7",
+  "identity": "5cabbd847014b48faad418545cee3018944b1885b8959e5ae5dcd0cbe16712ac",
   "operation": "skill-tree-director-setup",
   "operations": {
     "skill-tree-2d": {
@@ -3795,7 +3795,7 @@
     "scripts/runtime/common/scripts/director-project-setup.py": "8bf92924e093435fbcaf110c5c0171b0ebf4e3209b668965c43cddb640b84001",
     "scripts/runtime/common/scripts/director-questions.py": "f10e8d3fb1830bb5a3289148aa94067574e257676a77fc349eafa9a2f8696b34",
     "scripts/runtime/common/scripts/director-release-package.py": "3ce7669d818a26b581066daa94195d0d421d9fff4b1ae9e5a98e422022eefc42",
-    "scripts/runtime/common/scripts/director-run.py": "95dc9eb83d2b5c70bf71d55b1971ada4507b0c36664b7ab3e1c47256dae9ba81",
+    "scripts/runtime/common/scripts/director-run.py": "a7dd686495a6cb06363fbe8dd025858b22b3c0b173511cacd441081e935ab6d4",
     "scripts/runtime/common/scripts/director-source-repair.py": "d9f53a58cd06cd837d7758d118a029cc5db15a36c5574d02bb91bf873b208d35",
     "scripts/runtime/common/scripts/director-state.py": "2cdc26151056800d7c12a0e308dafc4e71037b137a5beca8ce3aa8ac83c5933f",
     "scripts/runtime/common/scripts/director-update-report.py": "4f031a7ba32a6b73804238cefc33702d0f652c06050d6a538b09b9e3ef31b9ea",
