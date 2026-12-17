@@ -1,0 +1,54 @@
+# Read a project snapshot
+
+Use this source checkout with Python 3 to inspect trusted local projects on demand. The command prints private queue metadata to standard output. Keep its output local.
+
+```sh
+python3 -B .skill-tree/monitor/snapshot.py "$PWD"
+python3 -B .skill-tree/monitor/snapshot.py "$project" "$linked_checkout" --director "$director"
+python3 -B .skill-tree/monitor/snapshot.py "$project" --detail "$queue_id" "$task_id"
+```
+
+Pass explicit, physical project roots. A registered linked checkout resolves through its Git backlink and runtime locator. The reader groups aliases by canonical queue ID. With `--director` it also checks local Git identities and returns status-enabled areas for the selected queues. Registry entries cannot add projects to the selection. Area labels describe a shared queue and do not assign individual tasks to an area. Unregistered schema 2 roots use separate local keys.
+
+In Python, import `Reader` from `snapshot.py`. Keep one instance per fixed selection and call it serially.
+
+```python
+reader = Reader([project, linked_checkout], director=director)
+frame = reader.refresh()
+if frame["status"] == "current":
+    queue = frame["queues"][queue_id]
+    active_ids = list(queue["runs"])
+    owner_id = queue["claims"].get(task_id)
+    selected = reader.refresh(detail=(queue_id, task_id))
+    if selected["status"] == "current":
+        print(selected["detail"])
+```
+
+- Each queue has one list of task headers, open runs keyed by run ID, claims keyed by task ID and projected task progress. Use the same map for zero, one or several runs. A run represents a Core workflow. Provider chats without a recorded workflow are invisible. A claim identifies a reservation and does not prove execution.
+- A queue key includes both file generations and available run revisions. A progress-only publication can leave Markdown unchanged. Unchanged files reuse the last parsed projection. A changed index costs a complete JSON decode, including any embedded historical records. The reader never scans external history.
+- Header reads check file identities and transaction markers before and after the observation. They trust the published index. Only `detail` reads Markdown, checks its normalized SHA-256 against the index and verifies the selected heading and ID. A missing task returns null. A failed verification invalidates that generation for subsequent header reads.
+- If any selected input is busy, missing, inconsistent or changes during the read, the whole selection returns `stale` with the last good queues and a reason. Without an earlier frame the result is `unavailable`. Neither case includes task text. Try again on the next explicit request. A fresh CLI invocation has no memory and exits 1 on unavailable input. Recreate the reader after intentionally changing a project binding.
+- This is an optimistic local observation for cooperative writers. It cannot certify arbitrary file edits, provide isolation against hostile filesystem changes or guarantee freshness after return. It takes no writer lock and performs no recovery, network calls, background refresh or agent reporting. The offline HTML example stays independent.
+
+## Reproduce the checks
+
+```sh
+python3 -B .skill-tree/tests/test-monitor-snapshot.py
+python3 -B .skill-tree/monitor/measure.py
+python3 -B .skill-tree/monitor/measure.py --long-history
+python3 -B .skill-tree/monitor/measure.py --blocks 9 --steps 10
+```
+
+The tests include four actual Core controllers in temporary linked worktrees. The measurement harness uses synthetic queues and the [baseline](../examples/monitor/baseline.md) writer in separate processes. It rotates two disabled controls and one manual read per synchronized wave. Writers start after the index copy, racing the decode and consistency check. Their times exclude setup and the copy. A racing read may be unavailable or stale. Each trial checks a separate final read after the burst against the last publication. The memory peak includes fixture setup in the parent process.
+
+### Local observations
+
+On macOS with Python 3.15.2, the three series produced 2,898 writes including controls. Each cell shows the change in median writer wall time relative to the midpoint of both disabled controls. The last column gives the highest per-group p95 of the post-burst read.
+
+| Index and waves per arm | One writer | Two writers | Four writers | Read p95 |
+| --- | ---: | ---: | ---: | ---: |
+| 189 kB, 24 | +5.23% | −3.28% | −0.51% | 1.46 ms |
+| 189 kB, 90 | −0.60% | +0.79% | −0.87% | 1.43 ms |
+| 4.28 MB, 24 | +0.07% | −0.64% | +0.31% | 8.34 ms |
+
+Writer bytes matched in each group and all 63 final reads matched the last generation. The single-writer increase in the first series was 0.325 ms and did not repeat. Tail costs still varied. With two writers in the repeat, p95 writer CPU rose 24.47% and p95 lock hold time rose 19.74%. With four writers and the large index, p95 lock wait rose 2.33 ms. These trials do not establish a universal overhead bound or qualify unattended refresh. Leave continuous updates disabled.
