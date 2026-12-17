@@ -2165,6 +2165,37 @@ def pending_promotion_proof(tasks, outcomes):
     return targets,declined
 
 
+def check_processing_prerequisites(task, known):
+    """Check direct task bullets against the final graph. Only structured inputs add links."""
+    if 'Prerequisites:' not in task['body']:
+        return
+    active = fenced = False
+    missing = []
+    for line in task['body'].splitlines():
+        if line.startswith('```'):
+            fenced = not fenced
+        elif not fenced and re.fullmatch(r'[A-Z][^:]*:\s*', line):
+            active = line.rstrip() == 'Prerequisites:'
+        elif active and not fenced:
+            match = re.match(r'[-*]\s+`?(T-[0-9a-f-]+)(?![\w-])', line)
+            if not match:
+                continue
+            ref = match[1]
+            if re.fullmatch(r'T-[0-9a-f]{8}', ref):
+                matches = [tid for tid in known if tid.startswith(ref + '-')]
+                if len(matches) != 1:
+                    raise WorkflowError(f"{task['title']}: use an unambiguous full T-ID for prerequisite {ref}")
+                ref = matches[0]
+            elif not valid_id(ref, 'T'):
+                continue
+            if ref not in known:
+                raise WorkflowError(f"{task['title']}: unknown prerequisite {ref}")
+            if ref not in task['depends_on'] and ref not in missing:
+                missing.append(ref)
+    if missing:
+        raise WorkflowError(f"{task['title']}: include {', '.join(missing)} in depends_on before processing")
+
+
 def _processing_proposal(store,payload,text,state,assigned,pr):
     """Build the same prospective output inside and outside the writer."""
     tasks=parse(text)
@@ -2320,9 +2351,20 @@ def _processing_proposal(store,payload,text,state,assigned,pr):
             if tid not in run[key]:run[key].append(tid)
     text=remove(text,{p for p in selected_ids if dispositions[p]['status']!='retained'})
     completed={outcome['task_id'] for outcome in outcomes if outcome.get('disposition')=='completed'}
-    validate_dependencies(parse(text),completed)
+    updated = parse(text)
+    validate_dependencies(updated,completed)
+    prioritized = {task['id']: task for task in updated if task['queue'] == 'Prioritized Next Changes'}
+    known = prioritized.keys() | completed
+    output_links = {}
+    for tid in dict.fromkeys(produced + reused):
+        task = prioritized[tid]
+        check_processing_prerequisites(task, known)
+        if task['depends_on']:
+            output_links[tid] = task['depends_on']
     receipt={'id':pr,'pending_contexts':{task['id']:{'semantic_fingerprint':digest(clarification_text_semantics(task['body']).encode()),'content_fingerprint':digest(task['body'].encode())} for task in selected},'selected_ids':[t['id'] for t in selected],'created_ids':produced,'reused_ids':reused,'task_keys':keys,'dispositions':dispositions}
     receipt['pending_sources'] = {task['id']: decision_source(task) for task in selected}
+    if output_links:
+        receipt['task_dependencies'] = output_links
     resolved_now={p for p,row in dispositions.items() if row['status']=='resolved'}
     released_dependents={}
     for task in tasks:
@@ -2336,7 +2378,7 @@ def _processing_proposal(store,payload,text,state,assigned,pr):
     if run:
         run['processing_results'].append(receipt)
         if not run.get('stop_reason'):run['phase']='dependencies';run['next_action']='Select required task'
-        allowed=set(run['admitted_task_ids']);introduced=set();updated=parse(text)
+        allowed=set(run['admitted_task_ids']);introduced=set()
         completion_records = {item['task_id']:item for item in outcomes if item['disposition']=='completed'}
         for tid in produced+reused:
             child=resolve(updated,[tid])[0]
@@ -2550,6 +2592,9 @@ def force_process_verify(store, proposal, proposal_hash, preview, preview_hash, 
     remap = lambda task_id: ids.get(task_id, task_id)
     projected_receipt = {**expected, 'id': processing_id, 'created_ids': created,
                          'task_keys': {key: remap(value) for key, value in expected['task_keys'].items()}}
+    if 'task_dependencies' in expected:
+        projected_receipt['task_dependencies'] = {
+            remap(tid): [remap(dep) for dep in deps] for tid, deps in expected['task_dependencies'].items()}
     if 'resolved_pending_prerequisites' in expected:
         projected_receipt['resolved_pending_prerequisites'] = {
             dependent: {prerequisite: remap(receipt_id) for prerequisite, receipt_id in resolved.items()}

@@ -74,6 +74,8 @@ Complete payload: task_id, outcome, acceptance entries with criterion/result/req
 
 Audit payload: scope, sources, findings with stable id/observation/status, checks and coverage_gaps; optional corrections/task links. Refresh manifest after metadata/audit changes. Use history queries by task identity/component; query views mark expired or changed evidence unavailable without rewriting recorded verdicts. Run cycle only after a completed orchestration iteration; unchanged task/dependency state stops further handoffs.
 
+The optional processing receipt field `task_dependencies` maps each new or reused T-ID with dependencies to the final ordered list of direct T-IDs. A task without links has no entry. Force Process verifies both sides of each link against the assigned identities.
+
 ## Plugin invocation metadata
 
 The [invocation contract](plugin-invocation.md#guarded-invocation-chains) owns ordered plugin execution and acceptance. Canonical schema-1 chain records reside in `.skill-tree/invocations/hc-<uuid>.json` with stable `HC-` identities, integer revisions and chain hashes. Original `HI-` attempts retain isolated actor creation, sealed public inputs, dispatch/result evidence and accepted core transitions. Chains remain separate from task definitions, clarification sessions, decision records, check receipts and controller checkpoints. Linked controllers retain chain references without widening admitted task scope.

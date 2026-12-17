@@ -191,6 +191,7 @@ test('dedicated launcher guides fresh implementation and upgrades owned prior te
   const withoutGuidance = text => text.split('\n').filter(line =>
     !line.startsWith('For fresh managed implementation, preview Full Cycle')
     && !line.startsWith('For queue-only intake, use')
+    && !line.startsWith('Resolve `setup_entry` relative to `.skill-tree/.director`')
     && !line.startsWith('Begin scoped source edits after Core')).join('\n');
   const oldLauncher = withoutGuidance(guided);
   const oldBridge = withoutGuidance(bridge);
