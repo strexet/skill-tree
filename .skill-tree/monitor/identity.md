@@ -46,12 +46,12 @@ Only a trusted host adapter with an explicit implementation record may supply `H
 
 ## Reproduce the measurements
 
-Run from the source root. The [harness](measure_identity.py) uses disposable projects and [synthetic collisions](../tests/test-monitor-identity.py). The tests also exercise a native Director start with a real Core child in a disposable project. A Python audit hook checks for file, process and socket activity during normalization.
+Run from the source root. The [harness](measure-identity.py) uses disposable projects and [synthetic collisions](../tests/test-monitor-identity.py). The tests also exercise a native Director start with a real Core child in a disposable project. A Python audit hook checks for file, process and socket activity during normalization.
 
 ```sh
 python3 -B .skill-tree/tests/test-monitor-identity.py
-python3 -B .skill-tree/monitor/measure_identity.py
-python3 -B .skill-tree/monitor/measure_identity.py --blocks 36 --steps 18
+python3 -B .skill-tree/monitor/measure-identity.py
+python3 -B .skill-tree/monitor/measure-identity.py --blocks 36 --steps 18
 ```
 
 On macOS with Python 3.15.2, the repeat used 648 calls per arm. Each block rotated two reader controls and one reader plus projection. Cached trials reused one reader. Fresh trials created a reader per call with a warm filesystem cache. All arms required equal frames. Each delta below gives the median of per-block median differences against the control midpoint. The gap gives the median absolute difference between the two control medians. Wall times in microseconds.
