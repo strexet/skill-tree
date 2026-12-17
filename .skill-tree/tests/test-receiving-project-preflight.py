@@ -1,5 +1,6 @@
 """Receiving-project Git prerequisites and Core request contracts."""
 from copy import deepcopy
+from hashlib import sha256
 import importlib.util
 import json
 from pathlib import Path
@@ -34,6 +35,33 @@ class ReceivingProject(unittest.TestCase):
 
     def git(self, root, *args):
         return D.WS.local_git_text(root, '-c', 'user.name=Setup Fixture', '-c', 'user.email=fixture@example.invalid', *args)
+
+    def test_unborn_repository_identity_and_update_report(self):
+        report = load('receiving_update_report', CORE/'common/scripts/director-update-report.py')
+        root = self.repo()
+        self.git(root, 'init', '-b', 'main')
+        (root/'.git/skill-tree-runtime.json').write_text(json.dumps({
+            'schema': 1, 'canonical_root': str(root), 'queue_id': report.SOURCE_QUEUE, 'worktrees': {}}))
+        with self.assertRaisesRegex(D.WS.UnbornHeadError, 'Create the first commit'):
+            D.WS.repo_id(root)
+        with self.assertRaisesRegex(report.D.WS.UnbornHeadError, 'Create the first commit'):
+            report.D.WS.root_commits(root, local=True)
+        with self.assertRaisesRegex(report.D.WS.UnbornHeadError, 'Create the first commit'):
+            report.bind_original(root, report.SOURCE_QUEUE)
+        self.git(root, 'commit', '--allow-empty', '-m', 'Initial commit')
+        genesis = self.git(root, 'rev-parse', 'HEAD')
+        self.git(root, 'commit', '--allow-empty', '-m', 'Second commit')
+        self.assertEqual(D.WS.repo_id(root), sha256(genesis.encode()).hexdigest())
+
+    def test_repository_identity_preserves_unrelated_git_failures(self):
+        root = self.repo()
+        with self.assertRaisesRegex(D.WS.GitCommandError, 'Git rev-list'):
+            D.WS.repo_id(root)
+        self.git(root, 'init', '-b', 'main')
+        # A detached HEAD pointing at a missing object is not an unborn branch.
+        (root/'.git/HEAD').write_text('1' * 40 + '\n')
+        with self.assertRaisesRegex(D.WS.GitCommandError, 'Git rev-list'):
+            D.WS.repo_id(root)
 
     def test_receiving_setup_commit_and_first_child_launch(self):
         base = self.repo()

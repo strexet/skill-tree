@@ -11,6 +11,14 @@ const core = require('../lib/installation.js');
 const canary = require('../lib/director-canary.js');
 const {fixture, workflow, installedSnapshot, write, cid, WORKFLOW, INSTALLED_HELPER, README} = require('./fixtures/director-canary.js');
 
+test('canary reports the first commit prerequisite on an unborn branch', t => {
+  const f = fixture(t);
+  const remove = spawnSync('git', ['-C', f.target, 'update-ref', '-d', 'HEAD'], {encoding: 'utf8'});
+  assert.equal(remove.status, 0, remove.stderr);
+  assert.throws(() => canary.preview(f.target, f.source, f.candidate, f.scope, f.candidate.candidate_sha256),
+    {name: 'UnbornHeadError', message: /Create the first commit/});
+});
+
 test('canary activation reuses the owned installer and original admitted run', t => {
   const f = fixture(t);
   const before = core.treeHash(f.owner, WORKFLOW);

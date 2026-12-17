@@ -44,7 +44,9 @@ class DeliveryTargetTests(unittest.TestCase):
     def test_main_only_then_project_and_run_target_are_isolated(self):
         self.call(self.root,'push','origin',':develop',':release/example')
         self.project('main')
-        one, two, three = [self.task('Task '+letter,touch=letter+'.py') for letter in 'abc']
+        one = self.task('Check project default', touch='a.py')
+        two = self.task('Check release override', touch='b.py')
+        three = self.task('Recheck project default', touch='c.py')
         first = self.launch([one])
         self.assertEqual(first['workspace']['base_branch'],'main')
         self.assertEqual(first['delivery']['authorization']['target_branch'],'main')
@@ -69,7 +71,9 @@ class DeliveryTargetTests(unittest.TestCase):
         self.call(self.root,'commit','-am','Release tip')
         self.call(self.root,'push','origin','HEAD:release/example')
         tip = self.call(self.root,'rev-parse','HEAD')
-        a,b,c = [self.task('Change '+letter,touch=letter+'.py') for letter in 'abc']
+        a = self.task('Check first wave target', touch='a.py')
+        b = self.task('Check second wave target', touch='b.py')
+        c = self.task('Check standalone target', touch='c.py')
         wave = self.launch([a,b],{'target_branch':'release/example'},full_cycle_wave={'slots':2})
         self.assertEqual(wave['workspace']['base_commit'],tip)
         self.assertEqual(self.call(self.location(wave),'rev-parse','HEAD'),tip)

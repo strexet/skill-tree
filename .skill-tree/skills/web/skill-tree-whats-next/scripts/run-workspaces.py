@@ -114,6 +114,14 @@ def delivery_finished(run):
 class GitCommandError(RunError):
     """Only these diagnostics are safe to forward through remote and PR guards."""
 
+    def __init__(self, message, *, returncode=None):
+        super().__init__(message)
+        self.returncode = returncode
+
+
+class UnbornHeadError(GitCommandError):
+    """The current branch has no first commit to identify the repository."""
+
 
 def git_failure_detail(error):
     return ' (' + str(error) + ')' if isinstance(error, GitCommandError) else ''
@@ -150,7 +158,7 @@ def run_git_command(command, args, *, accepted=(0,), timeout=45, **options):
             reason = 'signal ' + signal.Signals(-code).name
         except ValueError:
             reason = f'signal {-code}'
-    raise GitCommandError(f'Git {git_action(args)} failed with {reason}')
+    raise GitCommandError(f'Git {git_action(args)} failed with {reason}', returncode=code)
 
 
 def git(root, *args, git_options=()):
@@ -357,9 +365,28 @@ def ensure_workspace(store, run, allow_dirty=True):
         raise RunError('Dirty worktree; preserve changes and checkpoint before publication')
     store.source_root = Path(path).resolve()
 
+
+def root_commits(root, *, local=False):
+    read = local_git_text if local else git
+    try:
+        return read(root, 'rev-list', '--max-parents=0', 'HEAD')
+    except GitCommandError as error:
+        if error.returncode != 128:
+            raise
+        # Only a missing branch ref is unborn. Preserve other Git failures.
+        ref = local_git(root, 'symbolic-ref', '--quiet', 'HEAD', accepted=(0, 1, 128))
+        branch = ref.stdout.strip()
+        if (ref.returncode == 0 and branch.startswith(b'refs/heads/')
+                and local_git(root, 'show-ref', '--verify', '--quiet', os.fsdecode(branch),
+                              accepted=(0, 1, 128)).returncode == 1):
+            raise UnbornHeadError('The current branch has no commits. Create the first commit and retry.') from None
+        raise
+
+
 def repo_id(root):
     # Stable across checkout moves; no machine paths in portable records.
-    return hashlib.sha256(git(root, 'rev-list', '--max-parents=0', 'HEAD').encode()).hexdigest()
+    return hashlib.sha256(root_commits(root).encode()).hexdigest()
+
 
 def unfinished(root):
     for item in ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-apply', 'rebase-merge', 'BISECT_START']:
