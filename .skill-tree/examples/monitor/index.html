@@ -91,7 +91,7 @@ main.frame{padding-block:29px 42px}
 .segment button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:27px;padding:0 10px;color:var(--muted);font-size:12px;border-radius:5px;line-height:1.1}
 .segment svg{width:14px;height:14px}
 .segment [aria-pressed=true]{color:var(--ink);background:#29303a;box-shadow:0 1px 3px #0002}
-.overview{display:grid;grid-template-columns:minmax(0,2.25fr) minmax(325px,1fr);gap:18px;margin-bottom:18px}
+
 .graph{display:flex;flex-direction:column}
 .chart{isolation:isolate;position:relative;flex:1;display:grid;grid-template-columns:minmax(207px,34%) 1fr minmax(300px,52%);align-items:center;padding:26px clamp(20px,2.5vw,47px);background-color:#10151b;background-image:radial-gradient(#30384495 .85px,transparent 1px);background-position:0 0;background-size:17px 17px}
 .chart:before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 18% 49%,#3cecb40a,transparent 48%),linear-gradient(180deg,#10151b80,transparent 20%,transparent 80%,#10151b9c);z-index:-1}
@@ -112,9 +112,9 @@ main.frame{padding-block:29px 42px}
 .provider{font-size:12px;color:var(--muted);display:inline-flex;gap:5px;white-space:nowrap}
 .provider svg{height:15px;width:15px}
 .lane .job{grid-column:2/-1;color:#c6cfdc;font-size:13px;line-height:1.35}
-.lane .signal{font-size:11px}
+
 .lane .bottom{grid-column:2/-1;gap:10px;font-size:11px;color:var(--dim)}
-.lane .bottom .mono{font-size:11px}
+
 .lane.waiting{background:linear-gradient(120deg,#2c2622,#201f20);border-color:#614731}
 .lane.waiting:hover{border-color:var(--orange)}
 .project{display:inline-flex;font-size:12px;gap:5px;color:var(--accent);white-space:nowrap}
@@ -138,7 +138,7 @@ main.frame{padding-block:29px 42px}
 .listMap .lane{grid-template-columns:37px 1fr auto}
 .listMap .lane .job{color:var(--ink)}
 .listMap .lane .bottom{grid-column:2/-1}
-.listMap .lane .signal{grid-column:3}
+
 .feed{display:flex;flex-direction:column}
 .feed .panelHead{min-height:66px}
 .feed .timeline{flex:1;display:flex;flex-direction:column;justify-content:start;padding:19px 19px 0}
@@ -175,7 +175,7 @@ option{background:var(--surface)}
 .filters .mono{font-size:11px;opacity:.8}
 .queueHead{flex-wrap:wrap;padding-block:13px}
 .table{width:100%;font-size:13px}
-.tr{display:grid;grid-template-columns:30px 107px minmax(192px,1.9fr) minmax(99px,.85fr) minmax(102px,.74fr) minmax(110px,.9fr) 83px 27px;align-items:center;gap:10px;padding:13px 20px;min-height:54px}
+.tr{display:grid;align-items:center;padding:13px 20px;min-height:54px}
 .tr+.tr,.groupHead{border-top:1px solid var(--line)}
 .tr.header{font-size:12px;color:var(--dim);min-height:39px;background:#12161c;padding-block:9px}
 .tr:not(.header):hover,.lineEvent:hover,.agentCard:hover,.related:hover{background:#1b222c}
@@ -201,7 +201,7 @@ input[type=checkbox]:indeterminate:after{content:"";width:8px;height:2px;backgro
 .groupHead{padding:11px 20px;display:flex;align-items:center;justify-content:space-between;gap:9px;background:#202733}
 .groupHead .copy{color:#d4ddeb}
 .groupHead .link{font-size:12px}
-#selection{position:sticky;bottom:15px;z-index:4;width:fit-content;margin:16px auto 0}
+#selection{z-index:4;width:fit-content}
 #selection:not(:empty){border-radius:12px;padding:10px 12px 10px 16px;background:#222d36;box-shadow:0 12px 36px #0007;border:1px solid #466053}
 #selection .row{font-size:13px}
 #selection .btn{min-height:33px}
@@ -236,24 +236,23 @@ dialog::backdrop{background:#04070bc4;backdrop-filter:blur(3px)}
 #manual textarea{width:100%;min-height:125px;background:#10141a;border:1px solid var(--edge);border-radius:9px;margin:14px 0;padding:10px;font:13px/1.6 var(--mono)}
 #toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);z-index:15;box-shadow:0 8px 32px #0005;white-space:nowrap}
 #toast:not(:empty){padding:12px 18px;font-size:13px;background:#1a3b33;border:1px solid #3b8067;border-radius:10px;color:#a8ffdf}
-.footer{font-size:12px;margin:19px 0;color:var(--dim);gap:7px}
-.footer svg{width:15px;height:15px}
+
 @media(min-width:1500px){
  .chart{grid-template-columns:33% 1fr 50%;padding:34px 46px}.lane{padding:16px 19px}.lane .job{font-size:14px}
  .director .quote{font-size:16px}.director{padding:24px}.eventName{font-size:14px}.event .note{font-size:13px}
 }
 @media(max-width:1190px){
- .frame{padding-inline:24px}.bar{gap:16px}.overview{gap:14px;grid-template-columns:minmax(0,1fr) 316px}
+ .frame{padding-inline:24px}.bar{gap:16px}
  .chart{grid-template-columns:minmax(178px,34%) 1fr minmax(285px,56%);padding:20px}.lane{padding:12px;gap:4px 9px}
  .director{padding:15px}.director .quote{font-size:13px}.workspace{display:none}.feed .timeline{padding-inline:15px}
- .legend{gap:16px}.track button{width:9px}.tr{grid-template-columns:24px 100px minmax(180px,1.8fr) 105px 92px 110px 65px 21px;gap:9px;padding-inline:16px}
+ .legend{gap:16px}.track button{width:9px}
 }
 @media(max-width:1000px){
- .overview{grid-template-columns:1fr}.chart{grid-template-columns:34% 1fr 52%;padding:24px 35px}
+ .chart{grid-template-columns:34% 1fr 52%;padding:24px 35px}
  .feed .timeline{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 30px}.feed .event:before{display:none}
  .bar{min-height:61px}.frame{padding-inline:18px}.tab{font-size:13px;gap:6px}.brand{font-size:17px}
  .queueHead,.headline{flex-wrap:wrap}.track{display:none}.headline{gap:15px}
- .tr{grid-template-columns:22px 96px minmax(146px,1fr) 94px 83px 95px 20px}.tr .priority{display:none}
+
  .lineEvent{grid-template-columns:65px 32px 1fr 1fr 20px}.lineEvent .provider{display:none}
 }
 @media(max-width:770px){
@@ -262,12 +261,7 @@ dialog::backdrop{background:#04070bc4;backdrop-filter:blur(3px)}
  main.frame{padding-top:20px}.headline{margin-bottom:16px}.headline h1{font-size:23px}
  .track{display:flex;gap:2px}.track button{width:8px}.chart{padding:20px;grid-template-columns:35% 1fr 55%}
  .legend{gap:12px;flex-wrap:wrap}.agentGrid{grid-template-columns:1fr}
- .tr{grid-template-columns:20px minmax(95px,1fr) auto auto 22px;gap:7px 10px;padding:13px 15px}
- .tr .check{grid-column:1;grid-row:1/3;align-self:start}.tr .taskName{grid-column:2/5;grid-row:1;font-size:14px}
- .tr .copy{grid-column:2;grid-row:2}.tr .project{grid-column:3;grid-row:2;font-size:11px}
- .tr .badge{grid-column:4;grid-row:2;font-size:11px}.tr .person{display:none}
- .tr .icon{grid-column:5;grid-row:1/3}.tr.header{display:flex;gap:10px}.tr.header>:not(.check):not(.idHead){display:none}
- .tr .idHead{font-size:0}.tr .idHead:after{content:"Выбрать все";font-size:12px}
+
  .queueHead{align-items:flex-start;gap:13px}.queueHead .filters{order:3;flex-basis:100%}.filters button{padding:5px 8px;font-size:12px}
  .lineEvent{padding:14px;grid-template-columns:30px 1fr auto;gap:4px 11px}
  .lineEvent .eventIcon{grid-row:1/3;grid-column:1}.lineEvent time{grid-row:1;grid-column:3;font-size:11px}
@@ -283,29 +277,301 @@ dialog::backdrop{background:#04070bc4;backdrop-filter:blur(3px)}
  .chart{display:block;padding:17px 15px 17px 31px}.director{margin-bottom:18px;padding:14px}
  .director .emblem{height:33px;width:33px}.director .quote{margin:11px 0;font-size:14px}
  .director .foot{padding-top:9px}.director .port,.port{left:-5px;right:auto}
- .lane .signal{font-size:11px}.lane .provider{font-size:11px}.lane{grid-template-columns:31px minmax(0,1fr) auto;gap:5px 8px}
+ .lane .provider{font-size:11px}.lane{grid-template-columns:31px minmax(0,1fr) auto;gap:5px 8px}
  .lane .name{gap:5px;flex-wrap:wrap;font-size:13px}.lane .avatar{height:31px;width:31px}.lanes{gap:11px}
  .legend{padding:12px 14px;justify-content:space-between;font-size:11px}.legend .signal{font-size:11px}.legend .link{width:100%}
  .feed .timeline{display:flex;padding-top:16px}.feed .event:before{display:block}.feed .panelHead{min-height:54px}
  .listMap .director{display:block}.listMap .director .quote{margin:10px 0}
  .tools{gap:8px}.tools .search{flex-basis:100%}.tools .pick{flex:1;min-width:135px}.tools select{width:100%;max-width:100%;font-size:12px}
  .tools input{font-size:16px}.groupHead{padding:10px 14px;flex-wrap:wrap}.queueHead>.filters{gap:2px}
- .tr{grid-template-columns:18px minmax(89px,1fr) auto auto;gap:7px;padding:13px 12px}
- .tr .project svg,.tr .icon{display:none}.tr .badge{padding-inline:6px}.tr .copy{gap:4px;font-size:11px}
- .tr .copy svg{width:12px}.sheet{padding:18px}.sheet dl{grid-template-columns:94px minmax(0,1fr)}
+
+ .sheet{padding:18px}.sheet dl{grid-template-columns:94px minmax(0,1fr)}
  .agentCard{padding:16px}.agentCard .foot{flex-wrap:wrap}.agentCard .details{min-height:0}
  #selection:not(:empty){padding:8px 10px}#selection .row{gap:7px;font-size:12px;flex-wrap:wrap}
 }
 @media(max-width:390px){.lane .name .provider{width:100%}.tab{font-size:13px}.panelHead .segment svg{display:none}.segment button{font-size:11px}.agentCard .row.gap{gap:7px}.agentCard .avatar{width:34px;height:34px}.agentCard .grow .row{flex-wrap:wrap;gap:4px}}
 @media(max-width:365px){
  .player{flex-wrap:wrap}.player .track{order:4;flex-basis:100%;max-width:none}.track button{height:20px}
- .legend .grow{display:none}.tr{grid-template-columns:16px minmax(84px,1fr) auto auto;gap:5px}
- .tr .idHead{white-space:nowrap}.tr .project{font-size:10px}.tr .copy{font-size:10px}.tr .badge{font-size:10px}
- .lane .signal{font-size:10px}.lane .bottom{flex-wrap:wrap;gap:4px}
+ .legend .grow{display:none}
+ .lane .bottom{flex-wrap:wrap;gap:4px}
  .lane{padding:10px;grid-template-columns:26px minmax(0,1fr) auto}.lane .avatar{width:26px;height:26px}
  .lane .provider{font-size:10px}.lane .provider svg{display:none}
 }
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* The layout belongs to this page only. */
+#run,.state,.activity,.meter,.grip,.expand,.scenarioOptions{display:inline-flex;align-items:center;gap:6px}
+#run{gap:9px}
+.grip,.expand,.splitter,#compactScene,.desktopOnly{display:none}
+main.frame{padding-bottom:105px}
+#selection{position:fixed;left:50%;transform:translateX(-50%);bottom:62px;max-width:96vw}
+#toast:not(:empty){bottom:124px}
+.dock{position:fixed;inset:auto 0 0;background:#11161ef7;border-top:1px solid var(--line);z-index:3}
+.dock>.frame{height:51px}
+.dock svg{width:15px;height:15px}
+#scenarios{gap:17px}
+.scenarioOptions{gap:5px}
+.scenarioOptions button{font-size:12px;padding:5px 11px;color:#b9c3cf;border-radius:7px;border:1px solid transparent}
+.scenarioOptions button:hover,.grip:hover,.expand:hover{color:white;background:#ffffff0b}
+.scenarioOptions [aria-pressed=true]{color:var(--green);background:#19332f;border-color:#2a5549}
+.slot{container-type:inline-size}
+.slot .panel{display:flex;flex-direction:column}
+.slot .panelHead{padding:9px 14px;min-height:50px;gap:10px;flex:none}
+.slot .tasks .panelHead{flex-wrap:wrap}
+.slot .timeline,.mapScroll,.slot .table{min-height:0;flex:1;overflow:auto;scrollbar-color:#38434f transparent;scrollbar-width:thin}
+.mapScroll{background:#10151b}
+.slot .table{flex:auto}
+.slot .tr.header{position:sticky;top:0;z-index:1}
+.feed .timeline{padding-top:16px}
+.event{flex:none;min-height:66px}
+.feed .end{padding:10px 20px;flex:none}
+.legend{padding:10px 18px;gap:15px;flex-wrap:wrap}
+.inspect{display:flex;align-items:center;justify-content:space-between;padding:10px 15px;flex-wrap:wrap;gap:8px;background:#171e26;border-bottom:1px solid var(--line)}
+.inspect p{width:100%;font-size:12px;color:#cad3df}
+.inspect .link{font-size:12px}
+.inspect .segment button{padding-inline:10px}
+.scopePicker,.explain{margin:0 0 18px;font-size:13px;color:var(--muted);gap:16px}
+.scopePicker select{max-width:min(100%,370px)}
+.sessionBtn{margin:10px 0 15px}
+.grip,.expand{align-items:center;justify-content:center;flex:none;width:25px;height:28px;color:var(--dim);border-radius:5px}
+.grip svg{stroke-width:3}.expand svg{width:16px;height:16px}
+.desk:not(.maximized) .grip{cursor:grab}
+@media(min-width:1001px){
+ .frame{max-width:1900px;padding-inline:clamp(23px,3vw,60px)}
+ .bar{min-height:58px}.headline{margin-bottom:13px}
+ main.frame{padding-top:14px}
+ main:has(.desk){padding-bottom:60px}
+ .title{gap:12px}h1{font-size:25px}
+ .track button{width:clamp(5px,.72vw,12px)}
+ .desktopOnly,.expand,.grip{display:inline-flex}
+ .desk{height:calc(100dvh - 190px);min-height:550px;display:grid;grid-template-columns:calc(var(--wide) - 7px) 14px minmax(0,1fr);grid-template-rows:calc(var(--tall) - 7px) 14px minmax(0,1fr)}
+ .slot,.slot #results,.slot .panel{min-width:0;min-height:0;height:100%}
+ .s0{grid-area:1/1}.s1{grid-area:1/3}.s2{grid-area:3/1/4/-1}
+ .slot .panelHead{touch-action:none;user-select:none;-webkit-user-select:none;padding-left:9px}
+ .desk:not(.maximized) .panelHead{cursor:grab}
+ .maximized .slot:not([hidden]){grid-area:1/1/-1/-1}
+ .maximized :is(.grip,.splitter){display:none}
+ .splitter{display:grid;place-items:center;touch-action:none}
+ .wide{grid-area:1/2;cursor:col-resize}
+ .tall{grid-area:2/1/3/-1;cursor:row-resize}
+ .splitter:before{content:"";border-radius:5px;background:#384351}
+ .wide:before{width:3px;height:36px}.tall:before{height:3px;width:42px}
+ .splitter:hover:before,.splitter:focus-visible:before,.sizing .splitter:focus:before{background:var(--green)}
+ .moving,.sizing{user-select:none;-webkit-user-select:none}
+ .moving *{cursor:grabbing!important}.dragging{opacity:.54}
+ .destination .panel{outline:2px solid var(--green);outline-offset:1px}
+ .chart{min-height:100%;grid-template-columns:minmax(178px,32%) 1fr minmax(327px,56%);padding:11px 3.2%}
+ .lanes,.listMap .lanes{gap:7px}
+ .lane,.listMap .lane{padding:8px 12px;gap:3px 10px;grid-template-columns:35px minmax(0,1fr) auto}
+ .lane .avatar{margin:0;align-self:center;width:34px;height:34px}
+ .lane .job{grid-area:2/2;line-height:1.32}
+ .lane .bottom,.listMap .lane .bottom{grid-area:2/3;justify-content:flex-end;gap:7px}
+ .lane .state{justify-self:end}
+ .director .quote{font-size:14px;margin:12px 0 14px}
+ .director{padding:16px}
+ .director .foot{padding-top:10px}
+ .feed .timeline,.slot .table,.mapScroll{overscroll-behavior:contain}
+ .slot .tr{padding-block:7px;min-height:39px}
+ .slot .tr.header{min-height:33px;padding-block:4px}
+ .slot .tasks .panelHead{padding-block:7px}
+ .desk .feed .panelHead{min-height:54px}
+}
+.family{position:relative;min-width:0}
+.child{width:calc(100% - 34px);margin:7px 0 0 34px}
+.child .port{display:none}
+.child:before{content:"";position:absolute;left:-18px;top:-8px;width:16px;height:calc(50% + 6px);border:solid var(--accent);border-width:0 0 1.5px 1.5px;border-bottom-left-radius:9px;opacity:.7}
+.lane.chosen{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,#171d26);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 14%,transparent)}
+.pendingLane{display:flex;align-items:flex-start;flex-direction:column;color:var(--muted);padding:18px}
+.state,.activity{font-size:12px;white-space:nowrap;line-height:1.45;flex:none;color:var(--green)}
+.state.idle,.activity.idle{color:var(--muted)}.state.done,.activity.done{color:var(--blue)}
+.state.waiting,.activity.waiting{color:var(--orange)}.state.supervising,.activity.supervising{color:var(--lilac)}
+.activity svg,.spin{width:14px;height:14px}
+.spin{display:block;width:12px;height:12px;border:1.8px solid;border-right-color:transparent;border-radius:50%;animation:turn 1.2s linear infinite}
+.sleep{font:bold 12px/1 var(--mono);letter-spacing:-1px;animation:rest 3s ease-in-out infinite}
+.lane.working .avatar svg{animation:work 2s ease-in-out infinite}
+.meter{font-family:var(--mono);color:var(--green)}
+.meter progress{width:46px;height:5px;border:0;border-radius:6px;overflow:hidden;background:#323d49;accent-color:var(--green)}
+.meter progress::-webkit-progress-bar{background:#323d49}
+.meter progress::-webkit-progress-value{background:var(--green)}
+@keyframes turn{to{transform:rotate(360deg)}}
+@keyframes work{50%{transform:translateY(-2px) rotate(5deg)}}
+@keyframes rest{50%{transform:translateY(-2px);opacity:.65}}
+.tr{grid-template-columns:25px 116px minmax(164px,2.4fr) minmax(84px,1fr) minmax(90px,.9fr) minmax(90px,1fr) minmax(53px,.6fr) 77px 24px;gap:8px}
+.tr .taskName{display:flex;align-items:center;gap:8px}
+.tr[data-claimed]{cursor:pointer}
+.tr.matched{background:#192b2d;box-shadow:inset 3px 0 var(--green)}
+.tr.header .priority{font-family:inherit}
+.tr .runtime{font-size:12px}
+.past{display:grid;grid-template-columns:2fr 1fr 1fr 1fr 1fr 20px;gap:24px;padding:16px 21px;align-items:center;width:100%;font-size:13px}
+.past+.past,.historyNote{border-top:1px solid var(--line)}
+.past:hover:not(.columnTitles){background:#1b222c}
+.past small{display:block;color:var(--dim);margin-top:5px}
+.columnTitles,.historyNote{color:var(--muted);font-size:12px;padding-block:11px;background:#10151c}
+.historyNote{padding:16px 21px}
+.comparison{font:13px var(--mono)}
+.comparison i{display:block;width:100%;height:4px;border-radius:6px;margin-top:8px;background:linear-gradient(to right,var(--bar) var(--fill),var(--edge) var(--fill))}
+.blueBar{--bar:var(--blue)}.greenBar{--bar:var(--green)}
+.past>svg{color:var(--dim)}
+.archive .panelHead{gap:12px}
+/* Density follows the panel as it moves between slots. */
+#content>#results{container-type:inline-size}
+@container(max-width:980px){
+ .tr{grid-template-columns:20px 101px minmax(125px,1fr) 83px 86px 93px 52px 25px;gap:6px;padding-inline:12px}
+ .tr .priority{display:none}
+ .tr .project{font-size:12px}
+ .slot .filters{gap:1px}
+ .slot .filters button{font-size:12px;padding:4px 7px}
+}
+@container(max-width:785px){
+ .tasks .panelHead{flex-wrap:wrap}
+ .tasks .filters{order:6;flex:0 0 100%;gap:3px}
+ .tasks .filters button{font-size:12px;padding:3px 6px}
+ .tasks .grip+.row,.tasks .allTasks{font-size:13px}
+ .tasks .tr{grid-template-columns:18px minmax(91px,1fr) auto auto 22px;gap:6px;padding:11px 12px}
+ .tasks .tr .check{grid-column:1;grid-row:1/3;align-self:start}
+ .tasks .tr .taskName{grid-column:2/5;grid-row:1;font-size:13px}
+ .tasks .tr .copy{grid-column:2;grid-row:2;gap:4px;font-size:11px}
+ .tasks .tr .project{grid-column:3;grid-row:2;font-size:11px}
+ .tasks .tr .badge{grid-column:4;grid-row:2;font-size:11px;padding-inline:6px}
+ .tasks .tr .person,.tasks .tr .priority,.tasks .tr .runtime{display:none}
+ .tasks .tr .icon{display:grid;grid-column:5;grid-row:1/3}
+ .tasks .tr.header{display:flex;gap:8px;padding-block:6px}
+ .tr.header>:not(.check):not(.idHead){display:none}
+ .tr .idHead{font-size:0}.tr .idHead:after{content:"Выбрать все для копирования ID";font-size:12px}
+ .legend{gap:11px;padding:9px 14px}
+ .legend .signal{font-size:11px}
+ .lane .state{font-size:11px}
+ .past{grid-template-columns:1fr 1fr;gap:13px;padding:15px}
+ .past>span:first-child{grid-column:1/-1}
+ .columnTitles,.past>svg{display:none}
+ .comparison:before{display:block;color:var(--dim);margin-bottom:4px;font:12px -apple-system,sans-serif}
+ .greenBar:before{content:"Токены"}.blueBar:before{content:"Длительность"}
+ .archive .segment{flex-wrap:wrap}
+}
+@container(max-width:599px){
+ .chart{display:block;padding:14px 14px 14px 29px}
+ .director,.listMap .director{display:block;margin:0 0 12px;padding:12px}
+ .director .quote,.listMap .director .quote{font-size:13px;margin:9px 0}
+ .director .port,.port{left:-5px;right:auto}
+ .listMap .chart{padding:10px}
+ .lane .name{flex-wrap:wrap;gap:4px 6px}
+ .legend{flex-wrap:wrap}
+ .legend .link{width:auto}
+}
+@container(max-width:470px){
+ .slot .panelHead{padding:8px 10px;gap:6px}
+ .slot .panelHead h2{font-size:14px;gap:7px}
+ .slot .panelHead h2>svg,.slot .panelHead .segment svg{display:none}
+ .slot .panelHead .segment button,.inspect .segment button{font-size:11px;padding-inline:7px}
+ .lane,.listMap .lane{padding:9px;grid-template-columns:29px minmax(0,1fr) auto;gap:3px 7px}
+ .lane .job,.lane .bottom,.listMap .lane .bottom{grid-column:2/-1;grid-row:auto}
+ .lane .bottom,.listMap .lane .bottom{justify-content:flex-start;flex-wrap:wrap}
+ .lane .avatar{width:29px;height:29px;align-self:start}
+ .lane .provider{font-size:11px}
+ .child{margin-left:21px;width:calc(100% - 21px)}
+ .child:before{left:-13px;width:11px}
+ .tasks .grip+.row{font-size:12px;gap:0}
+ .tasks .allTasks{font-size:12px}
+ .tasks .filters button{font-size:11px;gap:3px;padding:4px}
+ .tasks .tr .project svg{display:none}
+ .tasks .tr{padding-inline:9px;gap:4px;grid-template-columns:17px minmax(80px,1fr) auto auto 19px}
+ .tasks .tr .copy{font-size:10px}.tasks .tr .badge{font-size:10px}
+ .feed .timeline{padding-inline:13px}
+ .feed .event{gap:9px}
+ .scopePicker select{width:100%}
+}
+@media(max-width:1080px){.offline{display:none}}
+@media(max-width:1000px){
+ .desk{display:flex;flex-direction:column;gap:14px}
+ .slot[data-slot=graph]{order:-1}
+ .slot[data-slot=feed]{order:0}
+ .slot[data-slot=tasks]{order:1}
+ .slot .feed .timeline{flex:auto;max-height:350px}
+ .slot .mapScroll,.slot .table{overflow:visible}
+ .bar{gap:11px}.tab{font-size:12px}nav{gap:13px}
+ .brand{font-size:16px}
+ .slot .tasks .grip+.row{font-size:14px}
+ .scenarioOptions button{padding-inline:7px}
+ .desk .feed .end{padding-block:12px}
+}
+@media(max-width:880px){
+ .scenarioOptions{display:none}#compactScene{display:block;font-size:13px;padding:5px 13px;border:1px solid var(--edge);background:var(--sub);border-radius:8px}
+ .dock .offline{display:flex}.dock>.frame{height:55px}
+ .tab svg{display:none}
+}
+@media(max-width:770px){
+ .bar{gap:0}nav{gap:4px}.headline{gap:12px}
+ .slot .tasks .grip+.row{font-size:13px}
+ .scopePicker{gap:10px}
+ .scopePicker .pick{max-width:100%}
+ .scopePicker .segment button{font-size:12px;padding-inline:10px}
+ .archive .segment button{font-size:11px;padding-inline:7px}
+ .agentCard .state{font-size:11px}
+ .dock .offline{display:none}
+ .dock #scenarios{width:100%;justify-content:space-between}
+ #selection{width:max-content}
+ .track{gap:2px}
+}
+@media(max-width:420px){
+ .slot .tasks .grip+.row{display:inline-flex;font-size:12px}
+ .slot .tasks .allTasks{font-size:11px}
+ .tab{font-size:clamp(10px,3vw,13px)}
+ .track{gap:1px}
+ .agentCard .row.gap{flex-wrap:wrap}
+ .agentCard .grow .row{flex-wrap:wrap}
+ .agentCard .avatar{height:30px;width:30px}
+ .headline h1{font-size:21px}
+ .headline .copy{font-size:10px}
+}
+@media(min-width:1001px){
+ .toFeed{display:none}
+}
+@media(min-width:1001px) and (max-height:879px){
+ .bar{min-height:51px}
+ .headline{min-height:36px;margin-bottom:10px}
+ main.frame{padding-top:10px}
+ .desk{height:calc(100dvh - 169px)}
+ .desk .panelHead,.desk .feed .panelHead{padding-block:5px;min-height:45px}
+ .chart{padding-block:6px}
+ .lane,.listMap .lane{padding-block:5px;row-gap:2px}
+ .lanes,.listMap .lanes{gap:5px}
+ .child{margin-top:5px}
+ .legend{padding-block:7px}
+}
+@container(min-width:600px) and (max-width:748px){
+ .chart{padding-inline:13px;grid-template-columns:31% 1fr 60%}
+ .director{padding:11px}
+ .director .quote{font-size:13px}
+ .director .gap{gap:7px}
+ .director .emblem{width:29px;height:29px;flex-shrink:0}
+ .director .small{font-size:11px}
+ .lane .job{font-size:12px}
+ .lane .bottom .project,.lane .name .provider{font-size:11px}
+ .lane,.listMap .lane{padding-inline:8px;column-gap:7px}
+ .lane .meter progress{width:28px}
+ .child .bottom>span:not(.project){display:none}
+}
+@container(max-width:410px){
+ .slot .tasks .panelHead{gap:3px}
+ .slot .tasks .allTasks{font-size:11px}
+ .slot .tasks .allTasks svg{display:none}
+ .slot .tasks .grip+.row{font-size:12px}
+}
+.inspect .contextTask{width:100%;text-align:left;color:#cbd6e5;font-size:13px}
+.inspect .contextTask:hover{color:var(--green)}
+#toast{pointer-events:none}
+@media(min-width:1001px){
+ #selection:not(:empty){bottom:6px;left:auto;right:max(3vw,calc((100vw - 1900px)/2 + 60px));padding:2px 6px 2px 12px;transform:none}
+ body:has(#selection:not(:empty)) .offline{display:none}
+}
+@media(min-width:1001px) and (max-width:1220px){
+ body:has(#selection:not(:empty)) .scenarioOptions{display:none}
+ body:has(#selection:not(:empty)) #compactScene{display:block;background:var(--sub);padding:4px 10px;border:1px solid var(--edge);border-radius:8px}
+}
+@media(min-width:1001px) and (max-height:755px){
+ .lane,.listMap .lane{padding-block:3px}
+ .chart{padding-block:4px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
 </style>
 </head>
 <body>
@@ -317,6 +583,7 @@ dialog::backdrop{background:#04070bc4;backdrop-filter:blur(3px)}
    <button class="tab" data-tab="queue"><span data-icon="list"></span>Очередь <span class="count" id="amount"></span></button>
    <button class="tab" data-tab="agents"><span data-icon="bot"></span>Агенты</button>
    <button class="tab" data-tab="events"><span data-icon="pulse"></span>События</button>
+  <button class="tab" data-tab="history"><span data-icon="clock"></span>История</button>
   </nav>
   <div class="row"><button class="badge demo" data-action="about"><span data-icon="flask"></span>Демо-режим</button>
    <button class="icon ghost" aria-label="Справка" data-action="about"><span data-icon="info"></span></button>
@@ -326,9 +593,11 @@ dialog::backdrop{background:#04070bc4;backdrop-filter:blur(3px)}
 <main class="frame">
  <div class="row split headline"><div class="title"><h1 id="heading"></h1><span id="run"></span></div><div class="row player" id="player"></div></div>
  <div id="content"></div>
- <div class="row footer"><span data-icon="shield"></span>Вымышленные данные · Без подключения к проектам</div>
+
  <div id="selection"></div>
 </main>
+<footer class="dock"><div class="frame row split"><div class="row" id="scenarios" role="group" aria-label="Демонстрационные сценарии"></div>
+  <div class="row small muted offline"><span data-icon="shield"></span>Только примеры · Офлайн</div></div></footer>
 <dialog id="drawer" aria-labelledby="sheetTitle"></dialog>
 <dialog id="manual" aria-label="Копирование вручную">
  <h2>Скопируйте выделенный текст</h2><p class="muted">Браузер ограничил доступ к буферу обмена.</p>
@@ -364,53 +633,110 @@ const scenario = (() => {
     ['test','c897fdb1','QA','Проверка тёмной темы',85,5,'profile','Сравнить видимость подписи и аватара в двух темах.'],
     ['theme','15d7fc3b','Mobile','Системная тема',80,6,'appearance','Сохранять отдельный выбор для системной темы.']
   ];
-  const workers = [
-    ['api','Atlas','codex','Реализация',3,'Добавляет отправку письма и замену старого кода.'],
-    ['web','Iris','claude-code','Реализация',4,'Связывает ячейки формы и обработчик вставки.'],
-    ['mobile','Nova','gemini-cli','Проверка',5,'Проверяет ручной ввод на разных размерах экрана.'],
-    ['qa','Echo',null,'Проверка',6,'Готовит проверку таймера повторного запроса.']
-  ];
+  // Times, actors, outcomes and optional usage tuples are entirely fictional.
+  const actors = {Atlas:'codex', Iris:'claude-code', Nova:'gemini-cli', Echo:null, Pico:'codex'};
   const history = [
-    ['14:20:00','branch','Запрос получен','Director принял задачу на вход по коду'],
+    ['14:20:00','branch','Запрос получен','Director принял запрос на вход по коду'],
     ['14:20:14','list','Создано 8 задач','Pending · 4 подпроекта'],
     ['14:20:52','check','Подготовлено 6 задач','Ready · 2 остались в Pending'],
-    ['14:21:05','bot','Atlas начал работу','Auth API · Отправка кода','api'],
-    ['14:21:18','bot','Iris начала работу','Web App · Форма ввода','web'],
-    ['14:21:47','bot','Nova начала работу','Mobile · Автозаполнение','mobile'],
-    ['14:22:05','bot','Echo начал проверку','QA · Повторная отправка','qa'],
-    ['14:23:36','code','Обработана вставка кода','Iris · Web App','web'],
-    ['14:24:09','help','Нужен ответ владельца','Echo · Интервал между запросами','qa'],
-    ['14:24:45','check','Пройдено 6 из 8 проверок','Nova · Mobile','mobile'],
-    ['14:25:12','code','Обновлена отправка кода','Atlas · Auth API','api']
+    ['14:21:05','bot','Atlas начал работу','Отправка одноразового кода','api','Atlas'],
+    ['14:21:18','bot','Iris приняла задачу','План проверки формы ввода','web','Iris'],
+    ['14:21:47','bot','Nova начала проверку','Автозаполнение кода','mobile','Nova'],
+    ['14:22:05','bot','Echo начал проверку','Таймер повторной отправки','qa','Echo'],
+    ['14:22:31','branch','Iris назначила проверку Pico','Проверка вставки кода','web','Iris'],
+    ['14:23:36','code','Pico проверяет вставку','Вставка кода целиком','web','Pico'],
+    ['14:24:09','help','Нужен ответ владельца','Интервал между запросами','qa','Echo'],
+    ['14:24:45','check','Пройдено 6 из 8 проверок','Осталось проверить два размера экрана','mobile','Nova'],
+    ['14:25:12','check','Отправка кода готова','Результат принят','api','Atlas',true],
+    ['14:26:00','branch','Ответ получен','Повтор через 60 секунд','qa'],
+    ['14:26:23','check','Pico передал результат','Проверки вставки пройдены','web','Pico'],
+    ['14:26:51','check','Форма ввода готова','Результат принят','web','Iris',true],
+    ['14:27:04','check','Таймер проверен','Интервал подтверждён','qa','Echo',true],
+    ['14:27:16','check','Автозаполнение проверено','Пройдено 8 из 8 проверок','mobile','Nova',true],
+    ['14:27:40','bot','Atlas взял следующую задачу','Лимит попыток ввода','limit','Atlas'],
+    ['14:27:52','bot','Iris взяла следующую задачу','Таймер повторной отправки','timer','Iris'],
+    ['14:29:23','check','Лимит попыток готов','Результат принят','limit','Atlas',true],
+    ['14:30:12','check','Таймер готов','Результат принят','timer','Iris',true],
+    ['14:30:24','check','Этап завершён','Выполнено 6 задач · 2 остались в Pending']
   ];
   const last = history.length - 1;
-  function view(step = last) {
-    const events = history.slice(0, step + 1).map(([time,icon,title,note,key],i) =>
-      ({step:i,time,icon,title,note,key}));
-    const tasks = source.flatMap(([key,code,project,title,priority,group,topic,description],index) => {
-      const current = topic === 'email-login';
-      if (current && !step) return [];
-      const pending = current ? step < 2 || index >= 6 : ['addresses','photo','theme'].includes(key);
-      const status = pending ? 'Pending' : 'Ready';
-      const parent = id('P',code);
-      const task = {key,project,title,priority,topic,description,status,current,
-        id:pending ? parent : id('T',code), parent:pending ? null : parent, batch:id('IB',batches[group])};
-      const who = workers.find(w => w[0] === key && w[4] <= step);
-      if (!who) return [task];
-      const [,agent,provider,phase,start,work] = who;
-      const wait = key === 'qa' && step >= 8 ? 'Через сколько секунд разрешить повторную отправку кода — 30 или 60?' : '';
-      const progress = events.filter(e => e.key === key).at(-1);
-      const activity = {
-        7:'Вставка кода целиком работает. Проверяет ошибки ввода.',
-        8:'Ожидает решения владельца. Проверка таймера приостановлена.',
-        9:'Пройдено 6 из 8 проверок. Остались два размера экрана.',
-        10:'Отправка кода обновлена. Проверяет замену предыдущего кода.'
-      }[progress.step] || work;
-      return [{...task,agent,provider,phase,wait,activity,started:history[start][0],
-        updated:progress.time,workerRun:id('WR',code)}];
-    });
-    return {tasks, agents:tasks.filter(t => t.agent),events, time:events.at(-1).time};
+  const presets = [
+    {step:0,label:'Запрос'}, {step:6,label:'В работе'}, {step:8,label:'Вложенность'},
+    {step:11,label:'Ждём ответ'}, {step:17,label:'Новая задача'}, {step:last,label:'Завершено'}
+  ];
+  const elapsed = (start, end) => {
+    const seconds = t => t.split(':').reduce((n,part)=>n*60+Number(part),0);
+    if (!start || !end) return null;
+    const diff = seconds(end)-seconds(start);
+    return diff>=0 ? diff : null;
+  };
+  // Fresh input, cache writes, cache reads and output. Incomplete scopes have no total.
+  function tokenCount(values) {
+    return values?.length===4 && values.every(n=>Number.isSafeInteger(n) && n>=0)
+      ? values.reduce((a,b)=>a+b,0) : null;
   }
+  const metered = {api:[3200,400,4100,900], limit:[1800,300,2400,600],timer:[2740,0,4200,960]};
+  const previous = [
+    ['83c9e6d1','Подтверждение адреса','Auth API','Atlas','13:42:00','13:48:10',[5300,600,7200,1400]],
+    ['992c15e4','Проверка формата почты','Web App','Iris','13:34:12','13:37:05',[2200,300,2700,900]],
+    ['111fbc91','Разметка профиля','Mobile','Nova','13:21:10','13:32:45',null],
+    ['2d9f441c','Список активных сессий','Auth API','Atlas','13:05:04','13:13:46',[6200,1400,8100,1600]]
+  ].map(([code,title,project,agent,started,ended,usage])=>({
+    id:id('T',code),title,project,agent,provider:actors[agent],started,ended,usage,
+    seconds:elapsed(started,ended),tokens:tokenCount(usage)
+  }));
+  function view(step = 11) {
+    const events = history.slice(0,step+1).map(([time,icon,title,note,key,actor='Director',done],i)=>
+      ({step:i,time,icon,title,note,key,actor,done}));
+    const time=events.at(-1).time;
+    const tasks=source.flatMap(([key,code,project,title,priority,group,topic,description],index)=>{
+      const current=topic==='email-login';
+      if (current && !step) return [];
+      const pending=current ? step<2 || index>=6 : ['addresses','photo','theme'].includes(key);
+      const log=events.filter(e=>e.key===key);
+      const first=log[0], end=log.find(e=>e.done), parent=id('P',code);
+      const task={key,project,title,priority,topic,description,current,batch:id('IB',batches[group]),
+        status:pending?'Pending':end?'Done':'Ready',id:pending?parent:id('T',code),
+        parent:pending?null:parent,tokens:null,seconds:null};
+      if (!first) return [task];
+      const agent=key==='web' && step>=8 && step<13 ? 'Pico' : first.actor;
+      const wait=key==='qa' && step>=9 && step<12 ? 'Через сколько секунд разрешить повторную отправку кода — 30 или 60?' : '';
+      const state=end?'done':wait?'waiting':'working';
+      const usage=end?metered[key]:null;
+      return [{...task,agent,provider:actors[agent],state,wait,usage,tokens:tokenCount(usage),
+        started:first.time,ended:end?.time,seconds:elapsed(first.time,end?.time||time),
+        workerRun:id('WR',code),updated:log.at(-1).time,activity:log.at(-1).note,
+        progress:key==='mobile' && step>=10 ? [end?8:6,8] : null,
+        phase:key==='web' && agent==='Iris'?'Координация':['qa','mobile'].includes(key)||agent==='Pico'?'Проверка':'Реализация'}];
+    });
+    const agents=Object.keys(actors).flatMap(agent=>{
+      const log=events.filter(e=>e.actor===agent);
+      if (!log.length) return [];
+      const recent=log.at(-1);
+      const task=tasks.find(t=>t.key===recent.key);
+      const supervising=agent==='Iris' && step>=8 && step<13;
+      const finished=agent==='Pico'?step>=13:!!task.ended;
+      const state=finished?(step===last?'done':'idle'):supervising?'supervising':task.state;
+      const activity=finished?'Результат передан.':supervising?'Ждёт результат проверки Pico.':task.activity;
+      return [{...task,agent,provider:actors[agent],state,activity,updated:recent.time,
+        parentAgent:agent==='Pico'?'Iris':null,started:log[0].time,
+        title:agent==='Pico'?'Вставка кода из буфера':task.title,
+        phase:agent==='Iris' && task.key==='web'?'Координация':agent==='Pico'?'Проверка':task.phase}];
+    });
+    const archive=[...tasks.filter(t=>t.ended),...previous].sort((a,b)=>b.ended.localeCompare(a.ended));
+    return {tasks,agents,events,time,archive};
+  }
+  function scoped(data,scope='run',key) {
+    if (scope==='task') return data.events.filter(e=>e.key===key);
+    if (scope==='agent') {
+      const children=data.agents.filter(a=>a.parentAgent===key).map(a=>a.agent);
+      return data.events.filter(e=>e.actor===key || children.includes(e.actor));
+    }
+    return data.events;
+  }
+  const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
+  const swap=(slots,a,b)=>slots.map(id=>id===a?b:id===b?a:id);
+
   function filter(rows, {status, project, provider, topic, batch, query = ''} = {}) {
     const q = query.trim().toLowerCase();
     return rows.filter(t => (!status || t.status === status) && (!project || t.project === project)
@@ -420,15 +746,20 @@ const scenario = (() => {
         .some(value => value && value.toLowerCase().includes(q)));
   }
   function ids(rows) { return [...new Set(rows.map(t => t.id))].join('\n'); }
-  return {run, request, projects, providers, view, filter, ids, last};
+  return {run, request, projects, providers, view, filter, ids, last, presets, scoped, clamp, swap, tokenCount, elapsed};
 })();
 </script>
 <script>
 'use strict';
 const $ = selector => document.querySelector(selector);
 const $$ = selector => Array.from(document.querySelectorAll(selector));
-const {run, request, projects, providers, view, filter, ids, last} = scenario;
+const {run, request, projects, providers, view, filter, ids, last, presets, scoped, clamp, swap, tokenCount, elapsed} = scenario;
 const paths = {
+ grip:'M9 5h.3M15 5h.3M9 12h.3M15 12h.3M9 19h.3M15 19h.3',
+ expand:'M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6',
+ shrink:'M10 4v6H4m16 0h-6V4m0 16v-6h6M4 14h6v6',
+ reset:'M4 10a8 8 0 1 1 1 7M4 4v6h6',
+ back:'M20 12H4l6-6m-6 6 6 6',
  tree:'M12 20v-6m0 0L5 9V5m7 9 7-5V5m-7 9V6M3 4a2 2 0 1 0 4 0 2 2 0 1 0-4 0M17 4a2 2 0 1 0 4 0 2 2 0 1 0-4 0M10 5a2 2 0 1 0 4 0 2 2 0 1 0-4 0M10 20a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
  layers:'M2 7l10-5 10 5-10 5L2 7m0 5 10 5 10-5M2 17l10 5 10-5',
  grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
@@ -466,6 +797,7 @@ function avatar(t) {
     Atlas:'M7 9 4 5m13 4 3-4M7 13h2v3H7zm8 0h2v3h-2z',
     Iris:'M12 8V5m-1-2h2v2h-2zm-4 11 2-2 2 2m4 0 2-2 2 2',
     Nova:'M5 8 6 4l4 4m4 0 4-4 1 4M7 13h2v3H7zm8 0h2v3h-2z',
+    Pico:'M9 8V5h6V3m-7 11h.3m7.7 0h.3M10 17h4',
     Echo:'M8 8V5h8v3M6 14h4m4 0h4'
   };
   return `<span class="avatar" style="--accent:${projects[t.project][1]}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3.5" y="8" width="17" height="12" rx="4" fill="currentColor" fill-opacity=".09"/><path d="M1 12v4m22-4v4${marks[t.agent] || marks.Atlas}"/></svg></span>`;
@@ -483,15 +815,309 @@ function copy(value, label=value) {
 }
 function short(value) { return value.split('-').slice(0,2).join('-'); }
 function badge(t) {
-  return `<span class="badge" style="--accent:var(--${t.status==='Ready'?'green':'orange'})"><i class="dot"></i>${t.status}</span>`;
+  return `<span class="badge" style="--accent:var(--${t.status==='Ready'?'green':t.status==='Done'?'blue':'orange'})"><i class="dot"></i>${t.status==="Done"?"Готово":t.status}</span>`;
+}
+function duration(n) {
+  if (n==null) return '—';
+  return `${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`;
+}
+const number = n => n.toLocaleString('ru-RU');
+const byAgent = name => data.agents.find(t=>t.agent===name);
+const phaseLabel = t => ({done:'Готово',idle:'Ожидает',waiting:'Ждёт ответа',supervising:'Контроль'}[t.state]||t.phase);
+function indicator(t) {
+  if (!t.state) return '';
+  const shape={working:'<i class="spin"></i>',waiting:icon('help'),supervising:icon('branch'),
+    idle:'<i class="sleep">z<sup>z</sup></i>',done:icon('check')};
+  return `<span class="activity ${t.state}" aria-label="${phaseLabel(t)}" title="${phaseLabel(t)}">${shape[t.state]}</span>`;
 }
 function signal(t) {
-  return `<span class="signal ${t.wait?'amber':'green'}">${t.wait?'Ждёт ответа':t.agent?t.phase:'В очереди'}</span>`;
+  return `<span class="state ${t.state}">${indicator(t)}${phaseLabel(t)}</span>`;
+}
+function progress(t) {
+  if (!t.progress) return '';
+  const [n,total]=t.progress;
+  return `<span class="meter" title="Пройдено проверок · ${n} из ${total}"><progress value="${n}" max="${total}" aria-label="Пройдено проверок"></progress>${n}/${total}</span>`;
+}
+function scenarios() {
+  const active=presets.filter(p=>p.step<=step).at(-1).step;
+  $('#scenarios').innerHTML=`<span class="row small muted">${icon('flask')}Сценарий</span>
+    <div class="scenarioOptions">${presets.map(p=>`<button data-scene="${p.step}" aria-pressed="${active===p.step}">${p.label}</button>`).join('')}</div>
+    <select aria-label="Сценарий" id="compactScene">${presets.map(p=>`<option value="${p.step}" ${active===p.step?'selected':''}>${p.label}</option>`).join('')}</select>`;
+}
+function lane(t) {
+  const child=!!t.parentAgent;
+  return `<button class="lane ${t.state} ${child?'child':''} ${focusAgent===t.agent?'chosen':''}" data-agent="${t.agent}"
+      aria-pressed="${focusAgent===t.agent}" style="--accent:${projects[t.project][1]}">
+    <i class="port"></i>${avatar(t)}
+    <span class="row name"><b>${t.agent}</b>${provider(t)}</span>${signal(t)}
+    <span class="job">${t.title}</span>
+    <span class="row bottom">${project(t)}${child?`<span>↳ от ${t.parentAgent}</span>`:''}${progress(t)}</span>
+  </button>`;
+}
+function graph() {
+  const controls=`<div class="segment">${[['map','branch','Схема'],['list','list','Список']].map(([key,glyph,label]) =>
+    `<button data-map="${key}" aria-pressed="${mapMode===key}">${icon(glyph)}${label}</button>`).join('')}</div>`;
+  const roots=data.agents.filter(a=>!a.parentAgent);
+  const lanes=roots.map(a=>`<div class="family">${lane(a)}${data.agents.filter(t=>t.parentAgent===a.agent).map(lane).join('')}</div>`).join('');
+  const n=currentTasks().length;
+  const count=state=>data.agents.filter(a=>a.state===state).length;
+  const legend=[['working','В работе','green'],['supervising','Контроль',''],['waiting','Ждут ответа','amber'],['idle','Ожидают',''],['done','Готово','green']];
+  return `<section class="panel graph ${mapMode==='list'?'listMap':''}">
+    ${panelHead('graph',icon('branch')+'Карта работы',controls)}
+    <div class="mapScroll"><div class="chart">
+      <svg class="wires" aria-hidden="true"></svg>
+      <button class="director" data-action="request">
+        <i class="port"></i>
+        <span class="row gap"><span class="emblem">${icon('tree')}</span>
+          <span><strong>Director</strong><span class="row small muted">${step===last?'Этап завершён':'Входящий запрос'}</span></span></span>
+        <span class="quote">«${request}»</span>
+        <span class="row split foot">${n?`Создано задач · ${n}`:'Запрос получен'}${icon('arrow')}</span>
+      </button>
+      <div class="lanes">${lanes||`<button class="lane pendingLane" data-action="request" style="--accent:var(--green)"><i class="port"></i><b>${data.events.at(-1).title}</b><span>Назначений пока нет</span></button>`}</div>
+    </div></div>
+    <div class="legend">${legend.filter(([key])=>count(key)).map(([key,label,style])=>`<span class="signal ${style}">${label} · ${count(key)}</span>`).join('')}
+      <span class="grow"></span>${focusAgent?`<button class="link toFeed" data-action="toFeed">События ${focusAgent} ${icon('down')}</button>`:''}<button class="link" data-nav="agents">Все агенты ${icon('arrow')}</button>
+    </div></section>`;
+}
+function scopeTitle(kind,key) {
+  if (kind==='agent') return `Агент · ${key}`;
+  if (kind==='task') return `Задача · ${short(byKey(key).id)}`;
+  return 'События запуска';
+}
+function eventRows(events) {
+  return [...events].reverse().map(e=>`<button class="event" data-event="${e.step}">${eventIcon(e)}
+    <span class="grow"><span class="row split"><span class="eventName">${e.title}</span><time>${e.time}</time></span>
+    <span class="note">${e.actor}${e.key?' · '+byKey(e.key).project:''} · ${e.note}</span></span></button>`).join('');
+}
+function feed() {
+  const agent=byAgent(focusAgent);
+  const key=feedMode==='agent'?focusAgent:feedMode==='task'?focusTask:null;
+  const taskKey=feedMode==='task'?focusTask:agent?.key;
+  const events=scoped(data,feedMode,key);
+  const controls=`<span class="count">${events.length}</span>`;
+  return `<section class="panel feed">
+    ${panelHead('feed',icon('pulse')+scopeTitle(feedMode,key),controls)}
+    ${agent?`<div class="inspect">
+      <div class="segment">${[['run','Запуск'],['agent','Агент'],['task','Задача']].map(([id,label])=>`<button data-feed="${id}" aria-pressed="${feedMode===id}">${label}</button>`).join('')}</div>
+      <button class="link" data-agent-info="${focusAgent}">Профиль ${focusAgent} ${icon('right')}</button>
+      <button class="link contextTask" data-detail="${taskKey}">${byKey(taskKey).title} ${icon('right')}</button>
+      ${feedMode==='agent'?`<p>${agent.activity}</p>`:''}
+    </div>`:''}
+    <div class="timeline">${eventRows(events)}</div>
+    <button class="link end" data-history="${feedMode}" data-key="${key||''}">Открыть события ${icon('arrow')}</button>
+  </section>`;
+}
+function openScope(kind,key) {
+  eventScope={kind,key};
+  navigate('events');
+}
+function pickScope() {
+  const {kind,key}=eventScope;
+  const options=kind==='agent'?data.agents.map(a=>[a.agent,a.agent]):currentTasks().map(t=>[t.key,t.title]);
+  return `<div class="scopePicker row wrap">
+    <div class="segment">${[['run','Запуск Director'],['agent','Агент'],['task','Задача']].map(([id,label])=>
+    `<button data-scope="${id}" aria-pressed="${kind===id}" ${id==='agent'&&!data.agents.length||id==='task'&&!currentTasks().length?'disabled':''}>${label}</button>`).join('')}</div>
+    ${kind==='run'?'<span class="muted small">Director и все агенты запуска</span>':`<label class="pick"><select id="scopeKey" aria-label="Объект истории">${options.map(([value,label])=>`<option value="${value}" ${value===key?'selected':''}>${label}</option>`).join('')}</select>${icon('down')}</label>`}
+    ${kind==='agent' && data.agents.some(a=>a.parentAgent===key)?'<span class="muted small">Включая вложенных агентов</span>':''}
+    ${kind==='task'?`<button class="link" data-detail="${key}">Карточка задачи ${icon('right')}</button>`:''}
+  </div>`;
+}
+function backToQueue() {
+  const saved=queueReturn;
+  queueReturn=null;
+  navigate('queue',saved.filters);
+  group=saved.group;
+  selected=new Set(saved.ids.filter(id=>data.tasks.some(t=>t.id===id)));
+  render();
+  window.scrollTo(0,saved.y);
+  $(`[data-locate="${saved.key}"]`)?.focus({preventScroll:true});
+}
+function leaveFocus() {
+  if (queueReturn) return backToQueue();
+  focusAgent=null;
+  focusTask=null;
+  feedMode='run';
+  render();
+}
+function highlight(name,taskKey) {
+  stop();
+  if (drawer.open) drawer.close();
+  if (tab==='queue') queueReturn={filters:{...filters},group,ids:[...selected],y:scrollY,key:taskKey};
+  if (tab!=='overview') { filters={}; group=''; selected.clear(); }
+  tab='overview';
+  focusAgent=name;
+  focusTask=taskKey || null;
+  feedMode='agent';
+  layout.zoom=null;
+  render();
+  const lane=$(`.lane[data-agent="${name}"]`);
+  lane?.focus({preventScroll:true});
+  if (desktop.matches) {
+    window.scrollTo(0,0);
+    const panel=$('.mapScroll');
+    if (lane) panel.scrollTop+=lane.getBoundingClientRect().top-panel.getBoundingClientRect().top-(panel.clientHeight-lane.offsetHeight)/2;
+  } else lane?.scrollIntoView({block:'center'});
+}
+function archiveTable() {
+  const history=filter(data.archive,filters);
+  if (!history.length) return empty('Подходящих завершённых задач нет');
+  const maxTokens=Math.max(1,...history.map(t=>t.tokens||0));
+  const longest=Math.max(1,...history.map(t=>t.seconds||0));
+  const chart=(n,max,color,text)=>`<span class="comparison ${color}">${n===null?'<span class="dim">Нет данных</span>':`${text}<i style="--fill:${100*n/max}%"></i>`}</span>`;
+  const sorted=[...history].sort((a,b)=>sortKey==='time'?b.seconds-a.seconds:sortKey==='tokens'?(b.tokens??-1)-(a.tokens??-1):b.ended.localeCompare(a.ended));
+  return `<section class="panel archive">
+    <div class="panelHead wrap"><h2>Выполненные задачи · ${history.length}</h2><div class="segment">
+      ${[['date','По времени завершения'],['time','По длительности'],['tokens','По токенам']].map(([k,label])=>`<button data-sort="${k}" aria-pressed="${k===sortKey}">${label}</button>`).join('')}</div></div>
+    <div class="past columnTitles"><span>Задача</span><span>Исполнитель</span><span>Завершена</span><span>Длительность</span><span>Токены</span></div>
+    ${sorted.map(t=>`<button class="past" data-past="${t.id}">
+      <span><b>${t.title}</b><small>${t.project} · ${short(t.id)}</small></span><span>${t.agent}<small>${provider(t)}</small></span>
+      <time>${t.ended}</time>${chart(t.seconds,longest,'blueBar',duration(t.seconds))}${chart(t.tokens,maxTokens,'greenBar',number(t.tokens||0))}
+      ${icon('right')}</button>`).join('')}
+    <div class="historyNote">Полосы сравнивают видимые задачи Orbit. Длительность в минутах и секундах включает ожидание. Токены учитывают ввод, кэш и ответ. Если полного учёта нет, оценка пропускается.</div>
+  </section>`;
+}
+function metricDetails(t) {
+  const usage=t.tokens!=null?`<h3>Токены · ${number(t.tokens)}</h3><dl>${['Ввод без кэша','Запись кэша','Чтение кэша','Ответ'].map((k,i)=>field(k,number(t.usage[i]))).join('')}</dl>`:
+    '<p>Токены · Нет данных для точного сопоставления с задачей.</p>';
+  return `<dl>${field('Начало',t.started)}${field('Завершение',t.ended)}${field('Длительность',duration(t.seconds))}</dl>${usage}`;
+}
+function pastTask(id) {
+  const t=data.archive.find(row=>row.id===id);
+  if (t.key) return showTask(t.key);
+  details('История задачи',`${project(t)}<h2>${t.title}</h2>${copy(t.id)}
+    <h3>Исполнитель</h3><div class="row">${avatar(t)} ${t.agent} ${provider(t)}</div>${metricDetails(t)}
+    <h3>События задачи</h3><div class="related"><time>${t.started}</time> · Начало работы · ${t.agent}</div>
+    <div class="related"><time>${t.ended}</time> · Результат принят</div>`);
 }
 
-let tab='overview', step=last, data=view(step), mapMode='map', group='', playback, toastTimer;
+// Desktop layout stays in memory. All split sizes are relative to the available space.
+const desktop=matchMedia('(min-width:1001px)');
+const defaults=()=>({order:['graph','feed','tasks'],wide:67,tall:65,zoom:null});
+let layout=defaults(), drag=null;
+const panelNames={graph:'Карта работы',feed:'События',tasks:'Задачи запуска'};
+function panelHead(id,title,controls='') {
+  const maximized=layout.zoom===id;
+  const action=maximized?'Восстановить размер':'Развернуть панель';
+  return `<div class="panelHead" data-drag="${id}">
+    <button class="grip" data-reorder="${id}" title="Перетащите заголовок на другую панель или нажмите для перестановки" aria-label="Переместить панель · ${panelNames[id]}">${icon('grip')}</button>
+    <h2 class="row">${title}</h2><span class="grow"></span>${controls}
+    <button class="expand" data-zoom="${id}" title="${action}" aria-label="${action} · ${panelNames[id]}">${icon(maximized?'shrink':'expand')}</button>
+  </div>`;
+}
+function splitter(axis) {
+  const x=axis==='wide';
+  return `<div class="splitter ${axis}" tabindex="0" role="separator" aria-orientation="${x?'vertical':'horizontal'}" data-axis="${axis}"
+    aria-label="${x?'Ширина панелей':'Высота панелей'}" title="Потяните для изменения размера · двойной щелчок для сброса"></div>`;
+}
+function workspace() {
+  const parts={graph:graph(),feed:feed(),tasks:'<div id="results"></div>'};
+  return `<div class="desk">${layout.order.map((id,i)=>`<div class="slot s${i}" data-slot="${id}">${parts[id]}</div>`).join('')}
+    ${splitter('wide')}${splitter('tall')}</div>`;
+}
+function applyLayout() {
+  const desk=$('.desk');
+  if (!desk) return;
+  const zoom=desktop.matches && layout.zoom;
+  desk.classList.toggle('maximized',!!zoom);
+  for (const slot of $$('.slot')) slot.hidden=!!zoom && zoom!==slot.dataset.slot;
+  for (const splitter of $$('.splitter')) {
+    const axis=splitter.dataset.axis;
+    const min=axis==='wide'?Math.max(28,Math.ceil(32200/desk.clientWidth)):30, max=axis==='wide'?100-min:78;
+    const n=clamp(layout[axis],min,max);
+    desk.style.setProperty('--'+axis,n+'%');
+    for (const [k,v] of Object.entries({min,max,now:Math.round(n)})) splitter.setAttribute('aria-value'+k,v);
+  }
+  connect();
+}
+function arrange(a,b) {
+  layout.order=swap(layout.order,a,b);
+  render();
+  $(`[data-reorder="${a}"]`)?.focus({preventScroll:true});
+}
+function magnify(id) {
+  layout.zoom=layout.zoom===id?null:id;
+  render();
+  $(`[data-zoom="${id}"]`)?.focus({preventScroll:true});
+}
+function clearDrag() {
+  if (!drag) return;
+  drag=null;
+  document.body.classList.remove('moving','sizing');
+  $$('.dragging,.destination').forEach(el=>el.classList.remove('dragging','destination'));
+}
+let justMoved=false;
+document.addEventListener('pointerdown',e=>{
+  if (!desktop.matches || tab!=='overview' || layout.zoom || e.button!==0 || !e.isPrimary) return;
+  const target=e.target.closest('[data-axis],[data-drag]');
+  if (!target || (e.target.closest('button,input,select') && !e.target.closest('[data-reorder]'))) return;
+  stop();
+  const axis=target.dataset.axis;
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,axis,slot:target.dataset.drag,
+    start:axis?Number(target.getAttribute('aria-valuenow')):0,rect:$('.desk').getBoundingClientRect()};
+  if (axis) target.focus();
+});
+document.addEventListener('pointermove',e=>{
+  if (!drag || drag.id!==e.pointerId) return;
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if (!drag.active && Math.hypot(dx,dy)<4) return;
+  if (!drag.active) {
+    drag.active=true;
+    $('.desk').setPointerCapture(e.pointerId);
+    document.body.classList.add(drag.axis?'sizing':'moving');
+    if (drag.slot) $(`[data-slot="${drag.slot}"]`).classList.add('dragging');
+  }
+  if (drag.axis) {
+    const x=drag.axis==='wide';
+    const value=drag.start+100*(x?dx/drag.rect.width:dy/drag.rect.height);
+    const separator=$(`[data-axis="${drag.axis}"]`);
+    layout[drag.axis]=clamp(value,+separator.getAttribute('aria-valuemin'),+separator.getAttribute('aria-valuemax'));
+    applyLayout();
+  } else {
+    const hover=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-slot]');
+    drag.dest=hover?.dataset.slot;
+    $$('.slot').forEach(slot=>slot.classList.toggle('destination',slot===hover && slot.dataset.slot!==drag.slot));
+  }
+});
+document.addEventListener('pointerup',e=>{
+  if (!drag || e.pointerId!==drag.id) return;
+  const {slot,dest,active}=drag;
+  clearDrag();
+  if (active) {
+    justMoved=true;
+    setTimeout(()=>justMoved=false,0);
+    if (dest && slot!==dest) arrange(slot,dest);
+  }
+});
+document.addEventListener('pointercancel',clearDrag);
+window.addEventListener('blur',clearDrag);
+document.addEventListener('dblclick',e=>{
+  if (!desktop.matches) return;
+  const axis=e.target.closest('[data-axis]')?.dataset.axis;
+  const slot=e.target.closest('[data-drag]')?.dataset.drag;
+  if (axis) { layout[axis]=defaults()[axis]; applyLayout(); }
+  else if (slot && !e.target.closest('button')) magnify(slot);
+});
+document.addEventListener('keydown',e=>{
+  if (e.key==='Escape' && !document.querySelector('dialog[open]')) {
+    if (drag) clearDrag();
+    else if (layout.zoom) magnify(layout.zoom);
+    else if (focusAgent) leaveFocus();
+  }
+  const axis=e.target.dataset.axis;
+  if (!axis || !['ArrowLeft','ArrowUp','ArrowDown','ArrowRight','Home','End'].includes(e.key)) return;
+  e.preventDefault();
+  const min=+e.target.getAttribute('aria-valuemin'),max=+e.target.getAttribute('aria-valuemax');
+  const direction=['ArrowLeft','ArrowUp'].includes(e.key)?-1:1;
+  layout[axis]=e.key==='Home'?min:e.key==='End'?max:clamp(Number(e.target.getAttribute('aria-valuenow'))+direction*3,min,max);
+  applyLayout();
+});
+window.addEventListener('resize',applyLayout);
+desktop.addEventListener('change',()=>{ clearDrag(); layout.zoom=null; render(); });
+
+let tab='overview', step=11, data=view(step), mapMode='map', group='', playback, toastTimer;
+let focusAgent=null, focusTask=null, queueReturn=null, feedMode='run', eventScope={kind:'run'}, sortKey='date';
 let filters={}, selected=new Set(), goBack=null;
-const heading={overview:'Обзор запуска',queue:'Очередь задач',agents:'Агенты',events:'События'};
+const heading={overview:'Обзор запуска',queue:'Очередь проекта',agents:'Агенты',events:'События',history:'История задач'};
 const drawer=$('#drawer');
 const toast=$('#toast');
 const keysOf = values => Object.fromEntries([...new Set(values)].map(v=>[v,v]));
@@ -500,6 +1126,7 @@ const byKey = key => data.tasks.find(t => t.key===key);
 
 function renderPlayer() {
   const full = view(last).events;
+  scenarios();
   $('#player').innerHTML=`<div class="row stamp">${icon('clock')}<time>${data.time}</time></div>
     <div class="track" aria-label="Шаги демонстрации">${full.map((e,i)=>
       `<button data-step="${i}" data-active="${i<=step}" ${i===step?'aria-current="step"':''}
@@ -516,6 +1143,14 @@ function stop() {
 function moveTo(n) {
   step=n;
   data=view(step);
+  // A task stays pinned while its worker takes another assignment.
+  const owner=focusTask && byKey(focusTask)?.agent;
+  if (owner) focusAgent=owner;
+  if (!byAgent(focusAgent) || (focusTask && !owner)) {
+    focusAgent=null; focusTask=null; feedMode='run';
+  }
+  if ((eventScope.kind==='agent' && !byAgent(eventScope.key)) ||
+      (eventScope.kind==='task' && !byKey(eventScope.key))) eventScope={kind:'run'};
   if (step===last) { clearInterval(playback); playback=null; }
   // Never reuse a checked Pending ID after a simulated promotion or rewind.
   const current=new Set(data.tasks.map(t=>t.id));
@@ -539,60 +1174,25 @@ function toolBar() {
   const chooseProject=pick('project','Все подпроекты',keysOf(Object.keys(projects)));
   const chooseProvider=pick('provider','Все провайдеры',providers);
   const grouping=tab==='queue'?pick('group','Без группировки',{topic:'По теме',batch:'По пакету',project:'По подпроекту'},group):'';
-  return `<div class="tools">${search(tab==='queue'?'Поиск по задаче, ID или теме':tab==='agents'?'Поиск по агентам и задачам':'Поиск по событиям')}${chooseProject}${chooseProvider}${grouping}
+  return `<div class="tools">${search(tab==='queue'?'Поиск по задаче, ID или теме':tab==='events'?'Поиск по событиям':'Поиск по агентам и задачам')}${chooseProject}${chooseProvider}${grouping}
     <button class="icon" data-action="reset" title="Сбросить фильтры" aria-label="Сбросить фильтры">${icon('close')}</button></div>`;
 }
 function empty(text) {
   return `<div class="blank">${icon('search')}${text}<button class="btn" data-action="reset">Сбросить фильтры</button></div>`;
 }
-function lane(t) {
-  return `<button class="lane ${t.wait?'waiting':''}" data-detail="${t.key}" style="--accent:${projects[t.project][1]}">
-    <i class="port"></i>${avatar(t)}
-    <span class="row name"><b>${t.agent}</b>${provider(t)}</span>${signal(t)}
-    <span class="job">${t.title}</span><span class="row bottom">${project(t)}<span class="mono">${short(t.id)}</span></span>
-  </button>`;
-}
-function graph() {
-  const active=data.agents.filter(t=>!t.wait).length;
-  const waiting=data.agents.length-active;
-  const n=currentTasks().length;
-  const agentCard=data.agents.length?data.agents.map(lane).join(''):
-    `<button class="lane" data-action="request" style="--accent:var(--green)"><i class="port"></i><span style="grid-column:1/-1">${data.events.at(-1).title}</span>
-      <span class="small muted" style="grid-column:1/-1">${data.events.at(-1).note}</span></button>`;
-  return `<section class="panel graph ${mapMode==='list'?'listMap':''}">
-    <div class="panelHead"><h2 class="row">${icon('branch')}Карта работы</h2>
-      <div class="segment">${[['map','branch','Схема'],['list','list','Список']].map(([key,glyph,label]) =>
-        `<button data-map="${key}" aria-pressed="${mapMode===key}">${icon(glyph)}${label}</button>`).join('')}</div></div>
-    <div class="chart">
-      <svg class="wires" aria-hidden="true"></svg>
-      <button class="director" data-action="request">
-        <i class="port"></i>
-        <span class="row gap"><span class="emblem">${icon('tree')}</span>
-          <span><strong>Director</strong><span class="row small muted">Входящий запрос</span></span></span>
-        <span class="quote">«${request}»</span>
-        <span class="row split foot">${n?`Создано задач · ${n}`:'Запрос получен'}${icon('arrow')}</span>
-      </button>
-      <div class="lanes">${agentCard}</div>
-    </div>
-    <div class="legend">
-      <span class="signal green">В работе · ${active}</span>
-      <span class="signal amber">Ждут ответа · ${waiting}</span>
-      <span class="grow"></span>
-      <button class="link" data-nav="agents">Все агенты ${icon('arrow')}</button>
-    </div></section>`;
-}
+
 // Use the actual card centers to keep the connections aligned under text zoom.
 function connect() {
   const chart=$('.chart');
-  if (!chart || mapMode!=='map') return;
+  if (!chart || !chart.offsetWidth || mapMode!=='map') return;
   const base=chart.getBoundingClientRect();
   const point=el=>{
     const r=el.getBoundingClientRect();
     return [r.left-base.left+r.width/2,r.top-base.top+r.height/2];
   };
   const [x,y]=point($('.director .port'));
-  const mobile=matchMedia('(max-width:640px)').matches;
-  $('.wires').innerHTML=$$('.lane .port').map((p,i)=>{
+  const mobile=getComputedStyle(chart).display==='block';
+  $('.wires').innerHTML=$$('.lane:not(.child) .port').map((p,i)=>{
     const [a,b]=point(p);
     const color=getComputedStyle(p).backgroundColor;
     const mid=mobile?x-15:(a+x)/2;
@@ -600,8 +1200,8 @@ function connect() {
     const r=Math.min(13,Math.abs(b-y)/2,Math.abs(a-mid)*.75);
     const curve=mobile?`M${x} ${y} H${mid+10} q-10 0 -10 10 V${b-10} q0 10 10 10 H${a}`:
       `M${x} ${y} H${mid-r} q${r} 0 ${r} ${r*sign} V${b-r*sign} q0 ${r*sign} ${r} ${r*sign} H${a}`;
-    const pause=p.closest('.waiting');
-    return `<path d="${curve}" stroke="${color}" opacity=".49" ${pause?'stroke-dasharray="4 5"':''}/>
+    const pause=!p.closest('.working,.supervising');
+    return `<path d="${curve}" stroke="${color}" opacity="${p.closest('.family')?.querySelector('.chosen')?1:.49}" ${pause?'stroke-dasharray="4 5"':''}/>
       ${pause?'':`<path d="${curve}" class="flow" stroke="${color}" style="animation-delay:-${i*.6}s"/>`}`;
   }).join('');
 }
@@ -609,16 +1209,7 @@ const colors={help:'orange',bot:'lilac',check:'green',code:'blue',list:'blue',br
 function eventIcon(e) {
   return `<span class="eventIcon" style="--accent:var(--${colors[e.icon]})">${icon(e.icon)}</span>`;
 }
-function feed() {
-  return `<section class="panel feed">
-    <div class="panelHead"><h2 class="row">${icon('pulse')}Лента событий</h2><span class="count">${data.events.length}</span></div>
-    <div class="timeline">${data.events.slice(-6).reverse().map(e=>
-    `<button class="event" data-event="${e.step}">${eventIcon(e)}
-      <span class="grow"><span class="row split"><span class="eventName">${e.title}</span><time>${e.time}</time></span>
-      <span class="note">${e.note}</span></span></button>`).join('')}</div>
-    <button class="link end" data-nav="events">Все события ${icon('arrow')}</button>
-  </section>`;
-}
+
 function taskRows() {
   return filter(tab==='overview'?currentTasks():data.tasks,filters);
 }
@@ -627,16 +1218,20 @@ function checkbox(label,attr,on) {
 }
 function row(t) {
   const checked=selected.has(t.id);
-  return `<div class="tr ${checked?'selected':''}">
-    ${checkbox('Выбрать '+t.title,`data-select="${t.id}"`,checked)}
+  const claimed=t.agent && !t.ended;
+  const destination=claimed?`data-locate="${t.key}" title="Найти ${t.agent} на карте запуска"`:`data-detail="${t.key}"`;
+  return `<div class="tr ${checked?'selected':''} ${(focusTask?t.key===focusTask:focusAgent && focusAgent===t.agent) && claimed?'matched':''}" ${claimed?'data-claimed':''}>
+    ${checkbox('Выбрать для копирования ID · '+t.title,`data-select="${t.id}"`,checked)}
     ${copy(t.id,short(t.id))}
-    <button class="taskName" data-detail="${t.key}">${t.title}</button>
+    <button class="taskName" ${destination}>${claimed?indicator(t):''}<span>${t.title}</span></button>
     ${project(t)}${badge(t)}
-    ${t.agent?`<button class="row person" data-detail="${t.key}">${avatar(t)}${t.agent}${t.wait?'<i class="dot amber" title="Ждёт ответа"></i>':''}</button>`:'<span class="person dim">—</span>'}
+    ${t.agent?`<button class="row person" ${claimed?destination:`data-agent-info="${t.agent}"`}>${avatar(t)}${t.agent}</button>`:'<span class="person dim">—</span>'}
+    <span class="runtime mono ${t.seconds==null?'dim':''}" title="От старта до результата или выбранного момента · мин:сек">${duration(t.seconds)}</span>
     <span class="priority mono ${t.priority>=120?'amber':'muted'}">${icon(t.priority>=120?'high':'low')}${t.priority}</span>
-    <button class="icon ghost" aria-label="Открыть задачу ${t.title}" data-detail="${t.key}">${icon('right')}</button>
+    <button class="icon ghost" title="Карточка задачи" aria-label="Открыть задачу ${t.title}" data-detail="${t.key}">${icon('right')}</button>
   </div>`;
 }
+
 function table() {
   const shortView=tab==='overview';
   const all=filter(shortView?currentTasks():data.tasks,{...filters,status:''});
@@ -655,19 +1250,19 @@ function table() {
       </div>`:'';
     return bar+list.map(row).join('');
   }).join('');
-  const statuses=['','Ready','Pending'].map(status=>{
+  const done=all.some(t=>t.status==='Done') || filters.status==='Done';
+  const statuses=['','Ready','Pending',...(done?['Done']:[])].map(status=>{
     const num=filter(all,{status}).length;
-    return `<button class="row" data-status="${status}" aria-pressed="${(filters.status||'')===status}">${status||'Все'}<span class="mono">${num}</span></button>`;
+    return `<button class="row" data-status="${status}" aria-pressed="${(filters.status||'')===status}">${status==='Done'?'Готово':status||'Все'}<span class="mono">${num}</span></button>`;
   }).join('');
-  const header=`<div class="tr header">${checkbox('Выбрать все видимые задачи','data-all',rows.every(t=>selected.has(t.id)))}
-      <span class="idHead">ID</span><span>Задача</span><span>Подпроект</span><span>Статус</span>
-      <span class="person">Агент</span><span class="priority">Приоритет</span><span></span></div>`;
-  return `<section class="panel"><div class="panelHead queueHead">
-    <h2 class="row">${icon('list')}${shortView?'Задачи запуска':'Задачи'}</h2>
-    <div class="filters">${statuses}</div><span class="grow"></span>
-    ${shortView?`<button class="link" data-nav="queue">Вся очередь ${icon('arrow')}</button>`:
-    `<button class="btn" data-action="copyVisible" ${rows.length?'':'disabled'}>${icon('copy')}Копировать ID · ${rows.length}</button>`}
-    </div>
+  const header=`<div class="tr header">${checkbox('Выбрать все видимые задачи для копирования ID','data-all',rows.every(t=>selected.has(t.id)))}
+      <span class="idHead">Копировать ID</span><span>Задача</span><span>Подпроект</span><span>Статус</span>
+      <span class="person">Исполнитель</span><span class="runtime" title="Минуты и секунды">Мин:сек</span><span class="priority">Приоритет</span><span></span></div>`;
+  const tabs=`<div class="filters">${statuses}</div>`;
+  const heading=shortView?panelHead('tasks','Задачи запуска',tabs+`<button class="link allTasks" data-nav="queue">Очередь проекта · ${data.tasks.length} ${icon('arrow')}</button>`):
+    `<div class="panelHead queueHead"><h2 class="row">${icon('list')}Задачи</h2>${tabs}<span class="grow"></span>
+      <button class="btn" data-action="copyVisible" ${rows.length?'':'disabled'}>${icon('copy')}Копировать ID · ${rows.length}</button></div>`;
+  return `<section class="panel tasks">${heading}
     <div class="table">${contents?header+contents:shortView&&!currentTasks().length?'<div class="blank">Director разбирает запрос</div>':empty('Подходящих задач нет')}</div>
   </section>`;
 }
@@ -689,30 +1284,30 @@ function agentGrid() {
   const agents=filter(data.agents,filters);
   if (!data.agents.length) return '<div class="blank">Агенты ещё не назначены</div>';
   if (!agents.length) return empty('Подходящих агентов нет');
-  return `<div class="agentGrid">${agents.map(t=>`<button class="panel agentCard" data-detail="${t.key}">
+  return `<div class="agentGrid">${agents.map(t=>`<button class="panel agentCard" data-agent-info="${t.agent}">
     <span class="row gap">${avatar(t)}
       <span class="grow"><span class="row"><b>${t.agent}</b>${project(t)}</span>${provider(t)}</span>${signal(t)}
     </span>
-    <h3>${t.title}</h3>
+    <h3>${t.title}</h3>${t.parentAgent?`<span class="muted small">Назначила ${t.parentAgent}</span>`:''}
     <p class="muted details">${t.activity}</p>
     <span class="row foot split"><span class="mono muted">${short(t.id)}</span>
       <span class="row muted">С ${t.started} · Обновлено ${t.updated} ${icon('right')}</span>
     </span></button>`).join('')}</div>`;
 }
 function eventLog() {
-  const rows=data.events.filter(e=>{
-    const t=e.key?byKey(e.key):{};
+  const rows=scoped(data,eventScope.kind,eventScope.key).filter(e=>{
+    const t=e.key?byKey(e.key):{}, a=byAgent(e.actor);
     if ((filters.project && t.project!==filters.project) ||
-        (filters.provider && (!e.key || (t.provider||'unknown')!==filters.provider))) return false;
-    return [e.time,e.title,e.note,t.agent,t.id,t.project].join(' ').toLowerCase().includes((filters.query||'').trim().toLowerCase());
+        (filters.provider && (!a || (a.provider||'unknown')!==filters.provider))) return false;
+    return [e.time,e.title,e.note,e.actor,t.id,t.project].join(' ').toLowerCase().includes((filters.query||'').trim().toLowerCase());
   }).reverse();
   if (!rows.length) return empty('Подходящих событий нет');
   return `<section class="panel">${rows.map(e=>`<button class="lineEvent" data-event="${e.step}">
-    <time>${e.time}</time>${eventIcon(e)}<b>${e.title}</b><small>${e.note}</small>
-    ${e.key?provider(byKey(e.key)):'<span class="provider">Director</span>'}${icon('right')}</button>`).join('')}</section>`;
+    <time>${e.time}</time>${eventIcon(e)}<b>${e.title}</b><small>${e.actor} · ${e.note}</small>
+    ${byAgent(e.actor)?provider(byAgent(e.actor)):'<span class="provider">Director</span>'}${icon('right')}</button>`).join('')}</section>`;
 }
 function drawList() {
-  $('#results').innerHTML=tab==='agents'?agentGrid():tab==='events'?eventLog():table();
+  $('#results').innerHTML=tab==='agents'?agentGrid():tab==='events'?eventLog():tab==='history'?archiveTable():table();
   renderSelection();
 }
 const chartSize = new ResizeObserver(connect);
@@ -726,13 +1321,22 @@ function render() {
   });
   $('#heading').textContent=heading[tab];
   $('#amount').textContent=data.tasks.length;
-  $('#run').innerHTML=tab==='queue'?'':copy(run,short(run));
+  const back=queueReturn?`<button class="link" data-action="backQueue">${icon('back')}В очередь</button>`:
+    focusAgent?`<button class="link" data-action="unfocus">${icon('close')}Снять фокус</button>`:'';
+  $('#run').innerHTML=tab==='overview'?`${back || copy(run,short(run))}
+    <button class="icon ghost desktopOnly" data-action="resetLayout" aria-label="Сбросить раскладку" title="Сбросить раскладку">${icon('reset')}</button>`:
+    ['events','agents'].includes(tab)?copy(run,short(run)):'';
   renderPlayer();
-  $('#content').innerHTML=(tab==='overview'?`<div class="overview">${graph()}${feed()}</div>`:toolBar())+'<div id="results"></div>';
+  let intro='';
+  if (tab==='events') intro=pickScope();
+  if (tab==='queue') intro=`<div class="explain">Здесь задачи текущего запуска и открытые задачи Orbit. Галочки служат для копирования ID. Название задачи в работе ведёт к исполнителю на карте, стрелка — к карточке.</div>`;
+  if (tab==='history') intro=`<div class="explain">Завершённые задачи Orbit из этого и прошлых запусков. Выберите строку, чтобы увидеть этапы работы и доступные счётчики.</div>`;
+  $('#content').innerHTML=tab==='overview'?workspace():intro+toolBar()+'<div id="results"></div>';
+
   if ($('.search input')) $('.search input').value=filters.query||'';
   drawList();
+  applyLayout();
   if ($('.chart')) {
-    connect();
     chartSize.observe($('.chart'));
     chartSize.observe($('.lanes'));
   }
@@ -742,6 +1346,11 @@ function navigate(next,options={}) {
   if (drawer.open) drawer.close();
   stop();
   tab=next;
+  layout.zoom=null;
+  queueReturn=null;
+  focusAgent=null; focusTask=null;
+  feedMode='run';
+  if (next!=='events') eventScope={kind:'run'};
   filters=options;
   group='';
   selected.clear();
@@ -764,7 +1373,7 @@ function details(label,body,back) {
 const field=(key,value)=>`<dt>${key}</dt><dd>${value}</dd>`;
 function showTask(key,back) {
   const t=byKey(key);
-  const related=data.events.filter(e=>e.key===key).reverse();
+  const related=scoped(data,'task',key);
   const groupItems=filter(data.tasks,{batch:t.batch});
   details('Карточка задачи',`<div class="row split">${project(t)} ${badge(t)}</div>
     <h2>${t.title}</h2>${copy(t.id)}
@@ -780,10 +1389,12 @@ function showTask(key,back) {
     <h3>Исполнение</h3>
     ${t.agent?`<div class="row gap">${avatar(t)}<div class="grow"><b>${t.agent}</b><div>${provider(t)}</div></div>${signal(t)}</div>
       <p style="margin-top:12px">${t.activity}</p>
-      <dl>${field('Запуск агента',copy(t.workerRun))}${field('Начало',t.started)}${field('Обновлено',t.updated)}</dl>`:
+      ${t.ended?metricDetails(t):`<p>Прошло с начала работы · ${duration(t.seconds)} (мин:сек)</p>
+        <button class="btn sessionBtn" data-locate="${t.key}">Показать ${t.agent} на карте ${icon('arrow')}</button>`}
+      <dl>${field('Запуск агента',copy(t.workerRun))}${t.ended?'':field('Начало',t.started)+field('Обновлено',t.updated)}</dl>`:
       `<p>${t.status==='Pending'?'Ожидает разбора запроса.':'Готова к работе. Агент пока не назначен.'}</p>`}
-    ${related.length?'<h3>События задачи</h3>'+related.map(e=>
-      `<div class="row gap related"><time class="muted">${e.time}</time>${e.title}</div>`).join(''):''}
+    ${related.length?`<h3>События задачи</h3><div class="taskEvents">${eventRows(related)}</div>
+      <button class="link sessionBtn" data-history="task" data-key="${key}">Вся история задачи ${icon('arrow')}</button>`:''}
     ${t.current?`<button class="btn" data-action="request">${icon('branch')}Исходный запрос Director</button>`:''}`,back);
 }
 function showRequest() {
@@ -792,17 +1403,34 @@ function showRequest() {
     <h2>Вход по коду из письма</h2><p>«${request}»</p>
     <dl>${field('Проект','Orbit')}${field('Тема',copy('email-login'))}
       ${field('Подпроекты',new Set(tasks.map(t=>t.project)).size)}
-      ${field('Задачи',`Ready · ${tasks.filter(t=>t.status==='Ready').length} &nbsp; Pending · ${tasks.filter(t=>t.status==='Pending').length}`)}
+      ${field('Задачи',`Готово · ${tasks.filter(t=>t.status==='Done').length} · Ready · ${tasks.filter(t=>t.status==='Ready').length} &nbsp; Pending · ${tasks.filter(t=>t.status==='Pending').length}`)}
     </dl><h3>Задачи запуска</h3>
     ${tasks.map(t=>`<button class="related row" data-related="${t.key}">${badge(t)}<span class="grow">${t.title}<br>${project(t)}</span>${icon('right')}</button>`).join('') || '<p>Запрос принят. Задачи ещё не созданы.</p>'}
     ${tasks.length?`<button class="btn" data-action="copyRunTasks">${icon('copy')}Копировать все ID задач</button>`:''}`);
 }
+function showAgent(name) {
+  const a=byAgent(name);
+  const children=data.agents.filter(t=>t.parentAgent===name);
+  const link=agent=>`<button class="link" data-agent-info="${agent}">${agent} ${icon('right')}</button>`;
+  details('Карточка агента',`<div class="row gap">${avatar(a)}<b>${name}</b>${provider(a)}</div>
+    <h2>${a.title}</h2><div class="row split">${project(a)} ${signal(a)}</div><p>${a.activity}</p>
+    <dl>${field('В запуске с',a.started)}${field('Обновлено',a.updated)}
+    ${a.parentAgent?field('Назначила',link(a.parentAgent)):''}
+    ${children.length?field('Подключены',children.map(c=>link(c.agent)).join('')):''}</dl>
+    <button class="btn" data-spot="${name}">${icon('branch')}На карте запуска</button>
+    <button class="btn" data-detail="${a.key}">Карточка задачи ${icon('right')}</button>
+    <h3>События агента${children.length?' и его команды':''}</h3>
+    <div class="taskEvents">${eventRows(scoped(data,'agent',name))}</div>
+    <button class="link sessionBtn" data-history="agent" data-key="${name}">Открыть события ${icon('arrow')}</button>`);
+}
+
 function showEvent(index) {
   const e=data.events[index],t=e.key?byKey(e.key):null;
-  details('Событие',`<div class="row">${eventIcon(e)}<time>${e.time}</time></div><h2>${e.title}</h2>
+  const a=byAgent(e.actor);
+  details('Событие запуска',`<div class="row">${eventIcon(e)}<time>${e.time}</time></div><h2>${e.title}</h2>
     <p>${e.note}</p>${t?`<dl>${field('Задача',copy(t.id))}${field('Подпроект',project(t))}
-      ${field('Агент',t.agent)}${field('Провайдер',provider(t))}</dl>
-      ${e.icon==='help'?`<div class="callout">${t.wait}</div>`:''}
+      ${field('Источник',e.actor)}${a?field('Провайдер',provider(a)):''}</dl>
+      ${e.icon==='help'?`<div class="callout">${t.wait||'Через сколько секунд разрешить повторную отправку кода — 30 или 60?'}</div>`:''}
       <button class="btn" data-detail="${e.key}" data-index="${index}">Открыть задачу ${icon('arrow')}</button>`:
       `<button class="btn" data-action="request">Исходный запрос ${icon('arrow')}</button>`}
     <button class="btn" data-action="jump" data-index="${index}">${icon('clock')}Показать запуск на ${e.time}</button>`);
@@ -815,6 +1443,9 @@ function about() {
     <h3>Очередь и исполнение</h3><p>Pending ждёт разбора, Ready готова к работе. У задачи Ready уже может быть исполнитель. В очереди видны также задачи вне выбранного запуска.</p>
     <h3>Группы и ID</h3><p>Тема объединяет связанные задачи. Пакет — один приём задач в подпроекте. Кнопка группы копирует ID видимых строк. Выделение сохраняется при фильтрации и сбрасывается при переходе в другой раздел.</p>
     <h3>Провайдеры</h3><p>Codex, Claude Code и Gemini CLI показаны для примера. Если источник не сообщает провайдера, в карточке будет «Нет данных».</p>
+    <h3>Рабочее пространство</h3><p>На большом экране тяните за заголовок, чтобы поменять панели местами. Потяните за разделитель или используйте стрелки на клавиатуре. Двойной щелчок по заголовку разворачивает панель. Кнопка с круговой стрелкой сбрасывает раскладку.</p>
+    <h3>События</h3><p>Нажмите на работающую задачу, чтобы найти исполнителя на карте. Нажмите на агента, чтобы отфильтровать события. Сценарии внизу переключают моменты одного запуска.</p>
+    <h3>История</h3><p>Время от начала до результата включает ожидание. Токены показаны только для примеров с полными счётчиками. Это объём обмена с моделью, а не цена.</p>
     <h3>Клавиатура</h3><p>Клавиша / открывает поиск. Esc закрывает карточку.</p>`);
 }
 
@@ -844,16 +1475,50 @@ async function writeText(text) {
 drawer.addEventListener('close',()=>{
   if (toast.parentNode===drawer) document.body.append(toast);
 });
+function setScene(value) {
+  stop();
+  queueReturn=null;
+  focusAgent=null; focusTask=null; feedMode='run'; eventScope={kind:'run'};
+  filters={}; selected.clear(); group='';
+  moveTo(value);
+}
 document.addEventListener('click',event=>{
   if (event.target===drawer && event.clientX<drawer.getBoundingClientRect().left) drawer.close();
+  if (justMoved) return;
   const button=event.target.closest('button');
+  if (!button && !event.target.closest('label,input')) event.target.closest('[data-claimed]')?.querySelector('.taskName')?.click();
   if (!button) return;
   const d=button.dataset;
+  if (d.action==='toFeed') return $('.feed').scrollIntoView({block:'start'});
+  if (d.locate) return highlight(byKey(d.locate).agent,d.locate);
+  if (d.agent) return d.agent===focusAgent?showAgent(d.agent):highlight(d.agent);
+  if (d.agentInfo) return showAgent(d.agentInfo);
+  if (d.spot) return highlight(d.spot);
+  if (d.feed) {
+    stop();
+    feedMode=d.feed;
+    focusTask=feedMode==='task'?(focusTask||byAgent(focusAgent).key):null;
+    render();
+    return;
+  }
+  if (d.history) return openScope(d.history,d.key);
+  if (d.scope) {
+    const key=d.scope==='agent'?data.agents[0]?.agent:d.scope==='task'?currentTasks()[0]?.key:null;
+    return openScope(d.scope,key);
+  }
+  if (d.past) return pastTask(d.past);
+  if (d.sort) { stop(); sortKey=d.sort; drawList(); $(`[data-sort="${sortKey}"]`).focus({preventScroll:true}); return; }
+  if (d.reorder) return details('Поменять панели местами',`<p>Переместить панель «${panelNames[d.reorder]}» на место</p>${layout.order.filter(k=>k!==d.reorder).map(k=>
+    `<button class="btn" data-from="${d.reorder}" data-swap="${k}">${panelNames[k]} ${icon('arrow')}</button>`).join('')}`);
+  if (d.swap) { drawer.close(); return arrange(d.from,d.swap); }
+  if (d.zoom) { stop(); return magnify(d.zoom); }
+
   if (d.copy) return writeText(d.copy);
   if (d.tab===tab) return;
   if (d.tab || d.nav) return navigate(d.tab||d.nav);
+  if (d.scene!=null) return setScene(+d.scene);
   if (d.step!=null) { clearInterval(playback); playback=null; moveTo(Number(d.step)); return; }
-  if (d.map) { mapMode=d.map; render(); return; }
+  if (d.map) { stop(); mapMode=d.map; render(); return; }
   if (d.status!=null) { stop(); filters.status=d.status; drawList(); $(`[data-status="${d.status}"]`).focus({preventScroll:true}); return; }
   if (d.detail) return showTask(d.detail,d.index!=null?()=>showEvent(Number(d.index)):null);
   if (d.related) return showTask(d.related,showRequest);
@@ -861,6 +1526,9 @@ document.addEventListener('click',event=>{
   if (d.group) return writeText(ids(taskRows().filter(t=>t[group]===d.group)));
   switch (d.action) {
     case 'play': play(); break;
+    case 'resetLayout': layout=defaults(); render(); break;
+    case 'backQueue': backToQueue(); break;
+    case 'unfocus': leaveFocus(); break;
     case 'request': showRequest(); break;
     case 'about': about(); break;
     case 'close': drawer.close(); break;
@@ -891,6 +1559,8 @@ document.addEventListener('focusin',event=>{
 });
 document.addEventListener('change',event=>{
   const c=event.target;
+  if (c.id==='compactScene') return setScene(+c.value);
+  if (c.id==='scopeKey') { eventScope.key=c.value; filters={}; render(); return; }
   const key=c.dataset.filter;
   if (key) {
     if (key==='group') group=c.value;
