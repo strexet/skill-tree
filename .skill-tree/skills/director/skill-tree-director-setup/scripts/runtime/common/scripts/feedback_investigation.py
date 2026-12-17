@@ -118,6 +118,55 @@ def _comparison(evidence, check, gaps):
     return decision, support, contrary
 
 
+def _delivery_review(D, evidence, check, decision, support, contrary):
+    """Use only the original, digest-bound delivery terms and the selected canonical check."""
+    if 'delivery_review' not in evidence:
+        return decision, None
+    facts = evidence['delivery_review']
+    _require(type(facts) is dict and evidence['context'] == 'stable')
+    _require(evidence['check_attempt'] is None or check is not None)
+    kind = facts['kind']
+    if kind == 'installation':
+        D._object(facts, {'kind', 'promised', 'installed_build', 'delivered_build',
+                          'installed_signature', 'delivered_signature', 'failure'})
+        _require(all(D._sha(facts[key]) for key in ('promised', 'installed_signature', 'delivered_signature')))
+        builds = (facts['installed_build'], facts['delivered_build'])
+        _require(all(build in ('debug', 'release') for build in builds))
+        _require(facts['failure'] in ('signature-conflict', 'other'))
+        if facts['promised'] != evidence['candidate']:
+            support.append('wrong-delivered-artifact')
+            return ('insufficient-evidence' if contrary else 'product-mismatch'), None
+        if (facts['failure'] == 'signature-conflict' and builds[0] != builds[1]
+                and facts['installed_signature'] != facts['delivered_signature']):
+            contrary.append('expected-signature-conflict')
+            return 'installation-condition', None
+        _require(facts['failure'] != 'signature-conflict'
+                 or facts['installed_signature'] != facts['delivered_signature'])
+    elif kind == 'merge':
+        D._object(facts, {'kind', 'promised', 'authority'})
+        _require(facts['authority'] in ('owner', 'pipeline') and facts['promised'] in ('pull-request', 'merge'))
+        if facts['authority'] == 'owner' or facts['promised'] == 'pull-request':
+            contrary.append('merge-outside-authorized-delivery')
+            return 'owner-step', None
+    else:
+        _require(kind == 'ci' and check and check['status'] == 'fail')
+        D._object(facts, {'kind', 'reviews'})
+        _require(type(facts['reviews']) is list and len(facts['reviews']) <= 32)
+        matches = []
+        for review in facts['reviews']:
+            D._object(review, {'scope', 'check_attempt', 'record_sha256', 'state', 'reference'})
+            EVENTS['_scope'](review['scope'])
+            _require(D.WF.valid_id(review['check_attempt'], 'C') and D._sha(review['record_sha256'])
+                     and D._sha(review['reference']) and review['state'] in ('investigating', 'repairing', 'closed'))
+            if (review['scope'] == evidence['scope'] and review['check_attempt'] == evidence['check_attempt']
+                    and review['record_sha256'] == check['record_sha256'] and review['state'] != 'closed'):
+                matches.append(review['reference'])
+        if matches:
+            _require(len(set(matches)) == 1)
+            return 'existing-review', dict(reference=matches[0], check_attempt=evidence['check_attempt'])
+    return decision, None
+
+
 def inspect_episode(api, audit, request):
     """Rebuild the candidate. No caller-supplied classification or path is accepted."""
     D = api.D
@@ -150,7 +199,7 @@ def inspect_episode(api, audit, request):
     _require(digest == request['evidence_sha256'])
     binding = {key: alert[key] for key in ('episode', 'criterion', 'goal', 'candidate', 'attempt')}
     D._object(evidence, set(binding) | {'scope', 'revision', 'profile', 'context', 'observer',
-                                      'expected', 'approved', 'actual', 'check_attempt'})
+                                      'expected', 'approved', 'actual', 'check_attempt'}, {'delivery_review'})
     _require(evidence['scope'] == scope and type(evidence['goal']) is int
              and all(evidence[k] == v for k, v in binding.items()))
     _require(generation == (evidence['revision'], evidence['profile']))
@@ -177,6 +226,9 @@ def inspect_episode(api, audit, request):
                 route = dict(area_id=proposal['source_area']['id'], queue_id=maintenance['source_queue_id'],
                              finding=proposal['finding_sha256'], source=proposal['source_sha256'])
     decision, support, contrary = _comparison(evidence, check, gaps)
+    decision, existing = _delivery_review(D, evidence, check, decision, support, contrary)
+    if decision != 'workflow-fault':
+        route = None
     if decision == 'workflow-fault' and not route:
         gaps.append('maintenance-route-unverified')
     _authorize(request)
@@ -186,12 +238,15 @@ def inspect_episode(api, audit, request):
              and digest == read_private(D._safe_path(root, relative), 16384)[1]
              and before == (D.WF.file_hash(store.state), D.WF.file_hash(store.future))
              and all(D.WF.file_hash(D._safe_path(audit.root, path)) == pin for path, pin in basis.items()))
-    action = {'changed-intent': 'revise-brief', 'expected-behavior': 'explain-comparison',
+    action = {'existing-review': 'follow-current-check', 'owner-step': 'respect-merge-authority',
+              'installation-condition': 'use-matching-signature-or-separate-install',
+              'changed-intent': 'revise-brief', 'expected-behavior': 'explain-comparison',
               'external': 'verify-provider', 'insufficient-evidence': 'request-evidence',
               'product-mismatch': 'verify-product-cause', 'workflow-fault': 'verify-maintenance-route'}
     return dict(decision=decision, support=support, contrary=contrary, gaps=gaps, check=check,
                 binding=binding, evidence_sha256=digest, reasons=alert['reasons'],
-                maintenance=route, next_action=action[decision])
+                maintenance=route, next_action=action[decision],
+                **({'existing_review': existing} if existing else {}))
 
 
 def review(api, audit, request):

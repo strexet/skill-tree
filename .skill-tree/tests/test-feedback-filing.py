@@ -119,6 +119,13 @@ class Filing(unittest.TestCase):
         self.assertEqual(self.send()['status'], 'hold')
         self.assertEqual(original, self.store.future.read_bytes())
 
+    def test_owner_reserved_merge_cannot_be_filed(self):
+        original = self.store.future.read_bytes()
+        self.evidence['delivery_review'] = dict(kind='merge', promised='pull-request', authority='owner')
+        self.pin()
+        self.assertEqual(self.send()['status'], 'hold')
+        self.assertEqual(original, self.store.future.read_bytes())
+
     def test_revoke_intake_and_exclude_preference(self):
         approved = self.approve()
         original = self.store.future.read_bytes()

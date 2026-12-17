@@ -133,6 +133,55 @@ class Investigation(unittest.TestCase):
         self.assertEqual(audit(self)['decision'], 'hold')
         self.assertEqual(before, self.env.child.state.read_bytes())
 
+    def test_promised_installation_and_owner_authority(self):
+        facts = dict(kind='installation', promised=self.evidence['candidate'],
+                     installed_build='release', delivered_build='debug', failure='signature-conflict',
+                     installed_signature=ref('release key'), delivered_signature=ref('debug key'))
+        pin(self, delivery_review=facts)
+        result = invoke(self.root, self.request)
+        self.assertEqual(result['decision'], 'installation-condition')
+        self.assertEqual(result['next_action'], 'use-matching-signature-or-separate-install')
+        pin(self, delivery_review=dict(facts, promised=ref('other apk')))
+        wrong = audit(self)
+        self.assertEqual(wrong['decision'], 'product-mismatch')
+        self.assertIn('wrong-delivered-artifact', wrong['support'])
+        pin(self, delivery_review=dict(facts, delivered_signature=facts['installed_signature']))
+        self.assertEqual(audit(self)['decision'], 'hold')
+        pin(self, delivery_review=dict(facts, failure='other'))
+        self.assertEqual(audit(self)['decision'], 'product-mismatch')
+        merge = dict(kind='merge', promised='pull-request', authority='owner')
+        pin(self, delivery_review=merge)
+        self.assertEqual(audit(self)['decision'], 'owner-step')
+        pin(self, delivery_review=dict(merge, promised='merge', authority='pipeline'))
+        self.assertEqual(audit(self)['decision'], 'product-mismatch')
+        pin(self, delivery_review=dict(merge, authority='unknown'))
+        self.assertEqual(audit(self)['decision'], 'hold')
+
+    def test_reuse_only_the_same_active_failure(self):
+        attempt = self.env.record(AUDITS['PRODUCT_CHECK'])
+        pin(self, check_attempt=attempt)
+        checked = audit(self)['check']
+        before = self.env.files(self.child)
+        active = dict(scope=self.evidence['scope'], check_attempt=attempt, record_sha256=checked['record_sha256'],
+                      state='investigating', reference=ref('current review'))
+        for state in ('investigating', 'repairing'):
+            pin(self, delivery_review=dict(kind='ci', reviews=[dict(active, state=state)]))
+            result = audit(self)
+            self.assertEqual(result['decision'], 'existing-review')
+            self.assertEqual(result['existing_review'], dict(reference=active['reference'], check_attempt=attempt))
+        for change in (dict(state='closed'), dict(check_attempt=F['identity']('C', 9)),
+                       dict(record_sha256=ref('other failure')),
+                       dict(scope=dict(active['scope'], run=F['identity']('WR', 99)))):
+            pin(self, delivery_review=dict(kind='ci', reviews=[dict(active, **change)]))
+            self.assertEqual(audit(self)['decision'], 'product-mismatch')
+        pin(self, delivery_review=dict(kind='ci', reviews=[active, dict(active, reference=ref('ambiguous'))]))
+        self.assertEqual(audit(self)['decision'], 'hold')
+        pin(self, check_attempt=None, delivery_review=dict(kind='ci', reviews=[active]))
+        self.assertEqual(audit(self)['decision'], 'hold')
+        del self.evidence['delivery_review']
+        pin(self, check_attempt=attempt)
+        self.assertEqual(before, self.env.files(self.child))
+
     def test_workflow_finding_stays_separate_from_product_and_filing(self):
         pin(self, check_attempt=self.env.record(AUDITS['AUDIT'].CHECK))
         with patch.object(AUDITS['AUDIT'], '_generation',
