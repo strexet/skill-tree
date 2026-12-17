@@ -67,11 +67,7 @@ const phases = {
   'refresh-profile':'Обновление профиля', unknown:'Этап неизвестен'
 };
 const names = {overview:'Обзор проекта', queue:'Очередь задач', agents:'Агенты', events:'События', history:'История'};
-const gaps = {
-  agents:['bot', 'Нет данных об агентах', 'Снимок проекта содержит сессии. Состав команды и вложенность агентов пока неизвестны.'],
-  events:['pulse', 'Лента недоступна', 'Снимок показывает текущее состояние. Журналы событий не загружены.'],
-  history:['clock', 'История недоступна', 'Завершённые задачи и затраты не входят в текущий снимок.']
-};
+const noTeam = ['bot', 'Нет данных об агентах', 'Снимок проекта содержит сессии. Состав команды и вложенность агентов пока неизвестны.'];
 const provider = run => providers.get(run.provider) || run.provider || 'Провайдер неизвестен';
 const short = id => id.slice(0, id.indexOf('-') + 9);
 
@@ -255,7 +251,9 @@ function sessionMap(run, tasks, live, inspected, compact) {
       const info = selected ? `<div class="inspection" role="status">${icon('bot')}
         <strong>${esc(selected.name)}</strong>${esc(live ? provider(selected) : 'Последний снимок')}
         <span>${esc(titles.get(work.target) || work.target)}</span>
-        <code>${esc(work.child)}</code></div>` : '';
+        <code>${esc(work.child)}</code>
+        ${live ? `<button class="link" data-log-agent="${esc(selected.key)}" data-owner="${esc(run.id)}">События агента</button>
+          <button class="link" data-log-task="${esc(work.target)}">События задачи</button>` : ''}</div>` : '';
       const tasks = work.tasks.map(tid => `<span title="${esc(tid)}">${esc(titles.get(tid) || ref(tid))}</span>`).join('');
       const waits = live ? work.waits.map(w => reasons[w]).join(' · ') : '';
       return `<section class="work"><div class="area">${icon('layers')}<b>${esc(work.area)}</b>
@@ -297,6 +295,264 @@ function destination(task, frame, sourceKey) {
   return {pin, agent:worker ? row.worker : null};
 }
 
+const eventNames = {
+  'run-started':'Директор начал работу', 'workers-changed':'Изменён лимит исполнителей',
+  'run-completed':'Запуск завершён', 'batch-run-completed':'Группа завершена',
+  'dispatch-prepared':'Подготовлена передача', 'dispatch-invoking':'Начата передача',
+  'dispatch-recorded':'Передача подтверждена', 'dispatch-failed':'Передача не состоялась',
+  'supervision-assign':'Агент назначен', 'supervision-pickup':'Агент принял работу',
+  'supervision-progress':'Есть результат работы', 'supervision-wait':'Агент ожидает',
+  'supervision-stalled':'Нет подтверждения работы', 'supervision-heartbeat':'Агент на связи',
+  'supervision-recover':'Восстановление агента', 'supervision-submit':'Агент передал результат',
+  'question-prepared':'Подготовлен вопрос', 'question-held':'Ожидается ответ',
+  'question-failed':'Не удалось передать вопрос', 'answer-recorded':'Ответ получен',
+  'answer-delivered':'Ответ передан', 'child-released':'Подпроект освобождён',
+  'assignment-completed':'Назначение завершено', 'queue-effects-completed':'Очередь обновлена',
+  'batch-queue-effects-completed':'Группа обновлена', 'implement-all-frontier':'Состав группы уточнён',
+  'run-paused':'Запуск приостановлен', 'run-resumed':'Работа продолжена', 'run-cancelled':'Запуск отменён',
+  begin:'Начата работа над задачей', outcome:'Результат записан', 'check-start':'Начата проверка',
+  'check-end':'Проверка завершена', changed:'Задача изменена', removed:'Задача снята с очереди',
+  created:'Задача добавлена', progress:'Этап работы изменён', checkpoint:'Состояние сохранено'
+};
+const outcomes = {completed:'Выполнена', cancelled:'Отменена', merged:'Объединена',
+  superseded:'Заменена', deferred:'Отложена', blocked:'Блокировка', unknown:'Без статуса'};
+const checks = {pass:'Пройдена', fail:'Ошибка', red:'Контроль до правки', blocked:'Блокировка'};
+function span(seconds) {
+  if (seconds == null) return 'Нет данных';
+  if (seconds < 1) return Math.round(seconds * 1000) + ' мс';
+  const s = Math.floor(seconds);
+  return [s >= 3600 && Math.floor(s / 3600) + ' ч', s >= 60 && Math.floor(s / 60) % 60 + ' мин',
+    s % 60 + ' с'].filter(Boolean).join(' ');
+}
+function localTime(stamp) {
+  return stamp ? new Date(stamp).toLocaleString('ru-RU', {day:'2-digit', month:'short', hour:'2-digit',
+    minute:'2-digit', second:'2-digit'}) : 'Без даты';
+}
+function copyRef(id) {
+  return id ? `<button class="copyRef" data-idcopy="${esc(id)}" title="Скопировать ${esc(id)}">
+    ${esc(ref(id))}${icon('copy')}</button>` : '';
+}
+
+function journal(panel, send, snapshot, copy, blocked) {
+  let tab, scope, archive, picked, stream, fault, pending, last;
+  let mode = 'all';
+  const active = () => tab === 'events' || tab === 'history';
+  function cancel() {
+    pending?.abort();
+    pending = null;
+  }
+  function reset() {
+    cancel();
+    tab = archive = picked = stream = fault = last = null;
+    mode = 'all';
+    scope = {};
+  }
+  function choose(next, query = {}) {
+    reset();
+    tab = next;
+    scope = query;
+    mode = query.agent ? 'agent' : query.task ? 'task' : query.run ? 'run' : 'all';
+  }
+  function choices(frame) {
+    if (mode === 'all') return [];
+    const runs = frame.runs;
+    const people = runs.flatMap(r => agentsOf(r).map(a => ({...a, run:r.id})));
+    return mode === 'run' ? runs.map(r => [r.id, provider(r) + ' · ' + ref(r.id)]) :
+      mode === 'agent' ? people.map(a => [a.key, a.name + ' · ' + provider(a) + ' · ' + ref(a.run)]) :
+      frame.tasks.map(t => [t.id, t.title + ' · ' + ref(t.id)]);
+  }
+  function controls(frame) {
+    const options = (values, id) => values.map(([key, title]) =>
+      `<option value="${esc(key)}" ${key === id ? 'selected' : ''}>${esc(title)}</option>`).join('');
+    const available = choices(frame);
+    const value = scope[mode];
+    const missing = mode !== 'all' && !available.some(([id]) => id === value);
+    return `<div class="journalTools">
+      <div class="segment">${Object.entries({all:'Все сессии',run:'Сессия',agent:'Агент',task:'Задача'})
+        .map(([k,name]) => `<button data-kind="${k}" aria-pressed="${mode === k}">${name}</button>`).join('')}</div>
+      ${mode === 'all' ? '' : `<select id="logScope" aria-label="Область ленты">
+       ${missing ? '<option value="">Выберите источник</option>' : ''}${options(available,value)}</select>`}
+      <button class="action showLog" data-read ${missing || pending ? 'disabled' : ''}>
+        ${icon('pulse')}${stream ? 'Обновить ленту' : 'Показать события'}</button>
+      </div>`;
+  }
+  function notice(text) {
+    return `<p class="journalNote">${icon('help')}${esc(text)}</p>`;
+  }
+  function paging(page, type) {
+    return page.next ? `<button class="action earlier" data-earlier="${type}" ${pending ? 'disabled' : ''}>
+      ${icon('down')}Показать более ранние</button>` : '';
+  }
+  function feed(frame) {
+    if (!stream) return pending || fault ? '' :
+      empty('pulse', 'Какие события показать?', 'Выберите все сессии, одну сессию, агента с его подчинёнными или задачу у разных исполнителей.');
+    const runs = new Map(frame.runs.map(r => [r.id,r]));
+    const titles = new Map(frame.tasks.map(t => [t.id,t.title]));
+    const rows = stream.rows.map(e => {
+      const session = runs.get(e.session);
+      const name = e.unit || (e.source === 'core' ? 'Core' : 'Директор');
+      const host = e.unit ? e.provider : e.ownerProvider || (session?.id === e.run ? session.provider : null);
+      const check = e.check && [e.check, checks[e.result]].filter(Boolean).join(' · ');
+      const duration = e.seconds == null ? '' :
+        (e.unit ? 'Попытка агента · ' : 'Проверка · ') + span(e.seconds);
+      const subtitle = [e.area, e.task && titles.get(e.task), check, duration].filter(Boolean).join(' · ');
+      const wait = /wait|question|paused|blocked|stalled/.test(e.kind);
+      const glyph = wait ? 'clock' : e.check ? 'shield' : e.unit ? 'bot' : e.source === 'core' ? 'layers' : 'branch';
+      return `<li class="logItem ${wait ? 'held' : e.unit ? 'individual' : e.source}">
+        <i>${icon(glyph)}</i><div class="fact"><strong>${esc(eventNames[e.kind] || phases[e.kind] || 'Событие директора')}</strong>
+        <div class="byline"><b>${esc(name)}</b>${e.generation ? ' · №' + e.generation : ''}
+          ${e.actor ? `<span>${esc(e.actor)}</span>` : ''}
+          ${host ? `<span>${esc(provider({provider:host}))}</span>` : ''}
+          ${copyRef(e.run)}${e.session !== e.run ? copyRef(e.session) : ''}${copyRef(e.task)}</div>
+        ${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div>
+        <div class="when"><time>${localTime(e.time)}</time><small>${e.source === 'core' ? 'Core' : 'Директор'} · ${e.sequence ? '№' + e.sequence : 'без номера'}</small></div>
+        </li>`;
+    }).join('');
+    return `${stream.partial ? notice('Порядок подтверждён только внутри каждого источника. У каждой записи указан запуск.') : ''}
+      ${stream.gap ? notice('Часть записей недоступна. Последовательность неполная.') : ''}
+      ${rows ? `<ol class="timeline">${rows}</ol>` : empty('pulse', 'Нет событий на этой странице',
+        stream.next ? 'Посмотрите более ранние записи.' : 'Для выбранной области нет подтверждённых событий.')}
+      ${paging(stream, 'events')}`;
+  }
+  function historyList() {
+    if (!archive) return pending || fault ? '' : `<div class="startLog">
+      ${empty('clock', 'Завершённые задачи', 'Сначала загрузится последняя страница. Подробные события и время работы появятся при выборе задачи.')}
+      <button class="action showLog" data-read>${icon('clock')}Показать историю</button></div>`;
+    return `<div class="archiveList"><div class="journalBar"><h2>${icon('layers')}Результаты
+      <span class="counter">${archive.rows.length}</span></h2></div>
+      <div class="results" tabindex="0">${archive.gap ? notice('Пропущены неполные, повреждённые или слишком большие записи.') : ''}
+      ${archive.rows.map((r,i) => `<button class="past" data-past="${i}" aria-pressed="${picked === r}">
+        <span class="phase ${r.status === 'completed' ? 'live' : 'quiet'}">${outcomes[r.status]}</span>
+        <time>${localTime(r.time)}</time><strong>${esc(r.title)}</strong>
+        <code>${ref(r.task)}</code><span>${r.linked ? 'Открыть' : 'Без связи с запуском'} ${icon('right')}</span></button>`).join('')
+        || empty('clock', 'Нет записей', archive.next ? 'Проверьте предыдущую страницу.' : 'Результаты появятся после завершения задач.')}
+      ${paging(archive, 'history')}</div></div>`;
+  }
+  function detail(frame) {
+    if (!picked) return empty('clock','Выберите задачу','Здесь появятся проверки, длительность и события выбранной задачи.');
+    const c = picked.checks.map(item =>
+      `<li><span>${esc(item.name)}</span><b>${checks[item.result] || 'Нет данных'}</b></li>`).join('');
+    const elapsed = stream?.seconds;
+    const timing = elapsed != null ? span(elapsed) : pending ? 'Загрузка…' : stream?.next ? 'Нужны ранние события' : 'Нет данных';
+    return `<div class="resultHead">
+      <h2>${esc(picked.title)}</h2><div class="byline">${copyRef(picked.task)} ${copyRef(picked.run)}</div>
+      <div class="resultStats"><div>Длительность с ожиданием<strong id="duration">${timing}</strong></div>
+      <div>Завершение<strong>${localTime(picked.time)}</strong></div></div>
+      ${c ? `<h3>Проверки</h3><ul>${c}</ul>` : ''}
+      ${picked.limitations ? notice('В результате отмечены ограничения · ' + picked.limitations + '. Подробности хранятся в проекте.') : ''}
+      </div>${picked.linked ? feed(frame) : notice('Нет точной связи с завершением запуска. Расчёт времени недоступен.')}`;
+  }
+  function render() {
+    panel.classList.toggle('journal', active());
+    if (!active()) return;
+    const frame = snapshot();
+    if (frame.status !== 'current') {
+      panel.innerHTML = empty('shield', 'Нет актуального снимка', 'Обновите проект перед чтением событий.');
+      return;
+    }
+    const before = panel.querySelector('.results')?.scrollTop || 0;
+    const feedTop = panel.querySelector('.activity')?.scrollTop || 0;
+    panel.innerHTML = `${pending ? '<div class="reading" role="status"><i class="spin"></i>Чтение…</div>' : ''}
+      ${fault ? `<div class="journalError" role="alert">${esc(fault)}
+      <button class="link" data-read>Загрузить заново</button></div>` : ''}
+      ${tab === 'events' ? controls(frame) + `<div class="activity" tabindex="0">${feed(frame)}</div>` :
+        `<div class="archive ${archive ? '' : 'landing'}">${historyList()}
+        ${archive ? `<div class="activity" tabindex="0">${detail(frame)}</div>` : ''}</div>`}`;
+    if (panel.querySelector('.results')) panel.querySelector('.results').scrollTop = before;
+    if (panel.querySelector('.activity')) panel.querySelector('.activity').scrollTop = feedTop;
+  }
+  async function read(query, section, append = false) {
+    if (blocked() || document.hidden || !active() || snapshot().status !== 'current') return;
+    cancel();
+    fault = null;
+    const token = pending = new AbortController();
+    const timeout = setTimeout(() => token.abort(), 10000);
+    render();
+    try {
+      const data = await send(query, token.signal);
+      if (token !== pending) return;
+      if (data.status !== 'current') throw new Error();
+      const prev = section === 'history' ? archive : stream;
+      if (append && prev) {
+        data.rows = prev.rows.concat(data.rows);
+        data.partial ||= prev.partial;
+        data.gap ||= prev.gap;
+      }
+      if (section === 'history') archive = data;
+      else stream = data;
+      last = section;
+    } catch {
+      if (token !== pending) return;
+      archive = picked = stream = null;
+      fault = 'Источник изменился или недоступен. Обновите список.';
+    } finally {
+      clearTimeout(timeout);
+      if (token === pending) {
+        pending = null;
+        render();
+      }
+    }
+  }
+  function show() {
+    if (blocked()) return;
+    if (mode !== 'all' && !choices(snapshot()).some(([key]) => key === scope[mode])) {
+      stream = last = null;
+      fault = 'Источник больше недоступен. Выберите другой.';
+      render();
+      return;
+    }
+    picked = stream = null;
+    if (tab === 'history') archive = null;
+    return read({view:tab,...scope}, tab);
+  }
+  function scopeBy(key, id) {
+    if (key !== 'agent') return key === 'all' || !id ? {} : {[key]:id};
+    return {agent:id, run:snapshot().runs.find(r => agentsOf(r).some(a => a.key === id))?.id};
+  }
+  panel.addEventListener('change', e => {
+    if (e.target.id !== 'logScope') return;
+    scope = scopeBy(mode, e.target.value);
+    cancel();
+    stream = fault = last = null;
+    render();
+    panel.querySelector('#logScope')?.focus();
+  });
+  panel.addEventListener('click', e => {
+    if (!active() || blocked()) return;
+    const button = e.target.closest('button');
+    if (!button) return;
+    const {idcopy,kind,past,earlier} = button.dataset;
+    if (idcopy) return copy(idcopy);
+    if (kind) {
+      cancel();
+      mode = kind;
+      const frame = snapshot();
+      const first = {run:frame.runs[0]?.id, task:frame.tasks[0]?.id,
+        agent:frame.runs.flatMap(agentsOf)[0]?.key};
+      scope = scopeBy(kind, first[kind]);
+      stream = fault = last = null;
+      render();
+      panel.querySelector('[data-kind="' + kind + '"]')?.focus();
+    } else if (button.hasAttribute('data-read')) show();
+    else if (earlier) {
+      const cursor = (earlier === 'history' ? archive : stream).next;
+      if (cursor) read({cursor}, earlier, true);
+    } else if (past != null) {
+      cancel();
+      picked = archive.rows[Number(past)];
+      stream = null;
+      if (picked.detail) read({detail:picked.detail}, 'events');
+      else render();
+      const pane = panel.querySelector('.activity');
+      pane.scrollTop = 0;
+      if (innerWidth <= 760) pane.scrollIntoView({block:'start'});
+    }
+  });
+  reset();
+  return {choose, active, reset, render, show, cancel, opened:() => !!last};
+}
+
+
 function boot() {
   $$('[data-icon]').forEach(node => { node.outerHTML = icon(node.dataset.icon); });
   const layout = controls();
@@ -318,6 +574,27 @@ function boot() {
   const chosen = new Set();
   let trail = null, groupsOnScreen = [], itemRows = new Map(), route = 0;
   let fallback = '', copyTimer;
+  const log = journal($('#other'), (fields, signal) =>
+    post('/history/' + project.value, signal, {'X-Monitor-View':JSON.stringify(fields)}), () => state.frame, copy, () => loading || stopped);
+  function openLog(fields) {
+    if (loading || stopped || state.frame.status !== 'current') return;
+    route++;
+    view = 'events';
+    log.choose(view, fields);
+    render();
+    log.show();
+  }
+  $('#taskLog').onclick = () => { $('#details').close(); openLog({task:fallback}); };
+  $('#sessionLog').onclick = () => openLog({run:state.pin.run.id});
+  for (const box of [cards, $('#other')]) {
+    box.addEventListener('click', event => {
+      const button = event.target.closest('[data-log-agent],[data-log-task]');
+      if (!button) return;
+      event.stopImmediatePropagation();
+      const {owner,logTask,logAgent} = button.dataset;
+      openLog(logTask ? {task:logTask} : {agent:logAgent,run:owner});
+    });
+  }
   function selectionCount() {
     $('#copySelected').textContent = 'Скопировать ID · ' + chosen.size;
     $('#copySelected').disabled = $('#clearSelected').disabled = !chosen.size;
@@ -582,8 +859,12 @@ function boot() {
     $('#notice').hidden = !problem;
     if (keepPanels && frame.version) return;
     layout(view);
-    $('#other').hidden = !gaps[view];
-    $('#other').innerHTML = gaps[view] ? empty(...gaps[view]) : '';
+    if (log.active() && !['events','history'].includes(view)) log.reset();
+    if (!log.active() && ['events','history'].includes(view)) log.choose(view);
+    $('#sessionLog').hidden = view !== 'overview' || !pin || pin.retired || frame.status !== 'current';
+    $('#other').hidden = view !== 'agents' && !log.active();
+    if (!log.active()) $('#other').innerHTML = view === 'agents' ? empty(...noTeam) : '';
+    log.render();
     for (const button of $$('[data-view]')) {
       if (button.dataset.view === view) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
@@ -634,6 +915,7 @@ function boot() {
       route++;
       trail = null;
       view = button.dataset.view || button.dataset.open;
+      log.choose(view, view === 'events' && state.pin && !state.pin.retired ? {run:state.pin.run.id} : {});
       render();
     };
   }
@@ -652,10 +934,10 @@ function boot() {
     };
   }
 
-  async function post(path, signal) {
+  async function post(path, signal, fields = {}) {
     const response = await fetch(path, {
       method:'POST', mode:'same-origin', credentials:'omit', cache:'no-store', redirect:'error',
-      referrerPolicy:'same-origin', headers:{Authorization:'Bearer ' + key}, signal
+      referrerPolicy:'same-origin', headers:{Authorization:'Bearer ' + key,...fields}, signal
     });
     if (!response.ok) throw new Error('Local monitor unavailable');
     return response.status === 204 ? null : response.json();
@@ -669,6 +951,7 @@ function boot() {
     }
     request = new AbortController();
     const timeout = setTimeout(() => request.abort(), 10000);
+    log.cancel();
     loading = true;
     render(true);
     try {
@@ -714,6 +997,7 @@ function boot() {
   }
 
   function resetQueue() {
+    log.reset();
     route++;
     trail = null;
     chosen.clear();
@@ -732,10 +1016,18 @@ function boot() {
     if (loading || document.hidden) render();
     load();
   };
-  refresh.onclick = () => { if (!loading) load(); };
+  refresh.onclick = async () => {
+    if (loading) return;
+    const current = route;
+    const reload = log.active() && log.opened();
+    log.cancel();
+    await load();
+    if (reload && current === route && log.active() && state.frame.status === 'current') log.show();
+  };
   $('#stop').onclick = () => $('#shutdown').showModal();
   $('#confirmStop').onclick = async () => {
     if (loading || stopped) return;
+    log.cancel();
     loading = true;
     render(true);
     project.disabled = true;
@@ -765,6 +1057,8 @@ function boot() {
       route++;
       pending = false;
       request?.abort();
+      log.cancel();
+      if (log.active()) log.render();
     } else if (project.disabled && !loading && key && !stopped) load();
   }
   document.addEventListener('visibilitychange', visibility);

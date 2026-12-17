@@ -330,3 +330,84 @@ body.hidden *,body.hidden *::before,body.hidden *::after {animation-play-state:p
   #queueTools select {max-width:50vw}
   #queueTools span {width:100%}
 }
+
+/* On-demand event and outcome views share the desktop's selection and palette. */
+#other.journal {position:relative; padding:0; text-align:left; justify-content:flex-start; align-items:stretch; gap:0}
+.journalTools,.journalBar,.byline,.journalNote,.journalError,.reading,.copyRef,.resultHead li {
+  display:flex; align-items:center; gap:10px; flex-wrap:wrap
+}
+.journalTools,.journalBar {padding:15px 20px; border-bottom:1px solid var(--line); background:#12161d}
+.journalTools select {padding:8px 10px; background:var(--sub); border:1px solid var(--edge);
+  border-radius:8px; max-width:min(100%,36vw); font-size:13px; text-overflow:ellipsis}
+.journalTools .showLog {margin-left:auto}
+.showLog {color:var(--green); border-color:#305846; background:#152e27}
+.showLog:hover {background:#214036; color:#8ef0c9}
+.journalNote,.journalError {padding:10px 20px; color:var(--muted); font-size:12px; background:#171d26}
+.journalNote svg {color:var(--blue); width:15px}
+.journalError {color:var(--orange); font-size:14px}
+.reading {position:absolute; right:22px; bottom:18px; z-index:2; background:var(--edge); padding:7px 14px; border-radius:16px}
+.activity,.results {overflow:auto; min-width:0; min-height:0; flex:1}
+.activity {display:flex; flex-direction:column}
+.activity>* {flex-shrink:0}
+.timeline {margin:0; padding:8px 23px 10px; list-style:none}
+.logItem {display:grid; grid-template-columns:34px minmax(0,1fr) auto; gap:15px; position:relative; padding:16px 0}
+.logItem:not(:last-child)::before {position:absolute; content:""; top:49px; bottom:-16px; left:16px; width:1px; background:var(--edge)}
+.logItem>i {display:grid; place-items:center; background:#21372f; color:var(--green);
+  width:34px; height:34px; border-radius:50%; border:1px solid #2a473c}
+.logItem.core>i {background:#20324c; color:var(--blue); border-color:#304364}
+.logItem.held>i {background:#392c20; color:var(--orange); border-color:#584431}
+.logItem.individual>i {background:#302944; color:var(--lilac); border-color:#463961}
+.fact {overflow-wrap:anywhere}
+.fact p,.when,.past time,.past span:last-child,.byline,.resultHead ul {color:var(--muted); font-size:12px}
+.fact p {margin-top:5px}
+.when {text-align:right}
+.when small {display:block; margin-top:5px; font-size:11px; color:var(--dim)}
+.byline {gap:5px 13px; margin-top:6px}
+.byline b {color:#ced6e3}
+.copyRef {display:inline-flex; gap:4px; font:11px var(--mono); color:var(--blue)}
+.copyRef svg {width:13px; height:13px}
+.earlier {margin:12px auto 22px; display:flex}
+.archive {display:grid; grid-template-columns:minmax(335px,40%) minmax(0,1fr); min-height:0; flex:1}
+.archive.landing,.startLog {display:flex; align-items:center; justify-content:center; flex-direction:column}
+.archiveList {display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--line)}
+.past {width:100%; display:grid; grid-template-columns:1fr auto; gap:8px 12px; padding:17px 20px;
+  white-space:normal; overflow-wrap:anywhere; border-bottom:1px solid var(--line); font-weight:400}
+.past:hover {background:#1b222d}
+.past[aria-pressed=true] {background:#182f2c; box-shadow:inset 3px 0 var(--green)}
+.past strong {grid-column:1/-1; color:var(--ink); font-size:14px}
+.past time,.past span:last-child {justify-self:end}
+.past .phase {justify-self:start}
+.past .live {color:var(--green)}
+.past .quiet {color:var(--orange)}
+.past span:last-child svg {width:13px}
+.resultHead {padding:22px; border-bottom:1px solid var(--line)}
+.resultHead h2 {font-size:19px; overflow-wrap:anywhere}
+.resultHead h3 {font-size:13px}
+.resultHead ul {padding:0; margin:4px 0}
+.resultHead li {padding:6px 0; justify-content:space-between; overflow-wrap:anywhere}
+.resultHead .journalNote {margin:10px 0 0; padding:9px 0; background:none}
+.resultStats {display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:18px 0}
+.resultStats>div {padding:12px 15px; font-size:12px; color:var(--muted); border:1px solid var(--line); border-radius:9px; background:#11151c}
+.resultStats strong {display:block; font-size:16px; margin-top:4px; color:var(--ink)}
+#duration {color:var(--green)}
+#details form {flex-wrap:wrap}
+@media (max-width:1000px) {
+  #other.journal {min-height:70vh; max-height:none}
+  .journalTools select {max-width:100%}
+  .results {max-height:70vh}
+  .activity {overflow:visible}
+  .journalTools .showLog {margin-left:0}
+}
+@media (max-width:760px) {
+  .archive {display:flex; flex-direction:column}
+  .results {max-height:43vh; flex:auto}
+  .archiveList {border:none; border-bottom:1px solid var(--edge)}
+  .timeline,.resultHead,.journalTools,.journalNote,.journalBar,.past {padding-inline:13px}
+  .logItem {grid-template-columns:34px minmax(0,1fr); gap:6px 10px}
+  .when {grid-column:2; text-align:left}
+  .when small {display:inline; margin-left:6px}
+  .journalTools .segment {overflow:auto; max-width:100%}
+  .journalTools .segment button {padding:6px; font-size:12px}
+  .resultStats {grid-template-columns:1fr}
+  .past {grid-template-columns:1fr 1fr}
+}
