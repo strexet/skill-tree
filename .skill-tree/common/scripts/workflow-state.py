@@ -12651,9 +12651,36 @@ def clarification_decision_policy(record,payload):
     if mode=='auto' and (not isinstance(executor,dict) or set(executor)!={'id','context_id'} or any(not isinstance(v,str) or not v.strip() for v in executor.values())):raise WorkflowError('Auto clarification requires the actual executor identity and context')
     return {'decision_mode':mode,'decision_authority':authority,'decision_executor':executor}
 
+def clarification_advance_answers(record, evidence):
+    answers = evidence.get('answers')
+    if (record['mode'] != 'explicit' or clarification_decision_mode(record) != 'manual'
+            or set(evidence) != {'kind', 'reference', 'instruction', 'answers'}
+            or not isinstance(evidence['reference'], str) or not evidence['reference'].strip()
+            or evidence['instruction'] != 'record-without-reconfirmation'
+            or not isinstance(answers, dict) or not answers or set(answers) != set(record['questions'])):
+        raise WorkflowError('Advance authority requires an explicit owner instruction and all prior submitted answers')
+    rounds = {item['id']: item for item in record['rounds']}
+    for key, text in answers.items():
+        answer = record['answers'].get(key, {})
+        original = rounds.get(answer.get('round_id'), {})
+        revision = record['questions'][key]['revision']
+        if (not isinstance(text, str) or not text.strip() or text != answer.get('answer')
+                or answer.get('valid') is not True or answer.get('decision_receipt') is not None
+                or answer.get('question_revision') != revision or original.get('question_revisions', {}).get(key) != revision
+                or original.get('decision_mode_epoch', 0) != record.get('decision_mode_epoch', 0)
+                or clarification_evidence(answer.get('evidence'))['kind'] != 'submitted-answer'):
+            raise WorkflowError('Advance authority requires the current submitted owner answer for ' + key)
+    return deepcopy(evidence)
+
+
 def clarification_answer_evidence(store,record,payload,purpose,question_id=None):
     reference=payload.get('decision_receipt')
     mode=clarification_decision_mode(record)
+    evidence=payload.get('evidence')
+    if isinstance(evidence,dict) and evidence.get('kind')=='advance-owner-answers':
+        if purpose!='confirmation' or reference is not None:
+            raise WorkflowError('Advance authority applies only to manual confirmation of prior answers')
+        return clarification_advance_answers(record,evidence),None
     if reference is None:
         if mode!='manual':raise WorkflowError('Auto clarification requires a current delegated decision receipt')
         return clarification_evidence(payload.get('evidence')),None
@@ -12717,6 +12744,25 @@ def clarification_tasks(store,task_ids,text=None):
     if any(o['task_id'] in selected for o in store.outcomes()):raise WorkflowError('Terminal task definitions cannot be clarified or revised')
     return sorted(result,key=lambda t:-t['priority'])
 
+def clarification_members(store, record, text=None):
+    """Keep immutable scope and historical baselines; only edit live members."""
+    completed=store.completed_outcome_ids()
+    ids=record['task_ids']
+    done=[tid for tid in ids if tid in completed]
+    live=[tid for tid in ids if tid not in completed]
+    if not live:raise WorkflowError('Clarification scope is entirely terminal')
+    if not set(record.get('completed_task_ids',[])).issubset(done):
+        raise WorkflowError('Missing clarification completion evidence')
+    if done:
+        if record['mode']=='required-processing' or any(t['id'] in done for t in parse(store.text() if text is None else text)):
+            raise WorkflowError('Conflicting terminal clarification definition')
+        record['completed_task_ids']=done
+    tasks=clarification_tasks(store,live,text)
+    baselines=clarification_baselines(tasks)
+    baselines.update({tid:record['baselines'][tid] for tid in done})
+    return tasks,baselines
+
+
 def clarification_text_semantics(value):
     # Only supported presentation equivalence is normalized; literals stay case-sensitive.
     chunks=re.split(r'(```[^\n]*\n.*?\n```|`[^`\n]*`)',value,flags=re.S);result=[]
@@ -12735,10 +12781,12 @@ def clarification_text_semantics(value):
 
 def clarification_semantics(task):
     body=re.sub(r'^###[^\n]+\n\s*```yaml\n.*?\n```\s*','',task['body'],count=1,flags=re.S)
-    sections={};heading='content';fenced=False
+    sections={};heading='content';fence=None
     for line in body.splitlines(keepends=True):
-        if line.startswith('```'):fenced=not fenced
-        match=None if fenced else re.fullmatch(r'([A-Z][A-Za-z /-]+):\s*\n?',line)
+        if fence:
+            if line.strip().startswith(fence) and not line.strip().strip(fence[0]):fence=None
+        elif opening:=re.match(r'^ {0,3}(`{3,}|~{3,})',line):fence=opening[1]
+        match=None if fence else re.fullmatch(r'([A-Z][A-Za-z /-]+(?:\([^()\n]+\))?):\s*\n?',line)
         if match:heading=match[1];sections.setdefault(heading,[])
         else:sections.setdefault(heading,[]).append(line)
     mapping={'Goal':'goal','Scope':'scope','Touch':'scope','Out of scope':'exclusions','Exclusions':'exclusions','Acceptance':'acceptance','Validation':'validation','Required plugin policy':'required_plugin_policy'}
@@ -12759,16 +12807,19 @@ def clarification_baselines(tasks):
 def clarification_fingerprints(baselines):
     return {tid:digest(dump(baseline['fields']).encode()) for tid,baseline in baselines.items()}
 
-def clarification_invalidate(record,baselines):
+def clarification_invalidate(record,baselines,applied=()):
     changed={tid:{field for field,value in baseline['fields'].items() if value!=record['baselines'][tid]['fields'].get(field)} for tid,baseline in baselines.items()}
     invalid=set()
     for key,answer in record['answers'].items():
         question=record['questions'][key]
-        if any(changed.get(tid,set())&set(fields) for tid,fields in question['bindings'].items()):invalid.add(key)
+        if any(changed.get(tid,set())&set(fields) for tid,fields in question['bindings'].items()):
+            if key not in applied:invalid.add(key)
+        elif key in applied:raise WorkflowError('Applied answer requires a change in a bound field')
     while True:
         expanded=invalid|{key for key,q in record['questions'].items() if set(q['prerequisites'])&invalid}
         if expanded==invalid:break
         invalid=expanded
+    if invalid.intersection(applied):raise WorkflowError('Applied answer has a stale prerequisite')
     for key in invalid:
         if key in record['answers']:record['answers'][key]['valid']=False
     semantic_change=any(changed.values())
@@ -12798,7 +12849,8 @@ def clarification_admission(store,task_id,hook_gate=True):
                 fresh=fresh and clarification_fingerprints(clarification_baselines([tasks[tid]]))[tid]==record['semantic_fingerprints'].get(tid)
             else:
                 # Successful guarded completion removes the definition; immutable history retains acceptance.
-                fresh=fresh and tid in done and done[tid]['recorded_at']>=(record.get('confirmation') or {}).get('recorded_at','')
+                fresh=fresh and tid in done and (tid in record.get('completed_task_ids',[]) or
+                    done[tid]['recorded_at']>=(record.get('confirmation') or {}).get('recorded_at',''))
         if record['state']=='complete' and fresh and clarification_acceptance_current(store,record):
             if record['mode']=='required-interview':satisfied.append(record)
             continue
@@ -12813,7 +12865,10 @@ def clarification_admission(store,task_id,hook_gate=True):
 
 def clarification_acceptance_current(store,record):
     confirmation=record.get('confirmation')
-    if not confirmation:return False
+    if not isinstance(confirmation,dict) or not isinstance(confirmation.get('evidence'),dict):return False
+    if confirmation['evidence'].get('kind')=='advance-owner-answers' and (
+            confirmation.get('wording_approved') is not False or confirmation.get('task_ids')!=record['task_ids']
+            or confirmation.get('semantic_fingerprints')!=record['semantic_fingerprints']):return False
     if 'decision_mode' in record and (confirmation.get('decision_mode')!=clarification_decision_mode(record) or confirmation.get('decision_mode_epoch')!=record.get('decision_mode_epoch',0)):return False
     try:
         clarification_answer_evidence(store,record,{'evidence':confirmation.get('evidence'),'decision_receipt':confirmation.get('decision_receipt')},'confirmation')
@@ -12850,6 +12905,44 @@ def registered_clarification_worktree(store, task_id):
     return True
 
 
+def clarification_source_matches(store, source):
+    if not isinstance(source, dict) or not source.get('sha256'):
+        return False
+    relative = source.get('path')
+    if set(source) == {'path', 'sha256'}:
+        return file_hash(binding_path(store.source_root, relative)) == source['sha256']
+    if set(source) != {'path', 'sha256', 'git_ref', 'commit_oid'}:
+        return False
+    ref, commit = source['git_ref'], source['commit_oid']
+    if (not isinstance(ref, str) or not re.fullmatch(r'refs/(?:heads/|remotes/[^/]+/).+', ref)
+            or not isinstance(commit, str) or not re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', commit)
+            or not isinstance(relative, str) or '\\' in relative or '\0' in relative or re.match(r'^[A-Za-z]:', relative)
+            or any(part in {'', '.', '..'} for part in relative.split('/'))):
+        return False
+    root = store.source_root.resolve()
+    try:
+        env = {**workspaces.local_git_environment(), 'GIT_NO_LAZY_FETCH': '1', 'GIT_ALLOW_PROTOCOL': ''}
+
+        def git(*args, accepted=(0,)):
+            return workspaces.run_git_command(workspaces.local_git_args(root, *args), args,
+                                              env=env, accepted=accepted, timeout=10)
+
+        if (Path(os.fsdecode(git('rev-parse', '--show-toplevel').stdout.rstrip(b'\n'))) != root
+                or workspaces.common_dir(root) != workspaces.common_dir(store.root)):
+            return False
+        git('check-ref-format', ref)
+        if (git('symbolic-ref', '--quiet', ref, accepted=(0, 1)).returncode == 0
+                or git('show-ref', '--verify', '--hash', ref).stdout.strip() != commit.encode()
+                or git('cat-file', '-t', commit).stdout.strip() != b'commit'):
+            return False
+        entry = git('ls-tree', '-z', commit, '--', relative).stdout
+        match = re.fullmatch(rb'100(?:644|755) blob ([a-f0-9]{40}|[a-f0-9]{64})\t([^\0]+)\0', entry)
+        return bool(match and match[2] == os.fsencode(relative)
+                    and digest(git('cat-file', 'blob', match[1].decode()).stdout) == source['sha256'])
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False
+
+
 def clarification_stale_facts(store,record,*,admitted_task_id=None):
     origin=digest(str(store.source_root.resolve()).encode())
     canonical_origin=digest(str(store.root.resolve()).encode())
@@ -12861,7 +12954,7 @@ def clarification_stale_facts(store,record,*,admitted_task_id=None):
     return [
         key for key,fact in record['facts'].items()
         if fact.get('source_origin') not in accepted_origins
-        or any(file_hash(binding_path(store.source_root,source['path']))!=source['sha256'] for source in fact['sources'])
+        or any(not clarification_source_matches(store,source) for source in fact['sources'])
     ]
 
 def clarification_write(store,record,writes=None):
@@ -12903,7 +12996,8 @@ def clarification_questions(record,specs):
         if not isinstance(key,str) or not re.fullmatch(r'[a-z][a-z0-9-]*',key) or key in seen:raise WorkflowError('Questions require unique stable lowercase IDs')
         seen.add(key)
         if any(not isinstance(spec.get(field),str) or not spec[field].strip() for field in ['text','recommendation']):raise WorkflowError('Every question requires text and a recommendation')
-        if not isinstance(bindings,dict) or not bindings or not set(bindings).issubset(record['task_ids']):raise WorkflowError('Questions bind exact selected tasks')
+        if (not isinstance(bindings,dict) or not bindings or not set(bindings).issubset(record['task_ids'])
+                or set(bindings).intersection(record.get('completed_task_ids',[]))):raise WorkflowError('Questions bind exact live selected tasks')
         for fields in bindings.values():
             if not isinstance(fields,list) or not fields or len(set(fields))!=len(fields) or not set(fields).issubset(CLARIFICATION_FIELDS):raise WorkflowError('Question bindings require explicit semantic fields')
         if not isinstance(prerequisites,list) or any(not isinstance(v,str) for v in prerequisites) or len(set(prerequisites))!=len(prerequisites) or key in prerequisites:raise WorkflowError('Invalid question prerequisites')
@@ -12941,9 +13035,8 @@ def clarification_round(store,record,payload):
     if not isinstance(facts,list):raise WorkflowError('Source facts require a list')
     for fact in facts:
         if not isinstance(fact,dict) or not isinstance(fact.get('id'),str) or not re.fullmatch(r'[a-z][a-z0-9-]*',fact['id']) or not fact.get('observation') or not isinstance(fact.get('limitations'),list) or not fact.get('sources'):raise WorkflowError('Source facts require stable identity, observation, inspected sources and limitations')
-        for source in fact['sources']:
-            path=binding_path(store.source_root,source['path'])
-            if not source.get('sha256') or file_hash(path)!=source['sha256']:raise WorkflowError('Source fact does not match inspected source bytes')
+        if not isinstance(fact['sources'],list) or any(not clarification_source_matches(store,source) for source in fact['sources']):
+            raise WorkflowError('Source fact does not match inspected source bytes or the exact Git ref and commit')
         record['facts'][fact['id']]={**deepcopy(fact),'source_origin':digest(str(store.source_root.resolve()).encode())}
     fact_contexts=application.fact_contexts(store,record) if application else {}
     if application:application.invalidate_fact_answers(record,fact_contexts)
@@ -12983,12 +13076,18 @@ def clarification_revise(store,record,payload,base_text=None):
     # Validate existing checkpoint without projecting or persisting a selected implementation run.
     state=Store(store.root,allow_unselected=True,neutral=True).load(text);persisted=json.loads(store.state.read_text()) if store.state.exists() else state
     for spec in specs:
-        if not isinstance(spec,dict) or set(spec)-{'task_id','title','body','depends_on'}:raise WorkflowError('Task revision permits only selected task content, title and dependencies')
+        if not isinstance(spec,dict) or set(spec)-{'task_id','title','body','depends_on','priority'}:raise WorkflowError('Task revision permits only selected task content, title, dependencies and Ready priority')
         tid=spec.get('task_id')
         if tid not in record['task_ids'] or tid in seen:raise WorkflowError('Task revision requires exact unique selected tasks')
         seen.add(tid);task=clarification_tasks(store,[tid],text)[0]
         clarification_progress_guard(persisted,tid)
         meta={key:deepcopy(task[key]) for key in FIELDS+OPTIONAL_FIELDS if key in task}
+        if 'priority' in spec:
+            active=persisted.get('active_run') or {}
+            if (task['status']!='Ready' or tid in (persisted.get('run_registry') or {}).get('claims',{})
+                    or tid in persisted.get('task_progress',{}) or tid in active.get('snapshot',[])):
+                raise WorkflowError('Priority revision requires an unclaimed Ready task')
+            meta['priority']=spec['priority']
         if 'depends_on' in spec:meta['depends_on']=spec['depends_on']
         match=re.match(r'^###[^\n]+\n\s*```yaml\n.*?\n```\s*',task['body'],re.S)
         body=spec.get('body',task['body'][match.end():]);title=spec.get('title',task['title'])
@@ -13010,10 +13109,38 @@ def clarification_revise(store,record,payload,base_text=None):
         application=processing_helper()
         for old,new in zip(before_tasks,tasks):
             if old['id'] in seen:application.guard_revision(store,record,old,new)
-    before_baselines=clarification_baselines([task for task in before_tasks if task['id'] in record['task_ids']]);before_semantics=clarification_fingerprints(before_baselines)
-    baselines=clarification_baselines(clarification_tasks(store,record['task_ids'],text));after_semantics=clarification_fingerprints(baselines);changed=clarification_invalidate(record,baselines)
+    before_baselines=clarification_baselines([task for task in before_tasks if task['id'] in record['task_ids']])
+    before_baselines.update({tid:record['baselines'][tid] for tid in record.get('completed_task_ids',[])})
+    before_semantics=clarification_fingerprints(before_baselines)
+    _,baselines=clarification_members(store,record,text)
+    after_semantics=clarification_fingerprints(baselines)
+    applied=payload.get('applied_answers',[])
+    if (not isinstance(applied,list) or any(not isinstance(key,str) for key in applied)
+            or len(set(applied))!=len(applied)):raise WorkflowError('List distinct applied answer IDs')
+    if applied:
+        if record['mode']=='required-processing' or clarification_decision_mode(record)!='manual' or clarification_stale_facts(store,record):
+            raise WorkflowError('Applying answers requires a current manual clarification')
+        for key in applied:
+            answer=record['answers'].get(key,{})
+            question=record['questions'].get(key,{})
+            source=next((r for r in record['rounds'] if r['id']==answer.get('round_id')),None)
+            if (not answer.get('valid') or answer.get('decision_receipt') or not source
+                    or source.get('decision_mode_epoch',0)!=record.get('decision_mode_epoch',0)
+                    or answer['question_revision']!=question.get('revision')
+                    or any(source['semantic_fingerprints'][tid]!=before_semantics[tid] for tid in question['bindings'])):
+                raise WorkflowError('Applied answer is missing or stale: '+key)
+            clarification_evidence(answer['evidence'])
+    changed=clarification_invalidate(record,baselines,applied)
+    stale=[]
+    for path in sorted((store.base/'clarifications').glob('*.json')):
+        other=clarification_read(store,'CL-'+path.stem[3:])
+        if other['id']==record['id'] or other['state']!='complete':continue
+        affected=[tid for tid in other['task_ids'] if tid in seen and changed[tid]
+                  and other['semantic_fingerprints'].get(tid)==before_semantics[tid]]
+        if affected:stale.append({'session_id':other['id'],'task_ids':affected})
     revision_fingerprints={tid:{'before':{'semantic_fingerprint':before_semantics[tid],'content_fingerprint':before_baselines[tid]['content_hash']},'after':{'semantic_fingerprint':after_semantics[tid],'content_fingerprint':baselines[tid]['content_hash']}} for tid in record['task_ids']}
     record['task_revisions'].append({'id':identity('TR'),'task_ids':[tid for tid in record['task_ids'] if tid in seen],'task_fingerprints':revision_fingerprints,'content_changed_task_ids':[tid for tid in record['task_ids'] if before_baselines[tid]['content_hash']!=baselines[tid]['content_hash']],'source_before':digest(old_text.encode()),'source_after':digest(text.encode()),'changed_fields':{key:sorted(value) for key,value in changed.items()},'recorded_at':now()})
+    record['task_revisions'][-1].update(applied_answers=applied,stale_sessions=stale)
     return _clarification_queue_writes(store,record,text,persisted)
 
 
@@ -13045,7 +13172,7 @@ def clarification_mutate(store,command,payload):
                             'execution_snapshot':prepared['proof']['execution_snapshot'],
                             'required_bindings':list(application._selected(prepared['configuration'],prepared['proof']))}
     with store.lock():
-        record=clarification_guard(store,payload);tasks=clarification_tasks(store,record['task_ids']);baselines=clarification_baselines(tasks)
+        record=clarification_guard(store,payload);tasks,baselines=clarification_members(store,record)
         if any(baselines[tid]['identity']!=record['baselines'][tid]['identity'] for tid in record['task_ids']):raise WorkflowError('Selected task provenance or relationship identity changed; preserve the clarification and resolve the conflict')
         application=processing_helper() if record['mode']=='required-processing' else None
         if command.startswith('clarify-processing-') and not application:raise WorkflowError('An actual required post-processing session is needed')
@@ -13105,9 +13232,12 @@ def clarification_mutate(store,command,payload):
             if not retained:
                 evidence,decision_receipt=clarification_answer_evidence(store,record,payload,'confirmation')
                 record['confirmation']={'task_ids':record['task_ids'],'semantic_fingerprints':record['semantic_fingerprints'],'evidence':evidence,'recorded_at':now()}
+                if evidence.get('kind')=='advance-owner-answers':record['confirmation']['wording_approved']=False
                 if 'decision_mode' in record:record['confirmation'].update(decision_mode=clarification_decision_mode(record),decision_mode_epoch=record.get('decision_mode_epoch',0))
                 if decision_receipt is not None:record['confirmation']['decision_receipt']=decision_receipt
             record.update(state='complete',next_action='Report clarification acceptance; wait for a separate implementation instruction')
+            if record['confirmation'].get('wording_approved') is False:
+                record['next_action']='Report the recorded advance answers without claiming wording approval. Await a separate implementation instruction.'
             if application:writes=_clarification_queue_writes(store,record,application.finalize(store,record,frames))
         elif command=='clarify-switch-mode':
             if clarification_pending_decisions(store,record):raise WorkflowError('Reconcile or cancel the original pending delegated decision before switching mode')
