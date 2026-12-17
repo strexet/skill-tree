@@ -1,6 +1,6 @@
 # Offline feedback pilot
 
-The [study](study.md) motivates a comparison. The [scorer](../../common/scripts/feedback_pilot.py) measures a local, consented sample. The pilot has no listener, automatic investigations or filing. Keep the report local. Suppress small cells before sharing.
+The [study](study.md) motivates a comparison. The [scorer](../../common/scripts/feedback-pilot.py) measures a local, consented sample. The pilot has no listener, automatic investigations or filing. Keep the report local. Suppress small cells before sharing.
 
 ## Plan before collecting labels
 

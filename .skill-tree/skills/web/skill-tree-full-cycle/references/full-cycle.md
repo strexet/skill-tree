@@ -139,3 +139,11 @@ Report the accepted task scope, validation, shared PR and confirmed merge, or th
 ## Scoped observations
 
 The optional local readers in the Full Cycle package can show the current selection, the entire frozen dependency inventory and the original evidence behind a compact result. Use task-status for one exact ID and group-work for the admitted run. Expand required task text, questions, checks and review material before a decision. Keep owner updates and independent decisions. A cached result or a model recommendation grants no permission to change scope, skip a check, publish or retry an uncertain effect.
+
+## Read controller handoffs
+
+The Ready preview lists open prerequisites in `required_dependency_ids` and accepted dependencies in `completed_dependency_ids`. Both sets participate in admission. Completed dependencies still require current source and validation evidence.
+
+For a pending attempt, run `reconcile-check` with `action: inspect` and the original `task_id`, `check_id` and `attempt_id`. Recover an available result. For a verified cancellation only, pass the same identities with `action: cancel`, the returned `expected_key`, `expected_definition` and full `observed` object, plus the required `cleanup` evidence. See [check reconciliation](workflow-metadata.md). A runner with no launch requires an accurate withdrawal reason.
+
+After the final due check, use `accept-revalidation` with the exact `task_id`, then advance. A separate `source_review` handoff requires inspection of the uncovered sources. Preserve the supplied task ID, sources and checks digest in a JSON report. Submit the exact `source_review.sources` and a `source_review.evidence` pointer containing the report path and SHA-256 through `accept-revalidation`. A successful check alone cannot substitute for acceptance.

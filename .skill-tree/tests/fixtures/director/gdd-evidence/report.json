@@ -4,7 +4,7 @@
     "check": "inspect-design-rule",
     "check_key": "868293309ca3683ea13dadcdda24fd8bc67ac5878274ec81d79582e960c153f8",
     "evidence_sha256": "b74ba7c916312c94b14c1fe130369a63516245a914faf65c0abc86464bd8cc6c",
-    "outcome_sha256": "570122a503c1ded531c1723cdce9c6ab1d7ea415fa41b605fb414d3c044732cf",
+    "outcome_sha256": "d73f1abd1ed238c889c4c332ab7e60930b20e68a999f154d8b174a598fd43924",
     "source": "game/observed-rule.json"
   },
   "controls": {
@@ -58,10 +58,10 @@
   "omissions": [
     "Live GDD adoption and private source input remain outside the fixture."
   ],
-  "prior_acceptance_sha256": "ae31ab6e7bb394c7bce6178237092ac8e2a348e257338d6db59fa4c099a405d8",
+  "prior_acceptance_sha256": "e9b3bb79852a124ca12568ed04b82d0f81e0eb80219cb96820f87faf8993a447",
   "producer": {
     "area": "fixture-design",
-    "queue": "Q-46122a48-41f5-4e91-8d10-74657a572b27",
+    "queue": "Q-c0032559-e69d-4f19-9a74-ffab5fc194a5",
     "record": "lantern-release",
     "revision": "r001",
     "sha256": "09195c4ce430a8f3ffae915d38d4cb47103def46afd652f8057e0ecd144bc51f"
@@ -70,7 +70,7 @@
   "scope": "disposable-source-fixture",
   "source_digests": {
     "common/scripts/director-evidence.py": "10aa47af295a75cbd83e596e7181c38868e28e16fa27e77be5bbbad67ea4cd5e",
-    "common/scripts/director-plan-adapters.py": "ad8cf9238d3ce8bf761e366934456049da4d9a06478933c90055938732ce77c4",
+    "common/scripts/director-plan-adapters.py": "07350cf8dc3de204477761b46e9aa088fbcbab62776856ce9e989eb2f6f47faf",
     "domains/director/capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
     "tests/fixtures/director/gdd-evidence/accepted-rule.json": "09195c4ce430a8f3ffae915d38d4cb47103def46afd652f8057e0ecd144bc51f",
     "tests/test-director-gdd-evidence-fixture.py": "9c4e40b95b6963ad169843b231ea429fd53c4adf3d527bb2283bbdb312f9cefc"
@@ -91,5 +91,5 @@
       "status": "unsupported"
     }
   },
-  "unaffected_acceptance_sha256": "aa9f8b810cc9976e96164bc454ea568a4f2e22788ee111748aa7651bd09efcba"
+  "unaffected_acceptance_sha256": "5bc46fc160998f36ee2042b513fbf2e5a1dc1b60f972cb2ddc86d8b9c222671e"
 }
