@@ -47,7 +47,7 @@ function previousLauncherText(location, home) {
   ].join("\n");
 }
 
-function launcherText(location, {previous = false} = {}) {
+function launcherText(location, guidance = routing.workflowGuidance) {
   return [
     "---", "name: skill-tree-director",
     "description: Route project requests through the registered Skill Tree Director workspace.",
@@ -56,10 +56,14 @@ function launcherText(location, {previous = false} = {}) {
     `python3 -B "${location}" project-menu ${directorFolder}`, "```", "",
     "Run `project-route` with the requested operation or installed skill ID before inspecting project files or queues. Even a simple README lookup requires `project-read` and the checkout chosen by Director. Use `discovery` for capabilities. An unnamed request uses the co-located project when one is registered.",
     "Use the returned entry, command, input and project scope. Grouped task dispatch requires one exact task per authorized assignment. Use direct Core only on an explicit owner request.",
-    ...(previous ? [] : routing.workflowGuidance),
+    ...guidance,
     "To connect a project, use `project-preview` with `kind` (existing or new), `name`, and optional `path` and `flavor`. Use `project-setup` with the same approved request.",
     ""
   ].join("\n");
+}
+
+function priorLaunchers(location) {
+  return [launcherText(location, routing.priorWorkflowGuidance), launcherText(location, [])];
 }
 
 function workspacePath(location) {
@@ -244,7 +248,7 @@ function installDirector(workspace, source, providers, {dryRun = false, verify =
     const location = path.posix.join(directorFolder, entry);
     const content = launcherText(location);
     const legacy = previousLaunchers.has(relativePackage(host, launcher)) ? [
-      launcherText(location, {previous: true}),
+      ...priorLaunchers(location),
       ...(moving ? legacyLaunchers(path.posix.join(legacyFolder, entry)) : [])
     ] : [];
     return {file: checkLauncher(canonical, host, content, legacy), content, legacy, host};
@@ -355,7 +359,7 @@ function removeDirector(workspace, source, providers, {dryRun = false} = {}) {
       const layout = home === ownedPath(canonical, legacyFolder) ? legacyFolder : directorFolder;
       const location = path.posix.join(layout, setupEntry(host));
       const expected = layout === legacyFolder ? previousLauncherText(location, layout) : launcherText(location);
-      const legacy = layout === legacyFolder ? legacyLaunchers(location) : [launcherText(location, {previous: true})];
+      const legacy = layout === legacyFolder ? legacyLaunchers(location) : priorLaunchers(location);
       return checkLauncher(canonical, host, expected, legacy, true);
     }));
     if (selections.length) manager.uninstall(home, selections, {dryRun, recoverPluginPending:false});

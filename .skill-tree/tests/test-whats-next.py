@@ -84,6 +84,65 @@ class WhatsNextTests(unittest.TestCase):
         self.assertEqual(picked['recommendation']['task_id'], first_tie)
         self.assertEqual(self.snapshot(), before)
 
+    def test_short_titles_are_for_display_only(self):
+        prefix = 'Check active workspace ' + 'x' * 48
+        self.assertEqual(len(prefix), 71)
+        first = self.add(prefix + ' one', 150)
+        second = self.add(prefix + ' two', 140)
+        exact = self.add(prefix + 'z', 100)
+        pending = workflow.intake(self.store, {
+            'title': 'Restore saved filters', 'description': 'Capture a filter fix.',
+            'expected_behavior': 'Filters survive a restart.',
+        })
+        before = self.snapshot()
+        future = entry.inspect(self.project, selected=prefix + ' two')['future']
+        rows = {r['id']: r for r in future['tasks']}
+        self.assertEqual(rows[pending['id']]['display_title'], 'Restore saved filters')
+        self.assertEqual(rows[exact]['display_title'], prefix + 'z')
+        self.assertEqual(rows[first]['display_title'], prefix + '…')
+        self.assertEqual(rows[second]['title'], prefix + ' two')
+        self.assertEqual(future['recommendation']['display_title'], prefix + '…')
+        self.assertEqual(future['recommendation']['task_id'], second)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_group_name_counts_only_roots_and_survives_completion(self):
+        first, second, child = [workflow.identity('T') for _ in range(3)]
+        names = {first: 'Restore filters', second: 'Repair sorting', child: 'Read saved queries'}
+        run = dict(id=workflow.identity('WR'), phase='implement', snapshot=[first, second],
+                   required_ids=[first, second, child], current_task_id=child)
+        row = entry.run_view(run, names, {first})
+        self.assertEqual(row['run_title'], '2 tasks including Restore filters')
+        self.assertEqual(row['current_task'], names[child])
+        self.assertEqual(row['task_titles'], names)
+        self.assertEqual(row['completed_ids'], [first])
+        self.assertEqual(row['remaining_ids'], [second, child])
+        names[first] = '界' * 75
+        long_label = entry.run_view(run, names, set())['run_title']
+        self.assertLessEqual(len(long_label), 72)
+        self.assertTrue(long_label.endswith('…'))
+        self.assertIn('2', long_label)
+        self.assertIsNone(entry.run_view(run, {}, set())['run_title'])
+
+    def test_opaque_titles_do_not_become_run_names(self):
+        for value in ('P-570938d8', 'T-cb473fd7', 'WR-3d4c01b2', '8a2e83fd3', workflow.identity('T')):
+            with self.subTest(value=value):
+                self.assertIsNone(entry.display_title(value))
+        self.assertEqual(entry.display_title('Fix  8a2e83fd3\nhandling'), 'Fix 8a2e83fd3 handling')
+        opening = 'Restore the last filter selection when reopening the saved'
+        self.assertEqual(entry.display_title(opening + ' configuration dialog'), opening + '…')
+
+    def test_claimed_task_names_the_actual_run(self):
+        child = self.add('Prepare fixtures', 50)
+        root = self.add('Repair sorting', 100, [child])
+        run = workflow.start(self.store, 'next', root)
+        tasks = workflow.parse(self.store.text())
+        state = self.store.load()
+        state['run_registry'] = {'runs': {run['id']: run}, 'claims': {child: run['id']}}
+        future = entry.future_view(tasks, state, set(), full=True, selected=child)
+        reason = future['selected_task']['prerequisite']
+        self.assertIn('Repair sorting', reason)
+        self.assertIn(run['id'], reason)
+
     def test_blocked_dependencies_and_pending_work_are_visible_without_positions(self):
         blocked = self.add('Prerequisite waiting for the owner', 30, blocked=True)
         dependent = self.add('High-priority dependent held for answers', 200, [blocked])
@@ -97,6 +156,7 @@ class WhatsNextTests(unittest.TestCase):
         rows = {row['id']: row for row in future['tasks']}
         self.assertNotIn('position', rows[dependent])
         self.assertIn(blocked, rows[dependent]['prerequisite'])
+        self.assertIn('Prerequisite waiting for the owner', rows[dependent]['prerequisite'])
         self.assertEqual(rows[pending['id']]['prerequisite'], 'Process Pending')
 
     def test_open_required_pending_holds_the_root(self):
@@ -112,6 +172,7 @@ class WhatsNextTests(unittest.TestCase):
         row = next(t for t in result['tasks'] if t['id'] == held)
         self.assertNotIn('position', row)
         self.assertIn(blocker['id'], row['prerequisite'])
+        self.assertIn('Research the required dependency', row['prerequisite'])
         self.assertEqual(result['recommendation']['task_id'], ready)
 
     def test_started_root_with_prerequisites_names_no_current_task_until_advance(self):
@@ -121,9 +182,13 @@ class WhatsNextTests(unittest.TestCase):
         state = self.store.load()['active_run']
         self.assertEqual((state['root_task_id'], state['current_task_id']), (root, None))
         self.assertEqual(state['next_action'], workflow.START_PREREQUISITE_ACTION)
+        self.assertEqual(entry.inspect(self.project)['workflows'][0]['run_title'], 'Root fixture implementation')
         self.assertEqual(workflow.next_task(self.store)['task_id'], leaf)
         workflow.advance(self.store)
         self.assertEqual(self.store.load()['active_run']['current_task_id'], leaf)
+        row = entry.inspect(self.project)['workflows'][0]
+        self.assertEqual(row['run_title'], 'Root fixture implementation')
+        self.assertEqual(row['current_task'], 'Prerequisite fixture implementation')
         self.assertEqual(run['id'], self.store.load()['active_run']['id'])
 
     def test_started_root_without_prerequisites_remains_the_current_task(self):

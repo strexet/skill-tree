@@ -2,6 +2,8 @@ Skill Tree navigation resides in .skill-tree/skill-tree.json. Applicable reposit
 
 For substantial Skill Tree work, send a brief owner-visible message before the first task-specific tool call. State the understood goal, main stages, expected result and any known point where owner input or approval is required. Name the exact task or branch when known and relevant. Continue authorized work immediately after the message and ask for the exact decision when the workflow reaches a required stop. Answer simple requests directly.
 
+Before sending any update or reply, identify each item by task title, descriptive run name or verified commit subject. Limit each label to 72 characters including one trailing `…` on shortened text. Never use an ID or hash alone. Append identifiers only when useful or required. Preserve exact values in commands and records.
+
 Name new branches by change type and a short description of the actual work, for example `feature/saved-searches` or `bugfix/restore-login`. Never use tool or system prefixes, identifiers, hashes or generic placeholders. Preserve existing branches on resume.
 
 For new local repository development, capture a Pending task, process the exact P-ID, and start Work Through Next on the resulting T-ID when the owner has selected implementation. Apply the same route to newly authorized work after a finished workflow. Use specialist skills inside the admitted task. Intake-only requests stop at Pending. An existing Ready task or retained run follows the selected implementation or resume operation.

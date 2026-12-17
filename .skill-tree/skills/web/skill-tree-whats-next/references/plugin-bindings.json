@@ -1,19 +1,19 @@
 {
   "format": "skill-tree-owned-resources",
   "owned_resources": {
-    "SKILL.md": "eb313d9902459dd79fec9f4e9d74ed121736f467091bc55766999c80954ab31d",
+    "SKILL.md": "7f9f8f35b11962429583060863366ea181b6ad639ddc55d1b67fd3aa1b134d0f",
     "agents/openai.yaml": "85be367e8b0faa107c53472ac0c19a1ffc9c40b0c3c33fbaa532c8b1ecc93105",
-    "references/decision-governance.md": "b439f907bcde47001234ac4a15b5d1c28f14f4869969b2d09c4eb90b432dd43e",
+    "references/decision-governance.md": "fe1820e389145ac8af5db7625cec27917518fbbdf478c7e005c7b1e8e51e56ed",
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
-    "references/future-workflow.md": "fed2ed095d33074c20c9f73a396b6d81e7abea0561cee7fbf351e725b5b17f3f",
+    "references/future-workflow.md": "41f044e111531a21fc508009023551aada55031c9d0aad49c937a81a89d3b75d",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
-    "references/pending-task-intake.md": "90c0b10fa65b9c32268fe5845cbe7e67300e8485f194fb55f5c9edfd01878ed4",
+    "references/pending-task-intake.md": "8650a0ec05a08d63f3cd9a2e8bddcbd17a9955807f3355ca7bc1cbe09b9eaf45",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "569717e9ad248cce436f561894db74bfcb2a6b3fa66feb8a2e9229c088153b21",
     "references/run-workspaces.md": "4855cebf6dbab798815684e12f7965c41f8c418006109d4db4810cb92f978580",
     "references/validation-policy.md": "438d22ee58956111fdca317290979e020c31560e4fcfd1563aaf2f9e8e43add8",
     "references/web-development.md": "67bb456b2322e102e84e198ba89468159f59d05d7bed2c996d4eb97db38b1d90",
-    "references/whats-next.md": "f588ec1563e6b577837b166df089c7f3c9b7d8503935467597da18ce95be5ec0",
+    "references/whats-next.md": "28f34d267d08fdecf08ccd4d182af4a17e8307c84165010eb65250a2b18921bb",
     "references/workflow-metadata.md": "a09df49fc0461461a173beba956f0eb479bade6bb01bf5e78d40c9eec1dd0f43",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
@@ -21,7 +21,7 @@
     "scripts/decision-orchestration.py": "0bf087c78e537da2538dcc7b6b8bf38aba3e2eb78d67a5edb10fe992151b3b84",
     "scripts/run-workspaces.py": "056f2e2f827d212d8367111869992a52845a5254d61144ecbb67e0e04033cc63",
     "scripts/validate-document-rules.py": "722d194823b8bc12f0e19c432bb7a7722427c167f1e193d84ade28fd00c1a6bc",
-    "scripts/whats-next.py": "eb1e4f5bc5c5f5c3d70fb312edec043cb57408f84263f3308c00aed8bb0ff502",
+    "scripts/whats-next.py": "a0d071b1aecbaf38cceddfbb700a8fd3400d03f0e7ea8002178f9852966926a6",
     "scripts/workflow-state.py": "2057b5d935cb3268da5cbc6b8771382741a367ee35ec4783e04c1ff0db2c88e8"
   },
   "schema": 1

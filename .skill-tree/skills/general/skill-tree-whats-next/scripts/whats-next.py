@@ -4,6 +4,7 @@ import argparse
 import importlib.util
 import json
 from pathlib import Path
+import re
 import sys
 
 spec = importlib.util.spec_from_file_location(
@@ -14,22 +15,50 @@ spec.loader.exec_module(workflow)
 
 PRIORITIZED = 'Prioritized Next Changes'
 TOP_LIMIT = 5
+TITLE_LIMIT = 72
+BARE_REFERENCE = re.compile(r'(?:[PTB]|WR)-[0-9a-f]{8}(?:-[0-9a-f-]+)?|[0-9a-f]{7,64}', re.I)
+
+
+def display_title(title):
+    """Keep the original title and selectors intact for exact lookup."""
+    text = ' '.join((title or '').split())
+    if not text or BARE_REFERENCE.fullmatch(text):
+        return None
+    if len(text) <= TITLE_LIMIT:
+        return text
+    # Prefer a complete word unless the opening contains a very long token.
+    end = text.rfind(' ', TITLE_LIMIT // 2, TITLE_LIMIT)
+    return text[:end if end != -1 else TITLE_LIMIT - 1].rstrip() + '…'
+
+
+def run_title(run, names):
+    roots = run['snapshot']
+    for tid in roots:
+        title = display_title(names.get(tid))
+        if title:
+            return title if len(roots) == 1 else display_title(f'{len(roots)} tasks including {title}')
+    return None
+
+
+def named_reference(title, identity):
+    return f'{display_title(title) or "Title unavailable"} ({identity})'
 
 
 def task_row(task):
     section = 'Description' if task['queue'] == 'Pending Queue' else 'Goal'
     summary = workflow.section_body(task['body'], section).strip().removeprefix('- ')
     return {name: task[name] for name in ('id', 'title', 'queue', 'status', 'priority', 'depends_on')} | {
-        'description': ' '.join(summary.splitlines()),
+        'description': ' '.join(summary.splitlines()), 'display_title': display_title(task['title']),
     }
 
 
-def future_order(tasks, completed, state):
+def future_order(tasks, completed, state, names):
     """Project the next eligible root and its required frontier using Core order."""
     prioritized = {t['id']: t for t in tasks if t['queue'] == PRIORITIZED}
     roots = sorted(prioritized.values(), key=lambda task: -task['priority'])
     progress = state['task_progress']
-    claims = state.get('run_registry', {}).get('claims', {})
+    registry = state.get('run_registry', {})
+    claims = registry.get('claims', {})
     required_pending = {}
     for task in tasks:
         if task['queue'] == 'Pending Queue' and task['relation'] in {'blocker', 'subtask'}:
@@ -43,16 +72,20 @@ def future_order(tasks, completed, state):
         if task_id in projected or task_id in seen:
             return []
         if task_id in visiting:
-            raise workflow.WorkflowError('Dependency cycle: ' + task_id)
+            raise workflow.WorkflowError('Dependency cycle: ' + named_reference(names.get(task_id), task_id))
         task = prioritized.get(task_id)
         if task is None:
-            raise workflow.WorkflowError('Missing required completion or task: ' + task_id)
+            raise workflow.WorkflowError('Missing required completion or task: ' + named_reference(names.get(task_id), task_id))
         if task_id in claims:
-            raise workflow.WorkflowError('Task is claimed by run: ' + claims[task_id])
+            owner = claims[task_id]
+            run = registry.get('runs', {}).get(owner)
+            title = run_title(run, names) if run else None
+            raise workflow.WorkflowError('Task is claimed by run: ' + named_reference(title, owner))
         if task_id in required_pending:
-            raise workflow.WorkflowError('Process required Pending: ' + ', '.join(required_pending[task_id]))
+            pending = [named_reference(names[pid], pid) for pid in required_pending[task_id]]
+            raise workflow.WorkflowError('Process required Pending: ' + ', '.join(pending))
         if task['status'] != 'Ready' or progress.get(task_id, {}).get('stage') == 'blocked':
-            raise workflow.WorkflowError('Blocked task: ' + task_id)
+            raise workflow.WorkflowError('Blocked task: ' + named_reference(task['title'], task_id))
         visiting.add(task_id)
         candidates = []
         for dependency in task['depends_on']:
@@ -92,15 +125,18 @@ def future_order(tasks, completed, state):
 def recommendation(row):
     if row is None:
         return None
+    task = {'task_id': row['id'], 'display_title': row['display_title']}
     if 'position' in row:
-        return {'operation': 'skill-tree-work-through-next', 'task_id': row['id']}
+        return task | {'operation': 'skill-tree-work-through-next'}
     if row['queue'] == 'Pending Queue':
-        return {'operation': 'skill-tree-process-future-pending', 'task_id': row['id']}
-    return {'task_id': row['id'], 'prerequisite': row['prerequisite']}
+        return task | {'operation': 'skill-tree-process-future-pending'}
+    return task | {'prerequisite': row['prerequisite']}
 
 
-def future_view(tasks, state, completed, *, full, selected):
-    runnable, held, recommended_root = future_order(tasks, completed, state)
+def future_view(tasks, state, completed, *, full, selected, names=None):
+    if names is None:
+        names = {t['id']: t['title'] for t in tasks}
+    runnable, held, recommended_root = future_order(tasks, completed, state, names)
     rows = runnable + held
     selected_row = None
     if selected:
@@ -151,21 +187,26 @@ def run_view(run, rows, completed):
     elif head is None and delivery_status in {'implementation-completed', 'pr-review-in-progress', 'pr-ready'}:
         head = 'Continue the recorded PR delivery'
     return {
-        'run_id': run['id'], 'phase': execution['phase'], 'current_task_id': current,
+        'run_id': run['id'], 'run_title': run_title(run, rows), 'phase': execution['phase'],
+        'task_titles': {tid: display_title(rows.get(tid)) for tid in scope},
+        'current_task_id': current,
         'current_task': rows.get(current), 'stop_reason': execution.get('stop_reason'),
         'next_action': head, 'completed_ids': [tid for tid in scope if tid in completed],
         'remaining_ids': [tid for tid in scope if tid not in completed],
     }
 
 
-def orchestration_view(store, orchestration_id):
+def orchestration_view(store, orchestration_id, names):
     current = workflow.orchestration_action(
         store, 'orchestration-next', {'orchestration_id': orchestration_id}
     )
     frame = current['frame']
+    context = frame['context']
+    tasks = context.get('task_ids', context.get('selected_pending_ids', []))
+    scope = tasks or context.get('pending_ids', [])
     return {
         'orchestration_id': frame['id'], 'phase': current['phase'],
-        'task_ids': frame['context'].get('task_ids', frame['context'].get('selected_pending_ids', [])),
+        'task_ids': tasks, 'task_titles': {tid: display_title(names.get(tid)) for tid in scope},
         'next_action': current['action'], 'prerequisites': current.get('prerequisites', []),
         'owner_question': current.get('question') or (
             current.get('input', {}).get('question') if current['action'] in {'ask-owner', 'wait-owner'} else None
@@ -188,6 +229,7 @@ def inspect(project, *, run_id=None, orchestration_id=None, full=False, selected
     active_runs = [run_view(run, names, completed) for run in choices]
     standalone = [
         {'current_task_id': tid, 'current_task': names.get(tid), 'phase': progress['stage'],
+         'task_titles': {tid: display_title(names.get(tid))},
          'stop_reason': progress.get('stop_reason'),
          'next_action': {'implementing': 'Continue implementation', 'awaiting-validation': 'Check validation status',
                          'blocked': 'Resolve the recorded stop'}.get(progress['stage'])}
@@ -197,7 +239,7 @@ def inspect(project, *, run_id=None, orchestration_id=None, full=False, selected
     result = {'project': str(store.root), 'canonical_queue': str(store.future),
               'source_hash': snapshot['source_hash']}
     if orchestration_id:
-        result.update(view='workflow', orchestration=orchestration_view(store, orchestration_id))
+        result.update(view='workflow', orchestration=orchestration_view(store, orchestration_id, names))
     elif workflows:
         result.update(view='workflow' if len(workflows) == 1 else 'choose-workflow')
     else:
@@ -205,7 +247,7 @@ def inspect(project, *, run_id=None, orchestration_id=None, full=False, selected
     if workflows:
         result['workflows'] = workflows
     if result['view'] == 'future' or full or selected:
-        result['future'] = future_view(tasks, state, completed, full=full, selected=selected)
+        result['future'] = future_view(tasks, state, completed, full=full, selected=selected, names=names)
     if (workflow.file_hash(store.future) != snapshot['source_hash']
             or workflow.file_hash(store.state) != snapshot['index_hash']):
         raise workflow.WorkflowError('The canonical queue changed during inspection; read the current state again')

@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "2d7304eb0513ba90b97cb1d3f03c48d39e9e93dbc3052439bff9db7e733e3148",
+  "identity": "2744dac9efe6e8d6a529ae4e1aa117d22e157723809effb160fbe1d85f98a5f0",
   "operation": "skill-tree-force-process",
   "operations": {
     "skill-tree-2d": {
@@ -3748,16 +3748,16 @@
     }
   },
   "owned_resources": {
-    "SKILL.md": "af00774dbf1ae9c57a97a8b90a71d85f4298c8a2c3c1cbca07359385cf904259",
+    "SKILL.md": "8dce149a32b8c9e0293f2785d1631bf782d876ece9d30975ff651a09106b7be6",
     "agents/openai.yaml": "2c4663e28286a7c0413849481d3eaf3059029c6c3598a967c29cf18c17d2326e",
-    "references/decision-governance.md": "b439f907bcde47001234ac4a15b5d1c28f14f4869969b2d09c4eb90b432dd43e",
+    "references/decision-governance.md": "fe1820e389145ac8af5db7625cec27917518fbbdf478c7e005c7b1e8e51e56ed",
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
     "references/force-process.md": "271c570df092e8289e58b193a6a117e464dcecf56d2870e0fdc3c72f008ed602",
-    "references/future-workflow.md": "fed2ed095d33074c20c9f73a396b6d81e7abea0561cee7fbf351e725b5b17f3f",
+    "references/future-workflow.md": "41f044e111531a21fc508009023551aada55031c9d0aad49c937a81a89d3b75d",
     "references/history-retention.md": "e1d3c3f0a876441b6fbfecaf4394ae6216cf735905205ee5549a0846fb72aedb",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-format.md": "4c0c1ff62c07fbbd3c2e85320e5f74ef73ced158a0ff347c3cef22d1cd67cfa9",
-    "references/pending-task-intake.md": "90c0b10fa65b9c32268fe5845cbe7e67300e8485f194fb55f5c9edfd01878ed4",
+    "references/pending-task-intake.md": "8650a0ec05a08d63f3cd9a2e8bddcbd17a9955807f3355ca7bc1cbe09b9eaf45",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "569717e9ad248cce436f561894db74bfcb2a6b3fa66feb8a2e9229c088153b21",
     "references/run-workspaces.md": "4855cebf6dbab798815684e12f7965c41f8c418006109d4db4810cb92f978580",

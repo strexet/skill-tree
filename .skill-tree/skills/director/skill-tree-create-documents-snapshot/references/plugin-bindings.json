@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "860555b4b768cd7d8ef708660d9ab31a1dd56a45f04ec58e8db18193a0112f96",
+  "identity": "eb50242f0c870adc108b5c58663e4fd5f918e6ea18a0ca7ee3d674aa48bd2930",
   "operation": "skill-tree-create-documents-snapshot",
   "operations": {
     "skill-tree-2d": {
@@ -3748,12 +3748,12 @@
     }
   },
   "owned_resources": {
-    "SKILL.md": "4dc71efae544bf9d2fe343696c9d1434908c5166e3dbbbfbe4f7f6bb8a16238d",
+    "SKILL.md": "60b6869554891f6d251c706c2c3de26a17e9f48e86981642123ed4094d3e2763",
     "agents/openai.yaml": "b1873ea737f49f805b86a338610e5152f2d4564ef8ebbd21b7707e628d196922",
-    "references/decision-governance.md": "b439f907bcde47001234ac4a15b5d1c28f14f4869969b2d09c4eb90b432dd43e",
+    "references/decision-governance.md": "fe1820e389145ac8af5db7625cec27917518fbbdf478c7e005c7b1e8e51e56ed",
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
-    "references/pending-task-intake.md": "90c0b10fa65b9c32268fe5845cbe7e67300e8485f194fb55f5c9edfd01878ed4",
+    "references/pending-task-intake.md": "8650a0ec05a08d63f3cd9a2e8bddcbd17a9955807f3355ca7bc1cbe09b9eaf45",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "60e485a449e9cfd5f71ed5382ad59ef1cfe5d5c7b1f7b68dbcf2212a19f146b9",
     "references/snapshot-rules.md": "18142120546fcd532e496fbd14aefbe449fa63da40cbcca577db249b91dcd30e",
