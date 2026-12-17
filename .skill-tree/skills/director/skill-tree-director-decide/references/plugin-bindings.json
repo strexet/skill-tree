@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "2f5d6aab81210ff634e693a62eb1d6b619f8542a9bcf3d05f0443864c7a95cbd",
+  "identity": "956ddafa1ea89cb9c02877240e5b81a2737d1b145de054351a59ab1ce5291e79",
   "operation": "skill-tree-director-decide",
   "operations": {
     "skill-tree-2d": {
@@ -3763,7 +3763,7 @@
     "references/pending-task-intake.md": "372b1a0b07cc2a5c5f5b66cd727562532bb160e56e93059bd2a8abc58bc5e9f3",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/pr-review-cycle.md": "d91001cb9858c648988f16ceb5ec6796a4b6df1ee9f431fc35941b3f6aba5b8d",
-    "references/project-profile.md": "9cfad1c1569a5ee1a02489a075ac984b1a32508c4319db6e4ef6ce77390194cd",
+    "references/project-profile.md": "effd038f2d118a4745f5e5862b08af5d26718a12ed47969324c42577cdaec450",
     "references/run-workspaces.md": "bba150f423e397623b6753f68ffca3c5afe013b32cfc20bb90c2aa56a19c2431",
     "references/validation-policy.md": "438d22ee58956111fdca317290979e020c31560e4fcfd1563aaf2f9e8e43add8",
     "references/workflow-metadata.md": "7256d24801ee56a56b073bb9654c04ee661402d44fddf5b5bf6dfdb73b8e567e",
