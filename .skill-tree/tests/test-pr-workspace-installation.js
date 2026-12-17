@@ -113,9 +113,15 @@ test('the installed Full Cycle preserves the attached qualification on resume',t
  run('git',['init','-b','develop',root]);
  run(process.execPath,[cli,'--target',root,'--only','codex','--flavor','general','--skills','skill-tree-full-cycle']);
  const helper=path.join(root,'.agents/skills/skill-tree-full-cycle/scripts/pr-review-state.py');
- const output=run('python3',['-B',path.join(core,'tests/test-pr-review-cycle.py'),
-  'FullCycleQualificationTests.test_pr25_blocks_without_suite_then_merges_after_current_pass',
-  'FullCycleQualificationTests.test_standalone_gate_and_exact_legacy_adoption'],
-  {cwd:root,timeout:120000,env:{...process.env,SKILL_TREE_FIXTURE_REVIEW_HELPER:helper,GIT_CONFIG_GLOBAL:os.devNull}});
- assert.equal(output,'');
+ // Each scenario creates and cleans up a separate repository. Bound each invocation independently.
+ const suite = path.join(core, 'tests/test-pr-review-cycle.py');
+ const env = {...process.env, SKILL_TREE_FIXTURE_REVIEW_HELPER: helper, GIT_CONFIG_GLOBAL: os.devNull};
+ for (const scenario of [
+   'FullCycleQualificationTests.test_pr25_blocks_without_suite_then_merges_after_current_pass',
+   'FullCycleQualificationTests.test_standalone_gate_and_exact_legacy_adoption',
+ ]) {
+   t.diagnostic('Running ' + scenario);
+   const output = run('python3', ['-B', suite, scenario], {cwd: root, timeout: 120000, env});
+   assert.equal(output, '');
+ }
 });
