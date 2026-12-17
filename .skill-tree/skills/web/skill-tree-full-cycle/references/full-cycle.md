@@ -38,7 +38,7 @@ python3 scripts/workflow-state.py process "$canonical" --standalone --proposal-s
 python3 scripts/workflow-state.py start "$canonical" --standalone --mode all --input start.json
 ```
 
-After registration, use the returned `WR-` identity as `$run_id`. Run profile preparation only for a pending profile handoff. Continue the same run with `advance`. Never combine `--run-id` with `--standalone`.
+After registration, use the returned `WR-` identity as `$run_id`. For the [owner update](decision-governance.md#visible-owner-handoff), name the run from the selected task or group. Read the subject of the recorded `workspace.base_commit` before mentioning the starting commit. Run profile preparation only for a pending profile handoff. Continue the same run with `advance`. Never combine `--run-id` with `--standalone`.
 
 ```sh
 python3 scripts/workflow-state.py prepare-worktree-profile "$worktree" --run-id "$run_id"

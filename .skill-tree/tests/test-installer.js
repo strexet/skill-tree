@@ -109,6 +109,7 @@ test("bridge insertion is idempotent and creates backup on second write", () => 
   assert.equal(result.status, 0, result.stderr);
   const text = fs.readFileSync(path.join(target, "AGENTS.md"), "utf8");
   assert.equal((text.match(/BEGIN skill-tree-skills/g) || []).length, 1);
+  assert.match(text, /task title.*run name.*commit subject.*72.*…/);
   assert.ok(text.includes("Keep me."));
   assert.ok(fs.existsSync(path.join(target, ".skill-tree/installation/.backups")));
 });

@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "95ad55e40194080bb43693879246dc5ef3415ae40e36c5d202fddcea3d20cfa9",
+  "identity": "b742174f61668b45eb7e292f37eafe98586b5f03d7aa1cdd5f4e3b9d63517b96",
   "operation": "skill-tree-repo-documentation-audit",
   "operations": {
     "skill-tree-2d": {
@@ -3748,15 +3748,15 @@
     }
   },
   "owned_resources": {
-    "SKILL.md": "7e97256be7a3b79b97d3d0224e395c18f9b65c2deb49ead7a90ecaa28c7b1663",
+    "SKILL.md": "f233eb5094ae5e237fdf709f734cbd755de258f28c0bc86f1010d8a6f4c5da04",
     "agents/openai.yaml": "40947933cacc3e81c71d29470d86410e37d15cf829d58c1fdb9b734175a4f5a0",
-    "references/decision-governance.md": "b439f907bcde47001234ac4a15b5d1c28f14f4869969b2d09c4eb90b432dd43e",
+    "references/decision-governance.md": "fe1820e389145ac8af5db7625cec27917518fbbdf478c7e005c7b1e8e51e56ed",
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
     "references/documentation-output-contract.md": "2aca95b856ba3813171cc64c80f9f1d88cbfa9788703df7cd4497032adbfbfab",
     "references/history-retention.md": "e1d3c3f0a876441b6fbfecaf4394ae6216cf735905205ee5549a0846fb72aedb",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-format.md": "4c0c1ff62c07fbbd3c2e85320e5f74ef73ced158a0ff347c3cef22d1cd67cfa9",
-    "references/pending-task-intake.md": "90c0b10fa65b9c32268fe5845cbe7e67300e8485f194fb55f5c9edfd01878ed4",
+    "references/pending-task-intake.md": "8650a0ec05a08d63f3cd9a2e8bddcbd17a9955807f3355ca7bc1cbe09b9eaf45",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "60e485a449e9cfd5f71ed5382ad59ef1cfe5d5c7b1f7b68dbcf2212a19f146b9",
     "references/repository-discovery-checklist.md": "a112230c076fea515c437e3e7407c575ee6690d772eaa28e68f80c720c7a621c",

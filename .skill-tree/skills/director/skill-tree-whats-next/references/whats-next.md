@@ -4,6 +4,8 @@ Match the request by meaning. Common questions concern current work, remaining t
 
 ## Current workflow
 
+Use the [owner message rules](decision-governance.md#visible-owner-handoff) for every status and choice. Use `run_title` for the run, `task_titles` for the selected work and `display_title` for Future rows and recommendations. A null label requires source inspection. Resolve selections with the full title or exact ID.
+
 Resolve the current project and canonical queue from the conversation, registered workspace or installed project. A Director workspace first selects the exact child project through the existing read-only routing. A worktree uses the registered canonical queue.
 
 Run the installed helper with `python3 -B scripts/whats-next.py <project>`. Supply an exact `--orchestration-id` from the active conversation to read a research, planning, decision or review frontier. Supply an exact `--run-id` to inspect a specific controller. A linked worktree can identify the current run through the locator. When multiple unfinished workflows apply, present the exact choices and request a selection. Report unavailable scope or state as a prerequisite.

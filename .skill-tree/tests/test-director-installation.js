@@ -188,7 +188,16 @@ test('dedicated launcher guides fresh implementation and upgrades owned prior te
   assert.ok(bridge.startsWith(prefix));
   assert.match(bridge, /skill-tree-full-cycle/);
 
-  const withoutGuidance = text => text.split('\n').filter(line =>
+  // The preceding owned launcher and routing block have no message rule.
+  const previous = text => text.split('\n').filter(line => !line.includes('commit subject')).join('\n');
+  for (const text of [guided, bridge]) assert.match(text, /task title.*run name.*commit subject.*72.*…/);
+  write(project, launcher, previous(guided));
+  write(project, instructions, previous(bridge));
+  pass(install());
+  assert.equal(read(project, launcher).toString('utf8'), guided);
+  assert.equal(read(project, instructions).toString('utf8'), bridge);
+
+  const withoutGuidance = text => previous(text).split('\n').filter(line =>
     !line.startsWith('For fresh managed implementation, preview Full Cycle')
     && !line.startsWith('For queue-only intake, use')
     && !line.startsWith('Resolve `setup_entry` relative to `.skill-tree/.director`')
