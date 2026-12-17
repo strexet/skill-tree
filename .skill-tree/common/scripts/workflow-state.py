@@ -1379,6 +1379,80 @@ def intake(store,payload):
         return result
 
 
+PENDING_REVISION_FIELDS = {'description':'Description', 'expected_behavior':'Expected behavior',
+                           'context':'Current context'}
+
+
+def pending_revise(store, payload):
+    """Edit one open entry under the queue lock without changing the intake receipt."""
+    required = {'pending_id', 'expected_source_hash'}
+    editable = {'title', PENDING_DEPENDENCY_FIELD, *PENDING_REVISION_FIELDS}
+    if (not isinstance(payload, dict) or not required < set(payload) or set(payload)-required-editable
+            or not valid_id(payload['pending_id'], 'P') or not payload['expected_source_hash']):
+        raise WorkflowError('Pending revision requires an exact P-ID, current expected_source_hash and editable fields')
+    pid = payload['pending_id']
+    with store.lock():
+        store.guard(payload['expected_source_hash'])
+        text = store.text()
+        tasks = parse(text)
+        task = next((t for t in tasks if t['queue']=='Pending Queue' and t['id']==pid), None)
+        if task is None:
+            raise WorkflowError('Select an existing Pending item by exact P-ID')
+        meta = {k:task[k] for k in FIELDS+OPTIONAL_FIELDS if k in task}
+        if PENDING_DEPENDENCY_FIELD in payload:
+            edges = payload[PENDING_DEPENDENCY_FIELD]
+            meta[PENDING_DEPENDENCY_FIELD] = edges
+            validate_metadata(meta, task['queue'])
+            graph = {t['id']:t.get(PENDING_DEPENDENCY_FIELD,[]) for t in tasks if t['queue']=='Pending Queue'}
+            if set(edges)-graph.keys()-set(graph[pid]):
+                raise WorkflowError('New Pending prerequisites must be current exact P-IDs')
+            graph[pid] = edges
+            validate_dependency_graph(graph, {p for ids in graph.values() for p in ids if p not in graph})
+            if not edges:
+                meta.pop(PENDING_DEPENDENCY_FIELD)
+        title = payload.get('title', task['title'])
+        if not isinstance(title, str) or not title.strip() or len(title.splitlines())!=1 or title!=title.strip():
+            raise WorkflowError('Pending title requires one nonempty line')
+        if title!=task['title'] and any(t['id']!=pid and normalized(t['title'])==normalized(title) for t in tasks):
+            raise WorkflowError('Pending title duplicates another task')
+        if 'title' in payload:
+            assert_prose(title)
+        body = re.sub(r'^###[^\n]+\n\s*```yaml\n.*?\n```\s*',
+                      '', task['body'], count=1, flags=re.S)
+        for key, label in PENDING_REVISION_FIELDS.items():
+            if key not in payload:
+                continue
+            value = payload[key]
+            if not isinstance(value, str) or not value.strip():
+                raise WorkflowError('Pending revision requires nonempty '+key)
+            section = label+':\n'+intake_bullets(value)+'\n\n'
+            assert_prose(section)
+            matches = list(re.finditer(r'(?m)^'+re.escape(label)+r':[ \t]*\n',body))
+            if len(matches)>1:
+                raise WorkflowError('Ambiguous Pending section: '+label)
+            if matches:
+                match = matches[0]
+                tail = body[match.end():]
+                boundary = re.search(r'(?m)^[^ \t\n-][^\n]*:[ \t]*$|^#{1,6} ',tail)
+                body = body[:match.start()]+section+(tail[boundary.start():] if boundary else '')
+            else:
+                body = body.rstrip()+'\n\n'+section
+        lines = text.splitlines(keepends=True)
+        lines[task['start']:task['end']] = [render(title,meta,body)]
+        updated = ''.join(lines)
+        after = parse(updated)
+        if ([(t['id'],t['queue']) for t in tasks]!=[(t['id'],t['queue']) for t in after]
+                or any(old['body']!=new['body'] for old,new in zip(tasks,after) if old['id']!=pid)):
+            raise WorkflowError('Pending revision cannot change another task or queue boundary')
+        result = {'pending_id':pid, 'changed_fields':sorted(set(payload)-required),
+                  'source_before':payload['expected_source_hash']}
+        writes = revision_queue_writes(store, result, updated)
+        store.guard(payload['expected_source_hash'])
+        store.commit(writes)
+        return result
+
+
+
 WORKFLOW_ERRORS = '.skill-tree/history/workflow-errors/'
 
 
@@ -13141,10 +13215,10 @@ def clarification_revise(store,record,payload,base_text=None):
     revision_fingerprints={tid:{'before':{'semantic_fingerprint':before_semantics[tid],'content_fingerprint':before_baselines[tid]['content_hash']},'after':{'semantic_fingerprint':after_semantics[tid],'content_fingerprint':baselines[tid]['content_hash']}} for tid in record['task_ids']}
     record['task_revisions'].append({'id':identity('TR'),'task_ids':[tid for tid in record['task_ids'] if tid in seen],'task_fingerprints':revision_fingerprints,'content_changed_task_ids':[tid for tid in record['task_ids'] if before_baselines[tid]['content_hash']!=baselines[tid]['content_hash']],'source_before':digest(old_text.encode()),'source_after':digest(text.encode()),'changed_fields':{key:sorted(value) for key,value in changed.items()},'recorded_at':now()})
     record['task_revisions'][-1].update(applied_answers=applied,stale_sessions=stale)
-    return _clarification_queue_writes(store,record,text,persisted)
+    return revision_queue_writes(store,record,text,persisted)
 
 
-def _clarification_queue_writes(store,record,text,persisted=None):
+def revision_queue_writes(store,record,text,persisted=None):
     if persisted is None:
         neutral=Store(store.root,allow_unselected=True,neutral=True)
         state=neutral.load()
@@ -13195,7 +13269,7 @@ def clarification_mutate(store,command,payload):
             record['stale_facts']=clarification_stale_facts(store,record)
             if record['stale_facts']:record.update(state='blocked',clarity=None,confirmation=None,next_action='Research changed or unavailable source facts in the original execution checkout: '+', '.join(record['stale_facts']))
         elif any(baselines[tid]['content_hash']!=record['baselines'][tid]['content_hash'] for tid in record['task_ids']):raise WorkflowError('Selected task source changed; resume clarification to reconcile drift')
-        writes=_clarification_queue_writes(store,record,reopened) if reopened else None
+        writes=revision_queue_writes(store,record,reopened) if reopened else None
         if command=='clarify-round':
             if record['state']=='complete':raise WorkflowError('Completed clarification requires semantic drift before another round')
             clarification_round(store,record,payload)
@@ -13238,7 +13312,7 @@ def clarification_mutate(store,command,payload):
             record.update(state='complete',next_action='Report clarification acceptance; wait for a separate implementation instruction')
             if record['confirmation'].get('wording_approved') is False:
                 record['next_action']='Report the recorded advance answers without claiming wording approval. Await a separate implementation instruction.'
-            if application:writes=_clarification_queue_writes(store,record,application.finalize(store,record,frames))
+            if application:writes=revision_queue_writes(store,record,application.finalize(store,record,frames))
         elif command=='clarify-switch-mode':
             if clarification_pending_decisions(store,record):raise WorkflowError('Reconcile or cancel the original pending delegated decision before switching mode')
             if application:
@@ -13834,7 +13908,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted(CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'pending-revise'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
@@ -13928,9 +14002,13 @@ def dispatch_command(args):
             payload=json.loads(args.input.read_text()) if args.input else {}
             print(dump(completion_prose_preview(payload)),end='')
             return 0
+        if cmd=='pending-revise':
+            if args.run_id or args.names is not None or args.id or args.apply or not args.input:
+                raise WorkflowError('Pending revision requires queue-only input without a run or other selectors')
+            args.standalone=True
         if args.standalone and cmd in READ_ONLY_RUN_LISTINGS and not args.run_id:
             raise WorkflowError(f'The read-only {cmd} command needs no standalone routing; omit --standalone')
-        if args.standalone and (cmd not in {'intake','capture-error','process','start','begin','implemented','prepare-check',
+        if args.standalone and (cmd not in {'pending-revise','intake','capture-error','process','start','begin','implemented','prepare-check',
                 'record-check','reconcile-check','resume-task','complete'} or args.run_id):
             raise WorkflowError('Standalone routing requires a scoped standalone command without a run ID')
         if cmd == 'capture-error' and (not args.standalone or args.id or args.names is not None or args.apply):
@@ -13941,7 +14019,7 @@ def dispatch_command(args):
             if args.run_id or args.names is not None or args.apply or (args.id and cmd!='start'):
                 raise WorkflowError('Directed dispatch cannot infer a child or select another run')
             store=Store(args.root,allow_unselected=True,neutral=True)
-        routed_commands={'intake','capture-error','process','start','begin'}|BACKLOG_COMMANDS
+        routed_commands={'pending-revise','intake','capture-error','process','start','begin'}|BACKLOG_COMMANDS
         if args.direct_project and cmd not in routed_commands:
             raise WorkflowError('Direct project routing requires an applicable project queue operation')
         directed_request=cmd in {'intake','process','start'} and 'director_dispatch' in payload
@@ -14015,6 +14093,7 @@ def dispatch_command(args):
             helper=owned_module('skill_tree_task_grouping_migration',Path(__file__).with_name('task-grouping-migration.py'))
             helper.wf=SimpleNamespace(**globals())
             result=helper.migrate(store,cmd,payload)
+        elif cmd=='pending-revise':result=pending_revise(store,payload)
         elif cmd=='intake':result=intake(store,payload)
         elif cmd=='capture-error':result=capture_error(store,payload)
         elif cmd in BACKLOG_COMMANDS:
