@@ -2084,6 +2084,16 @@ def process(store,payload,*,reviewed_proposal=None):
             diagnostics = processing_diagnostics(store, payload, text)
             if diagnostics:
                 raise WorkflowError('The reviewed Processing proposal requires repair: ' + diagnostics[0]['message'])
+        if not dispatch:
+            for task in resolve(parse(text),payload.get('selectors',[]),'Pending Queue'):
+                for batch in task.get('intake_batch_ids',[]):
+                    relative=intake_receipt_path(batch)
+                    expected=file_hash(store.owned(relative))
+                    origin=read_intake_receipt(store,batch)
+                    if not origin or not any(item['id']==task['id'] for item in origin['items']):
+                        raise WorkflowError('Original canonical intake batch receipt is unavailable or changed: '+batch)
+                    store.expect_unchanged(relative,expected)
+                    store._future_receipts.add(relative)
         if due:hook_admission(store,scope={'kind':'pending','pending_ids':due})
         if application:application.guard_publication(store,payload,prepared)
         before_text=text;text,receipt=_processing_proposal(store,payload,text,state,assigned,pr)

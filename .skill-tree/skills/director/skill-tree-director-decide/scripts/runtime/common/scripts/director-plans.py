@@ -185,6 +185,19 @@ def compile_child_batch(child, effects, core=None):
 
 def compile_child(candidate, child, effects, resolve_child, core=None):
     require(isinstance(child, dict), 'Child selection requires existing task or bounded intake')
+    if 'pending_items' in child:
+        fields(child,{'pending_items'})
+        rows=child['pending_items']
+        require(set(effects)=={'process'} and isinstance(rows,list) and rows,
+                'Earlier Pending selections require process-only authority')
+        seen=set()
+        for row in rows:
+            fields(row,{'task_id','body_sha256'})
+            require(task_id(row['task_id'],{'P'}) and row['task_id'] not in seen and matches(row['body_sha256'],SHA)
+                    and resolve_child(deepcopy(candidate),deepcopy(row))==row,
+                    'Select distinct current Pending definitions in the assigned queue')
+            seen.add(row['task_id'])
+        return deepcopy(child)
     if 'task_id' in child:
         fields(child, {'task_id', 'body_sha256'})
         require(task_id(child['task_id'], {'P', 'T'}) and matches(child['body_sha256'], SHA),
@@ -273,6 +286,8 @@ def ordered_assignments(assignments):
     require(len(identities) == len(assignments), 'Duplicate assignment identity')
     children = [(item['area']['queue_id'], item['child'].get('task_id', item['child'].get('intake_batch_id')))
                 for item in assignments if {'task_id', 'intake_batch_id'} & item['child'].keys()]
+    children.extend((item['area']['queue_id'],row['task_id']) for item in assignments
+                    for row in item['child'].get('pending_items',[]))
     require(len(set(children)) == len(children), 'An exact child task can have only one assignment in this plan')
     for assignment in assignments:
         require(set(assignment['depends_on']) <= identities.keys(),

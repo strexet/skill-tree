@@ -759,7 +759,7 @@ class DirectorRun:
                         for resource in item['resources']}
             resource_waits = sorted(reserved.intersection(spec['resources']))
             recorded = {operation for operation, entry in operations.items() if entry['status'] == 'recorded'}
-            can_process = task.startswith('P-') or (not task and 'intake' in recorded)
+            can_process = 'pending_items' in spec['child'] or task.startswith('P-') or (not task and 'intake' in recorded)
             can_start = task.startswith('T-') or 'process' in recorded
             for operation, prerequisite in (('intake', not task), ('process', can_process), ('start', can_start)):
                 if (prerequisite and EFFECTS[operation] in state['authority'][name]
@@ -1578,6 +1578,29 @@ class DirectorRun:
             D._object(requested, {'expected_source_hash'})
             D._require('task_id' not in spec['child'], 'The frozen assignment already owns an existing child task')
             return {**requested, **D.WF.director_intake_request(spec['child'])}, None
+        if 'pending_items' in spec['child']:
+            D._require(operation=='process' and set(spec['effects'])=={'process'},
+                       'Earlier Pending items require exact process-only authority')
+            D._object(requested,{'expected_source_hash','selectors','dispositions','tasks'})
+            frozen=spec['child']['pending_items']
+            ids=[row['task_id'] for row in frozen]
+            D._require(ids and len(ids)==len(set(ids)) and requested['selectors']==ids
+                       and isinstance(requested['dispositions'],dict) and set(requested['dispositions'])==set(ids)
+                       and isinstance(requested['tasks'],list)
+                       and D._digest({k:v for k,v in requested.items() if k!='expected_source_hash'})==process_sha,
+                       'Use the exact owner-approved Pending selection and proposal')
+            if not original_exists:
+                text=child.text()
+                D._require(D.WF.digest(text.encode())==requested['expected_source_hash'],'The inspected child queue changed')
+                rows=D.WF.resolve(D.WF.parse(text),ids,'Pending Queue')
+                D._require(all(D.WF.digest(task['body'].encode())==row['body_sha256'] for task,row in zip(rows,frozen)),
+                           'A selected Pending definition changed')
+            for item in requested['tasks']:
+                self._scope_processed_task(item,spec,batch=True)
+                origins=item['parent_pending_ids']
+                D._require(isinstance(origins,list) and origins and all(pid in ids for pid in origins),
+                           'A promoted task must originate in the exact Pending selection')
+            return requested,None
         if 'items' in spec['child']:
             D._require(operation == 'process', 'Batch queue effects require separate implementation authority')
             return self._batch_process_request(requested, spec, record, process_sha)
@@ -1828,7 +1851,7 @@ class DirectorRun:
             result_ids = {key: result[key] for key in ('id', 'created_ids', 'workspace_state') if key in result}
             if operation == 'start' and D.WF.workspaces.initial_profile_pending(result):
                 result_ids['initial_profile_required'] = True
-            batch = 'items' in spec['child']
+            batch = bool({'items','pending_items'} & spec['child'].keys())
             if batch:
                 result_ids.update(self._batch_dispatched_result(operation, request, result, observed['receipt']))
             elif operation == 'process':
@@ -1868,7 +1891,7 @@ class DirectorRun:
                         child_ids['intake_batch_id'] = result['id']
                     else:
                         child_ids.update(processing_run_id=result['id'], task_ids=result['created_ids'])
-                    partition = current['assignments'][name]['dispatches']['intake']['result'].get('full_cycle_partition')
+                    partition = current['assignments'][name]['dispatches'].get('intake',{}).get('result',{}).get('full_cycle_partition')
                     if partition:
                         child_ids['full_cycle_partition'] = partition
                 elif operation == 'intake':

@@ -119,3 +119,7 @@ An explicit manual session can preserve an advance instruction to record owner a
 Pending and Ready headers accept an optional external_prerequisites list. Supply a unique reference and reason per outstanding condition. Processing preserves the union across contributing requests. A pending external condition blocks selection and launch, including required dependencies and Director assignments.
 
 Use satisfy-prerequisite at the original queue with task_id, reference, expected_source_hash and evidence. Evidence requires kind owner-message and an explicit owner reference. A successful operation records the full condition and evidence under the external-prerequisites history directory and removes only the satisfied condition from the open list. Retry the original request to recover a missing acknowledgement. Completion in another repository grants no implicit satisfaction.
+
+## Process existing Pending selections
+
+Director plans can select pending_items with an ordered list of exact task_id and body_sha256 pairs. Each selected entry must belong to the same canonical queue. Use process as the sole assignment effect. Approve the exact selectors, dispositions and tasks together. The current queue hash accompanies dispatch. Core verifies original intake membership for each batched item. Different intake batches and individual requests can share one selection. Existing partition authority remains mandatory.
