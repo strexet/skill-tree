@@ -92,6 +92,32 @@ Continue at implementation with only the exact prioritized IDs produced from the
    On a directed launch, give the selected assignment an explicit `delivery` grant at `run-start` with `full_cycle_delivery:true`. The Director binds the target, remote and separate merge permission. Never supply delivery grants in `run-dispatch` request JSON. Set `branch` under the [branch naming rule](run-workspaces.md#name-a-new-branch) for the entire change, for example `bugfix/restore-login`. Keep tool names and task identifiers out of branch prefixes. Retain the exact run ID. Record the original direct authorization for the selected repository and target in `delivery_authorization` when starting the run. On resume, verify the exact run and workspace before claiming work or creating another branch.
 3. Advance the admitted controller through every scoped root and required dependency. Give the executor the current `worker_brief` from the implementation handoff. Prepare the exact worker check attempt before execution. Keep coordinator-owned boundary checks and publication suites in the declared validation phases. Use the normal leaf planning, checks, review and acceptance. Resolve required stops at the recorded checkpoint. Finish implementation only when the controller reports current acceptance for the entire admitted scope.
 
+### Withdraw standalone work
+
+Record the owner decision for each withdrawn task with `complete`. Supply the exact `task_id`, a nonempty `outcome` explaining the reason and the applicable disposition `cancelled`, `superseded` or `merged`. For example, a replacement request can retire an admitted task with the following payload.
+
+```json
+{"task_id":"T-<uuid>","disposition":"superseded","outcome":"The owner replaced the proposed change."}
+```
+
+Use the selected worktree for task outcomes and finish. Repeat the first command with a separate payload for each withdrawal. Inspect the checkpoint with `read` when needed.
+
+```sh
+python3 scripts/workflow-state.py complete "$worktree" --run-id "$run_id" --input withdrawal.json
+python3 scripts/workflow-state.py read "$worktree" --run-id "$run_id"
+python3 scripts/workflow-state.py finish "$worktree" --run-id "$run_id"
+```
+
+All roots and required descendants need terminal outcomes. A withdrawn prerequisite cannot satisfy a dependency for completion. In a mixed run, continue the ordinary implementation, source checks, acceptance and delivery for completed work. Follow the [check reconciliation steps](workflow-metadata.md#reconcile-an-interrupted-check) for a reported attempt. Recover a prepared task commit with the original `complete` request before withdrawal.
+
+When the standalone run has no completed work or new commits, `finish` records `implementation: withdrawn`, releases claims and writes the run summary without publishing. For the withdrawn result only, leave the checkout and run cleanup from the canonical project.
+
+```sh
+python3 scripts/workflow-state.py cleanup-worktree "$canonical" --run-id "$run_id"
+```
+
+[Worktree cleanup](run-workspaces.md#withdrawn-worktree-cleanup) checks the branch against the recorded base and reports extra commits. A deferred result preserves work for inspection. The sole directed cancellation route retains the dedicated child receipt.
+
 ### Optional isolated task wave
 
 For an explicitly approved same-project wave with at least two exact Ready roots, include `"full_cycle_wave": {"slots": 2}` in the original Full Cycle Start input. Keep the exact `snapshot_ids`, queue hash and original publication authorization. The controller owns the complete scope, coordinator branch and single PR.
