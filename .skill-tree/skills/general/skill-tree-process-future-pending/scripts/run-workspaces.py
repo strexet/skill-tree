@@ -295,7 +295,7 @@ def validate_registry(registry):
     if not isinstance(archived, dict) or set(archived) & set(registry['runs']):
         raise RunError('Historical partial finishes must remain outside the live run registry')
     for rid, entry in archived.items():
-        if (not isinstance(entry, dict) or entry.get('status') != 'partially-completed'
+        if (not isinstance(entry, dict) or entry.get('status') not in ('partially-completed','released')
                 or not isinstance(entry.get('checkpoint'), dict) or entry['checkpoint'].get('id') != rid
                 or not re.fullmatch(r'[a-f0-9]{64}', entry.get('receipt_sha256', ''))):
             raise RunError('Invalid historical partial finish reference')
@@ -327,7 +327,7 @@ def project(store, state):
             raise RunError('Multiple runs exist; select --run-id explicitly')
         rid = choices[0] if len(choices) == 1 else None
     if rid in registry.get('archived_runs', {}):
-        raise RunError('The selected run is partially closed; inspect the historical result')
+        raise RunError('The selected run is partially closed or released; inspect the historical result')
     if rid and rid not in registry['runs']:
         raise RunError('Unknown run ID')
     store.selected_run_id = rid

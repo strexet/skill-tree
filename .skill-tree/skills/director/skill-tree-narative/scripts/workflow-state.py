@@ -822,7 +822,7 @@ class Store:
         for write in record['writes']:
             check_target(write)
         owner = record.get('local_delivery') or {}
-        if owner.get('action') == 'partial-finish' and any(write['path'] == FUTURE_STATE for write in record['writes']):
+        if owner.get('action') in {'partial-finish','release-run'} and any(write['path'] == FUTURE_STATE for write in record['writes']):
             partial_retire_locator(self,record)
         for write in record['writes']:
             check_reads()
@@ -6242,15 +6242,16 @@ def historical_runs(registry):
             **registry.get('runs', {})}
 
 
-def partial_finish_receipt_path(run_id):
-    return '.skill-tree/history/runs/run-' + run_id.lower() + '-partial-finish.json'
+def partial_finish_receipt_path(run_id, released=False):
+    suffix='-release.json' if released else '-partial-finish.json'
+    return '.skill-tree/history/runs/run-' + run_id.lower() + suffix
 
 
 def partial_finished(store, registry):
     entry = (registry or {}).get('archived_runs', {}).get(store.run_id)
     if entry is None:
         return None
-    relative = partial_finish_receipt_path(store.run_id)
+    relative = partial_finish_receipt_path(store.run_id,entry.get('status')=='released')
     path = store.owned(relative)
     if not path.is_file() or path.is_symlink() or file_hash(path) != entry['receipt_sha256']:
         raise WorkflowError('The original partial finish receipt is missing or changed')
@@ -6364,11 +6365,21 @@ def partial_finish_evidence_fingerprints(store, run):
     return result
 
 
-def partial_finish_observation(store, text, state):
+def partial_finish_observation(store, text, state, *, release=False, director=None):
     rid = store.run_id
     registry = state.get('run_registry') or {}
     run = registry.get('runs', {}).get(rid)
-    if (not run or run['mode'] != 'all' or run.get('implementation_operation') != 'implement-all'
+    if release:
+        if (not run or run.get('phase') not in {'stopped','blocked'} or not run.get('stop_reason')
+                or run.get('maintenance') or run.get('workspace_state')!='ready'
+                or workspaces.initial_profile_pending(run) or run.get('completion_refs') or run.get('completed_ids')
+                or any(row.get('run_id')==rid for row in store.outcomes())
+                or run.get('delivery',{}).get('implementation')!='in-progress'
+                or run.get('delivery',{}).get('publication')!='not-requested'):
+            raise WorkflowError('Release requires an exact stopped or blocked workspace without outcomes or publication')
+        if workspaces.director_dispatched(run) != bool(director):
+            raise WorkflowError('Use the original Director assignment to release a directed run')
+    elif (not run or run['mode'] != 'all' or run.get('implementation_operation') != 'implement-all'
             or run['phase'] != 'stopped' or not run.get('stop_reason') or run.get('maintenance')
             or not run.get('workspace') or workspaces.initial_profile_pending(run)
             or run.get('delivery', {}).get('implementation') != 'in-progress'):
@@ -6399,7 +6410,7 @@ def partial_finish_observation(store, text, state):
         raise WorkflowError('Partial finish workspace branch changed')
     workspaces.unfinished(path)
     store.source_root = path
-    accepted, tip = partial_finish_outcomes(store, registry, run, checkout)
+    accepted, tip = ([],workspace['base_commit']) if release else partial_finish_outcomes(store, registry, run, checkout)
     required = list(dict.fromkeys(run['snapshot']+run['required_ids']))
     if set(run['completed_ids'])-set(required):
         raise WorkflowError('Accepted outcomes exceed the frozen controller scope')
@@ -6409,6 +6420,8 @@ def partial_finish_observation(store, text, state):
     if not remaining or set(remaining)-set(claims):
         raise WorkflowError('Partial finish requires unfinished work claimed by the selected run')
     tasks = {task['id']:task for task in parse(text)}
+    if release and any(tasks.get(tid,{}).get('status')!='Ready' for tid in claims):
+        raise WorkflowError('Release preserves only the exact Ready tasks')
     if any(tid not in tasks or tasks[tid]['queue'] != 'Prioritized Next Changes' for tid in claims):
         raise WorkflowError('Partial finish cannot preserve unfinished queue identities')
     progress = {tid: entry for tid, entry in state['task_progress'].items() if entry.get('run_id') == rid}
@@ -6460,7 +6473,7 @@ def partial_retire_locator(store, journal):
     rid = owner['run_id']
     locator = workspaces.runtime(store.root)
     receipts = [json.loads(write['content']) for write in journal['writes']
-                if write['path'] == partial_finish_receipt_path(rid)]
+                if write['path'] == partial_finish_receipt_path(rid,owner.get('action')=='release-run')]
     if (len(receipts) != 1 or not locator or locator['queue_id'] != receipts[0].get('queue_id')
             or receipts[0].get('request_sha256') != owner['request_sha256']):
         raise WorkflowError('Partial finish journal differs from the exact original worktree handoff')
@@ -6498,13 +6511,27 @@ def partial_retire_locator(store, journal):
         workspaces.atomic(workspaces.runtime_file(store.root), locator)
 
 
-def partial_finish(store, command, payload):
+def release_run(store, payload, *, director=None):
+    if not isinstance(payload,dict) or payload.get('action') not in {'preview','apply'}:
+        raise WorkflowError('Use release-run with action preview or apply')
+    if payload['action']=='preview':
+        if set(payload)!={'action'}:
+            raise WorkflowError('Release preview requires only the selected run')
+        return partial_finish(store,'partial-finish-preview',{},release=True,director=director)
+    required={'action','expected_preview_sha256','reason','owner_instruction'}
+    if set(payload)!=required or not isinstance(payload['reason'],str) or not payload['reason'].strip():
+        raise WorkflowError('Run release requires the inspected preview, owner instruction and reason')
+    return partial_finish(store,'partial-finish',{k:v for k,v in payload.items() if k!='action'},
+                          release=True,director=director)
+
+
+def partial_finish(store, command, payload, *, release=False, director=None):
     workspaces.local_git_environment()
     if not valid_id(store.run_id,'WR') or store.source_root != store.root:
         raise WorkflowError('Partial finish requires the exact --run-id and canonical repository')
     neutral = Store(store.root, neutral=True)
     neutral.run_id = store.run_id
-    allowed = {'expected_preview_sha256', 'owner_instruction', 'preserve_unaccepted'}
+    allowed = {'expected_preview_sha256','owner_instruction','reason' if release else 'preserve_unaccepted'}
     if command == 'partial-finish-preview':
         if payload:
             raise WorkflowError('Partial finish preview accepts only the exact run ID')
@@ -6513,15 +6540,15 @@ def partial_finish(store, command, payload):
         original = partial_finished(neutral, state.get('run_registry'))
         if original:
             return original
-        preview, _ = partial_finish_observation(neutral, text, state)
+        preview, _ = partial_finish_observation(neutral, text, state,release=release,director=director)
         return {'status': 'blocked' if preview['blockers'] else 'preview',
                 'preview_sha256': digest(dump(preview).encode()), 'preview': preview}
     if (set(payload)-allowed or not isinstance(payload.get('expected_preview_sha256'), str)
             or not isinstance(payload.get('owner_instruction'), str) or not payload['owner_instruction'].strip()
             or type(payload.get('preserve_unaccepted', False)) is not bool):
         raise WorkflowError('Partial finish requires the exact preview and explicit owner instruction')
-    request = digest(dump(payload).encode())
-    owner = {'action': 'partial-finish', 'run_id': store.run_id, 'request_sha256': request}
+    request = digest(dump({**payload,'director':director} if release else payload).encode())
+    owner = {'action': 'release-run' if release else 'partial-finish', 'run_id': store.run_id, 'request_sha256': request}
     with neutral.lock(local_delivery=owner):
         text = neutral.text()
         state = neutral.load(text)
@@ -6532,13 +6559,13 @@ def partial_finish(store, command, payload):
                 raise WorkflowError('Retry the original partial finish instruction and preview')
             return original
 
-        preview, progress = partial_finish_observation(neutral, text, state)
+        preview, progress = partial_finish_observation(neutral, text, state,release=release,director=director)
         preview_digest = digest(dump(preview).encode())
         if preview_digest != payload['expected_preview_sha256']:
             raise WorkflowError('Partial finish preview changed; inspect current state before confirming')
         if preview['blockers']:
             raise WorkflowError('Reconcile the original attempts and resource leases before partial finish')
-        if preview['requires_preservation'] and not payload.get('preserve_unaccepted'):
+        if not release and preview['requires_preservation'] and not payload.get('preserve_unaccepted'):
             raise WorkflowError('Partial finish requires explicit preservation of unaccepted work in the original worktree')
 
         rid = neutral.run_id
@@ -6547,13 +6574,15 @@ def partial_finish(store, command, payload):
                    'queue_id': registry['queue_id'], 'finished_at': now(), 'request_sha256': request,
                    'owner_instruction': payload['owner_instruction'], 'preview_sha256': preview_digest,
                    'preview': preview, 'checkpoint': checkpoint, 'archived_progress': progress}
+        if release:
+            receipt.update(status='released',reason=payload['reason'],director=director)
         body = dump(receipt)
         registry.setdefault('archived_runs', {})[rid] = {
-            'checkpoint': checkpoint, 'receipt_sha256': digest(body.encode()), 'status': 'partially-completed'}
+            'checkpoint': checkpoint, 'receipt_sha256': digest(body.encode()), 'status': receipt['status']}
         for tid in progress:
             del state['task_progress'][tid]
         neutral.selected_run_id = rid
-        neutral.save(text, state, {partial_finish_receipt_path(rid): body})
+        neutral.save(text, state, {partial_finish_receipt_path(rid,release): body})
         return receipt
 
 
@@ -6776,7 +6805,7 @@ def partial_delivery(store, command, payload):
         raise WorkflowError('Partial delivery requires the exact target and review scope')
     state = neutral.load()
     closed = partial_finished(neutral, state.get('run_registry'))
-    if not closed:
+    if not closed or closed['status']!='partially-completed':
         raise WorkflowError('Partial delivery requires an original partial-finish receipt')
     target, target_identity = partial_delivery_target(neutral,payload)
     relative = _delivery_receipt_path(closed, '-partial-delivery-' + digest(target_identity['ref'].encode())[:16])
@@ -14608,7 +14637,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'satisfy-prerequisite','pending-revise','record-external-delivery'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','intake-prose-preview','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'release-run','satisfy-prerequisite','pending-revise','record-external-delivery'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','intake-prose-preview','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
@@ -14906,6 +14935,10 @@ def dispatch_command(args):
         elif cmd=='merge-reviewed':result=merge_reviewed_controller(store,payload)
         elif cmd=='cleanup-worktree':result=cleanup_controller_worktree(store,payload)
         elif cmd in {'partial-delivery-preview','partial-delivery','partial-delivery-checks'}:result=partial_delivery(store,cmd,payload)
+        elif cmd=='release-run':
+            if not args.input or args.id or args.names is not None or args.apply:
+                raise WorkflowError('Run release requires the original --run-id and input')
+            result=release_run(store,payload)
         elif cmd in {'partial-finish-preview','partial-finish'}:result=partial_finish(store,cmd,payload)
         elif cmd=='finish':result=finish(store,payload)
         elif cmd=='audit':result=audit(store,payload,standalone=args.standalone)

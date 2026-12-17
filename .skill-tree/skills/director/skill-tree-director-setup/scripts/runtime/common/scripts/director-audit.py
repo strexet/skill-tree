@@ -400,7 +400,7 @@ def _pending_attempts(state, run_id, task_ids):
 
 
 def _parent_timeline(director):
-    events = {'run-started', 'run-paused', 'run-resumed', 'run-cancelled', 'dispatch-prepared', 'dispatch-invoking',
+    events = {'run-started', 'run-paused', 'run-resumed', 'run-cancelled', 'child-released', 'dispatch-prepared', 'dispatch-invoking',
               'dispatch-recorded', 'dispatch-failed', 'question-prepared', 'question-held', 'answer-recorded',
               'answer-delivered', 'question-failed', 'assignment-completed', 'queue-effects-completed',
               'batch-queue-effects-completed', 'batch-run-completed', 'run-completed'}

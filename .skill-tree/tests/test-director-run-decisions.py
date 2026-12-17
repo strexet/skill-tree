@@ -128,6 +128,35 @@ class RunDecisionTests(unittest.TestCase):
             self.assertEqual(datetime.fromisoformat(row['recorded_at']).tzinfo, timezone.utc)
         return records
 
+    def check_release(self,delegated):
+        if delegated:
+            self.launch['release_assignments']=['lantern']
+        self.start_child()
+        child=WF.Store(self.fixture.root,self.child_run)
+        WF.checkpoint(child,{'phase':'blocked','stop_reason':'Plan revision'})
+        parent=self.run.status({'director_run_id':self.parent_id})
+        request={'director_run_id':self.parent_id,'expected_run_sha256':parent['run_sha256'],
+                 'assignment_id':'lantern','child_run_id':self.child_run,'action':'preview',
+                 'reason':'The assignment changed'}
+        if not delegated:
+            with self.assertRaisesRegex(ValueError,'explicit owner authority'):
+                self.run.release_child(request)
+            request['owner']=dict(self.launch['owner'],reference='release-command')
+        preview=self.run.release_child(request)
+        request.update(action='apply',expected_preview_sha256=preview['preview_sha256'])
+        released=self.run.release_child(request)
+        self.assertEqual(self.run.release_child(request),released)
+        self.assertEqual(released['assignments']['lantern']['release']['reason'],request['reason'])
+        self.assertNotIn('release',released['assignments']['independent'])
+        self.assertNotIn(self.task_id,self.child().load()['run_registry']['claims'])
+        self.assertEqual(WF.select(WF.parse(self.child().text()),self.task_id)['id'],self.task_id)
+
+    def test_owner_releases_child(self):
+        self.check_release(False)
+
+    def test_delegated_child_release(self):
+        self.check_release(True)
+
     def test_answer_replays_and_releases_only_same_child_workspace(self):
         started = self.start_child()
         dirty = self.worktree / 'owned-edits.txt'
