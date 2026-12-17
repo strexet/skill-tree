@@ -201,6 +201,10 @@ def main(argv=None):
     modes.add_argument("--findings", action="store_true")
     modes.add_argument("--review-art", action="store_true")
     modes.add_argument("--provider-run", action="store_true")
+    modes.add_argument("--style", action="store_true")
+    modes.add_argument("--recovery", action="store_true")
+    modes.add_argument("--series", action="store_true")
+    modes.add_argument("--concepts", action="store_true")
     modes.add_argument("--edit-candidate", action="store_true")
     parser.add_argument("--resume")
     parser.add_argument("--save")
@@ -209,10 +213,30 @@ def main(argv=None):
         root = args.root.resolve(strict=True)
         require(root.is_dir(), "Select a project directory")
         request = object_record(args.input.read_bytes(), "2D request")
-        if args.edit_candidate:
+        production = next((name for name in ("style", "series", "recovery") if getattr(args, name)), None)
+        if production:
+            require(not (args.operation or args.resume), "Select a separate production operation")
+            response = load_resource("2d-" + production).operate(
+                root, request, load_resource("2d-provider"), load_resource("2d-images"),
+                load_resource("2d-findings"), sources)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "production report"), response)
+        elif args.concepts:
+            require(not (args.operation or args.resume), "Select concept comparison separately from routing")
+
+            def reopen_creation(saved):
+                return load_resource("2d-brief").open_brief(
+                    root, {}, saved, "create", route, load_resource("2d-canon").resolve, sources)
+
+            response = load_resource("2d-concepts").develop(
+                root, request, load_resource("2d-provider"), load_resource("2d-images"),
+                load_resource("2d-findings"), sources, reopen_creation)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "concept comparison"), response)
+        elif args.edit_candidate:
             require(not (args.operation or args.resume), "Select candidate editing separately from stage routing")
             modules = tuple(load_resource(name) for name in
-                            ("2d-images", "2d-pixels", "2d-findings", "2d-art-review", "2d-provider"))
+                            ("2d-images", "2d-pixels", "2d-findings", "2d-art-review", "2d-provider", "2d-outpaint"))
             response = load_resource("2d-edit-candidate").operate(root, request, modules, sources)
             if args.save:
                 sources.publish_record(local_path(root, args.save, "edit operation report"), response)

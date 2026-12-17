@@ -104,16 +104,49 @@ For a host image tool, use `prepare`, then `claim` with the exact request hash a
 
 ## Apply and review a pinned edit candidate
 
-Use `--edit-candidate` with an exact `edit` ID. Start with `action: "plan"`. The `spec` selects `mode` (`insert`, `repair` or `broad`), the indexed `base` as `{asset, revision}`, and the `view`, brief ID, candidate revision and literal `change_request`. Supply a pinned `base_approval` for a previously accepted revision without an indexed owner approval.
+Use `--edit-candidate` with an exact `edit` ID. Start with `action: "plan"`. The `spec` selects `mode` (`insert`, `repair`, `outpaint` or `broad`), the indexed `base` as `{asset, revision}`, and the `view`, brief ID, candidate revision and literal `change_request`. Supply a pinned `base_approval` for a previously accepted revision without an indexed owner approval.
 
 - For `insert` and `repair`, supply `destination: {mask}` with an exact pin or `destination: {description, rectangle}` with the proposed `[x, y, width, height]`. Confirm a described destination with a separate pinned `owner-placement-confirmation` record carrying `edit`, `plan_sha256` and `mask_sha256`.
 - For `insert`, pass `donor: {revision: {asset, revision}, mask}`. The donor mask selects the entire source object in source coordinates. Use `mask: null` for an isolated RGBA object. A rejected donor also requires an exact region approval carrying `region_mask_sha256`. Set `placement.origin`, `placement.size` and clockwise `placement.rotation` (0, 90, 180 or 270). An optional pinned binary `placement.occlusion` in output coordinates marks pixels where the existing foreground covers the object. Placement uses nearest-neighbor resampling and requires an RGB or RGBA source with matching color metadata.
+- For `outpaint`, give each requested edge a positive integer width in pixels. For example, `"sides": {"left": 80, "top": 32}` adds 80 columns and 32 rows. Omit unchanged edges. Use the returned `protection.canvas` and `base_offset` to request a full-size fill from the pinned base. Keep seam blending inside the new margins. Composition copies the original rectangle at native resolution and verifies every channel after export. Inspect the transitions before approval.
 - For `broad`, use a changed brief and a separate `change` containing `previous_brief`, `properties` and `reason`.
 
-Pass the returned `file` pin as `plan` for `compose`, `review` and `reopen`. For repair or broad edits, composition takes a pinned `candidate` or `provider: {attempt, request_sha256, output}` with a zero-based output index. A local repair can place a declared `fragment` as in the pixel command. Strict composition accepts a binary mask with multiple disjoint areas and verifies every protected decoded sample after lossless export. Use a new edit ID for a different composition.
+Pass the returned `file` pin as `plan` for `compose`, `review` and `reopen`. For outpainting, repair or broad edits, composition takes a pinned `candidate` or `provider: {attempt, request_sha256, output}` with a zero-based output index. A local repair can place a declared `fragment` as in the pixel command. Strict composition accepts a binary mask with multiple disjoint areas and verifies every protected decoded sample after lossless export. Use a new edit ID for a different composition.
 
 Run `review` with the exact `plan` pin to get the candidate identity and required checks. Supply pinned `visual` and `approval` records for that identity. The owner record also identifies the view, edit mode, base hash, scope hash and edit plan hash. Include an exact hash for every visual panel. The operation retains the prior revision and candidate when a check blocks promotion. Whole-image approval with all checks passing registers a new accepted revision with the reviewed parent and the candidate's findings. Subsequent edits inherit the exact accepted findings automatically.
 
 In the standalone art gate, provide `base_revision` to resolve the indexed base revision's accepted findings. The report's `candidate` must reproduce the selected base hash if supplied as `findings.prior`. Verified expansion translates whole-image regression regions by the recorded offset.
 
 Provider dispatch uses staged input bytes. The command adapter receives the staged inputs in `request`. The host operator receives staged inputs in `dispatch.execution` from the exact claim. The prepared request retains the original pins and the claim records an execution hash. Reopening retains terminal evidence and reports stale pins when the original files change.
+
+## Develop concepts from a brief
+
+Save a ready creation brief and pass the pinned file and exact draft prompt to `--provider-run`. Generate at least two alternatives at the intended size. Keep the same brief and ordered references across attempts.
+
+Run `--concepts` with the `brief` pin, `subject` (`character`, `object` or `location`), `options`, zero-based `selected` index and selection `reason`. Each option identifies a provider output with `attempt`, `request_sha256`, zero-based `output` and the matching `image` pin. Add `notes` with observations for `silhouette`, `action`, `composition`, `value`, `color` and `focus`. Inspect the images at target size before choosing. Save the comparison with `--save`.
+
+Add provider capabilities and settings to the returned `refine` specification. Generate the detail pass with the selected base. Repeat the comparison with the new provider output as `final` without notes. Include `checks` with an observed `pass` or `fail` for `silhouette`, `focus`, `material`, `contact`, `detail` and, for characters, `anatomy`. Save a successful detailed draft separately. Owner approval remains a separate decision.
+
+## Explore and transfer selected style properties
+
+Use `--style` with `mode` set to `trial`, a pinned `base`, fixed `subject` and `camera` and a `scope` such as `{"apply":{"tattoo":{"region":"left arm","treatment":"angular ink"}},"exclude":["faceted anatomy"]}`. Add the chosen provider and settings to the returned `spec` and use `--provider-run`. Compare the pair at the same size.
+
+Repeat the request with `result` identifying the observed provider image by `attempt`, `request_sha256`, zero-based `output` and `image` pin. Record pass or fail under `checks` for `identity`, `camera`, `pose`, `prop-function` and `contacts`. Include `visible` keyed by selected property and `excluded` keyed by exclusion. Pass an exclusion only when the undesired change is absent. Save the draft with `--save`.
+
+For `transfer`, also provide the `sample` image pin and an `approval` pin to a record containing exactly `kind` set to `owner-style-approval`, `sample` and `scope`. Record only an actual decision on that sample and treatment. Apply the same comparison to the transferred output. Both operations produce drafts.
+
+## Compare a cast, multiple views or character states
+
+Use `--series` with `identities` keyed by subject and a list of `panels`. Declare a distinct `face` cue and expected `landmarks`, `silhouette`, `clothing`, `materials` and `asymmetry` for every subject. Add properties such as equipment or glow as needed. Use consistent descriptive terms.
+
+For each panel provide an `image` pin, `identity`, `state`, `camera`, `light`, positive numeric `scale` and `pose`. Declare intended differences in `changes` before reviewing the image. For example, use `{"equipment":"lamp","glow":"blue"}` for a night form. Record all visible traits in `observed`. The report compares supplied observations. A reviewer must inspect the images.
+
+Use a neutral first panel as the measurement reference. Different framing dimensions, camera, scale, light or pose leave landmark comparison unresolved, even in a 1:1 montage. Use `pose` equal to `neutral` for comparable views. Supply `target_camera` for a target-specific claim and inspect each panel from that camera. Save the report and pins with `--save`.
+
+## Recover after repeated visual failures
+
+Use `--recovery` with the accepted `base` (`asset` and `revision`), a pinned original `brief`, and the whole-image `approval` pin when the index lacks that evidence. Set the run budget before starting. For example, `"budget":{"attempts":4,"stop_after":2}` allows four attempts in total and stops the current method after two consecutive rejections of the same feature.
+
+List all rejected `attempts` in order as pins to visual observations. Each record contains `kind` set to `visual-rejection`, the same `brief` pin, the provider `output` selection (`attempt`, `request_sha256`, zero-based `output` and `image` pin), `feature`, `method`, `reason` and a list of `useful` regions. Useful regions remain review evidence. Reuse as donors requires explicit region approval.
+
+Supply an optional `alternative` with a different `method`, positive integer `minutes` and a description of the `effort`. Save the report. Resume only from `next_base`. Inspect the current defect below the repeat limit. At the limit compare at most one new method within the remaining budget or ask the recorded question. The report never submits a request or promotes a rejection.
