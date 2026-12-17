@@ -408,6 +408,13 @@ test('installed Setup registers existing, default and custom projects with selec
       const failure = JSON.parse(failedCapture.stdout);
       assert.ok(failure.producer_observation.code_sha256);
       scopedError.report = {...errorReport, error: failure.error, producer_observation: failure.producer_observation};
+      const beforeFeedback = sourceHash();
+      const incomplete = invoke('project-capture-error', {
+        project_id: scopedError.project_id, queue_id: result.queue_id,
+        feedback: {action:'preview', review:{}, proof_sha256:'a'.repeat(64)}
+      });
+      assert.deepEqual(incomplete, {status:'hold', reason:'verify-current-investigation'});
+      assert.equal(sourceHash(), beforeFeedback);
       const capture = invoke('project-capture-error', scopedError);
       const occurrence = JSON.parse(fs.readFileSync(path.join(root, capture.evidence_path), 'utf8'));
       assert.deepEqual(occurrence.provenance.producer, failure.producer_observation);

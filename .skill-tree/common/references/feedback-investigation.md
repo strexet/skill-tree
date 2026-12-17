@@ -1,0 +1,32 @@
+# Scoped feedback review
+
+Director Audit supports two explicit commands. Neither command starts work, writes to the queue, reads chat history or infers emotion. The host checks consent, origin and the exact brief before preparing a local request. Use private files with owner-only access. Keep the files out of version control and shared receipts. Remove requests, measurement records and results when permission ends or the approved retention window expires. Treat stable references as private.
+
+## Compare without dispatch
+
+Run `python3 -B scripts/director-entry.py feedback-shadow <director-root> --input <stream.json>` in the installed Director Audit package. The stream contains `scope`, `events` and the Boolean `consent`. Only true permits replay. The maximum request size is 512 KiB. A session holds at most 512 events and 32 criteria per event. Session memory closes after comparison. The holder must delete retained input files separately.
+
+Use lowercase SHA-256 references for opaque IDs and measurements. The scope contains the SHA-256 of the UTF-8 area ID as `project`, the canonical Q-ID as `queue`, a WR-ID as `run`, a T-ID as `task` and an opaque `artifact`. Standalone SS-IDs support comparison only.
+
+Each event repeats the scope. Include a stable `event` reference, a consecutive one-based `sequence`, a positive `delivery` number, distinct output and attempt references in `candidate` and `attempt`, an authenticated `origin`, a speech `context` and `items`. Only direct owner observations qualify. Preserve the same delivery, candidate and attempt across paraphrases. Never relabel an investigation or an assistant summary as owner speech. A stop cancels the comparison.
+
+| Field | Allowed values |
+|---|---|
+| origin | owner, assistant, investigation, unknown, third-party |
+| context | direct, quoted, uncertain, praise, experiment, sarcasm, example, stop |
+| item.criterion | Opaque reference to one acceptance criterion |
+| item.goal | Positive revision number. Increment for a changed requirement |
+| item.result | change, miss, progress, approved, comment, unknown |
+| item.cue | none, objection, broken-fix, regression, harm |
+
+A miss describes one failed correction delivered to the owner. Use a comment for an initial objection without an attempted fix. Evaluate mixed criteria separately. Approval, progress and changed intent reset the applicable sequence. The optional local `feedback_signals.objection` helper recognizes selected direct Russian and English questions. The host determines context before calling the helper and discards the text. A phrase alone cannot authorize an investigation.
+
+The output compares one, two, three and five missed revisions. Each threshold also accepts a direct objection, harm or contradiction. The host selects an open episode and an explicitly evaluated threshold. The offline pilot uses `feedback_pilot.freeze` before independent labels and `feedback_pilot.score` after labeling. The pilot has no activation authority.
+
+## Inspect one open episode
+
+Run `python3 -B scripts/director-entry.py feedback-investigate <director-root> --input <review.json>` only on an explicit audit request. Use a whole registered project with audit access and the exact admitted task and available run checkout. Include the original `stream`, `area_id`, selected `episode`, integer `threshold`, Boolean `audit`, Unix expiry seconds in `expires` within one hour and the SHA-256 of the reviewed evidence file in `evidence_sha256`.
+
+The authorized host supplies a private measurement record under the canonical child at `.skill-tree/local/feedback/<WR-ID>/<episode>.json`. Limit the record to 16 KiB. Bind the same scope, episode, criterion, goal, candidate and attempt. Include the observed Git HEAD in `revision`, the installed profile digest in `profile` or null for an absent profile, and the measuring principal reference in `observer`. Record comparable hashes of the requested, previously approved and observed criterion values as `expected`, `approved` and `actual`. Use null when approval is unavailable. Use one normalization and unit for all three measurements. The host verifies the original artifact, the measured values and the principal. Hashes establish byte identity only.
+
+Set `context` to stable, intent-changed, provider or unknown. Set `check_attempt` to the exact related C-ID or null. A selected check uses canonical diagnosis in the same project, run and task. The result states supporting and contrary evidence, coverage gaps and the next action. A missing check leaves a visible gap. A mismatch alone cannot establish cause. Missing authority, stop, stale evidence, an unavailable run or an invalid request yields a hold. Resolve the specific prerequisite before a new request.
