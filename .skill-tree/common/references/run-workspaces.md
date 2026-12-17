@@ -185,3 +185,29 @@ The canonical `.skill-tree/integration.json` accepts one `integration_branch` va
 ### Extend an existing checkout
 
 Use `extend-cycle` to admit owner-selected work on an independently authorized Full Cycle. Keep the exact run ID, checkout, target and publication. Confirm the reviewed queue and new dependency claims. Resume the resulting snapshot with `advance`. A changed head or competing claim requires another preview. Ordinary Implement All uses the existing `admit-task` route.
+
+## Recover reservations and review changed paths
+
+For a reserved standalone launch interrupted during provisioning, inspect `runs`, the original checkout and the installation lock. Wait for the current writer. Retry the original guarded request without changing the branch, worktree, target, scope or instruction. For an original unguarded standalone launch, include the inspected exact `resume_run_id` on retry. Do not remove locks or replace claims.
+
+Inspect `outside_touch` in the `implemented` and `complete` results. A warning identifies changed files outside the declared paths. The original task boundaries and scoped commit checks still apply. For a scoped commit, optional `commit_body` accepts nonblank text up to 8192 UTF-8 bytes with LF line breaks. Keep reserved task trailers out of the body and use `commit_trailers` for approved trailers. Hidden installations require neutral text. Recovery requires the original completion request.
+
+For standalone maintenance with several controllers, use `refresh --standalone` or `audit --standalone` with the inspected `expected_source_hash`. Supply the normal scope, sources, checks and coverage gaps for an audit. Both commands rebuild the queue index while preserving controller selection, claims and progress.
+
+## Bind an after hook to a task
+
+Use the installed operation path for `package_root` and the matching bundled `scripts/workflow-state.py hook-start <project> --input <request.json>`. Replace the example identities, paths, hash and mode with the inspected scope and actual authority. The explicit Manual example uses a task context and an independent event ID.
+
+```json
+{
+  "request_id": "after-counter",
+  "package_root": "/project/.agents/skills/skill-tree-implement-next-future-task",
+  "event": {"id":"counter-delivered","operation":"skill-tree-implement-next-future-task","anchor":"after"},
+  "context": {"kind":"task","id":"selected-counter","task_ids":["T-c307621d-21db-48ad-b29a-af40955e4d4e"]},
+  "expected_source_hash": "6da13c314d7f45ebf5f135d5aa1e8e0a5f8c1246817b8231cdfa6c58e8c53f6b",
+  "mode": "manual",
+  "executor": {"id":"host-worker","context_id":"counter-implementation"}
+}
+```
+
+Include the actual `run_id` in context for a linked controller and use the registered checkout. After completion, the after boundary can bind the original successful task outcome. A supplied body must match the retained content fingerprint. Missing evidence, a cancelled task or an unverified replacement cannot restore a task or authorize a new implementation.

@@ -262,7 +262,7 @@ def ready_cycle(D, project, selection):
 
 def ready_summary(cycle):
     return {'queue':'Prioritized Next Changes', **{key: cycle[key] for key in
-            ('queue_sha256', 'task_ids', 'required_dependency_ids', 'target_branch')}}
+            ('queue_sha256', 'task_ids', 'required_dependency_ids', 'completed_dependency_ids', 'target_branch')}}
 
 
 def request_queue_prerequisite(D, project, task_ids, intent):

@@ -494,7 +494,7 @@ def hidden_install(root):
 
 def require_neutral(value):
     if re.search(r'skill[._ -]*tree', value, re.I):
-        raise RunError('A hidden installation requires neutral branch names, task titles and trailers')
+        raise RunError('A hidden installation requires neutral branch names, task titles, commit bodies and trailers')
 
 
 # Categories are shared with the installer. Existing refs and targets use branch() alone.
@@ -722,6 +722,28 @@ def activate_worktree_locator(root, data, run_id, path):
     atomic(runtime_file(root),data)
 
 
+def start_path(store, run, payload):
+    common = common_dir(store.root)
+    if 'worktree' not in payload and run['admission']['flavor']=='web':
+        return default_web_checkout(store.root,common,runtime(store.root)['queue_id'],run['id'])
+    return Path(payload.get('worktree', str(common/'skill-tree-worktrees'/run['id'].lower()))).resolve()
+
+
+def reserved_start_path(store, run, payload, *, title, goal):
+    """Rebuild the original launch without acquiring any claims or adopting another checkout."""
+    spec = workspace_identity(store,run['id'],payload,launch=run.get('reviewed_local_delivery',{}).get('launch'),
+                              defer_fetch=True,title=title,goal=goal)
+    if spec['base_commit'] is None:
+        # Remote discovery can already have pinned the target. finish_provisioning verifies it again.
+        spec['base_commit'] = run['workspace']['base_commit']
+    path = start_path(store,run,payload)
+    locator = runtime(store.root)
+    recorded = locator.get('pending_worktrees',{}).get(run['id'],locator['worktrees'].get(run['id']))
+    if spec!=run['workspace'] or recorded!=str(path) or locator_path_sha256(path)!=run['cleanup_origin_sha256']:
+        raise RunError('The reserved workspace differs from the original start options')
+    return path
+
+
 def provision(store, run, payload, *, title, goal):
     """Reserve claims first; interrupted provisioning retains the same run ID."""
     # Linked registration requires a supported environment. Check before remote lookup or fetch.
@@ -729,11 +751,7 @@ def provision(store, run, payload, *, title, goal):
     policy = run.get('reviewed_local_delivery')
     spec = workspace_identity(store, run['id'], payload, launch=policy['launch'] if policy else None,
                               defer_fetch=True, title=title, goal=goal)
-    common = common_dir(store.root)
-    if 'worktree' not in payload and run['admission']['flavor']=='web':
-        path = default_web_checkout(store.root,common,runtime(store.root)['queue_id'],run['id'])
-    else:
-        path = Path(payload.get('worktree', str(common/'skill-tree-worktrees'/run['id'].lower()))).resolve()
+    path = start_path(store,run,payload)
     state = json.loads(store.state.read_bytes())['run_registry']
     guard_worktree_destination(runtime(store.root), state['runs'], run['id'], path,
                                flavor=run['admission']['flavor'])
@@ -2263,14 +2281,14 @@ def task_review_identity(baseline, candidate, task_content):
             'source_digest': hashlib.sha256((candidate['tree']+'\n'+task_content).encode()).hexdigest()}
 
 
-def create_task_commit(root, baseline, candidate, task_id, title, trailers=()):
+def create_task_commit(root, baseline, candidate, task_id, title, trailers=(), *, body=''):
     signing=local_git_policy(root, merge=False, signed=True)
     if hidden_install(root) is None:
         trailers = [f'Skill-Tree-Task: {task_id}', *trailers]
     else:
-        for value in (title, *trailers):
+        for value in (title, body, *trailers):
             require_neutral(value)
-    message = title + ('\n\n' + '\n'.join(trailers) if trailers else '')
+    message = '\n\n'.join(part for part in (title, body.strip('\n'), '\n'.join(trailers)) if part)
     return local_git_text(root, 'commit-tree', candidate['tree'], signing, '-p', baseline['head'], '-m', message)
 
 
