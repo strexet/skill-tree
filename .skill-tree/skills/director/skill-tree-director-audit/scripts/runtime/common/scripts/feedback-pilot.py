@@ -7,8 +7,8 @@ import runpy
 
 
 HERE = Path(__file__).resolve().parent
-EVENTS = runpy.run_path(str(HERE / 'feedback_events.py'))
-SIGNALS = runpy.run_path(str(HERE / 'feedback_signals.py'))
+EVENTS = runpy.run_path(str(HERE / 'feedback-events.py'))
+SIGNALS = runpy.run_path(str(HERE / 'feedback-signals.py'))
 CUTOFFS = SIGNALS['THRESHOLDS']
 WORKFLOWS = ('creative', 'engineering')
 FAMILIES = {'objection': {'objection'}, 'conflict-or-harm': {'broken-fix', 'regression', 'harm'}}
@@ -70,7 +70,7 @@ def freeze(plan):
         run = case['scope']['run']
         _check(runs.setdefault(run, group) == group)
     _check(set(splits.values()) == {'development', 'held-out'})
-    versions = [sha256((HERE / f'feedback_{name}.py').read_bytes()).hexdigest()
+    versions = [sha256((HERE / f'feedback-{name}.py').read_bytes()).hexdigest()
                 for name in ('events', 'signals', 'pilot')]
     return sha256(json.dumps([plan, versions, CUTOFFS], sort_keys=True, allow_nan=False).encode()).hexdigest()
 

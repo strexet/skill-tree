@@ -54,7 +54,7 @@ For one accepted seven-member discovery with two complete expansions of the sele
 
 ## Compatibility and recovery
 
-The 43 entries in [the inventory](consumers.json) map to the case outcomes below. The inventory check imports every source entry or verifies generated packages and fails on unmatched access. Module loading establishes packaging only. Checks exercise the shared boundary listed for each case. Each unqualified specialized operation is an adoption blocker. No native SQLite support is inferred from reading a recovered file.
+The 45 entries in [the inventory](consumers.json) map to the case outcomes below. The inventory check imports every source entry or verifies generated packages and fails on unmatched access. Module loading establishes packaging only. Checks exercise the shared boundary listed for each case. Each unqualified specialized operation is an adoption blocker. No native SQLite support is inferred from reading a recovered file.
 
 | Case | File and recovery observation | Active database blocker |
 | --- | --- | --- |
