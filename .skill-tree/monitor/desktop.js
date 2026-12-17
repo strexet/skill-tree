@@ -2,6 +2,7 @@
 
 // Static glyphs from the approved offline workspace.
 const paths = {
+  copy:'M9 8h11v13H9zM5 16H3V3h11v2',
   refresh:'M20 6v5h-5m5 0a8 8 0 1 0-2 7',
   power:'M12 2v10M6 5a9 9 0 1 0 12 0',
   grip:'M9 5h.3M15 5h.3M9 12h.3M15 12h.3M9 19h.3M15 19h.3',
@@ -38,7 +39,8 @@ function observe(previous, frame) {
   const old = previous.pin;
   let pin = old;
   if (old && frame.status === 'current') {
-    pin = inspect(frame, old.run.id) || {...old, retired: true};
+    const next = inspect(frame, old.run.id);
+    pin = next && next.run.key === old.run.key ? next : {...old, retired:true};
   }
   return {frame, pin, multiple: frame.runs.length > 1};
 }
@@ -184,7 +186,8 @@ function controls() {
     $$('.split').forEach(split => split.ondblclick());
     layout();
   };
-  return next => {
+  return (next, reveal = false) => {
+    if (reveal) zoom = null;
     view = next;
     layout();
   };
@@ -260,6 +263,40 @@ function sessionMap(run, tasks, live, inspected, compact) {
     }).join('') + '</div>';
 }
 
+function groups(rows, by) {
+  const keys = new Map();
+  for (const task of rows) {
+    let labels = [];
+    if (by === 'batch') labels = task.batches || [];
+    if (by === 'topic' && task.topic) labels = [task.topic];
+    if (!labels.length) labels = [null];
+    for (const label of labels) {
+      if (!keys.has(label)) keys.set(label, []);
+      keys.get(label).push(task);
+    }
+  }
+  return [...keys.entries()];
+}
+
+function destination(task, frame, sourceKey) {
+  if (frame.status !== 'current') return {reason:'Снимок устарел. Обновите проект.'};
+  const row = frame.tasks.find(t => t.id === task.id);
+  if (!row) {
+    const next = frame.tasks.filter(t => t.parents?.includes(task.id));
+    return {reason:next.length ? 'Задача переведена в Ready' : 'Задачи больше нет в очереди', next};
+  }
+  if (!row.owner) return {row, reason:task.owner ? 'Сессия освободила задачу' : 'Задача свободна'};
+  if (row.owner !== task.owner || ownerOf(row) !== ownerOf(task)) {
+    return {row, reason:'Назначение изменилось. Выберите задачу ещё раз.'};
+  }
+  const pin = inspect(frame, ownerOf(row));
+  if (!pin || sourceKey !== pin.run.key) return {row, reason:'Сессия изменилась или недоступна'};
+  const worker = task.worker && task.worker === row.worker && (pin.run.work || []).some(work =>
+    work.child === row.owner && work.target === row.id && work.agents.some(a =>
+      a.key === row.worker && a.role === 'worker' && ['running', 'picked'].includes(a.status)));
+  return {pin, agent:worker ? row.worker : null};
+}
+
 function boot() {
   $$('[data-icon]').forEach(node => { node.outerHTML = icon(node.dataset.icon); });
   const layout = controls();
@@ -277,12 +314,131 @@ function boot() {
   } catch { /* The launch fragment still works with storage disabled. */ }
   history.replaceState(null, '', '/');
 
+  const scope = $('#scope'), group = $('#group');
+  const chosen = new Set();
+  let trail = null, groupsOnScreen = [], itemRows = new Map(), route = 0;
+  let fallback = '', copyTimer;
+  function selectionCount() {
+    $('#copySelected').textContent = 'Скопировать ID · ' + chosen.size;
+    $('#copySelected').disabled = $('#clearSelected').disabled = !chosen.size;
+  }
+  async function copy(value) {
+    if (!value) return;
+    const projectId = project.value;
+    clearTimeout(copyTimer);
+    $('#copyResult').textContent = '';
+    try {
+      await navigator.clipboard.writeText(value);
+      if (projectId !== project.value || stopped) return;
+      const feedback = $('#details').open ? $('#copyDetail') : $('#copyResult');
+      const original = feedback === $('#copyDetail') ? 'Скопировать ID' : '';
+      feedback.textContent = 'Скопировано';
+      copyTimer = setTimeout(() => { feedback.textContent = original; }, 1800);
+    } catch {
+      if (projectId !== project.value || stopped) return;
+      $('#manual').value = value;
+      $('#manualCopy').showModal();
+      $('#manual').select();
+    }
+  }
+  function showTask(task, result) {
+    const row = result.row || task;
+    $('#copyDetail').textContent = 'Скопировать ID';
+    $('#detailTitle').textContent = row.title;
+    $('#detailText').textContent = result.reason;
+    $('#detailId').textContent = fallback = row.id;
+    $('#detailMeta').textContent = [row.status, row.owner, row.topic, ...(row.batches || [])].filter(Boolean).join(' · ');
+    const next = result.next || [];
+    $('#promotions').replaceChildren(...next.map(t => {
+      const button = document.createElement('button');
+      button.className = 'link';
+      button.textContent = t.title + ' · ' + ref(t.id);
+      button.onclick = () => { $('#details').close(); follow(t); };
+      return button;
+    }));
+    $('#details').showModal();
+  }
+  async function follow(task) {
+    if (loading || stopped || document.hidden) return;
+    if (view === 'overview' && state.pin?.retired) {
+      return showTask(task, {reason:'Последний снимок завершённой сессии'});
+    }
+    const sourceKey = state.frame.runs.find(r => r.id === ownerOf(task))?.key;
+    const serial = ++route;
+    const previous = {pin:state.pin, inspected, view, filter, term:query.value, scope:scope.value, group:group.value,
+      y:table.scrollTop, x:table.scrollLeft, id:task.id};
+    await load();
+    if (route !== serial || stopped || document.hidden) return;
+    const result = destination(task, state.frame, sourceKey);
+    if (!result.pin) return showTask(task, result);
+    trail = previous;
+    view = 'overview';
+    query.value = '';
+    filter = 'all';
+    layout(view, true);
+    select(result.pin.run.id, result.agent);
+    const target = $('#cards .agent[aria-pressed=true]') || $('#cards .run');
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({block:'nearest'});
+  }
+  $('#returnQueue').onclick = () => {
+    const old = trail;
+    trail = null;
+    view = old.view;
+    inspected = old.inspected;
+    query.value = old.term;
+    filter = old.filter;
+    group.value = old.group;
+    state.pin = observe({pin:old.pin}, state.frame).pin;
+    render();
+    if (view === 'queue') {
+      scope.value = old.scope;
+      renderTasks();
+    }
+    table.scrollLeft = old.x;
+    table.scrollTop = old.y;
+    const target = $$('#table [data-follow]').find(button => button.dataset.follow === old.id);
+    (target || query).focus({preventScroll:true});
+  };
+  $('#copyDetail').onclick = () => copy(fallback);
+  $('#copySelected').onclick = () => copy([...chosen].join('\n'));
+  $('#clearSelected').onclick = () => { chosen.clear(); renderTasks(); };
+  table.onchange = event => {
+    const id = event.target.dataset.choose;
+    if (!id) return;
+    if (event.target.checked) chosen.add(id);
+    else chosen.delete(id);
+    for (const box of $$('#table [data-choose]')) box.checked = chosen.has(box.dataset.choose);
+    selectionCount();
+  };
+  table.onclick = event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const data = button.dataset;
+    if (data.follow) return follow(itemRows.get(data.follow));
+    if (data.copy) return copy(data.copy);
+    const [label, rows] = groupsOnScreen[Number(data.group)];
+    copy(data.key ? label : rows.map(t => t.id).join('\n'));
+  };
+  scope.onchange = group.onchange = () => { route++; renderTasks(); table.scrollTop = 0; };
+
   function renderTasks() {
     const {frame, pin} = state;
-    const scoped = view === 'overview' && pin;
-    const rows = scoped ? pin.tasks : frame.tasks;
+    const queue = view === 'queue';
+    const chosenRun = scope.value;
+    const selected = frame.runs.find(r => r.id === chosenRun);
+    scope.replaceChildren(new Option('Весь проект', ''), ...frame.runs.map(r =>
+      new Option(ref(r.id) + (r.objective ? ' · ' + r.objective : ''), r.id)));
+    if (chosenRun && !selected) scope.add(new Option('Сессия закрыта · ' + ref(chosenRun), chosenRun));
+    scope.value = chosenRun;
+    scope.disabled = !chosenRun && !frame.runs.length;
+    const scoped = !queue && pin;
+    const rows = scoped ? pin.tasks : queue && chosenRun ? frame.tasks.filter(t => ownerOf(t) === chosenRun) : frame.tasks;
     const current = frame.status === 'current' && !scoped?.retired;
-    $('#taskTitle').textContent = scoped ? 'Задачи сессии' : 'Задачи проекта';
+    $('#queueTools').hidden = !queue;
+    $('#returnQueue').hidden = !trail || view !== 'overview';
+    $('#taskTitle').textContent = scoped || queue && chosenRun ? 'Задачи сессии' : 'Задачи проекта';
+    selectionCount();
     for (const button of $$('[data-filter]')) {
       const kind = button.dataset.filter;
       button.setAttribute('aria-pressed', kind === filter);
@@ -291,24 +447,44 @@ function boot() {
     }
     const term = query.value.trim().toLowerCase();
     const matches = rows.filter(t => (filter === 'all' || t.status === filter) &&
-      (t.title + ' ' + t.id + ' ' + (t.owner || '')).toLowerCase().includes(term));
+      (!term || [t.title, t.id, t.owner, t.session, t.topic, ...(t.parents || []), ...(t.batches || [])]
+        .join(' ').toLowerCase().includes(term)));
+    itemRows = new Map(matches.map(t => [t.id,t]));
+    groupsOnScreen = groups(matches, queue ? group.value : 'none');
     if (!matches.length) {
       table.innerHTML = !frame.version ? missing() : !rows.length ?
-        empty('list', scoped ? 'Нет задач у сессии' : 'В очереди нет задач', 'Данные на момент обновления.') :
+        empty('list', scoped || queue && chosenRun ? 'Нет задач у сессии' : 'В очереди нет задач', 'Данные на момент обновления.') :
         empty('search', 'Ничего не найдено', 'Измените запрос или выберите другой статус.');
       return;
     }
-    table.innerHTML = `<table><thead><tr><th>ID</th><th>Задача</th><th>Статус</th><th>Сессия</th>
-      <th>Приоритет</th></tr></thead><tbody>${matches.map(t => {
+    function row(t) {
       const active = current && t.active;
-      const label = active ? 'В работе' : t.status === 'unknown' ? 'Неизвестен' : t.status;
+      const label = active ? 'В работе' : current && t.owner && t.status === 'Ready' ? 'Взята' :
+        t.status === 'unknown' ? 'Неизвестен' : t.status;
       const kind = active ? 'live' : t.status === 'Ready' ? '' : t.status === 'Pending' ? 'pending' : 'wait';
-      return `<tr><td><code title="${esc(t.id)}">${esc(short(t.id))}</code></td>
-        <td title="${esc(t.title)}">${active ? '<i class="spin" aria-hidden="true"></i>' : ''}${esc(t.title)}</td>
+      const id = esc(t.id), owner = ownerOf(t);
+      const full = `<button data-copy="${id}" class="idCopy" title="Скопировать ${id}" aria-label="Скопировать ${id}">
+        <code>${esc(ref(t.id))}</code>${icon('copy')}</button>`;
+      const box = queue ? `<input type="checkbox" data-choose="${id}" aria-label="Выбрать для копирования ${id}"
+        ${chosen.has(t.id) ? 'checked' : ''}>` : '';
+      return `<tr><td>${box}${full}</td>
+        <td><button class="taskLink" data-follow="${id}" title="${esc(t.title)}">
+        ${active ? '<i class="spin" aria-hidden="true"></i>' : ''}<span>${esc(t.title)}</span>
+        ${current && owner ? icon('arrow') : ''}</button></td>
         <td><span class="tag ${kind}">${esc(label)}</span></td>
-        <td>${t.owner ? `<code title="${esc(t.owner)}">${esc(short(t.owner))}</code>` : '—'}</td>
+        <td>${owner ? `<code title="${esc(owner)}">${esc(ref(owner))}</code>` : '—'}</td>
         <td>${t.priority ?? '—'}</td></tr>`;
-    }).join('')}</tbody></table>`;
+    }
+    table.innerHTML = `<table><thead><tr><th>${queue ? 'Для копирования · ' : ''}ID</th><th>Задача</th>
+      <th>Статус</th><th>Сессия</th><th>Приоритет</th></tr></thead><tbody>` +
+      groupsOnScreen.map(([key, tasks], i) => {
+        const heading = queue && group.value !== 'none' ? `<tr class="group"><td colspan="5"><div>
+          ${key ? `<button data-group="${i}" data-key="1" title="Скопировать ключ">${esc(key)} ${icon('copy')}</button>` :
+            '<span>Без группы</span>'}
+          <button data-group="${i}">Скопировать видимые ID · ${tasks.length}</button>
+          </div></td></tr>` : '';
+        return heading + tasks.map(row).join('');
+      }).join('') + '</tbody></table>';
   }
 
   function missing() {
@@ -333,7 +509,9 @@ function boot() {
     }
     const detailed = list.length === 1 && list[0].work;
     cards.classList.toggle('detailed', !!detailed);
-    if (!current || inspected && ![...list, ...teams].some(r => agentsOf(r).some(a => a.key === inspected))) inspected = null;
+    if (!current || inspected && ![...list, ...teams].some(r => agentsOf(r).some(a => a.key === inspected))) {
+      inspected = null;
+    }
     const single = list.length === 1;
     const label = r => current ? provider(r) : 'Последний снимок';
     $('.sessions').hidden = !multiple || view !== 'overview';
@@ -421,12 +599,13 @@ function boot() {
   }
 
   function select(id, agent = null) {
+    route++;
     inspected = agent;
     state.pin = id ? inspect(state.frame, id) : null;
     render();
     table.scrollTop = cards.scrollTop = 0;
   }
-  session.onchange = () => select(session.value);
+  session.onchange = () => { trail = null; select(session.value); };
   $('#back').onclick = () => select('');
   function inspectAgent(e) {
     const agent = e.target.closest('[data-agent]');
@@ -452,6 +631,8 @@ function boot() {
   };
   for (const button of $$('[data-view],[data-open]')) {
     button.onclick = () => {
+      route++;
+      trail = null;
       view = button.dataset.view || button.dataset.open;
       render();
     };
@@ -463,7 +644,7 @@ function boot() {
       render();
     };
   }
-  query.oninput = () => { renderTasks(); table.scrollTop = 0; };
+  query.oninput = () => { route++; renderTasks(); table.scrollTop = 0; };
   for (const button of $$('[data-filter]')) {
     button.onclick = () => {
       filter = button.dataset.filter;
@@ -503,6 +684,10 @@ function boot() {
       if (pending || document.hidden) return;
       if (!frame.version) throw new Error('No consistent snapshot');
       state = observe(state, frame);
+      if (frame.status === 'current' && chosen.size) {
+        const ids = new Set(frame.tasks.map(t => t.id));
+        for (const id of chosen) if (!ids.has(id)) chosen.delete(id);
+      }
       if (frame.status === 'current') {
         updated = new Date().toLocaleTimeString('ru-RU');
         problem = '';
@@ -528,7 +713,17 @@ function boot() {
     }
   }
 
+  function resetQueue() {
+    route++;
+    trail = null;
+    chosen.clear();
+    scope.replaceChildren();
+    group.value = 'none';
+    $('#copyResult').textContent = $('#manual').value = fallback = '';
+    for (const dialog of [$('#manualCopy'), $('#details')]) dialog.close();
+  }
   project.onchange = () => {
+    resetQueue();
     inspected = null;
     state = observe({}, unavailable);
     query.value = updated = problem = '';
@@ -549,6 +744,7 @@ function boot() {
     try {
       await post('/stop', stop.signal);
       stopped = true;
+      resetQueue();
       key = problem = query.value = '';
       state = observe({}, unavailable);
       project.replaceChildren(new Option('Проект', ''));
@@ -566,6 +762,7 @@ function boot() {
   function visibility() {
     document.body.classList.toggle('hidden', document.hidden);
     if (document.hidden) {
+      route++;
       pending = false;
       request?.abort();
     } else if (project.disabled && !loading && key && !stopped) load();
@@ -576,5 +773,5 @@ function boot() {
   visibility();
 }
 
-if (typeof module !== 'undefined') module.exports = {observe, inspect};
+if (typeof module !== 'undefined') module.exports = {observe, inspect, groups, destination};
 else boot();

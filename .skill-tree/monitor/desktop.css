@@ -287,3 +287,46 @@ body.hidden *,body.hidden *::before,body.hidden *::after {animation-play-state:p
   .agent {padding:8px}
   .runText .meta {white-space:normal; flex-wrap:wrap; gap:3px}
 }
+
+/* Copy-only selection and navigation are independent actions. */
+#queueTools {display:flex; flex-wrap:wrap; gap:9px 16px; padding:10px 17px; align-items:center;
+  border-bottom:1px solid var(--line); font-size:12px; color:var(--muted)}
+#queueTools label {display:flex; align-items:center; gap:7px; min-width:0}
+#queueTools select {background:var(--sub); color:var(--ink); max-width:225px; min-width:0;
+  padding:6px; border:1px solid var(--edge); border-radius:7px}
+#queueTools span {margin-left:auto}
+#queueTools button {font-size:12px}
+#returnQueue {color:var(--blue)}
+#table th:first-child {width:190px}
+#table .group td {background:#182432; padding:8px 18px; width:auto}
+.group div {display:flex; align-items:center; gap:6px; flex-wrap:wrap}
+.group button,.group span {font:12px var(--mono); color:var(--blue); overflow-wrap:anywhere; white-space:normal}
+.group button:last-child {font-family:inherit; margin-left:auto; color:var(--green)}
+#table input {vertical-align:middle; accent-color:var(--green); margin:0 10px 0 0; cursor:pointer}
+.idCopy {vertical-align:middle; gap:5px}
+.idCopy svg,.group svg,.taskLink svg {width:14px; height:14px}
+.taskLink {display:flex; width:100%; min-width:0; color:var(--ink); font-weight:450}
+.taskLink span {min-width:0; overflow:hidden; text-overflow:ellipsis}
+.taskLink svg,.taskLink:hover,.idCopy:hover code,.idCopy:hover {color:var(--green)}
+.taskLink i {flex:none; margin-right:1px}
+#copyResult:not(:empty) {position:fixed; bottom:14px; left:50%; transform:translateX(-50%); pointer-events:none; z-index:4;
+  padding:9px 17px; background:#1b3a31; color:var(--green); border-radius:10px; border:1px solid #305846}
+#manual {width:100%; background:var(--page); color:var(--ink); font:12px var(--mono); resize:vertical; margin-bottom:15px}
+#details,#details code,#promotions button {white-space:normal; overflow-wrap:anywhere}
+#promotions {display:grid; gap:7px; margin-bottom:20px; max-height:35vh; overflow:auto}
+@container (max-width:850px) {
+  #queueTools span {margin-left:0}
+  #table th:first-child {width:174px}
+  #table td code {font-size:11px}
+}
+@container (max-width:680px) {
+  #table th:first-child,#table td:first-child {display:table-cell; width:87px; padding-inline:7px}
+  #table th:first-child {white-space:normal; font-size:10px}
+  #table td:first-child code {display:none}
+  #table .group td:first-child {width:auto; padding:10px}
+  #table .idCopy {padding:5px}
+  .taskLink {white-space:normal; overflow-wrap:anywhere}
+  #queueTools {gap:8px; padding:9px}
+  #queueTools select {max-width:50vw}
+  #queueTools span {width:100%}
+}

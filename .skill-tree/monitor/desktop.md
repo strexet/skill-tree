@@ -16,8 +16,13 @@ Use the power button and confirm shutdown or press Ctrl+C in the terminal. The a
 The five tabs use Russian labels in the following order.
 
 - **Overview** shows open sessions, project totals and task headers. One open run gets a single card. A second run reveals a selector and a scrollable overview. More runs share the same project snapshot. Select a card to restrict the task panel. Choose **Back to sessions** to return. The summary always covers the project.
-- **Queue** shows the whole project with status filters and search by title, task ID or run ID. Hover over a short ID for the full ID. The Ready filter includes tasks in progress. The chart splits active tasks from the remaining Ready tasks. Only matching claims, progress, phase and current task can produce a spinner.
-- **Agents**, **Events** and **History** describe gaps in the current snapshot. The workspace supplies no inferred agent tree, history, cost, logs or Director activity. The standalone [six-scenario example](../examples/monitor/index.html) stays separate.
+- **Queue** shows the shared project inventory or the selected session. Search by title, ID, parent Pending ID, owner, topic or batch. Ready includes reserved and active tasks. A confirmed claim marks a taken task. A spinner requires current work evidence. A task may belong to several batches. Missing group keys remain separate.
+- **Agents** shows [selected Director teams](sessionmap.md) with confirmed assignments and peers. Core-only projects show the evidence gap.
+- **Events** and **History** describe unavailable sources. No log or cost collection runs. The standalone [six-scenario example](../examples/monitor/index.html) stays separate.
+
+Click a title for one new observation. The desktop checks the full owner and session before navigation. Only an unchanged, unambiguous active attempt opens a worker. A known run without a matching worker opens at the session level. Release, reassignment, missing evidence and promotion show details. Choose a promoted task explicitly. Use the return button to restore the prior filters, scroll position and selection of remaining tasks. Session selection never writes to the queue.
+
+Use ID buttons to copy full identifiers. Queue checkboxes only select IDs for copying. Selection survives filtering and deduplicates tasks across batches. Group actions copy the exact key or the visible member IDs. A denied clipboard request opens a manual selection. Switching projects clears local selections.
 
 The run registry supplies session identity. Trusted integrations can pass direct run-scoped [HostEvidence](identity.md) records to `create_server(roots, hosts=records)`. The command-line launcher has no such feed. An unknown provider stays unknown. No session inherits another session's provider.
 
@@ -33,6 +38,8 @@ Use Python 3 and Node.js for the local suite. The optional browser check uses a 
 python3 -B .skill-tree/tests/test-monitor-desktop.py
 BROWSER_ENGINE=webkit node .skill-tree/monitor/check-desktop.cjs
 BROWSER_ENGINE=chromium node .skill-tree/monitor/check-desktop.cjs
+python3 -B .skill-tree/tests/test-monitor-navigation.py
+BROWSER_ENGINE=webkit node .skill-tree/monitor/check-navigation.cjs
 ```
 
 The check launches a local server over two disposable projects. Fixtures include matching run IDs under different queue IDs and synthetic provider evidence. The test drives 0, 1, 2, 4 and 6 open runs, retirement, recovery, project switching, filters, keyboard and pointer controls, narrow layout, simulated hiding, reduced motion and confirmed shutdown.
