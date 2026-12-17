@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Skill Tree · Монитор</title>
+  <link rel="stylesheet" href="/desktop.css">
+  <script defer src="/desktop.js"></script>
+</head>
+<body>
+  <header>
+    <div class="top">
+      <div class="brand"><i data-icon="tree"></i>Skill Tree</div>
+      <label class="picker project"><i data-icon="layers"></i>
+        <select id="project" aria-label="Проект" disabled><option>Проект</option></select>
+        <i data-icon="down"></i>
+      </label>
+      <nav aria-label="Разделы">
+        <button data-view="overview" aria-current="page"><i data-icon="grid"></i>Обзор</button>
+        <button data-view="queue"><i data-icon="list"></i>Очередь <b id="total" hidden></b></button>
+        <button data-view="agents"><i data-icon="bot"></i>Агенты</button>
+        <button data-view="events"><i data-icon="pulse"></i>События</button>
+        <button data-view="history"><i data-icon="clock"></i>История</button>
+      </nav>
+      <div class="tools">
+        <span class="local"><i data-icon="shield"></i>Локально</span>
+        <button class="square" id="stop" aria-label="Остановить монитор" title="Остановить локальный монитор"><i data-icon="power"></i></button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <div class="toolbar">
+      <h1 id="heading" tabindex="-1">Обзор проекта</h1>
+      <label class="picker sessions" hidden><select id="session" aria-label="Сессия"></select><i data-icon="down"></i></label>
+      <button id="back" class="link" hidden><i data-icon="back"></i>К сессиям</button>
+      <button class="square" id="reset" title="Сбросить расположение панелей" aria-label="Сбросить расположение панелей"><i data-icon="reset"></i></button>
+      <div class="refreshTools">
+        <span id="fresh" role="status">Загрузка…</span>
+        <button class="action" id="refresh"><i data-icon="refresh"></i><span>Обновить</span></button>
+      </div>
+    </div>
+    <div id="notice" role="status" hidden></div>
+    <div id="desk">
+      <section id="runs" class="panel" aria-labelledby="runTitle">
+        <div class="panelHead">
+          <h2 id="runTitle"><i data-icon="branch"></i><span>Сессии проекта</span></h2>
+          <div class="segment" id="mode">
+            <button data-mode="cards" aria-pressed="true"><i data-icon="grid"></i>Карточки</button>
+            <button data-mode="list" aria-pressed="false"><i data-icon="list"></i>Список</button>
+          </div>
+        </div>
+        <div class="contents dotted" id="cards" tabindex="0" aria-label="Сессии проекта"></div>
+        <div class="panelFoot" id="runFoot"></div>
+      </section>
+      <section id="summary" class="panel" aria-labelledby="summaryTitle">
+        <div class="panelHead"><h2 id="summaryTitle"><i data-icon="pulse"></i>Состояние очереди</h2></div>
+        <div class="contents" id="counts"></div>
+        <button class="panelFoot link center" data-open="queue">Открыть очередь <i data-icon="arrow"></i></button>
+      </section>
+      <section id="tasks" class="panel" aria-labelledby="taskTitle">
+        <div class="panelHead">
+          <h2 id="taskTitle">Задачи проекта</h2>
+          <label class="search"><i data-icon="search"></i><input id="query" type="search" aria-label="Поиск по задаче или ID" placeholder="Задача или ID"></label>
+          <div id="filters">
+            <button data-filter="all" aria-pressed="true">Все <b></b></button>
+            <button data-filter="Ready" aria-pressed="false" title="Все Ready, включая задачи в работе">Ready <b></b></button>
+            <button data-filter="Pending" aria-pressed="false">Pending <b></b></button>
+          </div>
+        </div>
+        <div class="contents" id="table" tabindex="0" aria-label="Задачи"></div>
+      </section>
+      <div class="split wide" role="separator" aria-label="Ширина панелей" aria-orientation="vertical" tabindex="0" data-axis="wide"></div>
+      <div class="split tall" role="separator" aria-label="Высота панелей" aria-orientation="horizontal" tabindex="0" data-axis="tall"></div>
+    </div>
+    <section class="panel empty" id="other" hidden></section>
+  </main>
+  <footer>
+    <span><i data-icon="shield"></i>Только чтение</span>
+    <span id="source"></span>
+    <span><i data-icon="refresh"></i>Обновление вручную</span>
+  </footer>
+  <dialog id="shutdown" aria-labelledby="question">
+    <h2 id="question">Остановить монитор?</h2>
+    <p>Локальное окно перестанет получать данные. Работа Skill Tree продолжится.</p>
+    <form method="dialog"><button class="action" autofocus>Отмена</button><button id="confirmStop" class="action">Остановить</button></form>
+  </dialog>
+</body>
+</html>
