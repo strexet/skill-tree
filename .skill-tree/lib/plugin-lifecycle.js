@@ -12,6 +12,7 @@ function stoppedHandoff(root){
  if(core.queueRoot(root)!==fs.realpathSync(root)){
   const state=core.workflowState(root),runs=state?(state.run_registry?Object.values(state.run_registry.runs):[state.active_run]):[];
   const terminal=run=>{
+   if(core.withdrawnRun(run))return true;
    const delivery=run?.delivery;
    if(delivery?.implementation!=='completed')return false;
    if(run.reviewed_local_delivery&&delivery.publication==='not-requested')return delivery.order_completed===true&&['review-ready','merged'].includes(delivery.status);

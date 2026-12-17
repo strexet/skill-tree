@@ -169,8 +169,17 @@ function workflowState(root){
  if(state.schema===3&&(!state.run_registry||state.run_registry.schema!==1||!state.run_registry.runs||typeof state.run_registry.runs!=='object'||Array.isArray(state.run_registry.runs)||Object.entries(state.run_registry.runs).some(([id,run])=>!run||typeof run!=='object'||Array.isArray(run)||run.id!==id||typeof run.phase!=='string'||!run.phase)))throw Error('Unsupported multi-run registry; explicit recovery required');
  return state;
 }
+function withdrawnRun(run){
+ const delivery=run?.delivery,receipts=run?.withdrawal,refs=run?.completion_refs;
+ return delivery?.implementation==='withdrawn'&&delivery.status==='withdrawn'&&delivery.publication==='not-requested'
+  &&delivery.order_completed===false&&run.phase==='completed'&&Boolean(run.finished_at)
+  &&Array.isArray(run.completed_ids)&&run.completed_ids.length===0
+  &&receipts!==null&&typeof receipts==='object'&&!Array.isArray(receipts)&&Boolean(refs)
+  &&Object.keys(receipts).length>0&&Object.keys(receipts).length===Object.keys(refs).length
+  &&Object.entries(receipts).every(([id,sha])=>Object.hasOwn(refs,id)&&/^[a-f0-9]{64}$/.test(sha));
+}
 function unfinishedRun(run){
- if(!run)return false;
+ if(!run||withdrawnRun(run))return false;
  const delivery=run.delivery||{},authorization=delivery.authorization||{};
  if(delivery.status==='externally-merged'){
   const tasks=run.completed_ids,records=delivery.external_deliveries;
@@ -1620,4 +1629,4 @@ function localMain(root,source,args){
   const result=refresh(root,source,args.includes('--dry-run'));console.log(c.json({action:result.action,changed:result.delta,facts:result.profile.facts,gaps:result.profile.gaps,operation_id:result.operation_id,navigation_refresh:result.navigation_refresh}));return 0;
  }catch(error){console.error(error.message);if(error.operation_id)console.error('Setup operation '+error.operation_id);return 2;}
 }
-module.exports={INSTALL,PROFILE,filesAt,treeHash,receipt,verifyOwned,bridgeBlock,transactionPaths,recover,transaction,locked,queueRoot,workflowState,hasActiveOperation,readHookRecords,pendingHookOperation,stoppedWorkflow,plan,install,guardedInstallOperation,guardedMissingDestination,initialWorktreeProfile,inheritedProfileConflict,inheritedProfilePreflight,verify,verifyHiddenInstall,verifyTaskGroupingProfile,uninstall,refresh,maintainDeliveredProfile,maintainCompatibleWorktreeProfile,rollback,resumeRollback,rebind,localMain,updateDevelopmentPolicy};
+module.exports={INSTALL,PROFILE,filesAt,treeHash,receipt,verifyOwned,bridgeBlock,transactionPaths,recover,transaction,locked,queueRoot,workflowState,withdrawnRun,hasActiveOperation,readHookRecords,pendingHookOperation,stoppedWorkflow,plan,install,guardedInstallOperation,guardedMissingDestination,initialWorktreeProfile,inheritedProfileConflict,inheritedProfilePreflight,verify,verifyHiddenInstall,verifyTaskGroupingProfile,uninstall,refresh,maintainDeliveredProfile,maintainCompatibleWorktreeProfile,rollback,resumeRollback,rebind,localMain,updateDevelopmentPolicy};
