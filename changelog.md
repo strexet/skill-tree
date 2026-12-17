@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.20.0 (2026-12-18)
+
+### Added
+
+- Open the [local monitor](https://github.com/strexet/skill-tree/blob/v0.20.0/.skill-tree/monitor/desktop.md) to inspect one project or several. Follow concurrent sessions in a read-only desktop, resize panels and refresh a snapshot on demand. [PR #121](https://github.com/strexet/skill-tree/pull/121), [PR #122](https://github.com/strexet/skill-tree/pull/122), [PR #124](https://github.com/strexet/skill-tree/pull/124) and [PR #126](https://github.com/strexet/skill-tree/pull/126)
+- Select registered Director runs to see pinned objectives, subprojects, waiting states and verified agent relationships. Provider labels use evidence for each session or agent. [PR #125](https://github.com/strexet/skill-tree/pull/125) and [PR #129](https://github.com/strexet/skill-tree/pull/129)
+- Filter the queue by session, group tasks by batch or topic and copy IDs. Opening a task checks the current assignment before showing a worker with peers. [PR #129](https://github.com/strexet/skill-tree/pull/129)
+
+### Changed
+
+- Read clearer task and run references in agent messages and follow updated routing guidance. [PR #128](https://github.com/strexet/skill-tree/pull/128)
+
+### Fixed
+
+- Preserve validation requirements for monitor checks and recover withdrawn controllers without releasing unfinished work. [PR #123](https://github.com/strexet/skill-tree/pull/123) and [PR #127](https://github.com/strexet/skill-tree/pull/127)
+- Publish a completed task removal and the release of its claim together so concurrent readers can still observe other sessions. [PR #129](https://github.com/strexet/skill-tree/pull/129)
+
 ## 0.19.0 (2026-12-17)
 
 ### Added
