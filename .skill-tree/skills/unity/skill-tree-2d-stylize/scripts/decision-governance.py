@@ -10,7 +10,7 @@ class DecisionError(ValueError):
     pass
 
 
-COMMANDS={'decision-prepare','decision-record','decision-reconcile','decision-switch','decision-accept','decision-resume'}
+COMMANDS={'decision-prepare','decision-record','decision-reconcile','decision-switch','decision-accept','decision-resume','decision-supersede'}
 KINDS={'product','technical','specification-acceptance'}
 CONTEXTS={'request','project','pending','task','task-group','document','snapshot','management','controller','review','clarification'}
 MODES={'auto','manual'}
@@ -294,12 +294,38 @@ def _accept(record,payload):
     accepted['digest']=_hash(accepted);record.update(acceptance=accepted,state='accepted');return {'acceptance_digest':accepted['digest']}
 
 
+def _supersede(store,record,payload):
+    reason=payload.get('reason')
+    replacement=payload.get('replacement')
+    _require(_text(reason) and isinstance(replacement,dict),'A replacement and reason are required')
+    detail={'replacement':deepcopy(replacement),'reason':reason}
+    if record['state']=='superseded':
+        _require(record['superseded_by']==detail,'Conflicting supersession')
+        return None
+    _require(not record['acceptance'] and not _pending(record),'Reconcile pending actors and preserve accepted decisions')
+    if set(replacement)=={'decision_id'}:
+        other=_raw(store,replacement['decision_id'])
+        _require(other['id']!=record['id'] and other['state']!='superseded'
+                 and other['context']['id']==record['context']['id'],'Require a distinct current decision in the same context')
+    else:
+        _require(set(replacement)=={'plan_digest','reference'} and _text(replacement['reference'])
+                 and isinstance(replacement['plan_digest'],str) and SHA.fullmatch(replacement['plan_digest']),
+                 'Require an exact replacement plan reference and digest')
+    record.update(state='superseded',superseded_by=detail)
+    return detail
+
+
 def mutate(store,command,payload):
     if not command.startswith('decision-'):command='decision-'+command
     _require(command in COMMANDS and isinstance(payload,dict),'Unknown decision mutation')
     handlers={'decision-prepare':_prepare,'decision-record':_record,'decision-reconcile':_reconcile,'decision-switch':_switch,'decision-resume':_resume,'decision-accept':_accept}
     with store.lock():
-        record=_raw(store,payload.get('decision_id'));_guard(record,payload);detail=handlers[command](record,payload)
+        record=_raw(store,payload.get('decision_id'));_guard(record,payload)
+        if command=='decision-supersede':
+            detail=_supersede(store,record,payload)
+        else:
+            _require(record['state']!='superseded','A superseded decision is closed')
+            detail=handlers[command](record,payload)
         if detail is None:return deepcopy(record)
         return _commit(store,record,command[9:],detail)
 

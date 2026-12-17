@@ -1724,6 +1724,30 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
         event={'schema':1,'id':wf.identity('E'),'queue_id':registry['queue_id'],'run_id':run['id'],'changes':[{'task_id':task['id'],'before':{'queue':task['queue'],'body':'Conflicting prior definition'},'after':None}],'outcomes':[],'checkpoint_before':run,'checkpoint_after':run}
         with self.assertRaisesRegex(wf.WorkflowError,'canonical task'):wf.replay_events(store,{'schema':1,'queue_id':registry['queue_id'],'run_id':run['id'],'events':[event]})
         self.assertEqual(store.text(),text)
+    def test_target_advance_during_fetch_releases_only_untouched_reservation(self):
+        tid = self.task('Verify a moving branch')
+        original = ws.git
+        moved = False
+        def advance(root,*args,**kwargs):
+            nonlocal moved
+            if not moved and args[0]=='fetch':
+                moved = True
+                self.call(self.root,'commit','--allow-empty','-m','Upstream advanced')
+                self.call(self.root,'push','origin','HEAD:develop')
+            return original(root,*args,**kwargs)
+        with patch.object(ws,'git',side_effect=advance), self.assertRaisesRegex((wf.WorkflowError,ws.RunError),'Released the untouched reservation'):
+            self.start(tid,branch='bugfix/verify-moving-branch')
+        self.assertNotIn(tid,self.store.load()['run_registry']['claims'])
+        self.assertFalse(ws.runtime(self.root).get('pending_worktrees'))
+        self.assertFalse(self.call(self.root,'for-each-ref','refs/skill-tree/provision/'))
+        resumed=self.start(tid,branch='bugfix/verify-moving-branch')
+        self.assertEqual(resumed['workspace']['base_commit'], self.call(self.root,'rev-parse','HEAD'))
+
+    def test_unmapped_locator_refuses_exact_destination(self):
+        data={'worktrees':{'old':str(self.base/'gone')},'canonical_root':str(self.root)}
+        with self.assertRaisesRegex(ws.RunError,'recover-locator'):
+            ws.guard_worktree_destination(data,{},'fresh',self.base/'gone',flavor='general')
+
     def test_git_preflight_uses_the_current_remote_target_and_preserves_dirty_source(self):
         spec=importlib.util.spec_from_file_location('workspace_pr',CORE/'common/scripts/pr-review-state.py');pr=importlib.util.module_from_spec(spec);spec.loader.exec_module(pr)
         run=self.start(self.task());path=self.location(run)

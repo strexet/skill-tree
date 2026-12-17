@@ -63,6 +63,29 @@ class DecisionGovernanceTests(unittest.TestCase):
     def snapshot(self):
         return {p.relative_to(self.root).as_posix():p.read_bytes() for p in self.root.rglob('*') if p.is_file() and '__pycache__' not in p.parts}
 
+    def test_supersession_is_guarded_terminal_and_replayable(self):
+        original=self.start()
+        other=self.start(request_id='replacement')
+        payload=dict(replacement={'decision_id':other['id']},reason='Revised plan')
+        closed=self.change(original,'supersede',**payload)
+        self.assertEqual(closed['state'],'superseded')
+        self.assertEqual(closed['superseded_by'],payload)
+        self.assertEqual(self.change(closed,'supersede',**payload),closed)
+        for operation in (lambda:self.prepare(closed),
+                          lambda:self.change(original,'supersede',**payload),
+                          lambda:self.change(closed,'supersede',**dict(payload,reason='Other reason'))):
+            with self.assertRaises(governance.DecisionError):
+                operation()
+
+    def test_supersession_refuses_pending_and_accepted(self):
+        record=self.prepare(self.start())
+        payload=dict(replacement={'plan_digest':'a'*64,'reference':'plan'},reason='Replacement')
+        with self.assertRaises(governance.DecisionError):
+            self.change(record,'supersede',**payload)
+        accepted=self.change(self.answer(record),'accept')
+        with self.assertRaises(governance.DecisionError):
+            self.change(accepted,'supersede',**payload)
+
     def test_api_smoke(self):
         for name in ['start','read','mutate','acceptance_reference','validate_context','validate_authority']:
             self.assertTrue(callable(getattr(governance,name)))

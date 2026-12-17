@@ -664,6 +664,17 @@ class Store:
     @contextmanager
     def lock(self, *, local_delivery=None, wait_seconds=None):
         self.base.mkdir(exist_ok=True)
+        # Only the ordinary pre-lock path can wait for an installer. A second
+        # installer check under the writer must always refuse immediately.
+        if (local_delivery is None and wait_seconds is None
+                and (self.base/'installation/.install-lock').exists()):
+            deadline=workspaces.monotonic()+workspaces.METADATA_LOCK_WAIT_SECONDS
+            while (self.base/'installation/.install-lock').exists():
+                remaining=deadline-workspaces.monotonic()
+                if remaining<=0:
+                    break
+                workspaces.sleep(min(0.1,remaining))
+            wait_seconds=max(0,deadline-workspaces.monotonic())
         check_installation_lock(self)
         path=self.base/'.writer-lock'
         try:
@@ -1029,7 +1040,7 @@ class Store:
         return {task['id']:digest(task['body'].encode()) for task in parse(text) if task['id'] in ids}
 
     def guard(self,expected):
-        if expected and file_hash(self.future)!=expected: raise StaleWriterInput('Source changed since inspection; reread selected task')
+        if expected and file_hash(self.future)!=expected: raise StaleWriterInput('Source changed since inspection; reread selected task. Verify the same scope, authority, profile and operation receipts before retrying with the inspected hash. Preserve the original actor result.')
 
 def validate_run(run):
     required={'id','mode','snapshot','root_task_id','current_task_id','phase','required_ids','deferred_ids','pending_ids','processing_results','completed_ids','limits','next_action','stop_reason','admission','admitted_task_ids','admitted_groups'}
@@ -3701,7 +3712,7 @@ def task_scope_guidance(store, task, paths):
     return {'outside_touch':outside, 'scope_warning':'Review changed paths outside the declared Touch section.'} if outside else {}
 
 
-READ_ONLY_RUN_LISTINGS=('index','runs')
+READ_ONLY_RUN_LISTINGS=('index','runs','pending')
 START_PREREQUISITE_ACTION='Advance to select the first actionable prerequisite'
 
 
@@ -12836,7 +12847,7 @@ def _hook_admission(store,scope=None,chain_ids=None,*,register=True,navigation_f
 # Clarification state is independent of implementation run selection and admission.
 CLARIFICATION_STATES={'researching','awaiting-answers','revising','awaiting-confirmation','complete','blocked','cancelled'}
 CLARIFICATION_FIELDS={'title','goal','scope','exclusions','dependencies','acceptance','validation','required_plugin_policy','content'}
-DECISION_COMMANDS={'decision-start','decision-read','decision-prepare','decision-record','decision-reconcile','decision-switch','decision-accept','decision-resume'}
+DECISION_COMMANDS={'decision-start','decision-read','decision-prepare','decision-record','decision-reconcile','decision-switch','decision-accept','decision-resume','decision-supersede'}
 ORCHESTRATION_COMMANDS={'orchestration-'+command for command in ['start','read','next','drive','handoff','usage-scope','timeline','check-evidence','question','prepare-actor','record-actor','reconcile-actor','switch-mode','accept-decision','research','plan','accept-plan','implement','checks','review','resolve','fix','resume','observe-failure']}
 
 def claimed_task_run(store, task_ids):
@@ -13197,7 +13208,7 @@ def decision_action(store,command,payload):
     if command not in DECISION_COMMANDS:raise WorkflowError('Unknown decision operation')
     if command=='decision-start':context=payload.get('context',{})
     else:context=payload.get('context') if command=='decision-resume' else helper.read(store,payload.get('decision_id'))['context']
-    cleanup=command=='decision-reconcile'
+    cleanup=command in {'decision-reconcile','decision-supersede'}
     confirmation=None;prepared=None
     def awaiting_confirmation():
         parent=clarification_read(store,context['session_id'])
@@ -14826,6 +14837,12 @@ def dispatch_command(args):
     except (WorkflowError,workspaces.RunError,OSError,json.JSONDecodeError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
         workspaces.writer_result(exc)
         result = {'ok': False, 'error': str(exc), **workspaces.lock_error_details(exc, args.command)}
+        if isinstance(exc,StaleWriterInput) or 'lock' in result:
+            result['recovery']={'command':args.command,'run_id':args.run_id,
+                'next_action':'After release, read the original operation and receipt. Confirm queue, authority, profile and selection before retrying the same request. Reconcile prepared actors and checks without relaunch.'}
+        elif 'profile admission changed' in str(exc).lower() or 'generation changed' in str(exc).lower():
+            result['recovery']={'command':args.command,'run_id':args.run_id,
+                'next_action':'Inspect the current installation and original handoff. Re-admit the matching profile and resume the enclosing decision with current fingerprints. Repeat material review after a change.'}
         if hasattr(exc, 'diagnostics'):
             result['diagnostics'] = exc.diagnostics
         observation = error_observation(exc, args.command)

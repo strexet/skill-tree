@@ -124,6 +124,9 @@ class WorkflowBudget(unittest.TestCase):
         self.assertIsNone(frame['plan_acceptance'])
         self.assertEqual(self.call('read', {'orchestration_id': frame['id']})['phase'], 'plan-review')
         closed = frame['history'][-1]['detail']['superseded_decision']
+        previous = wf.decision_action(self.store,'decision-read',dict(decision_id=closed['decision_id']))
+        self.assertEqual(previous['state'],'superseded')
+        self.assertEqual(previous['superseded_by']['replacement']['plan_digest'],closed['replacement_plan_digest'])
         self.assertEqual((closed['decision_id'], closed['question_purpose'], closed['superseded_plan_digest'],
                           closed['replacement_plan_digest']),
                          (before['question_decision_id'], 'plan', recorded_digest, wf.file_hash(self.root / 'plan.txt')))

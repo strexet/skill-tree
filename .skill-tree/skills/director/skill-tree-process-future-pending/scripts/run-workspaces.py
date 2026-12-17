@@ -709,9 +709,14 @@ def guard_worktree_destination(data, recorded, run_id, path, *, flavor='web'):
     pending = data.get('pending_worktrees', {})
     for rid, location in {**pending, **data['worktrees']}.items():
         peer = recorded.get(rid)
-        if rid == run_id or peer is None or delivery_finished(peer):
+        if rid == run_id:
             continue
         other = Path(location).resolve()
+        if peer is None or delivery_finished(peer):
+            if other == path.resolve():
+                raise RunError('The destination has a retained locator for '+rid+
+                               '. Verify the recorded removal and use recover-locator before assigning the path.')
+            continue
         if not worktree_paths_overlap(path, other):
             continue
         # A registered general checkout can host a new child checkout. The installer
@@ -1055,16 +1060,24 @@ def finish_provisioning(store, rid, path):
             raise RunError('The reserved local base changed')
         return text, state, run, locator
 
-    def release_untouched():
+    def release_untouched(fetched=None):
         # Preserve the event history and release only this untouched reservation.
         with store.lock():
             text, state, run, locator = current()
-            if run == original and not path.exists():
+            if run == original and not path.exists() and not path.is_symlink():
+                if fetched is not None:
+                    if (locator.get('pending_worktrees',{}).get(rid)!=str(path)
+                            or rid in locator['worktrees'] or spec.get('local_base')
+                            or git(store.root,'for-each-ref','--format=%(refname)','refs/heads/'+spec['branch'])):
+                        raise RunError('The original reservation has changed. Inspect the same workspace before retrying.')
+                    git(store.root,'update-ref','-d',private_ref,fetched)
                 del state['run_registry']['runs'][rid]
                 state['active_run'] = None
                 store.save(text, state)
                 locator.get('pending_worktrees', {}).pop(rid, None)
                 atomic(runtime_file(store.root), locator)
+                return True
+            return False
 
     with store.lock():
         text, state, run, locator = current()
@@ -1102,8 +1115,12 @@ def finish_provisioning(store, rid, path):
                 raise RunError('The remote target changed after workspace reservation')
         git(store.root, 'fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', spec['remote'],
             'refs/heads/' + spec['base_branch'] + ':' + private_ref)
-        if git(store.root,'rev-parse','--verify',private_ref+'^{commit}') != target:
-            raise RunError('The fetched target changed during workspace provisioning')
+        fetched=git(store.root,'rev-parse','--verify',private_ref+'^{commit}')
+        if fetched != target:
+            if ('dispatch_workspace_sha256' not in original and 'expected_base_commit' not in original['provisioning']
+                    and release_untouched(fetched)):
+                raise RunError('The fetched target changed during workspace provisioning. Released the untouched reservation. Requalify the target and original selection before a new start.')
+            raise RunError('The fetched target changed during workspace provisioning. Inspect the retained reservation '+rid)
     try:
         store.base_profile_preflight(original['admission'], spec['base_commit'])
     except BaseProfileConflict:
