@@ -7,11 +7,11 @@
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
     "references/future-workflow.md": "41f044e111531a21fc508009023551aada55031c9d0aad49c937a81a89d3b75d",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
-    "references/pending-task-intake.md": "8650a0ec05a08d63f3cd9a2e8bddcbd17a9955807f3355ca7bc1cbe09b9eaf45",
+    "references/pending-task-intake.md": "dae60c40b6ea391bf8596b77af2a08551c14d8c5da1fa4fdd2c8748209f37fb4",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "f369983f17366ff97b187d8b5d10ebd5c6788283b0f4729720217ceb7785bc10",
     "references/run-workspaces.md": "4855cebf6dbab798815684e12f7965c41f8c418006109d4db4810cb92f978580",
-    "references/validation-policy.md": "438d22ee58956111fdca317290979e020c31560e4fcfd1563aaf2f9e8e43add8",
+    "references/validation-policy.md": "005fd8066b6033cda5961b4190d0d7316eb05e781f4d2d02f511950879022a0a",
     "references/web-development.md": "67bb456b2322e102e84e198ba89468159f59d05d7bed2c996d4eb97db38b1d90",
     "references/whats-next.md": "28f34d267d08fdecf08ccd4d182af4a17e8307c84165010eb65250a2b18921bb",
     "references/workflow-metadata.md": "a09df49fc0461461a173beba956f0eb479bade6bb01bf5e78d40c9eec1dd0f43",
@@ -20,9 +20,9 @@
     "scripts/decision-governance.py": "e74ed24014d8ac9b8d7ce4c750906bf2e9f6a7b87bdd340ac5b664a000ab3bd3",
     "scripts/decision-orchestration.py": "0bf087c78e537da2538dcc7b6b8bf38aba3e2eb78d67a5edb10fe992151b3b84",
     "scripts/run-workspaces.py": "0fefe25b240b39c1aa3de240827c016717da204820cf13815e88fc7f1b6bc5f4",
-    "scripts/validate-document-rules.py": "722d194823b8bc12f0e19c432bb7a7722427c167f1e193d84ade28fd00c1a6bc",
+    "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/whats-next.py": "a0d071b1aecbaf38cceddfbb700a8fd3400d03f0e7ea8002178f9852966926a6",
-    "scripts/workflow-state.py": "2057b5d935cb3268da5cbc6b8771382741a367ee35ec4783e04c1ff0db2c88e8"
+    "scripts/workflow-state.py": "8d73de7fc4653647176d589f6c2cee4cd28e9de268010962bd197c0bca9eb02b"
   },
   "schema": 1
 }

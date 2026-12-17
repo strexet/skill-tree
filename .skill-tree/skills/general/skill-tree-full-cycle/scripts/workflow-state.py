@@ -8990,6 +8990,13 @@ def validation_preflight(store,payload):
     tasks = parse(text,boundary_preflight=(task_id,boundary))
     task = next((row for row in tasks if row['id']==task_id and row['queue']=='Prioritized Next Changes'),None)
     if task is None:
+        if any(o['task_id']==task_id and o['disposition']=='completed' for o in store.outcomes()):
+            state=store.load(text)
+            if state.get('active_run'):
+                get_check(store,state,payload)
+            raise WorkflowError(f'Completed contract {task_id} requires run-check with action inspect, '
+                                f'check_id {check_id}, task_id {task_id} and the exact admitted --run-id. '
+                                'Use advance to identify the due prerequisite before revalidation.')
         raise WorkflowError('Validation preflight requires an exact prioritized task ID')
     checks = check_specs(task,boundary_issues=[])
     check = next((row for row in checks if row['id']==check_id),None)
@@ -9011,6 +9018,9 @@ def validation_preflight(store,payload):
         if task_id not in scope_ids(tasks,execution_run(run)):
             raise WorkflowError('Task is outside the admitted controller scope')
         response['run_id'] = run['id']
+        if task['depends_on'] and state.get('run_registry'):
+            completed={o['task_id']:o for o in store.outcomes() if o['disposition']=='completed'}
+            require_completed_dependencies(store,state,completed,[d for d in task['depends_on'] if d in completed])
     profile, profile_path, profile_hash = verified_recipe_profile(store,state)
     try:
         recipe,environment = recipe_for(store,check,profile=profile)
@@ -9692,6 +9702,19 @@ def begin_task(store,payload):
             result['worker_brief'] = brief
         store.save(text,state);return result
 
+def validate_changed_sources(store, paths):
+    declaration=store.base/'config/repository.json'
+    if not declaration.is_file() or json.loads(declaration.read_text()).get('role')!='source':
+        return
+    rules=owned_module('skill_tree_document_rules',Path(__file__).with_name('validate-document-rules.py'))
+    try:
+        errors=rules.changed_source_errors(store.source_root, paths)
+    except (OSError,ValueError) as error:
+        raise WorkflowError('Cannot verify changed source inputs: '+str(error)) from error
+    if errors:
+        raise WorkflowError('Source candidate failed validation:\n'+'\n'.join(errors))
+
+
 def mark_implemented(store,payload):
     with store.lock():
         text=store.text();state=store.load(text);task=resolve(parse(text),[payload['task_id']],'Prioritized Next Changes')[0]
@@ -9700,6 +9723,7 @@ def mark_implemented(store,payload):
         if not entry or entry['stage']=='blocked':raise WorkflowError('Begin or resume implementation before marking the unit implemented')
         assert_scope(store,state,parse(text),task['id'])
         paths=payload.get('changed_files',[])
+        validate_changed_sources(store,paths)
         result={'task_id':task['id'],'phase':'validate','checks':check_specs(task),**task_scope_guidance(store,task,paths)}
         baseline=entry.get('task_git_baseline')
         if baseline is not None:
@@ -10970,7 +10994,7 @@ def run_check(store,payload):
     if (not isinstance(payload,dict) or not valid_id(payload.get('task_id'),'T')
             or not isinstance(payload.get('check_id'),str) or not re.fullmatch('[a-z][a-z0-9-]*',payload['check_id'])
             or not valid_id(store.run_id,'WR')):
-        raise WorkflowError('Run check requires an exact selected controller, task and check')
+        raise WorkflowError('Run check requires an exact selected controller, task and check. Use --run-id and action inspect with task_id and check_id for a due completed prerequisite.')
     action=payload.get('action')
     required={'inspect':selection_keys, 'run':selection_keys|{'deadline_utc','cleanup_seconds','authorization'},
               'reconcile':selection_keys|{'attempt_id'}}
@@ -11200,8 +11224,13 @@ def record_check_result(store,state,payload, *, bound_runner=False):
         if state.get('run_registry'):
             workspaces.environment(store,{'runtime':True})
     sessions = prepared_browser_sessions(browser)
-    current=check_snapshot(store,task,check,state,historical_sessions=sessions)
-    if current['key']!=attempt['key'] or current['definition']!=attempt['definition']:raise WorkflowError('Prepared check is stale; source/test/check-set changed')
+    current=check_snapshot(store,task,check,state,historical_sessions=sessions,
+                           key_input_nonce=attempt_key_input_nonce(attempt))
+    if current['key']!=attempt['key'] or current['definition']!=attempt['definition']:
+        drift=key_input_drift(attempt,current)
+        names=', '.join(drift.get('changed_key_inputs') or [drift.get('key_inputs_status','definition')])
+        raise WorkflowError(f"Prepared check is stale; source/test/check-set changed ({names}). "
+                            f"Use reconcile-check with action inspect for the original attempt {attempt['attempt_id']}.")
     classification=payload.get('classification')
     if classification not in CHECK_CLASSIFICATIONS:raise WorkflowError('Check requires an operation classification')
     result=payload.get('result')
@@ -14485,7 +14514,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'pending-revise','record-external-delivery'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'pending-revise','record-external-delivery'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','intake-prose-preview','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
@@ -14572,6 +14601,16 @@ def dispatch_command(args):
                 raise WorkflowError('Decision trace requires a single read-only selection')
             request = {'id': args.id} if args.id else json.loads(args.input.read_text()) if args.input else {}
             print(dump(decision_trace(Store(args.root, allow_unselected=True, neutral=True), request)), end='')
+            return 0
+        if cmd=='intake-prose-preview':
+            if args.apply or args.id or args.names is not None or args.expected_source_hash or args.direct_project or not args.input:
+                raise WorkflowError('Intake prose preview accepts only a read-only draft payload')
+            draft=json.loads(args.input.read_text())
+            items=draft.get('items',[draft]) if isinstance(draft,dict) else None
+            if not isinstance(items,list) or not items or not all(isinstance(item,dict) for item in items):
+                raise WorkflowError('Provide an intake draft or a nonempty list of draft items')
+            errors=[dict(item_index=i,**row) for i,item in enumerate(items) for row in intake_prose_errors(item)]
+            print(dump({'valid':not errors,'errors':errors}),end='')
             return 0
         if cmd=='completion-prose-preview':
             if args.apply or args.id or args.names is not None or args.expected_source_hash or args.direct_project:

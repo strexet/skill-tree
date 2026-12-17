@@ -16,6 +16,51 @@ class RunGuidance(unittest.TestCase):
     setUp, task, progress = base.setUp, base.task, base.progress
     passed, complete = base.passed, base.complete
 
+    def test_source_candidate_policy_precedes_stage_change(self):
+        tid = self.task()
+        wf.begin_task(self.store, dict(task_id=tid))
+        source = self.store.base/'common'
+        source.mkdir(exist_ok=True)
+        for name, message in [('bad_name.md', 'Invalid owned name'), ('guide.md','Explicit entity required')]:
+            (source/name).write_text('It changes.\n')
+            with self.assertRaisesRegex(wf.WorkflowError, message):
+                wf.mark_implemented(self.store, dict(task_id=tid, changed_files=['.skill-tree/common/'+name]))
+        self.assertNotEqual(self.store.load()['task_progress'][tid]['stage'], 'awaiting-validation')
+        path = source/'guide.md'
+        path.write_text('The command checks a draft.\n')
+        rel = '.skill-tree/common/guide.md'
+        manifest = self.store.base/'skill-tree.json'
+        data = json.loads(manifest.read_text())
+        data['source_digests'][rel] = 'f'*64
+        manifest.write_text(json.dumps(data))
+        with self.assertRaisesRegex(wf.WorkflowError, 'manifest source digest'):
+            wf.mark_implemented(self.store, dict(task_id=tid,changed_files=[rel]))
+        data['source_digests'][rel] = wf.file_hash(path)
+        manifest.write_text(json.dumps(data))
+        self.assertEqual(wf.mark_implemented(self.store,dict(task_id=tid,changed_files=[rel]))['phase'],'validate')
+
+    def test_intake_draft_is_read_only(self):
+        draft = dict(title='Test a candidate',description='Inspect the draft.',expected_behavior='It changes.')
+        path = self.root/'draft.json'
+        path.write_text(json.dumps(dict(items=[draft])))
+        old = self.store.future.read_bytes()
+        raw = subprocess.check_output([sys.executable,wf.__file__,'intake-prose-preview',self.root,'--input',path])
+        report = json.loads(raw)
+        self.assertFalse(report['valid'])
+        self.assertEqual(report['errors'], [dict(item_index=0,**e) for e in wf.intake_prose_errors(draft)])
+        self.assertEqual(self.store.future.read_bytes(),old)
+
+    def test_changed_inputs_preserve_prepared_attempt(self):
+        tid = self.task()
+        self.progress(tid)
+        request = dict(task_id=tid,check_id='behavior')
+        attempt = wf.prepare_check(self.store,request)
+        (self.root/'source.py').write_text('value = 9\n')
+        with self.assertRaisesRegex(wf.WorkflowError, 'source:source[.]py.*reconcile-check.*'+attempt['attempt_id']):
+            wf.record_check(self.store, dict(request,attempt_id=attempt['attempt_id']))
+        slot = self.store.load()['task_progress'][tid]['checks']['behavior']
+        self.assertEqual(wf.pending_check_attempt(slot)['attempt_id'],attempt['attempt_id'])
+
     def test_completed_and_open_prerequisites_are_distinct(self):
         old = self.task('Accepted task')
         self.progress(old)
@@ -64,6 +109,8 @@ class RunGuidance(unittest.TestCase):
         self.complete(tid)
         (self.root/'source.py').write_text('value = 3\n')
         self.assertTrue(wf.advance(self.store)['completed_contract'])
+        with self.assertRaisesRegex(wf.WorkflowError,'run-check.*inspect.*behavior'):
+            wf.validation_preflight(self.store,dict(task_id=tid,check_id='behavior'))
         result = self.passed(tid)
         self.assertEqual(result['next_action'], 'accept-revalidation')
         handoff = wf.advance(self.store)

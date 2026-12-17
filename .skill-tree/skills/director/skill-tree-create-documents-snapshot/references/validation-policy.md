@@ -109,3 +109,7 @@ Read the current evidence contract with `validation-preflight` before preparing 
 ## Comparable observations
 
 Use identical required assertions, environment, selected check inputs, effective runtime settings and current evidence when considering an existing result. Changes to file mode, path, runtime, argv input or Git settings can invalidate a result independently of content. An estimate, compact receipt, task layer or matching command line cannot replace the owning verification. Keep every mandatory fresh check. Preserve failed attempts in the total cost per accepted result. Separate transport interruptions from local execution measurements.
+
+## Validate changed source inputs
+
+Source repository candidates require valid owned names, document rules and current registered digests. Refresh the source manifest after synchronization. Inspect a due completed prerequisite with run-check action inspect and the original run, task and check identifiers. Reconcile stale attempts before preparing replacements.

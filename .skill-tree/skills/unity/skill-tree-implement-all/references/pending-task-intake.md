@@ -80,3 +80,7 @@ Unverified records stay open with a reason. A verified closure retains the origi
 ## Revise an existing Pending item
 
 Use `workflow-state.py pending-revise <project-root> --input <request.json>` with an exact `pending_id`, the complete queue `expected_source_hash` and only the selected replacement fields. Supported text fields are `title`, `description`, `expected_behavior` and `context`. An intentional `topic` change accepts a lowercase kebab-case key, including for previously grouped work. Supply `pending_depends_on` as a replacement list of distinct current P-IDs. An empty list clears prerequisites. The writer rejects missing new dependencies, duplicates and cycles. The original source, priority, batch receipt and unselected fields remain intact. Reread the changed item and use the returned `source_hash` for later operations. A Pending revision grants no processing or implementation authority.
+
+## Preview intake prose
+
+Use `intake-prose-preview` with the draft intake payload before writing. The response identifies the zero-based item, field, line and excerpt for every prose error. Intake still validates the complete request and current queue.
