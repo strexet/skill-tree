@@ -212,7 +212,7 @@ def main(argv=None):
         if args.edit_candidate:
             require(not (args.operation or args.resume), "Select candidate editing separately from stage routing")
             modules = tuple(load_resource(name) for name in
-                            ("2d-images", "2d-pixels", "2d-findings", "2d-art-review", "2d-provider"))
+                            ("2d-images", "2d-pixels", "2d-findings", "2d-art-review", "2d-provider", "2d-outpaint"))
             response = load_resource("2d-edit-candidate").operate(root, request, modules, sources)
             if args.save:
                 sources.publish_record(local_path(root, args.save, "edit operation report"), response)

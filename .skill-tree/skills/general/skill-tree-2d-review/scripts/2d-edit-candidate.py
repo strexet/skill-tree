@@ -48,11 +48,12 @@ def mask_rectangle(rectangle, canvas, sources):
     return samples
 
 
-def edit_plan(root, request, directory, images, pixels, findings, sources):
+def edit_plan(root, request, directory, images, pixels, findings, sources, outpaint):
     names = {"view", "brief", "revision", "change_request"}
     common = names | {"mode", "base"}
     mode = request.get("mode")
-    extra = {"insert": {"destination", "donor", "placement"}, "repair": {"destination"}, "broad": {"change"}}
+    extra = {"insert": {"destination", "donor", "placement"}, "repair": {"destination"}, "broad": {"change"},
+             "outpaint": {"sides"}}
     sources.require(isinstance(mode, str) and mode in extra and common | extra[mode] <= request.keys()
                     <= common | extra[mode] | {"base_approval"}
                     and all(sources.identifier(request[name]) for name in names), "Supply the exact edit plan for one operation")
@@ -74,6 +75,10 @@ def edit_plan(root, request, directory, images, pixels, findings, sources):
                         and change["properties"] and all(sources.identifier(p) for p in change["properties"])
                         and len(set(change["properties"])) == len(change["properties"]), "Broad edit requires a revised brief, properties and a reason")
         return result
+
+    if mode == "outpaint":
+        sources.require(image["native_png"], "Expansion requires a native 8-bit PNG base")
+        return result | {"protection": outpaint.protection(root, request["sides"], facts, images, pixels, sources)}
 
     destination = request["destination"]
     canvas = facts["size"]
@@ -240,7 +245,7 @@ def register_promotion(root, plan, candidate, result_path, decision, decision_pa
         add(f"visual-panel-{index}", panel, retain=True)
     if candidate["placement_confirmation"] is not None:
         add("placement-confirmation", candidate["placement_confirmation"], retain=True)
-    if "protection" in plan:
+    if "mask" in plan.get("protection", {}):
         add("destination-mask", plan["protection"]["mask"], retain=True)
     if plan["mode"] == "insert":
         donor = plan["donor"]
@@ -262,7 +267,7 @@ def register_promotion(root, plan, candidate, result_path, decision, decision_pa
 
 
 def operate(root, request, modules, sources):
-    images, pixels, findings, review, provider = modules
+    images, pixels, findings, review, provider, outpaint = modules
     action, edit = request.get("action"), request.get("edit")
     fields = {"plan": {"spec"}, "compose": {"plan", "candidate", "provider", "fragment", "placement_confirmation"},
               "review": {"plan", "findings", "visual", "approval"}, "reopen": {"plan"}}
@@ -272,7 +277,7 @@ def operate(root, request, modules, sources):
     if action == "plan":
         spec = request.get("spec")
         sources.require(isinstance(spec, dict), "Provide the requested edit specification")
-        plan = edit_plan(root, spec, directory, images, pixels, findings, sources)
+        plan = edit_plan(root, spec, directory, images, pixels, findings, sources, outpaint)
         record = {"kind": "2d-edit-plan", "edit": edit, "source": spec, "plan": plan}
         sources.publish_record(directory / "plan.json", record)
         return record | {"file": sources.file_pin(root, (directory / "plan.json").relative_to(root).as_posix(), "edit plan")}
@@ -283,7 +288,7 @@ def operate(root, request, modules, sources):
     record = findings.json_record(root, stored, "edit plan", sources)
     plan = record["plan"]
     sources.require(record.get("kind") == "2d-edit-plan" and record.get("edit") == edit
-                    and edit_plan(root, record["source"], directory, images, pixels, findings, sources) == plan,
+                    and edit_plan(root, record["source"], directory, images, pixels, findings, sources, outpaint) == plan,
                     "The saved edit plan or its inputs changed")
     result_path = directory / "candidate.json"
     mode = plan["mode"]
@@ -298,6 +303,8 @@ def operate(root, request, modules, sources):
         candidate = request.get("candidate")
         attempt = request.get("provider")
         fragment = request.get("fragment")
+        if mode == "outpaint":
+            sources.require(fragment is None, "Use a complete canvas for outpainting")
         provider_evidence = {}
         if mode == "insert":
             sources.require(candidate is None and attempt is None and fragment is None, "Insertion uses the selected whole donor object")
