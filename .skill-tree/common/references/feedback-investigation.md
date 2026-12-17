@@ -25,6 +25,12 @@ The output compares one, two, three and five missed revisions. Each threshold al
 
 Each threshold has an episode list in `thresholds` and a run summary in `notifications`. The top-level binding identifies the first triggering delivery. Each entry in `trace` records the contributing event, delivery, candidate, attempt and reasons under the same criterion and goal. Keep feedback about a shipped build on that build while a source fix awaits packaging. When combining sessions, call `group_by_run` separately for each threshold. Use `match_causes` with exact delivered criteria to score wrong reasons even when two alerts share a run.
 
+## Corroborate a brief request
+
+Optionally supply up to 512 separate `verification` records in a shadow stream. The trusted host authenticates the measurements and creates stable opaque references. Each record repeats the exact `scope`, owner `event`, `criterion`, `goal`, `delivery`, `candidate` and `attempt`. Include SHA-256 references for the source `check`, the distinct `observation` and the `symptom`. Use the same observation reference for repeated copies of one log entry. Omit log text and device data.
+
+Set `source` to `test`, `device` or `log`. A `finding` of `failure` supports a signal. A log requires two distinct observations of the same `actionable-warning` symptom for the same owner request. A `clear` record supplies no support. Only a direct comment or miss can receive corroboration. A change of goal, progress or approval retires the earlier evidence. The result retains matching check references in `verification`. Verification alone adds no owner miss. The host still needs separate authority for inspection.
+
 ## Inspect one open episode
 
 Run `python3 -B scripts/director-entry.py feedback-investigate <director-root> --input <review.json>` only on an explicit audit request. Use a whole registered project with audit access and the exact admitted task and available run checkout. Include the original `stream`, `area_id`, selected `episode`, integer `threshold`, Boolean `audit`, Unix expiry seconds in `expires` within one hour and the SHA-256 of the reviewed evidence file in `evidence_sha256`.

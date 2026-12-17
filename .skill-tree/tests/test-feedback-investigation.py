@@ -91,6 +91,11 @@ class Investigation(unittest.TestCase):
         self.assertEqual(group['episodes'], preview['thresholds']['2'])
         self.assertEqual(group['run'], stream['scope']['run'])
         self.assertFalse(preview['automatic'])
+        owner = F['event'](1, items=[F['item']('back', result='comment')], scope=stream['scope'])
+        verified = dict(stream, events=[owner], verification=[F['measurement'](owner)])
+        alert, = invoke(self.root, verified, 'feedback-shadow')['thresholds']['5']
+        self.assertEqual(alert['reasons'], ['recorded-failure'])
+        self.assertEqual(alert['failed_revisions'], 0)
         result = invoke(self.root, self.request)
         self.assertEqual(result['decision'], 'product-mismatch')
         self.assertEqual(result['gaps'], ['no-check-attempt'])

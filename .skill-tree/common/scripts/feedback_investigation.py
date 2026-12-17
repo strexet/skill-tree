@@ -35,14 +35,35 @@ def read_private(path, limit=524288):
     return obj, sha256(raw).hexdigest()
 
 
+def _with_measurements(alerts, evidence):
+    """Preserve existing episodes and counts. Evidence can supply a reason on its own."""
+    indexed = {SIGNALS['delivery_key'](a): a for a in alerts}
+    for row, findings in evidence.items():
+        binding = dict(scope=row.scope._asdict(), criterion=row.criterion, goal=row.goal,
+                       candidate=row.candidate, attempt=row.attempt, delivery=row.delivery)
+        key = SIGNALS['delivery_key'](binding)
+        if key not in indexed:
+            episode = sha256(json.dumps(['verification', key]).encode()).hexdigest()
+            indexed[key] = dict(binding, episode=episode, open=True, trace=[], failed_revisions=0,
+                                first_sequence=row.sequence, last_sequence=row.sequence,
+                                latest_event=row.event, reasons=[], gaps=['cause-unverified'])
+        alert = indexed[key]
+        alert.setdefault('verification', []).extend(findings)
+        reasons = {'recorded-failure' if f['finding'] == 'failure' else 'repeated-warning' for f in findings}
+        alert['reasons'] = sorted(set(alert['reasons']) | reasons)
+    return list(indexed.values())
+
+
 def shadow(stream):
-    _require(type(stream) is dict and stream.keys() == {'scope', 'consent', 'events'})
+    _require(type(stream) is dict and stream.keys() - {'verification'} == {'scope', 'consent', 'events'})
     _require(stream['consent'] is True and type(stream['events']) is list and len(stream['events']) <= 512)
     session = EVENTS['Session'](stream['scope'], permitted=lambda: stream['consent'])
     try:
         for event in stream['events']:
             session.add(event)
-        policies = SIGNALS['evaluate'](session)
+        evidence = EVENTS['corroborate'](session, stream.get('verification', []))
+        policies = {n: _with_measurements(alerts, evidence)
+                    for n, alerts in SIGNALS['evaluate'](session).items()}
         groups = {n: SIGNALS['group_by_run'](alerts) for n, alerts in policies.items()}
         return dict(thresholds=policies, notifications=groups, automatic=False)
     finally:
