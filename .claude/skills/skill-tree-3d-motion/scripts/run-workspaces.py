@@ -114,6 +114,14 @@ def delivery_finished(run):
 class GitCommandError(RunError):
     """Only these diagnostics are safe to forward through remote and PR guards."""
 
+    def __init__(self, message, *, returncode=None):
+        super().__init__(message)
+        self.returncode = returncode
+
+
+class UnbornHeadError(GitCommandError):
+    """The current branch has no first commit to identify the repository."""
+
 
 def git_failure_detail(error):
     return ' (' + str(error) + ')' if isinstance(error, GitCommandError) else ''
@@ -150,7 +158,7 @@ def run_git_command(command, args, *, accepted=(0,), timeout=45, **options):
             reason = 'signal ' + signal.Signals(-code).name
         except ValueError:
             reason = f'signal {-code}'
-    raise GitCommandError(f'Git {git_action(args)} failed with {reason}')
+    raise GitCommandError(f'Git {git_action(args)} failed with {reason}', returncode=code)
 
 
 def git(root, *args, git_options=()):
@@ -357,9 +365,28 @@ def ensure_workspace(store, run, allow_dirty=True):
         raise RunError('Dirty worktree; preserve changes and checkpoint before publication')
     store.source_root = Path(path).resolve()
 
+
+def root_commits(root, *, local=False):
+    read = local_git_text if local else git
+    try:
+        return read(root, 'rev-list', '--max-parents=0', 'HEAD')
+    except GitCommandError as error:
+        if error.returncode != 128:
+            raise
+        # Only a missing branch ref is unborn. Preserve other Git failures.
+        ref = local_git(root, 'symbolic-ref', '--quiet', 'HEAD', accepted=(0, 1, 128))
+        branch = ref.stdout.strip()
+        if (ref.returncode == 0 and branch.startswith(b'refs/heads/')
+                and local_git(root, 'show-ref', '--verify', '--quiet', os.fsdecode(branch),
+                              accepted=(0, 1, 128)).returncode == 1):
+            raise UnbornHeadError('The current branch has no commits. Create the first commit and retry.') from None
+        raise
+
+
 def repo_id(root):
     # Stable across checkout moves; no machine paths in portable records.
-    return hashlib.sha256(git(root, 'rev-list', '--max-parents=0', 'HEAD').encode()).hexdigest()
+    return hashlib.sha256(root_commits(root).encode()).hexdigest()
+
 
 def unfinished(root):
     for item in ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-apply', 'rebase-merge', 'BISECT_START']:
@@ -470,22 +497,105 @@ def require_neutral(value):
         raise RunError('A hidden installation requires neutral branch names, task titles and trailers')
 
 
-def working_branch(root, run_id, payload):
+# Categories are shared with the installer. Existing refs and targets use branch() alone.
+CHANGE_CATEGORIES = frozenset(json.loads(Path(__file__).with_name('branch-categories.json').read_text()))
+BRANCH_WORDS = 6
+BRANCH_LENGTH = 48
+BRANCH_EXAMPLE = 'Use a change category and a short description, e.g. bugfix/restore-login.'
+GENERIC_WORDS = frozenset("""
+    add apply branch bug bugfix change changes chore cycle do feature fix fixes full implement
+    issue job misc new pending pr request run stuff task tasks temp test ticket tmp update updates
+    bar code dummy example foo id ids name placeholder sample todo unknown uuid work wip wr
+""".split())
+
+
+def change_branch(root, name):
+    """Check all newly allocated heads, never rewrite a caller's explicit choice."""
+    if not isinstance(name, str) or name.partition('/')[0] not in CHANGE_CATEGORIES:
+        raise RunError(BRANCH_EXAMPLE)
+    slug = name.partition('/')[2]
+    words = slug.split('-')
+    if (not 2 <= len(words) <= BRANCH_WORDS or len(slug) > BRANCH_LENGTH
+            or not all(re.fullmatch(r'[a-z]+|[23]d', word) for word in words)
+            or words[0] in {'wr', 't', 'p', 'id', 'uuid'}
+            or any(re.fullmatch(r'[a-f]{7,}', word) for word in words)
+            or not any(len(word) >= 2 and word not in GENERIC_WORDS for word in words)):
+        raise RunError('Use two to six short words without IDs or placeholders. ' + BRANCH_EXAMPLE)
+    return branch(root, name)
+
+
+def title_words(text):
+    # Drop a complete ticket, UUID or hash before extracting words. Never truncate a word.
+    text = re.sub(r'\b(?:[a-z]+-)?[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\b'
+                  r'|\b[a-z]+-\d+\b|\b[a-f0-9]{7,}\b', ' ', text.lower())
+    return [word for word in re.findall(r'[a-z0-9]+', text)
+            if re.fullmatch(r'[a-z]+|[23]d', word)
+            and word not in {'a', 'an', 'the', 'to', 'of', 'for', 'in', 'on', 'and', 'with'}]
+
+
+def change_category(verb):
+    if verb in {'fix', 'repair', 'restore', 'correct', 'prevent', 'resolve'}:
+        return 'bugfix'
+    if verb in {'add', 'allow', 'enable', 'implement', 'introduce', 'support', 'create'}:
+        return 'feature'
+    if verb in {'document', 'describe', 'explain', 'clarify'}:
+        return 'docs'
+    if verb in {'test', 'verify', 'qualify', 'check'}:
+        return 'test'
+    if verb in {'optimize', 'accelerate'}:
+        return 'perf'
+    if verb in {'refactor', 'build', 'release', 'revert'}:
+        return verb
+    return 'maintenance'
+
+
+def short_description(words):
+    selected = []
+    for word in words:
+        if len(selected) == BRANCH_WORDS or len('-'.join([*selected, word])) > BRANCH_LENGTH:
+            break
+        selected.append(word)
+    return '-'.join(selected)
+
+
+def working_branch(root, title, payload, *, goal=''):
     policy = hidden_install(root)
-    prefix = 'skill-tree/' if policy is None else policy['branch_prefix']
-    name = branch(root, payload.get('branch', payload.get('branch_prefix', prefix) + run_id.lower()))
+    prefix = payload.get('branch_prefix')
+    if 'branch_prefix' in payload and (not isinstance(prefix, str) or not prefix.endswith('/')
+                                       or prefix[:-1] not in CHANGE_CATEGORIES):
+        raise RunError('Invalid branch_prefix. ' + BRANCH_EXAMPLE)
+    if 'branch' in payload:
+        name = change_branch(root, payload['branch'])
+        if prefix and not name.startswith(prefix):
+            raise RunError('The explicit branch and branch_prefix disagree. ' + BRANCH_EXAMPLE)
+    else:
+        words = title_words(title)
+        if len(words) < 2 and goal:
+            if not words or words[0] in {'task', 'pending', 'work', 'issue', 'ticket', 'request'}:
+                words = title_words(goal)
+            else:
+                words.extend(title_words(goal))
+        if not words:
+            raise RunError(BRANCH_EXAMPLE)
+        # Old installations may retain a namespace. It must never become a new branch prefix.
+        configured = policy and policy['branch_prefix']
+        if not prefix and configured and configured.endswith('/') and configured[:-1] in CHANGE_CATEGORIES:
+            prefix = configured
+        name = change_branch(root, (prefix or change_category(words[0]) + '/') + short_description(words))
     if policy is not None:
         require_neutral(name)
     return name
 
-def workspace_identity(store, rid, payload, existing=False, launch=None, defer_fetch=False):
+
+def workspace_identity(store, rid, payload, existing=False, launch=None, defer_fetch=False, *, title='', goal=''):
+    working = (branch(store.root, payload.get('branch')) if existing
+               else working_branch(store.root, title, payload, goal=goal))
     if launch is not None:
         base = launch['ref'].removeprefix('refs/heads/')
         if payload.get('base_branch', base) != base:
             raise RunError('Reviewed local delivery starts from the checked-out launch branch')
         if payload.get('expected_base_commit',launch['head']) != launch['head']:
             raise RunError('The qualified local launch commit changed')
-        working = working_branch(store.root, rid, payload)
         if working == base:
             raise RunError('The run branch must differ from the checked-out launch branch')
         return {'repo_id':repo_id(store.root),'remote':None,'remote_id':None,'base_branch':base,
@@ -510,7 +620,6 @@ def workspace_identity(store, rid, payload, existing=False, launch=None, defer_f
     commit = None if defer_fetch and not payload.get('local_base') else git(store.root, 'rev-parse', '--verify', ref+'^{commit}')
     if commit and payload.get('expected_base_commit',commit) != commit:
         raise RunError('The qualified implementation base changed')
-    working = working_branch(store.root, rid, payload)
     if working == base:
         raise RunError('Working branch differs from base_branch')
     if existing:
@@ -613,12 +722,13 @@ def activate_worktree_locator(root, data, run_id, path):
     atomic(runtime_file(root),data)
 
 
-def provision(store, run, payload):
+def provision(store, run, payload, *, title, goal):
     """Reserve claims first; interrupted provisioning retains the same run ID."""
     # Linked registration requires a supported environment. Check before remote lookup or fetch.
     local_git_environment()
     policy = run.get('reviewed_local_delivery')
-    spec = workspace_identity(store, run['id'], payload, launch=policy['launch'] if policy else None, defer_fetch=True)
+    spec = workspace_identity(store, run['id'], payload, launch=policy['launch'] if policy else None,
+                              defer_fetch=True, title=title, goal=goal)
     common = common_dir(store.root)
     if 'worktree' not in payload and run['admission']['flavor']=='web':
         path = default_web_checkout(store.root,common,runtime(store.root)['queue_id'],run['id'])
@@ -632,7 +742,7 @@ def provision(store, run, payload):
         raise RunError('Another reserved run claims the selected working branch')
     if path.exists():
         raise RunError('Worktree destination exists; explicit recovery required')
-    if git(store.root,'for-each-ref','--format=%(refname)','refs/heads/'+spec['branch']):raise RunError('Working branch already exists; select the retained run or explicit recovery')
+    if git(store.root,'for-each-ref','--format=%(refname)','refs/heads/'+spec['branch']):raise RunError('Working branch already exists. Choose a different description or resume the retained run')
     run['workspace'] = spec
     run['cleanup_origin_sha256'] = locator_path_sha256(path)
     run['delivery'] = {'implementation': 'in-progress', 'publication': 'not-requested', 'status': 'implementation-in-progress', 'authorization': payload.get('delivery_authorization', {})}
@@ -2346,6 +2456,27 @@ def current_target_merge_tree(root, target_head, source_head):
     if bool(paths) != bool(result.returncode):
         raise RunError('Git did not identify the exact conflicting paths')
     return tree, paths
+
+
+def integration_ref(root, source, requested=None):
+    # A moved target can leave a reviewed checkout behind. Never reuse that head.
+    if requested is not None:
+        candidates = [change_branch(root, requested)]
+    else:
+        slug = source.removeprefix('refs/heads/').partition('/')[2]
+        words = title_words(slug)
+        if not words:
+            raise RunError('Supply candidate_branch for the integration of a retained source. ' + BRANCH_EXAMPLE)
+        candidates = ['integration/' + short_description([verb, *words])
+                      for verb in ('merge', 'refresh', 'recheck')]
+    for candidate in candidates:
+        name = change_branch(root, candidate)
+        if hidden_install(root) is not None:
+            require_neutral(name)
+        ref = 'refs/heads/' + name
+        if not local_git_text(root, 'for-each-ref', '--format=%(refname)', ref):
+            return ref
+    raise RunError('Integration branch already exists. Supply a distinct descriptive candidate_branch.')
 
 
 def current_target_area(root, attempt):

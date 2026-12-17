@@ -565,7 +565,7 @@ function verifyHiddenInstall(root, policy, destinations, bridges){
  if(bridges.length)throw Error('Remove owned instruction bridges before a hidden installation');
  const {spawnSync}=require('node:child_process');
  const git=(args,input)=>spawnSync('git',['--no-optional-locks','-C',root,...args],{encoding:'utf8',input,timeout:10000});
- if(git(['check-ref-format','--branch',prefix+'wr-example']).status!==0)
+ if(git(['check-ref-format','--branch',prefix+'restore-login']).status!==0)
   throw Error('Invalid hidden installation branch prefix');
  const directories=['.skill-tree',...destinations];
  const tracked=git(['--literal-pathspecs','ls-files','-z','--',...directories]);
@@ -609,6 +609,11 @@ function plan(root,source,flavor,selections,options={}){
  const ownedWorkflow=options.sharedRuntime??previousLayout;
  if(typeof ownedWorkflow!=='boolean')throw Error('Select an explicit supported workflow runtime layout');
  const hiddenInstall=options.hiddenInstall===undefined?old?.hidden_install:options.hiddenInstall;
+ // A stored namespace may still be verified during recovery. New selections must describe the change.
+ if(!Object.hasOwn(options,INITIAL_WORKTREE_PROFILE) && options.hiddenInstall!==undefined
+    && hiddenInstall?.branch_prefix!==old?.hidden_install?.branch_prefix
+    && !require('../common/scripts/branch-categories.json').some(kind=>hiddenInstall?.branch_prefix===kind+'/'))
+  throw Error('Choose a change category for the hidden installation, e.g. feature/ or bugfix/');
  verifyHiddenInstall(root,hiddenInstall,Object.keys(merged),[...Object.keys(old?.bridges||{}),...(options.bridges||[])]);
  const profile=c.resolveProfile(source,root,flavor,{...options,hiddenInstall});
  const built=c.compose(source,profile,names,{ownedWorkflow,pluginRoot:options.pluginRoot}),changes={},destinations={...(old?.destinations||{})};
