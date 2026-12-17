@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "9a452153214dc3d9e8a4035f94bc7552cc0866fb9b6e15a185dec74d18866644",
+  "identity": "8c7f4de88677aeeceb45d80881d6f33e9577538f13a844c95cb9f817a2c229f1",
   "operation": "skill-tree-director-setup",
   "operations": {
     "skill-tree-2d": {
@@ -3799,10 +3799,10 @@
     "scripts/runtime/common/scripts/director-source-repair.py": "d9f53a58cd06cd837d7758d118a029cc5db15a36c5574d02bb91bf873b208d35",
     "scripts/runtime/common/scripts/director-state.py": "2cdc26151056800d7c12a0e308dafc4e71037b137a5beca8ce3aa8ac83c5933f",
     "scripts/runtime/common/scripts/director-update-report.py": "4f031a7ba32a6b73804238cefc33702d0f652c06050d6a538b09b9e3ef31b9ea",
-    "scripts/runtime/common/scripts/feedback-events.py": "615c8af5f23d45e563cef3e98d33805341ad1363fd5f556e6a67aa7a9afff581",
+    "scripts/runtime/common/scripts/feedback-events.py": "57198e9750101535b4aab4e0771d1c5222d59c60197e4730d227e7f45ec11f88",
     "scripts/runtime/common/scripts/feedback-filing.py": "9b497d08a1607ae44f629f309f8a66c9d95ae657253b90324b499b73faf61746",
-    "scripts/runtime/common/scripts/feedback-investigation.py": "c76c679c694657555a35cd100417f323e6832552e925d11ec214c19561b5d629",
-    "scripts/runtime/common/scripts/feedback-signals.py": "a96ffc42a224f9b8376a33f0ab2bf965124dc226f7ad1c1a2bc93fc45db91e8f",
+    "scripts/runtime/common/scripts/feedback-investigation.py": "891537c66c726ea1143f37007ddcab2de718d8965198a971c36b40a3dcb23351",
+    "scripts/runtime/common/scripts/feedback-signals.py": "56081c6ec1564d779b3050aa04b29143b1cf9e3431cd9ab11ec4771934b7cc89",
     "scripts/runtime/common/scripts/narrative-state.py": "ad6618d06fc1b2cac79694a64ff5733bdd03a330e0714851e04e185d108c1388",
     "scripts/runtime/common/scripts/parallel-preview.py": "c224707a26e36a829657f165c15a657cd504d5f640e1c7ab15e2914c20283ffc",
     "scripts/runtime/common/scripts/plugin-invocation.py": "b857d8b2ebfdf1ea7d3fe693a5b92af47f0486dcf34b9d63e7c431353a410ada",

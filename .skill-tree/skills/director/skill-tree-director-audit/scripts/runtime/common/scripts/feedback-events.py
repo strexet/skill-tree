@@ -154,3 +154,47 @@ class Session:
                 self._seen.add(key)
                 self._rows.append(Observation(self._scope, event, seq, delivery, candidate, attempt, *item))
         return True
+
+
+def corroborate(session, records):
+    """Join trusted measurements without turning a check into an owner observation."""
+    _require(type(records) is list and len(records) <= 512)
+    active = {}
+    for row in session.observations():
+        if row.result in ('approved', 'progress', 'change'):
+            active.pop(row.criterion, None)
+        elif row.result in ('comment', 'miss'):
+            active.setdefault(row.criterion, {})[row.event] = row
+        # A new goal supersedes earlier evidence even if the new response is unclear.
+        if row.criterion in active:
+            active[row.criterion] = {k: v for k, v in active[row.criterion].items() if v.goal == row.goal}
+    seen, groups = {}, {}
+    for record in records:
+        _require(type(record) is dict and record.keys() == {
+            'scope', 'event', 'criterion', 'goal', 'delivery', 'candidate', 'attempt',
+            'observation', 'check', 'source', 'symptom', 'finding'})
+        scope = _scope(record['scope'])
+        for key in ('event', 'criterion', 'candidate', 'attempt', 'observation', 'check', 'symptom'):
+            _reference(record[key])
+        for key in ('goal', 'delivery'):
+            _number(record[key])
+        source, finding = record['source'], record['finding']
+        _require(source in ('test', 'device', 'log') and finding in ('failure', 'actionable-warning', 'clear'))
+        _require(finding != 'actionable-warning' or source == 'log')
+        token = record['observation']
+        if token in seen:
+            _require(record == seen[token])
+            continue
+        seen[token] = record
+        row = active.get(record['criterion'], {}).get(record['event'])
+        if (row is None or row.scope != scope or finding == 'clear' or
+                any(record[k] != getattr(row, k) for k in ('delivery', 'goal', 'candidate', 'attempt'))):
+            continue
+        key = (row, record['symptom'], finding)
+        groups.setdefault(key, []).append(dict(source=source, check=record['check'], observation=token))
+    results = {}
+    for (row, symptom, finding), checks in groups.items():
+        if finding == 'actionable-warning' and len(checks) < 2:
+            continue
+        results.setdefault(row, []).append(dict(event=row.event, symptom=symptom, finding=finding, checks=checks))
+    return results

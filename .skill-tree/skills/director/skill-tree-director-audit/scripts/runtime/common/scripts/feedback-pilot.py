@@ -178,3 +178,110 @@ def score(plan, commitment, ratings):
             policies={p: _metrics(cases, p, plan['costs']) for p in (cases[0][2] if cases else ())})
     return dict(mode='synthetic' if plan['synthetic'] else 'consented', activation=False,
                 development=development, workflows=reports, limits=limits)
+
+
+WINDOW_SECONDS = 12 * 60 * 60
+EARLY_RULES = ('prior', 'broad', 'strict')
+
+
+def _early_case(case):
+    """One exact criterion lineage per case. Later corrections can only trigger the baseline."""
+    _fields(case, 'id scope consent events elapsed first')
+    EVENTS['_reference'](case['id'])
+    _check(case['consent'] is True)
+    events, elapsed = case['events'], case['elapsed']
+    _check(type(events) is list and 1 <= len(events) <= 512 and type(elapsed) is list
+           and len(events) == len(elapsed) and all(map(_bounded, elapsed))
+           and elapsed == sorted(elapsed) and elapsed[0] <= WINDOW_SECONDS)
+    session = EVENTS['Session'](case['scope'], permitted=lambda: case['consent'])
+    try:
+        for i, event in enumerate(events, 1):
+            _check(event.get('sequence') == i and event.get('context') == 'direct'
+                   and event.get('origin') == 'owner' and len(event['items']) == 1)
+            session.add(event)
+        rows = session.observations()
+        first = rows[0]
+        _check(all((r.criterion, r.goal) == (first.criterion, first.goal) for r in rows))
+        features = case['first']
+        _fields(features, 'event criterion symptom basis')
+        _check(features['event'] == first.event and features['criterion'] == first.criterion)
+        symptom = features['symptom']
+        basis = features['basis']
+        _check(type(symptom) is bool and basis in ('none', 'failure', 'contradiction', 'requirement', 'check'))
+        _check(symptom or basis == 'none')
+        _check(not symptom or first.result not in ('approved', 'change', 'unknown'))
+        histories = SIGNALS['evaluate'](session, history=True)
+        binding = dict(first._asdict(), scope=first.scope._asdict())
+        predictions = {}
+        for horizon in ('first', '12h'):
+            decisions = predictions[horizon] = {}
+            for n, alerts in histories.items():
+                prior = any(a['first_sequence'] == 1 if horizon == 'first'
+                            else elapsed[a['first_sequence'] - 1] <= WINDOW_SECONDS for a in alerts)
+                for rule, extra in zip(EARLY_RULES, (False, symptom, symptom and basis != 'none')):
+                    decisions[f'{rule}-{n}'] = prior or extra
+        return binding, predictions
+    finally:
+        session.close()
+
+
+def freeze_early(plan):
+    """Seal the engineering holdout, previous project exclusions and exact scoring code."""
+    _fields(plan, 'cases previous_projects synthetic')
+    _check(type(plan['synthetic']) is bool and type(plan['cases']) is list and 1 <= len(plan['cases']) <= 2048)
+    _check(type(plan['previous_projects']) is list)
+    for project in plan['previous_projects']:
+        EVENTS['_reference'](project)
+    ids, seen, projects = set(), set(), {}
+    for case in plan['cases']:
+        binding, _ = _early_case(case)
+        project = binding['scope']['project']
+        _check(project not in plan['previous_projects'] and case['id'] not in ids)
+        _check(projects.setdefault(binding['scope']['run'], project) == project)
+        ids.add(case['id'])
+        key = SIGNALS['delivery_key'](binding)
+        _check(key not in seen)
+        seen.add(key)
+    versions = [sha256((HERE / f'feedback-{name}.py').read_bytes()).hexdigest()
+                for name in ('events', 'signals', 'pilot')]
+    return sha256(json.dumps([plan, versions, CUTOFFS, WINDOW_SECONDS], sort_keys=True).encode()).hexdigest()
+
+
+def _comparison(rows):
+    known = [(binding, choices, vote) for binding, choices, vote in rows if vote is not None]
+    required = [binding for binding, _, vote in known if vote]
+    report = dict(cases=len(rows), unresolved=len(rows) - len(known), positives=len(required),
+                  negatives=len(known) - len(required))
+    for horizon in ('first', '12h'):
+        policies = report[horizon] = {}
+        for n in CUTOFFS:
+            for rule in EARLY_RULES:
+                name = f'{rule}-{n}'
+                alerted = [b for b, choices, _ in known if choices[horizon][name]]
+                counts = SIGNALS['match_causes'](alerted, required)
+                counts['unresolved_alerts'] = sum(vote is None and choices[horizon][name]
+                                                  for _, choices, vote in rows)
+                policies[name] = counts
+    return report
+
+
+def compare_early(plan, commitment, ratings):
+    """Report descriptive counts only. No Director calls or queue access."""
+    _check(freeze_early(plan) == commitment and type(ratings) is list and len(ratings) == len(plan['cases']))
+    labels = {}
+    for rating in ratings:
+        _check(rating['id'] not in labels)
+        labels[rating['id']] = _label(rating)['inspect']
+    rows, projects, runs = [], defaultdict(list), defaultdict(int)
+    for case in plan['cases']:
+        _check(case['id'] in labels)
+        binding, choices = _early_case(case)
+        entry = (binding, choices, labels[case['id']])
+        rows.append(entry)
+        projects[case['scope']['project']].append(entry)
+        runs[case['scope']['run']] += 1
+    largest = min(runs, key=lambda run: (-runs[run], run))
+    reduced = [r for r in rows if r[0]['scope']['run'] != largest]
+    return dict(synthetic=plan['synthetic'], automatic=False, overall=_comparison(rows),
+                by_project={p: _comparison(group) for p, group in projects.items()},
+                excluded_run=largest, without_largest_run=_comparison(reduced))
