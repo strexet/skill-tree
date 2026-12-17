@@ -6,6 +6,7 @@ import sys
 from access import Monitor, register
 from activity import Activity
 from updates import Observer
+from history import History
 
 
 def create_server(roots, *, hosts=(), director=None, run_ids=()):
@@ -19,7 +20,9 @@ def create_server(roots, *, hosts=(), director=None, run_ids=()):
     for project in projects.values():
         project.hosts = records
         project.presenter = Activity(director, selected)
-    return Monitor(projects, assets=assets, observer=Observer)
+    server = Monitor(projects, assets=assets, observer=Observer)
+    server.history = {'/history/' + name: History(project) for name, project in projects.items()}
+    return server
 
 
 def main():

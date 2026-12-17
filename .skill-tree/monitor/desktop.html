@@ -35,6 +35,7 @@
       <label class="picker sessions" hidden><select id="session" aria-label="Сессия"></select><i data-icon="down"></i></label>
       <button id="back" class="link" hidden><i data-icon="back"></i>К сессиям</button>
       <button id="returnQueue" class="link" hidden><i data-icon="back"></i>Назад к задачам</button>
+      <button class="link" id="sessionLog" hidden>События сессии</button>
       <button class="square" id="reset" title="Сбросить расположение панелей" aria-label="Сбросить расположение панелей"><i data-icon="reset"></i></button>
       <div class="refreshTools">
         <span id="fresh" role="status">Загрузка…</span>
@@ -96,6 +97,7 @@
     <p id="detailText"></p><code id="detailId"></code><p id="detailMeta"></p>
     <div id="promotions"></div>
     <form method="dialog"><button type="button" class="link" id="copyDetail">Скопировать ID</button>
+      <button type="button" class="link" id="taskLog">События задачи</button>
       <button class="action" autofocus>Закрыть</button></form>
   </dialog>
   <dialog id="manualCopy" aria-label="Ручное копирование">

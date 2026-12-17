@@ -161,6 +161,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(204)
         if self.path == '/projects':
             result = server.catalog
+        elif self.path in server.history:
+            fields = self.headers.get_all('X-Monitor-View', [])
+            if len(fields) != 1:
+                return self.reply(400)
+            try:
+                result = server.history[self.path].request(fields[0])
+            except (OSError, KeyError, TypeError, ValueError, RecursionError, AttributeError) as error:
+                result = dict(status='expired' if str(error) == 'expired' else 'unavailable')
         elif self.path in server.sources:
             try:
                 result = server.sources[self.path].snapshot()
@@ -180,6 +188,7 @@ class Monitor(HTTPServer):
         require(bool(projects) and all(re.fullmatch(r'p[1-9][0-9]*', k) for k in projects), 'invalid-projects')
         self.key = secrets.token_urlsafe(32)
         self.stopped = False
+        self.history = {}
         self.assets = dict(assets or {})
         self.catalog = [dict(id=k, name=label(p.root.name, k)) for k, p in projects.items()]
         self.sources = {'/snapshot/' + k: observer(p) for k, p in projects.items()}

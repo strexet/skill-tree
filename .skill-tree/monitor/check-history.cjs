@@ -1,0 +1,81 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const {setTimeout: delay} = require('node:timers/promises');
+const {browserFixture} = require('./check-sessionmap.cjs');
+
+async function check({page, loc, change, url, shot, update}) {
+  const calls = [];
+  page.on('request', r => {
+    if (new URL(r.url()).pathname === '/history/p1') calls.push(JSON.parse(r.headers()['x-monitor-view']));
+  });
+  const click = async s => loc(s).first().click();
+  const shown = async s => loc(s).first().waitFor({state:'visible'});
+  await page.goto(url.href);
+  await shown('.run');
+  await click('nav [data-view="events"]');
+  await click('nav [data-view="history"]');
+  await click('nav [data-view="events"]');
+  assert.equal(calls.length, 0);
+  await click('[data-read]');
+  await shown('.logItem');
+  assert.equal(calls.length, 1);
+  assert.match(await loc('.timeline').innerText(), /Claude Code/);
+  assert.match(await loc('.timeline').innerText(), /Codex/);
+  assert.doesNotMatch(await loc('.timeline').innerText(), /DO_NOT_FORWARD/);
+  await shot('combined');
+  await click('[data-kind="run"]');
+  await loc('#logScope').selectOption({index:1});
+  await click('[data-read]');
+  await shown('.logItem');
+  assert.ok(calls.at(-1).run.endsWith('002'));
+  assert.doesNotMatch(await loc('.timeline').innerText(), /Codex/);
+  await click('nav [data-view="overview"]');
+  await click('.run');
+  await click('#cards .agent');
+  await click('[data-log-agent]');
+  await shown('.logItem');
+  assert.equal(await loc('.logItem').count(), 6);
+  assert.ok(calls.at(-1).agent && calls.at(-1).run.endsWith('001'));
+  await shot('agent');
+  await click('nav [data-view="overview"]');
+  await click('[data-log-task]');
+  await shown('.logItem');
+  assert.ok(calls.at(-1).task.endsWith('001'));
+  await click('nav [data-view="history"]');
+  await click('[data-read]');
+  await shown('.past');
+  await click('.past');
+  await shown('#duration');
+  await page.waitForFunction(() => document.querySelector('#duration')?.textContent === '4 мин 17 с');
+  assert.match(await loc('.resultHead').innerText(), /quality-python/);
+  assert.match(await loc('.timeline').innerText(), /Ожидание|Ожидает|Ждёт/);
+  await shot('history');
+  const idle = calls.length;
+  await delay(700);
+  assert.equal(idle, calls.length);
+  await change('replace');
+  await click('[data-earlier="history"]');
+  await shown('[role="alert"]');
+  assert.equal(await loc('.past').count(), 0);
+  await click('[data-read]');
+  await shown('.past');
+  await click('[data-earlier="history"]');
+  await loc('.past').nth(8).waitFor();
+  await loc('.past').nth(1).click();
+  assert.equal(await loc('#duration').textContent(), 'Нет данных');
+  await page.setViewportSize({width:390,height:815});
+  await click('.past');
+  await shown('.logItem');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await shot('narrow');
+  await page.setViewportSize({width:1440,height:940});
+  await update();
+  await shown('.past');
+  console.log(JSON.stringify({historyRequests:calls.length, idleRequests:0, verifiedSeconds:257}));
+}
+
+browserFixture('history', check).catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
