@@ -83,6 +83,12 @@ class WorkflowError(ValueError):
     pass
 
 
+class OrchestrationGenerationChanged(WorkflowError):
+    def __init__(self, orchestration_id):
+        super().__init__('Core bundle/profile changed; reconcile original actors and explicitly resume the same orchestration')
+        self.orchestration_id = orchestration_id
+
+
 class StaleWriterInput(WorkflowError):
     writer_result = 'stale'
 
@@ -1410,7 +1416,12 @@ def require_grouped_intake_profile(store):
     environment={key:value for key,value in os.environ.items() if key not in {'NODE_OPTIONS','NODE_PATH'}}
     try:result=subprocess.run(['node',str(manager),'--verify'],capture_output=True,text=True,timeout=30,env=environment)
     except (OSError,subprocess.TimeoutExpired) as exc:raise WorkflowError('Could not verify the owned canonical grouping installation') from exc
-    if result.returncode:raise WorkflowError('Grouped intake requires a verified owned canonical installation: '+(result.stderr or result.stdout).strip())
+    if result.returncode:
+        reason=(result.stderr or result.stdout).strip()
+        if 'profile refresh-required' in reason.lower():
+            reason+=('. Before refreshing, wait for a stopped handoff or completion of any active controller '
+                     'or publication. Verify the canonical profile, then retry the same batch and check the original receipt.')
+        raise WorkflowError('Grouped intake requires a verified owned canonical installation: '+reason)
 
 
 def director_dispatch_helper():
@@ -13144,7 +13155,8 @@ def orchestration_action(store,command,payload):
         if frame is None or command=='orchestration-resume':
             if 'execution_snapshot' in payload and payload['execution_snapshot']!=current_snapshot:raise WorkflowError('Orchestration execution snapshot differs from the actual current bundle/profile')
             payload={**payload,'execution_snapshot':current_snapshot}
-        elif command!='orchestration-reconcile-actor' and frame.get('execution_snapshot')!=current_snapshot:raise WorkflowError('Core bundle/profile changed; reconcile original actors and explicitly resume the same orchestration')
+        elif command!='orchestration-reconcile-actor' and frame.get('execution_snapshot')!=current_snapshot:
+            raise OrchestrationGenerationChanged(frame['id'])
         payload={key:value for key,value in payload.items() if key!='parent_policy_reconciliation'}
         if frame is not None and command=='orchestration-resume' and frame['context'].get('session_id'):
             parent=clarification_read(store,frame['context']['session_id'])
@@ -14971,6 +14983,11 @@ def dispatch_command(args):
         if isinstance(exc,StaleWriterInput) or 'lock' in result:
             result['recovery']={'command':args.command,'run_id':args.run_id,
                 'next_action':'After release, read the original operation and receipt. Confirm queue, authority, profile and selection before retrying the same request. Reconcile prepared actors and checks without relaunch.'}
+        elif isinstance(exc,OrchestrationGenerationChanged):
+            result['recovery']={'command':cmd,'run_id':args.run_id,'orchestration_id':exc.orchestration_id,
+                'next_action':'Inspect the current installation and original frame. Reconcile original actors, then use '
+                              'orchestration-resume on the same frame with current guards. Preserve confirmed delivery '
+                              'receipts and repeat material review after a change.'}
         elif 'profile admission changed' in str(exc).lower() or 'generation changed' in str(exc).lower():
             result['recovery']={'command':args.command,'run_id':args.run_id,
                 'next_action':'Inspect the current installation and original handoff. Re-admit the matching profile and resume the enclosing decision with current fingerprints. Repeat material review after a change.'}

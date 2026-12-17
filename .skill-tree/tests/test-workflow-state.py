@@ -19,6 +19,42 @@ class WorkflowStateTests(unittest.TestCase):
         config=self.store.base/'config';config.mkdir(exist_ok=True);(config/'repository.json').write_text(json.dumps({'schema':1,'role':'source'}))
         (self.root/'source.cs').write_text('Repository source evidence.\n')
         (self.root/'test-report.json').write_text('{"fixture":"behavioral-simulation"}')
+    def test_grouped_profile_refresh_identifies_the_publication_handoff(self):
+        path=self.store.base/'installation/profile.json'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps({'project_root':str(self.store.root),
+                                   'task_grouping':{'schema':wf.TASK_GROUPING_COMPATIBILITY}}))
+        queue=self.store.future.read_bytes()
+        result=subprocess.CompletedProcess([],1,'','Profile refresh-required or resolved profile mismatch: --refresh-profile')
+        with patch.object(wf.subprocess,'run',return_value=result) as invoke:
+            with self.assertRaisesRegex(wf.WorkflowError,'stopped.*publication.*same batch'):
+                wf.require_grouped_intake_profile(self.store)
+            self.assertEqual(invoke.call_count,1)
+            self.assertEqual(invoke.call_args.args[0][-1],'--verify')
+            result.stderr='Unrelated manager failure'
+            with self.assertRaises(wf.WorkflowError) as refusal:
+                wf.require_grouped_intake_profile(self.store)
+            self.assertNotIn('refresh',str(refusal.exception))
+        self.assertEqual(self.store.future.read_bytes(),queue)
+
+    def test_orchestration_generation_change_returns_same_frame_recovery(self):
+        import io
+        from contextlib import redirect_stdout
+        from types import SimpleNamespace
+        frame={'id':wf.identity('DO'),'context':{'kind':'document','id':'fixture'},'execution_snapshot':{'version':'prior'}}
+        helper=SimpleNamespace(read=lambda *_:frame,OrchestrationError=RuntimeError)
+        output=io.StringIO()
+        with (patch.object(wf,'owned_module',return_value=helper),
+              patch.object(wf,'orchestration_execution_snapshot',return_value={'version':'current'}),
+              redirect_stdout(output)):
+            code=wf.main(['orchestration-implement',str(self.root),'--id',frame['id']])
+        self.assertEqual(code,2)
+        result=json.loads(output.getvalue())
+        self.assertIn('Core bundle/profile changed',result['error'])
+        self.assertEqual(result['recovery']['orchestration_id'],frame['id'])
+        self.assertIn('orchestration-resume',result['recovery']['next_action'])
+        self.assertIn('original',result['recovery']['next_action'])
+
     def pending(self,title='Main feature',**kwargs):
         return wf.intake(self.store,{'title':title,'description':'Implement the scoped behavior.','expected_behavior':'The selected behavior preserves isolated state.',**kwargs})
     def body(self, criteria=('Preserve isolated state.',)):
