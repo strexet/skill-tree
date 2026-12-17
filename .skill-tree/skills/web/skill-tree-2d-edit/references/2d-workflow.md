@@ -134,3 +134,11 @@ Use `--style` with `mode` set to `trial`, a pinned `base`, fixed `subject` and `
 Repeat the request with `result` identifying the observed provider image by `attempt`, `request_sha256`, zero-based `output` and `image` pin. Record pass or fail under `checks` for `identity`, `camera`, `pose`, `prop-function` and `contacts`. Include `visible` keyed by selected property and `excluded` keyed by exclusion. Pass an exclusion only when the undesired change is absent. Save the draft with `--save`.
 
 For `transfer`, also provide the `sample` image pin and an `approval` pin to a record containing exactly `kind` set to `owner-style-approval`, `sample` and `scope`. Record only an actual decision on that sample and treatment. Apply the same comparison to the transferred output. Both operations produce drafts.
+
+## Compare a cast, multiple views or character states
+
+Use `--series` with `identities` keyed by subject and a list of `panels`. Declare a distinct `face` cue and expected `landmarks`, `silhouette`, `clothing`, `materials` and `asymmetry` for every subject. Add properties such as equipment or glow as needed. Use consistent descriptive terms.
+
+For each panel provide an `image` pin, `identity`, `state`, `camera`, `light`, positive numeric `scale` and `pose`. Declare intended differences in `changes` before reviewing the image. For example, use `{"equipment":"lamp","glow":"blue"}` for a night form. Record all visible traits in `observed`. The report compares supplied observations. A reviewer must inspect the images.
+
+Use a neutral first panel as the measurement reference. Different framing dimensions, camera, scale, light or pose leave landmark comparison unresolved, even in a 1:1 montage. Use `pose` equal to `neutral` for comparable views. Supply `target_camera` for a target-specific claim and inspect each panel from that camera. Save the report and pins with `--save`.
