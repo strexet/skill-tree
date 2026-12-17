@@ -4,28 +4,32 @@ from pathlib import Path
 import sys
 
 from access import Monitor, register
+from activity import Activity
 from updates import Observer
 
 
-def create_server(roots, *, hosts=()):
+def create_server(roots, *, hosts=(), director=None, run_ids=()):
     """Trusted integrations may supply scoped identity.HostEvidence records."""
     root = Path(__file__).resolve().parent
     assets = {'/': ('text/html', (root / 'desktop.html').read_bytes()),
               '/desktop.css': ('text/css', (root / 'desktop.css').read_bytes()),
               '/desktop.js': ('text/javascript', (root / 'desktop.js').read_bytes())}
     projects = register(roots)
-    records = tuple(hosts)
+    records, selected = tuple(hosts), tuple(run_ids)
     for project in projects.values():
         project.hosts = records
+        project.presenter = Activity(director, selected)
     return Monitor(projects, assets=assets, observer=Observer)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('projects', metavar='PROJECT', type=Path, nargs='+')
+    parser.add_argument('--director', type=Path, help='Registered Director workspace for all selected projects')
+    parser.add_argument('--run', action='append', default=[], metavar='DR-ID', help='Exact Director run ID, repeatable')
     args = parser.parse_args()
     try:
-        server = create_server(args.projects)
+        server = create_server(args.projects, director=args.director, run_ids=args.run)
     except (OSError, ValueError, RuntimeError):
         parser.error('Cannot open the local monitor. Check the physical project roots and local access.')
     print('Open the private local link. Press Ctrl+C to stop the monitor.', file=sys.stderr)

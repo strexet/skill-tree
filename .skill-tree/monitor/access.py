@@ -34,9 +34,10 @@ def binding(path):
     return directory, git
 
 
-def display(frame, hosts):
+def display(frame, hosts, *, index=None):
     """Build new objects. Never forward a raw checkpoint, metadata map or diagnostic."""
-    index = normalize(frame, hosts=hosts)
+    if index is None:
+        index = normalize(frame, hosts=hosts)
     (qid, queue), = frame['queues'].items()
     runs, tasks = [], []
     for rid, row in queue['runs'].items():
@@ -66,8 +67,8 @@ def missing(previous=None):
     if not previous:
         return dict(status='unavailable', version=None, tasks=[], runs=[])
     return dict(status='stale', version=previous['version'],
-                tasks=[dict(t, active=False) for t in previous['tasks']],
-                runs=[dict(r, provider=None) for r in previous['runs']])
+                tasks=[dict({k: v for k, v in t.items() if k != 'worker'}, active=False) for t in previous['tasks']],
+                runs=[dict(id=r['id'], phase=r['phase'], provider=None) for r in previous['runs']])
 
 
 class Project:
@@ -78,15 +79,19 @@ class Project:
         self.binding = binding(self.root)
         self.reader = Reader([self.root])
         self.hosts = tuple(hosts)
-        self.last = None
+        self.last = self.presenter = None
 
     def snapshot(self):
         try:
             require(binding(self.root) == self.binding, 'owner-changed')
-            frame = self.reader.refresh()
-            if frame['status'] != 'current' or binding(self.root) != self.binding:
-                return missing(self.last)
-            self.last = display(frame, self.hosts)
+            if self.presenter:
+                result = self.presenter.read(self)
+            else:
+                frame = self.reader.refresh()
+                require(frame['status'] == 'current')
+                result = display(frame, self.hosts)
+            require(binding(self.root) == self.binding, 'owner-changed')
+            self.last = result
             return self.last
         except (ValueError, KeyError, TypeError, AttributeError, OSError, RecursionError):
             return missing(self.last)

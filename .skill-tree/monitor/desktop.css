@@ -49,6 +49,7 @@ nav button[aria-current]::after {content:""; position:absolute; inset:auto -2px 
 main {display:flex; flex:1; min-height:0; flex-direction:column; padding-bottom:12px}
 .toolbar {min-height:69px; gap:12px}
 .sessions {border:1px solid var(--line); background:var(--surface); padding:2px 6px 2px 11px; border-radius:7px; font-size:13px}
+.sessions {overflow:hidden}
 .sessions select {max-width:235px; width:auto}
 .action {padding:8px 14px; color:#e4e9f2; border:1px solid var(--edge); background:var(--sub); border-radius:9px; font-size:13px}
 .action:hover {background:#222a35}
@@ -251,4 +252,38 @@ body.hidden *,body.hidden *::before,body.hidden *::after {animation-play-state:p
 }
 @media (max-width:375px) {
   nav {gap:9px; font-size:12px}
+}
+
+/* Selected sessions stay in their panel. The assignment tree scrolls with the Director. */
+#cards.detailed .run {margin:0; max-width:none; padding:13px 15px}
+.topology {display:grid; gap:10px; text-align:left; overflow-wrap:anywhere; flex:none}
+.work {border-left:1px solid #37574f; padding:5px 0 3px 14px; margin-left:20px; min-width:0}
+.area,.inspection,.agent,.branch {display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+.area {font-size:12px; color:var(--muted); margin:0 0 9px}
+.area b,.inspection strong {color:var(--ink)}
+.area em {font-style:normal; color:var(--orange); margin-left:auto}
+.area svg,.inspection svg {color:var(--green); width:15px; flex:none}
+.agent {position:relative; flex:1 1 175px; padding:10px 12px; margin-bottom:6px; border-radius:9px;
+  min-width:0; background:#1b222c; border:1px solid var(--edge); color:var(--ink); white-space:normal; text-align:left}
+.agent:hover,.agent[aria-pressed=true] {border-color:var(--blue); background:#1c2a3d}
+.agent>svg {width:20px; height:20px; color:var(--blue); flex:none}
+.agent strong,.agent small {display:block}
+.agent small {font-size:11px; color:var(--muted); margin-top:1px}
+.agent .tag {margin-left:auto; font-size:11px}
+.agent .spin {width:10px; height:10px; margin-right:4px}
+.branch {margin-left:20px; padding-left:15px; border-left:1px solid #455877}
+.flat .work,.flat .branch {margin:0; padding:0; border:0}
+.flat .branch {display:block; padding-left:15px}
+.flat .agent {width:100%; padding:6px 10px}
+.flat .agent strong,.flat .agent small {display:inline; margin-right:7px}
+.inspection {border:1px solid #355179; background:#132032; color:#aacbff; padding:10px 14px; font-size:12px; border-radius:10px}
+.inspection code {white-space:normal; color:var(--muted); font-size:11px}
+#other.teams {overflow:auto; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(465px,100%),1fr));
+  justify-content:stretch; align-content:start; align-items:start; gap:16px; padding:16px; text-align:left}
+.teams article {background:var(--page); border-radius:12px; border:1px solid var(--line); padding:14px; min-width:0}
+.teams .link {white-space:normal; overflow-wrap:anywhere; color:var(--green); margin:0 0 14px}
+@container (max-width:530px) {
+  .work,.branch {margin-left:4px; padding-left:9px}
+  .agent {padding:8px}
+  .runText .meta {white-space:normal; flex-wrap:wrap; gap:3px}
 }

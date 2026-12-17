@@ -29,7 +29,7 @@ const paths = {
 function inspect(frame, id) {
   const run = frame.runs.find(item => item.id === id);
   if (!run || frame.status !== 'current') return null;
-  return {run, tasks: frame.tasks.filter(t => t.owner === id), retired: false};
+  return {run, tasks: frame.tasks.filter(t => ownerOf(t) === id), retired: false};
 }
 
 // Only a complete observation can retire a selection. Keep the last confirmed rows
@@ -217,12 +217,56 @@ function chart(tasks, current) {
       !current && !i ? '—' : count}</strong></div>`).join('');
 }
 
+const workStates = {
+  assigned:'Назначен', picked:'Принял', running:'В работе', waiting:'Ожидание', idle:'Пауза',
+  stale:'Нет сигнала', stalled:'Задержка', stopped:'Остановлен', completed:'Завершил', unverified:'Нет подтверждения'
+};
+const reasons = {question:'Нужен ответ', blocker:'Блокировка', dependency:'Ждёт зависимость',
+  resource:'Ждёт ресурс', blocked:'Блокировка', waiting:'Ожидание', 'awaiting-validation':'Ждёт проверку'};
+const ownerOf = task => task.session || task.owner;
+const agentsOf = run => (run.work || []).flatMap(w => w.agents);
+const ref = id => short(id) + '…' + id.slice(-4);
+
+function sessionMap(run, tasks, live, inspected, compact) {
+  const titles = new Map(tasks.map(t => [t.id, t.title]));
+  function tile(a) {
+    const status = !live ? 'Снимок' : workStates[a.status];
+    const working = live && a.status === 'running';
+    const style = working ? 'live' : live && ['waiting','stalled','stale'].includes(a.status) ? 'wait' : 'quiet';
+    const role = a.role === 'supervisor' ? 'Координатор' : 'Исполнитель';
+    const glyph = live && providers.has(a.provider) ? a.provider : 'bot';
+    return `<button class="agent" data-agent="${esc(a.key)}" aria-pressed="${inspected === a.key}">
+      ${icon(glyph)}<span><strong>${esc(a.name)}</strong><small>${role}${live && a.provider ? ' · ' + esc(provider(a)) : ''}</small></span>
+      <span class="tag ${style}">${working ? '<i class="spin" aria-hidden="true"></i>' : ''}${esc(status)}</span></button>`;
+  }
+  return `<div class="topology${compact ? ' flat' : ''}" data-map="${esc(run.id)}">` +
+    run.work.map(work => {
+      const children = new Map();
+      for (const agent of work.agents) {
+        if (!children.has(agent.parent)) children.set(agent.parent, []);
+        children.get(agent.parent).push(agent);
+      }
+      const tree = (children.get(null) || []).map(a => tile(a) + (children.has(a.key) ?
+        `<div class="branch">${children.get(a.key).map(tile).join('')}</div>` : '')).join('');
+      const selected = work.agents.find(a => a.key === inspected);
+      const info = selected ? `<div class="inspection" role="status">${icon('bot')}
+        <strong>${esc(selected.name)}</strong>${esc(live ? provider(selected) : 'Последний снимок')}
+        <span>${esc(titles.get(work.target) || work.target)}</span>
+        <code>${esc(work.child)}</code></div>` : '';
+      const tasks = work.tasks.map(tid => `<span title="${esc(tid)}">${esc(titles.get(tid) || ref(tid))}</span>`).join('');
+      const waits = live ? work.waits.map(w => reasons[w]).join(' · ') : '';
+      return `<section class="work"><div class="area">${icon('layers')}<b>${esc(work.area)}</b>
+        ${tasks}<em>${esc(waits || (work.incomplete ? 'Связь не подтверждена' : ''))}</em></div>${tree}${info}</section>`;
+    }).join('') + '</div>';
+}
+
 function boot() {
   $$('[data-icon]').forEach(node => { node.outerHTML = icon(node.dataset.icon); });
   const layout = controls();
   const project = $('#project'), session = $('#session'), refresh = $('#refresh');
   const cards = $('#cards'), table = $('#table'), query = $('#query');
   const unavailable = {status:'unavailable', runs:[], tasks:[]};
+  let inspected = null;
   let state = observe({}, unavailable);
   let view = 'overview', filter = 'all', mode = 'cards', updated = '', problem = '';
   let loading = false, stopped = false, request = null, pending = false;
@@ -276,18 +320,30 @@ function boot() {
     const {frame, pin, multiple} = state;
     const current = frame.status === 'current';
     const list = pin ? [pin.run] : frame.runs;
-    const single = list.length === 1;
     const byRun = new Map(frame.runs.map(r => [r.id, []]));
-    for (const task of frame.tasks) byRun.get(task.owner)?.push(task);
+    for (const task of frame.tasks) byRun.get(ownerOf(task))?.push(task);
+    const teams = frame.runs.filter(r => r.work);
+    const agents = view === 'agents' && teams.length;
+    const other = $('#other');
+    other.classList.toggle('teams', !!agents);
+    if (agents) {
+      other.innerHTML = teams.map(r => `<article>
+        <button class="link" data-target="${esc(r.id)}">${esc(r.objective || ref(r.id))} ${icon('arrow')}</button>
+        ${sessionMap(r, byRun.get(r.id), current, inspected, mode === 'list')}</article>`).join('');
+    }
+    const detailed = list.length === 1 && list[0].work;
+    cards.classList.toggle('detailed', !!detailed);
+    if (!current || inspected && ![...list, ...teams].some(r => agentsOf(r).some(a => a.key === inspected))) inspected = null;
+    const single = list.length === 1;
     const label = r => current ? provider(r) : 'Последний снимок';
     $('.sessions').hidden = !multiple || view !== 'overview';
     session.disabled = !current;
     session.replaceChildren(new Option(`Все сессии · ${frame.runs.length}`, ''));
-    for (const r of frame.runs) session.add(new Option(`${label(r)} · ${short(r.id)}`, r.id));
+    for (const r of frame.runs) session.add(new Option(`${label(r)} · ${ref(r.id)}`, r.id));
     if (pin?.retired) session.add(new Option('Снимок · ' + short(pin.run.id), pin.run.id));
     session.value = pin?.run.id || '';
     $('#back').hidden = !pin || view !== 'overview';
-    $('#mode').hidden = !multiple || !!pin;
+    $('#mode').hidden = !detailed && (!multiple || !!pin);
     cards.classList.toggle('compact', !single && mode === 'list');
     $('#runTitle span').textContent = pin?.retired ? 'Последний снимок сессии' :
       single ? 'Сессия проекта' : 'Сессии проекта';
@@ -305,19 +361,24 @@ function boot() {
       const live = current && !pin?.retired;
       const focus = tasks.find(t => t.active) || tasks[0];
       const glyph = current && providers.has(r.provider) ? r.provider : 'branch';
-      const phase = !live ? 'Снимок' : r.phase === 'implement' && !focus?.active ? 'Реализация' : phases[r.phase];
-      const style = !live ? 'quiet' : focus?.active ? 'live' :
+      const workers = agentsOf(r).filter(a => a.role === 'worker');
+      const working = workers.filter(a => a.status === 'running').length;
+      const wait = r.work?.flatMap(w => w.waits)[0];
+      const phase = !live ? 'Снимок' : wait ? reasons[wait] :
+        r.phase === 'running' ? (working ? 'В работе' : 'Открыта') : r.phase === 'implement' && !focus?.active ? 'Реализация' : phases[r.phase];
+      const style = !live ? 'quiet' : wait ? 'wait' : working || focus?.active ? 'live' :
         ['paused', 'blocked', 'waiting', 'validation-blocked'].includes(r.phase) ? 'wait' : '';
-      const description = focus?.title || 'Нет назначенных задач';
+      const description = r.objective || focus?.title || (r.work ? 'Цель недоступна' : 'Нет назначенных задач');
+      const counts = r.work && live ? 'Работают · ' + working + ' из ' + workers.length : 'Задач · ' + tasks.length;
       return `<button class="run${single ? ' single' : ''}${live ? '' : ' inactive'}"
         data-run="${esc(r.id)}" data-provider="${glyph}" aria-pressed="${!!pin}"
         ${current ? '' : 'disabled'} title="${pin ? 'Ко всем сессиям' : 'Показать задачи сессии'}">
         <span class="glyph">${icon(glyph)}</span>
         <span class="runText"><span title="${esc(description)}">${esc(description)}</span>
-        <span class="meta"><code title="${esc(r.id)}">${esc(short(r.id))}</code>${esc(label(r))}</span></span>
-        <span class="runRight"><span class="phase ${style}">${esc(phase)}</span>Задач · ${tasks.length}</span>
-        ${single ? `<span class="runDetail"><code>${esc(r.id)}</code>${icon(pin ? 'back' : 'arrow')}</span>` : ''}
-      </button>`;
+        <span class="meta">${r.work ? 'Директор · ' : ''}<code title="${esc(r.id)}">${esc(ref(r.id))}</code>${esc(label(r))}</span></span>
+        <span class="runRight"><span class="phase ${style}">${esc(phase)}</span>${counts}</span>
+        ${single && !detailed ? `<span class="runDetail"><code>${esc(r.id)}</code>${icon(pin ? 'back' : 'arrow')}</span>` : ''}
+      </button>${detailed ? sessionMap(r, tasks, live, inspected, mode === 'list') : ''}`;
     }).join('');
   }
 
@@ -329,7 +390,7 @@ function boot() {
     document.body.dataset.view = view;
     document.body.dataset.status = status;
     document.body.dataset.version = frame.version || '';
-    $('#heading').textContent = view === 'overview' && pin ? short(pin.run.id) : names[view];
+    $('#heading').textContent = view === 'overview' && pin ? ref(pin.run.id) : names[view];
     $('#total').hidden = !frame.version;
     $('#total').textContent = frame.tasks.length;
     $('#source').textContent = project.disabled ? '' : project.selectedOptions[0].textContent;
@@ -344,7 +405,7 @@ function boot() {
     if (keepPanels && frame.version) return;
     layout(view);
     $('#other').hidden = !gaps[view];
-    if (gaps[view]) $('#other').innerHTML = empty(...gaps[view]);
+    $('#other').innerHTML = gaps[view] ? empty(...gaps[view]) : '';
     for (const button of $$('[data-view]')) {
       if (button.dataset.view === view) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
@@ -359,14 +420,33 @@ function boot() {
     for (const [el, y, x] of scroll) { el.scrollTop = y; el.scrollLeft = x; }
   }
 
-  function select(id) {
+  function select(id, agent = null) {
+    inspected = agent;
     state.pin = id ? inspect(state.frame, id) : null;
     render();
     table.scrollTop = cards.scrollTop = 0;
   }
   session.onchange = () => select(session.value);
   $('#back').onclick = () => select('');
+  function inspectAgent(e) {
+    const agent = e.target.closest('[data-agent]');
+    if (!agent) return;
+    inspected = agent.dataset.agent === inspected ? null : agent.dataset.agent;
+    const panel = agent.closest('#cards,#other');
+    const chosen = agent.dataset.agent;
+    const scroll = panel.scrollTop;
+    renderSessions();
+    panel.scrollTop = scroll;
+    [...panel.querySelectorAll('[data-agent]')].find(a => a.dataset.agent === chosen)?.focus({preventScroll:true});
+  }
+  $('#other').onclick = e => {
+    const link = e.target.closest('[data-target]');
+    if (!link) return inspectAgent(e);
+    view = 'overview';
+    select(link.dataset.target, inspected);
+  };
   cards.onclick = e => {
+    inspectAgent(e);
     const row = e.target.closest('[data-run]');
     if (row && !row.disabled) select(state.pin ? '' : row.dataset.run);
   };
@@ -449,6 +529,7 @@ function boot() {
   }
 
   project.onchange = () => {
+    inspected = null;
     state = observe({}, unavailable);
     query.value = updated = problem = '';
     table.scrollTop = cards.scrollTop = 0;
