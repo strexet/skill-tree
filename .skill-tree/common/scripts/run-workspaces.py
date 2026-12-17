@@ -2059,7 +2059,7 @@ def checked_out_branch(root):
 
 
 def verified_pr_source_worktree(canonical_root, selected, source_branch, head, *, allowed_metadata_path=None,
-                                owned_entries=frozenset()):
+                                owned_entries=frozenset(), allow_descendant=False):
     local_git_environment()
     if not isinstance(selected,str):
         raise RunError('PR resume requires an exact source checkout path')
@@ -2071,7 +2071,10 @@ def verified_pr_source_worktree(canonical_root, selected, source_branch, head, *
     if path != canonical_root:
         linked_registration(canonical_root,path)
     identity = checked_out_branch(path)
-    if identity['ref'] != 'refs/heads/'+source_branch or identity['head'] != head:
+    head_matches = identity['head'] == head
+    if not head_matches and allow_descendant and isinstance(head, str) and re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', head):
+        head_matches = local_git(path, 'merge-base', '--is-ancestor', head, identity['head'], accepted=(0, 1)).returncode == 0
+    if identity['ref'] != 'refs/heads/'+source_branch or not head_matches:
         raise RunError('Selected PR source worktree differs from the original branch or head')
     entries = local_git(path,'ls-files','-v','-z','--').stdout.split(b'\0')
     if any(entry[:1] == b'S' or entry[:1].islower() for entry in entries):
