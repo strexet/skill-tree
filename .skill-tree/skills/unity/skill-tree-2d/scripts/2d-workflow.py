@@ -201,6 +201,7 @@ def main(argv=None):
     modes.add_argument("--findings", action="store_true")
     modes.add_argument("--review-art", action="store_true")
     modes.add_argument("--provider-run", action="store_true")
+    modes.add_argument("--style", action="store_true")
     modes.add_argument("--concepts", action="store_true")
     modes.add_argument("--edit-candidate", action="store_true")
     parser.add_argument("--resume")
@@ -210,7 +211,14 @@ def main(argv=None):
         root = args.root.resolve(strict=True)
         require(root.is_dir(), "Select a project directory")
         request = object_record(args.input.read_bytes(), "2D request")
-        if args.concepts:
+        if args.style:
+            require(not (args.operation or args.resume), "Select a separate production operation")
+            response = load_resource("2d-style").operate(
+                root, request, load_resource("2d-provider"), load_resource("2d-images"),
+                load_resource("2d-findings"), sources)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "production report"), response)
+        elif args.concepts:
             require(not (args.operation or args.resume), "Select concept comparison separately from routing")
 
             def reopen_creation(saved):

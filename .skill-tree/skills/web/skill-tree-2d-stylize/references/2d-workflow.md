@@ -126,3 +126,11 @@ Save a ready creation brief and pass the pinned file and exact draft prompt to `
 Run `--concepts` with the `brief` pin, `subject` (`character`, `object` or `location`), `options`, zero-based `selected` index and selection `reason`. Each option identifies a provider output with `attempt`, `request_sha256`, zero-based `output` and the matching `image` pin. Add `notes` with observations for `silhouette`, `action`, `composition`, `value`, `color` and `focus`. Inspect the images at target size before choosing. Save the comparison with `--save`.
 
 Add provider capabilities and settings to the returned `refine` specification. Generate the detail pass with the selected base. Repeat the comparison with the new provider output as `final` without notes. Include `checks` with an observed `pass` or `fail` for `silhouette`, `focus`, `material`, `contact`, `detail` and, for characters, `anatomy`. Save a successful detailed draft separately. Owner approval remains a separate decision.
+
+## Explore and transfer selected style properties
+
+Use `--style` with `mode` set to `trial`, a pinned `base`, fixed `subject` and `camera` and a `scope` such as `{"apply":{"tattoo":{"region":"left arm","treatment":"angular ink"}},"exclude":["faceted anatomy"]}`. Add the chosen provider and settings to the returned `spec` and use `--provider-run`. Compare the pair at the same size.
+
+Repeat the request with `result` identifying the observed provider image by `attempt`, `request_sha256`, zero-based `output` and `image` pin. Record pass or fail under `checks` for `identity`, `camera`, `pose`, `prop-function` and `contacts`. Include `visible` keyed by selected property and `excluded` keyed by exclusion. Pass an exclusion only when the undesired change is absent. Save the draft with `--save`.
+
+For `transfer`, also provide the `sample` image pin and an `approval` pin to a record containing exactly `kind` set to `owner-style-approval`, `sample` and `scope`. Record only an actual decision on that sample and treatment. Apply the same comparison to the transferred output. Both operations produce drafts.

@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "2929e57b66d37dd066c50ca734deebda96b21b3035ea1c6d71de4d2b6cd797cb",
+  "identity": "f87c30c06344498b2432c74051d21aaa9586f80dd1f6e51525ea38ec5e00cba2",
   "operation": "skill-tree-2d-review",
   "operations": {
     "skill-tree-2d": {
@@ -3750,7 +3750,7 @@
   "owned_resources": {
     "SKILL.md": "67f6eb234c70799fd8f79e121eed36e5e01756af1f69a5674012c2aeb1f02a50",
     "agents/openai.yaml": "b58b31d2f0d2c1414d118236c44ad1d283fface0e2462cbb95a6d68822f07a3b",
-    "references/2d-workflow.md": "988614263f4a7a64cf7db46ec66c98f21e1cd5fc9f10d96784b1b537c34d3a84",
+    "references/2d-workflow.md": "001daab854c001e2e1cb09049de0d13b122911b7eddc49671aef83996898389c",
     "references/decision-governance.md": "3ca8f64b9be365de20a62f2f31687332bc780cda08d76e37c3fbb232d29d0772",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "dae60c40b6ea391bf8596b77af2a08551c14d8c5da1fa4fdd2c8748209f37fb4",
@@ -3768,7 +3768,8 @@
     "scripts/2d-provider.py": "de1ff90c2db23d8ce62ee364d997e139f92b64ea7a62bc887ae9ac5799491ed0",
     "scripts/2d-regression.py": "aad871fb07d0a633af8f555cf90eca2c335d24ef292630fd7e32d54365a7d9f0",
     "scripts/2d-sources.py": "7a7f211b3a5980027e14def8ba378c616c6461805a2be444c6e6f1862c76f384",
-    "scripts/2d-workflow.py": "f6b255770ec6dfc946e57335596622b517d3c8262e6d171803a59f1c109e36be",
+    "scripts/2d-style.py": "2c027f85a93ca846111d5f98033b8032a88c4879a7c4933ec0748d3b56159342",
+    "scripts/2d-workflow.py": "53a316ae848b92038062d583db44de8701df8e17a93bdc3fb3f27c7974e37b90",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
