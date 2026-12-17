@@ -77,6 +77,16 @@ class BaseProfileConflict(RunError):
 
 TERMINAL = {'local-result', 'merged'}
 
+def withdrawn_run(run):
+    delivery = run.get('delivery', {})
+    receipts = run.get('withdrawal')
+    return (delivery.get('implementation') == 'withdrawn' and delivery.get('status') == 'withdrawn'
+            and delivery.get('publication') == 'not-requested' and delivery.get('order_completed') is False
+            and run.get('phase') == 'completed' and bool(run.get('finished_at')) and run.get('completed_ids') == []
+            and isinstance(receipts, dict) and bool(receipts) and set(receipts) == set(run.get('completion_refs', {}))
+            and all(isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value) for value in receipts.values()))
+
+
 def delivery_finished(run):
     delivery=run.get('delivery',{})
     if delivery.get('status')=='externally-merged':
@@ -88,6 +98,8 @@ def delivery_finished(run):
                 and all(isinstance(item,dict) and all(isinstance(item.get(k),str) and
                         re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?',item[k])
                         for k in ('commit','merge_commit','target_head')) for item in records.values()))
+    if delivery.get('implementation') == 'withdrawn':
+        return withdrawn_run(run)
     if delivery.get('implementation') == 'cancelled' and run.get('phase') == 'cancelled' and run.get('cancellation'):
         return True
     if run.get('reviewed_local_delivery') and delivery.get('publication')=='not-requested':
@@ -340,10 +352,17 @@ def persist(store, state):
     claims = {}
     for rid, run in registry['runs'].items():
         if run.get('delivery', {}).get('implementation') == 'completed' or (
-                run.get('cancellation') and delivery_finished(run)):
+                (run.get('cancellation') or run.get('withdrawal')) and delivery_finished(run)):
             continue
         for tid in run['admitted_task_ids']:
             if tid in done:
+                continue
+            # The outcome ledger still reflects the previous generation during complete().
+            # Release only a completed removal in the new index. Other terminal references
+            # may still own pending checks and must retain their reservations.
+            if (tid in run.get('completed_contract_sha256s', {}) and tid in run.get('completion_refs', {})
+                    and tid in run.get('completed_ids', ()) and 'tasks' in result
+                    and not any(task['id'] == tid for task in result['tasks'])):
                 continue
             if tid in claims and claims[tid] != rid:
                 raise RunError('Task claimed by another run: '+tid)
@@ -1545,6 +1564,28 @@ def retained_file_matches(path, relative, retained):
         for chunk in iter(lambda: stream.read(1 << 20), b''):
             digest.update(chunk)
     return digest.hexdigest() == expected
+
+
+def require_empty_branch(root, ref, base):
+    if (not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?', base)
+            or local_git(root, 'symbolic-ref', '--quiet', ref, accepted=(0, 1)).returncode == 0):
+        raise RunError('Withdrawal requires the original dedicated source branch and base')
+    head = local_git_text(root, 'rev-parse', '--verify', ref+'^{commit}')
+    if head != base:
+        commits = local_git_text(root, 'rev-list', base+'..'+head).splitlines()
+        if commits:
+            raise RunError('Source branch has commits beyond the recorded base: '+', '.join(commits))
+        raise RunError('The source branch no longer points at the recorded base: '+head)
+
+
+def remove_withdrawn_branch(root, ref, base):
+    # Only called after confirming absence of the original staged registration.
+    if any(b'branch '+os.fsencode(ref) in fields for fields in registered_worktrees(root).values()):
+        raise RunError('The source branch is checked out in another worktree')
+    if local_git(root, 'show-ref', '--verify', '--quiet', ref, accepted=(0, 1)).returncode:
+        return
+    require_empty_branch(root, ref, base)
+    local_git(root, 'update-ref', '--no-deref', '-d', ref, base)
 
 
 def remove_controller_worktree(root, path):

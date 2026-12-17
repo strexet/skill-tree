@@ -7,12 +7,12 @@
   {
     "id": "owner-response",
     "locked": true,
-    "text": "Follow the [visible owner handoff contract](references/decision-governance.md#visible-owner-handoff) for stops, waits, questions, choices and approvals. Put the exact required action or direct question at the end of the ordinary reply. When a decision has several viable options, compare all options, mark one recommendation inline and explain the recommendation after the option list. When no owner action is required and useful follow-on work exists, offer one concrete next action with exact scope. A short direct continuation reply can select the one unambiguous offer under the existing permission and prerequisite rules."
+    "text": "Before sending any progress update or reply, check every mention for a meaningful task title, descriptive run name or verified commit subject. Limit each label to 72 characters, ending shortened text with one `…`. Never use an ID or hash alone. Append identifiers only when useful or required. Follow the [visible owner handoff contract](references/decision-governance.md#visible-owner-handoff) for messages, stops, waits, questions, choices and approvals. Put the exact required action or direct question at the end of the ordinary reply. When a decision has several viable options, compare all options, mark one recommendation inline and explain the recommendation after the option list. When no owner action is required and useful follow-on work exists, offer one concrete next action with exact scope. A short direct continuation reply can select the one unambiguous offer under the existing permission and prerequisite rules."
   },
   {
     "id": "workflow-error-capture",
     "locked": true,
-    "text": "Report every observed workflow bug or error and the impact in chat, including recovered failures. Capture the occurrence with the bundled workflow helper and the applicable canonical project route. Follow the [automatic workflow error capture contract](references/pending-task-intake.md#automatic-workflow-error-capture) and report the returned Pending ID. Preserve the current task scope and stop rules."
+    "text": "Report every observed workflow bug or error and the impact in chat, including recovered failures. Capture the occurrence with the bundled workflow helper and the applicable canonical project route. Follow the [automatic workflow error capture contract](references/pending-task-intake.md#automatic-workflow-error-capture) and report the defect title with the returned Pending ID. Preserve the current task scope and stop rules."
   },
   {
     "id": "decision-governance",

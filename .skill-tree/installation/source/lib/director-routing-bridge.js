@@ -6,11 +6,13 @@ const composer = require("./composer.js");
 
 const BEGIN = "<!-- BEGIN skill-tree-director-routing -->";
 const END = "<!-- END skill-tree-director-routing -->";
-const workflowGuidance = [
+const priorWorkflowGuidance = [
   'For fresh managed implementation, preview Full Cycle through `project-route` with `"operation": "skill-tree-full-cycle"` before creating a branch or editing product files.',
   "For queue-only intake, use `intake`. For inspection, use `project-read`. For existing prioritized work, route the exact task or approved group through the requested implementation operation.",
   "Begin scoped source edits after Core admits the exact task and isolated worktree. Follow the owner's separate publication and merge authorization."
 ];
+const messageRule = "In every update and reply, give a task title, descriptive run name or verified commit subject before any optional ID or hash. Keep labels within 72 characters and end shortened text with one `…`.";
+const workflowGuidance = [...priorWorkflowGuidance, messageRule];
 const previousBlock = [
   BEGIN,
   "For requests about a project in this workspace, use the Skill Tree Director first.",
@@ -24,9 +26,10 @@ const previousBlock = [
   "Use direct Core only when the owner explicitly requests it. Pass `route: \"direct\"` to preview that choice and use `--direct-project` for direct queue writes. The route preview grants no effect permissions.",
   END
 ].join("\n");
-const priorGuidance = previousBlock.slice(0, -END.length) + workflowGuidance.join("\n") + "\n" + END;
-const block = priorGuidance.slice(0, -END.length) +
+const priorGuidance = previousBlock.slice(0, -END.length) + priorWorkflowGuidance.join("\n") + "\n" + END;
+const resolvedSetupBlock = priorGuidance.slice(0, -END.length) +
   "Resolve `setup_entry` relative to `.skill-tree/.director`, the directory containing `workspace.json`. Use the resulting path from the workspace root.\n" + END;
+const block = resolvedSetupBlock.slice(0, -END.length) + messageRule + "\n" + END;
 
 function blockBounds(bytes) {
   const start = bytes.indexOf(BEGIN);
@@ -35,7 +38,7 @@ function blockBounds(bytes) {
   const limit = end + Buffer.byteLength(END);
   const ownedBlock = bytes.subarray(start, limit).toString("utf8");
   if (start < 0 || end < start || bytes.indexOf(BEGIN, start + Buffer.byteLength(BEGIN)) >= 0 ||
-      bytes.indexOf(END, limit) >= 0 || ![block, previousBlock, priorGuidance].includes(ownedBlock)) {
+      bytes.indexOf(END, limit) >= 0 || ![block, resolvedSetupBlock, previousBlock, priorGuidance].includes(ownedBlock)) {
     throw Error("Director routing instructions conflict with the installed block");
   }
   const head = bytes.subarray(Math.max(0, start - 2), start).equals(Buffer.from("\n\n")) ? start - 2 : start;
@@ -113,4 +116,4 @@ function apply(changes) {
   }
 }
 
-module.exports = {plan, apply, workflowGuidance};
+module.exports = {plan, apply, workflowGuidance, priorWorkflowGuidance};
