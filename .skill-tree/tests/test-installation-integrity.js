@@ -1,7 +1,7 @@
-const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process');
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{runFixture}=require('./fixture-process.js');
 const cli=path.resolve(__dirname,'../bin/install.js');
 function setup(t){const root=fs.mkdtempSync(path.join(os.tmpdir(),'skill-tree-owned-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));return root;}
-function run(root,extra=[],entry=cli){return spawnSync(process.execPath,[entry,'--target',root,'--only','codex','--flavor','general',...extra],{encoding:'utf8',timeout:15000});}
+function run(root,extra=[],entry=cli,timeout=15000){return runFixture(process.execPath,[entry,'--target',root,'--only','codex','--flavor','general',...extra],{encoding:'utf8',timeout});}
 
 const pendingOnly=['--skills','skill-tree-add-pending-task'];
 
@@ -22,7 +22,7 @@ test('owned installer separates hard lock errors and releases an acquired barrie
   const linked = root + '-linked';
   t.after(() => fs.rmSync(linked, {recursive: true, force: true}));
   const git = (...args) => {
-    const result = spawnSync('git', ['-C', root, ...args], {encoding: 'utf8'});
+    const result = runFixture('git', ['-C', root, ...args], {encoding: 'utf8'});
     assert.equal(result.status, 0, result.stderr);
   };
   git('init', '-q', '-b', 'develop');
@@ -59,7 +59,7 @@ test('opt-in workflow runtime measures both owned layouts and preserves standalo
  const canonical='../common/scripts/workflow-state.py';
  const sourceBody=fs.readFileSync(path.join(__dirname,canonical));
  const entry=path.join(root,relative,helper);
- const execute=(args)=>spawnSync('python3',['-B',...args],{encoding:'utf8',timeout:30000});
+ const execute=(args)=>runFixture('python3',['-B',...args],{encoding:'utf8',timeout:30000});
  const help=(file)=>execute([file,'--help']);
  const proof=(profile)=>({
   skills:Object.keys(profile.destinations).length,
@@ -89,7 +89,7 @@ test('opt-in workflow runtime measures both owned layouts and preserves standalo
   }}),/fixture stopped before workflow activation/);
  }
  assert.equal(manager.install(root,source,'general',selections,{operationId:sameLayout}).operation_id,sameLayout);
- const activated=spawnSync(process.execPath,[cli,'--target',root,'--project','--flavor','general','--only','codex',
+ const activated=runFixture(process.execPath,[cli,'--target',root,'--project','--flavor','general','--only','codex',
   '--skills','skill-tree-work-through-next','--shared-runtime'],{encoding:'utf8',timeout:120000});
  assert.equal(activated.status,0,activated.stdout+activated.stderr);
  assert.match(activated.stdout,/"workflow_runtime": "owned-v1"/);
@@ -178,7 +178,7 @@ function resolvedInspection(root) {
   'print(json.dumps({"recipe": recipe, "identity": identity}))',
  ].join('\n');
  const helper = path.join(root, inspectionPackage, 'scripts/workflow-state.py');
- const result = spawnSync('python3', ['-B', '-c', script, helper, root], {encoding: 'utf8', timeout: 15000});
+ const result = runFixture('python3', ['-B', '-c', script, helper, root], {encoding: 'utf8', timeout: 15000});
  assert.equal(result.status, 0, result.stdout + result.stderr);
  return JSON.parse(result.stdout);
 }
@@ -199,7 +199,7 @@ test('static inspection appears in the owned profile and explicit declarations t
  const explicit = {lane: 'static', argv: ['node', 'explicit-inspection.js'], input_paths: []};
  fs.writeFileSync(path.join(root, declaration), JSON.stringify({schema: 1, recipes: {'static-inspection': explicit}}));
  const manager = path.join(root, '.skill-tree/installation/manager.js');
- const refreshed = spawnSync(process.execPath, [manager, '--refresh-profile'], {encoding: 'utf8', timeout: 15000});
+ const refreshed = runFixture(process.execPath, [manager, '--refresh-profile'], {encoding: 'utf8', timeout: 15000});
  assert.equal(refreshed.status, 0, refreshed.stdout + refreshed.stderr);
  const recipe = resolvedInspection(root).recipe;
  assert.deepEqual(recipe, profile().recipes['static-inspection']);
@@ -238,7 +238,7 @@ function reviewModule(root, packageRoot) {
   capabilities: ['codex-source-backed-context'],
   adapter: {provider:'codex',mechanism:'source-backed-context'},
  };
- return spawnSync(process.execPath,[path.join(packageRoot,'scripts/plugin-hooks.js'),'--input','-'],
+ return runFixture(process.execPath,[path.join(packageRoot,'scripts/plugin-hooks.js'),'--input','-'],
   {cwd:root,input:JSON.stringify(packet),encoding:'utf8',timeout:15000});
 }
 
@@ -262,7 +262,7 @@ test('owned PR review CommonJS scripts load below ESM across provider layouts', 
  const hosts = [...byLocation.values()];
  const cliArgs = ['--target',root,'--flavor','general','--skills',reviewOperation,
   ...hosts.flatMap(host=>['--only',host])];
- const install = spawnSync(process.execPath,[cli,...cliArgs],{encoding:'utf8',timeout:120000});
+ const install = runFixture(process.execPath,[cli,...cliArgs],{encoding:'utf8',timeout:120000});
  assert.equal(install.status,0,install.stdout.slice(-1200)+install.stderr);
  const receipt = JSON.parse(fs.readFileSync(path.join(root,inspectionProfile)));
  for (const location of byLocation.keys()) {
@@ -276,7 +276,7 @@ test('owned PR review CommonJS scripts load below ESM across provider layouts', 
   assert.equal(receipt.destinations[relative].files[commonJsScope],expected);
   assert.equal(manifest.owned_resources[commonJsScope],expected);
  }
- const verify = spawnSync(process.execPath,[cli,...cliArgs,'--verify'],{encoding:'utf8',timeout:120000});
+ const verify = runFixture(process.execPath,[cli,...cliArgs,'--verify'],{encoding:'utf8',timeout:120000});
  assert.equal(verify.status,0,verify.stdout.slice(-1200)+verify.stderr);
  const standaloneRoot = setup(t);
  fs.writeFileSync(path.join(standaloneRoot,'package.json'),esmProduct);
@@ -285,7 +285,7 @@ test('owned PR review CommonJS scripts load below ESM across provider layouts', 
  assertReviewModule(standaloneRoot,copied);
  assert.equal(fs.readFileSync(path.join(root,'package.json'),'utf8'),esmProduct);
  assert.equal(fs.readFileSync(path.join(root,'AGENTS.md'),'utf8'),'Owner instructions.\n');
- const app = spawnSync(process.execPath,['--input-type=module','-e',
+ const app = runFixture(process.execPath,['--input-type=module','-e',
   'import {productModule} from "./app.js"; process.stdout.write(productModule)'],{cwd:root,encoding:'utf8',timeout:15000});
  assert.equal(app.status,0,app.stderr);
  assert.equal(app.stdout,'esm');
@@ -323,7 +323,7 @@ test('the owned CommonJS marker follows upgrade, verification, rollback and unin
   assert.equal(fs.readFileSync(marker,'utf8'),'{"type":"module"}\n');
  }
  fs.writeFileSync(marker,owned);
- const rolled = spawnSync(process.execPath,[manager,'--rollback'],{encoding:'utf8',timeout:20000});
+ const rolled = runFixture(process.execPath,[manager,'--rollback'],{encoding:'utf8',timeout:20000});
  assert.equal(rolled.status,0,rolled.stdout+rolled.stderr);
  assert.equal(fs.existsSync(marker),false);
  assert.deepEqual(fs.readFileSync(path.join(root,inspectionProfile)),oldReceipt);
@@ -402,11 +402,11 @@ test('invalid manager combinations reject before writes while explicit rollback 
  const manager=require('../lib/installation.js'),root=setup(t);assert.equal(run(root, pendingOnly).status,0);
  const entry=path.join(root,'.skill-tree/installation/manager.js'),before=manager.treeHash(root,'.skill-tree');
  for(const args of [['--rollback','--dry-run'],['--recover','--rollback'],['--verify','--refresh-profile'],['--rollback','--rollback'],['--dry-run']]){
-  const result=spawnSync(process.execPath,[entry,...args],{encoding:'utf8',timeout:15000});
+  const result=runFixture(process.execPath,[entry,...args],{encoding:'utf8',timeout:15000});
   assert.notEqual(result.status,0,JSON.stringify(args));assert.equal(manager.treeHash(root,'.skill-tree'),before);
   assert.ok(fs.existsSync(path.join(root,'.agents/skills/skill-tree-add-pending-task/SKILL.md')));
  }
- const rolled=spawnSync(process.execPath,[entry,'--rollback'],{encoding:'utf8',timeout:15000});assert.equal(rolled.status,0,rolled.stderr);
+ const rolled=runFixture(process.execPath,[entry,'--rollback'],{encoding:'utf8',timeout:15000});assert.equal(rolled.status,0,rolled.stderr);
  assert.ok(!fs.existsSync(path.join(root,'.skill-tree/installation/profile.json')));
  assert.equal(run(root, pendingOnly).status,0);assert.equal(run(root,[...pendingOnly,'--verify']).status,0);
 });
@@ -423,14 +423,14 @@ test('installed release version matches the bundled source and forged receipt ve
 });
 test('force never adopts an unowned package',t=>{const root=setup(t),dest=path.join(root,'.agents/skills/skill-tree-add-pending-task');fs.mkdirSync(dest,{recursive:true});fs.writeFileSync(path.join(dest,'private.txt'),'preserve');const r=run(root,['--force','--skills','skill-tree-add-pending-task']);assert.notEqual(r.status,0);assert.equal(fs.readFileSync(path.join(dest,'private.txt'),'utf8'),'preserve');});
 test('verify rejects a false-positive entrypoint and locally modified packages survive force/uninstall',t=>{const root=setup(t);assert.equal(run(root, pendingOnly).status,0);const file=path.join(root,'.agents/skills/skill-tree-add-pending-task/SKILL.md');fs.writeFileSync(file,'unrelated');for(const op of ['--verify','--force','--uninstall'])assert.notEqual(run(root,[...pendingOnly,op]).status,0);assert.equal(fs.readFileSync(file,'utf8'),'unrelated');});
-test('maintenance refresh works without source access and detects newly added tools',t=>{const root=setup(t);assert.equal(run(root, pendingOnly).status,0);const manager=path.join(root,'.skill-tree/installation/manager.js');fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({scripts:{test:'node --test'}}));assert.notEqual(run(root,[...pendingOnly,'--verify']).status,0);const r=spawnSync(process.execPath,[manager,'--refresh-profile'],{cwd:os.tmpdir(),encoding:'utf8',timeout:15000});assert.equal(r.status,0,r.stdout+r.stderr);assert.equal(run(root,[...pendingOnly,'--verify']).status,0);const profile=JSON.parse(fs.readFileSync(path.join(root,'.skill-tree/installation/profile.json')));assert.ok(profile.recipes['script-test']);assert.equal(profile.gaps.length,0);});
+test('maintenance refresh works without source access and detects newly added tools',t=>{const root=setup(t);assert.equal(run(root, pendingOnly).status,0);const manager=path.join(root,'.skill-tree/installation/manager.js');fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({scripts:{test:'node --test'}}));assert.notEqual(run(root,[...pendingOnly,'--verify']).status,0);const r=runFixture(process.execPath,[manager,'--refresh-profile'],{cwd:os.tmpdir(),encoding:'utf8',timeout:15000});assert.equal(r.status,0,r.stdout+r.stderr);assert.equal(run(root,[...pendingOnly,'--verify']).status,0);const profile=JSON.parse(fs.readFileSync(path.join(root,'.skill-tree/installation/profile.json')));assert.ok(profile.recipes['script-test']);assert.equal(profile.gaps.length,0);});
 test('fresh noninteractive installs preview Director and raw profile installation requires a flavor', t => {
  const root=setup(t);
  const args=['--only','codex','--target',root,'--yes'];
- const preview=spawnSync(process.execPath,[cli,...args,'--dry-run'],{encoding:'utf8'});
+ const preview=runFixture(process.execPath,[cli,...args,'--dry-run'],{encoding:'utf8'});
  assert.equal(preview.status,0,preview.stderr);
  assert.match(preview.stdout,/Director preview/);
- const direct=spawnSync(process.execPath,[cli,...args,'--project'],{encoding:'utf8'});
+ const direct=runFixture(process.execPath,[cli,...args,'--project'],{encoding:'utf8'});
  assert.notEqual(direct.status,0);
  assert.match(direct.stderr,/requires --flavor/);
  for(const options of [['--global'],['--symlink'],['--agent','qwen-code']]) assert.notEqual(run(root,options).status,0);
@@ -452,11 +452,11 @@ test('interrupted replacement rolls forward from the journal and preserves unrel
  const entry=path.join(root,'.skill-tree/installation/manager.js'),before=manager.treeHash(root,'.skill-tree');
  manager.verifyOwned(root,manager.receipt(fs.realpathSync(root),true));
  for(const flags of [['--verify'],['--rollback']]){
-  const rejected=spawnSync(process.execPath,[entry,...flags],{encoding:'utf8',timeout:15000});
+  const rejected=runFixture(process.execPath,[entry,...flags],{encoding:'utf8',timeout:15000});
   assert.notEqual(rejected.status,0);assert.match(rejected.stderr,/recovery/i);
   assert.equal(manager.treeHash(root,'.skill-tree'),before);
  }
- const recovered=spawnSync(process.execPath,[entry,'--recover'],{encoding:'utf8',timeout:15000});
+ const recovered=runFixture(process.execPath,[entry,'--recover'],{encoding:'utf8',timeout:15000});
  assert.equal(recovered.status,0,recovered.stderr);assert.equal(run(root,[...pendingOnly,'--verify']).status,0);
  assert.ok(fs.existsSync(path.join(root,'.claude/skills',name,'SKILL.md')));
  assert.equal(fs.readFileSync(path.join(root,'unrelated.txt'),'utf8'),'keep');
@@ -467,12 +467,12 @@ test('flavor switch updates all owned packages; stopped pending validation survi
  const r=run(root,['--flavor','web','--skills','skill-tree-add-pending-task']);assert.equal(r.status,0,r.stdout+r.stderr);
  const profile=JSON.parse(fs.readFileSync(path.join(root,'.skill-tree/installation/profile.json')));assert.ok(Object.values(profile.destinations).every(d=>d.flavor==='web'));
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(docs,'future.json'))),{...state,active_run:{...state.active_run,profile_refresh_required:true}});
- const manager=path.join(root,'.skill-tree/installation/manager.js');const rollback=spawnSync(process.execPath,[manager,'--rollback'],{encoding:'utf8',timeout:15000});assert.equal(rollback.status,0,rollback.stderr);
+ const manager=path.join(root,'.skill-tree/installation/manager.js');const rollback=runFixture(process.execPath,[manager,'--rollback'],{encoding:'utf8',timeout:15000});assert.equal(rollback.status,0,rollback.stderr);
  assert.equal(JSON.parse(fs.readFileSync(path.join(root,'.skill-tree/installation/profile.json'))).flavor,'general');assert.deepEqual(JSON.parse(fs.readFileSync(path.join(docs,'future.json'))),{...state,active_run:{...state.active_run,profile_refresh_required:true}});
 });
 test('missing foundation is deferred without a queue and captured exactly once after setup',t=>{
  const root=setup(t);assert.equal(run(root, pendingOnly).status,0);const helper=path.join(root,'.agents/skills/skill-tree-add-pending-task/scripts/workflow-state.py');
- const capture=()=>spawnSync('python3',[helper,'capture-foundation',root],{encoding:'utf8',timeout:10000});assert.equal(JSON.parse(capture().stdout).status,'deferred-until-documentation-setup');
+ const capture=()=>runFixture('python3',[helper,'capture-foundation',root],{encoding:'utf8',timeout:10000});assert.equal(JSON.parse(capture().stdout).status,'deferred-until-documentation-setup');
  const docs=path.join(root,'.skill-tree/documents');fs.mkdirSync(docs);fs.writeFileSync(path.join(docs,'future.md'),'# Future Work\n\n## Pending Task Format\n\n## Pending Queue\n\n## Prioritized Next Changes\n\n## Backlog\n');
  const first=JSON.parse(capture().stdout),second=JSON.parse(capture().stdout);assert.equal(first.status,'captured');assert.equal(first.priority,101);assert.equal(second.task_id,first.pending_id);assert.equal(second.status,'reused');
 });
@@ -481,7 +481,7 @@ test('an active executing controller blocks replacement and malformed maintenanc
  fs.rmSync(path.join(root,'.skill-tree'),{recursive:true,force:true});assert.equal(run(root).status,0);fs.mkdirSync(path.join(root,'.skill-tree/documents'));fs.writeFileSync(path.join(root,'.skill-tree/documents/future.json'),JSON.stringify({format:'skill-tree-future',schema:2,tasks:[],task_progress:{},active_run:{phase:'implement',stop_reason:null}}));assert.notEqual(run(root,['--force']).status,0);
 });
 test('untracked maintenance source is a conflict and cannot be adopted by refresh',t=>{
- const root=setup(t);assert.equal(run(root, pendingOnly).status,0);const extra=path.join(root,'.skill-tree/installation/source/lib/unowned.js');fs.writeFileSync(extra,'private');assert.notEqual(run(root,[...pendingOnly,'--verify']).status,0);const r=spawnSync(process.execPath,[path.join(root,'.skill-tree/installation/manager.js'),'--refresh-profile'],{encoding:'utf8',timeout:15000});assert.notEqual(r.status,0);assert.equal(fs.readFileSync(extra,'utf8'),'private');
+ const root=setup(t);assert.equal(run(root, pendingOnly).status,0);const extra=path.join(root,'.skill-tree/installation/source/lib/unowned.js');fs.writeFileSync(extra,'private');assert.notEqual(run(root,[...pendingOnly,'--verify']).status,0);const r=runFixture(process.execPath,[path.join(root,'.skill-tree/installation/manager.js'),'--refresh-profile'],{encoding:'utf8',timeout:15000});assert.notEqual(r.status,0);assert.equal(fs.readFileSync(extra,'utf8'),'private');
 });
 test('refresh refuses incompatible workflow state without replacing packages or receipts',t=>{
  const root=setup(t);assert.equal(run(root).status,0);const docs=path.join(root,'.skill-tree/documents');fs.mkdirSync(docs);fs.writeFileSync(path.join(docs,'future.json'),JSON.stringify({schema:999,active_run:null,task_progress:{}}));const before=fs.readFileSync(path.join(root,'.skill-tree/installation/profile.json'),'utf8');assert.notEqual(run(root,['--force']).status,0);assert.equal(fs.readFileSync(path.join(root,'.skill-tree/installation/profile.json'),'utf8'),before);
@@ -492,7 +492,7 @@ test('refresh refuses an unresolved standalone execution attempt and the workflo
 });
 test('standalone profile refresh stops a waiting controller and preserves progress across rollback',t=>{
  const root=setup(t);assert.equal(run(root).status,0);const docs=path.join(root,'.skill-tree/documents');fs.mkdirSync(docs);const file=path.join(docs,'future.json'),state={format:'skill-tree-future',schema:2,tasks:[],active_run:{id:'fixture-run',phase:'awaiting-validation',stop_reason:null},task_progress:{fixture:{stage:'awaiting-validation',checks:{}}}};fs.writeFileSync(file,JSON.stringify(state));fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({scripts:{test:'node --test'}}));assert.equal(run(root).status,0);const next=JSON.parse(fs.readFileSync(file));assert.equal(next.active_run.id,state.active_run.id);assert.ok(next.active_run.stop_reason);assert.deepEqual(next.task_progress,state.task_progress);
- const manager=path.join(root,'.skill-tree/installation/manager.js');assert.equal(spawnSync(process.execPath,[manager,'--rollback'],{encoding:'utf8',timeout:15000}).status,0);assert.deepEqual(JSON.parse(fs.readFileSync(file)),next);
+ const manager=path.join(root,'.skill-tree/installation/manager.js');assert.equal(runFixture(process.execPath,[manager,'--rollback'],{encoding:'utf8',timeout:15000}).status,0);assert.deepEqual(JSON.parse(fs.readFileSync(file)),next);
 });
 test('a concurrent edit during staging is preserved and activation refuses the changed destination',t=>{
  const root=setup(t),manager=require('../lib/installation.js');assert.equal(run(root).status,0);fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({scripts:{test:'node --test'}}));const victim=path.join(root,'.agents/skills/skill-tree-work-through-next/SKILL.md'),write=fs.writeFileSync;let modified=false;
@@ -505,7 +505,7 @@ test('delivery profile classifies descriptive metadata and preserves material in
  const installation=require('../lib/installation.js');
  const plugins=require('../lib/plugin-registry.js');
  const git=(...args)=>{
-  const run=spawnSync('git',['-C',root,...args],{encoding:'utf8',timeout:10000});
+  const run=runFixture('git',['-C',root,...args],{encoding:'utf8',timeout:10000});
   assert.equal(run.status,0,run.stderr);
   return run.stdout.trim();
  };
@@ -556,11 +556,22 @@ test('delivery profile classifies descriptive metadata and preserves material in
 test('a real controller re-admits after local refresh without resetting task progress',t=>{
  const root=setup(t);assert.equal(run(root).status,0);const docs=path.join(root,'.skill-tree/documents');fs.mkdirSync(docs);fs.copyFileSync(path.join(__dirname,'fixtures/future/valid.md'),path.join(docs,'future.md'));fs.writeFileSync(path.join(root,'source.cs'),'fixture');
  const helper=path.join(root,'.agents/skills/skill-tree-work-through-next/scripts/workflow-state.py');
- function command(name,payload=null){const args=[helper,name,root];if(payload){const p=path.join(root,'input.json');fs.writeFileSync(p,JSON.stringify(payload));args.push('--input',p);}const result=spawnSync('python3',args,{encoding:'utf8',timeout:15000});assert.equal(result.status,0,result.stdout+result.stderr);return JSON.parse(result.stdout);}
+ function command(name,payload=null){const args=[helper,name,root];if(payload){const p=path.join(root,'input.json');fs.writeFileSync(p,JSON.stringify(payload));args.push('--input',p);}const result=runFixture('python3',args,{encoding:'utf8',timeout:15000});assert.equal(result.status,0,result.stdout+result.stderr);return JSON.parse(result.stdout);}
  const selected=command('select');command('start');command('begin',{task_id:selected.id});command('implemented',{task_id:selected.id});assert.equal(command('advance').phase,'validate');fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({scripts:{test:'node --test'}}));assert.equal(run(root).status,0);assert.ok(command('index').active_run.stop_reason);command('admit');const current=command('index');assert.equal(current.active_run.stop_reason,null);assert.equal(current.task_progress[selected.id].stage,'awaiting-validation');
 });
 test('shared provider destinations retain every recorded owner during scoped uninstall',t=>{
- const root=setup(t);assert.equal(run(root).status,0);assert.equal(run(root,['--only','gemini-cli']).status,0);assert.equal(run(root,['--uninstall']).status,0);const file=path.join(root,'.agents/skills/skill-tree-work-through-next/SKILL.md');assert.ok(fs.existsSync(file));const result=spawnSync(process.execPath,[cli,'--target',root,'--only','gemini-cli','--verify'],{encoding:'utf8',timeout:15000});assert.equal(result.status,0,result.stdout+result.stderr);
+  const root = setup(t);
+  // Separate full provider generations compete for disk access during concurrent qualification.
+  const timeout = 60000;
+  for (const flags of [[], ['--only', 'gemini-cli'], ['--uninstall']]) {
+    const result = run(root, flags, cli, timeout);
+    assert.equal(result.status, 0, result.stderr);
+  }
+  const file = path.join(root, '.agents/skills/skill-tree-work-through-next/SKILL.md');
+  assert.ok(fs.existsSync(file));
+  const result = runFixture(process.execPath, [cli, '--target', root, '--only', 'gemini-cli', '--verify'],
+    {encoding: 'utf8', timeout});
+  assert.equal(result.status, 0, result.stdout + result.stderr);
 });
 test('verification rejects a forged flavor and rehashed unrelated package content',t=>{
  const root=setup(t);assert.equal(run(root, pendingOnly).status,0);const profilePath=path.join(root,'.skill-tree/installation/profile.json'),c=require('../lib/composer.js'),p=JSON.parse(fs.readFileSync(profilePath));const rel='.agents/skills/skill-tree-add-pending-task',file=path.join(root,rel,'SKILL.md');fs.writeFileSync(file,'unrelated but rehashed');p.destinations[rel].files['SKILL.md']=c.hash('unrelated but rehashed');p.destinations[rel].identity=c.hash(c.json(p.destinations[rel].files));fs.writeFileSync(profilePath,JSON.stringify(p));assert.notEqual(run(root,[...pendingOnly,'--verify']).status,0);
@@ -568,7 +579,7 @@ test('verification rejects a forged flavor and rehashed unrelated package conten
 
 test('shared bridges survive uninstall until the final recorded provider releases the package',t=>{
  const root=setup(t);assert.equal(run(root,['--with-init']).status,0);assert.equal(run(root,['--only','amp','--with-init']).status,0);assert.equal(run(root,['--uninstall','--with-init']).status,0);assert.match(fs.readFileSync(path.join(root,'AGENTS.md'),'utf8'),/BEGIN skill-tree-skills/);
- const result=spawnSync(process.execPath,[cli,'--target',root,'--only','amp','--uninstall','--with-init'],{encoding:'utf8',timeout:15000});assert.equal(result.status,0,result.stdout+result.stderr);assert.ok(!fs.readFileSync(path.join(root,'AGENTS.md'),'utf8').includes('BEGIN skill-tree-skills'));
+ const result=runFixture(process.execPath,[cli,'--target',root,'--only','amp','--uninstall','--with-init'],{encoding:'utf8',timeout:15000});assert.equal(result.status,0,result.stdout+result.stderr);assert.ok(!fs.readFileSync(path.join(root,'AGENTS.md'),'utf8').includes('BEGIN skill-tree-skills'));
 });
 test('input drift during staging preserves the previous owned generation',t=>{
  const root=setup(t),manager=require('../lib/installation.js');assert.equal(run(root).status,0);const profile=path.join(root,'.skill-tree/installation/profile.json'),before=fs.readFileSync(profile,'utf8');fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({scripts:{test:'node --test'}}));const write=fs.writeFileSync;let changed=false;
@@ -584,5 +595,5 @@ test('post-activation input drift rolls back the owned generation without revert
 });
 test('local refresh catches a Web runner major change and omits unsupported fixture instructions',t=>{
  const root=setup(t);function versions(version){fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({devDependencies:{'@playwright/test':version},scripts:{test:'playwright test'}}));fs.writeFileSync(path.join(root,'package-lock.json'),JSON.stringify({lockfileVersion:3,packages:{'node_modules/@playwright/test':{version}}}));}
- versions('1.56.1');assert.equal(run(root,['--flavor','web']).status,0);const resource=path.join(root,'.agents/skills/skill-tree-work-through-next/references/playwright-testing.md');assert.ok(fs.existsSync(resource));versions('2.0.0');const manager=path.join(root,'.skill-tree/installation/manager.js'),result=spawnSync(process.execPath,[manager,'--refresh-profile'],{encoding:'utf8',timeout:15000});assert.equal(result.status,0,result.stdout+result.stderr);assert.ok(!fs.existsSync(resource));const profile=JSON.parse(fs.readFileSync(path.join(root,'.skill-tree/installation/profile.json')));assert.equal(profile.facts.capabilities['playwright-test'].state,'unsupported');assert.ok(profile.gaps.some(g=>g.key==='unavailable-specialization'));assert.equal(profile.facts.packages['@playwright/test'].version,'2.0.0');
+ versions('1.56.1');assert.equal(run(root,['--flavor','web']).status,0);const resource=path.join(root,'.agents/skills/skill-tree-work-through-next/references/playwright-testing.md');assert.ok(fs.existsSync(resource));versions('2.0.0');const manager=path.join(root,'.skill-tree/installation/manager.js'),result=runFixture(process.execPath,[manager,'--refresh-profile'],{encoding:'utf8',timeout:15000});assert.equal(result.status,0,result.stdout+result.stderr);assert.ok(!fs.existsSync(resource));const profile=JSON.parse(fs.readFileSync(path.join(root,'.skill-tree/installation/profile.json')));assert.equal(profile.facts.capabilities['playwright-test'].state,'unsupported');assert.ok(profile.gaps.some(g=>g.key==='unavailable-specialization'));assert.equal(profile.facts.packages['@playwright/test'].version,'2.0.0');
 });

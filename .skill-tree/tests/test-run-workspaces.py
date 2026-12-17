@@ -310,6 +310,125 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
             wf.prepare_worktree_profile(wf.Store(path, run['id']))
         self.assertFalse((path/'.skill-tree/installation/plugins.json').exists())
 
+    def test_common_directory_retries_only_timed_out_inspection(self):
+        expired = subprocess.TimeoutExpired(['git', 'private-directory'], 5)
+        found = subprocess.CompletedProcess([], 0, stdout='.git\n')
+        with patch.object(ws.subprocess, 'run', side_effect=[expired, found]) as invoke:
+            self.assertEqual(ws.common_dir(self.root), self.root/'.git')
+            self.assertEqual(invoke.call_args_list[0], invoke.call_args_list[1])
+            self.assertEqual(invoke.call_args.kwargs['timeout'], 5)
+        with patch.object(ws.subprocess, 'run', side_effect=expired) as invoke:
+            with self.assertRaisesRegex(ws.GitCommandError, 'rev-parse --git-common-dir timed out') as caught:
+                ws.common_dir(self.root)
+            self.assertNotIn('private-directory', str(caught.exception))
+            self.assertEqual(invoke.call_count, 2)
+        with patch.object(ws.subprocess, 'run', return_value=subprocess.CompletedProcess([], 128)) as invoke:
+            self.assertIsNone(ws.common_dir(self.root))
+            invoke.assert_called_once()
+
+    def test_initial_profile_timeout_rechecks_completed_install_without_new_cleanup_rights(self):
+        run, _, path, canonical, original, _ = self.installed_web_profile_fixture()
+        selected = wf.Store(path, run['id'])
+        invoke = subprocess.run
+        modes = []
+
+        def lose_response(argv, *args, **kwargs):
+            result = invoke(argv, *args, **kwargs)
+            if argv[:2] == ['node', '-e'] and argv[-1] == 'initial':
+                modes.append(argv[-2])
+                if argv[-2] == 'install':
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(kwargs['timeout'], 40)
+                    raise subprocess.TimeoutExpired(argv, kwargs['timeout'])
+                self.assertTrue(json.loads(kwargs['input'])['require_isolation'])
+            return result
+
+        with patch.object(wf.subprocess, 'run', side_effect=lose_response):
+            response = wf.prepare_worktree_profile(selected)
+        self.assertEqual(modes, ['install', 'verify', 'verify'])
+        self.assertEqual(response['status'], 'admitted')
+        self.assertEqual(wf.prepare_worktree_profile(selected), response)
+        self.assertEqual(canonical.read_bytes(), original)
+        admitted = selected.load()['active_run']
+        self.assertNotIn('runtime_receipt_sha256', admitted['initial_profile'])
+        self.assertEqual(ws.cleanup_initial_runtime(path, admitted), {})
+
+    def test_initial_profile_timeout_keeps_incomplete_or_changed_profiles_pending(self):
+        run, _, path, _, _, _ = self.installed_web_profile_fixture()
+        selected = wf.Store(path, run['id'])
+        before = selected.state.read_bytes()
+        original = wf.owned_profile_installer
+
+        def timeout(store, request, mode, **kwargs):
+            if mode == 'install':
+                raise wf.InitialProfileTimeout('Initial installer timed out')
+            return original(store, request, mode, **kwargs)
+
+        with patch.object(wf, 'owned_profile_installer', side_effect=timeout):
+            with self.assertRaisesRegex(wf.WorkflowError, 'No completed profile'):
+                wf.prepare_worktree_profile(selected)
+        request = ws.initial_profile_context(selected, selected.load(), path)
+        with patch.object(wf.subprocess, 'run', side_effect=subprocess.TimeoutExpired(['node'], 40)) as verify:
+            with self.assertRaisesRegex(wf.WorkflowError, 'verification timed out after 40 seconds'):
+                wf.initial_profile_installer(selected, request, 'verify')
+            verify.assert_called_once()
+        wf.initial_profile_installer(selected, request, 'install')
+        profile = path/ws.PROFILE_FILE
+        with patch.object(wf, 'owned_profile_installer', side_effect=timeout):
+            for name in ('.install-lock', '.journal.json', '.plugin-journal.json'):
+                marker = profile.with_name(name)
+                marker.write_text('retained')
+                with self.assertRaisesRegex(wf.WorkflowError, re.escape(name)):
+                    wf.prepare_worktree_profile(selected)
+                self.assertEqual(marker.read_text(), 'retained')
+                marker.unlink()
+            data = json.loads(profile.read_bytes())
+            data['identity'] = 'changed'
+            profile.write_text(json.dumps(data))
+            with self.assertRaisesRegex(wf.WorkflowError, 'identity mismatch'):
+                wf.prepare_worktree_profile(selected)
+        self.assertEqual(selected.state.read_bytes(), before)
+
+    def test_initial_profile_git_timeout_preserves_receipt_refusal_and_bounds_retries(self):
+        run, _, path, _, _, _ = self.installed_web_profile_fixture()
+        selected = wf.Store(path, run['id'])
+        request = ws.initial_profile_context(selected, selected.load(), path)
+        expected = wf.initial_profile_installer(selected, request, 'install')
+        proof = ws.linked_registration(self.root, path)/'skill-tree-initial-runtime.json'
+        proof.write_bytes(proof.read_bytes()+b' ')
+        before = selected.state.read_bytes()
+        invoke = subprocess.run
+        marker = self.base/'git-reads'
+
+        def delay(argv, *args, **kwargs):
+            if argv[:2] == ['node', '-e'] and argv[-2:] == ['verify', 'initial']:
+                prefix = """
+const cp = require('node:child_process'), real = cp.spawnSync;
+cp.spawnSync = (name, args, options) => {
+  if (name === 'git' && args.includes('--git-common-dir')) {
+    if (options.timeout !== 5000) throw Error('Unexpected Git timeout');
+    fs.appendFileSync(process.env.READ_MARKER, 'r');
+    if (fs.statSync(process.env.READ_MARKER).size <= Number(process.env.READ_DELAYS))
+      return {error: Object.assign(Error('private-directory'), {code: 'ETIMEDOUT'})};
+  }
+  return real(name, args, options);
+};
+"""
+                argv = [*argv[:2], prefix+argv[2], *argv[3:]]
+                kwargs['env'] = dict(kwargs['env'], READ_MARKER=str(marker), READ_DELAYS=str(delays))
+            return invoke(argv, *args, **kwargs)
+
+        for delays, message in [(1, 'sealed initial worktree runtime receipt changed'),
+                                (2, 'rev-parse --git-common-dir timed out after two 5-second attempts')]:
+            marker.write_text('')
+            with patch.object(wf.subprocess, 'run', side_effect=delay):
+                with self.assertRaisesRegex(wf.WorkflowError, message) as caught:
+                    wf.finalize_initial_profile(selected, path, expected)
+            self.assertNotIn('private-directory', str(caught.exception))
+            self.assertNotIn(str(path), str(caught.exception))
+            self.assertEqual(marker.read_text(), 'rr')
+            self.assertEqual(selected.state.read_bytes(), before)
+
     def test_initial_profile_retry_does_not_adopt_unacknowledged_runtime_bytes(self):
         run, _, path, _, _, _ = self.installed_web_profile_fixture()
         selected = wf.Store(path, run['id'])

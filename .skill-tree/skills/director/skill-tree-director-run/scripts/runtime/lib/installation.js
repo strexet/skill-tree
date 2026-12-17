@@ -1049,21 +1049,31 @@ function initialWorktreeProfile(root, request, mode) {
  }
  const target = fs.realpathSync(request.worktree);
  const source = c.safe(root,INSTALL+'/source');
- const {execFileSync,spawnSync} = require('node:child_process');
+ const {spawnSync} = require('node:child_process');
  const gitEnvironment={...process.env,GIT_NO_LAZY_FETCH:'1',GIT_ALLOW_PROTOCOL:''};
- const git = (checkout,...args) => execFileSync('git',
-  ['--no-replace-objects','--no-optional-locks','--literal-pathspecs','-C',checkout,'-c','core.fsmonitor=false',...args],
-  {encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:5000,env:gitEnvironment}).trim();
+ function readGit(checkout,args,input) {
+  // Every operation here is a read. check-ignore does not accept literal pathspec magic.
+  const ignore = args[0] === 'check-ignore';
+  const command = ['--no-replace-objects','--no-optional-locks',...(ignore ? [] : ['--literal-pathspecs']),
+   '-C',checkout,'-c','core.fsmonitor=false',...args];
+  const action = args[0]==='rev-parse' && args[1]==='--git-common-dir' ? 'rev-parse --git-common-dir' : args[0];
+  for (let attempt=0; attempt<2; attempt++) {
+   const result = spawnSync('git',command,{encoding:'utf8',input,timeout:5000,env:gitEnvironment});
+   if (result.error?.code==='ETIMEDOUT') {
+    if (!attempt) continue;
+    throw Error('Initial worktree Git '+action+' timed out after two 5-second attempts');
+   }
+   if (result.error || (result.status!==0 && !(ignore && result.status===1)))
+    throw Error('Initial worktree Git '+action+' failed ('+(result.error?.code || result.signal || result.status)+')');
+   return result.stdout;
+  }
+ }
+ const git = (checkout,...args) => readGit(checkout,args).trim();
  const same = (left,right) => c.json(left) === c.json(right);
  function verifyIgnoredPluginFiles(files) {
   if(!files.length)return;
-  // check-ignore does not accept literal pathspec magic. These validated paths
-  // all start with the fixed repository-relative plugin directory.
-  const checked=spawnSync('git',['--no-replace-objects','--no-optional-locks','-C',target,
-   '-c','core.fsmonitor=false','check-ignore','--stdin','-z'],
-   {input:files.join('\0')+'\0',encoding:'utf8',timeout:5000,env:gitEnvironment});
-  if(checked.error || ![0,1].includes(checked.status))throw Error('Could not verify Git ignore rules for the initial plugin generation');
-  const ignored=new Set(checked.stdout.split('\0'));
+  const output = readGit(target,['check-ignore','--stdin','-z'],files.join('\0')+'\0');
+  const ignored=new Set(output.split('\0'));
   const visible=files.find(relative=>!ignored.has(relative));
   if(visible)throw Error('Initial worktree setup requires a Git-ignored plugin path: '+visible);
  }
