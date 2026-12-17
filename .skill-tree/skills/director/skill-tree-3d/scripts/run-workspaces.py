@@ -187,8 +187,15 @@ def git(root, *args, git_options=()):
     return result.stdout.strip()
 
 def common_dir(root):
-    result = subprocess.run(['git', '-C', str(root), 'rev-parse', '--git-common-dir'], capture_output=True, text=True, timeout=5)
-    return (Path(root)/result.stdout.strip()).resolve() if result.returncode == 0 else None
+    command = ['git', '-C', str(root), 'rev-parse', '--git-common-dir']
+    for attempt in range(2):
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+        except subprocess.TimeoutExpired:
+            if attempt:
+                raise GitCommandError('Git rev-parse --git-common-dir timed out after two 5-second attempts') from None
+            continue
+        return (Path(root)/result.stdout.strip()).resolve() if result.returncode == 0 else None
 
 def runtime_file(root):
     common = common_dir(root)

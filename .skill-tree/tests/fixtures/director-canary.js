@@ -5,8 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {randomUUID} = require('node:crypto');
-const childProcess = require('node:child_process');
-const {spawnSync} = childProcess;
+const {runFixture} = require('../fixture-process.js');
 const core = require('../../lib/installation.js');
 const c = require('../../lib/composer.js');
 
@@ -33,7 +32,7 @@ function write(root, relative, value) {
 }
 
 function run(cwd, args) {
-  const result = spawnSync(args[0], args.slice(1), {cwd, encoding: 'utf8', timeout: 30000});
+  const result = runFixture(args[0], args.slice(1), {cwd, encoding: 'utf8', timeout: 30000});
   assert.equal(result.status, 0, result.stdout + result.stderr);
   return result.stdout.trim();
 }

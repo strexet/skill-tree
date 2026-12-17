@@ -120,7 +120,11 @@ class UnittestCheckVerdictTests(unittest.TestCase):
 
         with patch.object(wf, 'reconcile_check', side_effect=lose_ack):
             with self.assertRaisesRegex(wf.WorkflowError, 'Lost coordinator acknowledgement'):
-                wf.run_check(fixture.store, request)
+                response = wf.run_check(fixture.store, request)
+                self.fail('Expected a lost coordinator acknowledgement. '
+                          f"Runner status={response.get('status')}, "
+                          f"deadline_expired={response.get('deadline_expired')}, "
+                          f"runner_exit_code={response.get('runner_exit_code')}")
         observed = wf.run_check(fixture.store, {**selection, 'action': 'inspect'})
         result = wf.run_check(fixture.store, {
             **selection, 'action': 'reconcile', 'attempt_id': observed['attempt_id'],

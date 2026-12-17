@@ -1,6 +1,6 @@
-const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process');
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{runFixture}=require('./fixture-process.js');
 const core=path.resolve(__dirname,'..'),cli=path.join(core,'bin/install.js');
-function run(command,args,options={}){const r=spawnSync(command,args,{encoding:'utf8',timeout:30000,...options});assert.equal(r.status,0,r.stdout+r.stderr);return r.stdout;}
+function run(command,args,options={}){const r=runFixture(command,args,{encoding:'utf8',timeout:30000,...options});assert.equal(r.status,0,r.stdout+r.stderr);return r.stdout;}
 function write(root,rel,value){const p=path.join(root,rel);fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,typeof value==='string'?value:JSON.stringify(value));}
 for(const flavor of ['general','web','unity'])test(`installed ${flavor} PR/controller packages execute without source or sibling packages`,t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'skill-tree-pr-installed-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -113,9 +113,15 @@ test('the installed Full Cycle preserves the attached qualification on resume',t
  run('git',['init','-b','develop',root]);
  run(process.execPath,[cli,'--target',root,'--only','codex','--flavor','general','--skills','skill-tree-full-cycle']);
  const helper=path.join(root,'.agents/skills/skill-tree-full-cycle/scripts/pr-review-state.py');
- const output=run('python3',['-B',path.join(core,'tests/test-pr-review-cycle.py'),
-  'FullCycleQualificationTests.test_pr25_blocks_without_suite_then_merges_after_current_pass',
-  'FullCycleQualificationTests.test_standalone_gate_and_exact_legacy_adoption'],
-  {cwd:root,timeout:120000,env:{...process.env,SKILL_TREE_FIXTURE_REVIEW_HELPER:helper,GIT_CONFIG_GLOBAL:os.devNull}});
- assert.equal(output,'');
+ // Each scenario creates and cleans up a separate repository. Bound each invocation independently.
+ const suite = path.join(core, 'tests/test-pr-review-cycle.py');
+ const env = {...process.env, SKILL_TREE_FIXTURE_REVIEW_HELPER: helper, GIT_CONFIG_GLOBAL: os.devNull};
+ for (const scenario of [
+   'FullCycleQualificationTests.test_pr25_blocks_without_suite_then_merges_after_current_pass',
+   'FullCycleQualificationTests.test_standalone_gate_and_exact_legacy_adoption',
+ ]) {
+   t.diagnostic('Running ' + scenario);
+   const output = run('python3', ['-B', suite, scenario], {cwd: root, timeout: 120000, env});
+   assert.equal(output, '');
+ }
 });
