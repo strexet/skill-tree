@@ -3524,6 +3524,11 @@ def canonical_profile_prerequisite(root):
                 return None
         capabilities = json.loads(_profile_input(root, capability_path))
         discovered = _profile_discovery_paths(root, capabilities['inventory'])
+        if profile.get('flavor') == 'general':
+            solutions = {p.name for p in root.iterdir() if p.suffix.lower() in {'.sln', '.slnx'}
+                         and (p.is_file() or p.is_symlink())}
+            if solutions:
+                discovered.update(solutions | {'global.json'})
         inputs = profile['inputs']
         changed = []
         for relative in inputs.keys() | discovered:

@@ -211,6 +211,10 @@ def compile_assignment(areas, request, resolve_area, resolve_pin, resolve_child,
             and isinstance(request['workspace'], str) and request['workspace'] in WORKSPACES
             and text(request['expected_result']), 'Invalid assignment scope or verification')
     candidate, area = choose_area(areas, request, resolve_area)
+    if isinstance(request['write_paths'], list):
+        for value in request['write_paths']:
+            require(path(value), f"Invalid write paths for assignment {request['id']}: {value!r}. "
+                    "Use a relative path with no empty component or trailing slash")
     effects = distinct(request['effects'], 'effects', token)
     require(set(effects) <= set(candidate['allowed_effects']), 'Requested effects exceed registered area effects')
     require(isinstance(request['pins'], list), 'Assignments require a list of explicit source pins')

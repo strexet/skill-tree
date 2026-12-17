@@ -120,6 +120,21 @@ def _managed_target(root, override=None):
     return target
 
 
+def _queue_observation(plan, spec, receipt):
+    frozen = plan.get('queue_sha256s', {}).get(spec['area']['queue_id'])
+    current = receipt['source_hash_before']
+    return {'frozen_sha256': frozen, 'current_sha256': current,
+            'changed': current != frozen if frozen is not None else None}
+
+
+def _intake_digest(spec):
+    request = D.WF.director_intake_request(spec['child'])
+    if 'items' in request:
+        # Core binds the IB identity separately from the normalized batch body.
+        request = {'batched': True, **{key: value for key, value in request.items() if key != 'intake_batch_id'}}
+    return D._digest(request)
+
+
 def _event(run, event, **fields):
     timeline = run.setdefault('timeline', [])
     timeline.append({'sequence': len(timeline) + 1, 'recorded_at': D.WF.now(), 'event': event, **fields})
@@ -751,6 +766,11 @@ class DirectorRun:
                             'next': effect if state['phase'] == 'running' and not (waits or deps or current['blocker']
                                                                                 or current.get('completed')
                                                                                 or (effect == 'start' and resource_waits)) else None}
+            intake = status[name]['dispatches'].get('intake')
+            if intake and 'wrapper_sha256' not in intake:
+                # Project the two identities for historical runs without modifying their replay keys.
+                intake['wrapper_sha256'] = intake['request_sha256']
+                intake['request_sha256'] = _intake_digest(spec)
             if name in superseded:
                 status[name]['supersession'] = {**superseded[name], 'withheld_effect': status[name]['next']}
                 status[name]['next'] = None
@@ -1569,10 +1589,12 @@ class DirectorRun:
         if existing and existing['status'] == 'recorded':
             D._require(observed['receipt'] is not None and observed['receipt']['receipt_sha256'] == existing['receipt_sha256'],
                        'Original directed child result became unavailable or changed')
-            D._require(existing['request_sha256'] == D._digest({key: val for key, val in payload['request'].items()
-                                                                if key != 'expected_source_hash'}),
+            wrapper = existing.get('wrapper_sha256', existing['request_sha256'])
+            D._require(wrapper == D._digest({key: val for key, val in payload['request'].items()
+                                            if key != 'expected_source_hash'}),
                        'Director dispatch request differs from the original')
-            return {'status': 'replayed', 'result': observed['observed_result'], 'run_sha256': sha}
+            return {'status': 'replayed', 'result': observed['observed_result'], 'run_sha256': sha,
+                    'queue_observation': _queue_observation(self._plan_for(before), spec, observed['receipt'])}
         D._require('implement_all' not in before or managed, 'Advance the managed Implement All run for fresh dispatch')
         D._require(before['phase'] == 'running' and EFFECTS[operation] in before['authority'][name],
                    'Director run lacks current exact execution authority for this effect')
@@ -1642,9 +1664,10 @@ class DirectorRun:
             if not recovering:
                 directed.verify_batch_intake(child, register_expectations=False)
             if existing is None:
-                current['assignments'][name]['dispatches'][operation] = {'status': 'prepared', 'request_sha256': effect_sha,
-                                                                        'semantic_sha256': directed.semantic_sha256,
-                                                                        'failure_key': None, 'failures': 0}
+                current['assignments'][name]['dispatches'][operation] = {
+                    'status': 'prepared', 'wrapper_sha256': effect_sha,
+                    'request_sha256': _intake_digest(spec) if operation == 'intake' else effect_sha,
+                    'semantic_sha256': directed.semantic_sha256, 'failure_key': None, 'failures': 0}
                 if managed:
                     current['assignments'][name]['dispatches'][operation]['managed_expected_launch'] = expected_launch
                 if scoped:
@@ -1691,6 +1714,7 @@ class DirectorRun:
                        'Child effect lacks the original exact acknowledgement')
             stage = 'reconcile-child-task'
             result = observed['observed_result']
+            queue_observation = _queue_observation(plan, spec, observed['receipt'])
             result_ids = {key: result[key] for key in ('id', 'created_ids', 'workspace_state') if key in result}
             if operation == 'start' and D.WF.workspaces.initial_profile_pending(result):
                 result_ids['initial_profile_required'] = True
@@ -1723,7 +1747,11 @@ class DirectorRun:
             D._require(pending['semantic_sha256'] == directed.semantic_sha256, 'Director intent changed before finalization')
             if pending['status'] != 'recorded':
                 receipt = observed['receipt']['receipt_sha256']
-                pending.update(status='recorded', receipt_sha256=receipt, result=result_ids)
+                pending.update(status='recorded', receipt_sha256=receipt, result=result_ids,
+                               queue_observation=queue_observation)
+                if operation == 'intake':
+                    pending.setdefault('wrapper_sha256', pending['request_sha256'])
+                    pending['request_sha256'] = result.get('request_sha256', _intake_digest(spec))
                 if batch:
                     child_ids = {'pending_ids': result_ids['pending_ids']}
                     if operation == 'intake':
@@ -1758,7 +1786,8 @@ class DirectorRun:
                             current['phase'] = 'completed'
                             _event(current, 'batch-run-completed', phase='completed')
                 current_sha = self._write(rel, current, current_sha)
-            return {'status': 'recorded', 'result': result, 'run_sha256': current_sha}
+            return {'status': 'recorded', 'result': result, 'run_sha256': current_sha,
+                    'queue_observation': queue_observation}
 
     def _integrated_completion(self, child, spec, run, outcome, check, publication_id, merge_request=None):
         workspace = run['workspace']
