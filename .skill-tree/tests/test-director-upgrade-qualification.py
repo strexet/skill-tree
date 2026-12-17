@@ -44,7 +44,7 @@ ENV = {**HOST.env, 'GIT_ALLOW_PROTOCOL':'file', 'PYTHONDONTWRITEBYTECODE':'1',
 NODE = shutil.which('node')
 
 
-GIT_TRANSPORT = """import json, os, sys
+GIT_TRANSPORT = """import json, os, re, sys
 args = sys.argv[1:]
 url = 'https://github.com/strexet/skill-tree.git'
 network = next((name for name in ('ls-remote','fetch','clone','pull','push') if name in args), None)
@@ -53,10 +53,12 @@ if network:
         print(json.dumps([network, 'offline' if os.environ.get('UPGRADE_NETWORK_DISABLED') else 'online']),file=log)
     tail = args[args.index(network):]
     allowed = (['ls-remote','--refs','--exit-code',url,'refs/heads/main'],
-               ['fetch','--no-tags','--no-recurse-submodules','--depth=1',url,'refs/heads/main'])
-    if os.environ.get('UPGRADE_NETWORK_DISABLED') or tail not in allowed:
+               ['fetch','--no-tags','--no-recurse-submodules','--depth=1','--filter=blob:none',url,'refs/heads/main'])
+    blobs = (tail[:5]==['fetch','--no-tags','--no-recurse-submodules','--no-write-fetch-head',url]
+             and len(tail)>5 and all(re.fullmatch('[a-f0-9]{40}',arg) for arg in tail[5:]))
+    if os.environ.get('UPGRADE_NETWORK_DISABLED') or (tail not in allowed and not blobs):
         sys.exit('Unapproved Git network operation in offline qualification')
-    args[-2] = os.environ['UPGRADE_TEST_REMOTE']
+    args[args.index(url)] = os.environ['UPGRADE_TEST_REMOTE']
     os.environ['GIT_ALLOW_PROTOCOL'] = 'file'
 os.execv(os.environ['UPGRADE_REAL_GIT'],['git',*args])
 """
@@ -180,10 +182,14 @@ def build_candidate(anchor, work, source, version, *, routes=None):
     git(work,'add','.')
     git(work,'commit','--quiet','-m','Stage the complete local release source')
     revision = git(work,'rev-parse','HEAD')
-    def file_transport(argv, cwd):
+    git(work,'config','uploadpack.allowFilter','true')
+    git(work,'config','uploadpack.allowAnySHA1InWant','true')
+    def file_transport(argv, cwd, *, timeout=120):
         allowed = (['ls-remote','--refs','--exit-code',UPSTREAM,'refs/heads/main'],
-                   ['fetch','--no-tags','--no-recurse-submodules','--depth=1',UPSTREAM,'refs/heads/main'])
-        if argv not in allowed:
+                   ['fetch','--no-tags','--no-recurse-submodules','--depth=1','--filter=blob:none',UPSTREAM,'refs/heads/main'])
+        blobs = (argv[:5]==['fetch','--no-tags','--no-recurse-submodules','--no-write-fetch-head',UPSTREAM]
+                 and len(argv)>5 and all(len(arg)==40 and all(c in '0123456789abcdef' for c in arg) for arg in argv[5:]))
+        if argv not in allowed and not blobs:
             raise AssertionError(f'Unexpected official Git request {argv}')
         local = [work.as_uri() if arg == UPSTREAM else arg for arg in argv]
         return run(['git',*local],cwd=cwd).stdout.encode()
@@ -209,6 +215,8 @@ def build_candidate(anchor, work, source, version, *, routes=None):
          '--revision',revision,'--destination',extracted])
     remote = anchor/(work.name+'-remote.git')
     run(['git','clone','--quiet','--bare','--no-local',work,remote])
+    git(remote,'config','uploadpack.allowFilter','true')
+    git(remote,'config','uploadpack.allowAnySHA1InWant','true')
     if (extracted/'.skill-tree/tests/fixtures/director-upgrade-0.15.0.tar.gz').exists():
         raise AssertionError('The historical qualification fixture entered the install payload')
     if not (extracted/'.skill-tree/bin/install.js').is_file():

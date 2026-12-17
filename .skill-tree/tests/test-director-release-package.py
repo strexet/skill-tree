@@ -85,10 +85,21 @@ class PackageTests(unittest.TestCase):
         self.output = self.root/'skill-tree.tar.gz'
         self.requests = []
 
-        def exchange(args,cwd):
+        git(self.remote,'config','uploadpack.allowFilter','true')
+        git(self.remote,'config','uploadpack.allowAnySHA1InWant','true')
+        def exchange(args,cwd,*,timeout=120):
             self.assertEqual(args.count(release.REPOSITORY),1)
-            self.assertEqual(args[-1],release.REF)
-            self.requests.append(args[0])
+            if '--no-write-fetch-head' in args:
+                objects=args[args.index(release.REPOSITORY)+1:]
+                self.assertTrue(objects)
+                for oid in objects:
+                    self.assertRegex(oid,'^[0-9a-f]{40}$')
+                self.requests.append('blobs')
+            else:
+                self.assertEqual(args[-1],release.REF)
+                if args[0]=='fetch':
+                    self.assertIn('--filter=blob:none',args)
+                self.requests.append(args[0])
             return run(['git',*[self.remote.as_uri() if arg==release.REPOSITORY else arg for arg in args]],cwd)
 
         self.exchange = exchange
@@ -100,6 +111,51 @@ class PackageTests(unittest.TestCase):
     def build(self):
         return release.build_package(self.revision,self.output)
 
+    def test_network_budget_and_offline_object_reads(self):
+        for limit in (False,0,901,1.5,'100'):
+            with self.assertRaises(release.PackageError):
+                release.discover_main(fetch_timeout_seconds=limit)
+        self.assertEqual(release.fetch_timeout(900),900)
+        with patch.object(release,'_authentication',return_value=[]), patch.object(
+                release.subprocess,'run',side_effect=release.subprocess.TimeoutExpired('fixture',37)) as invoke:
+            with self.assertRaisesRegex(release.PackageError,'fetch timed out after .*limit 37s.*fetch_timeout_seconds'):
+                release._git(['fetch'],self.root,network=True,timeout=37)
+            self.assertEqual(invoke.call_args.kwargs['timeout'],37)
+            with self.assertRaises(release.PackageError):
+                release._git(['cat-file'],self.root)
+            env=invoke.call_args.kwargs['env']
+            self.assertEqual(env['GIT_NO_LAZY_FETCH'],'1')
+            self.assertEqual(env['GIT_ALLOW_PROTOCOL'],'')
+            self.assertEqual(invoke.call_args.kwargs['timeout'],120)
+
+    def test_failures_identify_the_step_without_forwarding_credentials(self):
+        process = release.subprocess
+        for error in (process.TimeoutExpired('secret',10,output=b'secret'),OSError('secret')):
+            with patch.object(process,'run',side_effect=error):
+                with self.assertRaisesRegex(release.PackageError,'Git config .* after .*limit 10s.*Retry') as raised:
+                    release._git(['fetch'],self.root,network=True)
+                self.assertNotIn('secret',str(raised.exception))
+        for code,stderr,reason in [(128,b'secret','failed'),(0,b'filtering not recognized secret','refused')]:
+            response = process.CompletedProcess(['secret'],code,b'secret',stderr)
+            with patch.object(release,'_authentication',return_value=[]), patch.object(process,'run',return_value=response):
+                with self.assertRaisesRegex(release.PackageError,f'fetch {reason}.* after .*limit 37s.*Retry') as raised:
+                    release._git(['fetch','--filter=blob:none'],self.root,network=True,timeout=37)
+                self.assertNotIn('secret',str(raised.exception))
+
+    def test_unselected_blob_stays_absent_and_corruption_blocks_publication(self):
+        real=release._git
+        def tamper(args,cwd,*rest,**kwargs):
+            if args[:2]==['cat-file','--batch']:
+                excluded=real(['rev-parse',self.revision+':.env'],cwd).decode().strip()
+                with self.assertRaises(release.PackageError):
+                    real(['cat-file','-e',excluded],cwd)
+                raw=real(args,cwd,*rest,**kwargs)
+                return raw[:-2]+bytes([raw[-2]^1])+raw[-1:]
+            return real(args,cwd,*rest,**kwargs)
+        with patch.object(release,'_git',side_effect=tamper), self.assertRaisesRegex(release.PackageError,'blob verification failed'):
+            self.build()
+        self.assertFalse(self.output.exists())
+
     def test_reproducible_complete_source_and_real_offline_installers(self):
         self.assertEqual(release.discover_main(),self.revision)
         first = self.build()
@@ -109,7 +165,8 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(release.main(),0)
         self.assertEqual(first,json.loads(captured.getvalue()))
         self.assertEqual(self.output.read_bytes(),other.read_bytes())
-        self.assertEqual(self.requests,['ls-remote','ls-remote','fetch','ls-remote','ls-remote','fetch','ls-remote'])
+        self.assertGreaterEqual(self.requests.count('blobs'),4)
+        self.assertEqual([x for x in self.requests if x!='blobs'],['ls-remote','ls-remote','fetch','ls-remote','ls-remote','fetch','ls-remote'])
         with tarfile.open(self.output) as tar:
             manifest = json.load(tar.extractfile(release.MANIFEST))
             expected = release.ROOT_FILES | {'.skill-tree/'+p for p in self.inputs}
@@ -148,7 +205,7 @@ class PackageTests(unittest.TestCase):
         for at in ('fetch','after-fetch'):
             with self.subTest(at=at):
                 git(self.remote,'update-ref',release.REF,self.revision)
-                def changing(args,cwd):
+                def changing(args,cwd,*,timeout=120):
                     if at=='fetch' and args[0]=='fetch':
                         git(self.remote,'update-ref',release.REF,self.changed)
                     value=self.exchange(args,cwd)

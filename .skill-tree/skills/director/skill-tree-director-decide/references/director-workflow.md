@@ -275,3 +275,9 @@ When a plan has no explicit target and no project integration setting, the defau
 Inspect `queue_observation` on dispatch and in the recorded status. Compare `frozen_sha256` with the observed pre-effect `current_sha256`. Unknown historical observations cannot establish an unchanged queue. A difference requires inspection and never bypasses the selected child source guard. Use `request_sha256` for the effective request and `wrapper_sha256` for dispatch replay. An expected update preview hold identifies the recipient and the active condition. Resolve the reported condition before repeating the preview.
 
 A general project with a single root solution and `global.json` can expose the `dotnet-test` unit recipe. The recipe uses `--no-restore` and requires existing restored dependencies. Discovery reads inputs without running project code. Several solutions require an explicit choice through a declared validation recipe. Resolve the workspace descriptor field `setup_entry` relative to the service directory `.skill-tree/.director`.
+
+## Release downloads
+
+The optional update-preview request field fetch_timeout_seconds overrides the Director profile setting of the same name. The default is 120 seconds per Git network step. Use an integer from 1 through 900. The sealed plan retains the value for online freshness checks. After a timeout, retry preview with an appropriate limit and verify the current main revision.
+
+The downloader fetches a shallow filtered main tree, verifies the pinned commit, reads the verified resource map and requests only selected blob identifiers. A server ignoring the filter can transfer extra objects before Git reports the refusal. A reported filter refusal blocks publication. Local object reads disallow network protocols and lazy fetches. Missing, oversized or mismatched objects block package creation. Supplied archives still require an exact official rebuild.

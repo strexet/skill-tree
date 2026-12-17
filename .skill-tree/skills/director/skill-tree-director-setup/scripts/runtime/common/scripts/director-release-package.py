@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unicodedata
 import zlib
 from urllib.parse import urlsplit
@@ -87,9 +88,8 @@ def _authentication(cwd):
     # Read only authentication settings. The command runs in the new bare repository,
     # never in a receiving checkout; the transfer itself cannot see any URL rewrite.
     env = {k:v for k,v in os.environ.items() if not k.startswith('GIT_') or k.startswith('GIT_CONFIG_')}
-    query = subprocess.run(['git','config','--null','--includes','--get-regexp',r'^(credential\.|http\..*extraheader$)'],
-                           cwd=cwd,env=env,capture_output=True,timeout=10)
-    require(query.returncode in (0,1), 'Cannot read host Git authentication settings')
+    query = _run_git(['git','config','--null','--includes','--get-regexp',r'^(credential\.|http\..*extraheader$)'],
+                     cwd,env,None,10,'config',allowed=(0,1))
     settings = []
     for row in query.stdout.split(b'\0'):
         if not row:
@@ -113,9 +113,41 @@ def _authentication(cwd):
     return settings
 
 
-def _git(args, cwd, payload=None, *, network=False):
+DEFAULT_FETCH_TIMEOUT = 120
+MAX_FETCH_TIMEOUT = 900
+
+
+def fetch_timeout(value):
+    require(type(value) is int and 1 <= value <= MAX_FETCH_TIMEOUT,
+            'fetch_timeout_seconds must be an integer from 1 through 900')
+    return value
+
+
+def _run_git(cmd,cwd,env,payload,timeout,step,*,network=False,allowed=(0,)):
+    started = time.monotonic()
+
+    def failure(reason):
+        retry = ('Retry update-preview with fetch_timeout_seconds up to 900.' if network and reason == 'timed out'
+                 else 'Retry update-preview after verifying the Git environment and transport.')
+        return PackageError(f'Release Git {step} {reason} after {time.monotonic()-started:.1f}s '
+                            f'(limit {timeout}s). '+retry)
+
+    try:
+        result = subprocess.run(cmd,cwd=cwd,env=env,input=payload,capture_output=True,timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise failure('timed out') from None
+    except OSError:
+        raise failure('failed to start') from None
+    if '--filter=blob:none' in cmd and b'filtering not recognized' in result.stderr:
+        raise failure('refused the required blob filter')
+    if result.returncode not in allowed:
+        raise failure('failed')
+    return result
+
+
+def _git(args, cwd, payload=None, *, network=False, timeout=DEFAULT_FETCH_TIMEOUT):
     env = {k:v for k,v in os.environ.items() if not k.startswith('GIT_')}
-    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1', GIT_ALLOW_PROTOCOL='https',
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1', GIT_ALLOW_PROTOCOL='https' if network else '',
                GIT_TERMINAL_PROMPT='0', GIT_NO_REPLACE_OBJECTS='1', GIT_NO_LAZY_FETCH='1', LC_ALL='C')
     if network:
         settings = _authentication(cwd)
@@ -125,27 +157,25 @@ def _git(args, cwd, payload=None, *, network=False):
             env['GIT_CONFIG_VALUE_'+str(i)] = value
     cmd = ['git','-c','http.followRedirects=false','-c','http.sslVerify=true',
            '-c','core.hooksPath='+os.devnull,'-c','gc.auto=0',*args]
-    p = subprocess.run(cmd, cwd=cwd, env=env, input=payload, capture_output=True, timeout=120)
-    require(p.returncode == 0, 'Release Git operation failed: ' + args[0])
-    return p.stdout
+    return _run_git(cmd,cwd,env,payload,fetch_timeout(timeout),args[0],network=network).stdout
 
 
-def _transport(args, cwd):
+def _transport(args, cwd, *, timeout=DEFAULT_FETCH_TIMEOUT):
     """The network seam accepts only commands constructed by the pinned-ref reader."""
-    return _git(args, cwd, network=True)
+    return _git(args, cwd, network=True, timeout=timeout)
 
 
-def _main(cwd):
-    output = _transport(['ls-remote','--refs','--exit-code',REPOSITORY,REF], cwd)
+def _main(cwd,timeout):
+    output = _transport(['ls-remote','--refs','--exit-code',REPOSITORY,REF], cwd, timeout=timeout)
     match = re.fullmatch(rb'([0-9a-f]{40})\trefs/heads/main\n', output)
     require(match, 'Canonical main did not resolve to exactly one commit')
     return match[1].decode()
 
 
-def discover_main():
+def discover_main(*,fetch_timeout_seconds=DEFAULT_FETCH_TIMEOUT):
     with tempfile.TemporaryDirectory() as repo:
         _git(['init','--bare','--template=','.'], repo)
-        return _main(repo)
+        return _main(repo,fetch_timeout(fetch_timeout_seconds))
 
 
 def _resource_paths(data):
@@ -201,31 +231,58 @@ def _release_info(files):
     return version, {'schema':1,'routes':{**routes,version:migration['same_version']}}
 
 
-def _tracked_files(repo, revision):
+def _fetch_blobs(repo, oids, timeout):
+    ordered=sorted(set(oids))
+    require(all(re.fullmatch(rb'[0-9a-f]{40}',oid) for oid in ordered),'Unexpected release object identity')
+    for start in range(0,len(ordered),256):
+        group=ordered[start:start+256]
+        _transport(['fetch','--no-tags','--no-recurse-submodules','--no-write-fetch-head',REPOSITORY,
+                    *(oid.decode() for oid in group)],repo,timeout=timeout)
+    if not ordered:
+        return {}
+    rows=_git(['cat-file','--batch-check'],repo,b''.join(oid+b'\n' for oid in ordered)).splitlines()
+    require(len(rows)==len(ordered),'Incomplete release object inventory')
+    sizes={}
+    for oid,row in zip(ordered,rows):
+        parts=row.split()
+        require(len(parts)==3 and parts[:2]==[oid,b'blob'] and parts[2].isdigit()
+                and int(parts[2])<=MAX_FILE,'Release source must use regular Git blobs within size limits')
+        sizes[oid]=parts[2]
+    return sizes
+
+
+def _tracked_files(repo, revision, timeout):
     roots = [*sorted(ROOT_FILES), *(p.rstrip('/') for p in SOURCE_ROOTS), FIXTURES.rstrip('/')]
-    listing = _git(['ls-tree','-rlz','--full-tree',revision,'--',*roots],repo)
+    # Asking ls-tree for sizes would read unselected blobs on a partial clone.
+    listing = _git(['ls-tree','-rz','--full-tree',revision,'--',*roots],repo)
     entries = {}
     for row in listing.split(b'\0'):
         if not row:
             continue
         header, name = row.split(b'\t',1)
-        mode,kind,oid,size = header.split()
+        mode,kind,oid = header.split()
         name = os.fsdecode(name)
         if '__pycache__' in name.split('/'):
             continue
-        entries[name] = (mode,kind,oid,size)
-    require(RESOURCE_MAP in entries and entries[RESOURCE_MAP][0] == b'100644' and
-            entries[RESOURCE_MAP][1] == b'blob' and int(entries[RESOURCE_MAP][3]) <= MAX_FILE, 'Missing regular installer resource map')
-    resources = _resource_paths(_git(['cat-file','blob',entries[RESOURCE_MAP][2].decode()],repo))
-    selected = {name:e for name,e in entries.items() if not name.startswith(FIXTURES) or name in resources}
+        require(name not in entries, 'Duplicate Git release path')
+        entries[name] = (mode,kind,oid)
+    require(RESOURCE_MAP in entries and entries[RESOURCE_MAP][:2]==(b'100644',b'blob'),
+            'Missing regular installer resource map')
+    mapping=entries[RESOURCE_MAP][2]
+    sizes=_fetch_blobs(repo,[mapping],timeout)
+    data=_git(['cat-file','blob',mapping.decode()],repo)
+    require(hashlib.sha1(b'blob '+sizes[mapping]+b'\0'+data).hexdigest().encode()==mapping,
+            'Resource map blob verification failed')
+    resources=_resource_paths(data)
+    selected={name:e for name,e in entries.items() if not name.startswith(FIXTURES) or name in resources}
     _inventory(selected, resources)
-    require(len(selected) <= MAX_MEMBERS, 'Release source inventory is too large')
-    sizes = []
-    for mode,kind,oid,size in selected.values():
-        require(kind == b'blob' and mode in (b'100644',b'100755') and size.isdigit() and int(size) <= MAX_FILE,
-                'Release source must use regular Git blobs within size limits')
-        sizes.append(int(size))
-    require(sum(sizes) < MAX_ARCHIVE, 'Release source exceeds the package size limit')
+    require(len(selected)<=MAX_MEMBERS,'Release source inventory is too large')
+    require(all(kind==b'blob' and mode in (b'100644',b'100755') for mode,kind,_ in selected.values()),
+            'Release source must use regular Git blobs within size limits')
+    sizes.update(_fetch_blobs(repo,{e[2] for e in selected.values()}-{mapping},timeout))
+    selected={name:(mode,kind,oid,sizes[oid]) for name,(mode,kind,oid) in selected.items()}
+    require(sum(int(entry[3]) for entry in selected.values())<MAX_ARCHIVE,
+            'Release source exceeds the package size limit')
     batch = io.BytesIO(_git(['cat-file','--batch'],repo,b''.join(e[2]+b'\n' for e in selected.values())))
     files = {}
     for name,(mode,_,oid,size) in selected.items():
@@ -275,18 +332,19 @@ def _regular(path):
         return data
 
 
-def build_package(revision, output_path):
+def build_package(revision, output_path, *, fetch_timeout_seconds=DEFAULT_FETCH_TIMEOUT):
+    limit=fetch_timeout(fetch_timeout_seconds)
     require(isinstance(revision,str) and re.fullmatch(OID,revision), 'A pinned lowercase main commit is required')
     output = Path(output_path)
     with tempfile.TemporaryDirectory() as repo:
         _git(['init','--bare','--template=','.'], repo)
-        require(_main(repo) == revision, 'Canonical main changed before building this release')
-        _transport(['fetch','--no-tags','--no-recurse-submodules','--depth=1',REPOSITORY,REF],repo)
+        require(_main(repo,limit) == revision, 'Canonical main changed before building this release')
+        _transport(['fetch','--no-tags','--no-recurse-submodules','--depth=1','--filter=blob:none',REPOSITORY,REF],repo,timeout=limit)
         require(_git(['rev-parse','--verify','FETCH_HEAD^{commit}'],repo).strip() == revision.encode(), 'Fetched main changed')
-        files = _tracked_files(repo,revision)
+        files = _tracked_files(repo,revision,limit)
         manifest = _manifest(revision,files)
         sealed = _archive(manifest,files)
-        require(_main(repo) == revision, 'Canonical main changed during package preparation')
+        require(_main(repo,limit) == revision, 'Canonical main changed during package preparation')
     fd, temporary = tempfile.mkstemp(dir=output.parent,prefix='.skill-tree-release-')
     try:
         with os.fdopen(fd,'wb') as stage:
