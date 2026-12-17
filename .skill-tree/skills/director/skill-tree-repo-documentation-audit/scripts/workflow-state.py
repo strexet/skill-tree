@@ -83,6 +83,10 @@ class WorkflowError(ValueError):
     pass
 
 
+class InitialProfileTimeout(WorkflowError):
+    """The initial installer did not acknowledge the result before the deadline."""
+
+
 class OrchestrationGenerationChanged(WorkflowError):
     def __init__(self, orchestration_id):
         super().__init__('Core bundle/profile changed; reconcile original actors and explicitly resume the same orchestration')
@@ -4421,12 +4425,19 @@ def _delivery_receipt_path(run, suffix=''):
     return '.skill-tree/history/runs/run-' + run['id'].lower() + suffix + '.json'
 
 
-def _delivery_install_barrier(root):
+def _installation_obstacle(root):
     for relative in ('.skill-tree/installation/.install-lock', '.skill-tree/installation/.journal.json',
                      '.skill-tree/installation/.plugin-journal.json'):
         path = root / relative
         if path.exists() or path.is_symlink():
-            raise WorkflowError('Local delivery requires explicit resolution of the installation lock or journal: ' + relative)
+            return relative
+    return None
+
+
+def _delivery_install_barrier(root):
+    relative = _installation_obstacle(root)
+    if relative:
+        raise WorkflowError('Local delivery requires explicit resolution of the installation lock or journal: ' + relative)
 
 
 def _delivery_writer_barrier(store, owner):
@@ -7900,6 +7911,11 @@ try {
                                  input=dump(request), capture_output=True, text=True, timeout=40,
                                  env=environment)
     except (OSError, subprocess.TimeoutExpired) as error:
+        if isinstance(error, subprocess.TimeoutExpired) and not compatible and not preflight:
+            if mode == 'install':
+                raise InitialProfileTimeout(f'Initial worktree profile installation timed out after {error.timeout} seconds') from None
+            raise WorkflowError(f'Initial worktree profile verification timed out after {error.timeout} seconds. '
+                                'Retry prepare-worktree-profile for the same run') from None
         operation='Compatible profile refresh' if compatible else 'Initial profile setup'
         raise WorkflowError(operation+' did not finish. Inspect the retained installation journal before retrying the same run') from error
     if process.returncode:
@@ -7971,8 +7987,19 @@ def prepare_worktree_profile(store):
         admitted = recorded_initial_admission(store,state,caller)
     else:
         request = workspaces.initial_profile_context(store,state,caller)
-        installed = initial_profile_installer(store,{**request,'report_isolation':True},'install')
-        isolated = installed.pop('isolated_install', False)
+        try:
+            installed = initial_profile_installer(store,{**request,'report_isolation':True},'install')
+            isolated = installed.pop('isolated_install', False)
+        except InitialProfileTimeout as error:
+            obstacle = _installation_obstacle(caller) or _installation_obstacle(store.root)
+            if obstacle:
+                raise WorkflowError(f'{error}. Inspect {obstacle} before retrying prepare-worktree-profile for the same run') from None
+            if not (caller/workspaces.PROFILE_FILE).is_file():
+                raise WorkflowError(f'{error}. No completed profile found. Retry prepare-worktree-profile for the same run') from None
+            # A lost response cannot authorize runtime cleanup. Verify the isolated profile
+            # independently, then recheck the same reservation and profile under the writer lock.
+            isolated = True
+            installed = initial_profile_installer(store, {**request, 'require_isolation': True}, 'verify')
         admitted = resume_admission(store,expected_initial=installed,expected_reservation=request['reservation'],
                                     require_isolation=isolated)
     return {'status':'admitted','run_id':run['id'],'worktree':str(store.source_root),'admission':admitted}
@@ -7992,6 +8019,8 @@ def finalize_initial_profile(store, caller, expected, expected_reservation=None,
                                             'verify', (expected or {}).get('runtime_receipt_sha256'))
         if expected is not None and receipt != expected:
             raise WorkflowError('The verified worktree profile differs from the just-installed receipt')
+        if require_isolation and (_installation_obstacle(caller) or _installation_obstacle(store.root)):
+            raise WorkflowError('Resolve the installation lock or journal before retrying initial worktree admission')
         if file_hash(store.state) != request['state_sha256']:
             raise WorkflowError('The original profile handoff changed during final admission')
         admitted = receipt['admission']
