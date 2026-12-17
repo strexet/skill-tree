@@ -60,7 +60,7 @@ function sha(root, relative) {
   return content === null ? null : c.hash(content);
 }
 
-function git(root, ...args) {
+function gitResult(root, ...args) {
   const env = {...process.env};
   const config = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY',
     'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG'];
@@ -83,8 +83,21 @@ function git(root, ...args) {
   }
   requireCanary(!Object.keys(env).some(key => /^GIT_CONFIG_(KEY|VALUE)_/.test(key)),
     'Unexpected inherited Git configuration entries outside GIT_CONFIG_COUNT');
-  const result = childProcess.spawnSync('git', ['--no-replace-objects', '--no-optional-locks', '-C', root,
+  return childProcess.spawnSync('git', ['--no-replace-objects', '--no-optional-locks', '-C', root,
     '-c', 'core.fsmonitor=false', ...args], {env, encoding: 'utf8', timeout: 5000});
+}
+
+function git(root, ...args) {
+  const result = gitResult(root, ...args);
+  if (result.status === 128 && args[0] === 'rev-list') {
+    const ref = gitResult(root, 'symbolic-ref', '--quiet', 'HEAD');
+    if (ref.status === 0 && ref.stdout.startsWith('refs/heads/') &&
+        gitResult(root, 'show-ref', '--verify', '--quiet', ref.stdout.trim()).status === 1) {
+      const error = new Error('The current branch has no commits. Create the first commit and retry.');
+      error.name = 'UnbornHeadError';
+      throw error;
+    }
+  }
   requireCanary(result.status === 0, 'The exact canary Git workspace is unavailable');
   return result.stdout.trim();
 }

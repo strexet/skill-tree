@@ -323,12 +323,26 @@ def provision(root, base_branch=LEGACY_BASE):
     return state
 
 
+def maintenance_branch(root, project_id, record, subject=None):
+    # An existing reservation owns its original ref even across an interrupted upgrade.
+    if record and record.get('branch') == 'skill-tree/' + project_id:
+        D._require(subject is None, 'The registered maintenance branch cannot be renamed during setup')
+        return record['branch']
+    topic = subject if subject is not None else (record or {}).get('subject', project_id)
+    D._require(isinstance(topic, str) and topic and '-'.join(D.WS.title_words(topic)) == topic,
+               'Supply a short maintenance_subject describing the project in words without IDs')
+    name = D.WS.change_branch(root, 'maintenance/repair-' + topic + '-workflows')
+    D._require(not record or record.get('branch') == name,
+               'The registered maintenance branch changed')
+    return name
+
+
 def inspect(director_root, project_id):
     root, project = paths(director_root, project_id)
     base_branch = D.WS.integration_branch(director_root)
     state = owned(root, base_branch)
     record = state['projects'].get(project_id)
-    branch = 'skill-tree/' + project_id
+    branch = maintenance_branch(root, project_id, record)
     D._require(record and record.get('base_branch', LEGACY_BASE) == base_branch
                and record.get('branch') == branch and project.is_dir()
                and D.WS.common_dir(project) == root / '.git'
@@ -347,7 +361,7 @@ def inspect(director_root, project_id):
             'branch': branch, 'remote': REMOTE, 'base_branch': base_branch, 'base_commit': record['base_commit'], 'queue_id': queue}
 
 
-def prepare(director_root, project_id):
+def prepare(director_root, project_id, *, subject=None):
     root, project = paths(director_root, project_id)
     D.WS.local_git_environment()
     root.parent.mkdir(exist_ok=True)
@@ -384,12 +398,14 @@ def prepare(director_root, project_id):
                    'The maintenance target changed during fetch')
         base = git(root, 'rev-parse', '--verify', target + '^{commit}')
         git(root, 'merge-base', '--is-ancestor', state['revision'], base)
-        branch = 'skill-tree/' + project_id
+        branch = maintenance_branch(root, project_id, record, subject)
         ref = 'refs/heads/' + branch
         exists = bool(git(root, 'for-each-ref', '--format=%(refname)', ref))
         if record is None:
             D._require(not project.exists() and not exists, 'Another checkout or branch occupies the project source destination')
             record = {'branch': branch, 'base_branch': base_branch, 'base_commit': base, 'ready': False}
+            if subject is not None:
+                record['subject'] = subject
             state['projects'][project_id] = record
             D.WS.atomic(root / '.git' / MARKER, state)
         if not project.exists():

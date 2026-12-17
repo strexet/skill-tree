@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.18.0 (2026-12-17)
+
+### Added
+
+- Open [the activity monitor example](https://github.com/strexet/skill-tree/blob/v0.18.0/.skill-tree/examples/monitor/index.html) in a browser to replay a fictional Director request, inspect its four assignments and follow tasks through the project queues. The example runs offline from the source checkout. [PR #112](https://github.com/strexet/skill-tree/pull/112)
+
+### Changed
+
+- New work branches use a category and a short description, such as `feature/saved-searches` or `bugfix/restore-login`. Automated starts derive a name from the task. If you supply a name or configure a hidden installation, choose a [supported category](https://github.com/strexet/skill-tree/blob/v0.18.0/.skill-tree/common/references/run-workspaces.md#name-a-new-branch). Tool prefixes such as `codex/` and identifiers such as ticket numbers are rejected for new branches. [PR #111](https://github.com/strexet/skill-tree/pull/111)
+
+### Fixed
+
+- When the current Git branch has no commits, repository identity checks, Director update reports and canary inspection now explain how to create the first commit and retry. Regression tests cover setup and retry with the same operation ID. [PR #113](https://github.com/strexet/skill-tree/pull/113)
+
 ## 0.17.3 (2026-12-16)
 
 ### Fixed

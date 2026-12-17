@@ -3403,7 +3403,7 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
             done=completed.keys()
             conflicts={tid:registry['claims'][tid] for tid in run['admitted_task_ids'] if tid not in done and tid in registry['claims']}
             if conflicts:raise WorkflowError('Required task claims conflict: '+dump(conflicts))
-            path=workspaces.provision(store,run,options)
+            path=workspaces.provision(store,run,options,title=chosen['title'],goal=section_body(chosen['body'],'Goal'))
             if run['workspace']['base_commit'] is not None:
                 store.base_profile_preflight(admission,run['workspace']['base_commit'])
             if directed_base is not None:
@@ -5481,7 +5481,7 @@ def current_target_run_checks(store,policy,aid,actor):
 
 def current_target_delivery(store,command,payload):
     action=command.removeprefix('current-target-')
-    keys={'prepare':{'integrator_id','owner_instruction','expected_target_head','generated_paths'},
+    keys={'prepare':{'integrator_id','owner_instruction','expected_target_head','generated_paths','candidate_branch'},
           'seal':{'integrator_id','attempt_id'},'checks':{'integrator_id','attempt_id'},
           'merge':{'integrator_id','attempt_id','review_id'}}
     actor=payload.get('integrator_id')
@@ -5512,6 +5512,8 @@ def current_target_delivery(store,command,payload):
             generated=sorted(set(generated)|{path for path in target_delta&source_delta if current_target_generated_path(path)})
             request={'integrator_id':actor,'owner_instruction':instruction,'target_ref':target_ref,'target_head':head,
                      'source':reviewed['source'],'generated_paths':generated}
+            if 'candidate_branch' in payload:
+                request['candidate_branch']=workspaces.change_branch(store.root,payload['candidate_branch'])
             aid='MI-'+str(uuid.uuid5(uuid.NAMESPACE_URL,run['id']+'/'+digest(dump(request).encode())))
             attempt=attempts.get(aid)
             if attempt and attempt['status']!='reserved':
@@ -5529,7 +5531,8 @@ def current_target_delivery(store,command,payload):
                 authored=sorted(set(conflicts)-set(generated))
                 attempt={**request,'id':aid,'status':'conflicted' if authored else 'reserved',
                          'conflicting_paths':authored,'generated_conflicts':sorted(set(conflicts)&set(generated)),
-                         'candidate_ref':'refs/heads/skill-tree-integration/'+aid.lower()}
+                         'candidate_ref':workspaces.integration_ref(store.root, reviewed['source']['source_ref'],
+                                                                     request.get('candidate_branch'))}
                 if not authored:
                     attempt['contracts']=current_target_contracts(store,state,run,head)
                     attempt['draft_head']=workspaces.current_target_commit(target,attempt,tree)

@@ -1,6 +1,6 @@
 {
   "name": "skill-tree-skills",
-  "version": "0.17.3",
+  "version": "0.18.0",
   "description": "Project-scoped Skill Tree flavors for general, web, Unity and Director workflows with owned installation and resumable validation.",
   "license": "MIT",
   "private": true,
