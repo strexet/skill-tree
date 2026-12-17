@@ -34,6 +34,7 @@
       <h1 id="heading" tabindex="-1">Обзор проекта</h1>
       <label class="picker sessions" hidden><select id="session" aria-label="Сессия"></select><i data-icon="down"></i></label>
       <button id="back" class="link" hidden><i data-icon="back"></i>К сессиям</button>
+      <button id="returnQueue" class="link" hidden><i data-icon="back"></i>Назад к задачам</button>
       <button class="square" id="reset" title="Сбросить расположение панелей" aria-label="Сбросить расположение панелей"><i data-icon="reset"></i></button>
       <div class="refreshTools">
         <span id="fresh" role="status">Загрузка…</span>
@@ -68,6 +69,15 @@
             <button data-filter="Pending" aria-pressed="false">Pending <b></b></button>
           </div>
         </div>
+        <div id="queueTools" hidden>
+          <label>Сессия <select id="scope" aria-label="Область очереди"></select></label>
+          <label>Группировка <select id="group">
+            <option value="none">Нет</option><option value="batch">По пакету</option><option value="topic">По теме</option>
+          </select></label>
+          <span>Галочки только для копирования</span>
+          <button class="link" id="copySelected" disabled></button>
+          <button id="clearSelected" disabled>Снять выбор</button>
+        </div>
         <div class="contents" id="table" tabindex="0" aria-label="Задачи"></div>
       </section>
       <div class="split wide" role="separator" aria-label="Ширина панелей" aria-orientation="vertical" tabindex="0" data-axis="wide"></div>
@@ -80,6 +90,20 @@
     <span id="source"></span>
     <span><i data-icon="refresh"></i>Обновление вручную</span>
   </footer>
+  <div id="copyResult" role="status"></div>
+  <dialog id="details" aria-labelledby="detailTitle">
+    <h2 id="detailTitle"></h2>
+    <p id="detailText"></p><code id="detailId"></code><p id="detailMeta"></p>
+    <div id="promotions"></div>
+    <form method="dialog"><button type="button" class="link" id="copyDetail">Скопировать ID</button>
+      <button class="action" autofocus>Закрыть</button></form>
+  </dialog>
+  <dialog id="manualCopy" aria-label="Ручное копирование">
+    <h2>Скопируйте выделенный текст</h2>
+    <p>Доступ к буферу обмена закрыт. Нажмите Ctrl+C или ⌘C.</p>
+    <textarea id="manual" readonly rows="5" aria-label="Текст для копирования"></textarea>
+    <form method="dialog"><button class="action">Готово</button></form>
+  </dialog>
   <dialog id="shutdown" aria-labelledby="question">
     <h2 id="question">Остановить монитор?</h2>
     <p>Локальное окно перестанет получать данные. Работа Skill Tree продолжится.</p>

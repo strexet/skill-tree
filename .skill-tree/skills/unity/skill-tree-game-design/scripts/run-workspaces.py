@@ -357,6 +357,13 @@ def persist(store, state):
         for tid in run['admitted_task_ids']:
             if tid in done:
                 continue
+            # The outcome ledger still reflects the previous generation during complete().
+            # Release only a completed removal in the new index. Other terminal references
+            # may still own pending checks and must retain their reservations.
+            if (tid in run.get('completed_contract_sha256s', {}) and tid in run.get('completion_refs', {})
+                    and tid in run.get('completed_ids', ()) and 'tasks' in result
+                    and not any(task['id'] == tid for task in result['tasks'])):
+                continue
             if tid in claims and claims[tid] != rid:
                 raise RunError('Task claimed by another run: '+tid)
             claims[tid] = rid
