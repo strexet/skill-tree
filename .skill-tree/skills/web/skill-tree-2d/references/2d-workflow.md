@@ -142,3 +142,11 @@ Use `--series` with `identities` keyed by subject and a list of `panels`. Declar
 For each panel provide an `image` pin, `identity`, `state`, `camera`, `light`, positive numeric `scale` and `pose`. Declare intended differences in `changes` before reviewing the image. For example, use `{"equipment":"lamp","glow":"blue"}` for a night form. Record all visible traits in `observed`. The report compares supplied observations. A reviewer must inspect the images.
 
 Use a neutral first panel as the measurement reference. Different framing dimensions, camera, scale, light or pose leave landmark comparison unresolved, even in a 1:1 montage. Use `pose` equal to `neutral` for comparable views. Supply `target_camera` for a target-specific claim and inspect each panel from that camera. Save the report and pins with `--save`.
+
+## Recover after repeated visual failures
+
+Use `--recovery` with the accepted `base` (`asset` and `revision`), a pinned original `brief`, and the whole-image `approval` pin when the index lacks that evidence. Set the run budget before starting. For example, `"budget":{"attempts":4,"stop_after":2}` allows four attempts in total and stops the current method after two consecutive rejections of the same feature.
+
+List all rejected `attempts` in order as pins to visual observations. Each record contains `kind` set to `visual-rejection`, the same `brief` pin, the provider `output` selection (`attempt`, `request_sha256`, zero-based `output` and `image` pin), `feature`, `method`, `reason` and a list of `useful` regions. Useful regions remain review evidence. Reuse as donors requires explicit region approval.
+
+Supply an optional `alternative` with a different `method`, positive integer `minutes` and a description of the `effort`. Save the report. Resume only from `next_base`. Inspect the current defect below the repeat limit. At the limit compare at most one new method within the remaining budget or ask the recorded question. The report never submits a request or promotes a rejection.

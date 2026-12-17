@@ -202,6 +202,7 @@ def main(argv=None):
     modes.add_argument("--review-art", action="store_true")
     modes.add_argument("--provider-run", action="store_true")
     modes.add_argument("--style", action="store_true")
+    modes.add_argument("--recovery", action="store_true")
     modes.add_argument("--series", action="store_true")
     modes.add_argument("--concepts", action="store_true")
     modes.add_argument("--edit-candidate", action="store_true")
@@ -212,10 +213,10 @@ def main(argv=None):
         root = args.root.resolve(strict=True)
         require(root.is_dir(), "Select a project directory")
         request = object_record(args.input.read_bytes(), "2D request")
-        if args.style or args.series:
+        production = next((name for name in ("style", "series", "recovery") if getattr(args, name)), None)
+        if production:
             require(not (args.operation or args.resume), "Select a separate production operation")
-            operation = "2d-series" if args.series else "2d-style"
-            response = load_resource(operation).operate(
+            response = load_resource("2d-" + production).operate(
                 root, request, load_resource("2d-provider"), load_resource("2d-images"),
                 load_resource("2d-findings"), sources)
             if args.save:

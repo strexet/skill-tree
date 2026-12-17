@@ -381,4 +381,5 @@ def selected_output(root, item, images, findings, sources):
                     "The selected output differs from the recorded image")
     facts, decoded = images.image(root, item["image"], "selected provider image", sources)
     facts["samples_sha256"] = sources.digest(decoded["pixels"])
+    facts["dispatched_at"] = record["dispatch"].get("dispatched_at")
     return record["request"], facts
