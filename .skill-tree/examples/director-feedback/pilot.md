@@ -35,3 +35,14 @@ The synthetic fixture holds out seven decisions and reserves one for development
 | Engineering | 3 | 0 | 1 | 1 | 0 | 4 | Unknown | 5 | 4 |
 
 The opposite cost directions in the constructed cases illustrate the value of reporting separate workflows. The example contains no real reviewers or owners and supplies no deployment recommendation.
+
+## Compare the first engineering reply
+
+Use `freeze_early(plan)` and `compare_early(plan, commitment, ratings)` for a new engineering holdout. The test fixture `engineering()` gives a synthetic input. Assign whole projects before labeling. List prior opaque project references in `previous_projects`. The host groups related copies under one project and excludes previously scored projects. Use the same two independent inspection votes as in the main pilot. Keep the case roster, commitment and private results local.
+
+A case covers one delivered criterion and goal. Start elapsed seconds at the delivery. Include the first related direct owner reply and subsequent direct observations of corrections for that criterion. Use one item per event. Separate mixed criteria before scoring. The matched first event and criterion in `first` carry the following host annotations.
+
+- Set `symptom` when the owner identifies an object and observes a current problem. Tentative wording can still describe visible overlap. A question about a possible future problem or a request to check an explanation supplies no symptom by itself.
+- Set `basis` to `failure`, `contradiction`, `requirement` or `check` only for a discrepancy evidenced by the first reply. A failed CI check qualifies. Otherwise use `none`. Later discoveries belong in the blind outcome evidence.
+
+The prior policy retains immediate cues and compares one, two, three and five missed revisions. The broad addition accepts a symptom. The strict addition also requires a basis. For each policy the report compares the first reply with all eligible signals through 43,200 seconds inclusive. Later attempts count toward the original criterion opportunity. A later message at the same timestamp still belongs only to the full window. Unresolved votes and their alerts stay separate. Review each project and the sample after removing the run with the most cases. Ties use the lowest opaque run ID. The comparison measures linked replies only. It never dispatches an investigation or a task.
