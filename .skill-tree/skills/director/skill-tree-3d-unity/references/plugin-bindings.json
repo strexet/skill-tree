@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "d4e21c975a243bd964d6ecb0bbe0cd8d8e0df4cc2318b560f33fcf3abb2fab99",
+  "identity": "772a4b673d13b2e3ab9c4a15a1dcb6138b605ebeb776880888ed4c6d372535a2",
   "operation": "skill-tree-3d-unity",
   "operations": {
     "skill-tree-2d": {
@@ -3757,15 +3757,15 @@
     "references/3d-workshop-roles.md": "22607b28fd6303000d10bf3763fb54835e75d61097599939b71e9fe74e83ba5d",
     "references/decision-governance.md": "b439f907bcde47001234ac4a15b5d1c28f14f4869969b2d09c4eb90b432dd43e",
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
-    "references/future-workflow.md": "bb18a097b9e16b58f962053c42268a8f4e99a4ebf75fa29b482936abb458e730",
+    "references/future-workflow.md": "fed2ed095d33074c20c9f73a396b6d81e7abea0561cee7fbf351e725b5b17f3f",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-format.md": "4c0c1ff62c07fbbd3c2e85320e5f74ef73ced158a0ff347c3cef22d1cd67cfa9",
     "references/pending-task-intake.md": "90c0b10fa65b9c32268fe5845cbe7e67300e8485f194fb55f5c9edfd01878ed4",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    "references/project-profile.md": "effd038f2d118a4745f5e5862b08af5d26718a12ed47969324c42577cdaec450",
+    "references/project-profile.md": "60e485a449e9cfd5f71ed5382ad59ef1cfe5d5c7b1f7b68dbcf2212a19f146b9",
     "references/run-workspaces.md": "769d86d85c85a91ed29c77835cb1d825ffc82280167d39fcd652aed399ef9ae2",
     "references/validation-policy.md": "438d22ee58956111fdca317290979e020c31560e4fcfd1563aaf2f9e8e43add8",
-    "references/workflow-metadata.md": "7256d24801ee56a56b073bb9654c04ee661402d44fddf5b5bf6dfdb73b8e567e",
+    "references/workflow-metadata.md": "1fa0e9678154c30de7278d8125ac1dfa862ed5cda2b2ab07865e0b0b2c97aa1c",
     "scripts/3d-library/contracts.py": "64dbae4455cb40e6f0ac79b49da05c246ea1217201d93dc900c2affcea9e1171",
     "scripts/3d-library/inventory.py": "d4de867378916ad7124700bebdd6462af71325cdee492eb13371c3fb818cc6be",
     "scripts/3d-library/library.py": "4cec82b31b7d3be7c159a85a0d7091fa5273f4cf6a1728cc3ad7d224c8a349c3",
@@ -3796,7 +3796,7 @@
     "scripts/run-workspaces.py": "e33e8bfdaeb597fe9dc32c8b1877662632d4d40ee854860118c69db54768e00e",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "722d194823b8bc12f0e19c432bb7a7722427c167f1e193d84ade28fd00c1a6bc",
-    "scripts/workflow-state.py": "79aaab2a578fb918be2a6a7864a7f61204a971c0e57114150903b8930ed53300"
+    "scripts/workflow-state.py": "665edb7a3ca1ad92c384374e90b4e3af8a4c970b2eeafc54b433da0d5faa4ed0"
   },
   "packages": {},
   "parameter_defaults": {},

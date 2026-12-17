@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.19.0 (2026-12-17)
+
+### Added
+
+- Director Audit can investigate owner feedback against the delivered revision and acceptance criterion. It can use tests, logs and device observations to distinguish a product defect from a setup problem. Filing a Pending defect requires independent reproduction and explicit approval. [PR #114](https://github.com/strexet/skill-tree/pull/114), [PR #116](https://github.com/strexet/skill-tree/pull/116) and [PR #120](https://github.com/strexet/skill-tree/pull/120)
+- Explore more offline scenarios in the [activity monitor](https://github.com/strexet/skill-tree/blob/v0.19.0/.skill-tree/examples/monitor/index.html) and navigate between assignments. The [baseline report](https://github.com/strexet/skill-tree/blob/v0.19.0/.skill-tree/examples/monitor/baseline.md) documents data coverage and performance measurements. [PR #115](https://github.com/strexet/skill-tree/pull/115) and [PR #117](https://github.com/strexet/skill-tree/pull/117)
+
+### Fixed
+
+- Keep task dependencies when processing Pending items and promoting them to Ready. [PR #118](https://github.com/strexet/skill-tree/pull/118)
+- Revise Pending text and dependencies safely, keep the selected processing order across Director and Core, and retain clarification scope and explicit answers when resuming work. [PR #119](https://github.com/strexet/skill-tree/pull/119)
+- Recover interrupted launches and pull request reviews, preserve validation evidence during handoffs, and check delivery and worktree ownership before cleanup. Director now gives clearer guidance on routing, updates and queue state. [PR #119](https://github.com/strexet/skill-tree/pull/119)
+
 ## 0.18.0 (2026-12-17)
 
 ### Added
