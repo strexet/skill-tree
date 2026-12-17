@@ -1371,6 +1371,7 @@ class LocalTargetSyncTests(IsolatedGitFixture):
         result = self.actual_final_result(check, 'first')
         self.assertEqual(result[0]['exit_code'], 0)
         recorded = self.final_attempt('record', 'first', results=result)
+        self.assertEqual(recorded['final_validation_handoff'], {'action': 'inspect-readiness'})
         self.assertEqual(recorded, self.final_attempt('record', 'first', results=result))
         self.assertEqual(self.final_command('observe')['final_validation_handoff'], {'action': 'inspect-readiness'})
         self.final_attempt('record', 'first', results=[{**result[0], 'exit_code': 1}],
@@ -1393,7 +1394,7 @@ class LocalTargetSyncTests(IsolatedGitFixture):
         self.snapshot['state'] = 'OPEN'
         self.snapshot['threads'] = [{'id': 'new', 'actionable': True, 'resolved': False}]
         inspected = self.final_command('inspection', inspection=self.final_inspection())
-        self.assertEqual(inspected['final_validation_handoff'], {'action': 'resolve-discussions'})
+        self.assertEqual(inspected['final_validation_handoff'], {'action': 'resolve-discussions', 'thread_ids': ['new']})
         self.final_command('merge-gate', error='discussions remain unresolved')
         self.final_attempt('prepare', 'new', error='actionable discussions')
         self.snapshot['threads'] = []
