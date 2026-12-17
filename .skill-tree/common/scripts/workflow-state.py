@@ -1386,7 +1386,7 @@ PENDING_REVISION_FIELDS = {'description':'Description', 'expected_behavior':'Exp
 def pending_revise(store, payload):
     """Edit one open entry under the queue lock without changing the intake receipt."""
     required = {'pending_id', 'expected_source_hash'}
-    editable = {'title', PENDING_DEPENDENCY_FIELD, *PENDING_REVISION_FIELDS}
+    editable = {'title', 'topic', PENDING_DEPENDENCY_FIELD, *PENDING_REVISION_FIELDS}
     if (not isinstance(payload, dict) or not required < set(payload) or set(payload)-required-editable
             or not valid_id(payload['pending_id'], 'P') or not payload['expected_source_hash']):
         raise WorkflowError('Pending revision requires an exact P-ID, current expected_source_hash and editable fields')
@@ -1399,6 +1399,10 @@ def pending_revise(store, payload):
         if task is None:
             raise WorkflowError('Select an existing Pending item by exact P-ID')
         meta = {k:task[k] for k in FIELDS+OPTIONAL_FIELDS if k in task}
+        if 'topic' in payload:
+            meta['topic'] = payload['topic']
+            validate_grouping(meta, task['queue'])
+            require_grouped_intake_profile(store)
         if PENDING_DEPENDENCY_FIELD in payload:
             edges = payload[PENDING_DEPENDENCY_FIELD]
             meta[PENDING_DEPENDENCY_FIELD] = edges
@@ -1921,6 +1925,15 @@ def processing_helper():
     return module
 
 
+def processing_identities(specs, proposal_hash):
+    """Only the exact reviewed proposal may reuse a preview allocation."""
+    if proposal_hash is None:
+        return [spec.get('reuse_id') or identity('T') for spec in specs], identity('PR')
+    planned = [spec.get('reuse_id') or 'T-' + str(uuid.uuid5(uuid.NAMESPACE_URL, proposal_hash + '/' + str(i)))
+               for i, spec in enumerate(specs)]
+    return planned, 'PR-' + str(uuid.uuid5(uuid.NAMESPACE_URL, proposal_hash))
+
+
 def process(store,payload,*,reviewed_proposal=None):
     """Apply researched dispositions and publish optional holds atomically."""
     if reviewed_proposal is not None and digest(dump(payload).encode()) != reviewed_proposal:
@@ -1939,8 +1952,7 @@ def process(store,payload,*,reviewed_proposal=None):
     specs=payload.get('tasks',[])
     if not isinstance(specs,list) or any(not isinstance(spec,dict) for spec in specs):
         raise WorkflowError('Processing tasks require a list of objects')
-    assigned=[spec.get('reuse_id') or identity('T') for spec in specs]
-    pr=identity('PR')
+    assigned,pr=processing_identities(specs,reviewed_proposal)
     application=processing_helper() if specs else None
     prepared=(application.prepare_publication(store, payload, assigned, pr, reviewed_proposal=reviewed_proposal)
               if application else None)
@@ -1951,6 +1963,12 @@ def process(store,payload,*,reviewed_proposal=None):
         store.guard(payload.get('expected_source_hash'))
         text=store.text();state=store.load(text)
         if reviewed_proposal is not None:
+            if store.owned(processing_receipt_path(pr)).exists():
+                raise WorkflowError('The reviewed Processing proposal already has a receipt')
+            store.expect_unchanged(processing_receipt_path(pr),None)
+            terminal={outcome['task_id'] for outcome in store.outcomes()}
+            if any(not spec.get('reuse_id') and tid in terminal for tid,spec in zip(assigned,specs)):
+                raise WorkflowError('The reviewed Processing identity is already terminal')
             diagnostics = processing_diagnostics(store, payload, text)
             if diagnostics:
                 raise WorkflowError('The reviewed Processing proposal requires repair: ' + diagnostics[0]['message'])
@@ -2404,10 +2422,7 @@ def processing_preflight(store, proposal):
         specs = proposal.get('tasks', [])
         if not isinstance(specs, list) or any(not isinstance(spec, dict) for spec in specs):
             raise WorkflowError('Processing tasks require a list of objects')
-        # Stable illustrative identities keep repeated reads comparable. The writer owns actual allocations.
-        planned = [spec.get('reuse_id') or 'T-' + str(uuid.uuid5(uuid.NAMESPACE_URL, proposal_hash + '/' + str(i)))
-                   for i, spec in enumerate(specs)]
-        processing_id = 'PR-' + str(uuid.uuid5(uuid.NAMESPACE_URL, proposal_hash))
+        planned, processing_id = processing_identities(specs,proposal_hash)
         state = store.load(text)
         projected, receipt = _processing_proposal(store, proposal, text, state, planned, processing_id)
         if not diagnostics:
@@ -14002,6 +14017,8 @@ def dispatch_command(args):
             payload=json.loads(args.input.read_text()) if args.input else {}
             print(dump(completion_prose_preview(payload)),end='')
             return 0
+        if cmd=='process' and not args.run_id and (args.preflight or args.proposal_sha256 is not None):
+            args.standalone=True
         if cmd=='pending-revise':
             if args.run_id or args.names is not None or args.id or args.apply or not args.input:
                 raise WorkflowError('Pending revision requires queue-only input without a run or other selectors')

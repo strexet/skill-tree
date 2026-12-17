@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from graphlib import CycleError, TopologicalSorter
 import hashlib
 import importlib.util
 import json
@@ -203,7 +204,7 @@ def compile_child(candidate, child, effects, resolve_child, core=None):
 def compile_assignment(areas, request, resolve_area, resolve_pin, resolve_child, core=None):
     fields(request, {'id', 'role', 'capability', 'workspace', 'write_paths', 'resources', 'child', 'pins',
                      'depends_on', 'expected_result', 'check', 'authority_ref', 'effects', 'stop_rules'},
-           {'area_id', 'target_branch'})
+           {'area_id', 'target_branch', 'intake_before_processing'})
     require('target_branch' not in request or text(request['target_branch']), 'Select an exact target branch')
     require(all(matches(request[k], TOKEN) for k in ('id', 'role', 'capability', 'check', 'authority_ref'))
             and ('area_id' not in request or matches(request['area_id'], TOKEN))
@@ -220,6 +221,9 @@ def compile_assignment(areas, request, resolve_area, resolve_pin, resolve_child,
                                           'check', 'authority_ref')}
     if 'target_branch' in area['qualification']:
         assignment['target_branch'] = area['qualification']['target_branch']
+    if 'intake_before_processing' in request:
+        assignment['intake_before_processing'] = distinct(
+            request['intake_before_processing'], 'early intake prerequisites', token, at_least_one=True)
     assignment.update(
         area=area,
         write_paths=distinct(request['write_paths'], 'write paths', path),
@@ -231,6 +235,32 @@ def compile_assignment(areas, request, resolve_area, resolve_pin, resolve_child,
         stop_rules=distinct(request['stop_rules'], 'stop rules', text, at_least_one=True),
     )
     return assignment
+
+
+def validate_intake_order(identities):
+    """Split only the explicitly ordered intake effect from its assignment's completion."""
+    waits = {name: set(spec['depends_on']) for name, spec in identities.items()}
+    for name, spec in identities.items():
+        early = set(spec.get('intake_before_processing', []))
+        if not early:
+            continue
+        require('items' in spec['child'] and early <= set(spec['depends_on']),
+                'Early intake requires explicit batch assignment dependencies')
+        referenced = {ref for item in spec['child']['items'] for ref in item.get('pending_depends_on', [])}
+        intake = ('intake', name)
+        waits[intake] = set(spec['depends_on']) - early
+        waits[name].add(intake)
+        for key in early:
+            prerequisite = identities[key]
+            require(set(prerequisite['effects']) == {'process'}
+                    and prerequisite['child'].get('task_id') in referenced
+                    and all(prerequisite['area'][field] == spec['area'][field] for field in ('repo_id', 'queue_id')),
+                    'Early intake requires a referenced process-only Pending assignment in the same queue')
+            waits[key].add(intake)
+    try:
+        TopologicalSorter(waits).prepare()
+    except CycleError as error:
+        raise PlanError('Early intake creates an effect dependency cycle') from error
 
 
 def ordered_assignments(assignments):
@@ -249,6 +279,8 @@ def ordered_assignments(assignments):
         require(next_id is not None, 'Assignment dependency cycle')
         direct = identities[next_id]['depends_on']
         ancestors[next_id] = set(direct).union(*(ancestors[key] for key in direct))
+    if any('intake_before_processing' in item for item in assignments):
+        validate_intake_order(identities)
     for current, preceding in ancestors.items():
         left = identities[current]
         ls = PurePosixPath(left['area']['scope'])

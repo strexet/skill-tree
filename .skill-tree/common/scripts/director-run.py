@@ -228,6 +228,11 @@ class DirectorRun:
             if 'items' in assignments[name]['child']:
                 D._require('intake' in authority[name],
                            'Batch processing requires the authorized original batch intake')
+        for spec in assignments.values():
+            early = spec.get('intake_before_processing', [])
+            if set(early).intersection(chosen):
+                D._require(spec['id'] in chosen and all('process' in authority[key] for key in early),
+                           'Select the original dependent batch intake and each prerequisite process effect together')
         defaults = self._defaults(payload['approved_defaults'], chosen, assignments)
         process_specs = payload.get('process_spec_sha256', {})
         D._require(isinstance(process_specs, dict) and set(process_specs) == {name for name in chosen if 'process' in authority[name]}
@@ -702,13 +707,25 @@ class DirectorRun:
     def _view(self, state, sha, plan, *, check_supersession=True):
         status = {}
         superseded = self._superseded(state) if check_supersession else {}
+        intake_waits = {}
+        completed = {name for name, item in state['assignments'].items() if item.get('completed')}
+        for spec in plan['assignments']:
+            early = spec.get('intake_before_processing', [])
+            if early and spec['id'] in state['assignments']:
+                batch = state['assignments'][spec['id']]
+                if batch['dispatches'].get('intake', {}).get('status') != 'recorded':
+                    for key in early:
+                        intake_waits.setdefault(key, []).append(spec['id'])
+                # Intake-only authority cannot release downstream work before the prerequisite.
+                if not set(early) <= completed:
+                    completed.discard(spec['id'])
         for spec in plan['assignments']:
             name = spec['id']
             if name not in state['assignments']:
                 continue
             current = state['assignments'][name]
             waits = [question for question in current['questions'].values() if question['phase'] != 'delivered']
-            deps = [aid for aid in spec['depends_on'] if not state['assignments'][aid].get('completed')]
+            deps = [aid for aid in spec['depends_on'] if aid not in completed]
             operations = current['dispatches']
             task = spec['child'].get('task_id', '')
             effect = None
@@ -725,6 +742,10 @@ class DirectorRun:
                         and operations.get(operation, {}).get('status') != 'recorded'):
                     effect = operation
                     break
+            if effect == 'intake':
+                deps = [aid for aid in deps if aid not in spec.get('intake_before_processing', [])]
+            elif effect == 'process':
+                deps.extend(intake_waits.get(name, []))
             status[name] = {**deepcopy(current), 'waiting': bool(waits), 'dependencies': deps,
                             'resource_waits': resource_waits,
                             'next': effect if state['phase'] == 'running' and not (waits or deps or current['blocker']
@@ -1347,7 +1368,7 @@ class DirectorRun:
         return pinned if pinned.startswith('T-') else record['dispatches']['process']['result']['created_ids'][0]
 
     def _scope_processed_task(self, item, spec, *, expected=None, batch=False):
-        optional = {'priority', 'key', 'depends_on'} if batch else {'priority'}
+        optional = {'priority', 'key', 'depends_on'} if batch else {'priority', 'depends_on'}
         D._object(item, {'title', 'body', 'parent_pending_ids'}, optional)
         if not batch:
             D._require(D._digest({key: item[key] for key in item if key != 'parent_pending_ids'}) == expected,
@@ -1431,7 +1452,9 @@ class DirectorRun:
             D._require(operation == 'process', 'Batch queue effects require separate implementation authority')
             return self._batch_process_request(requested, spec, record, process_sha)
         child_id = self._child_task(spec, record, operation)
-        candidate = next((task for task in D.WF.parse(child.text()) if task['id'] == child_id), None)
+        text = child.text()
+        tasks = D.WF.parse(text)
+        candidate = next((task for task in tasks if task['id'] == child_id), None)
         if not original_exists:
             D._require(candidate is not None, 'The exact selected child task is unavailable')
             if child_id == spec['child'].get('task_id'):
@@ -1464,6 +1487,16 @@ class DirectorRun:
             D._require(isinstance(item, dict) and item.get('parent_pending_ids') == [child_id],
                        'Director process cannot expand assignment scope')
             self._scope_processed_task(item, spec, expected=process_sha)
+            if not original_exists and 'depends_on' in item:
+                D._require(D.WF.digest(text.encode()) == requested['expected_source_hash'],
+                           'The inspected child queue changed before checking Ready dependencies')
+                dependencies = item['depends_on']
+                ready = {task['id'] for task in tasks
+                         if task['queue'] == 'Prioritized Next Changes' and task['status'] == 'Ready'}
+                D._require(isinstance(dependencies, list)
+                           and all(D.WF.valid_id(key, 'T') and key in ready for key in dependencies)
+                           and len(set(dependencies)) == len(dependencies),
+                           'Single promotion requires distinct current Ready dependency IDs in the selected queue')
             return requested, None
         D._require(spec['workspace'] == 'recorded-worktree' and set(requested) <= START_OPTIONS,
                    'Directed start requires the planned owned worktree and bounded launch options')
@@ -1555,8 +1588,16 @@ class DirectorRun:
                 self._reject_superseded(rel, current, current_sha, effect)
                 if operation == 'start':
                     self._check_resources(spec, child)
-            eligible = self._view(current, current_sha, self._plan_for(current), check_supersession=False)['assignments'][name]
+            plan = self._plan_for(current)
+            eligible = self._view(current, current_sha, plan, check_supersession=False)['assignments'][name]
             D._require(eligible['next'] == operation, 'The assignment is not eligible for this exact effect')
+            if operation == 'process' and not recovering:
+                for batch in plan['assignments']:
+                    if name in batch.get('intake_before_processing', []):
+                        saved = current['assignments'][batch['id']]['dispatches']['intake']
+                        intake = helper.observe(child, {'operation': 'intake', 'director_dispatch': self._envelope(current, batch)})
+                        D._require(intake['receipt'] and intake['receipt']['receipt_sha256'] == saved['receipt_sha256'],
+                                   'Original dependent batch intake receipt is unavailable or changed')
             request, start = self._dispatch_request(operation, payload['request'], spec, current['assignments'][name],
                                                     child, recovering, current['process_spec_sha256'].get(name),
                                                     managed=managed)

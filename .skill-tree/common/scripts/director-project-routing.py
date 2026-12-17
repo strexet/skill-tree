@@ -376,12 +376,37 @@ def recommend_request(D, workspace, products, core, request):
     return summary
 
 
+def selected_queue_preview(D, project, operation, request):
+    pending = operation == 'pending-revise'
+    queue = 'Pending Queue' if pending else 'Prioritized Next Changes'
+    ids = request.get('task_ids')
+    D._require(isinstance(ids, list) and ids and all(isinstance(tid, str) for tid in ids)
+               and len(ids) == len(set(ids)) and (not pending or len(ids) == 1),
+               'Select exact distinct task identities from '+queue)
+    store = D.WF.Store(Path(project['checkout']), route_queue=False, neutral=True)
+    text = store.text()
+    tasks = {task['id']:task for task in D.WF.parse(text) if task['queue']==queue}
+    D._require(set(ids) <= tasks.keys(), 'A selected task is outside the receiving queue')
+    source = D.WF.digest(text.encode())
+    payload = {'expected_source_hash':source}
+    if pending:
+        payload['pending_id'] = ids[0]
+        if 'topic' in request:
+            D.WF.validate_grouping({'topic':request['topic']}, queue)
+            payload['topic'] = request['topic']
+    return {'queue':queue, 'task_ids':ids, 'queue_sha256':source,
+            'tasks':[{k:tasks[tid][k] for k in ('id','title','priority','status','topic') if k in tasks[tid]}
+                     for tid in ids], 'command':operation, 'input':payload}
+
+
 def preview(D, root, workspace, settings, profile, products, request):
     if isinstance(request, dict) and 'request_text' in request:
         core, _ = installed_operations(D, root)
         return recommend_request(D, workspace, products, core, request)
-    D._object(request, {'operation'}, {'project_id', 'route', 'task_ids', 'full_cycle', 'target_branch'})
+    D._object(request, {'operation'}, {'project_id', 'route', 'task_ids', 'full_cycle', 'target_branch', 'topic'})
     operation, mode = request['operation'], request.get('route', 'director')
+    revision = operation == 'pending-revise'
+    D._require('topic' not in request or revision, 'A topic selection requires pending-revise')
     D._require(isinstance(operation, str) and mode in ('director', 'direct'), 'Select a known operation and route')
     core, director = installed_operations(D, root)
     chosen = request.get('project_id')
@@ -424,7 +449,7 @@ def preview(D, root, workspace, settings, profile, products, request):
                 summary['advance_command'] = 'run-advance-all'
         return task_preview(D, root, summary, request, op, mode)
     ready = 'task_ids' in request and operation == 'skill-tree-full-cycle'
-    D._require('task_ids' not in request or ready, 'Task identity selections belong to an exact queue operation')
+    D._require('task_ids' not in request or ready or revision, 'Task identity selections belong to an exact queue operation')
     D._require(not ready or D._token(chosen), 'Ready Full Cycle requires one exact registered project')
 
     skill = ALIASES.get(operation, operation)
@@ -459,7 +484,8 @@ def preview(D, root, workspace, settings, profile, products, request):
             summary['input'] = {'project_ids':[project['id']]}
         return {**summary, 'project':project, 'status':'preview', 'limitations':[]}
 
-    if operation not in core and operation != 'project-read':
+    child_operation = 'skill-tree-add-pending-task' if revision else operation
+    if child_operation not in core and operation != 'project-read':
         return {**summary, 'status':'unsupported', 'limitations':['operation-is-outside-installed-catalog']}
     project = project_for(D, workspace, products, chosen, mode)
     summary.update(project=project)
@@ -476,12 +502,14 @@ def preview(D, root, workspace, settings, profile, products, request):
     if ready and project.get('core_routing') == 'upgrade-project-installation':
         return {**summary, 'execution':'project-skill', 'status':'prerequisite', 'child_skill':None,
                 'limitations':['upgrade-co-located-project-installation-through-project-setup']}
-    package = child_skill(D, project, operation)
+    package = child_skill(D, project, child_operation)
     execution = 'direct-project' if mode == 'direct' else 'project-skill'
     if package:
         limitations = [] if mode == 'direct' else ['requires-exact-child-scope-and-effect-authorization']
         result = {**summary, 'execution': execution, 'status': 'preview', 'child_skill': package,
                   'limitations': limitations}
+        if revision:
+            result.update(selected_queue_preview(D, project, operation, request))
         if ready:
             selection = {key: request[key] for key in ('task_ids', 'target_branch') if key in request}
             cycle = ready_cycle(D, project, selection)
