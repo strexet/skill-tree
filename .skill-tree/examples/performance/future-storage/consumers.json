@@ -147,6 +147,11 @@
       "access": "direct"
     },
     {
+      "path": "common/scripts/validate-document-rules.py",
+      "case": "validation",
+      "access": "direct"
+    },
+    {
       "path": "common/scripts/validate-future-document.py",
       "case": "validation",
       "access": "adapter"
