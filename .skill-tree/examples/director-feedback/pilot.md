@@ -1,6 +1,6 @@
 # Offline feedback pilot
 
-The [study](study.md) motivates a comparison. The [scorer](../../common/scripts/feedback_pilot.py) measures a local, consented sample. The pilot has no listener, automatic investigations or filing. Keep the report local. Suppress small cells before sharing.
+The [study](study.md) motivates a comparison. The [scorer](../../common/scripts/feedback-pilot.py) measures a local, consented sample. The pilot has no listener, automatic investigations or filing. Keep the report local. Suppress small cells before sharing.
 
 ## Plan before collecting labels
 
@@ -42,7 +42,7 @@ Use `freeze_early(plan)` and `compare_early(plan, commitment, ratings)` for a ne
 
 A case covers one delivered criterion and goal. Start elapsed seconds at the delivery. Include the first related direct owner reply and subsequent direct observations of corrections for that criterion. Use one item per event. Separate mixed criteria before scoring. The matched first event and criterion in `first` carry the following host annotations.
 
-- Set `symptom` when the owner identifies an object and observes a current problem. Tentative wording can still describe visible overlap. A question about a possible future problem or a request to check an explanation supplies no symptom by itself.
+- Set `symptom` when the owner identifies an object and observes a current problem. Tentative wording can still describe visible overlap. A question about a possible future problem or a request to check an explanation supplies no observed symptom.
 - Set `basis` to `failure`, `contradiction`, `requirement` or `check` only for a discrepancy evidenced by the first reply. A failed CI check qualifies. Otherwise use `none`. Later discoveries belong in the blind outcome evidence.
 
-The prior policy retains immediate cues and compares one, two, three and five missed revisions. The broad addition accepts a symptom. The strict addition also requires a basis. For each policy the report compares the first reply with all eligible signals through 43,200 seconds inclusive. Later attempts count toward the original criterion opportunity. A later message at the same timestamp still belongs only to the full window. Unresolved votes and their alerts stay separate. Review each project and the sample after removing the run with the most cases. Ties use the lowest opaque run ID. The comparison measures linked replies only. It never dispatches an investigation or a task.
+The prior policy retains immediate cues and compares one, two, three and five missed revisions. The broad addition accepts a symptom. The strict addition also requires a basis. For each policy the report compares the first reply with all eligible signals through 43,200 seconds inclusive. Later attempts count toward the original criterion opportunity. A later message at the same timestamp still belongs only to the full window. Unresolved votes and associated alerts stay separate. Review each project and the sample after removing the run with the most cases. Ties use the lowest opaque run ID. The comparison measures linked replies only. The comparison never dispatches an investigation or a task.

@@ -101,7 +101,7 @@ def submit(D, root, request, capture):
         _require(D._sha(feedback['proof_sha256']) and len(D.WF.dump(request).encode()) <= 524288)
         reason = 'verify-current-investigation'
         api = D.WF.owned_module('feedback_audit', HERE / 'director-audit.py')
-        reader = D.WF.owned_module('feedback_review', HERE / 'feedback_investigation.py')
+        reader = D.WF.owned_module('feedback_review', HERE / 'feedback-investigation.py')
         registration = D.DirectorRegistry(root)
         audit = api.DirectorAudit(registration)
         review = feedback['review']

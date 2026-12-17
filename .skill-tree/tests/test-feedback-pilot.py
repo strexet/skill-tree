@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 F = runpy.run_path(str(Path(__file__).with_name('test-feedback-events.py')))
-P = runpy.run_path(str(F['SCRIPTS'] / 'feedback_pilot.py'))
+P = runpy.run_path(str(F['SCRIPTS'] / 'feedback-pilot.py'))
 ref, item, event = (F[k] for k in ('ref', 'item', 'event'))
 freeze, score = P['freeze'], P['score']
 

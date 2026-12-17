@@ -5,7 +5,7 @@ import unittest
 
 fixture = runpy.run_path(str(Path(__file__).with_name('test-feedback-events.py')))
 event, item, scope, Session = (fixture[k] for k in ('event', 'item', 'scope', 'Session'))
-signals = runpy.run_path(str(fixture['SCRIPTS'] / 'feedback_signals.py'))
+signals = runpy.run_path(str(fixture['SCRIPTS'] / 'feedback-signals.py'))
 evaluate, objection = signals['evaluate'], signals['objection']
 
 

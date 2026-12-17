@@ -53,7 +53,7 @@ class Filing(unittest.TestCase):
         stream = self.request['stream']
         for n, row in enumerate(stream['events']):
             row['event'] = ref((tag, n))
-        signals = runpy.run_path(str(I['SCRIPTS'] / 'feedback_signals.py'))
+        signals = runpy.run_path(str(I['SCRIPTS'] / 'feedback-signals.py'))
         buffer = F['Session'](stream['scope'], permitted=lambda: True)
         for row in stream['events']:
             buffer.add(row)
@@ -204,7 +204,7 @@ class MaintenanceFiling(unittest.TestCase):
         failed = env.record(store, task['id'], 'fail', relative, attempt)
         scope = F['scope'](project=ref('project'), queue=env.product_queue, run=run['id'], task=task['id'])
         stream = dict(scope=scope, consent=True, events=[F['event'](i, scope=scope) for i in (1, 2)])
-        reader = WF.owned_module('feedback_reader', I['SCRIPTS'] / 'feedback_investigation.py')
+        reader = WF.owned_module('feedback_reader', I['SCRIPTS'] / 'feedback-investigation.py')
         alert, = reader.shadow(stream)['thresholds'][2]
         path = env.product / '.skill-tree/local/feedback' / run['id'] / (alert['episode'] + '.json')
         path.parent.mkdir(parents=True)

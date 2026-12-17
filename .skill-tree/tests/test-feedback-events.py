@@ -7,7 +7,7 @@ import unittest
 
 
 SCRIPTS = Path(__file__).resolve().parents[1] / 'common/scripts'
-Session = runpy.run_path(str(SCRIPTS / 'feedback_events.py'))['Session']
+Session = runpy.run_path(str(SCRIPTS / 'feedback-events.py'))['Session']
 
 
 def ref(value):
@@ -118,7 +118,7 @@ def measurement(owner, **changes):
 
 class Corroboration(unittest.TestCase):
     def setUp(self):
-        self.shadow = runpy.run_path(str(SCRIPTS / 'feedback_investigation.py'))['shadow']
+        self.shadow = runpy.run_path(str(SCRIPTS / 'feedback-investigation.py'))['shadow']
         self.fix = event(1, items=[item('back', result='comment')])
         self.record = measurement(self.fix)
 

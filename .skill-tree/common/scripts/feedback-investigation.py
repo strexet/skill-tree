@@ -8,8 +8,8 @@ import time
 
 
 HERE = Path(__file__).resolve().parent
-EVENTS = runpy.run_path(str(HERE / 'feedback_events.py'))
-SIGNALS = runpy.run_path(str(HERE / 'feedback_signals.py'))
+EVENTS = runpy.run_path(str(HERE / 'feedback-events.py'))
+SIGNALS = runpy.run_path(str(HERE / 'feedback-signals.py'))
 HOLD = {'decision': 'hold', 'next_action': 'verify-scope-consent-and-current-evidence'}
 INVALID = (ValueError, KeyError, TypeError, AttributeError, OSError, RecursionError, subprocess.TimeoutExpired)
 

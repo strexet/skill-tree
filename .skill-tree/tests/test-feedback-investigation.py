@@ -49,7 +49,7 @@ def arrange(case, *, workspace=Workspace):
     scope = F['scope'](project=ref('game'), queue=queue, run=env.run_id, task=env.task)
     events = [F['event'](i, scope=scope) for i in (1, 2)]
     stream = dict(scope=scope, events=events, consent=True)
-    signals = runpy.run_path(str(SCRIPTS / 'feedback_signals.py'))
+    signals = runpy.run_path(str(SCRIPTS / 'feedback-signals.py'))
     session = F['Session'](scope, permitted=lambda: True)
     for row in events:
         session.add(row)
@@ -74,7 +74,7 @@ def pin(case, **changes):
 
 
 def audit(case, request=None):
-    helper = D.WF.owned_module('test_feedback_review', SCRIPTS / 'feedback_investigation.py')
+    helper = D.WF.owned_module('test_feedback_review', SCRIPTS / 'feedback-investigation.py')
     return helper.review(AUDITS['AUDIT'], case.env.audit, request or case.request)
 
 

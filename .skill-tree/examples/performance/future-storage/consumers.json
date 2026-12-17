@@ -102,6 +102,16 @@
       "access": "direct"
     },
     {
+      "path": "common/scripts/feedback-filing.py",
+      "case": "core",
+      "access": "adapter"
+    },
+    {
+      "path": "common/scripts/feedback-investigation.py",
+      "case": "core",
+      "access": "direct"
+    },
+    {
       "path": "common/scripts/parallel-preview.py",
       "case": "core",
       "access": "direct"

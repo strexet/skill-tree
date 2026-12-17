@@ -312,7 +312,7 @@ def project_menu(root, workspace, settings, products):
 
 def capture_request(root, request):
     if isinstance(request, dict) and 'feedback' in request:
-        helper = D.WF.owned_module('director_feedback_filing', Path(__file__).with_name('feedback_filing.py'))
+        helper = D.WF.owned_module('director_feedback_filing', Path(__file__).with_name('feedback-filing.py'))
         return helper.submit(D, root, request, _capture_registered)
     return _capture_registered(root, request)
 
