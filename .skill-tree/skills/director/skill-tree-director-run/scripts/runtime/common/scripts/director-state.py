@@ -140,8 +140,17 @@ def _tokens(values, name):
 
 
 def _object(payload, required, optional=()):
-    _require(isinstance(payload, dict) and set(required) <= set(payload)
-             and not set(payload) - set(required) - set(optional), 'Unexpected Director input fields')
+    expected = set(required) | set(optional)
+    keys = set(payload) if isinstance(payload, dict) else set()
+    missing, extra = set(required) - keys, keys - expected
+    if not isinstance(payload, dict) or missing or extra:
+        def names(fields):
+            return ', '.join(sorted(map(str, fields))) or 'none'
+        message = (f'Unexpected Director input fields (missing: {names(missing)}, '
+                   f'extra: {names(extra)}, accepted: {names(expected)})')
+        if missing & {'objective_id','expected_current_sha256'} and 'expected_current_sha256' in required:
+            message += ' The caller allocates a new OB- UUID and supplies null expected_current_sha256 for creation. For edits use the recorded ID and digest.'
+        raise DirectorError(message)
 
 
 def _root(value):

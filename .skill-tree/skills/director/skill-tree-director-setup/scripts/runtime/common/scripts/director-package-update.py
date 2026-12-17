@@ -35,6 +35,10 @@ HEX40 = re.compile(r'[0-9a-f]{40}')
 HEX64 = re.compile(r'[0-9a-f]{64}')
 
 
+class UpdateHold(ValueError):
+    """A known ownership or active-work prerequisite for a receiving checkout."""
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -183,10 +187,11 @@ def worktree_topology(root, common, locator, ref):
         # and activation also exclude every nested peer from the actual write set.
         nested = (path.parent == root/'.claude/worktrees' and fields is not None or
                   rid is not None and (common/'skill-tree-worktrees') in path.parents)
-        require(path.is_absolute() and path.resolve() == path and
-                (nested or not any(D.WS.worktree_paths_overlap(path, other) for other in (root, common))) and
-                not any(D.WS.worktree_paths_overlap(path, Path(peer['path'])) for peer in peers),
-                'An overlapping or aliased worktree requires separate ownership inspection')
+        require(path.is_absolute() and path.resolve() == path, 'An aliased worktree requires ownership inspection: ' + str(path))
+        others = [Path(peer['path']) for peer in peers] + ([] if nested else [root, common])
+        for other in others:
+            if D.WS.worktree_paths_overlap(path, other):
+                raise UpdateHold(f'Overlapping worktree {path} and {other} require separate ownership inspection')
         peer = {'path': str(path), 'kind': 'external'}
         peers.append(peer)
         if rid:
@@ -279,11 +284,13 @@ def director_git(root):
     return observations
 
 
-def checkout_identity(registry, root, selection):
+def checkout_identity(registry, root, selection, *, selecting=None):
     areas, bindings, hashes = registry._load()
     result = [{'id': 'director', 'kind': 'director', **anchors(root), 'registry': hashes, 'git': director_git(root)}]
     seen = {root}
     for project in selection:
+        if selecting:
+            selecting(project)
         area = (areas or {}).get('areas', {}).get(project)
         require(area and area.get('scope') == '.' and area.get('role') != 'source-maintenance'
                 and area.get('interface', {}).get('kind') == 'skill-tree' and 'core-task' in area.get('capabilities', [])
@@ -295,9 +302,10 @@ def checkout_identity(registry, root, selection):
                     if other.get('role') == 'source-maintenance'),
                 'A source-maintenance owner cannot receive a product update')
         require(checkout not in seen, 'Two recipients resolve to the same physical installation')
-        require(not any(checkout.is_relative_to(path) or path.is_relative_to(checkout) for path in seen
-                        if {path, checkout} != {D.director_workspace(root), root}),
-                'Overlapping receiving installation roots')
+        for path in seen:
+            if ({path, checkout} != {D.director_workspace(root), root}
+                    and (checkout.is_relative_to(path) or path.is_relative_to(checkout))):
+                raise UpdateHold(f'Overlapping receiving installation roots {checkout} and {path}')
         seen.add(checkout)
         binding = bindings['queues'][area['queue_id']]
         git = receiving_git(checkout)
@@ -307,11 +315,13 @@ def checkout_identity(registry, root, selection):
     # A peer of one recipient can itself contain a different installation.
     owners = {Path(row['root']) for row in result}
     for row in result:
+        if selecting:
+            selecting(row['id'])
         for git in row['git']:
             for peer in git.get('topology', {}).get('peers', []):
-                require(not any(D.WS.worktree_paths_overlap(Path(peer['path']), other)
-                                for other in owners if str(other) != git['checkout']),
-                        'A linked worktree overlaps another receiving installation')
+                for other in owners:
+                    if str(other) != git['checkout'] and D.WS.worktree_paths_overlap(Path(peer['path']), other):
+                        raise UpdateHold(f"Linked worktree {peer['path']} overlaps receiving installation {other}")
     return result
 
 
@@ -356,14 +366,33 @@ def descriptor(root):
 
 def assert_idle(state):
     registry = state.get('run_registry') or {}
-    require(not state.get('active_run') and not registry.get('claims') and not registry.get('resources') and
-            all(run.get('phase') in ('completed', 'cancelled') and
-                run.get('delivery', {}).get('implementation') == run['phase'] and D.WS.delivery_finished(run) and
-                (run['phase'] == 'cancelled' or run['delivery'].get('order_completed', True) is True) and
-                not run.get('maintenance') and run['delivery'].get('worktree_cleanup', {}).get('status') != 'prepared'
-                for run in registry.get('runs', {}).values()) and
-            not any(row.get('stage') == 'implementing' for row in state.get('task_progress', {}).values()),
-            'The recipient has active work, claims or resource reservations')
+    if active := state.get('active_run'):
+        raise UpdateHold(f"The recipient has active work in {active.get('id')} at phase {active.get('phase')}")
+    for kind in ('claims', 'resources'):
+        for key, value in registry.get(kind, {}).items():
+            owner = value.get('run_id') if isinstance(value, dict) else value
+            raise UpdateHold(f'The recipient has active work in {kind} for {key} held by {owner}')
+    for rid, run in registry.get('runs', {}).items():
+        phase = run.get('phase')
+        delivery = run.get('delivery', {})
+        if phase not in ('completed', 'cancelled'):
+            reason = f'phase={phase}'
+        elif delivery.get('implementation') != phase:
+            reason = f"delivery.implementation={delivery.get('implementation')} differs from phase={phase}"
+        elif not D.WS.delivery_finished(run):
+            reason = f"unfinished delivery.status={delivery.get('status')}"
+        elif phase != 'cancelled' and delivery.get('order_completed', True) is not True:
+            reason = 'delivery.order_completed is not true'
+        elif run.get('maintenance'):
+            reason = 'maintenance is active'
+        elif delivery.get('worktree_cleanup', {}).get('status') == 'prepared':
+            reason = 'worktree_cleanup.status=prepared'
+        else:
+            continue
+        raise UpdateHold(f'The recipient has active work in {rid} ({reason})')
+    for tid, row in state.get('task_progress', {}).items():
+        if row.get('stage') == 'implementing':
+            raise UpdateHold(f'The recipient has active work in task {tid} (stage=implementing)')
 
 
 def protected(root):
@@ -378,8 +407,8 @@ def protected(root):
     if runs.is_dir():
         for path in runs.glob('*.json'):
             run = json.loads(read(path))
-            require(run.get('phase') in ('completed', 'cancelled') or
-                    run.get('status') in ('completed','cancelled'), 'A Director run is active')
+            if run.get('phase') not in ('completed', 'cancelled') and run.get('status') not in ('completed','cancelled'):
+                raise UpdateHold(f"A Director run is active: {run.get('director_run_id', path.stem)}")
     markdown = read(D._safe_path(root, FUTURE))
     state = read(D._safe_path(root, STATE))
     require((markdown is None) == (state is None), 'Incomplete task source or state at the receiving root')
@@ -895,10 +924,13 @@ def original_binding(value):
 def preview(root, request):
     operation = 'DU-' + str(uuid.uuid4())
     directory = job_dir(root, operation)
-    directory.mkdir(mode=0o700, parents=True)
     job = {'schema': 1, 'operation_id': operation, 'owner': anchors(root), 'status': 'preparing', 'steps': {}}
     recipient = 'director'
-    persist(root,job)
+
+    def selecting(name):
+        nonlocal recipient
+        recipient = name
+
     try:
         object_fields(request, ('projects',), ('package','sha256','revision','original','hidden_install'))
         trio = {'package','sha256','revision'} & request.keys()
@@ -921,6 +953,22 @@ def preview(root, request):
         require(isinstance(hidden, dict) and set(hidden).issubset(selection)
                 and all(isinstance(prefix, str) and prefix.strip() for prefix in hidden.values()),
                 'Map hidden_install from selected project IDs to nonempty branch prefixes')
+        # Inspect ordinary holds before allocating a release journal or contacting the provider.
+        recipients = checkout_identity(D.DirectorRegistry(root), root, selection, selecting=selecting)
+        recipient = 'director'
+        launchers = descriptor(root)
+        snapshots, observations = {}, {}
+        for row in recipients:
+            recipient = row['id']
+            checkout = Path(row['root'])
+            old_profile = read(D._safe_path(checkout, PROFILE))
+            job.setdefault('before', {})[recipient] = ({'profile_sha256': digest(old_profile),
+                'installed_version': json.loads(old_profile).get('source_version')} if old_profile else {})
+            snapshots[recipient] = protected(checkout)
+            observations[recipient] = observation(root, row, snapshots[recipient], launchers)
+        recipient = 'director'
+        directory.mkdir(mode=0o700, parents=True)
+        persist(root,job)
         cached = directory / 'package.tar'
         if trio:
             revision, expected = request['revision'], request['sha256']
@@ -949,19 +997,11 @@ def preview(root, request):
             persist(root,job)
             expected = release.build_package(revision,cached)['sha256']
         with package(directory, expected, revision) as (source, manifest):
-            recipients = checkout_identity(D.DirectorRegistry(root), root, selection)
-            launchers = descriptor(root)
             job['attempted_version'] = manifest['version']
-            plans, snapshots = {}, {}
+            plans = {}
             for row in recipients:
                 recipient = row['id']
-                checkout = Path(row['root'])
-                old_profile = read(D._safe_path(checkout, PROFILE))
-                job.setdefault('before', {})[recipient] = ({'profile_sha256': digest(old_profile),
-                    'installed_version': json.loads(old_profile).get('source_version')} if old_profile else {})
-                snapshots[recipient] = protected(checkout)
-                observed = observation(root, row, snapshots[recipient], launchers)
-                plan = native(source, 'preview', row, observed, hidden_prefix=hidden.get(recipient))
+                plan = native(source, 'preview', row, observations[recipient], hidden_prefix=hidden.get(recipient))
                 require((plan['flavor'] == 'director') == (recipient == 'director'), 'Unexpected receiving installation flavor')
                 migration(manifest, plan)
                 plans[recipient] = plan
@@ -977,7 +1017,12 @@ def preview(root, request):
             job['status'] = 'prepared'
             persist(root, job)
             return summary(job)
+    except UpdateHold as error:
+        return {'ok': False, 'status': 'held', 'stage': 'preview', 'recipient': recipient, 'error': str(error)}
     except Exception as error:
+        if not directory.exists():
+            directory.mkdir(mode=0o700, parents=True)
+            persist(root, job)
         job['status'] = 'failed'
         return fail(root, job, recipient, 'preview', error)
 

@@ -114,7 +114,7 @@ LATER_RELEASE = re.compile(
     re.I,
 )
 RELEASE_MERGE_OPTION = re.compile(
-    r"[ \t]+(?:with[ \t]+merge|without[ \t]+merge|merge[ \t]*=[ \t]*(?:true|false)|"
+    r"[ \t]+(?:with[ \t]+merge|without[ \t]+merge|merge[ \t]*[:=][ \t]*(?:true|false)|"
     r"с[ \t]+мерд?жем|без[ \t]+(?:merge|мерд?жа|слияния))(?=[ \t]*(?:[.!?;\n]|$))",
     re.I,
 )
@@ -183,7 +183,7 @@ def parameters(current_branch, payload, *, root=None):
     text=instructions(raw)
     original=current_pr_instruction(raw,text)
     positive=[];negative=[]
-    for match in re.finditer(r'\bmerge\s*=\s*(true|false)\b',original,re.I):
+    for match in re.finditer(r'\bmerge\s*[:=]\s*(true|false)\b',original,re.I):
         (positive if match[1].casefold()=='true' else negative).append(match.span())
     neg=r'\b(?:без\s+(?:merge|мерд?ж\w*|слияния)|не\s+(?:merge|мерд?ж\w*|см[е]?рд?ж\w*|вмерд?ж\w*|соль[её]м|слей|сливай|сливать|слить)|without\s+merge|do\s+not\s+merge|don[’\x27]t\s+merge|no\s+merge)\b'
     negative+= [m.span() for m in re.finditer(neg,original,re.I)]
@@ -444,6 +444,11 @@ def reconcile(record,snapshot,*,retarget=None,verified_unpublished_head=None):
     if not same_publication_source(record['identity'], snapshot):
         raise ReviewError('Publication repository/source identity conflict')
     guard_merged_publication(record, snapshot)
+    if record.get('status') == 'superseded':
+        if (snapshot.get('state') != 'CLOSED' or snapshot.get('pr') != record['pr']
+                or any(record['identity'][key] != snapshot.get(key) for key in ('head','target_branch'))):
+            raise ReviewError('Supersession retains the original closed PR and source head')
+        return record
     if creation_observation_handoff(record):
         guard_creation_observation(record, snapshot)
     previous_target=record['identity']['target_branch']
@@ -469,7 +474,8 @@ def reconcile(record,snapshot,*,retarget=None,verified_unpublished_head=None):
             raise ReviewError('Reconcile the retained provider operations before changing an unpublished head')
     if pr:record['pr']=pr
     current_identity=identity(snapshot)
-    changed=record['identity']!=current_identity or record.get('snapshot_key')!=review_key(snapshot)
+    changed=(record['identity']!=current_identity or record.get('snapshot_key')!=review_key(snapshot)
+             or record.get('status')=='closed')
     if record['identity']!=current_identity:
         if 'final_validation' in record:
             record['final_validation'].pop('code_review', None)
@@ -483,7 +489,12 @@ def reconcile(record,snapshot,*,retarget=None,verified_unpublished_head=None):
     same_hook_scope = record['identity'] == current_identity and record.get('hook_key') == hook_key
     record['identity']=current_identity;record['snapshot_key']=review_key(snapshot);record['hook_key']=hook_key
     if snapshot.get('state')=='CLOSED':
-        record['status']='blocked';record['blocked_reason']='The selected PR is closed without merge';return record
+        if not isinstance(pr,dict) or not pr.get('id'):
+            raise ReviewError('Closed status requires the provider PR identity')
+        record.update(status='closed', order_completed=False, same_repository=snapshot.get('same_repository') is True)
+        record.pop('blocked_reason',None)
+        record.pop('review',None)
+        return record
     if snapshot.get('state')=='MERGED':
         if not record.get('pr') or not record['pr'].get('id'):raise ReviewError('Merged status requires the existing provider PR identity')
         integration = snapshot.get('merge_commit')
@@ -660,6 +671,9 @@ def reviewed(record,snapshot,payload,*,store=None):
     ledger.update(observed)
     findings.extend(observed.values())
     unresolved=unresolved_findings(record,snapshot,enabled=enabled)
+    if unresolved and record['status'] == 'pr-ready':
+        record['status'] = 'pr-review-in-progress'
+        record.pop('order_completed', None)
     record['review']={'key':review_key(snapshot),'hook_key':hook_review_key(snapshot),'head':snapshot['head'],'base_oid':snapshot['base_oid'],
                       'target_branch':snapshot['target_branch'],'findings':findings,'unresolved':len(unresolved),
                       'independent_approval':False,'evidence':payload.get('evidence',[])}
@@ -895,7 +909,7 @@ def finish_publication(store, state, run):
         raise ReviewError('The retained Full Cycle publication is missing or ambiguous')
     relative, record = candidates[0]
     _verify_early_publication(state['run_registry'], store.root, store.source_root, run, record, relative)
-    if (record.get('status') not in {'pr-ready', 'pr-review-in-progress', 'merged', 'blocked'}
+    if (record.get('status') not in {'pr-ready', 'pr-review-in-progress', 'merged', 'blocked', 'closed'}
             or (record['status'] == 'merged') != bool(record.get('merge_commit'))
             or record['status'] == 'merged' and (not (record.get('pr') or {}).get('id') or
                 not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?', record['merge_commit']))):
@@ -1375,12 +1389,14 @@ def publication_recovery_preview(root, publication_id, payload):
 
 def inspected(record,snapshot,payload):
     record=reconcile(record,snapshot)
+    if record['status'] in {'closed','superseded'}:raise ReviewError('The selected PR is closed')
     if any(payload.get(key)!=snapshot[key] for key in ['head','base_oid','target_branch']) or set(payload.get('files',[]))!=set(snapshot['changed_files']) or not all(payload.get(key) is True for key in ['context_inspected','discussions_inspected','checks_inspected']):raise ReviewError('Current complete core inspection is required')
     record['inspection']={'key':review_key(snapshot),'hook_key':hook_review_key(snapshot),'head':snapshot['head'],'base_oid':snapshot['base_oid'],'files':deepcopy(snapshot['changed_files']),'evidence':deepcopy(payload.get('evidence',[]))}
     return record
 
 
-def existing_source_checkout(store, selected, record, publication_id, snapshot=None, *, allow_candidate_update=False, allowed_metadata_path=None):
+def existing_source_checkout(store, selected, record, publication_id, snapshot=None, *, allow_candidate_update=False,
+                             allow_descendant=False, allowed_metadata_path=None):
     provider_pr = (record or {}).get('pr')
     if (not isinstance(provider_pr,dict) or record.get('publication_id') != publication_id
             or type(provider_pr.get('number')) is not int or provider_pr['number'] < 1
@@ -1394,14 +1410,18 @@ def existing_source_checkout(store, selected, record, publication_id, snapshot=N
         candidate = identity(snapshot)
         same_scope = (same_publication_source(saved, candidate)
                       and saved['target_branch'] == candidate['target_branch'])
+        expected = {**saved, 'head': candidate['head']} if allow_descendant else saved
         if (snapshot.get('state') != 'OPEN' or snapshot.get('pr') != provider_pr
-                or not (same_scope if allow_candidate_update else candidate == saved)):
+                or not (same_scope if allow_candidate_update else candidate == expected)):
             raise ReviewError('Resume requires the original open PR, repository, source and target')
         if allow_candidate_update:
             saved = candidate
     path, checkout = ws.verified_pr_source_worktree(store.root, selected, saved['source_branch'],
                                                     saved['head'], allowed_metadata_path=allowed_metadata_path,
+                                                    allow_descendant=allow_descendant,
                                                     owned_entries=selected_owned_profile_entries(selected))
+    if snapshot is not None and checkout['head'] != snapshot['head']:
+        raise ReviewError('The selected source checkout differs from the current provider head')
     if ws.repo_id(path) != saved['repo_id']:
         raise ReviewError('The source checkout belongs to a different publication repository')
     remote = saved['remote']
@@ -1441,15 +1461,22 @@ def existing_source_preflight(root, payload, publication_id):
     record=json.loads(raw)
     if not isinstance(record, dict) or record.get('publication_id') != publication_id:
         raise ReviewError('Select the existing exact publication and provider PR identity')
-    verified=existing_source_checkout(store,payload['source_checkout'],record,publication_id,payload.get('snapshot'))
-    saved=record['identity']
-    changed=existing_source_files(verified,saved)
+
+    def verify():
+        return existing_source_checkout(store, payload['source_checkout'], record, publication_id,
+                                        payload.get('snapshot'), allow_descendant=True)
+
+    verified=verify()
+    candidate={**record['identity'],'head':verified['head']}
+    changed=existing_source_files(verified,candidate)
     if payload.get('snapshot') is not None and set(payload['snapshot'].get('changed_files',[])) != set(changed):
         raise ReviewError('Current provider diff differs from the verified source checkout')
-    if (existing_source_checkout(store,payload['source_checkout'],record,publication_id,payload.get('snapshot')) != verified
-            or _regular_input(carrier, 'Publication receipts', 16 * 1024 * 1024) != raw):
+    if verify() != verified or _regular_input(carrier, 'Publication receipts', 16 * 1024 * 1024) != raw:
         raise ReviewError('The original publication checkout changed during preflight')
-    return {**saved,'publication_id':publication_id,'pr':record['pr'],'status':record['status'],
+    status=record['status']
+    if status == 'pr-ready' and candidate != record['identity']:
+        status='pr-review-in-progress'
+    return {**candidate,'publication_id':publication_id,'pr':record['pr'],'status':status,
             'authorization':record['authorization'],'source_checkout':verified,'changed_files':changed,
             'publication_sha256':hashlib.sha256(raw).hexdigest(),
             'requires_frozen_review_generation':bool(record.get('review_requirements')),
@@ -1579,15 +1606,21 @@ def prepare_review_round(store, record, publication_id, snapshot, source_checkou
     ws.local_git(root, 'check-ref-format', tracking_ref)
     if ws.local_git(root, 'symbolic-ref', '--quiet', tracking_ref, accepted=(0, 1)).returncode == 0:
         raise ReviewError('Review round requires a direct target tracking ref')
+    prior = ws.local_git(root, 'rev-parse', '--verify', '--quiet', tracking_ref + '^{commit}',
+                         accepted=(0, 1)).stdout.decode().strip() or None
     try:
         fetch_synchronization_ref(root, remote, '+' + target_ref + ':' + tracking_ref)
     except ws.RunError as error:
         raise ReviewError('Could not fetch the exact review target ' + target_ref) from error
     base = ws.local_git_text(root, 'rev-parse', '--verify', tracking_ref + '^{commit}')
     if base != current['base_oid']:
+        stale = prior != base if prior else None
+        state = 'missing' if prior is None else 'stale' if stale else 'current'
         raise HandoffHold(publication_id, 'review-target-changed',
-                          'The remote target changed. Refresh the provider snapshot before reviewing',
-                          target_branch=target, base_oid=base, head=current['head'])
+                          f"The provider base {current['base_oid']} differs from the fetched target {base}. "
+                          f'{tracking_ref} was {state} before fetch. Refresh the provider snapshot before reviewing',
+                          target_branch=target, base_oid=base, snapshot_base_oid=current['base_oid'], head=current['head'],
+                          tracking_ref=tracking_ref, tracking_oid_before_fetch=prior, tracking_ref_was_stale=stale)
 
     head_remote = saved.get('head_remote', remote)
     destinations = ws.local_git_text(root, 'remote', 'get-url', '--push', '--all', '--', head_remote).splitlines()
@@ -1640,6 +1673,42 @@ def handoff_provider_policy(policy, host, base, target):
         raise ReviewError('Inspect the complete required-check policy for the exact target')
     return {'checks_known': True, 'approvals_known': True, 'required_check_names': names,
             'approvals_required': policy['approvals_required']}
+
+
+def provider_snapshot(root, payload, publication_id):
+    if set(payload) != {'preflight', 'number', 'provider_policy'}:
+        raise ReviewError('Supply the verified preflight, PR number and current provider_policy')
+    checked, number = payload['preflight'], payload['number']
+    if type(number) is not int or number < 1:
+        raise ReviewError('Select a positive integer GitHub PR number')
+    if (not isinstance(checked, dict) or checked.get('candidate_objects_required') is not True
+            or not isinstance(checked.get('changed_files'), list) or not checked['changed_files']
+            or any(not isinstance(path, str) or not path for path in checked['changed_files'])
+            or any(not isinstance(checked.get(key), str) or not checked[key] for key in PUBLICATION_IDENTITY_FIELDS)
+            or any(not re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', checked[key]) for key in ('head', 'base_oid'))
+            or checked['repo_id'] != ws.repo_id(root)):
+        raise ReviewError('Select the complete preflight from the current Git repository')
+    if publication_id is not None and publication_id != checked.get('publication_id'):
+        raise ReviewError('Select the preflight of the exact publication')
+    expected = checked.get('pr')
+    if ('publication_id' in checked or expected is not None) and (
+            not isinstance(expected, dict) or type(expected.get('number')) is not int or expected['number'] != number):
+        raise ReviewError('Select the exact provider PR from the existing publication preflight')
+    host, base, head, same_repository = handoff_provider_scope(root, checked)
+    if not same_repository:
+        url = ws.local_git_text(root, 'remote', 'get-url', '--', checked['remote'])
+        if publication_repositories(root, checked, url, checked['remote']) != repository_scope(checked):
+            raise ReviewError('The selected publication repositories changed after preflight')
+    policy = handoff_provider_policy(payload['provider_policy'], host, base, checked['target_branch'])
+    provider = GitHub(root, base, head, host=host)
+    try:
+        snapshot = provider.snapshot(number, identity(checked), policy, expected_pr=expected,
+                                     same_repository_required=same_repository, inspect_current=True)
+    except (KeyError, TypeError, AttributeError) as error:
+        raise ReviewError('GitHub returned an incomplete inspection response') from error
+    if snapshot['state'] == 'OPEN' and sorted(snapshot['changed_files']) != sorted(checked['changed_files']):
+        raise ReviewError('Current provider diff differs from the verified preflight')
+    return snapshot
 
 
 def handoff_pending_operations(record):
@@ -2602,8 +2671,8 @@ def unresolved_discussions(snapshot):
     threads = snapshot.get('threads', [])
     if not isinstance(threads, list) or any(not isinstance(thread, dict) for thread in threads):
         raise ReviewError('Inspect current PR discussions and supply a list of discussion records')
-    return any(not thread.get('resolved') and (thread.get('required') or thread.get('actionable'))
-               for thread in threads)
+    return [str(thread.get('id') or f'threads[{index}]') for index, thread in enumerate(threads)
+            if not thread.get('resolved') and (thread.get('required') or thread.get('actionable'))]
 
 
 def next_final_attempt(root, state, candidate, checkout):
@@ -2621,22 +2690,23 @@ def next_final_attempt(root, state, candidate, checkout):
 def final_validation_handoff(store, record, snapshot):
     if record['status'] == 'blocked':
         return {'action': 'blocked', 'reason': record['blocked_reason']}
-    if unresolved_discussions(snapshot):
-        return {'action': 'resolve-discussions'}
     state = record['final_validation']
-    try:
-        root, candidate, checkout = verified_final_validation(store, record, snapshot)
-    except FinalReviewRequired:
-        findings = unresolved_findings(record, snapshot, store)
-        if findings:
-            return {'action': 'resolve-findings', 'finding_ids': [finding['id'] for finding in findings]}
-        next_action = {'action': 'review'}
-        refresh_hidden_selection(store, record, snapshot)
-        if record.get('final_qualification') or required_target_checks(store, snapshot):
-            next_action.update(coverage_field='review.final_validation_coverage',
-                               check_ids=[check['id'] for check in state['checks']])
-        return next_action
-    return next_final_attempt(root, state, candidate, checkout)
+    if blocking := unresolved_discussions(snapshot):
+        next_action = {'action': 'resolve-discussions', 'thread_ids': blocking}
+    else:
+        try:
+            root, candidate, checkout = verified_final_validation(store, record, snapshot)
+        except FinalReviewRequired:
+            findings = unresolved_findings(record, snapshot, store)
+            next_action = ({'action': 'resolve-findings', 'finding_ids': [finding['id'] for finding in findings]}
+                           if findings else {'action': 'review'})
+        else:
+            return next_final_attempt(root, state, candidate, checkout)
+    refresh_hidden_selection(store, record, snapshot)
+    if record.get('final_qualification') or required_target_checks(store, snapshot):
+        next_action.update(coverage_field='review.final_validation_coverage',
+                           check_ids=[check['id'] for check in state['checks']])
+    return next_action
 
 
 def final_validation_transition(store, record, snapshot, request):
@@ -2652,8 +2722,9 @@ def final_validation_transition(store, record, snapshot, request):
     attempt_id = request.get('attempt_id')
     if set(request) != {'action','attempt_id'}|actions[action] or not isinstance(attempt_id,str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}',attempt_id):
         raise ReviewError('Final validation requires an exact attempt ID and action payload')
-    if action == 'prepare' and unresolved_discussions(snapshot):
-        raise ReviewError('Resolve current mandatory or actionable discussions before final validation')
+    if action == 'prepare' and (blocking := unresolved_discussions(snapshot)):
+        raise ReviewError('Resolve current mandatory or actionable discussions before final validation: '
+                          + ', '.join(blocking))
     root, candidate, checkout = verified_final_validation(store,record,snapshot,require_review=action!='cancel')
     state = record['final_validation']
     attempts = state['attempts']
@@ -2725,6 +2796,7 @@ def ready(record,snapshot,*,store=None):
     if store is not None:record=_retire_review_hook_references(store,record,snapshot)
     record=reconcile(record,snapshot)
     if record['status']=='merged':return record
+    if record['status'] in {'closed','superseded'}:raise ReviewError('The selected PR is closed')
     if record['status']=='blocked':raise ReviewError(record['blocked_reason'])
     require_extended_head(record, snapshot)
     if (record.get('hook_chains') or any(record.get('review_requirements',{}).get('phases',{}).values())) and store is None:raise ReviewError('Current hook readiness requires the live owned store')
@@ -3058,7 +3130,7 @@ class GitHub:
         return self.gh('pr','view',number,'--repo',repo,'--json',
                        'id,number,url,state,headRefOid,headRefName,baseRefOid,baseRefName,mergeable,mergedAt,reviewDecision,mergeCommit,statusCheckRollup,changedFiles,isCrossRepository,headRepository,headRepositoryOwner')
 
-    def require_handoff_pull(self, raw, context, expected_pr, same_repository_required):
+    def require_handoff_pull(self, raw, context, expected_pr, same_repository_required, state='OPEN'):
         if not isinstance(raw, dict):
             raise ReviewError('Provider PR inspection is unavailable')
         fields = {'headRefOid': 'head', 'baseRefOid': 'base_oid',
@@ -3074,15 +3146,27 @@ class GitHub:
         head = (owner_name + '/' + repository_name).lower()
         if ({key: raw.get(key) for key in ('id', 'number', 'url')} != expected_pr
                 or type(raw.get('number')) is not int or raw['url'].lower() != identity_url
-                or raw.get('state') != 'OPEN' or any(raw.get(key) != context[value] for key, value in fields.items())
+                or raw.get('state') != state or any(raw.get(key) != context[value] for key, value in fields.items())
                 or head != self.head_repository
                 or (same_repository_required and raw.get('isCrossRepository') is not False)):
             raise ProviderHandoffChanged('The original open GitHub PR, repository, head or target base changed')
 
-    def snapshot(self,number,context,policy,*,expected_pr=None,same_repository_required=False):
+    def snapshot(self,number,context,policy,*,expected_pr=None,same_repository_required=False,inspect_current=False):
         raw=self.pull_view(number)
+        state = 'OPEN'
+        if inspect_current:
+            if (not isinstance(raw, dict) or raw.get('state') not in ('OPEN', 'CLOSED', 'MERGED')
+                    or not re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', str(raw.get('baseRefOid')))
+                    or any(not isinstance(raw.get(key), str) or not raw[key] for key in ('id', 'url'))):
+                raise ReviewError('Provider PR identity and state are unavailable')
+            state = raw['state']
+            if expected_pr is None:
+                expected_pr = {'id': raw['id'], 'number': number, 'url': raw['url']}
+            if state == 'MERGED':
+                # The target can advance on integration. Bind the second read to the first observed base.
+                context = {**context, 'base_oid': raw['baseRefOid']}
         if expected_pr is not None:
-            self.require_handoff_pull(raw, context, expected_pr, same_repository_required)
+            self.require_handoff_pull(raw, context, expected_pr, same_repository_required, state)
         if raw['headRefName']!=context['source_branch'] or raw['baseRefName']!=context['target_branch']:
             raise ReviewError('Provider PR branch identity differs from preflight')
         observed_owner = (raw.get('headRepositoryOwner') or {}).get('login', '')
@@ -3130,7 +3214,7 @@ class GitHub:
             cursor=new_cursor
         if expected_pr is not None:
             raw = self.pull_view(number)
-            self.require_handoff_pull(raw, context, expected_pr, same_repository_required)
+            self.require_handoff_pull(raw, context, expected_pr, same_repository_required, state)
             rollup = raw.get('statusCheckRollup')
             if (not isinstance(rollup, list) or any(not isinstance(check, dict) for check in rollup)
                     or 'reviewDecision' not in raw):
@@ -3175,7 +3259,7 @@ class GitHub:
 
 def new_record(snapshot,params):
     if not params['authorization'].get('pr'):raise ReviewError('Publication requires the direct owner invocation')
-    return {'schema':1,'identity':identity(snapshot),'snapshot_key':review_key(snapshot),'hook_key':hook_review_key(snapshot),'authorization':params['authorization'],'status':'pr-review-in-progress','pr':snapshot.get('pr'),'rounds':[],'operations':{},**({'require_exact_pair': True} if params.get('require_exact_pair') else {})}
+    return {'schema':1,'identity':identity(snapshot),'snapshot_key':review_key(snapshot),'hook_key':hook_review_key(snapshot),'authorization':params['authorization'],'status':'pr-review-in-progress','pr':snapshot.get('pr'),'rounds':[],'operations':{},**({'same_repository':snapshot['same_repository']} if 'same_repository' in snapshot else {}),**({'require_exact_pair': True} if params.get('require_exact_pair') else {})}
 
 def operation(record,key,request,result=None):
     record=deepcopy(record);ops=record.setdefault('operations',{});signature=digest(request)
@@ -3453,6 +3537,11 @@ def canonical_profile_prerequisite(root):
                 return None
         capabilities = json.loads(_profile_input(root, capability_path))
         discovered = _profile_discovery_paths(root, capabilities['inventory'])
+        if profile.get('flavor') == 'general':
+            solutions = {p.name for p in root.iterdir() if p.suffix.lower() in {'.sln', '.slnx'}
+                         and (p.is_file() or p.is_symlink())}
+            if solutions:
+                discovered.update(solutions | {'global.json'})
         inputs = profile['inputs']
         changed = []
         for relative in inputs.keys() | discovered:
@@ -3858,12 +3947,12 @@ def wait_for_ready_installation(store, wf):
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command',choices=['parameters','preflight','focused-feedback','prepare-handoff','prepare-review-round','init','observe','review','ready','receipt-read','merge-gate','merge-denial-preview','publication-recovery-preview','creation-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
+    parser.add_argument('command',choices=['parameters','preflight','snapshot','focused-feedback','prepare-handoff','prepare-review-round','init','observe','review','ready','receipt-read','merge-gate','merge-denial-preview','publication-recovery-preview','creation-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
     parser.add_argument('root',type=Path);parser.add_argument('--input',type=Path,required=True);parser.add_argument('--publication-id')
     parser.add_argument('--compact-receipts',type=Path,metavar='DIR',
                         help='Return compact readiness and retain the complete readiness output in DIR.')
     args=parser.parse_args(argv)
-    if args.command in {'final-validation', 'prepare-handoff'}:
+    if args.command in {'final-validation', 'prepare-handoff', 'snapshot'}:
         with offline_candidate_git():
             return dispatch(args)
     return dispatch(args)
@@ -3894,13 +3983,21 @@ def dispatch(args):
                 action = candidate_action
         explicit_source = 'source_checkout' in payload
         if explicit_source and args.command != 'prepare-handoff' and (not args.publication_id
-                or args.command in {'parameters','profile-maintenance','init','operation','review-reconcile'}):
+                or args.command in {'parameters','profile-maintenance','operation','review-reconcile'}):
             raise ReviewError('A source checkout selection applies to an existing exact review publication')
+        if explicit_source and args.command == 'init' and 'final_validation' not in payload:
+            raise ReviewError('Isolated initialization requires a final validation declaration for the existing publication')
         if explicit_source and {'package_root','run_overrides'} & payload.keys():
             raise ReviewError('An isolated review keeps the original package and overrides')
         if args.command=='parameters':result=parameters(payload.get('current_branch',ws.git(root,'symbolic-ref','--short','HEAD')),payload,root=root)
         elif args.command=='preflight':
-            result=existing_source_preflight(root,payload,args.publication_id) if explicit_source else preflight(root,payload)
+            if explicit_source:
+                with offline_candidate_git():
+                    result=existing_source_preflight(root,payload,args.publication_id)
+            else:
+                result=preflight(root,payload)
+        elif args.command=='snapshot':
+            result=provider_snapshot(root,payload,args.publication_id)
         elif args.command=='prepare-handoff':
             result=prepare_handoff(root,payload,args.publication_id)
         elif args.command=='focused-feedback':
@@ -4027,14 +4124,22 @@ def dispatch(args):
                         guard_creation_observation(record, snapshot)
                         verify_creation_repository(canonical, record, snapshot['pr'])
                     if args.command=='init':
-                        params=parameters(snapshot['source_branch'],payload,root=root)
+                        invocation = {'target_branch': snapshot['target_branch'], **payload} if explicit_source else payload
+                        params=parameters(snapshot['source_branch'],invocation,root=root)
                         if params['source_branch']!=snapshot['source_branch'] or params['target_branch']!=snapshot['target_branch']:raise ReviewError('Publication parameter/snapshot identity conflict')
+                        if explicit_source:
+                            grant = record['authorization']
+                            if (not isinstance(grant, dict) or grant.get('origin') != 'owner' or grant.get('pr') is not True
+                                    or grant.get('target_branch', snapshot['target_branch']) != snapshot['target_branch']
+                                    or params['merge_explicit'] and params['merge'] != grant.get('merge', False)
+                                    or 'require_exact_pair' in payload and payload['require_exact_pair'] != record.get('require_exact_pair', False)):
+                                raise ReviewError('Isolated final validation must retain the original owner publication grant')
                         retarget=bool(record and record['identity']['target_branch']!=snapshot['target_branch'])
                         result=reconcile(record,snapshot,retarget=params if args.publication_id else None) if record else new_record(snapshot,params)
                         result['publication_id']=key
                         state=store.load() if store.state.exists() else None
                         registry=(state or {}).get('run_registry') or {}
-                        run=matching_publication_run(registry,canonical,root,result,relative,attach=True)
+                        run=matching_publication_run(registry,canonical,root,result,relative,attach=not explicit_source)
                         if snapshot.get('state') not in {'CLOSED','MERGED'}:
                             bind_full_cycle_qualification(result,run,snapshot,payload,params)
                             if run and requires_director_merge_commit(run):
@@ -4048,12 +4153,14 @@ def dispatch(args):
                         if not record and snapshot.get('state') in {'MERGED', 'CLOSED'}:
                             result = reconcile(result, snapshot)
                         if prepared_review and 'review_requirements' not in result:result['review_requirements']=_frozen_review_requirements(store,prepared_review)
-                        if (record and not retarget and params['merge_explicit'] and result['status'] != 'merged'
+                        if (record and not explicit_source and not retarget and params['merge_explicit'] and result['status'] != 'merged'
                                 and params['authorization'] != result['authorization']):
                             result.setdefault('authorization_history',[]).append(deepcopy(result['authorization']))
                             result['authorization']=params['authorization']
                     else:
                         if not record:raise ReviewError('Initialize or select the existing publication record')
+                        if args.command!='observe' and (record['status'] in {'closed','superseded'} or (snapshot or {}).get('state')=='CLOSED'):
+                            raise ReviewError('Observe the closed PR before further publication work')
                         run=None
                         if args.command in {'ready','merge-gate','final-validation'} or fresh_merge:
                             if snapshot.get('state') not in {'CLOSED','MERGED'} and record.get('status')!='merged':
@@ -4154,7 +4261,7 @@ def dispatch(args):
                         raise ReviewError('Finish Full Cycle implementation before merging the PR')
                     run = matching_publication_run(registry, canonical, root, result, relative,
                                                    attach=args.command == 'init' and not explicit_source)
-                    if result['status'] not in {'blocked','merged'} and 'final_qualification' in result:
+                    if result['status'] not in {'blocked','merged','closed','superseded'} and 'final_qualification' in result:
                         bind_full_cycle_qualification(result,run,snapshot or result['identity'],
                             payload if args.command=='init' else {},params if args.command=='init' else None)
                     if args.command=='final-validation' and payload['final_validation']['action']=='cancel':
@@ -4166,7 +4273,9 @@ def dispatch(args):
                             if partial != result['final_validation']['attempts'][attempt_id].get('partial_results', []):
                                 raise ReviewError('Partial final validation receipts changed before cancellation')
                     carrier_write={relative:json.dumps(result,sort_keys=True,indent=2)+'\n'}
-                    if not run:
+                    if run and run.get('delivery',{}).get('status')=='externally-merged' and result['status'] not in {'closed','superseded'}:
+                        raise ReviewError('External delivery retains the closed original publication')
+                    if not run or run.get('delivery',{}).get('status')=='externally-merged':
                         store.commit(carrier_write)
                     elif run['delivery'].get('implementation') == 'in-progress':
                         run['delivery'].update(publication=relative, pr=result.get('pr'), order_completed=False)
@@ -4218,7 +4327,8 @@ def dispatch(args):
                     except (ReviewError, wf.WorkflowError, ws.RunError, OSError, subprocess.TimeoutExpired) as error:
                         result['worktree_cleanup'] = {'status': 'deferred', 'reason': str(error)}
             result={'publication_id':key,**result}
-            if (args.command in {'init', 'observe', 'review', 'inspection'}
+            if ((args.command in {'init', 'observe', 'review', 'inspection'}
+                 or args.command == 'final-validation' and action == 'record')
                     and 'final_validation' in result and snapshot.get('state') == 'OPEN' and snapshot.get('pr')):
                 try:
                     with offline_candidate_git():

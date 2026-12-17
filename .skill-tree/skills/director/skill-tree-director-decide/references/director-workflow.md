@@ -250,3 +250,26 @@ Obtain the release archive and the independently pinned bootstrap from the canon
 Use `target_branch` on an implementation route, plan assignment or managed selection to override the project integration branch for a single launch. Check the qualified ref, revision and any checkout mismatch warning in `plan-preview`. A managed launch requires the exact target checkout. Use the same frozen branch on resume. A missing target requires recovery before launch.
 
 The independent Skill Tree maintenance clone reads the Director service setting `.skill-tree/integration.json`. All maintenance projects share that pinned upstream branch. A product override affects only the selected product launch. Release updates still use the verified upstream main revision.
+
+## Revise and process Pending work
+
+Preview `project-route` with `operation: pending-revise`, the selected `project_id`, one P-ID in `task_ids` and the intended `topic`. Inspect the current topic, project, queue and source hash. The preview grants no write. With explicit direct project authority, use the returned input for the selected child helper `workflow-state.py pending-revise <project> --direct-project --input <request.json>`. The original intake batch remains immutable. Any frozen processing plan still requires matching source evidence.
+
+For one promotion, include any distinct Ready prerequisite T-IDs in `tasks[0].depends_on`. In `run-start`, set the assignment entry in `process_spec_sha256` to the digest of the approved task object without `parent_pending_ids`. Include priority and dependencies when present. For resolution, hash the exact object containing `selectors`, `dispositions` and an empty `tasks` list. All digests use SHA-256 over UTF-8 bytes from `json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + '\n'`.
+
+For a batch, follow the frozen intake receipt through processing.
+
+1. Preview and freeze an assignment with the approved intake and process effects, a stable `intake_batch_id`, ordered `items` and distinct symbolic item keys. Include the approved partition when applicable.
+2. Before `run-start`, construct the approved processing object with only `selectors`, `dispositions` and `tasks`. Use the original item keys in order for selectors, disposition keys and task parent lists. For a partition, use only primary members. Keep task keys, dependencies and the rest of each specification unchanged. Hash the resulting object using the rule above and supply the digest for the assignment.
+3. Dispatch intake. Inspect the returned Pending IDs and the recorded receipt with `run-status`. Convert the approved item keys in the three locations to the corresponding exact P-IDs. Dispatch processing with the current `expected_source_hash`. Inspect the recorded result before any further action. Arbitrary multi-selection supplies no frozen intake receipt.
+4. When a batch depends on an existing Pending item in the same queue, include the process-only prerequisite assignment in both `depends_on` and `intake_before_processing` on the batch assignment. Name the original P-ID in an item’s `pending_depends_on`. Select both assignments. Dispatch the batch intake first, then process the prerequisite and finally process the batch. Other dependency and write-scope checks remain in force.
+
+## Read project guidance and queue observations
+
+For `project-route` with `operation: skill-tree-clarify-tasks`, select distinct prioritized `task_ids`. Inspect the child, current queue digest and `clarify-start` input before continuing under the selected authority. The preview grants no launch. An intake route lists the ordered commands and objective fields. The caller allocates the original `OB-` UUID, supplies a null current digest on creation and retains the returned objective identity for later revisions.
+
+When a plan has no explicit target and no project integration setting, the default remains `develop` when available. Otherwise the planning adapter checks the local `refs/remotes/origin/HEAD` symbolic reference and the corresponding direct remote branch. Refresh tracking references before planning. An explicit missing target stays unavailable. Use repository-relative write paths without a trailing slash.
+
+Inspect `queue_observation` on dispatch and in the recorded status. Compare `frozen_sha256` with the observed pre-effect `current_sha256`. Unknown historical observations cannot establish an unchanged queue. A difference requires inspection and never bypasses the selected child source guard. Use `request_sha256` for the effective request and `wrapper_sha256` for dispatch replay. An expected update preview hold identifies the recipient and the active condition. Resolve the reported condition before repeating the preview.
+
+A general project with a single root solution and `global.json` can expose the `dotnet-test` unit recipe. The recipe uses `--no-restore` and requires existing restored dependencies. Discovery reads inputs without running project code. Several solutions require an explicit choice through a declared validation recipe. Resolve the workspace descriptor field `setup_entry` relative to the service directory `.skill-tree/.director`.

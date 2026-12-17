@@ -108,5 +108,60 @@ class EventTests(unittest.TestCase):
             self.assertRaises(PermissionError, box.add, event(2))
 
 
+def measurement(owner, **changes):
+    record = {k: owner[k] for k in ('scope', 'event', 'delivery', 'candidate', 'attempt')}
+    record.update({k: owner['items'][0][k] for k in ('criterion', 'goal')})
+    record.update(source='device', finding='failure', symptom=ref('back gesture'),
+                  observation=ref('one'), check=ref('navigation'))
+    return dict(record, **changes)
+
+
+class Corroboration(unittest.TestCase):
+    def setUp(self):
+        self.shadow = runpy.run_path(str(SCRIPTS / 'feedback-investigation.py'))['shadow']
+        self.fix = event(1, items=[item('back', result='comment')])
+        self.record = measurement(self.fix)
+
+    def alerts(self, *records, events=None):
+        stream = dict(scope=scope(), consent=True, events=events or [self.fix], verification=list(records))
+        return self.shadow(stream)['thresholds'][5]
+
+    def test_device_and_test_failures_stay_separate(self):
+        for source in ('device', 'test'):
+            hit, = self.alerts(dict(self.record, source=source))
+            self.assertEqual(hit['failed_revisions'], 0)
+            self.assertEqual(hit['reasons'], ['recorded-failure'])
+            self.assertEqual(hit['verification'][0]['checks'][0]['source'], source)
+            self.assertEqual(hit['verification'][0]['event'], self.fix['event'])
+        objection = event(1, items=[item('back', cue='objection')])
+        hit, = self.alerts(self.record, events=[objection])
+        self.assertEqual(hit['failed_revisions'], 1)
+        self.assertEqual(hit['reasons'], ['objection', 'recorded-failure'])
+
+    def test_repeated_log_findings_require_distinct_observations(self):
+        one = dict(self.record, source='log', finding='actionable-warning')
+        two = dict(one, observation=ref('two'), check=ref('other-check'))
+        self.assertFalse(self.alerts())
+        self.assertFalse(self.alerts(one, one))
+        self.assertFalse(self.alerts(one, dict(two, symptom=ref('other symptom'))))
+        self.assertFalse(self.alerts(one, dict(two, candidate=ref('earlier build'))))
+        hit, = self.alerts(one, two, two)
+        self.assertEqual(hit['reasons'], ['repeated-warning'])
+        self.assertEqual([x['check'] for x in hit['verification'][0]['checks']], [one['check'], two['check']])
+        self.assertRaises(ValueError, self.alerts, one, dict(one, check=ref('forged')))
+
+    def test_wrong_build_ineligible_provenance_and_resets(self):
+        for field in ('event', 'criterion', 'goal', 'delivery', 'attempt', 'candidate', 'scope', 'finding'):
+            value = {'scope': scope(artifact=ref('other')), 'goal': 2, 'delivery': 2, 'finding': 'clear'}
+            self.assertFalse(self.alerts(dict(self.record, **{field: value.get(field, ref('other'))})))
+        for patch in (dict(origin='assistant'), dict(context='quoted')):
+            self.assertFalse(self.alerts(self.record, events=[dict(self.fix, **patch)]))
+        for result in ('approved', 'progress', 'change', 'unknown'):
+            reset = event(2, items=[item('back', goal=2, result=result)])
+            self.assertFalse(self.alerts(self.record, events=[self.fix, reset]))
+        for patch in (dict(source='owner'), dict(raw='private log'), dict(delivery=True)):
+            self.assertRaises(ValueError, self.alerts, dict(self.record, **patch))
+
+
 if __name__ == '__main__':
     unittest.main()

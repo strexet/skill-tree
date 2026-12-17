@@ -95,5 +95,69 @@ class Pilot(unittest.TestCase):
         self.assertRaises(ValueError, freeze, self.plan)
 
 
+def engineering():
+    cases, ratings = [], []
+    # Observed overlap, conditional question, failed CI, recheck, and two late corrections.
+    for index, (symptom, basis, inspect, seconds) in enumerate([
+            (True, 'none', True, None), (False, 'none', False, None),
+            (True, 'check', True, None), (False, 'none', None, None),
+            (False, 'none', True, 43200), (False, 'none', False, 43201)]):
+        p = index // 3
+        scope = F['scope'](project=ref(p), run=F['identity']('SS', 1 if not p else index))
+        criterion = item(index, result='comment')
+        events = [event(1, items=[criterion], scope=scope)]
+        if seconds:
+            events.append(event(2, items=[item(index)], scope=scope))
+        first = dict(event=events[0]['event'], criterion=criterion['criterion'], symptom=symptom, basis=basis)
+        cases.append(dict(id=ref(index), events=events, first=first, consent=True, scope=scope,
+                          elapsed=[1, seconds] if seconds else [1]))
+        votes = [dict(reviewer=ref(('r', j)), inspect=inspect, harm=None, actionable=None) for j in (0, 1)]
+        ratings.append(dict(id=ref(index), blind=True, consent=True, votes=votes, minutes=0, self_report=None))
+    return dict(cases=cases, synthetic=True, previous_projects=[]), ratings
+
+
+class Early(unittest.TestCase):
+    def test_windows_and_independent_labels(self):
+        plan, votes = engineering()
+        report = P['compare_early'](plan, P['freeze_early'](plan), votes)
+        self.assertFalse(report['automatic'])
+        all_rows = report['overall']
+        self.assertEqual((all_rows['cases'], all_rows['unresolved']), (6, 1))
+        self.assertEqual(report['without_largest_run']['cases'], 3)
+        self.assertEqual(report['by_project'][ref(0)]['first']['strict-1']['misses'], 1)
+        for n in (1, 2, 3, 5):
+            first, window = all_rows['first'], all_rows['12h']
+            self.assertEqual(first[f'prior-{n}']['hits'], 0)
+            self.assertEqual(first[f'broad-{n}']['hits'], 2)
+            self.assertEqual(first[f'strict-{n}']['hits'], 1)
+            self.assertEqual(window[f'prior-{n}']['hits'], int(n == 1))
+            self.assertEqual(window[f'broad-{n}']['misses'], int(n != 1))
+            self.assertEqual(window[f'strict-{n}']['false_alarms'], 0)
+        votes[2]['votes'][0]['inspect'] = False
+        disputed = P['compare_early'](plan, P['freeze_early'](plan), votes)['overall']
+        self.assertEqual(disputed['unresolved'], 2)
+        self.assertEqual(disputed['first']['strict-1']['unresolved_alerts'], 1)
+
+    def test_no_later_evidence_leakage_or_duplicate_labels(self):
+        plan, votes = engineering()
+        pin = P['freeze_early'](plan)
+        plan['cases'][0]['first']['basis'] = 'failure'
+        self.assertRaises(ValueError, P['compare_early'], plan, pin, votes)
+        for edit in ('repeated', 'wrong-criterion', 'previous', 'quoted', 'consent'):
+            plan, votes = engineering()
+            case = plan['cases'][0]
+            if edit == 'repeated':
+                plan['cases'][1] = dict(case, id=ref('copy'))
+            if edit == 'wrong-criterion':
+                case['first']['criterion'] = ref('other')
+            if edit == 'previous':
+                plan['previous_projects'].append(case['scope']['project'])
+            if edit == 'quoted':
+                case['events'][0]['context'] = 'quoted'
+            if edit == 'consent':
+                case['consent'] = False
+            self.assertRaises(ValueError, P['freeze_early'], plan)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -60,6 +60,37 @@ class Signals(unittest.TestCase):
         self.assertEqual(candidate['criterion'], item()['criterion'])
         self.assertEqual(candidate['latest_event'], c['event'])
 
+    def test_packaging_and_later_deliveries_do_not_move_a_complaint(self):
+        old = event(1, items=[item(cue='regression', result='comment')])
+        pending = event(2, origin='assistant')
+        again = event(3, 1, items=[item(cue='objection', result='comment')])
+        later = event(4, 2)
+        alert, = replay(old, pending, again, later)[1]
+        for field in ('scope', 'delivery', 'candidate', 'attempt'):
+            self.assertEqual(alert[field], old[field])
+        self.assertEqual([x['event'] for x in alert['trace']], [r['event'] for r in (old, again, later)])
+        self.assertEqual(alert['trace'][-1]['attempt'], later['attempt'])
+        self.assertEqual(alert['trace'][-1]['reasons'], ['stalled'])
+        second, = replay(event(1), event(2), event(3))[2]
+        self.assertEqual(second['candidate'], event(2)['candidate'])
+        self.assertEqual([x['reasons'] for x in second['trace']], [[], ['stalled'], ['stalled']])
+
+    def test_distinct_causes_survive_grouping_and_scoring(self):
+        install, back = replay(event(1, items=[item('install'), item('back')]))[1]
+        group, = signals['group_by_run']([install, back])
+        self.assertEqual(group['episodes'], [install, back])
+        compare = signals['match_causes']
+        wrong = dict(hits=0, false_alarms=1, misses=1)
+        self.assertEqual(compare([install], [back]), wrong)
+        self.assertEqual(compare([install, back], [back]), dict(hits=1, false_alarms=1, misses=0))
+        for key in ('delivery', 'goal', 'candidate', 'attempt'):
+            self.assertEqual(compare([dict(back, **{key: event(2).get(key, 2)})], [back]), wrong)
+        for key in scope():
+            other = dict(back, scope=scope(**{key: fixture['ref']('other')}))
+            self.assertEqual(compare([other], [back]), wrong)
+            self.assertEqual(len(signals['group_by_run']([back, other])),
+                             2 if key in ('project', 'queue', 'run') else 1)
+
     def test_closed_candidates_only_in_history(self):
         session = Session(scope(), permitted=lambda: True)
         session.add(event(1, items=[item(cue='regression')]))
