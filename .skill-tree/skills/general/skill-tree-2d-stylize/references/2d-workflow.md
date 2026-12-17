@@ -118,3 +118,11 @@ Run `review` with the exact `plan` pin to get the candidate identity and require
 In the standalone art gate, provide `base_revision` to resolve the indexed base revision's accepted findings. The report's `candidate` must reproduce the selected base hash if supplied as `findings.prior`. Verified expansion translates whole-image regression regions by the recorded offset.
 
 Provider dispatch uses staged input bytes. The command adapter receives the staged inputs in `request`. The host operator receives staged inputs in `dispatch.execution` from the exact claim. The prepared request retains the original pins and the claim records an execution hash. Reopening retains terminal evidence and reports stale pins when the original files change.
+
+## Develop concepts from a brief
+
+Save a ready creation brief and pass the pinned file and exact draft prompt to `--provider-run`. Generate at least two alternatives at the intended size. Keep the same brief and ordered references across attempts.
+
+Run `--concepts` with the `brief` pin, `subject` (`character`, `object` or `location`), `options`, zero-based `selected` index and selection `reason`. Each option identifies a provider output with `attempt`, `request_sha256`, zero-based `output` and the matching `image` pin. Add `notes` with observations for `silhouette`, `action`, `composition`, `value`, `color` and `focus`. Inspect the images at target size before choosing. Save the comparison with `--save`.
+
+Add provider capabilities and settings to the returned `refine` specification. Generate the detail pass with the selected base. Repeat the comparison with the new provider output as `final` without notes. Include `checks` with an observed `pass` or `fail` for `silhouette`, `focus`, `material`, `contact`, `detail` and, for characters, `anatomy`. Save a successful detailed draft separately. Owner approval remains a separate decision.
