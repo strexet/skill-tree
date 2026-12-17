@@ -22,7 +22,7 @@
     "scripts/decision-governance.py": "e74ed24014d8ac9b8d7ce4c750906bf2e9f6a7b87bdd340ac5b664a000ab3bd3",
     "scripts/decision-orchestration.py": "0bf087c78e537da2538dcc7b6b8bf38aba3e2eb78d67a5edb10fe992151b3b84",
     "scripts/inspect-unity-repository.py": "794230aca0f338a9d5a6ce7dd62df2016c9d13fb9622174429f9188225fb78e9",
-    "scripts/run-workspaces.py": "4d85bf8c5a4056fc1d35c68706494fbcff60fa8a336e60dda9c083bfb948afc7",
+    "scripts/run-workspaces.py": "99b05b80c9dc22a9f5237ee3d84c39baee77f0573fb117f3b5d9b2f6ac7638ca",
     "scripts/validate-document-rules.py": "1745a2bbe090e67c79ea787f60cb9467b5d14be27c95f93355f54cc79f39b534",
     "scripts/whats-next.py": "eb1e4f5bc5c5f5c3d70fb312edec043cb57408f84263f3308c00aed8bb0ff502",
     "scripts/workflow-state.py": "965043d2d653ed92a2f9dfcda1e0d0c5389d198e8643c91d1a905e12875b9c60"

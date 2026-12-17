@@ -1855,7 +1855,8 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
         self.assertFalse(wf.history(wf.Store(self.root, neutral=True), first)[0]['evidence'][0]['available'])
         with self.assertRaisesRegex(ws.RunError,'Unknown run ID|partially closed'):
             selected.load()
-        fresh = self.start(remaining[0],worktree=str(self.base/'fresh'))
+        # Numbered snapshot titles share a slug. Keep the original branch for its accepted work.
+        fresh = self.start(remaining[0], branch='test/resume-partial-snapshot', worktree=str(self.base/'fresh'))
         self.assertEqual(wf.Store(self.root,fresh['id']).load()['active_run']['id'],fresh['id'])
 
     def test_partial_finish_retries_original_fenced_transaction_after_locator_retirement(self):
