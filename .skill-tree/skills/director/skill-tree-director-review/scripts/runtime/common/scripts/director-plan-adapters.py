@@ -93,6 +93,16 @@ class PlanSources:
                                 'A Director target needs a direct branch ref')
                 return {**evidence, 'ref': ref, 'head': result.stdout.decode().strip(),
                         'warning': 'checkout-target-mismatch'}
+        if override is None and not (Path(root)/'.skill-tree/integration.json').exists():
+            # Only use a local, direct remote-tracking branch named by origin/HEAD.
+            origin = self.D.WS.local_git(root, 'symbolic-ref', '--quiet', '--no-recurse',
+                                         'refs/remotes/origin/HEAD', accepted=(0, 1))
+            ref = origin.stdout.decode().strip()
+            prefix = 'refs/remotes/origin/'
+            if (not origin.returncode and ref.startswith(prefix) and ref != prefix+'HEAD'
+                    and self.D.WS.local_git(root, 'symbolic-ref', '--quiet', ref, accepted=(0, 1)).returncode
+                    and not self.D.WS.local_git(root, 'rev-parse', '--verify', '--quiet', ref+'^{commit}', accepted=(0, 1)).returncode):
+                return self._target(root, ref[len(prefix):], checkout_ref, checkout_head)
         # A non-launch assignment can still inspect its registered checkout.
         return {**evidence, 'ref': checkout_ref, 'head': checkout_head, 'warning': 'target-unavailable'}
 
@@ -287,6 +297,24 @@ class DirectorPlans:
         sources = PlanSources(self.D, self.O, self.C, registry, bindings)
         compiled = self.C.compile_plan(registry, objective, request, sources.qualify, sources.pin, sources.child_task, self.D.WF)
         sources.validate_write_paths(self.registry.root, compiled['plan'])
+        # A prior revision keeps its original comparison point, including legacy plans without one.
+        prior = ledger['plans'].get(self.O._plan_key(request['plan_id'], request['plan_revision']))
+        if prior is None:
+            queues = {}
+            for spec in compiled['plan']['assignments']:
+                area = spec['area']
+                if area['queue_id'] not in queues:
+                    root = sources.root(area)
+                    future = self.D._safe_path(root, '.skill-tree/documents/future.md')
+                    queues[area['queue_id']] = self.D.WF.file_hash(future)
+                    self.D._require(self.D._sha(queues[area['queue_id']]), 'The selected child queue is unavailable')
+        else:
+            queues = prior.get('frozen', {}).get('queue_sha256s')
+        if queues is not None:
+            compiled['plan']['queue_sha256s'] = deepcopy(queues)
+            compiled['sha256'] = self.C.digest(compiled['plan'])
+            for brief in compiled['briefs'].values():
+                brief['plan_sha256'] = compiled['sha256']
         preview = {**compiled, 'objective_current': objective['revision']['sha256'] == ledger['current']['sha256']}
         claims = self._dispatch_claims(registry, bindings, compiled)
         if claims:

@@ -172,6 +172,13 @@ function workflowState(root){
 function unfinishedRun(run){
  if(!run)return false;
  const delivery=run.delivery||{},authorization=delivery.authorization||{};
+ if(delivery.status==='externally-merged'){
+  const tasks=run.completed_ids,records=delivery.external_deliveries;
+  return !(run.phase==='completed'&&delivery.implementation==='completed'&&delivery.order_completed===true
+   &&Array.isArray(tasks)&&tasks.length&&records&&Object.keys(records).length===new Set(tasks).size
+   &&tasks.every(id=>['commit','merge_commit','target_head'].every(key=>typeof records[id]?.[key]==='string'
+    &&/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(records[id][key]))));
+ }
  if(run.reviewed_local_delivery&&delivery.publication==='not-requested'){
   return !(delivery.implementation==='completed'&&delivery.order_completed===true&&['review-ready','merged'].includes(delivery.status));
  }

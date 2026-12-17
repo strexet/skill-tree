@@ -16,7 +16,7 @@ Count discovery, expansion, repeated retrieval, corrections and delegated reads 
 
 ## Process Pending
 
-Before requesting plan review, run `workflow-state.py process <repository> --standalone --preflight --input <proposal.json>`. Use the same exact selection and source guard intended for the writer. Resolve all reported wording, dependency, validation and recipe issues and repeat the preview. The returned contracts use provisional task and processing IDs. The projection includes required post-processing holds and lists changes to existing parent contracts. A configured clarification uses the same marker for the preview and guarded publication.
+Before requesting plan review, run `workflow-state.py process <repository> --standalone --preflight --input <proposal.json>`. Use the same exact selection and source guard intended for the writer. Resolve all reported wording, dependency, validation and recipe issues and repeat the preview. With no explicit controller, preflight and reviewed application select only the queue, even with multiple active controllers. The guarded writer uses the exact task and processing IDs from the reviewed proposal. An unreviewed invocation allocates independent IDs. The projection includes required post-processing holds and lists changes to existing parent contracts. A configured clarification uses the same marker for the preview and guarded publication.
 
 Use a Pending orchestration context with `purpose: processing`. Submit the complete proposal as `processing_proposal` to `orchestration-plan` with the returned `proposal_sha256` as `plan_digest`. The plan admission verifies the proposal before a review actor can receive work. After acceptance, run the ordinary `process` command with the same input and `--proposal-sha256 <reviewed digest>`. The writer checks the live source, dependencies, recipes and task contracts under the canonical writer. Existing plugin, clarification and authority requirements still apply.
 
@@ -95,3 +95,13 @@ When the owner selects a legacy Backlog finding for closure, compare the exact B
 ## Cross-session decision verification
 
 Before treating an earlier owner decision as open, inspect the canonical queue through `decision-trace` with the original Pending ID, topic or recorded source. Consult the processing receipt, remaining prerequisites and delivery record. Report an unverified outcome as unknown. A later owner decision can lead to separate work outside an earlier pull request.
+
+## Resume and revise a clarification
+
+Keep the original `task_ids` and current session and queue guards. After partial completion, `clarify-resume` lists proven historical members in `completed_task_ids`. Edit only live members. Confirmation still binds the original scope and retained fingerprints. Missing tasks without completion evidence block changes.
+
+In `clarify-revise`, each selected task can include an integer `priority` for an unclaimed Ready task. Document order breaks ties. Use top-level `applied_answers` with distinct question IDs only when the revision applies the corresponding current manual decisions to bound fields. Other affected answers and dependent decisions require rechecking. A semantic change always requires a fresh clarity check and confirmation. Inspect `task_revisions[-1].stale_sessions` for other affected session IDs and task IDs. Resume each affected hold before admission.
+
+For Git-backed facts in `clarify-round`, supply `path`, `sha256`, full `git_ref` such as `refs/remotes/origin/develop` and the inspected `commit_oid` in each source. Refresh remote tracking data before inspection. The local ref, commit and blob must still match. Omit both Git fields for ordinary checkout evidence.
+
+An explicit manual session can preserve an advance instruction to record owner answers without another wording review. Record every answer as `submitted-answer`. For `clarify-confirm`, include the normal scope and fingerprint guards and evidence with `kind: advance-owner-answers`, the owner message `reference`, `instruction: record-without-reconfirmation` and `answers` mapping each question ID to the exact submitted text. The record retains `wording_approved: false`. Required interviews, processing and delegated decisions retain separate acceptance rules.

@@ -112,6 +112,16 @@ Use `partial-delivery-preview` with the archived run ID and an exact `target_bra
 
 For new delivery, use a clean source branch with the sealed accepted tip. Review and verify the full diff through the pull request cycle. Keep the historical partial result and released task scope intact.
 
+## Delivery through another PR or a verified target
+
+Observe the exact closed PR before linking a replacement. A closed PR retains the original publication and leaves the merge order incomplete. From the canonical checkout use `workflow-state.py record-external-delivery <canonical-root> --run-id WR-<uuid> --input delivery.json`. Provide the queue `expected_source_hash` and optionally a nonempty `task_ids` subset of the completed run. Fetch the exact source, receiving and target commits first.
+
+- Provide `receiving_publication_id` and `expected_publication_sha256` for the receiving PR. Core checks the original repository, remote, target and actual receiving head. The PR keeps the existing owner and review grant. After all task commits reach the same receiving PR, the closed publication records `superseded_by`. Use `task-status` to inspect each association.
+- Provide `merge_commit` for external integration. Core verifies the full commit ID against the live target and every selected task revision. A verified merged receiving publication also supplies the integration commit. Only verified integration of all completed tasks sets `externally-merged`. The external receipt grants no Core review.
+- For a cherry-pick, map each affected task ID to the full replacement commit in `receiving_commits`. Both single-parent commits must have identical nonempty changes to paths, modes and blobs. A matching title or trailer alone cannot establish equivalence.
+
+To retire a closed or superseded worktree, use `cleanup-worktree` with the exact canonical root, run ID and input `{"archive":{"kind":"remote"}}`, or supply `{"archive":{"kind":"bundle","path":"/absolute/archive.bundle","sha256":"<digest>"}}`. Preserve the exact branch and head in the remote or a self-contained bundle. A missing checkout also requires `external_removal` as described below. For a recovered checkout, first request a separate inspection with `{"inspect_ownership":{"worktree":"/absolute/checkout","reference":"<evidence>"}}`. A changed registration, active maintenance, unresolved stop or dirty checkout prevents removal. Retirement preserves original receipts and never records a merge.
+
 ## Post-merge worktree cleanup
 
 Verified local and controller-linked provider delivery evaluate cleanup after saving the merge result. New controller provisioning records a creation token in the linked Git administrative directory and the run checkpoint. Cleanup requires the matching token, run locator, source branch and head, and current target reachability. Existing or recovered worktrees without qualifying creation evidence are retained.
@@ -185,3 +195,29 @@ The canonical `.skill-tree/integration.json` accepts one `integration_branch` va
 ### Extend an existing checkout
 
 Use `extend-cycle` to admit owner-selected work on an independently authorized Full Cycle. Keep the exact run ID, checkout, target and publication. Confirm the reviewed queue and new dependency claims. Resume the resulting snapshot with `advance`. A changed head or competing claim requires another preview. Ordinary Implement All uses the existing `admit-task` route.
+
+## Recover reservations and review changed paths
+
+For a reserved standalone launch interrupted during provisioning, inspect `runs`, the original checkout and the installation lock. Wait for the current writer. Retry the original guarded request without changing the branch, worktree, target, scope or instruction. For an original unguarded standalone launch, include the inspected exact `resume_run_id` on retry. Do not remove locks or replace claims.
+
+Inspect `outside_touch` in the `implemented` and `complete` results. A warning identifies changed files outside the declared paths. The original task boundaries and scoped commit checks still apply. For a scoped commit, optional `commit_body` accepts nonblank text up to 8192 UTF-8 bytes with LF line breaks. Keep reserved task trailers out of the body and use `commit_trailers` for approved trailers. Hidden installations require neutral text. Recovery requires the original completion request.
+
+For standalone maintenance with several controllers, use `refresh --standalone` or `audit --standalone` with the inspected `expected_source_hash`. Supply the normal scope, sources, checks and coverage gaps for an audit. Both commands rebuild the queue index while preserving controller selection, claims and progress.
+
+## Bind an after hook to a task
+
+Use the installed operation path for `package_root` and the matching bundled `scripts/workflow-state.py hook-start <project> --input <request.json>`. Replace the example identities, paths, hash and mode with the inspected scope and actual authority. The explicit Manual example uses a task context and an independent event ID.
+
+```json
+{
+  "request_id": "after-counter",
+  "package_root": "/project/.agents/skills/skill-tree-implement-next-future-task",
+  "event": {"id":"counter-delivered","operation":"skill-tree-implement-next-future-task","anchor":"after"},
+  "context": {"kind":"task","id":"selected-counter","task_ids":["T-c307621d-21db-48ad-b29a-af40955e4d4e"]},
+  "expected_source_hash": "6da13c314d7f45ebf5f135d5aa1e8e0a5f8c1246817b8231cdfa6c58e8c53f6b",
+  "mode": "manual",
+  "executor": {"id":"host-worker","context_id":"counter-implementation"}
+}
+```
+
+Include the actual `run_id` in context for a linked controller and use the registered checkout. After completion, the after boundary can bind the original successful task outcome. A supplied body must match the retained content fingerprint. Missing evidence, a cancelled task or an unverified replacement cannot restore a task or authorize a new implementation.

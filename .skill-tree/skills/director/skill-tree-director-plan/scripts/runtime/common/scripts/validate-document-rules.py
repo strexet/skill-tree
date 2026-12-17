@@ -17,9 +17,40 @@ def prose(text):
     clean=text
     def mask(match):return re.sub(r'[^\n]',' ',match[0])
     for pattern in patterns:clean=re.sub(pattern,mask,clean,flags=re.S)
+    clean=re.sub(r'«[^«»\n]*»|\bI/O\b',mask,clean)
     # Link labels remain prose; only destinations are literal identifiers.
     clean=re.sub(r'(?<=\])\([^\n)]*\)',mask,clean)
     return clean
+
+def explicit_context(clean,match):
+    """Recognize local noun phrases without inferring subjects across sentences."""
+    word=match[0].lower()
+    if word=='this':
+        # A demonstrative determiner can name an entity directly. Keep standalone
+        # subjects and verb phrases visible to the reviewer.
+        return bool(re.match(r'[ \t]+(?:command|task|run|file|branch|project|'
+                             r'check|change|rule|case|request|path|step|document|repository|queue|'
+                             r'operation|report|record|field|value|example|method|function|section|'
+                             r'PR|commit|worktree|workflow|item|package|test)\b',clean[match.end():],re.I))
+    if word not in {'it','them','their','itself'}:
+        return False
+    clause=re.split(r'[.!?;:\n]',clean[max(0,match.start()-200):match.start()])[-1].strip()
+    if word=='itself':
+        return bool(re.search(r'\b(?:the|a|an|no|each|this)\s+[\w-]+(?:\s+[\w-]+){0,2}$',clause,re.I))
+    # Only the object before a short connector can supply a local antecedent.
+    # Reject coordinated objects and retain a diagnostic for a missing object.
+    linked=re.fullmatch(r'(.+?)(?:,?\s+(?:and|then|before|after|when|while)\s+[\w-]+'
+                        r'|\s+(?:with|without|by|from|for|to|in|into|on))',clause,re.I)
+    if not linked or re.search(r'\b(?:and|or)\b',linked[1],re.I):
+        return False
+    words=linked[1].lower().split()
+    if len(words)<2 or (len(words)<4 and words[0] in {'the','a','an','this'}):
+        return False
+    noun=words[-1]
+    if not re.fullmatch(r'[a-z][\w-]*',noun) or PRONOUNS.fullmatch(noun):
+        return False
+    plural=noun.endswith('s') and not noun.endswith(('ss','us','is'))
+    return plural if word in {'them','their'} else not plural
 
 def diagnostics(text,path=None):
     clean=prose(text);result=[]
@@ -30,10 +61,12 @@ def diagnostics(text,path=None):
         result.append(value)
     for match in NON_ENGLISH.finditer(clean):add('english-prose','error','English prose required',match.start(),match.end())
     for match in PRONOUNS.finditer(clean):
+        if explicit_context(clean,match):continue
         # Unquoted title-case labels require review rather than automatic rejection.
         label=match[0][0].isupper() and match[0].lower() in {'my','your','our'} and re.match(r' +[A-Z][a-z]+',clean[match.end():])
         add('explicit-entity','warning' if label else 'error','Explicit entity required: '+match[0],match.start(),match.end())
     for match in DEMONSTRATIVES.finditer(clean):
+        if explicit_context(clean,match):continue
         # Relative clauses and complementizers are grammatical rather than ambiguous subjects.
         previous=clean[:match.start()].rstrip()
         if match[0].lower()=='that' and previous and previous[-1] not in '.!?:\n':continue
