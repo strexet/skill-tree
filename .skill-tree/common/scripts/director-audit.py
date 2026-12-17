@@ -888,7 +888,7 @@ def main():
     parser.add_argument('--input', type=Path)
     args = parser.parse_args()
     if args.command in ('feedback-shadow', 'feedback-investigate'):
-        feedback = D.WF.owned_module('director_feedback', HERE / 'feedback_investigation.py')
+        feedback = D.WF.owned_module('director_feedback', HERE / 'feedback-investigation.py')
         try:
             request, _ = feedback.read_private(args.input)
             if args.command == 'feedback-shadow':

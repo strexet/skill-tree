@@ -7,7 +7,7 @@ import unittest
 
 
 SCRIPTS = Path(__file__).resolve().parents[1] / 'common/scripts'
-Session = runpy.run_path(str(SCRIPTS / 'feedback_events.py'))['Session']
+Session = runpy.run_path(str(SCRIPTS / 'feedback-events.py'))['Session']
 
 
 def ref(value):
