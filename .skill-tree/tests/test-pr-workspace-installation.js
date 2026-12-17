@@ -1,6 +1,6 @@
-const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process');
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{runFixture}=require('./fixture-process.js');
 const core=path.resolve(__dirname,'..'),cli=path.join(core,'bin/install.js');
-function run(command,args,options={}){const r=spawnSync(command,args,{encoding:'utf8',timeout:30000,...options});assert.equal(r.status,0,r.stdout+r.stderr);return r.stdout;}
+function run(command,args,options={}){const r=runFixture(command,args,{encoding:'utf8',timeout:30000,...options});assert.equal(r.status,0,r.stdout+r.stderr);return r.stdout;}
 function write(root,rel,value){const p=path.join(root,rel);fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,typeof value==='string'?value:JSON.stringify(value));}
 for(const flavor of ['general','web','unity'])test(`installed ${flavor} PR/controller packages execute without source or sibling packages`,t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'skill-tree-pr-installed-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
