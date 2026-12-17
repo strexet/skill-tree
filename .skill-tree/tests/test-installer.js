@@ -3,7 +3,7 @@ const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { spawnSync } = require("node:child_process");
+const { runFixture } = require("./fixture-process.js");
 const test = require("node:test");
 const { filesAt } = require("../lib/installation.js");
 
@@ -16,7 +16,7 @@ function tmpdir() {
 
 function run(args, options = {}) {
   if(!args.includes("--help")&&!args.includes("--list")&&!args.includes("--flavor"))args=["--flavor","general",...args];
-  return spawnSync(process.execPath, [cli, ...args], {
+  return runFixture(process.execPath, [cli, ...args], {
     cwd: root,
     text: true,
     encoding: "utf8",
@@ -132,9 +132,9 @@ test("owned manager regenerates only a missing registered AGENTS.md", () => {
   const bridge = path.join(target, "AGENTS.md");
   const state = path.join(target, ".skill-tree/documents/future.json");
   const owned = path.join(target, ".agents/skills", name, "SKILL.md");
-  const local = (...args) => spawnSync(process.execPath, [path.join(target, ".skill-tree/installation/manager.js"), ...args],
+  const local = (...args) => runFixture(process.execPath, [path.join(target, ".skill-tree/installation/manager.js"), ...args],
     { cwd: target, encoding: "utf8", timeout: 15000 });
-  const workflow = (...args) => spawnSync("python3", ["-B", path.join(target, ".agents/skills", name, "scripts/workflow-state.py"), ...args],
+  const workflow = (...args) => runFixture("python3", ["-B", path.join(target, ".agents/skills", name, "scripts/workflow-state.py"), ...args],
     { cwd: target, encoding: "utf8", timeout: 15000 });
   const output = result => result.stdout + result.stderr;
   function inventory(directory = target, relative = "", result = {}) {
@@ -159,7 +159,7 @@ test("owned manager regenerates only a missing registered AGENTS.md", () => {
     const begin = original.indexOf("<!-- BEGIN skill-tree-skills -->");
     assert(begin >= 0);
     const generated = original.slice(begin);
-    assert.equal(spawnSync("git", ["init", "--quiet", target]).status, 0);
+    assert.equal(runFixture("git", ["init", "--quiet", target]).status, 0);
     fs.mkdirSync(path.dirname(state), {recursive:true});
     fs.writeFileSync(path.join(path.dirname(state), "future.md"),
       "# Future Work\n\n## Pending Task Format\n\n## Pending Queue\n\n## Prioritized Next Changes\n\n## Backlog\n");
@@ -254,7 +254,7 @@ test("owned manager regenerates only a missing registered AGENTS.md", () => {
         } else writeFile(staged, "Damaged staged file.\\n");
       };
     `);
-    const regenerateWithFault = (env = process.env) => spawnSync(process.execPath,
+    const regenerateWithFault = (env = process.env) => runFixture(process.execPath,
       ["--require", fault, path.join(target, ".skill-tree/installation/manager.js"), "--regenerate-agents"],
       { cwd: target, encoding: "utf8", timeout: 15000, env });
     result = regenerateWithFault();
@@ -411,7 +411,7 @@ for (const [name, mode] of [["skill-tree-work-through-next", "next"], ["skill-tr
           fs.writeFileSync(input, JSON.stringify(payload));
           args.push("--input", input);
         }
-        const result = spawnSync("python3", args, { cwd: target, encoding: "utf8" });
+        const result = runFixture("python3", args, { cwd: target, encoding: "utf8" });
         assert.equal(result.status, 0, result.stdout + result.stderr);
         return JSON.parse(result.stdout);
       }
@@ -447,7 +447,7 @@ test("explicit local source accepts the reorganized repository root", () => {
   } finally { fs.rmSync(target, { recursive: true, force: true }); }
 });
 test('root shell launcher exposes the composed logical catalog and PowerShell points to the owned entrypoint',()=>{
- const result=spawnSync('sh',[path.join(root,'../install.sh'),'--list'],{encoding:'utf8',timeout:10000});assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/Flavors: general, web, unity/);assert.match(result.stdout,/skill-tree-work-through-next/);assert.match(fs.readFileSync(path.join(root,'../install.ps1'),'utf8'),/\.skill-tree\/bin\/install\.js/);
+ const result=runFixture('sh',[path.join(root,'../install.sh'),'--list'],{encoding:'utf8',timeout:10000});assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/Flavors: general, web, unity/);assert.match(result.stdout,/skill-tree-work-through-next/);assert.match(fs.readFileSync(path.join(root,'../install.ps1'),'utf8'),/\.skill-tree\/bin\/install\.js/);
 });
 
 for (const flavor of ["general", "web", "unity", "director"]) {
@@ -480,9 +480,9 @@ for (const flavor of ["general", "web", "unity", "director"]) {
         fs.mkdirSync(path.dirname(path.join(target, file)), { recursive: true });
         fs.writeFileSync(path.join(target, file), value);
       }
-      const git = spawnSync("git", ["-C", target, "init", "-q"], {encoding: "utf8"});
+      const git = runFixture("git", ["-C", target, "init", "-q"], {encoding: "utf8"});
       assert.equal(git.status, 0, git.stderr);
-      const setup = spawnSync("python3", [path.join(root, "common/scripts/workflow-state.py"), "workspace-setup", target],
+      const setup = runFixture("python3", [path.join(root, "common/scripts/workflow-state.py"), "workspace-setup", target],
         {encoding: "utf8"});
       assert.equal(setup.status, 0, setup.stderr + setup.stdout);
       const queueFile = ".skill-tree/documents/future.json";

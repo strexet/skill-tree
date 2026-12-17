@@ -5,14 +5,14 @@ const fs = require('node:fs');
 const {randomUUID} = require('node:crypto');
 const os = require('node:os');
 const path = require('node:path');
-const {spawnSync} = require('node:child_process');
+const {runFixture} = require('./fixture-process.js');
 const test = require('node:test');
 const {pathToFileURL} = require('node:url');
 const source = path.resolve(__dirname, '../..');
 const receipt = '.skill-tree/installation/profile.json';
 
 function run(cmd, args, cwd) {
-  const result = spawnSync(cmd, args, {cwd, encoding:'utf8', timeout:120000});
+  const result = runFixture(cmd, args, {cwd, encoding:'utf8', timeout:120000});
   assert.equal(result.status, 0, result.stdout + result.stderr);
   return result.stdout;
 }
@@ -62,7 +62,7 @@ for (const webFirst of [true, false]) {
       assert.match(launch('--target',root,'--verify'),/Director verified/);
       const empty = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'director-verify-empty-')));
       t.after(() => fs.rmSync(empty, {recursive:true, force:true}));
-      const refused = spawnSync(process.execPath, [path.join(source, '.skill-tree/bin/install.js'), '--only','codex','--target',empty,'--verify'], {cwd:empty, encoding:'utf8', timeout:120000});
+      const refused = runFixture(process.execPath, [path.join(source, '.skill-tree/bin/install.js'), '--only','codex','--target',empty,'--verify'], {cwd:empty, encoding:'utf8', timeout:120000});
       assert.notEqual(refused.status, 0);
       assert.match(refused.stdout + refused.stderr, /No installed Skill Tree profile to verify/);
       assert.doesNotMatch(refused.stdout + refused.stderr, /Fresh noninteractive installation/);
@@ -86,7 +86,7 @@ for (const webFirst of [true, false]) {
       assert.deepEqual(fs.readFileSync(launcher),expected);
     }
     fs.unlinkSync(launcher);
-    const missing = spawnSync(process.execPath,[path.join(source,'.skill-tree/bin/install.js'),'--target',root,
+    const missing = runFixture(process.execPath,[path.join(source,'.skill-tree/bin/install.js'),'--target',root,
       '--flavor','director','--verify'],{encoding:'utf8',timeout:30000});
     assert.notEqual(missing.status,0);
     assert.match(missing.stderr,/launcher/i);
@@ -217,7 +217,7 @@ test('scoped Director uninstall preserves shared discovery, the remaining host a
   const original = read(root,receipt);
   const originalAgents = fs.existsSync(path.join(root,'AGENTS.md')) ? read(root,'AGENTS.md') : null;
   fs.writeFileSync(path.join(root, 'CLAUDE.md'), '');
-  const wrongOwner = spawnSync(process.execPath,[cli,'--target',root,'--project','--only','codex',
+  const wrongOwner = runFixture(process.execPath,[cli,'--target',root,'--project','--only','codex',
     '--flavor','director','--uninstall'],{encoding:'utf8'});
   assert.notEqual(wrongOwner.status,0);
   assert.match(wrongOwner.stderr,/no ownership/);

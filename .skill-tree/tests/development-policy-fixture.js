@@ -4,13 +4,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {spawnSync} = require('node:child_process');
+const {runFixture} = require('./fixture-process.js');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-tree-policy-review-'));
   t.after(() => fs.rmSync(root, {recursive: true, force: true}));
   function run(command, args, input) {
-    const result = spawnSync(command, args, {cwd: root, input, encoding: 'utf8', timeout: 20000});
+    const result = runFixture(command, args, {cwd: root, input, encoding: 'utf8', timeout: 20000});
     assert.equal(result.status, 0, result.stderr + result.stdout);
     return result.stdout.trim();
   }

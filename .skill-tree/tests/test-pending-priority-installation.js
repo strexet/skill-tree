@@ -1,9 +1,9 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const {spawnSync} = require('node:child_process');
+const {runFixture} = require('./fixture-process.js');
 const core = path.resolve(__dirname, '..');
 function run(command, args) {
-  const result = spawnSync(command, args, {encoding:'utf8', timeout:30000, cwd:os.tmpdir()});
+  const result = runFixture(command, args, {encoding:'utf8', timeout:30000, cwd:os.tmpdir()});
   assert.equal(result.status, 0, result.stdout + result.stderr);
   return result.stdout;
 }

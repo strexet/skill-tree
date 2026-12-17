@@ -18,7 +18,8 @@ The five tabs use Russian labels in the following order.
 - **Overview** shows open sessions, project totals and task headers. One open run gets a single card. A second run reveals a selector and a scrollable overview. More runs share the same project snapshot. Select a card to restrict the task panel. Choose **Back to sessions** to return. The summary always covers the project.
 - **Queue** shows the shared project inventory or the selected session. Search by title, ID, parent Pending ID, owner, topic or batch. Ready includes reserved and active tasks. A confirmed claim marks a taken task. A spinner requires current work evidence. A task may belong to several batches. Missing group keys remain separate.
 - **Agents** shows [selected Director teams](sessionmap.md) with confirmed assignments and peers. Core-only projects show the evidence gap.
-- **Events** and **History** describe unavailable sources. No log or cost collection runs. The standalone [six-scenario example](../examples/monitor/index.html) stays separate.
+- **Events** selects all open sessions, one run, one verified agent with confirmed children or one exact task across transfers. Press **Show events** to read the selected page. Session and agent details also open the matching scope directly.
+- **History** loads recent outcomes on request. Select a row to inspect checks, limitations and the timeline. Use the earlier records button to extend coverage. The standalone [six-scenario example](../examples/monitor/index.html) stays separate.
 
 Click a title for one new observation. The desktop checks the full owner and session before navigation. Only an unchanged, unambiguous active attempt opens a worker. A known run without a matching worker opens at the session level. Release, reassignment, missing evidence and promotion show details. Choose a promoted task explicitly. Use the return button to restore the prior filters, scroll position and selection of remaining tasks. Session selection never writes to the queue.
 
@@ -30,6 +31,14 @@ Open, change project or press **Refresh** for a [manual snapshot](updates.md). A
 
 Drag the dotted grip to another panel or activate the grip by keyboard to swap with the next panel. Drag a separator or use arrows, Home and End on a focused separator. Double-click a separator for the default split. Expand and restore with the corner button. Reset the desktop with the circular arrow near the heading. Narrow screens stack the panels. The system reduced-motion setting replaces spinning indicators with dots.
 
+## Reading previous work
+
+The authenticated loopback endpoint `POST /history/p1` uses the selected project handle and a small `X-Monitor-View` JSON header. The request names a view and existing identifiers or returns an opaque cursor. The browser cannot supply a path or byte offset. Project switches clear the selection. Changes to source generations invalidate continuations. Reload the selected page after a rejection.
+
+The [event reader](events.md) keeps each source sequence with the owning run. The combined view groups sources without claiming a global order. A task view follows exact task records across matching runs. Available timestamps use local display time. Each history request reads up to 256 KiB from the end of the remaining ledger and returns up to 40 complete rows. Oversized lines and incomplete tails leave visible gaps.
+
+A duration needs a matching completion reference, one ordered start, one matching completion, continuous coverage and valid UTC timestamps. Load earlier events until coverage reaches the start of the run. The elapsed interval includes waits once. Agent pickup to verified submission and check preparation to receipt remain separate. A missing duration never falls back to the run clock. The view omits costs, raw logs, prompts and limitation text. The limitation count comes from the outcome.
+
 ## Reproduce the checks
 
 Use Python 3 and Node.js for the local suite. The optional browser check uses a separately installed Playwright module and browser binaries. Set `PLAYWRIGHT_MODULE` to an external module directory when needed. Use `BROWSER_EXECUTABLE` for a matching isolated engine or leave the variable unset for Playwright's own browser. An existing `MONITOR_OUTPUT` directory enables synthetic screenshots.
@@ -40,6 +49,9 @@ BROWSER_ENGINE=webkit node .skill-tree/monitor/check-desktop.cjs
 BROWSER_ENGINE=chromium node .skill-tree/monitor/check-desktop.cjs
 python3 -B .skill-tree/tests/test-monitor-navigation.py
 BROWSER_ENGINE=webkit node .skill-tree/monitor/check-navigation.cjs
+python3 -B .skill-tree/tests/test-monitor-events.py
+python3 -B .skill-tree/tests/test-monitor-history.py
+BROWSER_ENGINE=webkit node .skill-tree/monitor/check-history.cjs
 ```
 
 The check launches a local server over two disposable projects. Fixtures include matching run IDs under different queue IDs and synthetic provider evidence. The test drives 0, 1, 2, 4 and 6 open runs, retirement, recovery, project switching, filters, keyboard and pointer controls, narrow layout, simulated hiding, reduced motion and confirmed shutdown.
