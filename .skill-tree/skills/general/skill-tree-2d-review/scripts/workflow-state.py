@@ -34,7 +34,7 @@ GROUPING_FIELDS = ['topic','intake_batch_ids']
 PENDING_DEPENDENCY_FIELD = 'pending_depends_on'
 POLICY_REQUIREMENTS = 'required_policy_invariants'
 POLICY_INVARIANTS = 'policy_invariants'
-OPTIONAL_FIELDS = VALIDATION_FIELDS + GROUPING_FIELDS + [PENDING_DEPENDENCY_FIELD, POLICY_REQUIREMENTS]
+OPTIONAL_FIELDS = VALIDATION_FIELDS + GROUPING_FIELDS + [PENDING_DEPENDENCY_FIELD, POLICY_REQUIREMENTS, 'external_prerequisites']
 TOPIC_PATTERN = re.compile(r'[a-z][a-z0-9]*(?:-[a-z0-9]+)*')
 RELATIONS = {'main', 'blocker', 'subtask', 'followup'}
 TERMINAL = {'completed', 'cancelled', 'superseded', 'merged'}
@@ -306,7 +306,81 @@ def validate_grouping(meta, queue):
                 or len(set(batches))!=len(batches) or queue=='Pending Queue' and len(batches)!=1):
             raise WorkflowError('Intake batch IDs require unique IB identities and exactly one for a Pending task')
 
+def external_conditions(items):
+    result={}
+    if not isinstance(items,list):
+        raise WorkflowError('External prerequisites require an ordered list')
+    for item in items:
+        if (not isinstance(item,dict) or set(item)!={'reference','reason'}
+                or any(not isinstance(value,str) or not value.strip() or value!=value.strip()
+                       or len(value.splitlines())!=1 for value in item.values())
+                or item['reference'] in result):
+            raise WorkflowError('External prerequisites require distinct references and a reason per reference')
+        result[item['reference']]=item
+    return result
+
+
+def inherited_conditions(sources):
+    merged={}
+    for task in sources:
+        for key,item in external_conditions(task.get('external_prerequisites',[])).items():
+            if key in merged and merged[key]!=item:
+                raise WorkflowError('Conflicting external prerequisite reasons: '+key)
+            merged[key]=item
+    return {'external_prerequisites':list(merged.values())} if merged else {}
+
+
+def require_external(task):
+    conditions=task.get('external_prerequisites',[])
+    if conditions:
+        summary=', '.join(row['reference']+' ('+row['reason']+')' for row in conditions)
+        raise WorkflowError('Selection has a blocking external prerequisite for '+task['id']+': '+summary+
+                            '. Record owner evidence with satisfy-prerequisite before selection.')
+
+
+def satisfy_prerequisite(store,payload):
+    """Retire only the exact open condition and commit the owner receipt with the updated queue."""
+    fields={'task_id','reference','expected_source_hash','evidence'}
+    if not isinstance(payload,dict) or set(payload)!=fields:
+        raise WorkflowError('Require task_id, reference, expected_source_hash and owner evidence')
+    tid=payload['task_id']
+    proof=payload['evidence']
+    if (not (valid_id(tid,'P') or valid_id(tid,'T')) or not isinstance(proof,dict)
+            or set(proof)!={'kind','reference'} or proof['kind']!='owner-message'
+            or any(not isinstance(s,str) or not s.strip() for s in (proof['reference'],payload['reference']))
+            or not isinstance(payload['expected_source_hash'],str)
+            or not re.fullmatch('[a-f0-9]{64}',payload['expected_source_hash'])):
+        raise WorkflowError('An exact open task, queue hash and explicit owner-message evidence are required')
+    receipt='.skill-tree/history/external-prerequisites/'+digest(dump(payload).encode())+'.json'
+    with store.lock():
+        path=store.owned(receipt)
+        if path.exists():
+            recorded=json.loads(path.read_bytes())
+            if recorded.get('request')!=payload:
+                raise WorkflowError('The original external receipt changed')
+            return recorded
+        store.guard(payload['expected_source_hash'])
+        text=store.text()
+        state=store.load(text)
+        task=resolve(parse(text),[tid])[0]
+        if tid in state['task_progress'] or tid in (state.get('run_registry') or {}).get('claims',{}):
+            raise WorkflowError('Cannot change a claimed task prerequisite')
+        conditions=external_conditions(task.get('external_prerequisites',[]))
+        selected=conditions.pop(payload['reference'],None)
+        if selected is None:
+            raise WorkflowError('Select the exact outstanding external prerequisite')
+        updated=rewrite_meta(text,tid,{'external_prerequisites':list(conditions.values())})
+        record={'request':payload,'condition':selected,'satisfied_at':now(),'receipt':receipt,
+                'queue_id':(state.get('run_registry') or {}).get('queue_id'),'source_hash':digest(updated.encode())}
+        store.save(updated,state,extras={receipt:dump(record)})
+        return record
+
+
 def validate_metadata(meta, queue):
+    if 'external_prerequisites' in meta:
+        if queue=='Backlog':
+            raise WorkflowError('External prerequisites require a Pending or prioritized task')
+        external_conditions(meta['external_prerequisites'])
     missing = set(FIELDS)-set(meta)
     if missing:
         raise WorkflowError('Task header missing fields: '+', '.join(sorted(missing)))
@@ -431,6 +505,7 @@ def select(tasks, selector=None):
     choices=resolve(tasks,[selector] if selector else [],'Prioritized Next Changes')
     if not choices: raise WorkflowError('No prioritized tasks')
     task=choices[0] if selector else max(choices,key=lambda t:t['priority'])
+    require_external(task)
     if task['status']!='Ready': raise WorkflowError('Selected task has blocking unresolved questions: '+task['id'])
     return task
 
@@ -1306,6 +1381,8 @@ def intake_item(text,state,payload,batch_id,task_id,*,attach_to_run=True):
     if priority is None and related_priority is not None:priority=related_priority
     if priority is None: priority=25 if payload.get('low_priority') else 100
     meta={'id':task_id,'priority':priority,'status':'Pending','parent_pending_ids':[],'processing_run_id':None,'root_task_id':root,'related_task_id':parent,'relation':relation,'depends_on':[]}
+    if 'external_prerequisites' in payload:
+        meta['external_prerequisites']=payload['external_prerequisites']
     if payload.get(PENDING_DEPENDENCY_FIELD):
         meta[PENDING_DEPENDENCY_FIELD]=payload[PENDING_DEPENDENCY_FIELD]
     if POLICY_REQUIREMENTS in payload:meta[POLICY_REQUIREMENTS]=payload[POLICY_REQUIREMENTS]
@@ -2317,12 +2394,13 @@ def _processing_proposal(store,payload,text,state,assigned,pr):
             if (reused_task['root_task_id'],reused_task['related_task_id'],reused_task['relation'])!=(root or reused_task['id'],parent,relation): raise WorkflowError('Reused task relationship conflicts')
             merged=list(dict.fromkeys(reused_task['parent_pending_ids']+parents))
             deps=list(dict.fromkeys(reused_task['depends_on']+dependencies(spec,sources)))
-            text=rewrite_meta(text,reused_task['id'],{'parent_pending_ids':merged,'processing_run_id':pr,'depends_on':deps,**merged_grouping([reused_task]+sources)});reused.append(reused_task['id']); continue
+            text=rewrite_meta(text,reused_task['id'],{'parent_pending_ids':merged,'processing_run_id':pr,'depends_on':deps,**inherited_conditions([reused_task]+sources),**merged_grouping([reused_task]+sources)});reused.append(reused_task['id']); continue
         assert_prose(spec['title']+'\n'+spec['body'])
         priority=spec.get('priority',max(t['priority'] for t in sources))
         meta={'id':task_id,'priority':priority,'status':'Ready','parent_pending_ids':parents,'processing_run_id':pr,'root_task_id':root or task_id,'related_task_id':parent,'relation':relation,'depends_on':dependencies(spec,sources)}
         meta.update({key:spec[key] for key in VALIDATION_FIELDS if spec.get(key) is not None})
         meta.update(merged_grouping(sources))
+        meta.update(inherited_conditions(sources))
         validate_metadata(meta,'Prioritized Next Changes')
         if any(t['id'] not in parents and normalized(t['title'])==normalized(spec['title']) for t in parse(text)): raise WorkflowError('Duplicate produced title requires explicit reuse')
         text=insert(text,'Prioritized Next Changes',render(spec['title'],meta,spec['body']));produced.append(task_id)
@@ -3394,6 +3472,10 @@ def _start_selection(store,mode,selector,workspace,text=None):
         chosen=select(tasks,selector)
         snapshot=[chosen['id']] if mode=='next' else [t['id'] for t in sorted([t for t in tasks if t['queue']=='Prioritized Next Changes'],key=lambda t:-t['priority'])]
     if mode=='all' and selector:raise WorkflowError('Implement All uses the initial prioritized snapshot')
+    scope=dependency_scope(tasks,{'snapshot':snapshot})
+    for task in tasks:
+        if task['id'] in scope:
+            require_external(task)
     return tasks,chosen,snapshot
 
 def _ready_cycle(store, text, state, task_ids, target, *, own_run=None):
@@ -9669,6 +9751,7 @@ def begin_task(store,payload):
     state=store.load();admission=execution_run(state['active_run']).get('admission') if state['active_run'] else admit_profile(store)
     with store.lock():
         text=store.text();state=store.load(text);task=resolve(parse(text),[payload['task_id']],'Prioritized Next Changes')[0]
+        require_external(task)
         if task['status']!='Ready':raise WorkflowError('Selected task has blocking questions')
         clarification_admission(store,task['id'])
         if state['active_run']:assert_scope(store,state,parse(text),task['id'])
@@ -14525,7 +14608,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'pending-revise','record-external-delivery'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','intake-prose-preview','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'satisfy-prerequisite','pending-revise','record-external-delivery'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','intake-prose-preview','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
@@ -14631,13 +14714,17 @@ def dispatch_command(args):
             return 0
         if cmd=='process' and not args.run_id and (args.preflight or args.proposal_sha256 is not None):
             args.standalone=True
+        if cmd=='satisfy-prerequisite':
+            if args.run_id or args.names is not None or args.id or args.apply or not args.input:
+                raise WorkflowError('External satisfaction accepts an exact queue request only')
+            args.standalone=True
         if cmd=='pending-revise':
             if args.run_id or args.names is not None or args.id or args.apply or not args.input:
                 raise WorkflowError('Pending revision requires queue-only input without a run or other selectors')
             args.standalone=True
         if args.standalone and cmd in READ_ONLY_RUN_LISTINGS and not args.run_id:
             raise WorkflowError(f'The read-only {cmd} command needs no standalone routing; omit --standalone')
-        if args.standalone and (cmd not in {'refresh','audit','pending-revise','intake','capture-error','process','start','begin','implemented','prepare-check',
+        if args.standalone and (cmd not in {'refresh','audit','satisfy-prerequisite','pending-revise','intake','capture-error','process','start','begin','implemented','prepare-check',
                 'record-check','reconcile-check','resume-task','complete'} or args.run_id):
             raise WorkflowError('Standalone routing requires a scoped standalone command without a run ID')
         if cmd == 'capture-error' and (not args.standalone or args.id or args.names is not None or args.apply):
@@ -14648,7 +14735,7 @@ def dispatch_command(args):
             if args.run_id or args.names is not None or args.apply or (args.id and cmd!='start'):
                 raise WorkflowError('Directed dispatch cannot infer a child or select another run')
             store=Store(args.root,allow_unselected=True,neutral=True)
-        routed_commands={'pending-revise','intake','capture-error','process','start','begin'}|BACKLOG_COMMANDS
+        routed_commands={'satisfy-prerequisite','pending-revise','intake','capture-error','process','start','begin'}|BACKLOG_COMMANDS
         if args.direct_project and cmd not in routed_commands:
             raise WorkflowError('Direct project routing requires an applicable project queue operation')
         directed_request=cmd in {'intake','process','start'} and 'director_dispatch' in payload
@@ -14739,6 +14826,7 @@ def dispatch_command(args):
             helper=owned_module('skill_tree_task_grouping_migration',Path(__file__).with_name('task-grouping-migration.py'))
             helper.wf=SimpleNamespace(**globals())
             result=helper.migrate(store,cmd,payload)
+        elif cmd=='satisfy-prerequisite':result=satisfy_prerequisite(store,payload)
         elif cmd=='pending-revise':result=pending_revise(store,payload)
         elif cmd=='intake':result=intake(store,payload)
         elif cmd=='capture-error':result=capture_error(store,payload)

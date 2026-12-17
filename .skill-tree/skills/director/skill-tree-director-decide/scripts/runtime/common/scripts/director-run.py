@@ -963,6 +963,7 @@ class DirectorRun:
                        'A supervised child may retain only verified historical prerequisites')
         else:
             D._require(admitted == {task_id}, 'A supervised assignment requires one exact admitted task')
+        D.WF.require_external(task)
         D._require(task['id'] == task_id and task['status'] == 'Ready', 'Supervision requires the exact Ready child task')
         frozen_task = (spec['child']['body_sha256'] if spec['child'].get('task_id') == task_id
                        else current['dispatches']['process']['result']['task_sha256'])
@@ -1549,7 +1550,7 @@ class DirectorRun:
                            'The inspected child queue changed before checking Ready dependencies')
                 dependencies = item['depends_on']
                 ready = {task['id'] for task in tasks
-                         if task['queue'] == 'Prioritized Next Changes' and task['status'] == 'Ready'}
+                         if task['queue'] == 'Prioritized Next Changes' and task['status'] == 'Ready' and not task.get('external_prerequisites')}
                 D._require(isinstance(dependencies, list)
                            and all(D.WF.valid_id(key, 'T') and key in ready for key in dependencies)
                            and len(set(dependencies)) == len(dependencies),

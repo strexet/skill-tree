@@ -646,10 +646,11 @@ class DirectorTopologyTests(unittest.TestCase):
         self.assertEqual(read_json(self.parent / BINDINGS)['queues'][self.external_queue]['root'], str(moved))
         self.assertEqual({area['id']: area for area in self.director('status')['areas']}['game']['dirty_paths'], ['game/source.txt'])
 
-    def child_task(self, root=None, paths=('game/source.txt',), title='Check game input', dependencies=()):
+    def child_task(self, root=None, paths=('game/source.txt',), title='Check game input', dependencies=(), conditions=()):
         root = root or self.external
         goal = 'Verify the admitted input.'
-        note = self.core(root, 'intake', {'title': title, 'description': goal, 'expected_behavior': goal})
+        note = self.core(root, 'intake', {'title': title, 'description': goal, 'expected_behavior': goal,
+                                            **({'external_prerequisites':list(conditions)} if conditions else {})})
         check = {'id': 'scope-check', 'recipe_id': 'static-inspection', 'criteria': [goal],
                  'sources': list(paths), 'parameters': {}, 'assertion': goal, 'timing': 'immediate'}
         touch = '\n'.join('- ' + path for path in paths)
@@ -1324,6 +1325,37 @@ raise SystemExit(entry['main'](sys.argv[3:]))
             error='cannot represent a terminal child run')
         self.assertFalse(read_json(state_path)['run_registry']['runs'])
 
+
+    def test_two_registered_queues_preserve_external_gate_and_distinct_targets(self):
+        target='release/candidate'
+        write(self.external,'.skill-tree/integration.json',json.dumps({'integration_branch':target}))
+        self.git(self.external,'branch',target)
+        condition={'reference':'story-approved','reason':'Confirm story signoff.'}
+        child=self.child_task(conditions=[condition])
+        sibling=self.child_task(self.parent,['story/source.txt'],'Review story text')
+        self.register()
+        self.assertNotEqual(self.shared_queue,self.external_queue)
+        core=runpy.run_path(str(SOURCE/'common/scripts/workflow-state.py'))
+        preview=runpy.run_path(str(SOURCE/'common/scripts/parallel-preview.py'))
+        external=core['Store'](self.external,neutral=True)
+        other=core['Store'](self.parent,neutral=True)
+        self.assertEqual(core['workspaces'].integration_branch(self.external),target)
+        self.assertEqual(core['workspaces'].integration_branch(self.parent),'develop')
+        rows=preview['preview'](external,2,[child['task_id']])
+        self.assertIn({'kind':'external-prerequisite',**condition},rows['deferred'][0]['reasons'])
+        self.assertEqual(preview['preview'](other,2,[sibling['task_id']])['selected'][0]['id'],sibling['task_id'])
+        before=(self.parent/QUEUE).read_bytes()
+        request={'task_id':child['task_id'],'reference':condition['reference'],
+                 'evidence':{'kind':'owner-message','reference':'Fixture story signoff'},
+                 'expected_source_hash':sha((self.external/QUEUE).read_bytes())}
+        with self.assertRaises(ValueError):
+            core['satisfy_prerequisite'](other,dict(request,expected_source_hash=sha(before)))
+        self.assertEqual((self.parent/QUEUE).read_bytes(),before)
+        receipt=self.core(self.external,'satisfy-prerequisite',request,'--direct-project')
+        self.assertEqual(receipt['queue_id'],self.external_queue)
+        selected=preview['preview'](external,2,[child['task_id']])
+        self.assertEqual(selected['selected'][0]['id'],child['task_id'])
+        self.assertEqual((self.parent/QUEUE).read_bytes(),before)
 
     def test_cross_area_manual_wait_preserves_same_external_run_and_allows_shared_sibling(self):
         game_task = self.child_task()

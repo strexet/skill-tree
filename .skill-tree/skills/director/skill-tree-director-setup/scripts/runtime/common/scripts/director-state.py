@@ -1778,7 +1778,7 @@ def _status_child(queue, child):
         return 'running', run
     if not task:
         return ('completed' if run and run.get('phase') == 'completed' and task_id is None else 'unavailable'), run
-    return {'Pending Queue': 'pending', 'Prioritized Next Changes': 'ready' if task['status'] == 'Ready' else 'blocked',
+    return {'Pending Queue': 'pending', 'Prioritized Next Changes': 'ready' if task['status'] == 'Ready' and not task.get('external_prerequisites') else 'blocked',
             'Backlog': 'backlog'}[task['queue']], run
 
 

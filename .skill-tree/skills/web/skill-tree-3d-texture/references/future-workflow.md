@@ -113,3 +113,9 @@ In `clarify-revise`, each selected task can include an integer `priority` for an
 For Git-backed facts in `clarify-round`, supply `path`, `sha256`, full `git_ref` such as `refs/remotes/origin/develop` and the inspected `commit_oid` in each source. Refresh remote tracking data before inspection. The local ref, commit and blob must still match. Omit both Git fields for ordinary checkout evidence.
 
 An explicit manual session can preserve an advance instruction to record owner answers without another wording review. Record every answer as `submitted-answer`. For `clarify-confirm`, include the normal scope and fingerprint guards and evidence with `kind: advance-owner-answers`, the owner message `reference`, `instruction: record-without-reconfirmation` and `answers` mapping each question ID to the exact submitted text. The record retains `wording_approved: false`. Required interviews, processing and delegated decisions retain separate acceptance rules.
+
+## External prerequisites
+
+Pending and Ready headers accept an optional external_prerequisites list. Supply a unique reference and reason per outstanding condition. Processing preserves the union across contributing requests. A pending external condition blocks selection and launch, including required dependencies and Director assignments.
+
+Use satisfy-prerequisite at the original queue with task_id, reference, expected_source_hash and evidence. Evidence requires kind owner-message and an explicit owner reference. A successful operation records the full condition and evidence under the external-prerequisites history directory and removes only the satisfied condition from the open list. Retry the original request to recover a missing acknowledgement. Completion in another repository grants no implicit satisfaction.

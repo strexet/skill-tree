@@ -40,6 +40,42 @@ class ProcessingDependencyTests(unittest.TestCase):
     def snapshot(self):
         return {p: p.read_bytes() for p in self.store.base.rglob('*') if p.is_file()}
 
+    def test_external_conditions_survive_reuse_and_require_owner_receipts(self):
+        conditions=[dict(reference='game-release',reason='Verify the external release.'),
+                    dict(reference='art-export',reason='Wait for the approved model.')]
+        note=dict(title='Check the game release',description='Read the release.',
+                  expected_behavior='Wait for model approval.',external_prerequisites=conditions)
+        with self.assertRaises(WF.WorkflowError):
+            WF.intake(self.store,dict(note,external_prerequisites=conditions*2))
+        pid=WF.intake(self.store,note)['id']
+        self.assertEqual(self.read(pid)['external_prerequisites'],conditions)
+        WF.pending_revise(self.store,dict(pending_id=pid,expected_source_hash=WF.file_hash(self.store.future),
+                                          title='Check the game release and model'))
+        request=self.case.fixture.process_request(pid)
+        del request['director_dispatch']
+        tid=WF.process(self.store,request)['created_ids'][0]
+        self.assertEqual(self.read(tid)['external_prerequisites'],conditions)
+        WF.process(self.store,self.proposal('Related requirement',reuse=tid))
+        self.assertEqual(self.read(tid)['external_prerequisites'],conditions)
+        other=self.promote('Review the imported result',depends=[tid])
+        for mode,selector,options in [('next',other,{}),('all',None,{}),('all',None,{'snapshot_ids':[tid]})]:
+            with self.assertRaisesRegex(WF.WorkflowError,'game-release'):
+                WF._start_selection(self.store,mode,selector,options)
+        for condition in conditions:
+            with self.assertRaisesRegex(WF.WorkflowError,condition['reference']):
+                WF.select(WF.parse(self.store.text()),tid)
+            payload=dict(task_id=tid,expected_source_hash=WF.file_hash(self.store.future),
+                         reference=condition['reference'],evidence=dict(kind='owner-message',reference='Fixture confirmation'))
+            before=self.snapshot()
+            for change in (dict(evidence={}),dict(reference='unrelated'),dict(expected_source_hash='0'*64)):
+                with self.assertRaises(WF.WorkflowError):
+                    WF.satisfy_prerequisite(self.store,{**payload,**change})
+            self.assertEqual(self.snapshot(),before)
+            receipt=WF.satisfy_prerequisite(self.store,payload)
+            self.assertEqual(receipt['condition'],condition)
+            self.assertEqual(WF.satisfy_prerequisite(self.store,payload),receipt)
+        self.assertEqual(WF.select(WF.parse(self.store.text()),tid)['id'],tid)
+
     def test_text_only_prerequisites_require_exact_links_before_any_write(self):
         first = self.promote('Prepare the compiler')
         second = self.promote('Prepare the scanner')

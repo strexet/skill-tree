@@ -135,6 +135,7 @@ def validate_child_intake(child, core=None):
     failures = []
     for item in request.get('items', [request]):
         try:
+            core.external_conditions(item.get('external_prerequisites',[]))
             core.intake_prose(item)
         except core.WorkflowError as error:
             failures.append(f"Intake prose for {item.get('key', 'child')}: {error}")
@@ -152,7 +153,7 @@ def compile_child_batch(child, effects, core=None):
     keys = set()
     for item in items:
         fields(item, {'key', 'title', 'description', 'acceptance'},
-               {'priority', 'topic', 'pending_depends_on', 'context', 'source', 'priority_reason'})
+               {'priority', 'topic', 'pending_depends_on', 'external_prerequisites', 'context', 'source', 'priority_reason'})
         key = item['key']
         require(token(key) and key not in keys, 'Batch intake requires distinct item keys')
         keys.add(key)
@@ -193,7 +194,7 @@ def compile_child(candidate, child, effects, resolve_child, core=None):
         return deepcopy(child)
     if 'items' in child:
         return compile_child_batch(child, effects, core)
-    fields(child, {'title', 'description', 'acceptance'})
+    fields(child, {'title', 'description', 'acceptance'}, {'external_prerequisites'})
     require('intake' in effects and text(child['title']) and text(child['description'])
             and isinstance(child['acceptance'], list) and child['acceptance'] and all(map(text, child['acceptance'])),
             'New child task requires a bounded authorized intake')
