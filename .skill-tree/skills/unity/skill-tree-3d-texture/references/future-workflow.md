@@ -28,6 +28,14 @@ For an explicit topic or intake batch group, preview the Pending queue with `gro
 
 Verify scope, duplicates, existing behavior, dependencies, observable outcomes, failure paths and validation availability. Split excessive tasks into independently executable units; retain every originating Pending ID. Merge only compatible intent and relationship context. Clarify product choices with contextual options and recommendations. Missing mandatory context remains Pending with an explicit blocker. Promote researched work after essential intake intent is resolved. Record created, reused, retained and resolved identities. An enabled matching after-Processing obligation creates a visible blocked task through the shared clarification session. No implementation is implied.
 
+### Task prerequisites
+
+During processing, put each required queue dependency in the proposal for the dependent task. Use full T-IDs in `depends_on` for existing tasks and `@key` for another output of the same proposal. Include the list for a single Director promotion. A reused task keeps prior links. Processing combines the reviewed list with inherited dependencies and Pending promotion evidence before validating the graph.
+
+Use one bullet per direct task prerequisite under `Prerequisites:`. Start the bullet with the T-ID, optionally in backticks. A short display ID such as `T-1234abcd` must identify a single prioritized or completed task. Preflight and apply check the leading ID against the final direct links of each new or reused task. A missing link requires a corrected proposal and fresh review. Other mentions, examples and prose grant no dependency or launch authority.
+
+Before handing off, compare the processing receipt's `task_dependencies` with the refreshed task index. Report unresolved dependencies during processing. Full Cycle uses the saved graph.
+
 ### Shared policy invariants
 
 When source research identifies a rule shared by several permission, removal or lifecycle transitions, declare the exact invariant names in `required_policy_invariants` on the Pending item or in the Process disposition. A retained disposition records the unresolved rule or decision as a blocker and preserves the declared invariant names. Ask the owner for an explicit product decision when the source leaves the rule unresolved. Processing verifies that promoted or explicitly reused contracts cover each required invariant for the original Pending ID.

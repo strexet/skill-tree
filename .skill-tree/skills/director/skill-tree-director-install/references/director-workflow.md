@@ -82,6 +82,8 @@ A single assignment can process an existing Pending item from an earlier Core in
 
 For batch processing, compute `process_spec_sha256` from the complete Core processing proposal with the frozen intake item keys in `selectors`, disposition keys and `parent_pending_ids`. Omit `expected_source_hash` from the approved proposal. Keep new Ready task keys and `depends_on` values verbatim. Send the actual P-IDs from the canonical intake receipt to `run-dispatch`, in original batch order, with the inspected queue digest. Core validates the resulting dependency graph and derives exact T-ID edges from Pending provenance. The same dispatch can be repeated after acknowledgement loss with the original request.
 
+For a single promotion, include distinct full T-IDs from the same Ready queue in `tasks[0].depends_on`. Include the list in the approved task digest. Check the resulting direct links in `task_dependencies` against the queue before handing off. Assignment order controls Director effects separately from task prerequisites.
+
 The Director records canonical intake and processing receipts as completion of the authorized queue effects. The processed Ready tasks require separate implementation authority. Existing child check requirements and any Core clarification holds remain visible on the resulting tasks.
 
 Director status reports the first 50 tasks, total task count, and whole-project runs for each canonical queue, including direct project runs and standalone outcomes. Supply `project_work` with `area_id` and optional `run_id` for a focused view. A verified Director start links to the audit selector. Use `adopt-preview` with an exact frozen assignment and outcome to inspect an eligible completed direct run.
