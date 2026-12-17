@@ -1427,6 +1427,12 @@ raise SystemExit(entry['main'](sys.argv[3:]))
         self.assertEqual(set(read_json(self.external / STATE)['run_registry']['runs']), {external_run})
 
     def test_managed_implement_all_keeps_full_snapshot_and_dispatches_compatible_work(self):
+        self.check_managed_limit(resize=False)
+
+    def test_managed_worker_limit_changes_preserve_active_children(self):
+        self.check_managed_limit(resize=True)
+
+    def check_managed_limit(self, *, resize):
         self.register()
         assignments = []
         definitions = [
@@ -1455,15 +1461,50 @@ raise SystemExit(entry['main'](sys.argv[3:]))
 
         later = self.child_task(self.external, ['game/resource.txt'], 'Check later unrelated input')
         self.assertEqual(self.director('run-start', launch_inputs)['run_sha256'], run['run_sha256'])
+        owner = {**launch_inputs['owner'], 'reference': 'private-limit-request'}
+
+        def change(active, workers, *, evidence=owner, error=None):
+            return self.director('run-set-workers', {**key, 'expected_run_sha256': active['run_sha256'],
+                                 'owner': evidence, 'workers': workers}, error=error)
+
+        earlier = []
+        if resize:
+            for value in (0, -1, True, 1.5, '2'):
+                change(run, value, error='positive integer')
+            change(run, 1, evidence={**owner, 'actor': 'another-owner'}, error='original run owner')
+            limited = change(run, 1)
+            change(run, 3, error='changed since inspection')
+            self.assertEqual(change(limited, 1)['run_sha256'], limited['run_sha256'])
+            single = self.director('run-advance-all', {**key, 'expected_run_sha256': limited['run_sha256']})
+            earlier = single['launches']
+            self.assertEqual(len(earlier), 1)
+            self.assertIn('worker-limit', single['implement_all']['frontier'].values())
+            run = change(single, 2)
+            self.assertEqual(run['implement_all']['workers'], 2)
         first = self.director('run-advance-all', {**key, 'expected_run_sha256': run['run_sha256']}, family='run')
-        self.assertEqual({entry['assignment_id'] for entry in first['launches']},
-                         {'source-first', 'resource-first'})
+        launched = earlier + first['launches']
+        self.assertEqual(len(launched), 2)
+        self.assertEqual({entry['assignment_id'] for entry in launched}, {'source-first', 'resource-first'})
         self.assertEqual(first['phase'], 'running')
+        if resize:
+            stored = self.parent / '.skill-tree/director/runs' / (key['director_run_id'].lower() + '.json')
+            before = read_json(stored)
+            child = [(self.external / path).read_bytes() for path in (STATE, QUEUE)]
+            first = change(first, 1)
+            self.assertEqual(first['implement_all']['workers'], 1)
+            after = read_json(stored)
+            self.assertEqual(before['assignments'], after['assignments'])
+            self.assertEqual(child, [(self.external / path).read_bytes() for path in (STATE, QUEUE)])
+            self.assertEqual(after['timeline'][-1]['owner'], owner)
+            audit = runpy.run_path(str(SOURCE / 'common/scripts/director-audit.py'))
+            events = [row for row in audit['_parent_timeline'](after) if row['event'] == 'workers-changed']
+            self.assertEqual([(row['previous_workers'], row['workers']) for row in events], [(2, 1), (1, 2), (2, 1)])
+            self.assertNotIn(owner['reference'], json.dumps(events))
         second = self.director('run-advance-all', {**key, 'expected_run_sha256': first['run_sha256']}, family='run')
         self.assertEqual(second['launches'], [])
         self.assertNotIn(later['task_id'], second['implement_all']['snapshot_ids'])
         self.assertIn(assignments[-1]['child']['task_id'], second['implement_all']['remaining_ids'])
-        original = next(entry for entry in first['launches'] if entry['assignment_id'] == 'source-first')
+        original = next(entry for entry in launched if entry['assignment_id'] == 'source-first')
         replay = self.director('run-dispatch', {**key, 'expected_run_sha256': second['run_sha256'],
             'assignment_id': 'source-first', 'operation': 'start',
             'request': {'expected_source_hash': sha((self.external / QUEUE).read_bytes()), 'base_branch': 'develop',

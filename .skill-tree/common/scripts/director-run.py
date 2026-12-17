@@ -13,7 +13,7 @@ import sys
 
 
 DIRECTORY = '.skill-tree/director/runs/'
-COMMANDS = {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child',
+COMMANDS = {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
             'run-complete-assignment', 'run-supervise', 'run-advance-all', 'decide-open', 'decide-answer'}
 EFFECTS = {'intake': 'intake', 'process': 'process', 'start': 'launch'}
 SELECTOR = {'objective_id', 'plan_id', 'plan_revision'}
@@ -637,6 +637,26 @@ class DirectorRun:
         D._require(preview.snapshot(child) == snapshot, 'Managed batch inputs changed during selection')
         guard = {key: snapshot[key] for key in ('queue_sha256', 'state_sha256', 'outcomes_sha256')}
         return remaining, holds, retry + ready, guard
+
+    def set_workers(self, payload):
+        D._object(payload, GUARD | {'workers', 'owner'})
+        owner = _host_owner(payload['owner'])
+        workers = payload['workers']
+        D._require(type(workers) is int and workers > 0, 'Worker limit requires a positive integer')
+        with self.store.lock(local_delivery={'kind': 'run-set-workers', 'sha256': D._digest(payload)}):
+            relative, state, sha = self._load(payload['director_run_id'])
+            _same_guard(sha, payload['expected_run_sha256'])
+            D._require('implement_all' in state and state['phase'] in MANAGED_RESERVATION_PHASES,
+                       'Select a running or paused managed Implement All controller')
+            D._require(owner['actor'] == state['owner']['actor'], 'Worker changes require the original run owner')
+            plan = self._plan_for(state)
+            self.current_plan(plan)
+            previous = state['implement_all']['workers']
+            if previous != workers:
+                state['implement_all']['workers'] = workers
+                _event(state, 'workers-changed', previous_workers=previous, workers=workers, owner=owner)
+                sha = self._write(relative, state, sha)
+            return self._view(state, sha, plan)
 
     def advance_all(self, payload):
         D._object(payload, GUARD)
@@ -2484,7 +2504,8 @@ def run(registry, planner, command, payload, *, compact_receipts=None):
         return engine.managed_selection(child, payload['queue_id'], target, payload.get('task_ids'))
     if command == 'run-status':
         return engine.status(payload, compact_receipts=compact_receipts)
-    methods = {'update-reconcile': engine.reconcile_completed, 'run-start': engine.start, 'run-dispatch': engine.dispatch, 'run-release-child': engine.release_child, 'verify-intake': engine.verify_intake,
+    methods = {'update-reconcile': engine.reconcile_completed, 'run-start': engine.start, 'run-dispatch': engine.dispatch, 'run-release-child': engine.release_child,
+               'run-set-workers': engine.set_workers, 'verify-intake': engine.verify_intake,
                'run-complete-assignment': engine.complete_assignment, 'run-supervise': engine.supervise,
                'run-advance-all': engine.advance_all,
                'decide-open': engine.open_question, 'decide-answer': engine.answer}
