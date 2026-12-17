@@ -882,10 +882,25 @@ class DirectorAudit:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('audit', 'workspace-audit', 'diagnose', 'operation-receipt'))
+    parser.add_argument('command', choices=('audit', 'workspace-audit', 'diagnose', 'operation-receipt',
+                                            'feedback-shadow', 'feedback-investigate'))
     parser.add_argument('root', type=Path)
     parser.add_argument('--input', type=Path)
     args = parser.parse_args()
+    if args.command in ('feedback-shadow', 'feedback-investigate'):
+        feedback = D.WF.owned_module('director_feedback', HERE / 'feedback-investigation.py')
+        try:
+            request, _ = feedback.read_private(args.input)
+            if args.command == 'feedback-shadow':
+                report = feedback.shadow(request)
+            else:
+                import sys
+                observer = DirectorAudit(D.DirectorRegistry(args.root))
+                report = feedback.review(sys.modules[__name__], observer, request)
+        except feedback.INVALID:
+            report = feedback.HOLD.copy()
+        print(D.WF.dump(report), end='')
+        return
     try:
         request = json.loads(args.input.read_text()) if args.input else None
         if args.command == 'operation-receipt':
