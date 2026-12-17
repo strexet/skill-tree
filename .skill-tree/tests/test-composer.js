@@ -21,6 +21,25 @@ test('source recipe identities survive composition and retain freshness and coll
  write(root,'.skill-tree/validation-recipes.json',{schema:1,recipes:{'focused-check':{lane:'unit',argv:['other'],input_paths:[]}}});
  assert.throws(()=>c.resolveProfile(source,root,'general'),/collision/i);
 });
+test('every standalone operation carries the locked message rule and the local handoff', t => {
+  const rule = require('../templates/invariants.json').find(section => section.id === 'owner-response');
+  assert.equal(rule.locked, true);
+  for (const term of ['task title', 'run name', 'commit subject', '72', '…']) {
+    assert.ok(rule.text.includes(term), term);
+  }
+  for (const flavor of c.flavorNames(source)) {
+    const root = fixture(t);
+    if (flavor === 'unity') {
+      write(root, 'ProjectSettings/ProjectVersion.txt', 'm_EditorVersion: 6000.0.83f1');
+      write(root, 'Packages/manifest.json', {dependencies: {}});
+    }
+    const {packages} = c.compose(source, c.resolveProfile(source, root, flavor));
+    for (const [name, files] of Object.entries(packages)) {
+      assert.ok(files['SKILL.md'].includes(rule.text), flavor + '/' + name);
+      assert.match(files['references/decision-governance.md'], /git (?:log|show).*%s/);
+    }
+  }
+});
 test('target role cannot inject source recipes',t=>{
  const root=fixture(t);write(root,'.skill-tree/config/repository.json',{schema:1,role:'target',recipes:{unowned:{lane:'unit',argv:['unowned'],input_paths:[]}}});
  assert.equal(c.resolveProfile(source,root,'general').recipes.unowned,undefined);

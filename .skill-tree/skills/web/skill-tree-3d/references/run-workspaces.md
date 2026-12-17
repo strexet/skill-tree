@@ -122,6 +122,12 @@ Observe the exact closed PR before linking a replacement. A closed PR retains th
 
 To retire a closed or superseded worktree, use `cleanup-worktree` with the exact canonical root, run ID and input `{"archive":{"kind":"remote"}}`, or supply `{"archive":{"kind":"bundle","path":"/absolute/archive.bundle","sha256":"<digest>"}}`. Preserve the exact branch and head in the remote or a self-contained bundle. A missing checkout also requires `external_removal` as described below. For a recovered checkout, first request a separate inspection with `{"inspect_ownership":{"worktree":"/absolute/checkout","reference":"<evidence>"}}`. A changed registration, active maintenance, unresolved stop or dirty checkout prevents removal. Retirement preserves original receipts and never records a merge.
 
+## Withdrawn worktree cleanup
+
+A standalone withdrawal retains the original task outcomes and an unpublished run summary under `.skill-tree/history/runs/`. The summary binds the run, workspace and exact outcome digests. A mixed run follows the ordinary delivery path for accepted work.
+
+From the canonical checkout, use `cleanup-worktree` with the exact withdrawn run ID. Cleanup verifies the withdrawal receipt, registered ownership, idle state and checkout contents under the same staging guards as post-merge cleanup. The local source branch must still point to the recorded launch commit. A changed head defers removal and reports the commits beyond the base. Inspect and preserve any extra work before retrying. After removal of the registered checkout, cleanup deletes only the original local branch at the expected commit. A retry reconciles an interrupted removal. The remote and target branches remain unchanged.
+
 ## Post-merge worktree cleanup
 
 Verified local and controller-linked provider delivery evaluate cleanup after saving the merge result. New controller provisioning records a creation token in the linked Git administrative directory and the run checkpoint. Cleanup requires the matching token, run locator, source branch and head, and current target reachability. Existing or recovered worktrees without qualifying creation evidence are retained.

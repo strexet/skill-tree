@@ -1090,6 +1090,9 @@ def validate_run(run):
                 or any(left['to_profile_sha256'] != right['from_profile_sha256'] for left, right in zip(rebinds, rebinds[1:]))
                 or rebinds[-1]['to_profile_sha256'] != run['initial_profile']['source_profile_sha256']):
             raise WorkflowError('Corrupt initial worktree profile rebind record')
+    if 'withdrawal' in run or run.get('delivery', {}).get('implementation') == 'withdrawn':
+        if not workspaces.withdrawn_run(run) or workspaces.director_dispatched(run):
+            raise WorkflowError('The terminal withdrawal checkpoint changed')
     cancellation = run.get('cancellation')
     if cancellation is not None:
         tid = run['root_task_id']
@@ -3705,6 +3708,8 @@ START_PREREQUISITE_ACTION='Advance to select the first actionable prerequisite'
 def next_task(store):
     state=store.load();run=state['active_run']
     if not run:raise WorkflowError('No active run')
+    if workspaces.withdrawn_run(run):
+        raise WorkflowError('The standalone controller has already been withdrawn')
     if workspaces.initial_profile_pending(run):
         handoff = initial_profile_handoff(store,run)
         if handoff is None:
@@ -3716,8 +3721,13 @@ def next_task(store):
     enforce_limits(execution_run(run));assert_admission(store,state)
     if run.get('maintenance'):
         state=deepcopy(state);run=deepcopy(run['maintenance']);state['active_run']=run
-    tasks=parse(store.text());by_id={t['id']:t for t in tasks};completed={o['task_id']:o for o in store.outcomes() if o['disposition']=='completed'}
+    tasks=parse(store.text())
+    by_id={t['id']:t for t in tasks}
+    outcomes=store.outcomes()
+    completed={o['task_id']:o for o in outcomes if o['disposition']=='completed'}
     done=set(completed)
+    # A withdrawn root leaves the schedule but never satisfies a dependency.
+    terminal=done | withdrawn_tasks(run, outcomes, by_id).keys()
     validate_dependencies(tasks,done)
     visiting=set();visited=set()
     def walk(tid):
@@ -3744,8 +3754,8 @@ def next_task(store):
         if not candidates and all(dep in done for dep in task['depends_on']):candidates.append(task)
         return candidates
     root=run['root_task_id']
-    if root in done:
-        remaining=[tid for tid in run['snapshot'] if tid not in done]
+    if root in terminal:
+        remaining=[tid for tid in run['snapshot'] if tid not in terminal]
         if not remaining:
             gap = first_completed_source_gap(store,state,completed)
             if gap:
@@ -4191,7 +4201,7 @@ def complete(store,payload):
         disposition=payload.get('disposition','completed')
         if disposition!='completed':hook_pending_admission(store,scope=task['id'])
         clarification_admission(store,task['id'],hook_gate=disposition=='completed')
-        assert_scope(store,state,tasks,task['id'])
+        assert_scope(store,state,tasks,task['id'],withdrawing=disposition!='completed')
         done={o['task_id'] for o in outcomes if o['disposition']=='completed'}
         if task['id'] in {o['task_id'] for o in outcomes}:raise WorkflowError('Task already has terminal outcome')
         disposition=payload.get('disposition','completed')
@@ -4261,7 +4271,8 @@ def complete(store,payload):
                 if git_receipt.get('deferred_review_findings'):
                     record['deferred_review_findings']=git_receipt['deferred_review_findings']
         elif state['task_progress'].get(task['id'],{}).get('task_git_attempt'):
-            raise WorkflowError('Recover the prepared task commit before a terminal disposition')
+            raise WorkflowError('Recover the prepared task commit before a terminal disposition. '
+                                'Reconcile '+task['id']+' by replaying the original complete request')
         ledger=''.join(json.dumps(o,ensure_ascii=False,sort_keys=True)+'\n' for o in outcomes+[record])
         if state['active_run']:
             run=state['active_run'];run.setdefault('completion_refs',{})[task['id']]=record['id'];run['completed_ids'].append(task['id']) if disposition=='completed' else None
@@ -4272,7 +4283,14 @@ def complete(store,payload):
             target['current_task_id']=None;target['phase']='resume-parent';target['next_action']='Select required task or finish root'
             if disposition == 'cancelled' and sole_directed_root(run):
                 finish_cancelled_child(store, state, run, record)
-        state['task_progress'].pop(task['id'],None)
+        progress = state['task_progress'].get(task['id'], {})
+        if disposition != 'completed' and any(pending_check_attempt(slot) for slot in progress.get('checks', {}).values()):
+            if not state.get('run_registry') or not state['active_run'] or workspaces.director_dispatched(run) or run.get('maintenance'):
+                require_reconciled_withdrawal(task['id'], progress)
+            # Keep only reconciliation access to the withdrawn task through the original run.
+            progress['withdrawn_outcome_id'] = record['id']
+        else:
+            state['task_progress'].pop(task['id'],None)
         text=remove(text,{task['id']});store.save(text,state,{'.skill-tree/history/task-outcomes.jsonl':ledger});return record
 
 LOCAL_DELIVERY_COMMANDS = {
@@ -4989,6 +5007,17 @@ def cleanup_delivery_scope(store, run, archive=None):
     workspace = run['workspace']
     disposition = delivery.get('original_disposition') if delivery['status']=='externally-merged' else delivery['status']
     retirement = disposition in {'closed','superseded'}
+    if disposition == 'withdrawn':
+        withdrawal_receipt(store, run)
+        if (archive or workspace['repo_id'] != workspaces.repo_id(store.root)
+                or workspace['branch'] == workspace['base_branch'] or workspaces.director_dispatched(run)):
+            raise WorkflowError('Withdrawal cleanup requires the original standalone repository')
+        rows = withdrawn_tasks(run, store.outcomes(), {task['id'] for task in parse(store.text())})
+        if run['withdrawal'] != {tid:digest(dump(row).encode()) for tid,row in rows.items()}:
+            raise WorkflowError('The original withdrawal outcomes changed')
+        return {'withdrawn':True, 'source_head':workspace['base_commit'],
+                'source_ref':'refs/heads/'+workspaces.branch(store.root, workspace['branch']),
+                'target_ref':'refs/heads/'+workspaces.branch(store.root, workspace['base_branch'])}
     if run['phase'] != 'completed' or delivery['implementation'] != 'completed':
         raise WorkflowError('Worktree cleanup requires completed implementation')
     if retirement:
@@ -5349,6 +5378,10 @@ def archive_receipt(archive):
 
 
 def cleanup_target_guard(store, scope, archive=None):
+    if scope.get('withdrawn'):
+        # No delivered target exists. The immutable launch commit bounds removal.
+        workspaces.require_empty_branch(store.root, scope['source_ref'], scope['source_head'])
+        return
     if 'disposition' in scope:
         if archive is None or scope.get('archive')!=archive_receipt(archive):
             raise WorkflowError('Retirement requires the original remote or bundle archive request')
@@ -5433,6 +5466,14 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         record = result
         return result
 
+    def finish_removal(ignored):
+        if scope.get('withdrawn'):
+            try:
+                workspaces.remove_withdrawn_branch(store.root, scope['source_ref'], scope['source_head'])
+            except (workspaces.RunError, OSError, subprocess.TimeoutExpired) as error:
+                return persist('deferred', 'Reconcile withdrawal branch removal: '+str(error), ignored=ignored)
+        return persist('removed', ignored=ignored)
+
     try:
         if run.get('stop_reason'):
             instruction = ('Resolve the active maintenance or Director hold before retrying'
@@ -5465,7 +5506,11 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         if path is None:
             if not original or not original.get('staged'):
                 raise WorkflowError('External worktree removal requires a separate acknowledgement')
-            ignored = cleanup_absence_delivery_guard(store,run,scope,archive)
+            # A staged withdrawal may have lost the acknowledgement after deleting its ref.
+            if scope.get('withdrawn'):
+                ignored = cleanup_source_evidence(store, run, scope['source_head'])
+            else:
+                ignored = cleanup_absence_delivery_guard(store,run,scope,archive)
             for item in record.get('ignored_evidence', []):
                 if (item['status'] not in {'retained', 'retained-cancelled'}
                         or not retained_history_evidence(store, run['id'], item)):
@@ -5474,7 +5519,9 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
                     ignored.append(item)
             if workspaces.cleanup_checkout(store.root,registry,run,original) is not None:
                 raise WorkflowError('The original staged worktree reappeared during cleanup reconciliation')
-            return persist('removed',ignored=ignored)
+            return finish_removal(ignored)
+        if scope.get('withdrawn'):
+            cleanup_target_guard(store, scope)
         ignored = cleanup_source_evidence(store, run, scope['source_head'], checkout=path,
                                           publication=scope.get('publication'))
         retained = workspaces.cleanup_initial_runtime(path, run)
@@ -5531,7 +5578,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         staged.parent.rmdir()
     except OSError:
         pass
-    return persist('removed', ignored=ignored)
+    return finish_removal(ignored)
 
 
 def cleanup_controller_worktree(store,payload=None):
@@ -5562,9 +5609,11 @@ def cleanup_controller_worktree(store,payload=None):
             selected=state['active_run']
             scope=cleanup_delivery_scope(store,selected)
             return workspaces.inspect_cleanup_ownership(store,state,selected,scope,request)
-    if not run or run.get('delivery', {}).get('status') not in {'merged','closed','superseded','externally-merged'}:
-        raise WorkflowError('Select a controller with confirmed merge delivery or a closed or superseded publication')
-    if (run['delivery']['status']!='merged')!=(archive is not None):
+    if not run or run.get('delivery', {}).get('status') not in {'merged','closed','superseded','externally-merged','withdrawn'}:
+        raise WorkflowError('Select a controller with confirmed merge delivery, withdrawal or a closed or superseded publication')
+    if run['delivery']['status']=='withdrawn' and external_removal is not None:
+        raise WorkflowError('Withdrawal requires the original registered checkout for removal')
+    if (run['delivery']['status'] not in {'merged','withdrawn'})!=(archive is not None):
         raise WorkflowError('Only a closed or superseded publication requires an explicit retirement archive')
     previous = run['delivery'].get('worktree_cleanup', {})
     if previous.get('status') == 'removed':
@@ -5637,7 +5686,9 @@ def freeze_reviewed_controller(store, payload):
             if payload.get('review_id') and payload['review_id']!=delivery['reviewed_source']['review_id']:
                 raise WorkflowError('The controller review receipt is already frozen')
             return run
-        _implementation_finish_checks(store,state,run,text)
+        withdrawn = _implementation_finish_checks(store,state,run,text)
+        for tid in withdrawn:
+            state['task_progress'].pop(tid, None)
         hook_admission(store,chain_ids=run.get('hook_chains',[]))
         if not valid_id(payload.get('review_id'),'DO'):
             raise WorkflowError('Controller completion requires the current full-run review ID')
@@ -6714,6 +6765,33 @@ def partial_delivery(store, command, payload):
         raise WorkflowError(PR_INTEGRATION_REQUIRED)
 
 
+def withdrawn_tasks(run, outcomes, live):
+    """Only exact terminal receipts of this standalone controller retire work."""
+    if workspaces.director_dispatched(run) or run.get('maintenance') or run.get('execution_restriction'):
+        return {}
+    refs = run.get('completion_refs', {})
+    withdrawn = {}
+    for row in outcomes:
+        tid = row['task_id']
+        if row.get('run_id') != run['id'] or row['disposition'] == 'completed':
+            continue
+        if (row['disposition'] not in TERMINAL or tid in live or tid in withdrawn or tid in run['completed_ids']
+                or tid not in run['admitted_task_ids'] or not valid_id(row.get('id'), 'O') or refs.get(tid) != row['id']):
+            raise WorkflowError('Reconcile conflicting terminal outcome '+tid)
+        withdrawn[tid] = row
+    return withdrawn
+
+
+def require_reconciled_withdrawal(tid, progress):
+    if progress.get('task_git_attempt'):
+        raise WorkflowError('Reconcile the prepared task commit for '+tid+' by replaying the original complete request')
+    for cid, slot in progress.get('checks', {}).items():
+        attempt = pending_check_attempt(slot)
+        if attempt:
+            raise WorkflowError(f"Reconcile the withdrawn task with reconcile-check action=inspect task_id={tid} "
+                                f"check_id={cid} attempt_id={attempt['attempt_id']}")
+
+
 def sole_directed_root(run):
     tid = run.get('root_task_id')
     return (run.get('dispatch_workspace_sha256') and run.get('mode') == 'next' and tid
@@ -6760,6 +6838,12 @@ def finish(store,payload=None):
                 if not was_cancelled:
                     store.save(text, state)
                 return run
+    if inspected and not inspected.get('maintenance') and not workspaces.director_dispatched(inspected):
+        if inspected.get('delivery', {}).get('implementation') == 'withdrawn':
+            return withdrawal_receipt(store, inspected)
+        if (not inspected['completed_ids'] and inspected.get('completion_refs')
+                and (inspected.get('reviewed_local_delivery') or workspaces.local_merge_order(inspected))):
+            return _finish_implementation(store, withdrawal_only=True)
     if inspected and inspected.get('reviewed_local_delivery') and not inspected.get('maintenance'):
         if not valid_id(store.run_id,'WR'):
             raise WorkflowError('Reviewed controller completion requires the exact --run-id')
@@ -6787,14 +6871,26 @@ def finish(store,payload=None):
 
 def _implementation_finish_checks(store, state, run, text):
     enforce_limits(run)
-    completed={o['task_id']:o for o in store.outcomes() if o['disposition']=='completed'}
+    tasks = parse(text)
+    outcomes = store.outcomes()
+    completed = {o['task_id']:o for o in outcomes if o['disposition']=='completed'}
+    withdrawn = withdrawn_tasks(run, outcomes, {t['id'] for t in tasks})
+    for tid, outcome in withdrawn.items():
+        progress = state['task_progress'].get(tid, {})
+        require_reconciled_withdrawal(tid, progress)
+        if progress and (progress.get('run_id') != run['id'] or progress.get('withdrawn_outcome_id') != outcome['id']):
+            raise WorkflowError('Reconcile conflicting withdrawal progress for '+tid)
+        if outcome.get('task_git_commit') or outcome.get('commits') or tid in completed:
+            raise WorkflowError('Reconcile the original complete request and recorded commits for '+tid)
     required=set(run['snapshot']+run['required_ids'])
-    if not required.issubset(completed):raise WorkflowError('Main tasks or required descendants remain incomplete')
-    if any(t['id'] in run['pending_ids'] and t['relation'] in {'blocker','subtask'} for t in parse(text)):raise WorkflowError('Required Pending tasks remain')
-    followups=[t for t in parse(text) if t['id'] in run['pending_ids'] and t['relation']=='followup']
+    if required - completed.keys() - withdrawn.keys():
+        raise WorkflowError('Main tasks or required descendants remain incomplete')
+    if any(t['id'] in run['pending_ids'] and t['relation'] in {'blocker','subtask'} for t in tasks):raise WorkflowError('Required Pending tasks remain')
+    followups=[t for t in tasks if t['id'] in run['pending_ids'] and t['relation']=='followup']
     if any(t['id'] not in {p for r in run['processing_results'] for p in r['selected_ids']} for t in followups):raise WorkflowError('Nonblocking findings require one processing pass before finish')
     assert_admission(store,state)
     require_current_completed_sources(store,state,completed)
+    return withdrawn
 
 
 def first_completed_source_gap(store,state,completed):
@@ -6819,7 +6915,36 @@ def require_current_completed_sources(store,state,completed):
         raise WorkflowError(reason+': '+gap['task_id']+'; advance selects the remaining revalidation')
 
 
-def _finish_implementation(store, reviewed=None, owner=None):
+def withdrawal_receipt(store, run):
+    original = deepcopy(run)
+    original['delivery'].pop('worktree_cleanup', None)
+    if (not workspaces.delivery_finished(original)
+            or store.owned(_delivery_receipt_path(run)).read_text() != dump(original)):
+        raise WorkflowError('The original withdrawal receipt changed')
+    return original
+
+
+def finish_withdrawal(store, state, run, withdrawn):
+    delivery = run.setdefault('delivery', {'implementation':'in-progress','publication':'not-requested'})
+    if (run.get('director_question_hold') or delivery.get('implementation') != 'in-progress'
+            or delivery.get('publication') != 'not-requested' or delivery.get('merge_commit')
+            or any(owner['run_id']==run['id'] for owner in state.get('run_registry',{}).get('resources',{}).values())
+            or run.get('completion_refs') != {tid:row['id'] for tid,row in withdrawn.items()}):
+        raise WorkflowError('Reconcile the controller outcomes, publication or resource leases before withdrawal')
+    if run.get('workspace'):
+        workspaces.ensure_workspace(store, run)
+        workspace = run['workspace']
+        if workspace['branch'] == workspace['base_branch']:
+            raise WorkflowError('Withdrawal requires a dedicated source branch')
+        workspaces.require_empty_branch(store.root, 'refs/heads/'+workspaces.branch(store.root, workspace['branch']),
+                                        workspace['base_commit'])
+    if delivery.get('final_qualification') and extension_review_helper().finish_publication(store,state,run) != delivery:
+        raise WorkflowError('Reconcile the original Full Cycle publication before withdrawal')
+    delivery.update(implementation='withdrawn', status='withdrawn', order_completed=False)
+    run.update(current_task_id=None, withdrawal={tid:digest(dump(row).encode()) for tid,row in withdrawn.items()})
+
+
+def _finish_implementation(store, reviewed=None, owner=None, *, withdrawal_only=False):
     inspected=store.load().get('active_run')
     if inspected:
         references=execution_run(inspected).get('hook_chains',[])
@@ -6840,19 +6965,26 @@ def _finish_implementation(store, reviewed=None, owner=None):
             del run['maintenance']
             ref='.skill-tree/history/runs/scope-'+summary['id'].lower()+'.json';run.setdefault('history_refs',[]).append(ref)
             store.save(text,state,{ref:dump(summary)});return summary
-        _implementation_finish_checks(store, state, run, text)
+        withdrawn = _implementation_finish_checks(store, state, run, text)
         hook_admission(store,chain_ids=run.get('hook_chains',[]))
-        run.setdefault('delivery',{'publication':'not-requested','authorization':{}}).update({'implementation':'completed','status':'implementation-completed'})
-        if reviewed is not None:
-            if workspaces.local_source_identity(store, run) != {key: value for key, value in reviewed.items() if key != 'preserved_dirt'}:
-                raise WorkflowError('The reviewed source changed before freezing implementation acceptance')
-            run['delivery'].update(status='local-delivery-pending', reviewed_source=reviewed)
-            run['stop_reason'] = 'Local delivery pending'
-        elif not run['delivery'].get('authorization',{}).get('pr'):
-            run['delivery']['status']='local-result'
-        run['delivery']['order_completed']=run['delivery']['status']=='local-result'
-        if state.get('run_registry') and run['delivery'].get('final_qualification'):
-            run['delivery'] = extension_review_helper().finish_publication(store,state,run)
+        for tid in withdrawn:
+            state['task_progress'].pop(tid, None)
+        if withdrawn and not run['completed_ids']:
+            finish_withdrawal(store, state, run, withdrawn)
+        else:
+            if withdrawal_only:
+                raise WorkflowError('Finish the current reviewed controller delivery')
+            run.setdefault('delivery',{'publication':'not-requested','authorization':{}}).update({'implementation':'completed','status':'implementation-completed'})
+            if reviewed is not None:
+                if workspaces.local_source_identity(store, run) != {key: value for key, value in reviewed.items() if key != 'preserved_dirt'}:
+                    raise WorkflowError('The reviewed source changed before freezing implementation acceptance')
+                run['delivery'].update(status='local-delivery-pending', reviewed_source=reviewed)
+                run['stop_reason'] = 'Local delivery pending'
+            elif not run['delivery'].get('authorization',{}).get('pr'):
+                run['delivery']['status']='local-result'
+            run['delivery']['order_completed']=run['delivery']['status']=='local-result'
+            if state.get('run_registry') and run['delivery'].get('final_qualification'):
+                run['delivery'] = extension_review_helper().finish_publication(store,state,run)
         summary=deepcopy(run);summary['finished_at']=now();summary['phase']='completed';summary['next_action']=None
         original = dump(summary)
         if state.get('run_registry'):
@@ -7548,7 +7680,15 @@ def validate_progress(state,tasks,completed=()):
     open_ids={t['id'] for t in tasks if t['queue']=='Prioritized Next Changes'}
     for tid,entry in progress.items():
         revalidating=isinstance(entry,dict) and entry.get('revalidation') is True and tid in completed and any(tid in run['required_ids'] for run in (list(state.get('run_registry',{}).get('runs',{}).values()) or [state['active_run']]) if run)
-        if (tid not in open_ids and not revalidating) or not isinstance(entry,dict) or entry.get('stage') not in {'implementing','awaiting-validation','blocked'} or not isinstance(entry.get('checks'),dict):raise WorkflowError('Corrupt task progress: '+tid)
+        withdrawing = False
+        if isinstance(entry,dict) and 'withdrawn_outcome_id' in entry:
+            run = state.get('run_registry',{}).get('runs',{}).get(entry.get('run_id'),{})
+            withdrawing = (valid_id(entry['withdrawn_outcome_id'], 'O') and tid not in completed
+                           and run.get('completion_refs',{}).get(tid) == entry['withdrawn_outcome_id']
+                           and tid in run['admitted_task_ids'] and not run.get('finished_at'))
+            if not withdrawing or tid in open_ids:
+                raise WorkflowError('Corrupt withdrawn check progress: '+tid)
+        if (tid not in open_ids and not revalidating and not withdrawing) or not isinstance(entry,dict) or entry.get('stage') not in {'implementing','awaiting-validation','blocked'} or not isinstance(entry.get('checks'),dict):raise WorkflowError('Corrupt task progress: '+tid)
 
 def admit_profile(store,root=None):
     root=store.source_root if root is None else root
@@ -9437,17 +9577,28 @@ def accept_revalidation(store,payload):
         run['next_action']='Select remaining due checks or finish the preserved run'
         store.save(text,state);return {'task_id':tid,'phase':'revalidated','checks':[entry['check']['id'] for entry in results]}
 
-def scoped_check_task(store,state,tid):
+def scoped_check_task(store,state,tid,*,reconciling=False):
     progress_owner=state.get('task_progress',{}).get(tid,{}).get('run_id')
     if progress_owner and (not state['active_run'] or state['active_run']['id']!=progress_owner):raise WorkflowError('Task validation progress belongs to another run')
+    withdrawn = state['task_progress'].get(tid,{}).get('withdrawn_outcome_id')
+    if withdrawn and reconciling:
+        run = state['active_run']
+        record = withdrawn_tasks(run, store.outcomes(), {}).get(tid)
+        body = completed_task_body(store, record) if record and record['id']==withdrawn else None
+        if not body:
+            raise WorkflowError('Missing original withdrawn check contract: '+tid)
+        task = {**record, 'id':tid, 'body':body}
+        if task_signature(task) != record['validation_signature']:
+            raise WorkflowError('The withdrawn check contract changed: '+tid)
+        return task
     task=validation_task(store,tid)
     allowed=state['active_run'] and task.get('completed_contract') and task['id'] in state['active_run']['admitted_task_ids'] and task['id'] in state['active_run']['required_ids']
     if task.get('completed_contract') and not allowed:raise WorkflowError('Completed validation contract is outside the active scope')
     if state['active_run'] and task['id'] not in scope_ids(parse(store.text()),state['active_run']) and not allowed:raise WorkflowError('Task is outside the admitted controller scope')
     return task
 
-def get_check(store,state,payload):
-    task=scoped_check_task(store,state,payload['task_id'])
+def get_check(store,state,payload,*,reconciling=False):
+    task=scoped_check_task(store,state,payload['task_id'],reconciling=reconciling)
     matches=[check for check in check_specs(task) if check['id']==payload['check_id']]
     if len(matches)!=1:raise WorkflowError('Absent check identity')
     return task,matches[0]
@@ -9467,7 +9618,7 @@ def assert_admission(store,state,tid=None):
     if (store.source_root/'.skill-tree/installation/.plugin-journal.json').exists():raise WorkflowError('Plugin installation recovery is required before continuation')
     if registry_path.is_symlink() or file_hash(registry_path)!=profile.get('inputs',{}).get(plugin_registry):raise WorkflowError('Plugin generation changed; refresh the owned profile and explicitly re-admit before continuation')
 
-def assert_scope(store,state,tasks,tid,*,task_checkout=True):
+def assert_scope(store,state,tasks,tid,*,task_checkout=True,withdrawing=False):
     run=state['active_run']
     progress_owner=state.get('task_progress',{}).get(tid,{}).get('run_id')
     if progress_owner and (not run or progress_owner!=run['id']):raise WorkflowError('Task validation progress belongs to another run')
@@ -9475,8 +9626,13 @@ def assert_scope(store,state,tasks,tid,*,task_checkout=True):
     if owner and (not run or owner!=run['id']):raise WorkflowError('Task claimed by another run')
     if run:
         workspaces.ensure_workspace(store,run)
+        standalone = not run.get('maintenance') and not workspaces.director_dispatched(run)
         run=execution_run(run);enforce_limits(run)
-        if tid not in scope_ids(tasks,run) and not (state['task_progress'].get(tid,{}).get('revalidation') and tid in run['admitted_task_ids'] and tid in run['required_ids']):raise WorkflowError('Task is outside the admitted controller scope')
+        # Removing a parent can erase the last live edge to a frozen descendant.
+        frozen = tid in run['admitted_task_ids'] and tid in run['required_ids']
+        retained = state['task_progress'].get(tid,{}).get('revalidation') or (withdrawing and standalone)
+        if tid not in scope_ids(tasks,run) and not (frozen and retained):
+            raise WorkflowError('Task is outside the admitted controller scope')
         if run.get('execution_restriction')=='static-unit-only':
             task=validation_task(store,tid) if state['task_progress'].get(tid,{}).get('revalidation') else resolve(tasks,[tid],'Prioritized Next Changes')[0]
             if any(recipe_for(store,check)[0]['lane'] not in {'static','unit'} for check in check_specs(task)):raise WorkflowError('Maintenance focus refuses product checks')
@@ -9685,7 +9841,7 @@ def check_drift(store,state,task,check_id,attempt):
 
 def check_reconciliation_target(store,state,payload,run_id):
     tid=payload['task_id'];cid=payload['check_id']
-    task=scoped_check_task(store,state,tid)
+    task=scoped_check_task(store,state,tid,reconciling=True)
     entry=state['task_progress'].get(tid,{})
     owner=state.get('run_registry',{}).get('claims',{}).get(tid)
     if entry.get('run_id')!=run_id or (owner is not None and owner!=run_id):
@@ -10450,7 +10606,7 @@ def local_check_launch(store,state,check,recipe,snapshot,profile_path,profile_ha
 
 
 def verify_local_check_launch(store,state,selection,attempt):
-    task,check=get_check(store,state,selection)
+    task,check=get_check(store,state,selection,reconciling=True)
     profile,profile_path,profile_hash=verified_recipe_profile(store,state,require_pin=True)
     recipe,_=recipe_for(store,check,profile=profile)
     snapshot=check_snapshot(store,task,check,state,profile=profile,key_input_nonce=attempt_key_input_nonce(attempt))
@@ -11025,7 +11181,8 @@ def record_check(store,payload):
 
 
 def record_check_result(store,state,payload, *, bound_runner=False):
-    task,check=get_check(store,state,payload);entry=state['task_progress'].get(task['id'],{});slot=entry.get('checks',{}).get(check['id'],{});attempt=slot.get('attempt')
+    task,check=get_check(store,state,payload,reconciling=bound_runner)
+    entry=state['task_progress'].get(task['id'],{});slot=entry.get('checks',{}).get(check['id'],{});attempt=slot.get('attempt')
     delivered=slot.get('receipts',{}).get(payload.get('attempt_id'))
     if delivered:
         if delivered.get('status')=='cancelled-no-result':raise WorkflowError('The original check attempt was cancelled without a result')
@@ -14504,7 +14661,15 @@ def dispatch_command(args):
                 else:
                     text=store.text();result=store.load(text);store.save(text,result)
         elif cmd=='index':result=store.load()
-        elif cmd=='read':result=resolve(parse(store.text()),[args.id])[0]
+        elif cmd=='read':
+            if args.id:
+                result=resolve(parse(store.text()),[args.id])[0]
+            elif args.run_id:
+                result=store.load()['active_run']
+                if not result or result['id'] != args.run_id:
+                    raise WorkflowError('No matching run for --run-id '+args.run_id)
+            else:
+                raise WorkflowError('Read requires a task --id or an exact --run-id')
         elif cmd=='select':
             result=select(parse(store.text()),args.id);clarification_admission(store,result['id'])
         elif cmd=='pending':result=pending_task_view(store,args.names or ([args.id] if args.id else []))
