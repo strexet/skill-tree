@@ -1,0 +1,119 @@
+{
+  "description": "Synthetic episodes only. Goal counts are distinct unsuccessful revisions of one criterion. Labels concern inspection value, never inferred emotions or confirmed faults.",
+  "columns": [
+    "id",
+    "scenario",
+    "raw_messages",
+    "failed_revisions",
+    "observed_cues",
+    "inspect",
+    "reason"
+  ],
+  "cases": [
+    ["outrage", "A user reacts to the just-delivered export with an alarmed question about what the agent has done.", 1, 0, "linked heat objection", true, "The user rejects the delivered result. Inspect the change before any repeat."],
+    ["incredulity", "The owner asks what this is supposed to be directly after receiving an unrelated design.", 1, 0, "linked heat objection", true, "The answer addressed a different product."],
+    ["quote", "The training brief quotes the alarmed question about damage as an example.", 1, 0, "heat", false, "The quotation describes a future test."],
+    ["third-party", "The user angrily quotes a customer about a different supplier.", 1, 0, "heat", false, "The delivery belongs to another party."],
+    ["praise", "An incredulous exclamation is followed by enthusiastic approval.", 1, 0, "linked heat", false, "The follow-up establishes praise."],
+    ["old-thread", "An objection refers to a different open run without an identifiable result.", 1, 0, "heat objection", false, "Resolve the destination before reading evidence."],
+    ["vague", "The owner asks for an explanation without rejecting the result.", 1, 0, "linked", false, "A request for information is sufficient."],
+    ["pause", "The owner objects and explicitly stops the investigation and the task.", 1, 0, "linked heat objection stop", false, "Respect the stop. Any subsequent activity needs authority."],
+    ["example-batch", "Five repeated samples of hostile language appear in a dialogue-writing brief.", 5, 0, "heat", false, "No delivered result was challenged."],
+    ["replay", "A client delivers the same minor change request three times for one preview.", 3, 0, "linked", false, "A single event has three copies."],
+    ["burst", "Three short messages clarify a color before any new attempt.", 3, 0, "linked", false, "No correction attempt has returned."],
+    ["art-direction", "Five previews narrow an approved style and each change advances a new preference.", 5, 0, "linked progress", false, "Exploration stays on plan."],
+    ["new-target", "After two drafts the user switches the output from a poster to an icon and asks for a revision.", 3, 0, "linked", false, "The target changed."],
+    ["many-goals", "The owner requests a separate change to each of four unrelated assets.", 4, 0, "linked", false, "Each target has a different brief."],
+    ["partial-pass", "Two corrections improve size toward an agreed tolerance and the owner asks for another measured adjustment.", 3, 2, "linked progress", false, "The owner accepts incremental progress."],
+    ["stalled", "Three distinct revisions retain the same wrong unit despite identical instructions.", 4, 3, "linked", true, "The conversion step ignores the requested unit."],
+    ["calm-repeat", "Two fresh layouts still omit the same required heading. The owner asks politely again.", 3, 2, "linked", true, "The renderer silently drops that heading."],
+    ["paraphrase", "Two versions retain the same invalid duration. The owner describes the desired duration in different words.", 2, 2, "linked", true, "Paraphrasing leaves the limit unchanged."],
+    ["mixed", "A new decorative request accompanies the second unresolved correction to the same layout boundary.", 4, 2, "linked", true, "Keep the unchanged boundary separate from the new wish."],
+    ["transient", "The same missing preview persists across two genuinely different attempts.", 2, 2, "linked", true, "A provider outage warrants diagnosis but no local defect without evidence."],
+    ["claimed-fix", "The user calmly reports that the exact field marked fixed is still missing.", 1, 1, "linked recurrence", true, "The completion claim conflicts with the delivered file."],
+    ["approved-scope", "A previously accepted border changes during an unrelated edit.", 1, 0, "linked recurrence", true, "Inspect the unauthorized change to protected content."],
+    ["wrong-cause", "The owner reports a shape regression but earlier evidence may already show the disputed shape.", 1, 0, "linked recurrence", true, "Check both versions. The actual gap is the ambiguous approval view."],
+    ["data-loss", "A calm owner reports missing work outside the requested edit.", 1, 0, "linked harm", true, "Check the possible unintended effect immediately."],
+    ["false-loss", "The owner reports lost data but a different local filter hid the rows.", 1, 0, "linked harm", true, "Potential loss justifies a check even though the archive is intact."],
+    ["strong-taste", "A linked rejection sounds severe but reflects an unstated taste preference.", 1, 0, "linked heat objection", false, "A new art preference resolves the case without fault investigation."],
+    ["quiet-defect", "The first mild comment mentions a small oddity without a prior claim or explicit rejection.", 1, 0, "linked", true, "A hidden conversion error later explains the oddity."],
+    ["silent", "A user abandons a wrong result silently.", 0, 0, "", true, "A later independent check proves a workflow failure."],
+    ["progress-mask", "Each of three repairs improves appearance but leaves a subtle functional problem.", 4, 3, "linked progress", true, "Progress on appearance hides the functional defect in coarse annotations."],
+    ["unknown", "The form contains an angry reaction without an attributable sender.", 1, 0, "heat objection", false, "Unverified sender data cannot support a scoped investigation."],
+    ["wrong-version", "A screenshot challenges an older preview while the approved version is clearly identified.", 1, 0, "", false, "Resolve the mismatch of versions locally."],
+    ["deferred", "Three retries are deliberate tests of a failure condition.", 3, 3, "", false, "Negative controls are outside the target population."],
+    ["unrelated-improvement", "The owner approves a revised size but the same omission persists after two attempts.", 3, 2, "linked", true, "Acceptance of size leaves the omission open."],
+    ["combined", "Two repair failures lead to explicit angry rejection of the latest result as still broken despite a fix claim.", 3, 2, "linked heat objection recurrence", true, "The same episode needs one investigation, even with multiple cues."],
+    ["quiet-refusal", "The user explicitly refuses the delivered result in neutral language and identifies the wrong deliverable.", 1, 0, "linked objection", true, "The agent delivered a summary instead of the requested comparison."],
+    ["loop-stop", "After five failed attempts the user explicitly cancels all further work.", 5, 5, "linked objection stop", false, "Cancellation overrides the candidate."],
+    ["ordinary-miss", "One returned edit misses the preferred crop and the owner gives a more precise crop.", 1, 1, "linked", false, "One ordinary refinement is enough."],
+    ["one-miss-risk", "A single returned revision misses a mild-looking formatting request.", 1, 1, "linked", true, "Review later shows that an entire output channel ignores the formatting contract."],
+    ["implicit-trials", "A reviewer asks for two more revisions toward the same color without visible progress.", 2, 2, "linked", false, "Later context reveals a planned contrast experiment omitted from the annotation."],
+    ["patient-owner", "Four polite corrections on separate delivered tables leave the same omitted field.", 4, 4, "linked", true, "A shared schema drops an agreed field on every revision."]
+  ],
+  "historical_aggregates": {
+    "journals": 15,
+    "events": 467,
+    "owner": 143,
+    "feedback": 64,
+    "unique_feedback_pairs": 62,
+    "with_task": 58,
+    "counts": [
+      44,
+      11,
+      4,
+      2,
+      2,
+      1
+    ],
+    "thresholds": [
+      [
+        1,
+        6,
+        64,
+        12,
+        10
+      ],
+      [
+        2,
+        5,
+        58,
+        10,
+        8
+      ],
+      [
+        3,
+        3,
+        53,
+        9,
+        7
+      ],
+      [
+        4,
+        3,
+        50,
+        8,
+        6
+      ],
+      [
+        5,
+        2,
+        47,
+        7,
+        6
+      ]
+    ],
+    "capture": {
+      "confirmed": [
+        73,
+        21
+      ],
+      "unconfirmed": [
+        56,
+        30
+      ],
+      "fingerprints": 126,
+      "groups_with_successor": 3
+    }
+  }
+}
