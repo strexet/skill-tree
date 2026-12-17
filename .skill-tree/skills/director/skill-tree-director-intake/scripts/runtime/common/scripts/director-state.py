@@ -20,7 +20,7 @@ import sys
 import unicodedata
 
 
-RUN_COMMANDS = {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel',
+RUN_COMMANDS = {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
                 'run-complete-assignment', 'run-supervise', 'run-advance-all', 'verify-intake',
                 'decide-open', 'decide-answer'}
 RUN_PATH = re.compile(r'\.skill-tree/director/runs/dr-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json\Z')
@@ -1778,7 +1778,7 @@ def _status_child(queue, child):
         return 'running', run
     if not task:
         return ('completed' if run and run.get('phase') == 'completed' and task_id is None else 'unavailable'), run
-    return {'Pending Queue': 'pending', 'Prioritized Next Changes': 'ready' if task['status'] == 'Ready' else 'blocked',
+    return {'Pending Queue': 'pending', 'Prioritized Next Changes': 'ready' if task['status'] == 'Ready' and not task.get('external_prerequisites') else 'blocked',
             'Backlog': 'backlog'}[task['queue']], run
 
 

@@ -100,7 +100,7 @@ def instructions(text):
 
 
 def branch_operand(text, offset):
-    return re.compile(r'[ \t]*(?:(`+)([\w./-]+)\1|([\w./-]+))').match(text, offset)
+    return re.compile(r'[ \t]*(?:(`+)([\w./-]+)\1|([\w./-]*[\w/-])(?=\.?(?:[^\w./-]|$)))').match(text, offset)
 
 BRANCH_DESTINATION = re.compile(r"[ \t]+(?:в|to|into)\b", re.I)
 BRANCH_PAIR_START = re.compile(r"\b(?:из|from)\b(?=[ \t])", re.I)
@@ -1393,6 +1393,28 @@ def inspected(record,snapshot,payload):
     if any(payload.get(key)!=snapshot[key] for key in ['head','base_oid','target_branch']) or set(payload.get('files',[]))!=set(snapshot['changed_files']) or not all(payload.get(key) is True for key in ['context_inspected','discussions_inspected','checks_inspected']):raise ReviewError('Current complete core inspection is required')
     record['inspection']={'key':review_key(snapshot),'hook_key':hook_review_key(snapshot),'head':snapshot['head'],'base_oid':snapshot['base_oid'],'files':deepcopy(snapshot['changed_files']),'evidence':deepcopy(payload.get('evidence',[]))}
     return record
+
+
+def initial_source_checkout(store, selected, record, publication_id, snapshot, **_):
+    if record is not None or snapshot.get('state') in ('MERGED','CLOSED'):
+        raise ReviewError('Select the existing exact publication before resuming the selected source')
+    saved=identity(snapshot)
+    path,checkout=ws.verified_pr_source_worktree(store.root,selected,saved['source_branch'],saved['head'],
+                                                owned_entries=selected_owned_profile_entries(selected))
+    if path==store.root or ws.repo_id(path)!=saved['repo_id']:
+        raise ReviewError('Select a native linked worktree of the canonical repository')
+    remote=saved['remote']
+    url=ws.local_git_text(path,'remote','get-url','--',remote)
+    target=ws.branch(path,saved['target_branch'])
+    if (url!=ws.local_git_text(store.root,'remote','get-url','--',remote)
+            or hashlib.sha256(url.encode()).hexdigest()!=saved['remote_id']
+            or publication_repositories(path,saved,url,remote)!=repository_scope(saved)
+            or ws.local_git_text(path,'rev-parse','--verify','refs/remotes/'+remote+'/'+target+'^{commit}')!=saved['base_oid']):
+        raise ReviewError('The linked source remote or target changed after preflight')
+    result={'path':str(path),**checkout}
+    if set(existing_source_files(result,saved))!=set(snapshot.get('changed_files',[])):
+        raise ReviewError('The linked source diff changed after preflight')
+    return result
 
 
 def existing_source_checkout(store, selected, record, publication_id, snapshot=None, *, allow_candidate_update=False,
@@ -3244,7 +3266,24 @@ class GitHub:
         self.require_handoff_pull(self.pull_view(number), reviewed, pr, self.repository == self.head_repository)
         if require_exact_pair:
             raise ReviewError('The GitHub merge endpoint cannot condition the target update on the exact reviewed base OID')
+        self.require_merge_access(method)
         return self._merge_expected_head(number, head, method)
+    def require_merge_access(self,method):
+        setting={'merge':'allow_merge_commit','squash':'allow_squash_merge','rebase':'allow_rebase_merge'}.get(method)
+        if not setting:
+            raise ReviewError('Repository-approved merge method required')
+        try:
+            repository=self.gh('api','repos/'+self.repository)
+        except (ValueError,OSError,subprocess.TimeoutExpired):
+            raise ReviewError('Verify GitHub repository access through the active provider before merging') from None
+        if (not isinstance(repository,dict) or not isinstance(repository.get('full_name'),str)
+                or repository['full_name'].casefold()!=self.repository.casefold()):
+            raise ReviewError('The active GitHub provider could not verify repository access')
+        rights=repository.get('permissions')
+        if not isinstance(rights,dict) or rights.get('push') is not True:
+            raise ReviewError('A GitHub provider with verified repository write access is required before merge')
+        if repository.get(setting) is not True:
+            raise ReviewError('The requested GitHub merge method is disabled or unavailable')
 
     def _merge_expected_head(self,number,head,method):
         if method not in {'merge','squash','rebase'}:raise ReviewError('Repository-approved merge method required')
@@ -3635,8 +3674,99 @@ def navigation_checkout_overlay(store, workflow, preparation):
             raise ReviewError('Canonical navigation changed during the protected local update; inspect the local target')
 
 
+PROFILE_PATH = '.skill-tree/installation/profile.json'
+
+
+def tracked_profile(root, head):
+    entry = ws.local_git_text(root,'ls-tree','--full-tree',head,'--',PROFILE_PATH)
+    if not entry.startswith('100644 blob '):
+        return None
+    raw = ws.local_git(root,'show',head+':'+PROFILE_PATH).stdout
+    profile = json.loads(raw)
+    if (not isinstance(profile,dict) or profile.get('format')!='skill-tree-profile'
+            or profile.get('schema')!=1 or not isinstance(profile.get('project_root'),str)):
+        return None
+    # Preserve the tracked encoding and all fields outside the single root value.
+    old = json.dumps(profile['project_root'],ensure_ascii=False)
+    text = raw.decode()
+    match = re.compile(r'("project_root"\s*:\s*)'+re.escape(old))
+    if text.count('"project_root"')!=1 or len(match.findall(text))!=1:
+        return None
+    local = match.sub(lambda m:m[1]+json.dumps(str(root),ensure_ascii=False),text).encode()
+    return raw,local
+
+
+def overlay_receipt(head):
+    return '.skill-tree/history/profile-overlays/'+head+'.json'
+
+
+@contextmanager
+def protected_overlays(store, workflow, preparation):
+    from contextlib import ExitStack
+    root=store.root
+    before,after=preparation['target_head'],preparation['source_head']
+    with ExitStack() as stack:
+        if NAVIGATION_PATH in preparation['incoming']:
+            stack.enter_context(navigation_checkout_overlay(store,workflow,preparation))
+        if PROFILE_PATH not in preparation['incoming']:
+            yield
+            return
+        path=store.owned(PROFILE_PATH)
+        current=_profile_input(root,PROFILE_PATH)
+        old,new=tracked_profile(root,before),tracked_profile(root,after)
+        if (not old or not new or current==old[0] or current!=old[1]
+                or path.stat().st_mode & stat.S_IXUSR
+                or ws.local_git(root,'diff','--cached','--quiet','--',PROFILE_PATH,accepted=(0,1)).returncode):
+            yield
+            return
+        # Persist the original path intent before replacing the local overlay.
+        intent=overlay_receipt(after)
+        proof={'before':before,'after':after,'target_ref':preparation['target_ref'],
+               'checkout':digest(str(root)),'local_sha256':hashlib.sha256(current).hexdigest()}
+        receipt=store.owned(intent)
+        if receipt.exists() and json.loads(receipt.read_bytes())!=proof:
+            raise ReviewError('An earlier profile overlay needs reconciliation')
+        store.commit({intent:workflow.dump(proof),PROFILE_PATH:old[0].decode()})
+        try:
+            yield
+        finally:
+            observed=ws.local_git_text(root,'rev-parse','--verify',preparation['target_ref'])
+            present=_profile_input(root,PROFILE_PATH)
+            if observed==before and present==old[0]:
+                store.replace(path,current.decode())
+                receipt.unlink()
+            elif observed!=after or present!=new[0]:
+                raise ReviewError('The tracked profile changed during synchronization. Inspect the retained overlay receipt.')
+
+
+def restore_observed_overlay(store, carrier, result):
+    sync=result.get('local_target_sync',{})
+    head=sync.get('local_head')
+    if not result.get('order_completed') or sync.get('status')!='synchronized' or not head:
+        return
+    receipt=store.owned(overlay_receipt(head))
+    if not receipt.exists():
+        return
+    root=store.root
+    proof=json.loads(receipt.read_bytes())
+    ref='refs/heads/'+result['identity']['target_branch']
+    if (json.loads(carrier.read_bytes())!=result or result.get('status')!='merged'
+            or sync.get('merge_commit')!=result['merge_commit']
+            or proof.get('after')!=head or proof.get('checkout')!=digest(str(root))
+            or proof.get('target_ref')!=ref or ws.checked_out_branch(root)['ref']!=ref
+            or ws.local_git_text(root,'rev-parse','--verify',ref)!=head
+            or ws.local_git(root,'diff','--cached','--quiet','--',PROFILE_PATH,accepted=(0,1)).returncode):
+        raise ReviewError('Observe the exact synchronized delivery before restoring the profile path')
+    old,new=tracked_profile(root,proof['before']),tracked_profile(root,head)
+    if (not old or not new or hashlib.sha256(old[1]).hexdigest()!=proof['local_sha256']
+            or _profile_input(root,PROFILE_PATH) not in new):
+        raise ReviewError('The profile overlay changed after synchronization. Preserve the retained receipt.')
+    store.replace(store.owned(PROFILE_PATH),new[1].decode())
+    receipt.unlink()
+
+
 def apply_checked_out_target(root, worktree, writer, preparation):
-    if (NAVIGATION_PATH not in preparation['incoming'] or ws.canonical(root) != worktree
+    if (not any(p in preparation['incoming'] for p in (NAVIGATION_PATH,PROFILE_PATH)) or ws.canonical(root) != worktree
             or not (worktree/'.skill-tree/documents/future.md').is_file()):
         ws.run_local_merge(worktree, writer, preparation, fast_forward=True)
         return
@@ -3644,7 +3774,7 @@ def apply_checked_out_target(root, worktree, writer, preparation):
     store = workflow.Store(worktree, allow_unselected=True, route_queue=False, neutral=True)
     with store.lock():
         ws.run_local_merge(worktree, writer, preparation, fast_forward=True,
-                           checkout_overlay=lambda: navigation_checkout_overlay(store, workflow, preparation))
+                           checkout_overlay=lambda: protected_overlays(store, workflow, preparation))
 
 
 def fast_forward_checked_out_target(root, worktree, checkout, tracking, remote_head):
@@ -3982,10 +4112,12 @@ def dispatch(args):
             if candidate_action in ('prepare', 'record', 'cancel'):
                 action = candidate_action
         explicit_source = 'source_checkout' in payload
-        if explicit_source and args.command != 'prepare-handoff' and (not args.publication_id
+        fresh_source = explicit_source and args.command=='init' and not args.publication_id
+        verify_source = initial_source_checkout if fresh_source else existing_source_checkout
+        if explicit_source and not fresh_source and args.command != 'prepare-handoff' and (not args.publication_id
                 or args.command in {'parameters','profile-maintenance','operation','review-reconcile'}):
             raise ReviewError('A source checkout selection applies to an existing exact review publication')
-        if explicit_source and args.command == 'init' and 'final_validation' not in payload:
+        if explicit_source and not fresh_source and args.command == 'init' and 'final_validation' not in payload:
             raise ReviewError('Isolated initialization requires a final validation declaration for the existing publication')
         if explicit_source and {'package_root','run_overrides'} & payload.keys():
             raise ReviewError('An isolated review keeps the original package and overrides')
@@ -4077,14 +4209,14 @@ def dispatch(args):
                                              if field != 'publication_id'})
                 allow_candidate_update = args.command == 'observe'
                 if explicit_source:
-                    source_checkout=existing_source_checkout(
+                    source_checkout=verify_source(
                         store,payload['source_checkout'],original,key,snapshot,
                         allow_candidate_update=allow_candidate_update)
                     verified_files=existing_source_files(source_checkout,identity(snapshot))
                     if set(snapshot.get('changed_files',[])) != set(verified_files):
                         raise ReviewError('Current provider diff differs from the verified source checkout')
                     store.source_root=Path(source_checkout['path'])
-                if explicit_source:
+                if explicit_source and not fresh_source:
                     prepared_review=isolated_review_requirements(store,snapshot,original,key,wf)
                 else:
                     overrides=payload.get('run_overrides',(original or {}).get('review_requirements',{}).get('configuration',{}).get('run_overrides',{}))
@@ -4106,11 +4238,11 @@ def dispatch(args):
                     record=json.loads(path.read_text()) if path.exists() else None
                     if (hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None)!=carrier_hash:raise ReviewError('The inspected publication carrier changed before the writer')
                     if explicit_source:
-                        if existing_source_checkout(
+                        if verify_source(
                             store,payload['source_checkout'],record,key,snapshot,
                             allow_candidate_update=allow_candidate_update)!=source_checkout:
                             raise ReviewError('The selected PR source worktree changed before the review writer')
-                        if prepared_review is None:
+                        if prepared_review is None and not fresh_source:
                             isolated_review_requirements(store,snapshot,record,key,wf)
                     if prepared_review:wf._hook_watch_guard(prepared_review['watch'],prepared_review['package_root'])
                     record=_retire_review_hook_references(store,record,snapshot)
@@ -4125,9 +4257,9 @@ def dispatch(args):
                         verify_creation_repository(canonical, record, snapshot['pr'])
                     if args.command=='init':
                         invocation = {'target_branch': snapshot['target_branch'], **payload} if explicit_source else payload
-                        params=parameters(snapshot['source_branch'],invocation,root=root)
+                        params=parameters(snapshot['source_branch'],invocation,root=store.source_root if fresh_source else root)
                         if params['source_branch']!=snapshot['source_branch'] or params['target_branch']!=snapshot['target_branch']:raise ReviewError('Publication parameter/snapshot identity conflict')
-                        if explicit_source:
+                        if explicit_source and not fresh_source:
                             grant = record['authorization']
                             if (not isinstance(grant, dict) or grant.get('origin') != 'owner' or grant.get('pr') is not True
                                     or grant.get('target_branch', snapshot['target_branch']) != snapshot['target_branch']
@@ -4248,11 +4380,11 @@ def dispatch(args):
                         raise ReviewError('The inspected publication carrier changed before recording the result')
                     store.expect_unchanged(relative, carrier_hash)
                     if explicit_source:
-                        if existing_source_checkout(
+                        if verify_source(
                             store,payload['source_checkout'],record,key,snapshot,
                             allow_candidate_update=allow_candidate_update)!=source_checkout:
                             raise ReviewError('The selected PR source worktree changed before recording the result')
-                        if prepared_review is None:
+                        if prepared_review is None and not fresh_source:
                             isolated_review_requirements(store,snapshot,record,key,wf)
                     if prepared_review:wf._hook_watch_guard(prepared_review['watch'],prepared_review['package_root'])
                     state=store.load() if store.state.exists() else None
@@ -4309,6 +4441,8 @@ def dispatch(args):
                                     result['worktree_cleanup'] = wf.cleanup_after_merge(store, state, run)
                             else:
                                 result['worktree_cleanup'] = {'status': 'deferred', 'reason': result['local_target_sync']['reason']}
+                    if observed_integration:
+                        restore_observed_overlay(store,path,result)
             if automatic_profile:
                 try:
                     result = restore_delivery_profile(root, store, key, grant)

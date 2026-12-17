@@ -48,6 +48,50 @@ class WithdrawnRuns(unittest.TestCase):
     def withdraw_both(self):
         return [self.withdraw(task) for task in (self.first, self.second)]
 
+    def test_release_preserves_ready_task_and_worktree_for_fresh_begin(self):
+        tid=self.repo.task('Keep the original request')
+        run=self.repo.start(tid,branch='bugfix/old-work')
+        checkout=self.repo.location(run)
+        active=wf.Store(checkout,run['id'])
+        canonical=lambda:wf.Store(self.root,run['id'])
+        wf.advance(active)
+        wf.begin_task(active,dict(task_id=tid))
+        with self.assertRaisesRegex(wf.WorkflowError,'stopped or blocked'):
+            wf.release_run(canonical(),{'action':'preview'})
+        wf.checkpoint(active,dict(phase='stopped',stop_reason='Fixture change'))
+        preview=wf.release_run(canonical(),{'action':'preview'})
+        saved=active.future.read_bytes()
+        (checkout/'preserve.txt').write_text('Work in progress')
+        request={'action':'apply','owner_instruction':'Release the fixture','reason':'Change of plan',
+                 'expected_preview_sha256':preview['preview_sha256']}
+        with self.assertRaisesRegex(wf.WorkflowError,'preview changed'):
+            wf.release_run(canonical(),request)
+        request['expected_preview_sha256']=wf.release_run(canonical(),{'action':'preview'})['preview_sha256']
+        closed=wf.release_run(canonical(),request)
+        self.assertEqual(closed['status'],'released')
+        self.assertEqual(wf.release_run(canonical(),request),closed)
+        self.assertIn(tid,closed['archived_progress'])
+        self.assertEqual(active.future.read_bytes(),saved)
+        self.assertNotIn(run['id'],ws.runtime(self.root)['worktrees'])
+        self.assertEqual(ws.runtime(self.root)['archived_worktrees'][run['id']]['path'],str(checkout))
+        self.assertEqual((checkout/'preserve.txt').read_text(),'Work in progress')
+        self.assertFalse(active.outcomes())
+        new=self.repo.start(tid,branch='bugfix/restarted-work')
+        fresh=wf.Store(self.repo.location(new),new['id'])
+        wf.advance(fresh)
+        wf.begin_task(fresh,dict(task_id=tid))
+        self.assertEqual(fresh.load()['task_progress'][tid]['run_id'],new['id'])
+
+    def test_release_refuses_pending_checks(self):
+        self.start()
+        (self.checkout/'source.py').write_text('value = 12\n')
+        wf.mark_implemented(self.store,dict(task_id=self.first,changed_files=['source.py']))
+        wf.prepare_check(self.store,dict(task_id=self.first,check_id='behavior'))
+        wf.checkpoint(self.store,dict(phase='blocked',stop_reason='Waiting for the check'))
+        result=wf.release_run(self.canonical,dict(action='preview'))
+        self.assertEqual(result['status'],'blocked')
+        self.assertIn('original-check',[b['kind'] for b in result['preview']['blockers']])
+
     def test_finish_and_cleanup_two_superseded_tasks(self):
         self.start()
         other = self.repo.task('Preserve another assignment')

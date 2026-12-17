@@ -122,7 +122,7 @@ def plan_dispatch_claims(parent, child, spec, director_id, plan_sha):
     task = spec['child'].get('task_id', '')
     effects = set(spec.get('effects', ()))
     intake = not task and 'intake' in effects
-    process = (task.startswith('P-') or intake) and 'process' in effects
+    process = (task.startswith('P-') or intake or 'pending_items' in spec['child']) and 'process' in effects
     start = (task.startswith('T-') or process) and 'launch' in effects and spec['workspace'] == 'recorded-worktree'
     envelope_value = {'schema': 1, 'director_id': director_id, 'assignment_id': spec['id'],
                       'queue_id': spec['area']['queue_id'], 'plan_sha256': plan_sha}

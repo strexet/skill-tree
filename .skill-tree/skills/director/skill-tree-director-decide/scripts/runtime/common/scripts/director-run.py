@@ -13,7 +13,7 @@ import sys
 
 
 DIRECTORY = '.skill-tree/director/runs/'
-COMMANDS = {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel',
+COMMANDS = {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
             'run-complete-assignment', 'run-supervise', 'run-advance-all', 'decide-open', 'decide-answer'}
 EFFECTS = {'intake': 'intake', 'process': 'process', 'start': 'launch'}
 SELECTOR = {'objective_id', 'plan_id', 'plan_revision'}
@@ -220,7 +220,7 @@ class DirectorRun:
 
     def start(self, payload):
         D._object(payload, SELECTOR | {'director_run_id', 'plan_sha256', 'assignment_ids', 'owner', 'authority',
-                                      'approved_defaults'}, {'process_spec_sha256', 'supervision', 'implement_all', 'delivery'})
+                                      'approved_defaults'}, {'release_assignments', 'process_spec_sha256', 'supervision', 'implement_all', 'delivery'})
         owner = _host_owner(payload['owner'])
         supervision = payload.get('supervision')
         if 'supervision' in payload:
@@ -244,6 +244,11 @@ class DirectorRun:
             if 'items' in assignments[name]['child']:
                 D._require('intake' in authority[name],
                            'Batch processing requires the authorized original batch intake')
+        release=payload.get('release_assignments',[])
+        if release or 'release_assignments' in payload:
+            release=D._tokens(release,'Director child release assignments')
+            D._require(release and all('launch' in authority.get(name,[]) for name in release),
+                       'Release authority requires an exact selected launch assignment')
         for spec in assignments.values():
             early = spec.get('intake_before_processing', [])
             if set(early).intersection(chosen):
@@ -310,6 +315,8 @@ class DirectorRun:
                      'process_spec_sha256': process_specs,
                      'assignments': {aid: {'dispatches': {}, 'questions': {}, 'blocker': None} for aid in chosen},
                      'start_sha256': operation['sha256']}
+            if release:
+                state['release_assignments']=release
             if delivery:
                 state['delivery'] = delivery
                 state['delivery_sha256'] = D._digest({'start': operation['sha256'], 'delivery': delivery})
@@ -631,6 +638,26 @@ class DirectorRun:
         guard = {key: snapshot[key] for key in ('queue_sha256', 'state_sha256', 'outcomes_sha256')}
         return remaining, holds, retry + ready, guard
 
+    def set_workers(self, payload):
+        D._object(payload, GUARD | {'workers', 'owner'})
+        owner = _host_owner(payload['owner'])
+        workers = payload['workers']
+        D._require(type(workers) is int and workers > 0, 'Worker limit requires a positive integer')
+        with self.store.lock(local_delivery={'kind': 'run-set-workers', 'sha256': D._digest(payload)}):
+            relative, state, sha = self._load(payload['director_run_id'])
+            _same_guard(sha, payload['expected_run_sha256'])
+            D._require('implement_all' in state and state['phase'] in MANAGED_RESERVATION_PHASES,
+                       'Select a running or paused managed Implement All controller')
+            D._require(owner['actor'] == state['owner']['actor'], 'Worker changes require the original run owner')
+            plan = self._plan_for(state)
+            self.current_plan(plan)
+            previous = state['implement_all']['workers']
+            if previous != workers:
+                state['implement_all']['workers'] = workers
+                _event(state, 'workers-changed', previous_workers=previous, workers=workers, owner=owner)
+                sha = self._write(relative, state, sha)
+            return self._view(state, sha, plan)
+
     def advance_all(self, payload):
         D._object(payload, GUARD)
         run_id = payload['director_run_id']
@@ -747,11 +774,12 @@ class DirectorRun:
             effect = None
             reserved = {resource for item in plan['assignments'] if item['id'] != name and
                         item['id'] in state['assignments'] and not state['assignments'][item['id']].get('completed')
+                        and not state['assignments'][item['id']].get('release')
                         and state['assignments'][item['id']]['dispatches'].get('start')
                         for resource in item['resources']}
             resource_waits = sorted(reserved.intersection(spec['resources']))
             recorded = {operation for operation, entry in operations.items() if entry['status'] == 'recorded'}
-            can_process = task.startswith('P-') or (not task and 'intake' in recorded)
+            can_process = 'pending_items' in spec['child'] or task.startswith('P-') or (not task and 'intake' in recorded)
             can_start = task.startswith('T-') or 'process' in recorded
             for operation, prerequisite in (('intake', not task), ('process', can_process), ('start', can_start)):
                 if (prerequisite and EFFECTS[operation] in state['authority'][name]
@@ -788,7 +816,7 @@ class DirectorRun:
     def _profile_setup_view(self, state, view, plan):
         for spec in plan['assignments']:
             assignment = view['assignments'].get(spec['id'])
-            if not assignment or assignment.get('completed'):
+            if not assignment or assignment.get('completed') or assignment.get('release'):
                 continue
             start = assignment['dispatches'].get('start', {})
             if not start.get('result', {}).get('initial_profile_required'):
@@ -963,6 +991,7 @@ class DirectorRun:
                        'A supervised child may retain only verified historical prerequisites')
         else:
             D._require(admitted == {task_id}, 'A supervised assignment requires one exact admitted task')
+        D.WF.require_external(task)
         D._require(task['id'] == task_id and task['status'] == 'Ready', 'Supervision requires the exact Ready child task')
         frozen_task = (spec['child']['body_sha256'] if spec['child'].get('task_id') == task_id
                        else current['dispatches']['process']['result']['task_sha256'])
@@ -1374,6 +1403,70 @@ class DirectorRun:
         return {**result, 'status': 'verified', 'plan_sha256': state['plan_sha256'],
                 **provenance, 'receipt_sha256': receipt['receipt_sha256']}
 
+    def release_child(self,payload):
+        D._object(payload,GUARD|{'assignment_id','child_run_id','action','reason'},
+                  {'owner','expected_preview_sha256'})
+        rid,name,child_id=payload['director_run_id'],payload['assignment_id'],payload['child_run_id']
+        reason=payload['reason']
+        preview=payload['action']=='preview'
+        D._require(_supervision_text(reason) and payload['action'] in {'preview','apply'}
+                   and (preview or D._sha(payload.get('expected_preview_sha256'))),
+                   'Use a reason and the exact inspected child release preview')
+        relative,state,sha=self._load(rid)
+        spec=self._assignment(state,name,check_current=False)
+        row=state['assignments'][name]
+        request=D._digest(payload)
+        if row.get('release'):
+            D._require(row['release']['request_sha256']==request,'Conflicting child release replay')
+            return self._view(state,sha,self._plan_for(state))
+        _same_guard(sha,payload['expected_run_sha256'])
+        start=row['dispatches'].get('start',{})
+        D._require(start.get('status')=='recorded' and start['result']['id']==child_id
+                   and not row.get('completed') and 'launch' in state['authority'][name]
+                   and not any(q['phase']!='delivered' for q in row['questions'].values()),
+                   'Require the exact recorded child without a pending question')
+        for unit in state.get('supervision',{}).get('units',{}).values():
+            if unit['assignment_id']==name:
+                D._require(self._current_attempt(unit)['status'] not in SUPERVISED_LIVE,
+                           'Reconcile the original supervised worker before releasing the child')
+        if 'owner' in payload:
+            owner=_host_owner(payload['owner'])
+            D._require(owner['actor']==state['owner']['actor'],'Require the original owner for child release')
+        else:
+            D._require(name in state.get('release_assignments',[]),'Child release requires explicit owner authority')
+            owner=state['owner']
+        root=self._area_for_run(state,spec)
+        child=D.WF.Store(root,child_id,route_queue=False)
+        authorization={'director_run_id':rid,'assignment_id':name,'start_receipt_sha256':start['receipt_sha256'],
+                       'plan_sha256':state['plan_sha256'],'owner':owner,'delegated':'owner' not in payload}
+        proof=D.WF.director_dispatch_helper()
+        identity,key=proof.envelope('start',self._envelope(state,spec))
+        proof.canonical_owner(D.WF.Store(root,neutral=True,route_queue=False),identity['queue_id'])
+        _,receipt=proof._receipt(child,identity,key)
+        D._require(receipt and receipt['receipt_sha256']==start['receipt_sha256']
+                   and receipt['plan_sha256']==state['plan_sha256'],'The original dispatch receipt changed')
+        if preview:
+            return D.WF.release_run(child,{'action':'preview'},director=authorization)
+        data={'action':'apply','reason':reason,'expected_preview_sha256':payload['expected_preview_sha256'],
+              'owner_instruction':owner['reference']}
+        # Core validates the preview again in the child writer. An interrupted
+        # acknowledgement repeats the same request against the archived receipt.
+        _same_guard(self._load(rid)[2],sha)
+        closed=D.WF.release_run(child,data,director=authorization)
+        with self.store.lock(local_delivery={'kind':'run-release-child','sha256':request}):
+            relative,state,sha=self._load(rid)
+            row=state['assignments'][name]
+            if not row.get('release'):
+                D._require(row['dispatches'].get('start')==start and not row.get('completed'),
+                           'The original child assignment changed before release acknowledgement')
+                row['release']={'request_sha256':request,'child_run_id':child_id,
+                                'reason':reason,'receipt_sha256':D.WF.digest(D.WF.dump(closed).encode())}
+                row['blocker']='Child released without a task outcome'
+                _event(state,'child-released',assignment_id=name,child_run_id=child_id)
+                sha=self._write(relative,state,sha)
+            D._require(row['release']['request_sha256']==request,'Conflicting child release replay')
+            return self._view(state,sha,self._plan_for(state))
+
     def lifecycle(self, command, payload):
         D._object(payload, GUARD)
         target = {'run-pause': 'paused', 'run-resume': 'running', 'run-cancel': 'cancelled'}[command]
@@ -1505,6 +1598,29 @@ class DirectorRun:
             D._object(requested, {'expected_source_hash'})
             D._require('task_id' not in spec['child'], 'The frozen assignment already owns an existing child task')
             return {**requested, **D.WF.director_intake_request(spec['child'])}, None
+        if 'pending_items' in spec['child']:
+            D._require(operation=='process' and set(spec['effects'])=={'process'},
+                       'Earlier Pending items require exact process-only authority')
+            D._object(requested,{'expected_source_hash','selectors','dispositions','tasks'})
+            frozen=spec['child']['pending_items']
+            ids=[row['task_id'] for row in frozen]
+            D._require(ids and len(ids)==len(set(ids)) and requested['selectors']==ids
+                       and isinstance(requested['dispositions'],dict) and set(requested['dispositions'])==set(ids)
+                       and isinstance(requested['tasks'],list)
+                       and D._digest({k:v for k,v in requested.items() if k!='expected_source_hash'})==process_sha,
+                       'Use the exact owner-approved Pending selection and proposal')
+            if not original_exists:
+                text=child.text()
+                D._require(D.WF.digest(text.encode())==requested['expected_source_hash'],'The inspected child queue changed')
+                rows=D.WF.resolve(D.WF.parse(text),ids,'Pending Queue')
+                D._require(all(D.WF.digest(task['body'].encode())==row['body_sha256'] for task,row in zip(rows,frozen)),
+                           'A selected Pending definition changed')
+            for item in requested['tasks']:
+                self._scope_processed_task(item,spec,batch=True)
+                origins=item['parent_pending_ids']
+                D._require(isinstance(origins,list) and origins and all(pid in ids for pid in origins),
+                           'A promoted task must originate in the exact Pending selection')
+            return requested,None
         if 'items' in spec['child']:
             D._require(operation == 'process', 'Batch queue effects require separate implementation authority')
             return self._batch_process_request(requested, spec, record, process_sha)
@@ -1549,7 +1665,7 @@ class DirectorRun:
                            'The inspected child queue changed before checking Ready dependencies')
                 dependencies = item['depends_on']
                 ready = {task['id'] for task in tasks
-                         if task['queue'] == 'Prioritized Next Changes' and task['status'] == 'Ready'}
+                         if task['queue'] == 'Prioritized Next Changes' and task['status'] == 'Ready' and not task.get('external_prerequisites')}
                 D._require(isinstance(dependencies, list)
                            and all(D.WF.valid_id(key, 'T') and key in ready for key in dependencies)
                            and len(set(dependencies)) == len(dependencies),
@@ -1755,7 +1871,7 @@ class DirectorRun:
             result_ids = {key: result[key] for key in ('id', 'created_ids', 'workspace_state') if key in result}
             if operation == 'start' and D.WF.workspaces.initial_profile_pending(result):
                 result_ids['initial_profile_required'] = True
-            batch = 'items' in spec['child']
+            batch = bool({'items','pending_items'} & spec['child'].keys())
             if batch:
                 result_ids.update(self._batch_dispatched_result(operation, request, result, observed['receipt']))
             elif operation == 'process':
@@ -1795,7 +1911,7 @@ class DirectorRun:
                         child_ids['intake_batch_id'] = result['id']
                     else:
                         child_ids.update(processing_run_id=result['id'], task_ids=result['created_ids'])
-                    partition = current['assignments'][name]['dispatches']['intake']['result'].get('full_cycle_partition')
+                    partition = current['assignments'][name]['dispatches'].get('intake',{}).get('result',{}).get('full_cycle_partition')
                     if partition:
                         child_ids['full_cycle_partition'] = partition
                 elif operation == 'intake':
@@ -2388,7 +2504,8 @@ def run(registry, planner, command, payload, *, compact_receipts=None):
         return engine.managed_selection(child, payload['queue_id'], target, payload.get('task_ids'))
     if command == 'run-status':
         return engine.status(payload, compact_receipts=compact_receipts)
-    methods = {'update-reconcile': engine.reconcile_completed, 'run-start': engine.start, 'run-dispatch': engine.dispatch, 'verify-intake': engine.verify_intake,
+    methods = {'update-reconcile': engine.reconcile_completed, 'run-start': engine.start, 'run-dispatch': engine.dispatch, 'run-release-child': engine.release_child,
+               'run-set-workers': engine.set_workers, 'verify-intake': engine.verify_intake,
                'run-complete-assignment': engine.complete_assignment, 'run-supervise': engine.supervise,
                'run-advance-all': engine.advance_all,
                'decide-open': engine.open_question, 'decide-answer': engine.answer}

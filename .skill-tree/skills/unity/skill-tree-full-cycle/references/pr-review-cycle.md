@@ -246,3 +246,9 @@ Provider fallback references: [GitHub pull requests](https://docs.github.com/en/
 An exact Full Cycle publication initialized before implementation completion stays bound to the original run. Integration requires completed implementation. At `finish` reconcile the existing publication and retained provider evidence. A missing source proof or conflicting publication requires reconciliation before proceeding.
 
 Use the Core `extend-cycle` preview and confirmation with the exact existing PR identity and current provider policy for approved additions. Review the complete expanded diff at the new head. Prior rounds and validation attempts remain available as history. Recheck the target base, provider discussions, required checks and merge consent before readiness.
+
+## Linked publication and tracked profiles
+
+For a fresh linked publication, run preflight in the native source checkout. Pass the snapshot and exact source_checkout path to init at the canonical queue. Resume an existing publication with the exact publication identifier. The active GitHub provider must report repository write access and an enabled merge method.
+
+A tracked profile collision permits only the verified project_root overlay. Synchronization retains the root intent, records the observed merged delivery and restores the local root after order completion. Retry observation with the same publication after interruption. Preserve staged or unrelated profile edits.

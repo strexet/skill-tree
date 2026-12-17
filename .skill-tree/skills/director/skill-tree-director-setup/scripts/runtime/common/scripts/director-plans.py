@@ -135,6 +135,7 @@ def validate_child_intake(child, core=None):
     failures = []
     for item in request.get('items', [request]):
         try:
+            core.external_conditions(item.get('external_prerequisites',[]))
             core.intake_prose(item)
         except core.WorkflowError as error:
             failures.append(f"Intake prose for {item.get('key', 'child')}: {error}")
@@ -152,7 +153,7 @@ def compile_child_batch(child, effects, core=None):
     keys = set()
     for item in items:
         fields(item, {'key', 'title', 'description', 'acceptance'},
-               {'priority', 'topic', 'pending_depends_on', 'context', 'source', 'priority_reason'})
+               {'priority', 'topic', 'pending_depends_on', 'external_prerequisites', 'context', 'source', 'priority_reason'})
         key = item['key']
         require(token(key) and key not in keys, 'Batch intake requires distinct item keys')
         keys.add(key)
@@ -184,6 +185,19 @@ def compile_child_batch(child, effects, core=None):
 
 def compile_child(candidate, child, effects, resolve_child, core=None):
     require(isinstance(child, dict), 'Child selection requires existing task or bounded intake')
+    if 'pending_items' in child:
+        fields(child,{'pending_items'})
+        rows=child['pending_items']
+        require(set(effects)=={'process'} and isinstance(rows,list) and rows,
+                'Earlier Pending selections require process-only authority')
+        seen=set()
+        for row in rows:
+            fields(row,{'task_id','body_sha256'})
+            require(task_id(row['task_id'],{'P'}) and row['task_id'] not in seen and matches(row['body_sha256'],SHA)
+                    and resolve_child(deepcopy(candidate),deepcopy(row))==row,
+                    'Select distinct current Pending definitions in the assigned queue')
+            seen.add(row['task_id'])
+        return deepcopy(child)
     if 'task_id' in child:
         fields(child, {'task_id', 'body_sha256'})
         require(task_id(child['task_id'], {'P', 'T'}) and matches(child['body_sha256'], SHA),
@@ -193,7 +207,7 @@ def compile_child(candidate, child, effects, resolve_child, core=None):
         return deepcopy(child)
     if 'items' in child:
         return compile_child_batch(child, effects, core)
-    fields(child, {'title', 'description', 'acceptance'})
+    fields(child, {'title', 'description', 'acceptance'}, {'external_prerequisites'})
     require('intake' in effects and text(child['title']) and text(child['description'])
             and isinstance(child['acceptance'], list) and child['acceptance'] and all(map(text, child['acceptance'])),
             'New child task requires a bounded authorized intake')
@@ -272,6 +286,8 @@ def ordered_assignments(assignments):
     require(len(identities) == len(assignments), 'Duplicate assignment identity')
     children = [(item['area']['queue_id'], item['child'].get('task_id', item['child'].get('intake_batch_id')))
                 for item in assignments if {'task_id', 'intake_batch_id'} & item['child'].keys()]
+    children.extend((item['area']['queue_id'],row['task_id']) for item in assignments
+                    for row in item['child'].get('pending_items',[]))
     require(len(set(children)) == len(children), 'An exact child task can have only one assignment in this plan')
     for assignment in assignments:
         require(set(assignment['depends_on']) <= identities.keys(),

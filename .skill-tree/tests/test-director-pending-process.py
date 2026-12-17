@@ -76,6 +76,67 @@ class ExistingPendingProcessTests(unittest.TestCase):
                 'request': {**deepcopy(self.proposals[assignment]),
                             'expected_source_hash': WF.file_hash(self.child.future)}}
 
+    def mixed_selection(self):
+        plans=runpy.run_path(str(Path(__file__).parents[1]/'common/scripts/director-plans.py'))
+        ids=[]
+        for i in range(3):
+            note={'title':'Plan lantern change '+str(i),'description':'Review the lantern model.',
+                  'expected_behavior':'Verify the approved lantern model.'}
+            if i<2:
+                note['intake_batch_id']=WF.identity('IB')
+                note['expected_source_hash']=WF.file_hash(self.child.future)
+            value=WF.intake(self.child,note)
+            ids.append(value['items'][0]['id'] if 'items' in value else value['id'])
+        rows=WF.resolve(WF.parse(self.child.text()),ids)
+        self.assertEqual(len({batch for row in rows for batch in row.get('intake_batch_ids',[])}),2)
+        frozen={'pending_items':[{'task_id':row['id'],'body_sha256':WF.digest(row['body'].encode())} for row in rows]}
+        area={'id':'art','scope':'.','queue_id':self.fixture.queue,'repo_id':WF.workspaces.repo_id(self.fixture.root)}
+        for effects in (['process','launch'],['intake']):
+            with self.assertRaises(ValueError):
+                plans['compile_child'](area,frozen,effects,lambda area,item:item)
+        child=plans['compile_child'](area,frozen,['process'],lambda area,item:item)
+        selected=self.fixture.process_request(ids[0])
+        proposal={'selectors':ids,'dispositions':{pid:deepcopy(selected['dispositions'][ids[0]]) for pid in ids},
+                  'tasks':[dict(selected['tasks'][0],parent_pending_ids=ids)]}
+        assignment={'id':'mixed','area':area,'authority_ref':'test-owner','depends_on':[],
+                    'resources':[],'pins':[],'effects':['process'],'workspace':'existing-checkout',
+                    'write_paths':['source.txt'],'check':'contract','child':child}
+        objective={'objective_id':WF.identity('OB'),'objective_revision':1,'objective_sha256':'c'*64}
+        plan={'schema':1,'director_id':'pilot','objective':objective,'plan_id':WF.identity('PL'),
+              'plan_revision':1,'assignments':[assignment]}
+        sha=D._digest(plan)
+        self.run=RUN.DirectorRun(D.DirectorRegistry(self.fixture.parent),lambda selector:(plan,sha),
+                                 lambda assignment,**kwargs:self.fixture.root)
+        self.proposals={'mixed':proposal}
+        self.run.start({'director_run_id':self.run_id,'plan_id':plan['plan_id'],'plan_revision':1,
+                        'objective_id':objective['objective_id'],'plan_sha256':sha,
+                        'assignment_ids':['mixed'],'approved_defaults':[],
+                        'owner':{'actor':'owner','kind':'owner-message','reference':'owner-process-selection'},
+                        'authority':{'mixed':['process']},'process_spec_sha256':{'mixed':D._digest(proposal)}})
+        return self.dispatch_request('mixed')
+
+    def test_process_two_earlier_batches_and_an_individual_item(self):
+        request=self.mixed_selection()
+        refused=deepcopy(request)
+        refused['request']['selectors'].reverse()
+        with self.assertRaises(ValueError):
+            self.run.dispatch(refused)
+        result=self.run.dispatch(request)
+        self.assertEqual(result['result']['selected_ids'],request['request']['selectors'])
+        self.assertEqual(self.run.dispatch(request)['status'],'replayed')
+        task=WF.resolve(WF.parse(self.child.text()),result['result']['created_ids'])[0]
+        self.assertEqual(task['parent_pending_ids'],request['request']['selectors'])
+        self.assertEqual(len(task['intake_batch_ids']),2)
+        self.assertEqual(self.run.status({'director_run_id':self.run_id})['phase'],'completed')
+
+    def test_existing_selection_rejects_changed_definition(self):
+        request=self.mixed_selection()
+        WF.pending_revise(self.child,{'pending_id':request['request']['selectors'][0],
+                                     'expected_source_hash':WF.file_hash(self.child.future),'title':'Changed priority request'})
+        request['request']['expected_source_hash']=WF.file_hash(self.child.future)
+        with self.assertRaisesRegex(ValueError,'definition changed'):
+            self.run.dispatch(request)
+
     def test_promote_and_recover_resolution_after_lost_ack(self):
         corrected, original = self.intake()
         self.start(corrected, original)

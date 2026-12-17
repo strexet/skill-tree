@@ -646,10 +646,11 @@ class DirectorTopologyTests(unittest.TestCase):
         self.assertEqual(read_json(self.parent / BINDINGS)['queues'][self.external_queue]['root'], str(moved))
         self.assertEqual({area['id']: area for area in self.director('status')['areas']}['game']['dirty_paths'], ['game/source.txt'])
 
-    def child_task(self, root=None, paths=('game/source.txt',), title='Check game input', dependencies=()):
+    def child_task(self, root=None, paths=('game/source.txt',), title='Check game input', dependencies=(), conditions=()):
         root = root or self.external
         goal = 'Verify the admitted input.'
-        note = self.core(root, 'intake', {'title': title, 'description': goal, 'expected_behavior': goal})
+        note = self.core(root, 'intake', {'title': title, 'description': goal, 'expected_behavior': goal,
+                                            **({'external_prerequisites':list(conditions)} if conditions else {})})
         check = {'id': 'scope-check', 'recipe_id': 'static-inspection', 'criteria': [goal],
                  'sources': list(paths), 'parameters': {}, 'assertion': goal, 'timing': 'immediate'}
         touch = '\n'.join('- ' + path for path in paths)
@@ -1325,6 +1326,37 @@ raise SystemExit(entry['main'](sys.argv[3:]))
         self.assertFalse(read_json(state_path)['run_registry']['runs'])
 
 
+    def test_two_registered_queues_preserve_external_gate_and_distinct_targets(self):
+        target='release/candidate'
+        write(self.external,'.skill-tree/integration.json',json.dumps({'integration_branch':target}))
+        self.git(self.external,'branch',target)
+        condition={'reference':'story-approved','reason':'Confirm story signoff.'}
+        child=self.child_task(conditions=[condition])
+        sibling=self.child_task(self.parent,['story/source.txt'],'Review story text')
+        self.register()
+        self.assertNotEqual(self.shared_queue,self.external_queue)
+        core=runpy.run_path(str(SOURCE/'common/scripts/workflow-state.py'))
+        preview=runpy.run_path(str(SOURCE/'common/scripts/parallel-preview.py'))
+        external=core['Store'](self.external,neutral=True)
+        other=core['Store'](self.parent,neutral=True)
+        self.assertEqual(core['workspaces'].integration_branch(self.external),target)
+        self.assertEqual(core['workspaces'].integration_branch(self.parent),'develop')
+        rows=preview['preview'](external,2,[child['task_id']])
+        self.assertIn({'kind':'external-prerequisite',**condition},rows['deferred'][0]['reasons'])
+        self.assertEqual(preview['preview'](other,2,[sibling['task_id']])['selected'][0]['id'],sibling['task_id'])
+        before=(self.parent/QUEUE).read_bytes()
+        request={'task_id':child['task_id'],'reference':condition['reference'],
+                 'evidence':{'kind':'owner-message','reference':'Fixture story signoff'},
+                 'expected_source_hash':sha((self.external/QUEUE).read_bytes())}
+        with self.assertRaises(ValueError):
+            core['satisfy_prerequisite'](other,dict(request,expected_source_hash=sha(before)))
+        self.assertEqual((self.parent/QUEUE).read_bytes(),before)
+        receipt=self.core(self.external,'satisfy-prerequisite',request,'--direct-project')
+        self.assertEqual(receipt['queue_id'],self.external_queue)
+        selected=preview['preview'](external,2,[child['task_id']])
+        self.assertEqual(selected['selected'][0]['id'],child['task_id'])
+        self.assertEqual((self.parent/QUEUE).read_bytes(),before)
+
     def test_cross_area_manual_wait_preserves_same_external_run_and_allows_shared_sibling(self):
         game_task = self.child_task()
         self.register()
@@ -1395,6 +1427,12 @@ raise SystemExit(entry['main'](sys.argv[3:]))
         self.assertEqual(set(read_json(self.external / STATE)['run_registry']['runs']), {external_run})
 
     def test_managed_implement_all_keeps_full_snapshot_and_dispatches_compatible_work(self):
+        self.check_managed_limit(resize=False)
+
+    def test_managed_worker_limit_changes_preserve_active_children(self):
+        self.check_managed_limit(resize=True)
+
+    def check_managed_limit(self, *, resize):
         self.register()
         assignments = []
         definitions = [
@@ -1423,15 +1461,50 @@ raise SystemExit(entry['main'](sys.argv[3:]))
 
         later = self.child_task(self.external, ['game/resource.txt'], 'Check later unrelated input')
         self.assertEqual(self.director('run-start', launch_inputs)['run_sha256'], run['run_sha256'])
+        owner = {**launch_inputs['owner'], 'reference': 'private-limit-request'}
+
+        def change(active, workers, *, evidence=owner, error=None):
+            return self.director('run-set-workers', {**key, 'expected_run_sha256': active['run_sha256'],
+                                 'owner': evidence, 'workers': workers}, error=error)
+
+        earlier = []
+        if resize:
+            for value in (0, -1, True, 1.5, '2'):
+                change(run, value, error='positive integer')
+            change(run, 1, evidence={**owner, 'actor': 'another-owner'}, error='original run owner')
+            limited = change(run, 1)
+            change(run, 3, error='changed since inspection')
+            self.assertEqual(change(limited, 1)['run_sha256'], limited['run_sha256'])
+            single = self.director('run-advance-all', {**key, 'expected_run_sha256': limited['run_sha256']})
+            earlier = single['launches']
+            self.assertEqual(len(earlier), 1)
+            self.assertIn('worker-limit', single['implement_all']['frontier'].values())
+            run = change(single, 2)
+            self.assertEqual(run['implement_all']['workers'], 2)
         first = self.director('run-advance-all', {**key, 'expected_run_sha256': run['run_sha256']}, family='run')
-        self.assertEqual({entry['assignment_id'] for entry in first['launches']},
-                         {'source-first', 'resource-first'})
+        launched = earlier + first['launches']
+        self.assertEqual(len(launched), 2)
+        self.assertEqual({entry['assignment_id'] for entry in launched}, {'source-first', 'resource-first'})
         self.assertEqual(first['phase'], 'running')
+        if resize:
+            stored = self.parent / '.skill-tree/director/runs' / (key['director_run_id'].lower() + '.json')
+            before = read_json(stored)
+            child = [(self.external / path).read_bytes() for path in (STATE, QUEUE)]
+            first = change(first, 1)
+            self.assertEqual(first['implement_all']['workers'], 1)
+            after = read_json(stored)
+            self.assertEqual(before['assignments'], after['assignments'])
+            self.assertEqual(child, [(self.external / path).read_bytes() for path in (STATE, QUEUE)])
+            self.assertEqual(after['timeline'][-1]['owner'], owner)
+            audit = runpy.run_path(str(SOURCE / 'common/scripts/director-audit.py'))
+            events = [row for row in audit['_parent_timeline'](after) if row['event'] == 'workers-changed']
+            self.assertEqual([(row['previous_workers'], row['workers']) for row in events], [(2, 1), (1, 2), (2, 1)])
+            self.assertNotIn(owner['reference'], json.dumps(events))
         second = self.director('run-advance-all', {**key, 'expected_run_sha256': first['run_sha256']}, family='run')
         self.assertEqual(second['launches'], [])
         self.assertNotIn(later['task_id'], second['implement_all']['snapshot_ids'])
         self.assertIn(assignments[-1]['child']['task_id'], second['implement_all']['remaining_ids'])
-        original = next(entry for entry in first['launches'] if entry['assignment_id'] == 'source-first')
+        original = next(entry for entry in launched if entry['assignment_id'] == 'source-first')
         replay = self.director('run-dispatch', {**key, 'expected_run_sha256': second['run_sha256'],
             'assignment_id': 'source-first', 'operation': 'start',
             'request': {'expected_source_hash': sha((self.external / QUEUE).read_bytes()), 'base_branch': 'develop',

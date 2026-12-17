@@ -36,6 +36,8 @@ class ReviewedPair(unittest.TestCase):
     def test_head_guard_counterexample_between_provider_get_and_put(self):
         observed=[]
         def put(*args):
+            if args==('api','repos/fixture/repo'):
+                return {'full_name':'fixture/repo','permissions':{'push':True},'allow_merge_commit':True}
             self.live['baseRefOid']='d'*40
             self.assertIn('sha='+self.head,args)
             self.assertEqual(args[:4],('api','--method','PUT','repos/fixture/repo/pulls/8/merge'))
@@ -45,6 +47,15 @@ class ReviewedPair(unittest.TestCase):
             self.assertTrue(self.provider.merge(8,self.head,'merge',reviewed=self.context)['merged'])
         self.assertEqual(observed,[(self.head,'d'*40)])
         self.assertNotEqual(observed[0],(self.head,self.base))
+
+    def test_access_and_method_precede_merge(self):
+        for metadata in ({},{'full_name':'other/repo'}, {'full_name':'fixture/repo'},
+                         {'full_name':'fixture/repo','permissions':{'push':False},'allow_merge_commit':True},
+                         {'full_name':'fixture/repo','permissions':{'push':True},'allow_merge_commit':False}):
+            with patch.object(self.provider,'pull_view',return_value=self.live), patch.object(self.provider,'gh',return_value=metadata) as send:
+                with self.assertRaises(PR.ReviewError):
+                    self.provider.merge(8,self.head,'merge',reviewed=self.context)
+                send.assert_called_once_with('api','repos/fixture/repo')
 
     def test_strict_preparation_survives_init_and_blocks_the_ordinary_gate(self):
         params=PR.parameters('topic',{'target_branch':'develop','merge':True,'require_exact_pair':True})

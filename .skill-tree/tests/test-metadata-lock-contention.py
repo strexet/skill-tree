@@ -48,6 +48,24 @@ class MetadataLockContentionTests(unittest.TestCase):
             ])
         return code, json.loads(stdout.getvalue())
 
+    def test_brief_installation_wait_precedes_writer_and_checks_input(self):
+        lock = self.store.base/'installation/.install-lock'
+        lock.parent.mkdir(exist_ok=True)
+        for stale in (False, True):
+            request = self.intake_request('Wait for a profile '+str(stale))
+            lock.write_text('owner')
+            def release(_delay):
+                self.assertFalse(self.writer_lock.exists())
+                if stale:
+                    self.store.future.write_text(self.store.text()+'\n')
+                lock.unlink()
+            with patch.object(wf['workspaces'],'sleep',side_effect=release):
+                code, result = self.invoke(wf,'intake',request,'--standalone')
+            self.assertEqual(code,2 if stale else 0,result)
+            self.assertEqual(self.store.text().count(request['title']),0 if stale else 1)
+            if stale:
+                self.assertIn('receipt',result['recovery']['next_action'])
+
     def test_core_intake_waits_for_release_and_applies_once(self):
         request = self.intake_request('Apply after lock release')
         with ExitStack() as owner:

@@ -897,8 +897,8 @@ def fail(root, job, recipient, stage, error):
     return {**summary(job), 'ok': False, 'error': detail, 'recipient': recipient, 'stage': stage}
 
 
-def fresh(revision):
-    require(sibling('director-release-package').discover_main() == revision,
+def fresh(revision,timeout):
+    require(sibling('director-release-package').discover_main(fetch_timeout_seconds=timeout) == revision,
             'The official main release changed since selection')
 
 
@@ -922,6 +922,11 @@ def original_binding(value):
     return sibling('director-update-report').bind_original(value['path'], value['queue_id'])
 
 
+def update_fetch_timeout(root, request, release):
+    profile=json.loads(read(D._safe_path(root,PROFILE)) or b'{}')
+    return release.fetch_timeout(request.get('fetch_timeout_seconds',profile.get('fetch_timeout_seconds',120)))
+
+
 def preview(root, request):
     operation = 'DU-' + str(uuid.uuid4())
     directory = job_dir(root, operation)
@@ -933,7 +938,7 @@ def preview(root, request):
         recipient = name
 
     try:
-        object_fields(request, ('projects',), ('package','sha256','revision','original','hidden_install'))
+        object_fields(request, ('projects',), ('package','sha256','revision','original','hidden_install','fetch_timeout_seconds'))
         trio = {'package','sha256','revision'} & request.keys()
         require(not trio or len(trio) == 3, 'Supply all three approved release archive fields or select the official main')
         job['original'] = sibling('director-update-report').default_original(root)
@@ -971,6 +976,8 @@ def preview(root, request):
         directory.mkdir(mode=0o700, parents=True)
         persist(root,job)
         cached = directory / 'package.tar'
+        release=sibling('director-release-package')
+        timeout=update_fetch_timeout(root,request,release)
         if trio:
             revision, expected = request['revision'], request['sha256']
             require(isinstance(revision, str) and HEX40.fullmatch(revision) and
@@ -980,7 +987,7 @@ def preview(root, request):
             # Rebuild from the canonical pinned Git object before loading anything from the supplied archive.
             # A caller can otherwise give a different, internally consistent archive the same revision label.
             with tempfile.TemporaryDirectory(prefix='skill-tree-official-') as tmp:
-                official = sibling('director-release-package').build_package(revision,Path(tmp)/'official.tar.gz')
+                official = release.build_package(revision,Path(tmp)/'official.tar.gz',fetch_timeout_seconds=timeout)
             require(official['revision'] == revision and official['sha256'] == expected,
                     'The supplied archive SHA-256 differs from the official main release')
             archive = Path(request['package'])
@@ -991,12 +998,11 @@ def preview(root, request):
                 dest.flush()
                 os.fsync(dest.fileno())
         else:
-            release = sibling('director-release-package')
-            revision = release.discover_main()
+            revision = release.discover_main(fetch_timeout_seconds=timeout)
             require(isinstance(revision,str) and HEX40.fullmatch(revision), 'Invalid official main revision')
             job['revision'] = revision
             persist(root,job)
-            expected = release.build_package(revision,cached)['sha256']
+            expected = release.build_package(revision,cached,fetch_timeout_seconds=timeout)['sha256']
         with package(directory, expected, revision) as (source, manifest):
             job['attempted_version'] = manifest['version']
             plans = {}
@@ -1010,7 +1016,7 @@ def preview(root, request):
                 actual = sibling('director-update-report').configure_original(root, **request['original'])
                 require(actual == job['original'], 'The original binding changed during preparation')
             job['plan'] = {'operation_id': operation, 'owner': job['owner'], 'recipients': recipients, 'projects': selection,
-                           'original': job.get('original'), 'revision': revision,
+                           'original': job.get('original'), 'revision': revision, 'fetch_timeout_seconds':timeout,
                            'version': manifest['version'], 'sha256': expected, 'migrations': manifest['migrations'],
                            'native': plans, 'protected': snapshots, 'launchers': launchers}
             job['seal'] = seal(job['plan'])
@@ -1160,7 +1166,7 @@ def advance(root, job, *, rollback, offline):
                 'The original update has already entered rollback')
         other_operations(root, job)
         if not rollback and not offline and job['status'] != 'applied':
-            fresh(plan['revision'])
+            fresh(plan['revision'],plan.get('fetch_timeout_seconds',120))
         with package(job_dir(root, operation), plan['sha256'], plan['revision']) as (source, manifest):
             require(manifest['migrations'] == plan['migrations'] and manifest['version'] == plan['version'],
                     'The approved package migration plan changed')

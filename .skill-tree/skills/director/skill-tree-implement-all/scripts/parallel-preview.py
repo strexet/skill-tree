@@ -442,6 +442,8 @@ def preview(store, workers, selectors=(), *, declared_resources=None):
         item = describe(store, task, outputs, resources, declared_resources.get(task['id'], ()))
         reasons = item['reasons']
         task_id = item['id']
+        for condition in task.get('external_prerequisites',[]):
+            reasons.append({'kind':'external-prerequisite',**condition})
         if item['status'] != 'Ready':
             reasons.append({'kind': 'readiness', 'status': item['status']})
         elif has_clarifications:

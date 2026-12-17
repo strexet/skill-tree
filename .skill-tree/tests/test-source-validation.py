@@ -75,6 +75,18 @@ class SourceValidationTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)['errors'], [])
         self.assertTrue((self.root / '.skill-tree/local/run-stories/.gitignore').is_file())
 
+    def test_retained_snapshot_and_local_support_have_narrow_exceptions(self):
+        path = '.skill-tree/run-evidence/wr-4d9eb686-0762-4c62-8df4-e82d8cc2c41b/retained/'
+        self.write(path + 'a'*64 + '/.skill-tree/Bad_prose.md', 'It is evidence.')
+        self.write('.skill-tree/local/zavod-performance/.gitignore', '*\n')
+        result = self.run_validator()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.write(path + 'b'*63 + '/.skill-tree/fixture.md', 'It is not a receipt.')
+        self.write('.skill-tree/local/other/.gitignore', '')
+        errors = json.loads(self.run_validator().stdout)['errors']
+        self.assertTrue(any('/.skill-tree' in error for error in errors))
+        self.assertIn('Invalid owned name: local/other/.gitignore', errors)
+
     def test_owned_invalid_names_and_prose_still_fail(self):
         self.write('.skill-tree/common/Bad_Name.md', '# Owned prose\n\nIt is incomplete.\n')
         result = self.run_validator()

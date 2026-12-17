@@ -34,7 +34,7 @@ GROUPING_FIELDS = ['topic','intake_batch_ids']
 PENDING_DEPENDENCY_FIELD = 'pending_depends_on'
 POLICY_REQUIREMENTS = 'required_policy_invariants'
 POLICY_INVARIANTS = 'policy_invariants'
-OPTIONAL_FIELDS = VALIDATION_FIELDS + GROUPING_FIELDS + [PENDING_DEPENDENCY_FIELD, POLICY_REQUIREMENTS]
+OPTIONAL_FIELDS = VALIDATION_FIELDS + GROUPING_FIELDS + [PENDING_DEPENDENCY_FIELD, POLICY_REQUIREMENTS, 'external_prerequisites']
 TOPIC_PATTERN = re.compile(r'[a-z][a-z0-9]*(?:-[a-z0-9]+)*')
 RELATIONS = {'main', 'blocker', 'subtask', 'followup'}
 TERMINAL = {'completed', 'cancelled', 'superseded', 'merged'}
@@ -81,6 +81,12 @@ except (ValueError,OSError) as error:
 
 class WorkflowError(ValueError):
     pass
+
+
+class OrchestrationGenerationChanged(WorkflowError):
+    def __init__(self, orchestration_id):
+        super().__init__('Core bundle/profile changed; reconcile original actors and explicitly resume the same orchestration')
+        self.orchestration_id = orchestration_id
 
 
 class StaleWriterInput(WorkflowError):
@@ -306,7 +312,81 @@ def validate_grouping(meta, queue):
                 or len(set(batches))!=len(batches) or queue=='Pending Queue' and len(batches)!=1):
             raise WorkflowError('Intake batch IDs require unique IB identities and exactly one for a Pending task')
 
+def external_conditions(items):
+    result={}
+    if not isinstance(items,list):
+        raise WorkflowError('External prerequisites require an ordered list')
+    for item in items:
+        if (not isinstance(item,dict) or set(item)!={'reference','reason'}
+                or any(not isinstance(value,str) or not value.strip() or value!=value.strip()
+                       or len(value.splitlines())!=1 for value in item.values())
+                or item['reference'] in result):
+            raise WorkflowError('External prerequisites require distinct references and a reason per reference')
+        result[item['reference']]=item
+    return result
+
+
+def inherited_conditions(sources):
+    merged={}
+    for task in sources:
+        for key,item in external_conditions(task.get('external_prerequisites',[])).items():
+            if key in merged and merged[key]!=item:
+                raise WorkflowError('Conflicting external prerequisite reasons: '+key)
+            merged[key]=item
+    return {'external_prerequisites':list(merged.values())} if merged else {}
+
+
+def require_external(task):
+    conditions=task.get('external_prerequisites',[])
+    if conditions:
+        summary=', '.join(row['reference']+' ('+row['reason']+')' for row in conditions)
+        raise WorkflowError('Selection has a blocking external prerequisite for '+task['id']+': '+summary+
+                            '. Record owner evidence with satisfy-prerequisite before selection.')
+
+
+def satisfy_prerequisite(store,payload):
+    """Retire only the exact open condition and commit the owner receipt with the updated queue."""
+    fields={'task_id','reference','expected_source_hash','evidence'}
+    if not isinstance(payload,dict) or set(payload)!=fields:
+        raise WorkflowError('Require task_id, reference, expected_source_hash and owner evidence')
+    tid=payload['task_id']
+    proof=payload['evidence']
+    if (not (valid_id(tid,'P') or valid_id(tid,'T')) or not isinstance(proof,dict)
+            or set(proof)!={'kind','reference'} or proof['kind']!='owner-message'
+            or any(not isinstance(s,str) or not s.strip() for s in (proof['reference'],payload['reference']))
+            or not isinstance(payload['expected_source_hash'],str)
+            or not re.fullmatch('[a-f0-9]{64}',payload['expected_source_hash'])):
+        raise WorkflowError('An exact open task, queue hash and explicit owner-message evidence are required')
+    receipt='.skill-tree/history/external-prerequisites/'+digest(dump(payload).encode())+'.json'
+    with store.lock():
+        path=store.owned(receipt)
+        if path.exists():
+            recorded=json.loads(path.read_bytes())
+            if recorded.get('request')!=payload:
+                raise WorkflowError('The original external receipt changed')
+            return recorded
+        store.guard(payload['expected_source_hash'])
+        text=store.text()
+        state=store.load(text)
+        task=resolve(parse(text),[tid])[0]
+        if tid in state['task_progress'] or tid in (state.get('run_registry') or {}).get('claims',{}):
+            raise WorkflowError('Cannot change a claimed task prerequisite')
+        conditions=external_conditions(task.get('external_prerequisites',[]))
+        selected=conditions.pop(payload['reference'],None)
+        if selected is None:
+            raise WorkflowError('Select the exact outstanding external prerequisite')
+        updated=rewrite_meta(text,tid,{'external_prerequisites':list(conditions.values())})
+        record={'request':payload,'condition':selected,'satisfied_at':now(),'receipt':receipt,
+                'queue_id':(state.get('run_registry') or {}).get('queue_id'),'source_hash':digest(updated.encode())}
+        store.save(updated,state,extras={receipt:dump(record)})
+        return record
+
+
 def validate_metadata(meta, queue):
+    if 'external_prerequisites' in meta:
+        if queue=='Backlog':
+            raise WorkflowError('External prerequisites require a Pending or prioritized task')
+        external_conditions(meta['external_prerequisites'])
     missing = set(FIELDS)-set(meta)
     if missing:
         raise WorkflowError('Task header missing fields: '+', '.join(sorted(missing)))
@@ -431,6 +511,7 @@ def select(tasks, selector=None):
     choices=resolve(tasks,[selector] if selector else [],'Prioritized Next Changes')
     if not choices: raise WorkflowError('No prioritized tasks')
     task=choices[0] if selector else max(choices,key=lambda t:t['priority'])
+    require_external(task)
     if task['status']!='Ready': raise WorkflowError('Selected task has blocking unresolved questions: '+task['id'])
     return task
 
@@ -664,6 +745,17 @@ class Store:
     @contextmanager
     def lock(self, *, local_delivery=None, wait_seconds=None):
         self.base.mkdir(exist_ok=True)
+        # Only the ordinary pre-lock path can wait for an installer. A second
+        # installer check under the writer must always refuse immediately.
+        if (local_delivery is None and wait_seconds is None
+                and (self.base/'installation/.install-lock').exists()):
+            deadline=workspaces.monotonic()+workspaces.METADATA_LOCK_WAIT_SECONDS
+            while (self.base/'installation/.install-lock').exists():
+                remaining=deadline-workspaces.monotonic()
+                if remaining<=0:
+                    break
+                workspaces.sleep(min(0.1,remaining))
+            wait_seconds=max(0,deadline-workspaces.monotonic())
         check_installation_lock(self)
         path=self.base/'.writer-lock'
         try:
@@ -736,7 +828,7 @@ class Store:
         for write in record['writes']:
             check_target(write)
         owner = record.get('local_delivery') or {}
-        if owner.get('action') == 'partial-finish' and any(write['path'] == FUTURE_STATE for write in record['writes']):
+        if owner.get('action') in {'partial-finish','release-run'} and any(write['path'] == FUTURE_STATE for write in record['writes']):
             partial_retire_locator(self,record)
         for write in record['writes']:
             check_reads()
@@ -1029,7 +1121,7 @@ class Store:
         return {task['id']:digest(task['body'].encode()) for task in parse(text) if task['id'] in ids}
 
     def guard(self,expected):
-        if expected and file_hash(self.future)!=expected: raise StaleWriterInput('Source changed since inspection; reread selected task')
+        if expected and file_hash(self.future)!=expected: raise StaleWriterInput('Source changed since inspection; reread selected task. Verify the same scope, authority, profile and operation receipts before retrying with the inspected hash. Preserve the original actor result.')
 
 def validate_run(run):
     required={'id','mode','snapshot','root_task_id','current_task_id','phase','required_ids','deferred_ids','pending_ids','processing_results','completed_ids','limits','next_action','stop_reason','admission','admitted_task_ids','admitted_groups'}
@@ -1295,6 +1387,8 @@ def intake_item(text,state,payload,batch_id,task_id,*,attach_to_run=True):
     if priority is None and related_priority is not None:priority=related_priority
     if priority is None: priority=25 if payload.get('low_priority') else 100
     meta={'id':task_id,'priority':priority,'status':'Pending','parent_pending_ids':[],'processing_run_id':None,'root_task_id':root,'related_task_id':parent,'relation':relation,'depends_on':[]}
+    if 'external_prerequisites' in payload:
+        meta['external_prerequisites']=payload['external_prerequisites']
     if payload.get(PENDING_DEPENDENCY_FIELD):
         meta[PENDING_DEPENDENCY_FIELD]=payload[PENDING_DEPENDENCY_FIELD]
     if POLICY_REQUIREMENTS in payload:meta[POLICY_REQUIREMENTS]=payload[POLICY_REQUIREMENTS]
@@ -1322,7 +1416,12 @@ def require_grouped_intake_profile(store):
     environment={key:value for key,value in os.environ.items() if key not in {'NODE_OPTIONS','NODE_PATH'}}
     try:result=subprocess.run(['node',str(manager),'--verify'],capture_output=True,text=True,timeout=30,env=environment)
     except (OSError,subprocess.TimeoutExpired) as exc:raise WorkflowError('Could not verify the owned canonical grouping installation') from exc
-    if result.returncode:raise WorkflowError('Grouped intake requires a verified owned canonical installation: '+(result.stderr or result.stdout).strip())
+    if result.returncode:
+        reason=(result.stderr or result.stdout).strip()
+        if 'profile refresh-required' in reason.lower():
+            reason+=('. Before refreshing, wait for a stopped handoff or completion of any active controller '
+                     'or publication. Verify the canonical profile, then retry the same batch and check the original receipt.')
+        raise WorkflowError('Grouped intake requires a verified owned canonical installation: '+reason)
 
 
 def director_dispatch_helper():
@@ -1996,6 +2095,16 @@ def process(store,payload,*,reviewed_proposal=None):
             diagnostics = processing_diagnostics(store, payload, text)
             if diagnostics:
                 raise WorkflowError('The reviewed Processing proposal requires repair: ' + diagnostics[0]['message'])
+        if not dispatch:
+            for task in resolve(parse(text),payload.get('selectors',[]),'Pending Queue'):
+                for batch in task.get('intake_batch_ids',[]):
+                    relative=intake_receipt_path(batch)
+                    expected=file_hash(store.owned(relative))
+                    origin=read_intake_receipt(store,batch)
+                    if not origin or not any(item['id']==task['id'] for item in origin['items']):
+                        raise WorkflowError('Original canonical intake batch receipt is unavailable or changed: '+batch)
+                    store.expect_unchanged(relative,expected)
+                    store._future_receipts.add(relative)
         if due:hook_admission(store,scope={'kind':'pending','pending_ids':due})
         if application:application.guard_publication(store,payload,prepared)
         before_text=text;text,receipt=_processing_proposal(store,payload,text,state,assigned,pr)
@@ -2306,12 +2415,13 @@ def _processing_proposal(store,payload,text,state,assigned,pr):
             if (reused_task['root_task_id'],reused_task['related_task_id'],reused_task['relation'])!=(root or reused_task['id'],parent,relation): raise WorkflowError('Reused task relationship conflicts')
             merged=list(dict.fromkeys(reused_task['parent_pending_ids']+parents))
             deps=list(dict.fromkeys(reused_task['depends_on']+dependencies(spec,sources)))
-            text=rewrite_meta(text,reused_task['id'],{'parent_pending_ids':merged,'processing_run_id':pr,'depends_on':deps,**merged_grouping([reused_task]+sources)});reused.append(reused_task['id']); continue
+            text=rewrite_meta(text,reused_task['id'],{'parent_pending_ids':merged,'processing_run_id':pr,'depends_on':deps,**inherited_conditions([reused_task]+sources),**merged_grouping([reused_task]+sources)});reused.append(reused_task['id']); continue
         assert_prose(spec['title']+'\n'+spec['body'])
         priority=spec.get('priority',max(t['priority'] for t in sources))
         meta={'id':task_id,'priority':priority,'status':'Ready','parent_pending_ids':parents,'processing_run_id':pr,'root_task_id':root or task_id,'related_task_id':parent,'relation':relation,'depends_on':dependencies(spec,sources)}
         meta.update({key:spec[key] for key in VALIDATION_FIELDS if spec.get(key) is not None})
         meta.update(merged_grouping(sources))
+        meta.update(inherited_conditions(sources))
         validate_metadata(meta,'Prioritized Next Changes')
         if any(t['id'] not in parents and normalized(t['title'])==normalized(spec['title']) for t in parse(text)): raise WorkflowError('Duplicate produced title requires explicit reuse')
         text=insert(text,'Prioritized Next Changes',render(spec['title'],meta,spec['body']));produced.append(task_id)
@@ -3383,6 +3493,10 @@ def _start_selection(store,mode,selector,workspace,text=None):
         chosen=select(tasks,selector)
         snapshot=[chosen['id']] if mode=='next' else [t['id'] for t in sorted([t for t in tasks if t['queue']=='Prioritized Next Changes'],key=lambda t:-t['priority'])]
     if mode=='all' and selector:raise WorkflowError('Implement All uses the initial prioritized snapshot')
+    scope=dependency_scope(tasks,{'snapshot':snapshot})
+    for task in tasks:
+        if task['id'] in scope:
+            require_external(task)
     return tasks,chosen,snapshot
 
 def _ready_cycle(store, text, state, task_ids, target, *, own_run=None):
@@ -3701,7 +3815,7 @@ def task_scope_guidance(store, task, paths):
     return {'outside_touch':outside, 'scope_warning':'Review changed paths outside the declared Touch section.'} if outside else {}
 
 
-READ_ONLY_RUN_LISTINGS=('index','runs')
+READ_ONLY_RUN_LISTINGS=('index','runs','pending')
 START_PREREQUISITE_ACTION='Advance to select the first actionable prerequisite'
 
 
@@ -6149,15 +6263,16 @@ def historical_runs(registry):
             **registry.get('runs', {})}
 
 
-def partial_finish_receipt_path(run_id):
-    return '.skill-tree/history/runs/run-' + run_id.lower() + '-partial-finish.json'
+def partial_finish_receipt_path(run_id, released=False):
+    suffix='-release.json' if released else '-partial-finish.json'
+    return '.skill-tree/history/runs/run-' + run_id.lower() + suffix
 
 
 def partial_finished(store, registry):
     entry = (registry or {}).get('archived_runs', {}).get(store.run_id)
     if entry is None:
         return None
-    relative = partial_finish_receipt_path(store.run_id)
+    relative = partial_finish_receipt_path(store.run_id,entry.get('status')=='released')
     path = store.owned(relative)
     if not path.is_file() or path.is_symlink() or file_hash(path) != entry['receipt_sha256']:
         raise WorkflowError('The original partial finish receipt is missing or changed')
@@ -6271,11 +6386,21 @@ def partial_finish_evidence_fingerprints(store, run):
     return result
 
 
-def partial_finish_observation(store, text, state):
+def partial_finish_observation(store, text, state, *, release=False, director=None):
     rid = store.run_id
     registry = state.get('run_registry') or {}
     run = registry.get('runs', {}).get(rid)
-    if (not run or run['mode'] != 'all' or run.get('implementation_operation') != 'implement-all'
+    if release:
+        if (not run or run.get('phase') not in {'stopped','blocked'} or not run.get('stop_reason')
+                or run.get('maintenance') or run.get('workspace_state')!='ready'
+                or workspaces.initial_profile_pending(run) or run.get('completion_refs') or run.get('completed_ids')
+                or any(row.get('run_id')==rid for row in store.outcomes())
+                or run.get('delivery',{}).get('implementation')!='in-progress'
+                or run.get('delivery',{}).get('publication')!='not-requested'):
+            raise WorkflowError('Release requires an exact stopped or blocked workspace without outcomes or publication')
+        if workspaces.director_dispatched(run) != bool(director):
+            raise WorkflowError('Use the original Director assignment to release a directed run')
+    elif (not run or run['mode'] != 'all' or run.get('implementation_operation') != 'implement-all'
             or run['phase'] != 'stopped' or not run.get('stop_reason') or run.get('maintenance')
             or not run.get('workspace') or workspaces.initial_profile_pending(run)
             or run.get('delivery', {}).get('implementation') != 'in-progress'):
@@ -6306,7 +6431,7 @@ def partial_finish_observation(store, text, state):
         raise WorkflowError('Partial finish workspace branch changed')
     workspaces.unfinished(path)
     store.source_root = path
-    accepted, tip = partial_finish_outcomes(store, registry, run, checkout)
+    accepted, tip = ([],workspace['base_commit']) if release else partial_finish_outcomes(store, registry, run, checkout)
     required = list(dict.fromkeys(run['snapshot']+run['required_ids']))
     if set(run['completed_ids'])-set(required):
         raise WorkflowError('Accepted outcomes exceed the frozen controller scope')
@@ -6316,6 +6441,8 @@ def partial_finish_observation(store, text, state):
     if not remaining or set(remaining)-set(claims):
         raise WorkflowError('Partial finish requires unfinished work claimed by the selected run')
     tasks = {task['id']:task for task in parse(text)}
+    if release and any(tasks.get(tid,{}).get('status')!='Ready' for tid in claims):
+        raise WorkflowError('Release preserves only the exact Ready tasks')
     if any(tid not in tasks or tasks[tid]['queue'] != 'Prioritized Next Changes' for tid in claims):
         raise WorkflowError('Partial finish cannot preserve unfinished queue identities')
     progress = {tid: entry for tid, entry in state['task_progress'].items() if entry.get('run_id') == rid}
@@ -6367,7 +6494,7 @@ def partial_retire_locator(store, journal):
     rid = owner['run_id']
     locator = workspaces.runtime(store.root)
     receipts = [json.loads(write['content']) for write in journal['writes']
-                if write['path'] == partial_finish_receipt_path(rid)]
+                if write['path'] == partial_finish_receipt_path(rid,owner.get('action')=='release-run')]
     if (len(receipts) != 1 or not locator or locator['queue_id'] != receipts[0].get('queue_id')
             or receipts[0].get('request_sha256') != owner['request_sha256']):
         raise WorkflowError('Partial finish journal differs from the exact original worktree handoff')
@@ -6405,13 +6532,27 @@ def partial_retire_locator(store, journal):
         workspaces.atomic(workspaces.runtime_file(store.root), locator)
 
 
-def partial_finish(store, command, payload):
+def release_run(store, payload, *, director=None):
+    if not isinstance(payload,dict) or payload.get('action') not in {'preview','apply'}:
+        raise WorkflowError('Use release-run with action preview or apply')
+    if payload['action']=='preview':
+        if set(payload)!={'action'}:
+            raise WorkflowError('Release preview requires only the selected run')
+        return partial_finish(store,'partial-finish-preview',{},release=True,director=director)
+    required={'action','expected_preview_sha256','reason','owner_instruction'}
+    if set(payload)!=required or not isinstance(payload['reason'],str) or not payload['reason'].strip():
+        raise WorkflowError('Run release requires the inspected preview, owner instruction and reason')
+    return partial_finish(store,'partial-finish',{k:v for k,v in payload.items() if k!='action'},
+                          release=True,director=director)
+
+
+def partial_finish(store, command, payload, *, release=False, director=None):
     workspaces.local_git_environment()
     if not valid_id(store.run_id,'WR') or store.source_root != store.root:
         raise WorkflowError('Partial finish requires the exact --run-id and canonical repository')
     neutral = Store(store.root, neutral=True)
     neutral.run_id = store.run_id
-    allowed = {'expected_preview_sha256', 'owner_instruction', 'preserve_unaccepted'}
+    allowed = {'expected_preview_sha256','owner_instruction','reason' if release else 'preserve_unaccepted'}
     if command == 'partial-finish-preview':
         if payload:
             raise WorkflowError('Partial finish preview accepts only the exact run ID')
@@ -6420,15 +6561,15 @@ def partial_finish(store, command, payload):
         original = partial_finished(neutral, state.get('run_registry'))
         if original:
             return original
-        preview, _ = partial_finish_observation(neutral, text, state)
+        preview, _ = partial_finish_observation(neutral, text, state,release=release,director=director)
         return {'status': 'blocked' if preview['blockers'] else 'preview',
                 'preview_sha256': digest(dump(preview).encode()), 'preview': preview}
     if (set(payload)-allowed or not isinstance(payload.get('expected_preview_sha256'), str)
             or not isinstance(payload.get('owner_instruction'), str) or not payload['owner_instruction'].strip()
             or type(payload.get('preserve_unaccepted', False)) is not bool):
         raise WorkflowError('Partial finish requires the exact preview and explicit owner instruction')
-    request = digest(dump(payload).encode())
-    owner = {'action': 'partial-finish', 'run_id': store.run_id, 'request_sha256': request}
+    request = digest(dump({**payload,'director':director} if release else payload).encode())
+    owner = {'action': 'release-run' if release else 'partial-finish', 'run_id': store.run_id, 'request_sha256': request}
     with neutral.lock(local_delivery=owner):
         text = neutral.text()
         state = neutral.load(text)
@@ -6439,13 +6580,13 @@ def partial_finish(store, command, payload):
                 raise WorkflowError('Retry the original partial finish instruction and preview')
             return original
 
-        preview, progress = partial_finish_observation(neutral, text, state)
+        preview, progress = partial_finish_observation(neutral, text, state,release=release,director=director)
         preview_digest = digest(dump(preview).encode())
         if preview_digest != payload['expected_preview_sha256']:
             raise WorkflowError('Partial finish preview changed; inspect current state before confirming')
         if preview['blockers']:
             raise WorkflowError('Reconcile the original attempts and resource leases before partial finish')
-        if preview['requires_preservation'] and not payload.get('preserve_unaccepted'):
+        if not release and preview['requires_preservation'] and not payload.get('preserve_unaccepted'):
             raise WorkflowError('Partial finish requires explicit preservation of unaccepted work in the original worktree')
 
         rid = neutral.run_id
@@ -6454,13 +6595,15 @@ def partial_finish(store, command, payload):
                    'queue_id': registry['queue_id'], 'finished_at': now(), 'request_sha256': request,
                    'owner_instruction': payload['owner_instruction'], 'preview_sha256': preview_digest,
                    'preview': preview, 'checkpoint': checkpoint, 'archived_progress': progress}
+        if release:
+            receipt.update(status='released',reason=payload['reason'],director=director)
         body = dump(receipt)
         registry.setdefault('archived_runs', {})[rid] = {
-            'checkpoint': checkpoint, 'receipt_sha256': digest(body.encode()), 'status': 'partially-completed'}
+            'checkpoint': checkpoint, 'receipt_sha256': digest(body.encode()), 'status': receipt['status']}
         for tid in progress:
             del state['task_progress'][tid]
         neutral.selected_run_id = rid
-        neutral.save(text, state, {partial_finish_receipt_path(rid): body})
+        neutral.save(text, state, {partial_finish_receipt_path(rid,release): body})
         return receipt
 
 
@@ -6683,7 +6826,7 @@ def partial_delivery(store, command, payload):
         raise WorkflowError('Partial delivery requires the exact target and review scope')
     state = neutral.load()
     closed = partial_finished(neutral, state.get('run_registry'))
-    if not closed:
+    if not closed or closed['status']!='partially-completed':
         raise WorkflowError('Partial delivery requires an original partial-finish receipt')
     target, target_identity = partial_delivery_target(neutral,payload)
     relative = _delivery_receipt_path(closed, '-partial-delivery-' + digest(target_identity['ref'].encode())[:16])
@@ -8990,6 +9133,13 @@ def validation_preflight(store,payload):
     tasks = parse(text,boundary_preflight=(task_id,boundary))
     task = next((row for row in tasks if row['id']==task_id and row['queue']=='Prioritized Next Changes'),None)
     if task is None:
+        if any(o['task_id']==task_id and o['disposition']=='completed' for o in store.outcomes()):
+            state=store.load(text)
+            if state.get('active_run'):
+                get_check(store,state,payload)
+            raise WorkflowError(f'Completed contract {task_id} requires run-check with action inspect, '
+                                f'check_id {check_id}, task_id {task_id} and the exact admitted --run-id. '
+                                'Use advance to identify the due prerequisite before revalidation.')
         raise WorkflowError('Validation preflight requires an exact prioritized task ID')
     checks = check_specs(task,boundary_issues=[])
     check = next((row for row in checks if row['id']==check_id),None)
@@ -9011,6 +9161,9 @@ def validation_preflight(store,payload):
         if task_id not in scope_ids(tasks,execution_run(run)):
             raise WorkflowError('Task is outside the admitted controller scope')
         response['run_id'] = run['id']
+        if task['depends_on'] and state.get('run_registry'):
+            completed={o['task_id']:o for o in store.outcomes() if o['disposition']=='completed'}
+            require_completed_dependencies(store,state,completed,[d for d in task['depends_on'] if d in completed])
     profile, profile_path, profile_hash = verified_recipe_profile(store,state)
     try:
         recipe,environment = recipe_for(store,check,profile=profile)
@@ -9648,6 +9801,7 @@ def begin_task(store,payload):
     state=store.load();admission=execution_run(state['active_run']).get('admission') if state['active_run'] else admit_profile(store)
     with store.lock():
         text=store.text();state=store.load(text);task=resolve(parse(text),[payload['task_id']],'Prioritized Next Changes')[0]
+        require_external(task)
         if task['status']!='Ready':raise WorkflowError('Selected task has blocking questions')
         clarification_admission(store,task['id'])
         if state['active_run']:assert_scope(store,state,parse(text),task['id'])
@@ -9692,6 +9846,19 @@ def begin_task(store,payload):
             result['worker_brief'] = brief
         store.save(text,state);return result
 
+def validate_changed_sources(store, paths):
+    declaration=store.base/'config/repository.json'
+    if not declaration.is_file() or json.loads(declaration.read_text()).get('role')!='source':
+        return
+    rules=owned_module('skill_tree_document_rules',Path(__file__).with_name('validate-document-rules.py'))
+    try:
+        errors=rules.changed_source_errors(store.source_root, paths)
+    except (OSError,ValueError) as error:
+        raise WorkflowError('Cannot verify changed source inputs: '+str(error)) from error
+    if errors:
+        raise WorkflowError('Source candidate failed validation:\n'+'\n'.join(errors))
+
+
 def mark_implemented(store,payload):
     with store.lock():
         text=store.text();state=store.load(text);task=resolve(parse(text),[payload['task_id']],'Prioritized Next Changes')[0]
@@ -9700,6 +9867,7 @@ def mark_implemented(store,payload):
         if not entry or entry['stage']=='blocked':raise WorkflowError('Begin or resume implementation before marking the unit implemented')
         assert_scope(store,state,parse(text),task['id'])
         paths=payload.get('changed_files',[])
+        validate_changed_sources(store,paths)
         result={'task_id':task['id'],'phase':'validate','checks':check_specs(task),**task_scope_guidance(store,task,paths)}
         baseline=entry.get('task_git_baseline')
         if baseline is not None:
@@ -10970,7 +11138,7 @@ def run_check(store,payload):
     if (not isinstance(payload,dict) or not valid_id(payload.get('task_id'),'T')
             or not isinstance(payload.get('check_id'),str) or not re.fullmatch('[a-z][a-z0-9-]*',payload['check_id'])
             or not valid_id(store.run_id,'WR')):
-        raise WorkflowError('Run check requires an exact selected controller, task and check')
+        raise WorkflowError('Run check requires an exact selected controller, task and check. Use --run-id and action inspect with task_id and check_id for a due completed prerequisite.')
     action=payload.get('action')
     required={'inspect':selection_keys, 'run':selection_keys|{'deadline_utc','cleanup_seconds','authorization'},
               'reconcile':selection_keys|{'attempt_id'}}
@@ -11200,8 +11368,13 @@ def record_check_result(store,state,payload, *, bound_runner=False):
         if state.get('run_registry'):
             workspaces.environment(store,{'runtime':True})
     sessions = prepared_browser_sessions(browser)
-    current=check_snapshot(store,task,check,state,historical_sessions=sessions)
-    if current['key']!=attempt['key'] or current['definition']!=attempt['definition']:raise WorkflowError('Prepared check is stale; source/test/check-set changed')
+    current=check_snapshot(store,task,check,state,historical_sessions=sessions,
+                           key_input_nonce=attempt_key_input_nonce(attempt))
+    if current['key']!=attempt['key'] or current['definition']!=attempt['definition']:
+        drift=key_input_drift(attempt,current)
+        names=', '.join(drift.get('changed_key_inputs') or [drift.get('key_inputs_status','definition')])
+        raise WorkflowError(f"Prepared check is stale; source/test/check-set changed ({names}). "
+                            f"Use reconcile-check with action inspect for the original attempt {attempt['attempt_id']}.")
     classification=payload.get('classification')
     if classification not in CHECK_CLASSIFICATIONS:raise WorkflowError('Check requires an operation classification')
     result=payload.get('result')
@@ -12807,7 +12980,7 @@ def _hook_admission(store,scope=None,chain_ids=None,*,register=True,navigation_f
 # Clarification state is independent of implementation run selection and admission.
 CLARIFICATION_STATES={'researching','awaiting-answers','revising','awaiting-confirmation','complete','blocked','cancelled'}
 CLARIFICATION_FIELDS={'title','goal','scope','exclusions','dependencies','acceptance','validation','required_plugin_policy','content'}
-DECISION_COMMANDS={'decision-start','decision-read','decision-prepare','decision-record','decision-reconcile','decision-switch','decision-accept','decision-resume'}
+DECISION_COMMANDS={'decision-start','decision-read','decision-prepare','decision-record','decision-reconcile','decision-switch','decision-accept','decision-resume','decision-supersede'}
 ORCHESTRATION_COMMANDS={'orchestration-'+command for command in ['start','read','next','drive','handoff','usage-scope','timeline','check-evidence','question','prepare-actor','record-actor','reconcile-actor','switch-mode','accept-decision','research','plan','accept-plan','implement','checks','review','resolve','fix','resume','observe-failure']}
 
 def claimed_task_run(store, task_ids):
@@ -12982,7 +13155,8 @@ def orchestration_action(store,command,payload):
         if frame is None or command=='orchestration-resume':
             if 'execution_snapshot' in payload and payload['execution_snapshot']!=current_snapshot:raise WorkflowError('Orchestration execution snapshot differs from the actual current bundle/profile')
             payload={**payload,'execution_snapshot':current_snapshot}
-        elif command!='orchestration-reconcile-actor' and frame.get('execution_snapshot')!=current_snapshot:raise WorkflowError('Core bundle/profile changed; reconcile original actors and explicitly resume the same orchestration')
+        elif command!='orchestration-reconcile-actor' and frame.get('execution_snapshot')!=current_snapshot:
+            raise OrchestrationGenerationChanged(frame['id'])
         payload={key:value for key,value in payload.items() if key!='parent_policy_reconciliation'}
         if frame is not None and command=='orchestration-resume' and frame['context'].get('session_id'):
             parent=clarification_read(store,frame['context']['session_id'])
@@ -13168,7 +13342,7 @@ def decision_action(store,command,payload):
     if command not in DECISION_COMMANDS:raise WorkflowError('Unknown decision operation')
     if command=='decision-start':context=payload.get('context',{})
     else:context=payload.get('context') if command=='decision-resume' else helper.read(store,payload.get('decision_id'))['context']
-    cleanup=command=='decision-reconcile'
+    cleanup=command in {'decision-reconcile','decision-supersede'}
     confirmation=None;prepared=None
     def awaiting_confirmation():
         parent=clarification_read(store,context['session_id'])
@@ -14485,7 +14659,7 @@ def record_worker(store, state, payload, assignment, request):
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'pending-revise','record-external-delivery'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'release-run','satisfy-prerequisite','pending-revise','record-external-delivery'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','intake-prose-preview','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
@@ -14573,6 +14747,16 @@ def dispatch_command(args):
             request = {'id': args.id} if args.id else json.loads(args.input.read_text()) if args.input else {}
             print(dump(decision_trace(Store(args.root, allow_unselected=True, neutral=True), request)), end='')
             return 0
+        if cmd=='intake-prose-preview':
+            if args.apply or args.id or args.names is not None or args.expected_source_hash or args.direct_project or not args.input:
+                raise WorkflowError('Intake prose preview accepts only a read-only draft payload')
+            draft=json.loads(args.input.read_text())
+            items=draft.get('items',[draft]) if isinstance(draft,dict) else None
+            if not isinstance(items,list) or not items or not all(isinstance(item,dict) for item in items):
+                raise WorkflowError('Provide an intake draft or a nonempty list of draft items')
+            errors=[dict(item_index=i,**row) for i,item in enumerate(items) for row in intake_prose_errors(item)]
+            print(dump({'valid':not errors,'errors':errors}),end='')
+            return 0
         if cmd=='completion-prose-preview':
             if args.apply or args.id or args.names is not None or args.expected_source_hash or args.direct_project:
                 raise WorkflowError('Completion prose preview accepts only a read-only draft payload')
@@ -14581,13 +14765,17 @@ def dispatch_command(args):
             return 0
         if cmd=='process' and not args.run_id and (args.preflight or args.proposal_sha256 is not None):
             args.standalone=True
+        if cmd=='satisfy-prerequisite':
+            if args.run_id or args.names is not None or args.id or args.apply or not args.input:
+                raise WorkflowError('External satisfaction accepts an exact queue request only')
+            args.standalone=True
         if cmd=='pending-revise':
             if args.run_id or args.names is not None or args.id or args.apply or not args.input:
                 raise WorkflowError('Pending revision requires queue-only input without a run or other selectors')
             args.standalone=True
         if args.standalone and cmd in READ_ONLY_RUN_LISTINGS and not args.run_id:
             raise WorkflowError(f'The read-only {cmd} command needs no standalone routing; omit --standalone')
-        if args.standalone and (cmd not in {'refresh','audit','pending-revise','intake','capture-error','process','start','begin','implemented','prepare-check',
+        if args.standalone and (cmd not in {'refresh','audit','satisfy-prerequisite','pending-revise','intake','capture-error','process','start','begin','implemented','prepare-check',
                 'record-check','reconcile-check','resume-task','complete'} or args.run_id):
             raise WorkflowError('Standalone routing requires a scoped standalone command without a run ID')
         if cmd == 'capture-error' and (not args.standalone or args.id or args.names is not None or args.apply):
@@ -14598,7 +14786,7 @@ def dispatch_command(args):
             if args.run_id or args.names is not None or args.apply or (args.id and cmd!='start'):
                 raise WorkflowError('Directed dispatch cannot infer a child or select another run')
             store=Store(args.root,allow_unselected=True,neutral=True)
-        routed_commands={'pending-revise','intake','capture-error','process','start','begin'}|BACKLOG_COMMANDS
+        routed_commands={'satisfy-prerequisite','pending-revise','intake','capture-error','process','start','begin'}|BACKLOG_COMMANDS
         if args.direct_project and cmd not in routed_commands:
             raise WorkflowError('Direct project routing requires an applicable project queue operation')
         directed_request=cmd in {'intake','process','start'} and 'director_dispatch' in payload
@@ -14689,6 +14877,7 @@ def dispatch_command(args):
             helper=owned_module('skill_tree_task_grouping_migration',Path(__file__).with_name('task-grouping-migration.py'))
             helper.wf=SimpleNamespace(**globals())
             result=helper.migrate(store,cmd,payload)
+        elif cmd=='satisfy-prerequisite':result=satisfy_prerequisite(store,payload)
         elif cmd=='pending-revise':result=pending_revise(store,payload)
         elif cmd=='intake':result=intake(store,payload)
         elif cmd=='capture-error':result=capture_error(store,payload)
@@ -14768,6 +14957,10 @@ def dispatch_command(args):
         elif cmd=='merge-reviewed':result=merge_reviewed_controller(store,payload)
         elif cmd=='cleanup-worktree':result=cleanup_controller_worktree(store,payload)
         elif cmd in {'partial-delivery-preview','partial-delivery','partial-delivery-checks'}:result=partial_delivery(store,cmd,payload)
+        elif cmd=='release-run':
+            if not args.input or args.id or args.names is not None or args.apply:
+                raise WorkflowError('Run release requires the original --run-id and input')
+            result=release_run(store,payload)
         elif cmd in {'partial-finish-preview','partial-finish'}:result=partial_finish(store,cmd,payload)
         elif cmd=='finish':result=finish(store,payload)
         elif cmd=='audit':result=audit(store,payload,standalone=args.standalone)
@@ -14787,6 +14980,17 @@ def dispatch_command(args):
     except (WorkflowError,workspaces.RunError,OSError,json.JSONDecodeError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
         workspaces.writer_result(exc)
         result = {'ok': False, 'error': str(exc), **workspaces.lock_error_details(exc, args.command)}
+        if isinstance(exc,StaleWriterInput) or 'lock' in result:
+            result['recovery']={'command':args.command,'run_id':args.run_id,
+                'next_action':'After release, read the original operation and receipt. Confirm queue, authority, profile and selection before retrying the same request. Reconcile prepared actors and checks without relaunch.'}
+        elif isinstance(exc,OrchestrationGenerationChanged):
+            result['recovery']={'command':cmd,'run_id':args.run_id,'orchestration_id':exc.orchestration_id,
+                'next_action':'Inspect the current installation and original frame. Reconcile original actors, then use '
+                              'orchestration-resume on the same frame with current guards. Preserve confirmed delivery '
+                              'receipts and repeat material review after a change.'}
+        elif 'profile admission changed' in str(exc).lower() or 'generation changed' in str(exc).lower():
+            result['recovery']={'command':args.command,'run_id':args.run_id,
+                'next_action':'Inspect the current installation and original handoff. Re-admit the matching profile and resume the enclosing decision with current fingerprints. Repeat material review after a change.'}
         if hasattr(exc, 'diagnostics'):
             result['diagnostics'] = exc.diagnostics
         observation = error_observation(exc, args.command)

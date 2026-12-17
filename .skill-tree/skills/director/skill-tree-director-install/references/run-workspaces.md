@@ -227,3 +227,9 @@ Use the installed operation path for `package_root` and the matching bundled `sc
 ```
 
 Include the actual `run_id` in context for a linked controller and use the registered checkout. After completion, the after boundary can bind the original successful task outcome. A supplied body must match the retained content fingerprint. Missing evidence, a cancelled task or an unverified replacement cannot restore a task or authorize a new implementation.
+
+## Release an unfinished run
+
+Use release-run with the exact canonical root, run identifier and action preview. Apply requires action apply, expected_preview_sha256, reason and owner_instruction. Only a stopped or blocked workspace without outcomes, publication or live attempts qualifies. The release archives progress and the original binding, retains source and evidence, and leaves Ready tasks available to a fresh controller. Repeat the identical apply request after a missing acknowledgement.
+
+For a directed child use run-release-child with the current Director guard, assignment_id, child_run_id, reason and owner evidence. Pass the inspected digest on apply. An explicit release_assignments list on the original launch permits the Director to release only the named stopped children under the recorded authority. Release grants no task completion or publication.

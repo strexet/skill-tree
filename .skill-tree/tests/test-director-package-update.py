@@ -82,7 +82,7 @@ class UpdateTransactionFixture(unittest.TestCase):
         approved = self.registry.preview(body)
         self.registry.apply({**body,'expected_preview_sha256':approved['preview_sha256']})
 
-    def local_transport(self, args, cwd):
+    def local_transport(self, args, cwd, *, timeout=120):
         self.assertIn(self.release.REPOSITORY, args)
         args = [(self.shared / 'candidate-remote.git').as_uri() if arg == self.release.REPOSITORY else arg for arg in args]
         return qualification.run(['git',*args],cwd=cwd).stdout.encode()
@@ -137,10 +137,19 @@ class UpdateTransactionTests(UpdateTransactionFixture):
         self.assertEqual({root:self.profile(root) for root in old},old)
         self.assertEqual(self.run_update('rollback',approved)['status'],'rolled-back')
 
+    def test_profile_timeout_and_request_override(self):
+        with patch.object(U,'read',return_value=b'{"fetch_timeout_seconds":430}'):
+            self.assertEqual(U.update_fetch_timeout(self.service,{},self.release),430)
+            self.assertEqual(U.update_fetch_timeout(self.service,{'fetch_timeout_seconds':25},self.release),25)
+            with self.assertRaises(self.release.PackageError):
+                U.update_fetch_timeout(self.service,{'fetch_timeout_seconds':901},self.release)
+
     def test_projects_only_builds_official_release_and_partial_approval_holds(self):
         before = self.profile(self.service)
-        order = self.prepare({'projects':['child']})
+        order = self.prepare({'projects':['child'],'fetch_timeout_seconds':217})
         job = U.journal(self.service,order['operation_id'])
+        self.assertEqual(job['plan']['fetch_timeout_seconds'],217)
+        self.assertTrue(all(call.kwargs['timeout']==217 for call in self.transport.call_args_list))
         self.assertEqual(job['revision'],self.pin['revision'])
         self.assertEqual(job['plan']['sha256'],self.pin['sha256'])
         self.assertEqual(U.fingerprint(U.job_dir(self.service,order['operation_id'])/'package.tar'),self.pin['sha256'])

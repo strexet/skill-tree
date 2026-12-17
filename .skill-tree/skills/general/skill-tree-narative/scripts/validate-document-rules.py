@@ -11,6 +11,57 @@ DEMONSTRATIVES=re.compile(r'\b(?:this|these|those|that)\b',re.I)
 HISTORY=re.compile(r'\b(?:previous version|formerly|used to|last updated|last verified|added by owner|historical documents)\b',re.I)
 NON_ENGLISH=re.compile(r'[\u0400-\u052f\u0590-\u08ff\u3040-\u30ff\u3400-\u9fff]+')
 
+EXTERNAL_NAMES={'tests/fixtures/task-processing/skills/productivity/writing-for-agents/SKILL-MECHANICS.md'}
+RETAINED=re.compile(r'run-evidence/wr-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/retained/[0-9a-f]{64}/\.skill-tree(?:/.*)?')
+
+
+def local_evidence(relative):
+    return relative == 'local/zavod-performance/.gitignore' or bool(RETAINED.fullmatch(relative))
+
+
+def invalid_owned_name(relative):
+    name=Path(relative).name
+    return (name not in EXCEPTIONS and relative not in EXTERNAL_NAMES
+            and not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+)*',name))
+
+
+def changed_source_errors(root, paths):
+    """Check selected source inputs without running code from the candidate."""
+    import hashlib
+    core=root/'.skill-tree'
+    manifest=core/'skill-tree.json'
+    digests=json.loads(manifest.read_text()).get('source_digests',{}) if manifest.is_file() else {}
+    errors=[]
+    for name in paths:
+        path=Path(name)
+        if path.is_absolute() or '..' in path.parts:
+            raise ValueError('Expected a repository-relative source path')
+        target=root/path
+        if not target.resolve().is_relative_to(root.resolve()):
+            raise ValueError('Source path leaves the checkout')
+        if not target.is_file():
+            if name in digests:
+                errors.append('Removed source remains in the manifest: '+name)
+            continue
+        if path.parts[0]=='.skill-tree':
+            rel=path.relative_to('.skill-tree')
+            if (rel.parts[:1]==('installation',) or rel.parts[:2]==('local','run-stories')
+                    or 'artifacts' in rel.parts or local_evidence(rel.as_posix())):
+                continue
+            for part in [*reversed(rel.parents),rel]:
+                if part.name and invalid_owned_name(part.as_posix()):
+                    errors.append('Invalid owned name: '+part.as_posix())
+            registered=rel.parts[0] in {'common','scripts','lib','templates','domains','config','bin','src','documents'}
+            if (name in digests or (registered and manifest.exists() and name!='.skill-tree/documents/future.json')):
+                if digests.get(name)!=hashlib.sha256(target.read_bytes()).hexdigest():
+                    errors.append('Refresh the manifest source digest: '+name)
+        elif name not in {'AGENTS.md','README.md','CLAUDE.md','GEMINI.md'}:
+            continue
+        if path.suffix=='.md' and 'fixtures' not in path.parts:
+            errors.extend(check(target,warnings_as_errors=True))
+    return list(dict.fromkeys(errors))
+
+
 def prose(text):
     """Mask literal spans while preserving source offsets and line breaks."""
     patterns=[r'<!--.*?-->',r'(?m)^\s*```[^\n]*\n.*?^\s*```[^\n]*(?:\n|$)',r'(?m)^\s*~~~[^\n]*\n.*?^\s*~~~[^\n]*(?:\n|$)',r'`[^`\n]*`',r'(?<!\w)["\u201c][^"\u201d\n]*["\u201d]',r"(?<!\w)'[^'\n]+'(?!\w)",r'https?://\S+']

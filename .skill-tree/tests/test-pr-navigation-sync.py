@@ -91,6 +91,50 @@ class CanonicalNavigationSyncTests(unittest.TestCase):
         self.assertEqual(code, 0, result)
         return result
 
+    def profile_update(self):
+        profile=self.root/PR['PROFILE_PATH']
+        profile.parent.mkdir(exist_ok=True)
+        self.old={'schema':1,'format':'skill-tree-profile','project_root':'/build','version':'1'}
+        profile.write_text(json.dumps(self.old))
+        self.git(self.root,'add','-f',PR['PROFILE_PATH'])
+        self.git(self.root,'commit','-m','Track the original profile')
+        self.snapshot['base_oid']=self.git(self.root,'rev-parse','HEAD')
+        self.git(self.root,'switch','-c','feature/profile')
+        self.new={**self.old,'version':'2'}
+        profile.write_text(json.dumps(self.new))
+        self.git(self.root,'commit','-am','Update the tracked profile')
+        head=self.git(self.root,'rev-parse','HEAD')
+        self.git(self.root,'push','--force','origin','HEAD:refs/heads/develop')
+        self.git(self.root,'switch','develop')
+        self.snapshot.update(head=head,merge_commit=head,source_branch='feature/profile',changed_files=[PR['PROFILE_PATH']])
+        profile.write_text(json.dumps({**self.old,'project_root':str(self.root)}))
+        return profile
+
+    def test_profile_overlay_restoration_follows_observed_order(self):
+        profile=self.profile_update()
+        before=[p.read_bytes() for p in (self.store.future,self.store.state)]
+        original=PR['restore_observed_overlay']
+        def verify_receipt(store,carrier,result):
+            self.assertTrue(json.loads(carrier.read_bytes())['order_completed'])
+            self.assertEqual(json.loads(profile.read_bytes()),self.new)
+            original(store,carrier,result)
+        with patch.dict(SR.__globals__,{'restore_observed_overlay':verify_receipt}):
+            result=self.observe_merge()
+        self.assertTrue(result['order_completed'],result['local_target_sync'])
+        self.assertEqual(json.loads(profile.read_bytes()),{**self.new,'project_root':str(self.root)})
+        self.assertEqual(before,[p.read_bytes() for p in (self.store.future,self.store.state)])
+
+    def test_profile_overlay_refuses_extra_or_staged_edits(self):
+        path=self.profile_update()
+        original=path.read_bytes()
+        path.write_text(json.dumps({**self.old,'project_root':str(self.root),'other':True}))
+        self.assertFalse(self.observe_merge()['order_completed'])
+        self.assertTrue(json.loads(path.read_bytes())['other'])
+        path.write_bytes(original)
+        self.git(self.root,'add','-f',PR['PROFILE_PATH'])
+        self.assertFalse(self.observe_merge()['order_completed'])
+        self.assertEqual(path.read_bytes(),original)
+
     def test_observation_integrates_after_generated_navigation_changes_during_fetch(self):
         (self.root/'notes.txt').write_text('Local documentation edits.\n')
         fetch = PR['fetch_synchronization_ref']

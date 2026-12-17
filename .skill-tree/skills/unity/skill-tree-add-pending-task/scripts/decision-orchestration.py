@@ -556,6 +556,10 @@ def mutate(store,command,payload):
                     plan['processing_preflight'] = deepcopy(payload['processing_preflight'])
                 if (frame['plan'] and frame['plan']['digest']==plan['digest'] and frame['plan']['required_checks']==checks
                         and frame['plan'].get('processing_preflight') == plan.get('processing_preflight')):return deepcopy(frame)
+                if superseded:
+                    dg_change(buffer,open_decision,'supersede',{
+                        'replacement':{'plan_digest':plan['digest'],'reference':plan['reference']},
+                        'reason':'The replacement plan supersedes the stale question.'})
                 detail={'previous_plan':deepcopy(frame['plan']),'previous_acceptance':deepcopy(frame['plan_acceptance']),**({'superseded_decision':superseded} if superseded else {})};frame.update(plan=deepcopy(plan),phase='plan-review',plan_acceptance=None,checks=None,review=None,resolutions={},deferred_findings={},question_decision_id=None,question_context=None,acceptance=None,prepared_actor=None);progress(frame)
             elif command=='accept-plan':
                 clear_decision(store,frame);require(frame['phase']=='plan-review','Only the current plan-review phase accepts a plan');receipt=accepted(store,frame,payload.get('decision_receipt'),'plan','specification-acceptance');require(receipt['answer']=='accept','A request to revise cannot accept a plan');frame.update(plan_acceptance=receipt,phase='implement');progress(frame)

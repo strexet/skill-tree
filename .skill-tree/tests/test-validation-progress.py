@@ -13,6 +13,10 @@ from unittest.mock import patch
 CORE=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('wf_progress',CORE/'common/scripts/workflow-state.py');wf=importlib.util.module_from_spec(spec);spec.loader.exec_module(wf)
 
+# Include native checkout, binding and interpreter startup on busy hosts.
+# The sleeping child must outlive the deadline even on an idle host.
+FIXTURE_DEADLINE = 25
+
 class ValidationProgressTests(unittest.TestCase):
     def local_runner_fixture(self, lane='static', *, program=None):
         config=self.store.base/'config/repository.json'
@@ -230,12 +234,12 @@ class ValidationProgressTests(unittest.TestCase):
             "path.write_text('started\\n')\n"
             "sys.stdout.buffer.write(b'first deadline marker\\n' + bytes(270 * 1024))\n"
             "sys.stdout.buffer.flush()\n"
-            "time.sleep(30)\n"
+            "time.sleep(60)\n"
         ))
         tid=self.task(recipe=recipe)
         self.review_candidate(tid,controller=True,record_result=False)
         timed=self.local_runner_request(tid,cleanup_seconds=2,
-            deadline_utc=(datetime.now(timezone.utc)+timedelta(seconds=8)).isoformat())
+            deadline_utc=(datetime.now(timezone.utc)+timedelta(seconds=FIXTURE_DEADLINE)).isoformat())
         result=wf.run_check(self.store,timed)
         self.assertEqual((self.store.source_root/'runner-invocations').read_text(),'started\n')
         report,artifact=self.read_fixture_deadline(result)
@@ -260,12 +264,12 @@ class ValidationProgressTests(unittest.TestCase):
             "print('Ran 1 test in 0.001s\\n\\nOK',flush=True)\n"
             "os.close(1)\n"
             "os.close(2)\n"
-            "time.sleep(30)\n"
+            "time.sleep(60)\n"
         ))
         tid=self.task(recipe=recipe)
         self.review_candidate(tid,controller=True,record_result=False)
         request=self.local_runner_request(tid,cleanup_seconds=2,
-            deadline_utc=(datetime.now(timezone.utc)+timedelta(seconds=8)).isoformat())
+            deadline_utc=(datetime.now(timezone.utc)+timedelta(seconds=FIXTURE_DEADLINE)).isoformat())
         result=wf.run_check(self.store,request)
         report,_=self.read_fixture_deadline(result)
         self.assertFalse(report['truncated'])
@@ -279,12 +283,12 @@ class ValidationProgressTests(unittest.TestCase):
         recipe=self.local_runner_fixture(program=(
             "import sys, time\n"
             "print('late deadline marker',flush=True)\n"
-            "time.sleep(30)\n"
+            "time.sleep(60)\n"
         ))
         tid=self.task(recipe=recipe)
         self.review_candidate(tid,controller=True,record_result=False)
         request=self.local_runner_request(tid,cleanup_seconds=2,
-            deadline_utc=(datetime.now(timezone.utc)+timedelta(seconds=8)).isoformat())
+            deadline_utc=(datetime.now(timezone.utc)+timedelta(seconds=FIXTURE_DEADLINE)).isoformat())
         return tid,request
 
     def test_coordinator_wait_timeout_keeps_the_delivered_deadline_diagnostic(self):
@@ -360,14 +364,14 @@ class ValidationProgressTests(unittest.TestCase):
             "    marker.write_text('run\\n')\n"
             "    raise SystemExit(1)\n"
             "print('late deadline marker',flush=True)\n"
-            "time.sleep(30)\n"
+            "time.sleep(60)\n"
         ))
         tid=self.task(recipe=recipe)
         self.review_candidate(tid,controller=True,record_result=False)
         first=wf.run_check(self.store,self.local_runner_request(tid))['record']
         self.assertEqual(first['result'],'fail')
         retry=self.local_runner_request(tid,retry_attempt_id=first['attempt_id'],cleanup_seconds=2,
-            deadline_utc=(datetime.now(timezone.utc)+timedelta(seconds=8)).isoformat())
+            deadline_utc=(datetime.now(timezone.utc)+timedelta(seconds=FIXTURE_DEADLINE)).isoformat())
         result=wf.run_check(self.store,retry)
         self.read_fixture_deadline(result)
         request,_=self.reconcile_fixture_deadline(tid,result)
