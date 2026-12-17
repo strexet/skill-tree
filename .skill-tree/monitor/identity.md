@@ -46,6 +46,16 @@ Only a trusted host adapter with an explicit implementation record may supply `H
 
 ## Reproduce the measurements
 
+The `monitor-identity` check covers `identity.py`, `identity.md`, `measure-identity.py` and [the identity tests](../tests/test-monitor-identity.py). The tests invoke the benchmark from a temporary working directory. Three blocks rotate both reader controls and the projection through every position. The smoke run checks the six workload combinations and both levels of detail. Use the longer trials below for timing comparisons.
+
+### Revalidating a renamed input
+
+An accepted check binds both the path and the file contents. A byte-identical copy under another name cannot satisfy a missing input. For the benchmark rename, the replacement task keeps the reader prerequisite, original criteria and test command. The source list names the reviewed hyphenated path. Keep historical outcomes unchanged.
+
+For a future rename, verify the old and new files against the reviewed diff. While the replacement task is still Pending, use `pending-revise` to redirect only the affected references. Preserve all other prerequisites. Confirm the projected dependencies, run the full replacement check and verify the accepted source fingerprints before starting a dependent task. A missing source blocks validation. Changed contents require a fresh check.
+
+### Commands
+
 Run from the source root. The [harness](measure-identity.py) uses disposable projects and [synthetic collisions](../tests/test-monitor-identity.py). The tests also exercise a native Director start with a real Core child in a disposable project. A Python audit hook checks for file, process and socket activity during normalization.
 
 ```sh
