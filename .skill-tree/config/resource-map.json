@@ -642,7 +642,8 @@
       "pr-review-cycle.md": "common/references/pr-review-cycle.md",
       "run-workspaces.md": "common/references/run-workspaces.md",
       "validation-policy.md": "common/references/validation-policy.md",
-      "workflow-metadata.md": "common/references/workflow-metadata.md"
+      "workflow-metadata.md": "common/references/workflow-metadata.md",
+      "feedback-investigation.md": "common/references/feedback-investigation.md"
     },
     "scripts": {
       "director-entry.py": "common/scripts/director-entry.py",
@@ -697,7 +698,11 @@
       "runtime/tests/fixtures/director/story/carry-belt.json": "tests/fixtures/director/story/carry-belt.json",
       "runtime/tests/fixtures/director/story/carry-hand.json": "tests/fixtures/director/story/carry-hand.json",
       "runtime/lib/api-contract-locks.js": "lib/api-contract-locks.js",
-      "runtime/lib/development-policies.js": "lib/development-policies.js"
+      "runtime/lib/development-policies.js": "lib/development-policies.js",
+      "runtime/common/scripts/feedback_events.py": "common/scripts/feedback_events.py",
+      "runtime/common/scripts/feedback_signals.py": "common/scripts/feedback_signals.py",
+      "runtime/common/scripts/feedback_pilot.py": "common/scripts/feedback_pilot.py",
+      "runtime/common/scripts/feedback_investigation.py": "common/scripts/feedback_investigation.py"
     }
   },
   "skill-tree-director-decide": {
