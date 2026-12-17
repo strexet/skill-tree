@@ -375,13 +375,14 @@ def assert_idle(state):
     for rid, run in registry.get('runs', {}).items():
         phase = run.get('phase')
         delivery = run.get('delivery', {})
+        withdrawn = D.WS.withdrawn_run(run)
         if phase not in ('completed', 'cancelled'):
             reason = f'phase={phase}'
-        elif delivery.get('implementation') != phase:
+        elif not withdrawn and delivery.get('implementation') != phase:
             reason = f"delivery.implementation={delivery.get('implementation')} differs from phase={phase}"
         elif not D.WS.delivery_finished(run):
             reason = f"unfinished delivery.status={delivery.get('status')}"
-        elif phase != 'cancelled' and delivery.get('order_completed', True) is not True:
+        elif not withdrawn and phase != 'cancelled' and delivery.get('order_completed', True) is not True:
             reason = 'delivery.order_completed is not true'
         elif run.get('maintenance'):
             reason = 'maintenance is active'
