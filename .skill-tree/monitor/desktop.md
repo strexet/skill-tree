@@ -39,6 +39,16 @@ The [event reader](events.md) keeps each source sequence with the owning run. Th
 
 A duration needs a matching completion reference, one ordered start, one matching completion, continuous coverage and valid UTC timestamps. Load earlier events until coverage reaches the start of the run. The elapsed interval includes waits once. Agent pickup to verified submission and check preparation to receipt remain separate. A missing duration never falls back to the run clock. The view omits costs, raw logs, prompts and limitation text. The limitation count comes from the outcome.
 
+## Comparing tasks
+
+The comparison panel ranks the loaded results of the selected project. Open a row for the task timeline and return with **Back to comparison**. Loading earlier history extends the sample. The counts distinguish the selected sample, confirmed values and missing values. A confirmed zero stays in the ranking. Only known values set the scale. An empty bar represents a confirmed zero. Values without evidence stay outside the ranking and remain accessible in the history list.
+
+Choose **Calculate time** to verify elapsed intervals on demand. One action requests at most four sequential pages through the same authenticated history endpoint. Each request covers up to 32 applied events for one run and retains the [event byte limits](events.md). Results from the same run on one history page share a scan. Large runs can require **Continue calculation**. Opening a task can also establish the interval. History loads and metric switches start no automatic event reads. Expired selections require a reload.
+
+The scoped commit writer records result time before saving a Git attempt. The clock accepts an intervening event only when the adjacent preparation, closure and ledger prove the same attempt. The result timestamp must fall after the preceding event or at the same instant. Task detail and comparison use the same proof.
+
+The standalone server has no source of task token totals. A trusted host can pass a mapping of canonical project paths to prebuilt [usage indexes](usage.md) as the optional `usage` argument of `create_server`. A closed run must confirm the exact task and outcome. The token control requires at least one eligible result. Task details show fresh input, cache writes, cache reads and output. Provider selection uses only single-provider evidence from the matching measurement. Token volume measures neither price nor quality.
+
 ## Reproduce the checks
 
 Use Python 3 and Node.js for the local suite. The optional browser check uses a separately installed Playwright module and browser binaries. Set `PLAYWRIGHT_MODULE` to an external module directory when needed. Use `BROWSER_EXECUTABLE` for a matching isolated engine or leave the variable unset for Playwright's own browser. An existing `MONITOR_OUTPUT` directory enables synthetic screenshots.
@@ -52,6 +62,10 @@ BROWSER_ENGINE=webkit node .skill-tree/monitor/check-navigation.cjs
 python3 -B .skill-tree/tests/test-monitor-events.py
 python3 -B .skill-tree/tests/test-monitor-history.py
 BROWSER_ENGINE=webkit node .skill-tree/monitor/check-history.cjs
+python3 -B .skill-tree/tests/test-monitor-usage.py
+python3 -B .skill-tree/tests/test-monitor-comparison.py
+BROWSER_ENGINE=webkit node .skill-tree/monitor/check-comparison.cjs
+BROWSER_ENGINE=chromium node .skill-tree/monitor/check-comparison.cjs
 ```
 
 The check launches a local server over two disposable projects. Fixtures include matching run IDs under different queue IDs and synthetic provider evidence. The test drives 0, 1, 2, 4 and 6 open runs, retirement, recovery, project switching, filters, keyboard and pointer controls, narrow layout, simulated hiding, reduced motion and confirmed shutdown.
