@@ -1120,8 +1120,16 @@ def finish_provisioning(store, rid, path):
                 spec = original['workspace']
             elif spec['base_commit'] != target:
                 raise RunError('The remote target changed after workspace reservation')
-        git(store.root, 'fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', spec['remote'],
-            'refs/heads/' + spec['base_branch'] + ':' + private_ref)
+        try:
+            git(store.root, 'fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', spec['remote'],
+                'refs/heads/' + spec['base_branch'] + ':' + private_ref)
+        except GitCommandError as error:
+            raise GitCommandError(
+                f'{error} after workspace reservation. Do not repeat start. '
+                'Restore Git access and verify the original target and reserved worktree. '
+                'Record the resolved condition and evidence of preserved work in the resolution field of recovery.json. '
+                f'Run workflow-state.py recover-workspace <canonical-root> --run-id {rid} --input recovery.json',
+                returncode=error.returncode) from None
         fetched=git(store.root,'rev-parse','--verify',private_ref+'^{commit}')
         if fetched != target:
             if ('dispatch_workspace_sha256' not in original and 'expected_base_commit' not in original['provisioning']

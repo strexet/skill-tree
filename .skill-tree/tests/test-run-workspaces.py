@@ -1805,6 +1805,76 @@ cp.spawnSync = (name, args, options) => {
             self.assertEqual(recorded.utcoffset(),timedelta(0))
             path=self.store.base/'history/run-events'/run['id'].lower()/(event['id'].lower()+'.json')
             self.assertEqual(json.loads(wf.event_bytes(self.store,path))['recorded_at'],event['recorded_at'])
+    def test_reserved_fetch_failure_and_timeout_direct_recovery_to_the_same_run(self):
+        task = self.task('Recover an interrupted workspace fetch')
+        path = self.base / 'private-checkout'
+        base = self.call(self.remote, 'rev-parse', 'refs/heads/develop')
+        execute = subprocess.run
+        attempts = []
+
+        def interrupt_fetch(argv, **kwargs):
+            if 'fetch' in argv and 'refs/skill-tree/provision/' in argv[-1]:
+                attempts.append(argv[-1])
+                if len(attempts) == 1:
+                    return subprocess.CompletedProcess(argv, 128, stdout='PRIVATE', stderr='PRIVATE')
+                raise subprocess.TimeoutExpired(argv, 45, stderr='PRIVATE')
+            return execute(argv, **kwargs)
+
+        with patch.object(subprocess, 'run', side_effect=interrupt_fetch):
+            with self.assertRaises(ws.GitCommandError) as failed:
+                self.start(task, worktree=str(path))
+            self.assertEqual(len(attempts), 1)
+            store = wf.Store(self.root)
+            run = store.load()['active_run']
+            rid = run['id']
+            self.assertEqual(run['workspace_state'], 'reserved')
+            self.assertEqual(run['workspace']['base_commit'], base)
+            self.assertEqual(store.load()['run_registry']['claims'], {task: rid})
+            self.assertEqual(ws.runtime(self.root)['pending_worktrees'][rid], str(path))
+            with self.assertRaises(ws.GitCommandError) as timeout:
+                ws.recover_workspace(store, {'resolution': 'Rechecked the original remote and claim.'})
+            self.assertEqual(len(attempts), 2)
+
+        self.assertIn('Git fetch failed with exit code 128', str(failed.exception))
+        self.assertEqual(failed.exception.returncode, 128)
+        self.assertIn('Git fetch timed out', str(timeout.exception))
+        self.assertIsNone(timeout.exception.returncode)
+        for error in (failed.exception, timeout.exception):
+            message = str(error)
+            self.assertIn('recover-workspace <canonical-root> --run-id ' + rid + ' --input', message)
+            self.assertIn('resolution', message)
+            self.assertIn('Do not repeat start', message)
+            for private in ('PRIVATE', str(self.base), attempts[0]):
+                self.assertNotIn(private, message)
+        self.assertFalse(path.exists())
+        self.assertEqual(store.load()['active_run'], run)
+        recovered = ws.recover_workspace(store, {'resolution': 'Remote access restored. No checkout was created.'})
+        self.assertEqual(recovered['id'], rid)
+        self.assertEqual(recovered['workspace_state'], 'ready')
+        self.assertEqual(self.location(recovered), path)
+        self.assertEqual(self.call(path, 'rev-parse', 'HEAD'), base)
+        self.assertEqual(store.load()['run_registry']['claims'], {task: rid})
+
+    def test_reserved_fetch_recovery_rejects_a_moved_target(self):
+        task = self.task('Keep the original reservation pinned')
+        git = ws.git
+
+        def interrupt(root, *args, **kwargs):
+            if args[0] == 'fetch' and 'refs/skill-tree/provision/' in args[-1]:
+                raise ws.GitCommandError('Git fetch failed with exit code 128', returncode=128)
+            return git(root, *args, **kwargs)
+
+        with patch.object(ws, 'git', side_effect=interrupt), self.assertRaises(ws.GitCommandError):
+            self.start(task)
+        store = wf.Store(self.root)
+        run = store.load()['active_run']
+        self.call(self.root, 'commit', '--allow-empty', '-m', 'Upstream advanced')
+        self.call(self.root, 'push', 'origin', 'HEAD:develop')
+        with self.assertRaisesRegex(ws.RunError, 'remote target changed after workspace reservation'):
+            ws.recover_workspace(store, {'resolution': 'Remote access restored.'})
+        self.assertEqual(store.load()['active_run'], run)
+        self.assertEqual(store.load()['run_registry']['claims'], {task: run['id']})
+
     def test_reserved_workspace_recovery_keeps_run_id_and_original_claims(self):
         tid=self.task()
         reserved_path=self.base/'reserved-checkout'
