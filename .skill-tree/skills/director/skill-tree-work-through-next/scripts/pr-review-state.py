@@ -3152,11 +3152,24 @@ class GitHub:
         return self.gh('pr','view',number,'--repo',repo,'--json',
                        'id,number,url,state,headRefOid,headRefName,baseRefOid,baseRefName,mergeable,mergedAt,reviewDecision,mergeCommit,statusCheckRollup,changedFiles,isCrossRepository,headRepository,headRepositoryOwner')
 
+    def base_change_message(self, raw, context):
+        observed, selected = raw.get('baseRefOid'), context['base_oid']
+        if (raw.get('state') != 'OPEN'
+                or context.get('base_repository', self.repository) != self.repository
+                or context.get('head_repository', self.head_repository) != self.head_repository
+                or not all(isinstance(oid, str) and re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', oid)
+                           for oid in (observed, selected))):
+            return 'The target base changed or is unavailable'
+        return (f'The target base changed. GitHub reports baseRefOid {observed}, expected {selected}. '
+                'PR metadata may lag the target branch. Keep review and merge on hold. '
+                'Verify both branch tips independently through the provider branch API and Git. '
+                'Refresh preflight and the same PR snapshot. Once the refs agree, run prepare-review-round '
+                'and follow any synchronize-source handoff before reviewing the current diff.')
+
     def require_handoff_pull(self, raw, context, expected_pr, same_repository_required, state='OPEN'):
         if not isinstance(raw, dict):
             raise ReviewError('Provider PR inspection is unavailable')
-        fields = {'headRefOid': 'head', 'baseRefOid': 'base_oid',
-                  'headRefName': 'source_branch', 'baseRefName': 'target_branch'}
+        fields = {'headRefOid': 'head', 'headRefName': 'source_branch', 'baseRefName': 'target_branch'}
         identity_url = 'https://' + (self.host or 'github.com') + '/' + self.repository + '/pull/' + str(expected_pr['number'])
         owner = raw.get('headRepositoryOwner')
         repository = raw.get('headRepository')
@@ -3172,6 +3185,8 @@ class GitHub:
                 or head != self.head_repository
                 or (same_repository_required and raw.get('isCrossRepository') is not False)):
             raise ProviderHandoffChanged('The original open GitHub PR, repository, head or target base changed')
+        if raw.get('baseRefOid') != context['base_oid']:
+            raise ProviderHandoffChanged(self.base_change_message(raw, context))
 
     def snapshot(self,number,context,policy,*,expected_pr=None,same_repository_required=False,inspect_current=False):
         raw=self.pull_view(number)
@@ -3197,9 +3212,10 @@ class GitHub:
         if (context.get('base_repository', self.repository) != self.repository
                 or context.get('head_repository', self.head_repository) != self.head_repository
                 or ((self.explicit_head or observed != '/') and observed != self.head_repository)
-                or (self.explicit_head and (raw['headRefOid'] != context['head']
-                    or raw['state'] != 'MERGED' and raw['baseRefOid'] != context['base_oid']))):
+                or (self.explicit_head and raw['headRefOid'] != context['head'])):
             raise ReviewError('Provider PR source repository or selected commit identity differs from preflight')
+        if self.explicit_head and raw['state'] != 'MERGED' and raw.get('baseRefOid') != context['base_oid']:
+            raise ReviewError(self.base_change_message(raw, context))
         endpoint='repos/'+self.repository
         files=self.gh('api','--method','GET',endpoint+'/pulls/'+str(number)+'/files','--paginate')
         if (not isinstance(files, list) or any(not isinstance(row, dict) or not isinstance(row.get('filename'), str)
