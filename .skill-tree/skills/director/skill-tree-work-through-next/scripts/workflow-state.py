@@ -83,6 +83,11 @@ class WorkflowError(ValueError):
     pass
 
 
+class WorkerBriefChanged(WorkflowError):
+    def __init__(self):
+        super().__init__('Worker handoff inputs changed; request a current brief')
+
+
 class InitialProfileTimeout(WorkflowError):
     """The initial installer did not acknowledge the result before the deadline."""
 
@@ -9137,7 +9142,7 @@ def focused_worker_brief(store, state, task, checks):
             raise WorkflowError('A validation recipe changed during worker handoff')
     if (file_hash(store.future) != queue_hash or file_hash(store.state) != checkpoint_hash
             or file_hash(profile_path) != profile_hash):
-        raise WorkflowError('Worker handoff inputs changed; request a current brief')
+        raise WorkerBriefChanged()
     return brief
 
 
@@ -9408,7 +9413,9 @@ def check_snapshot(store,task,check,state,*,historical_sessions=None,profile=Non
         proof=invariant['evidence']
         if proof['kind']=='source':
             sources[proof['path']]=proof['sha256']
-    if any(value is None for value in sources.values()):raise WorkflowError('Required check source/test input is unavailable')
+    missing = sorted(path for path, value in sources.items() if value is None)
+    if missing:
+        raise WorkflowError('Required check source/test input is unavailable: '+', '.join(missing))
     if recipe['lane'] in {'unit','unity-editmode'} and check['timing']!='immediate':raise WorkflowError('Focused behavioral checks remain immediate')
     if historical_sessions is not None:
         session = None
@@ -9898,6 +9905,15 @@ def mark_implemented(store,payload):
         paths=payload.get('changed_files',[])
         validate_changed_sources(store,paths)
         result={'task_id':task['id'],'phase':'validate','checks':check_specs(task),**task_scope_guidance(store,task,paths)}
+        if state.get('run_registry') and task['depends_on']:
+            # Implementation can invalidate a dependency that was current at begin.
+            # Only advance selects the contract and establishes revalidation progress.
+            completed = {o['task_id']:o for o in store.outcomes() if o['disposition']=='completed'}
+            context = {**state,'active_run':execution_run(state['active_run'])}
+            gap = required_completed_gap(store,context,completed,task['depends_on'])
+            if gap:
+                result.update(checks=[],revalidation_required=gap,next_action='advance',
+                              guidance='Run advance with the same run ID to review the due prerequisite before validating this task.')
         baseline=entry.get('task_git_baseline')
         if baseline is not None:
             if entry.get('task_git_attempt'):
@@ -10663,7 +10679,8 @@ def local_check_selected(store,state,task,check):
         if ((handoff.get('task_id')!=task['id'] or not handoff.get('completed_contract')
                 or check['id'] not in {row['id'] for row in handoff.get('checks',[])})
                 and (task['id'],check['id']) not in peers):
-            raise WorkflowError('Select a due check from the current completed-contract handoff')
+            raise WorkflowError('Select a due check from the current completed-contract handoff. '
+                                'Run advance with the same run ID to refresh the task and check selection.')
     else:
         if run['current_task_id']!=task['id']:
             raise WorkflowError('Select the current implementation task before running its check')
@@ -13280,7 +13297,18 @@ def orchestration_action(store,command,payload):
                 run = selected_run
                 if (run and run.get('current_task_id')==task_id
                         and run.get('delivery', {}).get('authorization', {}).get('pr') is True):
-                    handoff = next_task(store)
+                    try:
+                        handoff = next_task(store)
+                    except WorkerBriefChanged:
+                        # The plan is durable. Withhold the brief and let drive report
+                        # the committed transitions even when a sibling wrote the queue.
+                        if not frame.get('plan_acceptance'):
+                            raise
+                        result.update(action='prerequisite',plan_acceptance=helper.reference(frame['plan_acceptance']),
+                                      prerequisites=['The plan was accepted. Worker handoff inputs changed. '
+                                                     'Repeat orchestration-drive for the same orchestration and run '
+                                                     'to obtain a current brief without repeating the actor attempt.'])
+                        return result
                     brief = handoff.get('worker_brief')
                     if (brief and brief['task_id']==task_id
                             and brief['semantic_fingerprint']==context['semantic_fingerprint']
