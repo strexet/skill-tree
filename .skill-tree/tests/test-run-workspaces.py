@@ -1976,6 +1976,46 @@ cp.spawnSync = (name, args, options) => {
         portable=ws.portable_envelope(original,self.root,self.base);self.assertNotIn('/external/fixture',json.dumps(portable));key=portable['local_path_references'][0];value_key=portable['local_value_references'][0];self.assertNotIn('fixture-local-alias',json.dumps(portable))
         with self.assertRaises(ws.RunError):ws.restore_envelope(portable,self.root,self.base)
         recovered=ws.restore_envelope(portable,self.root,self.base,{key:'/external/fixture',value_key:'git@fixture-local-alias:owner/repo.git'});self.assertEqual(recovered['session'],original['session'])
+    operation_markers = ('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-apply', 'rebase-merge', 'BISECT_START')
+
+    def test_unfinished_queries_all_markers_once_per_checkout(self):
+        linked = self.location(self.start(self.task()))
+        for root in (self.root, linked):
+            with patch.object(ws, 'git', wraps=ws.git) as query:
+                ws.unfinished(root)
+                self.assertEqual(query.call_count, 1)
+            for marker in self.operation_markers:
+                with self.subTest(root=root, marker=marker):
+                    path = root / self.call(root, 'rev-parse', '--git-path', marker)
+                    directory = marker.startswith('rebase-')
+                    if directory:
+                        path.mkdir()
+                    else:
+                        path.touch(exist_ok=False)
+                    try:
+                        with patch.object(ws, 'git', wraps=ws.git) as query:
+                            with self.assertRaisesRegex(ws.RunError, '^Unfinished Git operation: '+marker+'$'):
+                                ws.unfinished(root)
+                            self.assertEqual(query.call_count, 1)
+                    finally:
+                        if directory:
+                            path.rmdir()
+                        else:
+                            path.unlink()
+
+    def test_unfinished_refuses_ambiguous_paths_and_redacts_git_failures(self):
+        paths = ['private/'+name for name in self.operation_markers]
+        for output in ([], paths[:-1], paths+['extra'], paths[::-1], ['']+paths[1:], [paths[1]]+paths[1:]):
+            with self.subTest(output=output), patch.object(ws, 'git', return_value='\n'.join(output)):
+                with self.assertRaisesRegex(ws.RunError, '^Cannot verify Git operation state$'):
+                    ws.unfinished(self.root)
+        failure = subprocess.CompletedProcess([], 128, stdout='private output', stderr='private details')
+        with patch.object(subprocess, 'run', return_value=failure):
+            with self.assertRaises(ws.GitCommandError) as caught:
+                ws.unfinished(self.root)
+        self.assertEqual(caught.exception.returncode, 128)
+        self.assertEqual(str(caught.exception), 'Git rev-parse --git-path failed with exit code 128')
+
     def test_unfinished_git_operation_stops_resume(self):
         run=self.start(self.task());path=self.location(run);head=Path(self.call(path,'rev-parse','--git-path','MERGE_HEAD'));head.write_text(self.call(path,'rev-parse','HEAD'))
         with self.assertRaisesRegex(ws.RunError,'Unfinished Git operation'):wf.next_task(wf.Store(path))
