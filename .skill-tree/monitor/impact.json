@@ -1,0 +1,2180 @@
+{
+  "mode": "full",
+  "qualified": false,
+  "version": "159.0.8154.6",
+  "windows": {
+    "idle": {
+      "seconds": 300.00924387504347,
+      "reader": 0.0001973272531051018,
+      "renderer": 0.03982843943627559,
+      "browser": 0.06236641164227957,
+      "combined": 0.06256373889538468,
+      "renderer_mib": 84.5,
+      "reader_mib": 34.359375,
+      "browser_io": [ 1708032, 0 ],
+      "reader_io": [ 0, 0 ],
+      "index": 0,
+      "payload": 0,
+      "requests": 0
+    },
+    "active": {
+      "seconds": 60.8100651249988,
+      "reader": 0.14133515532886332,
+      "renderer": 2.737236009496928,
+      "browser": 3.102006215784393,
+      "combined": 3.243341371113256,
+      "renderer_mib": 212.4375,
+      "reader_mib": 34.359375,
+      "browser_io": [ 196608, 0 ],
+      "reader_io": [ 0, 0 ],
+      "index": 5,
+      "payload": 1240985,
+      "requests": 5
+    },
+    "hidden": {
+      "seconds": 5.002496666973457,
+      "reader": 0.0028385826009132836,
+      "renderer": 0.8089960412604257,
+      "browser": 0.8809601071990852,
+      "combined": 0.8837986897999985,
+      "renderer_mib": 200.75,
+      "reader_mib": 34.359375,
+      "browser_io": [ 1212416, 0 ],
+      "reader_io": [ 0, 0 ],
+      "index": 0,
+      "payload": 0,
+      "requests": 0
+    }
+  },
+  "transitions": [
+    {
+      "label": "transition",
+      "ms": 197.7606669999659,
+      "status": "current",
+      "runs": 1
+    },
+    {
+      "label": "transition",
+      "ms": 147.40862499998184,
+      "status": "current",
+      "runs": 2
+    },
+    {
+      "label": "transition",
+      "ms": 122.62329200003296,
+      "status": "current",
+      "runs": 4
+    },
+    {
+      "label": "transition",
+      "ms": 163.8627919999999,
+      "status": "current",
+      "runs": 2
+    },
+    {
+      "label": "transition",
+      "ms": 122.50312500004657,
+      "status": "current",
+      "runs": 1
+    },
+    {
+      "label": "transition",
+      "ms": 138.29033300001174,
+      "status": "current",
+      "runs": 0
+    }
+  ],
+  "reloadMs": 156.97025000001304,
+  "cases": {
+    "idle-1": {
+      "batch_minus_manual_ms": {
+        "openMs": [
+          [ -0.5291, -1.6178, 0.5529 ],
+          [ -19.4893, -19.8126, 0.2739 ]
+        ],
+        "shutdownMs": [
+          [ -0.7612, -6.4711, 18.8923 ],
+          [ 3.1139, -3.4173, 34.3797 ]
+        ],
+        "open_readerCpuMs": [
+          [ -0.3, -0.59, -0.048 ],
+          [ 1.583, -0.884, 1.743 ]
+        ],
+        "open_rendererCpuMs": [
+          [ -2.9875, -4.693, 2.288 ],
+          [ -8.446, -10.283, -1.479 ]
+        ],
+        "open_browserCpuMs": [
+          [ -3.313, -5.941, 4.435 ],
+          [ -11.531, -11.531, -1.966 ]
+        ],
+        "idle_readerCpuMs": [
+          [ 0.0045, -0.02, 0.0255 ],
+          [ 0.127, -0.008, 0.127 ]
+        ],
+        "idle_rendererCpuMs": [
+          [ 6.7765, 0.826, 11.9345 ],
+          [ 0.152, -6.14, 14.056 ]
+        ],
+        "idle_browserCpuMs": [
+          [ 14.044, 2.6865, 28.323 ],
+          [ 3.382, -19.976, 42.831 ]
+        ]
+      },
+      "off_a": {},
+      "manual": {
+        "peak_mib": 33.484375,
+        "subscriptions": 0,
+        "reader_bytes": 1661984,
+        "ledger_bytes": 0,
+        "pages": 0,
+        "bootMs": [ 326.3625, 536.217 ],
+        "openMs": [ 107.9281, 128.8008 ],
+        "shutdownMs": [ 100.807, 157.8782 ],
+        "recoveries": 0,
+        "open": {
+          "reader": [ 6.0334, 7.6277 ],
+          "renderer": [ 123.125, 127.2554 ],
+          "browser": [ 168.9622, 177.1226 ],
+          "combined": [ 174.8963, 184.7503 ],
+          "renderer_mib": [ 162.2188, 162.5469 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 983040, 0 ],
+          "readerCpuMs": [ 6.589, 8.007 ],
+          "rendererCpuMs": [ 134.7445, 143.919 ],
+          "browserCpuMs": [ 184.1935, 199.343 ]
+        },
+        "idle": {
+          "reader": [ 0.0103, 0.0148 ],
+          "renderer": [ 2.0037, 3.7122 ],
+          "browser": [ 5.7157, 9.7445 ],
+          "combined": [ 5.7251, 9.755 ],
+          "renderer_mib": [ 163.6484, 164.1094 ],
+          "index": [ 0.0, 0 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 0, 0 ],
+          "readerCpuMs": [ 0.1035, 0.148 ],
+          "rendererCpuMs": [ 20.0805, 37.261 ],
+          "browserCpuMs": [ 57.28, 97.809 ]
+        }
+      },
+      "batch": {
+        "peak_mib": 33.515625,
+        "subscriptions": 1,
+        "reader_bytes": 1661984,
+        "ledger_bytes": 0,
+        "pages": 0,
+        "bootMs": [ 317.6372, 381.197 ],
+        "openMs": [ 107.3989, 109.3115 ],
+        "shutdownMs": [ 100.0458, 160.9922 ],
+        "recoveries": 0,
+        "open": {
+          "reader": [ 6.1508, 8.6011 ],
+          "renderer": [ 122.5479, 127.51 ],
+          "browser": [ 169.0872, 177.9 ],
+          "combined": [ 175.5235, 184.9816 ],
+          "renderer_mib": [ 162.1484, 162.3906 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 376832, 0 ],
+          "readerCpuMs": [ 6.289, 9.59 ],
+          "rendererCpuMs": [ 131.757, 135.473 ],
+          "browserCpuMs": [ 180.8805, 187.812 ]
+        },
+        "idle": {
+          "reader": [ 0.0107, 0.0274 ],
+          "renderer": [ 2.678, 3.7385 ],
+          "browser": [ 7.1119, 10.1114 ],
+          "combined": [ 7.1312, 10.1216 ],
+          "renderer_mib": [ 163.5312, 163.6094 ],
+          "index": [ 0.0, 0 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 0, 0 ],
+          "readerCpuMs": [ 0.108, 0.275 ],
+          "rendererCpuMs": [ 26.857, 37.413 ],
+          "browserCpuMs": [ 71.324, 101.191 ]
+        }
+      },
+      "off_b": {}
+    },
+    "normal-1": {
+      "retries": {
+        "off_a": 0,
+        "manual": 0,
+        "batch": 0,
+        "off_b": 0
+      },
+      "retry_gate": {
+        "manual": "pass",
+        "batch": "pass"
+      },
+      "wall_ms": {
+        "off_a": [ 7.6814, 9.3138 ],
+        "manual": [ 7.7188, 10.701 ],
+        "batch": [ 7.7878, 15.9462 ],
+        "off_b": [ 7.4698, 11.7166 ],
+        "median": {
+          "limit": 2,
+          "control": 2.793,
+          "manual": [ 1.8901, -1.8711, 10.5084, "inconclusive" ],
+          "batch": [ 2.8012, -2.7722, 7.8143, "inconclusive" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 22.8511,
+          "manual": [ 1.7677, -23.9632, 45.6813, "inconclusive" ],
+          "batch": [ 51.6492, -1.8428, 51.6492, "inconclusive" ]
+        }
+      },
+      "cpu_ms": {
+        "off_a": [ 7.5055, 8.49 ],
+        "manual": [ 7.611, 9.093 ],
+        "batch": [ 7.629, 12.223 ],
+        "off_b": [ 7.338, 9.752 ],
+        "median": {
+          "limit": 2,
+          "control": 2.2569,
+          "manual": [ 2.5499, -1.4448, 8.1185, "inconclusive" ],
+          "batch": [ 2.7925, -2.0689, 7.2368, "inconclusive" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 13.8362,
+          "manual": [ -0.307, -16.8461, 21.897, "inconclusive" ],
+          "batch": [ 34.0094, 0.7781, 42.3118, "inconclusive" ]
+        }
+      },
+      "hold_ms": {
+        "off_a": [ 7.4313, 9.0705 ],
+        "manual": [ 7.415, 10.4513 ],
+        "batch": [ 7.4942, 15.5663 ],
+        "off_b": [ 7.2104, 11.4196 ],
+        "tail": {
+          "limit": 5,
+          "control": 22.9293,
+          "manual": [ 2.013, -23.47, 47.1849, "inconclusive" ],
+          "batch": [ 51.9394, -1.5618, 51.9394, "inconclusive" ]
+        }
+      },
+      "wait_ms": {
+        "off_a": [ 0.1556, 0.1833 ],
+        "manual": [ 0.1714, 0.2145 ],
+        "batch": [ 0.1595, 0.1985 ],
+        "off_b": [ 0.1582, 0.2033 ],
+        "tail": {
+          "limit": 0.5,
+          "control": 0.02,
+          "manual": [ 0.0211, -0.1796, 0.0866, "pass" ],
+          "batch": [ 0.0052, -0.0116, 0.2013, "pass" ]
+        }
+      },
+      "peak": {
+        "off_a": [ 125.435, 128.33 ],
+        "manual": [ 125.535, 127.97 ],
+        "batch": [ 126.07, 127.67 ],
+        "off_b": [ 125.515, 126.17 ],
+        "maximum": {
+          "limit": 2,
+          "control": 1.6974,
+          "manual": [ 0.5658, -1.0295, 1.733, "pass" ],
+          "batch": [ 0.3301, -0.8959, 1.3616, "pass" ]
+        }
+      },
+      "batch_minus_manual_ms": {
+        "openMs": [
+          [ 0.1798, -1.2663, 1.2766 ],
+          [ 37.7308, -0.2952, 38.1771 ]
+        ],
+        "oldestMs": [
+          [ 359.8798, 353.8637, 369.6692 ],
+          [ 351.7489, 344.4244, 364.9511 ]
+        ],
+        "shutdownMs": [
+          [ 1.7029, -3.1431, 12.5986 ],
+          [ 3.1105, -1.9112, 10.4963 ]
+        ],
+        "refreshMs": [
+          [ -3.1989, -8.8193, 4.7161 ],
+          [ -0.593, -5.6, -0.469 ]
+        ],
+        "open_readerCpuMs": [
+          [ -0.139, -0.613, 0.6085 ],
+          [ 4.687, -0.572, 5.411 ]
+        ],
+        "open_rendererCpuMs": [
+          [ 0.095, -2.713, 4.7575 ],
+          [ 12.204, -1.025, 15.687 ]
+        ],
+        "open_browserCpuMs": [
+          [ 1.1855, -3.668, 6.532 ],
+          [ 11.38, -4.52, 18.412 ]
+        ],
+        "write_readerCpuMs": [
+          [ -2.2665, -3.002, -1.387 ],
+          [ -0.234, -2.617, -0.19 ]
+        ],
+        "write_rendererCpuMs": [
+          [ -1.938, -14.7675, 0.9005 ],
+          [ -15.654, -19.502, -3.709 ]
+        ],
+        "write_browserCpuMs": [
+          [ 7.512, -14.945, 13.13 ],
+          [ -15.756, -21.711, 6.134 ]
+        ]
+      },
+      "off_a": {
+        "writer_io": [ 1208320, 16220160 ],
+        "logical": [ 205832600, 15935800 ]
+      },
+      "manual": {
+        "writer_io": [ 0, 16220160 ],
+        "logical": [ 205832600, 15935800 ],
+        "peak_mib": 33.75,
+        "subscriptions": 0,
+        "reader_bytes": 4802464,
+        "ledger_bytes": 0,
+        "pages": 0,
+        "bootMs": [ 319.5822, 379.4132 ],
+        "openMs": [ 107.7738, 108.5184 ],
+        "shutdownMs": [ 121.49, 144.0358 ],
+        "oldestMs": [ 195.218, 212.1927 ],
+        "recoveries": 8,
+        "refreshMs": [ 55.6373, 61.0158 ],
+        "recoveryMs": [ 44.6806, 50.5743 ],
+        "open": {
+          "reader": [ 6.295, 7.0286 ],
+          "renderer": [ 123.0508, 127.5126 ],
+          "browser": [ 169.3579, 176.5994 ],
+          "combined": [ 175.5855, 183.628 ],
+          "renderer_mib": [ 162.3125, 162.625 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 1998848, 0 ],
+          "readerCpuMs": [ 6.9065, 7.669 ],
+          "rendererCpuMs": [ 134.659, 139.13 ],
+          "browserCpuMs": [ 184.588, 192.689 ]
+        },
+        "write": {
+          "reader": [ 1.154, 1.226 ],
+          "renderer": [ 10.3592, 12.9729 ],
+          "browser": [ 18.0662, 22.7412 ],
+          "combined": [ 19.2348, 23.9384 ],
+          "renderer_mib": [ 176.4141, 180.5312 ],
+          "index": [ 2.0, 2 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 0, 0 ],
+          "readerCpuMs": [ 6.616, 7.011 ],
+          "rendererCpuMs": [ 58.3555, 75.974 ],
+          "browserCpuMs": [ 101.5015, 133.181 ]
+        }
+      },
+      "batch": {
+        "writer_io": [ 8192, 16220160 ],
+        "logical": [ 205832600, 15935800 ],
+        "peak_mib": 33.640625,
+        "subscriptions": 1,
+        "reader_bytes": 3232224,
+        "ledger_bytes": 0,
+        "pages": 0,
+        "bootMs": [ 329.6475, 477.9357 ],
+        "openMs": [ 107.9536, 146.2492 ],
+        "shutdownMs": [ 123.1929, 147.1464 ],
+        "oldestMs": [ 555.0978, 563.9416 ],
+        "recoveries": 0,
+        "refreshMs": [ 52.4384, 60.4228 ],
+        "open": {
+          "reader": [ 6.427, 8.265 ],
+          "renderer": [ 123.6934, 127.6692 ],
+          "browser": [ 170.4222, 178.3338 ],
+          "combined": [ 176.5952, 184.7287 ],
+          "renderer_mib": [ 162.4141, 165.0156 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 3149824, 0 ],
+          "readerCpuMs": [ 6.7675, 12.356 ],
+          "rendererCpuMs": [ 134.754, 151.334 ],
+          "browserCpuMs": [ 185.7735, 204.069 ]
+        },
+        "write": {
+          "reader": [ 0.4531, 0.7522 ],
+          "renderer": [ 5.9817, 6.2279 ],
+          "browser": [ 11.6868, 12.1238 ],
+          "combined": [ 12.1784, 12.5728 ],
+          "renderer_mib": [ 173.8906, 176.375 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 0, 0 ],
+          "readerCpuMs": [ 4.3495, 6.777 ],
+          "rendererCpuMs": [ 56.4175, 60.32 ],
+          "browserCpuMs": [ 109.0135, 117.425 ]
+        }
+      },
+      "off_b": {
+        "writer_io": [ 0, 16220160 ],
+        "logical": [ 205832600, 15935800 ]
+      }
+    },
+    "normal-2": {
+      "retries": {
+        "off_a": 0,
+        "manual": 0,
+        "batch": 0,
+        "off_b": 0
+      },
+      "retry_gate": {
+        "manual": "pass",
+        "batch": "pass"
+      },
+      "wall_ms": {
+        "off_a": [ 7.7732, 52.7318 ],
+        "manual": [ 8.2221, 17.1747 ],
+        "batch": [ 7.8127, 13.3489 ],
+        "off_b": [ 7.7526, 18.4054 ],
+        "median": {
+          "limit": 2,
+          "control": 0.2643,
+          "manual": [ 5.915, -1.4573, 22.0118, "inconclusive" ],
+          "batch": [ 0.6413, -5.6922, 5.7571, "inconclusive" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 96.5077,
+          "manual": [ -51.7139, -79.5488, 49.5887, "inconclusive" ],
+          "batch": [ -62.47, -85.2481, 101.2452, "inconclusive" ]
+        }
+      },
+      "cpu_ms": {
+        "off_a": [ 7.6095, 13.076 ],
+        "manual": [ 7.989, 11.008 ],
+        "batch": [ 7.669, 11.245 ],
+        "off_b": [ 7.5595, 11.438 ],
+        "median": {
+          "limit": 2,
+          "control": 0.6592,
+          "manual": [ 5.3332, -0.0388, 16.6859, "inconclusive" ],
+          "batch": [ 1.1141, -3.6989, 5.6252, "inconclusive" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 13.3638,
+          "manual": [ -10.1901, -18.0351, 13.9961, "inconclusive" ],
+          "batch": [ -8.2565, -29.321, 15.1986, "inconclusive" ]
+        }
+      },
+      "hold_ms": {
+        "off_a": [ 7.5251, 52.4281 ],
+        "manual": [ 7.9622, 15.7615 ],
+        "batch": [ 7.5574, 13.0008 ],
+        "off_b": [ 7.4924, 18.104 ],
+        "tail": {
+          "limit": 5,
+          "control": 97.329,
+          "manual": [ -55.307, -79.9343, 49.9763, "inconclusive" ],
+          "batch": [ -63.1351, -85.5138, 110.1029, "inconclusive" ]
+        }
+      },
+      "wait_ms": {
+        "off_a": [ 0.1554, 0.2918 ],
+        "manual": [ 0.1655, 0.4528 ],
+        "batch": [ 0.1562, 0.3302 ],
+        "off_b": [ 0.1545, 0.2684 ],
+        "tail": {
+          "limit": 0.5,
+          "control": 0.0234,
+          "manual": [ 0.1727, -0.1994, 1.5864, "inconclusive" ],
+          "batch": [ 0.05, -0.365, 0.4127, "pass" ]
+        }
+      },
+      "peak": {
+        "off_a": [ 125.88, 127.81 ],
+        "manual": [ 125.725, 127.44 ],
+        "batch": [ 124.83, 125.91 ],
+        "off_b": [ 125.605, 127.52 ],
+        "maximum": {
+          "limit": 2,
+          "control": 0.2272,
+          "manual": [ -0.1762, -1.2854, 0.8108, "pass" ],
+          "batch": [ -1.3747, -1.4409, -0.7608, "pass" ]
+        }
+      },
+      "batch_minus_manual_ms": {
+        "openMs": [
+          [ -2.0009, -5.0713, 0.8702 ],
+          [ -264.8426, -264.8426, -1.6468 ]
+        ],
+        "oldestMs": [
+          [ 356.6797, 327.5924, 366.2235 ],
+          [ 364.5024, 310.5044, 364.5024 ]
+        ],
+        "shutdownMs": [
+          [ 7.1897, -18.2139, 12.6452 ],
+          [ -9.3792, -20.5008, 17.9309 ]
+        ],
+        "refreshMs": [
+          [ -9.1014, -14.6037, -1.1439 ],
+          [ 96.986, -16.7603, 104.4772 ]
+        ],
+        "open_readerCpuMs": [
+          [ -1.1495, -2.5, 1.402 ],
+          [ -1.44, -3.109, 1.605 ]
+        ],
+        "open_rendererCpuMs": [
+          [ -3.5145, -9.068, -0.6485 ],
+          [ -22.052, -23.881, -4.11 ]
+        ],
+        "open_browserCpuMs": [
+          [ -5.195, -10.565, -1.476 ],
+          [ -31.771, -35.629, -2.299 ]
+        ],
+        "write_readerCpuMs": [
+          [ -2.85, -4.376, -2.0445 ],
+          [ -5.394, -7.886, -1.265 ]
+        ],
+        "write_rendererCpuMs": [
+          [ -14.625, -21.9595, -11.378 ],
+          [ -14.306, -25.86, -14.306 ]
+        ],
+        "write_browserCpuMs": [
+          [ -17.1975, -32.0655, -10.5165 ],
+          [ -23.5, -40.274, -20.452 ]
+        ]
+      },
+      "off_a": {
+        "writer_io": [ 8192, 16384000 ],
+        "logical": [ 205950000, 15970400 ]
+      },
+      "manual": {
+        "writer_io": [ 20480, 16384000 ],
+        "logical": [ 205950000, 15970400 ],
+        "peak_mib": 34.046875,
+        "subscriptions": 0,
+        "reader_bytes": 4862040,
+        "ledger_bytes": 0,
+        "pages": 0,
+        "bootMs": [ 329.5225, 726.8445 ],
+        "openMs": [ 109.997, 381.1195 ],
+        "shutdownMs": [ 122.3775, 154.7318 ],
+        "oldestMs": [ 197.42, 332.511 ],
+        "recoveries": 8,
+        "refreshMs": [ 59.9095, 68.9878 ],
+        "recoveryMs": [ 40.6822, 164.932 ],
+        "open": {
+          "reader": [ 7.7608, 8.957 ],
+          "renderer": [ 119.2003, 121.7418 ],
+          "browser": [ 165.2525, 169.5027 ],
+          "combined": [ 172.9828, 178.4597 ],
+          "renderer_mib": [ 157.0625, 157.4062 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 2686976, 0 ],
+          "readerCpuMs": [ 9.007, 13.004 ],
+          "rendererCpuMs": [ 132.9135, 153.67 ],
+          "browserCpuMs": [ 186.4345, 217.936 ]
+        },
+        "write": {
+          "reader": [ 1.1545, 1.5605 ],
+          "renderer": [ 11.2226, 13.0484 ],
+          "browser": [ 17.8847, 21.2578 ],
+          "combined": [ 19.0272, 22.4435 ],
+          "renderer_mib": [ 174.6406, 175.2656 ],
+          "index": [ 2.0, 2 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 98304, 0 ],
+          "readerCpuMs": [ 6.966, 12.15 ],
+          "rendererCpuMs": [ 69.0305, 84.223 ],
+          "browserCpuMs": [ 111.441, 137.452 ]
+        }
+      },
+      "batch": {
+        "writer_io": [ 0, 16384000 ],
+        "logical": [ 205950000, 15970400 ],
+        "peak_mib": 33.890625,
+        "subscriptions": 1,
+        "reader_bytes": 3288488,
+        "ledger_bytes": 0,
+        "pages": 0,
+        "bootMs": [ 335.1614, 440.0175 ],
+        "openMs": [ 107.9961, 116.2769 ],
+        "shutdownMs": [ 129.5672, 145.3525 ],
+        "oldestMs": [ 554.0997, 697.0134 ],
+        "recoveries": 0,
+        "refreshMs": [ 50.8081, 165.9737 ],
+        "open": {
+          "reader": [ 7.0878, 10.6615 ],
+          "renderer": [ 118.3602, 120.505 ],
+          "browser": [ 164.924, 167.5598 ],
+          "combined": [ 173.5484, 177.3139 ],
+          "renderer_mib": [ 157.125, 157.3125 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 1589248, 0 ],
+          "readerCpuMs": [ 7.8575, 11.564 ],
+          "rendererCpuMs": [ 129.399, 131.618 ],
+          "browserCpuMs": [ 181.2395, 186.165 ]
+        },
+        "write": {
+          "reader": [ 0.4243, 0.7352 ],
+          "renderer": [ 5.6884, 5.9779 ],
+          "browser": [ 9.7933, 10.1421 ],
+          "combined": [ 10.3191, 10.6758 ],
+          "renderer_mib": [ 168.6484, 168.8125 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 212992, 0 ],
+          "readerCpuMs": [ 4.116, 6.756 ],
+          "rendererCpuMs": [ 54.4055, 69.917 ],
+          "browserCpuMs": [ 94.2435, 113.952 ]
+        }
+      },
+      "off_b": {
+        "writer_io": [ 0, 16384000 ],
+        "logical": [ 205950000, 15970400 ]
+      }
+    },
+    "normal-4": {
+      "retries": {
+        "off_a": 0,
+        "manual": 0,
+        "batch": 0,
+        "off_b": 0
+      },
+      "retry_gate": {
+        "manual": "pass",
+        "batch": "pass"
+      },
+      "wall_ms": {
+        "off_a": [ 8.0651, 10.4988 ],
+        "manual": [ 9.0285, 22.2222 ],
+        "batch": [ 8.3482, 10.8749 ],
+        "off_b": [ 8.0195, 38.5806 ],
+        "median": {
+          "limit": 2,
+          "control": 0.566,
+          "manual": [ 12.2621, -5.2957, 47.0439, "inconclusive" ],
+          "batch": [ 3.804, -1.6728, 9.9221, "inconclusive" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 114.4342,
+          "manual": [ -9.4438, -77.4633, 445.509, "inconclusive" ],
+          "batch": [ -55.6844, -89.2968, 79.6993, "inconclusive" ]
+        }
+      },
+      "cpu_ms": {
+        "off_a": [ 7.74, 9.105 ],
+        "manual": [ 8.121, 11.852 ],
+        "batch": [ 8.0355, 9.269 ],
+        "off_b": [ 7.87, 10.22 ],
+        "median": {
+          "limit": 2,
+          "control": 1.6656,
+          "manual": [ 4.0487, -3.5897, 19.5139, "inconclusive" ],
+          "batch": [ 2.9532, -0.6978, 6.8432, "inconclusive" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 11.5395,
+          "manual": [ 22.6598, -0.9857, 36.3339, "inconclusive" ],
+          "batch": [ -4.0724, -14.0931, 15.0598, "inconclusive" ]
+        }
+      },
+      "hold_ms": {
+        "off_a": [ 7.8035, 10.2198 ],
+        "manual": [ 8.7842, 22.0279 ],
+        "batch": [ 8.0433, 10.5227 ],
+        "off_b": [ 7.7195, 38.1166 ],
+        "tail": {
+          "limit": 5,
+          "control": 115.4275,
+          "manual": [ -8.856, -77.7005, 455.7881, "inconclusive" ],
+          "batch": [ -56.4605, -89.819, 31.83, "inconclusive" ]
+        }
+      },
+      "wait_ms": {
+        "off_a": [ 0.1576, 0.1938 ],
+        "manual": [ 0.1559, 0.2962 ],
+        "batch": [ 0.1636, 0.334 ],
+        "off_b": [ 0.1612, 0.2907 ],
+        "tail": {
+          "limit": 0.5,
+          "control": 0.0969,
+          "manual": [ 0.0539, -0.1992, 0.1573, "pass" ],
+          "batch": [ 0.0918, -0.1183, 6.0755, "inconclusive" ]
+        }
+      },
+      "peak": {
+        "off_a": [ 126.33, 127.84 ],
+        "manual": [ 125.655, 127.75 ],
+        "batch": [ 125.94, 126.75 ],
+        "off_b": [ 126.125, 129.22 ],
+        "maximum": {
+          "limit": 2,
+          "control": 1.0737,
+          "manual": [ -0.6069, -2.1863, 0.5628, "pass" ],
+          "batch": [ -1.3849, -1.9529, -0.244, "pass" ]
+        }
+      },
+      "batch_minus_manual_ms": {
+        "openMs": [
+          [ 1.268, -44.6953, 10.82 ],
+          [ -204.0937, -204.0937, 16.1857 ]
+        ],
+        "oldestMs": [
+          [ 348.8584, 278.1872, 361.0028 ],
+          [ -107.268, -258.025, 435.1758 ]
+        ],
+        "shutdownMs": [
+          [ 1.1093, -2.2013, 4.2571 ],
+          [ 5.1875, -77.1845, 84.2795 ]
+        ],
+        "refreshMs": [
+          [ -7.1151, -14.013, -3.7299 ],
+          [ 71.2576, -10.065, 71.2576 ]
+        ],
+        "open_readerCpuMs": [
+          [ -0.083, -2.379, 0.752 ],
+          [ -1.554, -1.967, -0.559 ]
+        ],
+        "open_rendererCpuMs": [
+          [ 4.186, -1.067, 10.714 ],
+          [ -37.871, -37.871, 8.496 ]
+        ],
+        "open_browserCpuMs": [
+          [ 4.393, -6.1465, 13.172 ],
+          [ -49.905, -51.838, 12.747 ]
+        ],
+        "write_readerCpuMs": [
+          [ -3.2485, -4.624, -2.791 ],
+          [ -6.137, -6.137, -2.719 ]
+        ],
+        "write_rendererCpuMs": [
+          [ -9.753, -16.052, -3.983 ],
+          [ -16.488, -18.205, -8.017 ]
+        ],
+        "write_browserCpuMs": [
+          [ -7.7605, -24.513, 1.485 ],
+          [ -13.845, -18.383, -8.867 ]
+        ]
+      },
+      "off_a": {
+        "writer_io": [ 12288, 16384000 ],
+        "logical": [ 206184800, 16039600 ]
+      },
+      "manual": {
+        "writer_io": [ 36864, 16384000 ],
+        "logical": [ 206184800, 16039600 ],
+        "peak_mib": 33.9375,
+        "subscriptions": 0,
+        "reader_bytes": 4981192,
+        "ledger_bytes": 0,
+        "pages": 0,
+        "bootMs": [ 404.2229, 1115.8858 ],
+        "openMs": [ 108.9017, 330.0515 ],
+        "shutdownMs": [ 124.6046, 204.1176 ],
+        "oldestMs": [ 206.0457, 818.1903 ],
+        "recoveries": 8,
+        "refreshMs": [ 58.5201, 120.1025 ],
+        "recoveryMs": [ 45.1833, 634.4486 ],
+        "open": {
+          "reader": [ 9.3975, 11.9638 ],
+          "renderer": [ 117.045, 122.8961 ],
+          "browser": [ 165.3104, 171.1348 ],
+          "combined": [ 175.2832, 181.4673 ],
+          "renderer_mib": [ 158.5078, 160.5 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 655360, 0 ],
+          "readerCpuMs": [ 10.939, 13.675 ],
+          "rendererCpuMs": [ 133.197, 180.702 ],
+          "browserCpuMs": [ 185.1645, 249.694 ]
+        },
+        "write": {
+          "reader": [ 1.1555, 1.562 ],
+          "renderer": [ 10.2634, 12.2658 ],
+          "browser": [ 16.155, 20.1161 ],
+          "combined": [ 17.3637, 21.6782 ],
+          "renderer_mib": [ 173.8281, 177.9062 ],
+          "index": [ 2.0, 2 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 32768, 0 ],
+          "readerCpuMs": [ 7.603, 11.25 ],
+          "rendererCpuMs": [ 67.5855, 88.34 ],
+          "browserCpuMs": [ 106.623, 144.879 ]
+        }
+      },
+      "batch": {
+        "writer_io": [ 32768, 16384000 ],
+        "logical": [ 206184800, 16039600 ],
+        "peak_mib": 33.953125,
+        "subscriptions": 1,
+        "reader_bytes": 3401016,
+        "ledger_bytes": 0,
+        "pages": 0,
+        "bootMs": [ 333.9568, 702.5939 ],
+        "openMs": [ 110.1696, 125.9578 ],
+        "shutdownMs": [ 125.7138, 209.305 ],
+        "oldestMs": [ 554.9041, 710.9223 ],
+        "recoveries": 0,
+        "refreshMs": [ 51.405, 191.3602 ],
+        "open": {
+          "reader": [ 9.2252, 10.3343 ],
+          "renderer": [ 119.4371, 125.1229 ],
+          "browser": [ 165.9911, 175.0708 ],
+          "combined": [ 174.7186, 183.7477 ],
+          "renderer_mib": [ 158.5078, 158.8125 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 2867200, 0 ],
+          "readerCpuMs": [ 10.856, 12.121 ],
+          "rendererCpuMs": [ 137.383, 142.831 ],
+          "browserCpuMs": [ 189.5575, 199.789 ]
+        },
+        "write": {
+          "reader": [ 0.4317, 0.5193 ],
+          "renderer": [ 5.8752, 6.5223 ],
+          "browser": [ 9.94, 11.8946 ],
+          "combined": [ 10.3717, 12.3587 ],
+          "renderer_mib": [ 171.2812, 171.6562 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 212992, 0 ],
+          "readerCpuMs": [ 4.3545, 5.113 ],
+          "rendererCpuMs": [ 57.8325, 71.852 ],
+          "browserCpuMs": [ 98.8625, 131.034 ]
+        }
+      },
+      "off_b": {
+        "writer_io": [ 12288, 16384000 ],
+        "logical": [ 206184800, 16039600 ]
+      }
+    },
+    "burst-4": {
+      "retries": {
+        "off_a": 0,
+        "manual": 0,
+        "batch": 0,
+        "off_b": 0
+      },
+      "retry_gate": {
+        "manual": "pass",
+        "batch": "pass"
+      },
+      "wall_ms": {
+        "off_a": [ 8.4004, 13.8051 ],
+        "manual": [ 10.7218, 40.3294 ],
+        "batch": [ 8.5835, 15.2045 ],
+        "off_b": [ 8.4693, 13.5846 ],
+        "median": {
+          "limit": 2,
+          "control": 0.8175,
+          "manual": [ 27.1129, -0.3959, 45.1418, "inconclusive" ],
+          "batch": [ 1.7618, -9.3117, 12.7857, "inconclusive" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 1.6104,
+          "manual": [ 194.4859, -3.8174, 465.4401, "inconclusive" ],
+          "batch": [ 11.0235, -17.2622, 30.3252, "inconclusive" ]
+        }
+      },
+      "cpu_ms": {
+        "off_a": [ 7.896, 9.9 ],
+        "manual": [ 8.9585, 10.584 ],
+        "batch": [ 8.14, 10.641 ],
+        "off_b": [ 7.9375, 11.323 ],
+        "median": {
+          "limit": 2,
+          "control": 0.5242,
+          "manual": [ 13.1588, -0.9184, 20.1701, "inconclusive" ],
+          "batch": [ 2.82, -4.9276, 9.2759, "inconclusive" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 13.41,
+          "manual": [ -0.2592, -9.4837, 18.3448, "inconclusive" ],
+          "batch": [ 0.278, -11.3464, 39.8743, "inconclusive" ]
+        }
+      },
+      "hold_ms": {
+        "off_a": [ 8.1998, 13.6626 ],
+        "manual": [ 10.4197, 31.369 ],
+        "batch": [ 8.3312, 12.7626 ],
+        "off_b": [ 8.3139, 13.1883 ],
+        "tail": {
+          "limit": 5,
+          "control": 3.5328,
+          "manual": [ 133.653, -0.1296, 482.3594, "inconclusive" ],
+          "batch": [ -4.9373, -17.8765, 26.6474, "inconclusive" ]
+        }
+      },
+      "wait_ms": {
+        "off_a": [ 0.0971, 0.2133 ],
+        "manual": [ 0.1109, 0.4319 ],
+        "batch": [ 0.109, 0.3764 ],
+        "off_b": [ 0.1016, 0.2989 ],
+        "tail": {
+          "limit": 0.5,
+          "control": 0.0856,
+          "manual": [ 0.1758, -0.0818, 8.6723, "inconclusive" ],
+          "batch": [ 0.1203, -0.1063, 4.8718, "inconclusive" ]
+        }
+      },
+      "peak": {
+        "off_a": [ 126.39, 128.14 ],
+        "manual": [ 125.79, 128.05 ],
+        "batch": [ 125.49, 127.92 ],
+        "off_b": [ 126.04, 126.73 ],
+        "maximum": {
+          "limit": 2,
+          "control": 1.1064,
+          "manual": [ 0.4826, -1.1591, 0.6366, "pass" ],
+          "batch": [ 0.3806, -1.1496, 0.681, "pass" ]
+        }
+      },
+      "batch_minus_manual_ms": {
+        "openMs": [
+          [ 0.7167, -4.0617, 2.1581 ],
+          [ -14.426, -15.2628, 1.421 ]
+        ],
+        "oldestMs": [
+          [ 439.1757, 424.6574, 448.073 ],
+          [ 353.9234, 353.9234, 442.8558 ]
+        ],
+        "shutdownMs": [
+          [ 9.966, -0.4559, 24.5249 ],
+          [ -9.0818, -9.0818, 30.7238 ]
+        ],
+        "refreshMs": [
+          [ -3.1651, -11.367, 2.8099 ],
+          [ -61.7152, -61.7152, -2.0031 ]
+        ],
+        "open_readerCpuMs": [
+          [ -0.122, -1.5245, 0.652 ],
+          [ -3.755, -3.98, -0.682 ]
+        ],
+        "open_rendererCpuMs": [
+          [ -0.3985, -6.356, 2.6515 ],
+          [ -3.98, -5.466, -1.771 ]
+        ],
+        "open_browserCpuMs": [
+          [ -4.3535, -9.9635, 2.106 ],
+          [ -5.0, -8.945, -2.06 ]
+        ],
+        "write_readerCpuMs": [
+          [ -0.1345, -1.628, 0.3265 ],
+          [ -1.807, -1.96, -0.151 ]
+        ],
+        "write_rendererCpuMs": [
+          [ -16.964, -25.937, -11.519 ],
+          [ -20.229, -24.909, -20.0 ]
+        ],
+        "write_browserCpuMs": [
+          [ -16.2815, -28.523, -5.6525 ],
+          [ -21.032, -28.964, -20.591 ]
+        ]
+      },
+      "off_a": {
+        "writer_io": [ 49152, 16384000 ],
+        "logical": [ 206184800, 16039600 ]
+      },
+      "manual": {
+        "writer_io": [ 32768, 16384000 ],
+        "logical": [ 206184800, 16039600 ],
+        "peak_mib": 33.984375,
+        "subscriptions": 0,
+        "reader_bytes": 3401016,
+        "ledger_bytes": 0,
+        "pages": 0,
+        "bootMs": [ 364.8817, 507.6097 ],
+        "openMs": [ 109.1161, 125.2155 ],
+        "shutdownMs": [ 125.1904, 170.9885 ],
+        "oldestMs": [ 111.4274, 205.5572 ],
+        "recoveries": 8,
+        "refreshMs": [ 52.8951, 116.3052 ],
+        "recoveryMs": [ 49.7108, 57.9974 ],
+        "open": {
+          "reader": [ 8.8185, 11.056 ],
+          "renderer": [ 119.7542, 129.2523 ],
+          "browser": [ 167.8195, 177.3554 ],
+          "combined": [ 176.5539, 186.4686 ],
+          "renderer_mib": [ 158.3516, 159.0 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 1884160, 0 ],
+          "readerCpuMs": [ 9.6665, 13.997 ],
+          "rendererCpuMs": [ 134.253, 139.957 ],
+          "browserCpuMs": [ 189.839, 195.546 ]
+        },
+        "write": {
+          "reader": [ 0.9397, 1.1405 ],
+          "renderer": [ 12.9806, 14.1103 ],
+          "browser": [ 19.9268, 22.0744 ],
+          "combined": [ 21.0134, 22.9638 ],
+          "renderer_mib": [ 179.6484, 180.7188 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 212992, 0 ],
+          "readerCpuMs": [ 4.975, 7.029 ],
+          "rendererCpuMs": [ 74.005, 83.56 ],
+          "browserCpuMs": [ 115.5915, 129.91 ]
+        }
+      },
+      "batch": {
+        "writer_io": [ 12288, 16384000 ],
+        "logical": [ 206184800, 16039600 ],
+        "peak_mib": 33.96875,
+        "subscriptions": 1,
+        "reader_bytes": 3401016,
+        "ledger_bytes": 0,
+        "pages": 0,
+        "bootMs": [ 368.7454, 462.321 ],
+        "openMs": [ 109.8328, 110.7895 ],
+        "shutdownMs": [ 135.1564, 161.9068 ],
+        "oldestMs": [ 550.6031, 559.4806 ],
+        "recoveries": 0,
+        "refreshMs": [ 49.7299, 54.59 ],
+        "open": {
+          "reader": [ 8.6545, 9.3298 ],
+          "renderer": [ 120.4613, 122.3846 ],
+          "browser": [ 166.7843, 170.0521 ],
+          "combined": [ 175.5042, 178.9917 ],
+          "renderer_mib": [ 158.3516, 158.5156 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 2842624, 0 ],
+          "readerCpuMs": [ 9.5445, 10.242 ],
+          "rendererCpuMs": [ 133.8545, 135.977 ],
+          "browserCpuMs": [ 185.4855, 190.546 ]
+        },
+        "write": {
+          "reader": [ 0.4955, 0.5438 ],
+          "renderer": [ 5.84, 6.326 ],
+          "browser": [ 10.0, 10.8756 ],
+          "combined": [ 10.4774, 11.382 ],
+          "renderer_mib": [ 171.1484, 171.3125 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 147456, 0 ],
+          "readerCpuMs": [ 4.8405, 5.222 ],
+          "rendererCpuMs": [ 57.041, 63.331 ],
+          "browserCpuMs": [ 99.31, 108.878 ]
+        }
+      },
+      "off_b": {
+        "writer_io": [ 53248, 16384000 ],
+        "logical": [ 206184800, 16039600 ]
+      }
+    },
+    "contended-2": {
+      "retries": {
+        "off_a": 41,
+        "manual": 40,
+        "batch": 41,
+        "off_b": 40
+      },
+      "retry_gate": {
+        "manual": "inconclusive",
+        "batch": "inconclusive"
+      },
+      "wall_ms": {
+        "off_a": [ 108.6563, 137.319 ],
+        "manual": [ 63.0286, 116.4598 ],
+        "batch": [ 108.4381, 118.5871 ],
+        "off_b": [ 82.7422, 118.1827 ],
+        "median": {
+          "limit": 2,
+          "control": 27.0786,
+          "manual": [ -34.1389, -37.242, -15.9052, "inconclusive" ],
+          "batch": [ 13.3113, -37.0197, 44.3681, "inconclusive" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 14.9793,
+          "manual": [ -8.8384, -33.2403, 0.5934, "inconclusive" ],
+          "batch": [ -7.1731, -33.4516, 72.4318, "inconclusive" ]
+        }
+      },
+      "cpu_ms": {
+        "off_a": [ 8.196, 11.347 ],
+        "manual": [ 8.242, 10.861 ],
+        "batch": [ 7.93, 11.058 ],
+        "off_b": [ 8.5705, 11.849 ],
+        "median": {
+          "limit": 2,
+          "control": 4.4672,
+          "manual": [ -1.6849, -9.6457, 8.3459, "inconclusive" ],
+          "batch": [ -5.4066, -10.853, 0.6243, "inconclusive" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 4.3283,
+          "manual": [ -6.3545, -14.5558, -0.3761, "pass" ],
+          "batch": [ -4.656, -17.8112, 4.1603, "pass" ]
+        }
+      },
+      "hold_ms": {
+        "off_a": [ 8.1446, 54.2308 ],
+        "manual": [ 8.2813, 12.694 ],
+        "batch": [ 7.8692, 13.6593 ],
+        "off_b": [ 8.5358, 21.9582 ],
+        "tail": {
+          "limit": 5,
+          "control": 84.7172,
+          "manual": [ -66.6776, -84.4278, -10.2866, "inconclusive" ],
+          "batch": [ -64.1438, -83.3387, 242.3657, "inconclusive" ]
+        }
+      },
+      "wait_ms": {
+        "off_a": [ 51.841, 105.9712 ],
+        "manual": [ 50.9288, 105.3558 ],
+        "batch": [ 50.7557, 105.6942 ],
+        "off_b": [ 52.0781, 105.4626 ],
+        "tail": {
+          "limit": 0.5,
+          "control": 0.5086,
+          "manual": [ -0.3612, -1.7501, 0.2368, "inconclusive" ],
+          "batch": [ -0.0227, -1.1344, 1.5441, "inconclusive" ]
+        }
+      },
+      "peak": {
+        "off_a": [ 126.165, 128.16 ],
+        "manual": [ 126.765, 128.12 ],
+        "batch": [ 126.14, 127.78 ],
+        "off_b": [ 126.15, 127.83 ],
+        "maximum": {
+          "limit": 2,
+          "control": 0.2578,
+          "manual": [ 0.0977, -0.7774, 0.8668, "pass" ],
+          "batch": [ -0.168, -1.3165, 0.6361, "pass" ]
+        }
+      },
+      "batch_minus_manual_ms": {
+        "openMs": [
+          [ 0.5881, -0.7429, 16.7925 ],
+          [ -16.6153, -16.6153, 0.7436 ]
+        ],
+        "oldestMs": [
+          [ -4.3922, -27.4316, 33.4415 ],
+          [ 355.9845, -18.8528, 374.344 ]
+        ],
+        "shutdownMs": [
+          [ 0.0467, -18.507, 4.7508 ],
+          [ -131.116, -156.1183, 26.0443 ]
+        ],
+        "refreshMs": [
+          [ -3.5032, -7.2637, 9.8867 ],
+          [ 211.6609, -9.261, 230.2647 ]
+        ],
+        "open_readerCpuMs": [
+          [ 0.3255, -0.3455, 0.89 ],
+          [ -0.438, -0.513, 0.273 ]
+        ],
+        "open_rendererCpuMs": [
+          [ 8.687, -3.1535, 18.095 ],
+          [ -0.115, -3.714, 9.67 ]
+        ],
+        "open_browserCpuMs": [
+          [ 12.9345, -3.206, 23.2725 ],
+          [ -3.788, -7.628, 12.22 ]
+        ],
+        "write_readerCpuMs": [
+          [ -0.4445, -1.45, 0.2585 ],
+          [ -1.482, -2.337, -0.326 ]
+        ],
+        "write_rendererCpuMs": [
+          [ -2.1935, -6.854, 4.443 ],
+          [ -9.006, -19.274, 8.073 ]
+        ],
+        "write_browserCpuMs": [
+          [ -7.415, -15.871, 3.211 ],
+          [ 0.204, -25.021, 19.809 ]
+        ]
+      },
+      "off_a": {
+        "writer_io": [ 12288, 32768000 ],
+        "logical": [ 411900000, 31940800 ]
+      },
+      "manual": {
+        "writer_io": [ 8192, 32768000 ],
+        "logical": [ 411900000, 31940800 ],
+        "peak_mib": 34.0625,
+        "subscriptions": 0,
+        "reader_bytes": 4862040,
+        "ledger_bytes": 0,
+        "pages": 0,
+        "bootMs": [ 336.1296, 388.6975 ],
+        "openMs": [ 107.4453, 130.2208 ],
+        "shutdownMs": [ 123.4084, 284.2775 ],
+        "oldestMs": [ 753.8989, 778.6018 ],
+        "recoveries": 8,
+        "refreshMs": [ 54.7282, 75.0608 ],
+        "recoveryMs": [ 47.1988, 55.0507 ],
+        "open": {
+          "reader": [ 7.9194, 10.3107 ],
+          "renderer": [ 122.9742, 126.1652 ],
+          "browser": [ 171.1665, 176.0673 ],
+          "combined": [ 178.7778, 185.8885 ],
+          "renderer_mib": [ 156.4609, 157.2344 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 180224, 0 ],
+          "readerCpuMs": [ 7.801, 11.311 ],
+          "rendererCpuMs": [ 122.196, 137.253 ],
+          "browserCpuMs": [ 169.7975, 192.611 ]
+        },
+        "write": {
+          "reader": [ 0.621, 0.8255 ],
+          "renderer": [ 6.9697, 8.1941 ],
+          "browser": [ 11.8239, 13.135 ],
+          "combined": [ 12.4522, 13.6799 ],
+          "renderer_mib": [ 174.7344, 175.3281 ],
+          "index": [ 2.0, 2 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 81920, 0 ],
+          "readerCpuMs": [ 7.557, 9.529 ],
+          "rendererCpuMs": [ 81.687, 99.925 ],
+          "browserCpuMs": [ 140.185, 160.177 ]
+        }
+      },
+      "batch": {
+        "writer_io": [ 65536, 32768000 ],
+        "logical": [ 411900000, 31940800 ],
+        "peak_mib": 34,
+        "subscriptions": 1,
+        "reader_bytes": 4862040,
+        "ledger_bytes": 0,
+        "pages": 0,
+        "bootMs": [ 337.9823, 786.3974 ],
+        "openMs": [ 108.0334, 113.6055 ],
+        "shutdownMs": [ 123.4551, 153.1615 ],
+        "oldestMs": [ 749.5067, 1134.5862 ],
+        "recoveries": 8,
+        "refreshMs": [ 51.225, 286.7217 ],
+        "recoveryMs": [ 46.0411, 55.7164 ],
+        "open": {
+          "reader": [ 7.3928, 9.8767 ],
+          "renderer": [ 119.1354, 125.5517 ],
+          "browser": [ 165.5993, 175.9124 ],
+          "combined": [ 173.8666, 184.6034 ],
+          "renderer_mib": [ 156.9766, 157.3125 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 2932736, 0 ],
+          "readerCpuMs": [ 8.1265, 10.873 ],
+          "rendererCpuMs": [ 130.883, 137.138 ],
+          "browserCpuMs": [ 182.732, 188.823 ]
+        },
+        "write": {
+          "reader": [ 0.5928, 0.6992 ],
+          "renderer": [ 6.5115, 6.9748 ],
+          "browser": [ 10.7555, 11.7433 ],
+          "combined": [ 11.3378, 12.4425 ],
+          "renderer_mib": [ 175.1953, 175.6719 ],
+          "index": [ 2.0, 2 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 81920, 0 ],
+          "readerCpuMs": [ 7.1125, 8.047 ],
+          "rendererCpuMs": [ 79.4935, 90.919 ],
+          "browserCpuMs": [ 132.77, 160.381 ]
+        }
+      },
+      "off_b": {
+        "writer_io": [ 16384, 32768000 ],
+        "logical": [ 411900000, 31940800 ]
+      }
+    },
+    "slow-4": {
+      "retries": {
+        "off_a": 0,
+        "manual": 0,
+        "batch": 0,
+        "off_b": 0
+      },
+      "retry_gate": {
+        "manual": "pass",
+        "batch": "pass"
+      },
+      "wall_ms": {
+        "off_a": [ 36.8999, 139.6288 ],
+        "manual": [ 37.4618, 42.1636 ],
+        "batch": [ 37.4149, 40.5577 ],
+        "off_b": [ 36.6552, 38.3898 ],
+        "median": {
+          "limit": 2,
+          "control": 0.6655,
+          "manual": [ 1.8606, -0.4642, 3.3669, "inconclusive" ],
+          "batch": [ 1.7331, 0.006, 2.917, "inconclusive" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 113.7398,
+          "manual": [ -52.6301, -81.6148, 19.6852, "inconclusive" ],
+          "batch": [ -54.4343, -82.3151, 21.1643, "inconclusive" ]
+        }
+      },
+      "cpu_ms": {
+        "off_a": [ 8.2905, 11.656 ],
+        "manual": [ 8.629, 10.49 ],
+        "batch": [ 8.5295, 9.989 ],
+        "off_b": [ 8.157, 9.066 ],
+        "median": {
+          "limit": 2,
+          "control": 1.6233,
+          "manual": [ 4.9278, 2.5214, 7.8057, "fail" ],
+          "batch": [ 3.7179, 0.8038, 7.6188, "inconclusive" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 24.9976,
+          "manual": [ 1.2451, -12.3715, 30.8885, "inconclusive" ],
+          "batch": [ -3.5904, -18.8569, 13.1922, "inconclusive" ]
+        }
+      },
+      "hold_ms": {
+        "off_a": [ 36.5616, 139.4048 ],
+        "manual": [ 37.2269, 41.9697 ],
+        "batch": [ 37.1305, 40.2718 ],
+        "off_b": [ 36.3952, 38.1796 ],
+        "tail": {
+          "limit": 5,
+          "control": 114.0024,
+          "manual": [ -52.7327, -81.6789, 19.7987, "inconclusive" ],
+          "batch": [ -54.6448, -82.4201, 21.2439, "inconclusive" ]
+        }
+      },
+      "wait_ms": {
+        "off_a": [ 0.1475, 0.5042 ],
+        "manual": [ 0.1541, 0.2092 ],
+        "batch": [ 0.1501, 0.2501 ],
+        "off_b": [ 0.1425, 0.1998 ],
+        "tail": {
+          "limit": 0.5,
+          "control": 0.3044,
+          "manual": [ -0.1428, -1.1969, 0.006, "pass" ],
+          "batch": [ -0.1019, -1.2269, 0.1764, "pass" ]
+        }
+      },
+      "peak": {
+        "off_a": [ 125.655, 127.73 ],
+        "manual": [ 125.575, 127.91 ],
+        "batch": [ 125.88, 127.86 ],
+        "off_b": [ 124.96, 127.72 ],
+        "maximum": {
+          "limit": 2,
+          "control": 0.0078,
+          "manual": [ 0.1448, -1.0061, 1.5078, "pass" ],
+          "batch": [ 0.1057, -1.2498, 0.7764, "pass" ]
+        }
+      },
+      "batch_minus_manual_ms": {
+        "openMs": [
+          [ 0.1828, -1.5664, 14.9292 ],
+          [ 1.0247, -1.2235, 2.2156 ]
+        ],
+        "oldestMs": [
+          [ 224.2378, 209.6397, 232.0783 ],
+          [ 221.9609, 205.2861, 240.4089 ]
+        ],
+        "shutdownMs": [
+          [ 2.9363, -2.8823, 6.2345 ],
+          [ 7.7353, -3.745, 15.9975 ]
+        ],
+        "refreshMs": [
+          [ 0.6874, -7.8888, 6.3385 ],
+          [ 9.5674, -3.7355, 13.8947 ]
+        ],
+        "open_readerCpuMs": [
+          [ -0.1405, -1.093, 2.073 ],
+          [ 1.938, 0.343, 1.938 ]
+        ],
+        "open_rendererCpuMs": [
+          [ -0.6775, -4.8015, 2.65 ],
+          [ -0.396, -5.139, -0.396 ]
+        ],
+        "open_browserCpuMs": [
+          [ -2.8335, -8.9465, 3.7525 ],
+          [ 1.207, -4.941, 1.207 ]
+        ],
+        "write_readerCpuMs": [
+          [ -2.5945, -3.2325, -1.9635 ],
+          [ -2.56, -3.379, -2.029 ]
+        ],
+        "write_rendererCpuMs": [
+          [ -27.1405, -30.8945, -24.7605 ],
+          [ -40.316, -42.031, -26.934 ]
+        ],
+        "write_browserCpuMs": [
+          [ -45.5, -54.3625, -39.9375 ],
+          [ -61.874, -64.715, -44.294 ]
+        ]
+      },
+      "off_a": {
+        "writer_io": [ 0, 16384000 ],
+        "logical": [ 206184800, 16039600 ]
+      },
+      "manual": {
+        "writer_io": [ 0, 16384000 ],
+        "logical": [ 206184800, 16039600 ],
+        "peak_mib": 33.859375,
+        "subscriptions": 0,
+        "reader_bytes": 4981192,
+        "ledger_bytes": 0,
+        "pages": 0,
+        "bootMs": [ 367.3813, 1008.4729 ],
+        "openMs": [ 158.0057, 159.7511 ],
+        "shutdownMs": [ 124.2416, 133.2163 ],
+        "oldestMs": [ 357.7004, 378.6323 ],
+        "recoveries": 8,
+        "refreshMs": [ 92.8221, 101.2116 ],
+        "recoveryMs": [ 85.3809, 95.4962 ],
+        "open": {
+          "reader": [ 5.9892, 7.047 ],
+          "renderer": [ 85.7369, 91.3193 ],
+          "browser": [ 119.9499, 131.6193 ],
+          "combined": [ 125.7573, 138.5138 ],
+          "renderer_mib": [ 158.6016, 158.9375 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 3129344, 0 ],
+          "readerCpuMs": [ 9.657, 10.308 ],
+          "rendererCpuMs": [ 134.583, 140.44 ],
+          "browserCpuMs": [ 190.6035, 194.838 ]
+        },
+        "write": {
+          "reader": [ 0.8362, 0.9466 ],
+          "renderer": [ 10.3339, 11.0194 ],
+          "browser": [ 17.5878, 18.3586 ],
+          "combined": [ 18.4691, 19.3053 ],
+          "renderer_mib": [ 181.2812, 181.5312 ],
+          "index": [ 2.0, 2 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 0, 0 ],
+          "readerCpuMs": [ 6.9885, 7.809 ],
+          "rendererCpuMs": [ 84.979, 99.976 ],
+          "browserCpuMs": [ 144.4045, 164.503 ]
+        }
+      },
+      "batch": {
+        "writer_io": [ 0, 16384000 ],
+        "logical": [ 206184800, 16039600 ],
+        "peak_mib": 33.75,
+        "subscriptions": 1,
+        "reader_bytes": 3401016,
+        "ledger_bytes": 0,
+        "pages": 0,
+        "bootMs": [ 344.0015, 366.0293 ],
+        "openMs": [ 158.1884, 160.7758 ],
+        "shutdownMs": [ 127.1779, 140.9516 ],
+        "oldestMs": [ 581.9382, 600.5932 ],
+        "recoveries": 0,
+        "refreshMs": [ 93.5094, 110.779 ],
+        "open": {
+          "reader": [ 6.0635, 7.6718 ],
+          "renderer": [ 84.0554, 90.7549 ],
+          "browser": [ 117.5713, 125.1553 ],
+          "combined": [ 124.1966, 131.2503 ],
+          "renderer_mib": [ 158.6719, 158.7656 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 1622016, 0 ],
+          "readerCpuMs": [ 9.5165, 12.246 ],
+          "rendererCpuMs": [ 133.9055, 140.044 ],
+          "browserCpuMs": [ 187.77, 196.045 ]
+        },
+        "write": {
+          "reader": [ 0.4328, 0.4912 ],
+          "renderer": [ 5.5964, 5.6885 ],
+          "browser": [ 9.5769, 9.7775 ],
+          "combined": [ 10.0159, 10.2232 ],
+          "renderer_mib": [ 171.3672, 171.5 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 81920, 0 ],
+          "readerCpuMs": [ 4.394, 5.249 ],
+          "rendererCpuMs": [ 57.8385, 59.66 ],
+          "browserCpuMs": [ 98.9045, 102.629 ]
+        }
+      },
+      "off_b": {
+        "writer_io": [ 0, 16384000 ],
+        "logical": [ 206184800, 16039600 ]
+      }
+    },
+    "long-1": {
+      "retries": {
+        "off_a": 0,
+        "manual": 0,
+        "batch": 0,
+        "off_b": 0
+      },
+      "retry_gate": {
+        "manual": "pass",
+        "batch": "pass"
+      },
+      "wall_ms": {
+        "off_a": [ 77.0671, 90.8141 ],
+        "manual": [ 79.5464, 163.3881 ],
+        "batch": [ 77.5125, 156.3225 ],
+        "off_b": [ 77.4661, 128.797 ],
+        "median": {
+          "limit": 2,
+          "control": 0.5165,
+          "manual": [ 2.9505, -2.3798, 7.1823, "inconclusive" ],
+          "batch": [ 0.3182, -4.1815, 7.4869, "inconclusive" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 34.5911,
+          "manual": [ 48.7976, -37.5195, 230.2525, "inconclusive" ],
+          "batch": [ 42.363, -5.5795, 69.317, "inconclusive" ]
+        }
+      },
+      "cpu_ms": {
+        "off_a": [ 74.994, 77.737 ],
+        "manual": [ 76.1965, 79.422 ],
+        "batch": [ 74.703, 87.066 ],
+        "off_b": [ 75.197, 80.487 ],
+        "median": {
+          "limit": 2,
+          "control": 0.2703,
+          "manual": [ 1.4661, -0.2211, 2.8679, "inconclusive" ],
+          "batch": [ -0.5227, -1.7955, 1.4312, "pass" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 3.4761,
+          "manual": [ 0.3918, -4.6216, 9.3992, "inconclusive" ],
+          "batch": [ 10.0541, -0.3588, 15.0726, "inconclusive" ]
+        }
+      },
+      "hold_ms": {
+        "off_a": [ 76.794, 90.5774 ],
+        "manual": [ 79.2873, 163.0832 ],
+        "batch": [ 77.2867, 155.991 ],
+        "off_b": [ 77.2499, 124.0692 ],
+        "tail": {
+          "limit": 5,
+          "control": 31.2065,
+          "manual": [ 51.9551, -37.5837, 231.6889, "inconclusive" ],
+          "batch": [ 45.3469, -5.7931, 86.3323, "inconclusive" ]
+        }
+      },
+      "wait_ms": {
+        "off_a": [ 0.1509, 0.1928 ],
+        "manual": [ 0.1609, 0.2885 ],
+        "batch": [ 0.1502, 0.2298 ],
+        "off_b": [ 0.1503, 0.202 ],
+        "tail": {
+          "limit": 0.5,
+          "control": 0.0092,
+          "manual": [ 0.091, -8.4928, 0.1407, "pass" ],
+          "batch": [ 0.0324, -8.5396, 0.0938, "pass" ]
+        }
+      },
+      "peak": {
+        "off_a": [ 160.525, 163.56 ],
+        "manual": [ 161.44, 164.16 ],
+        "batch": [ 161.415, 164 ],
+        "off_b": [ 160.965, 163.09 ],
+        "maximum": {
+          "limit": 2,
+          "control": 0.2878,
+          "manual": [ 0.5113, -0.8664, 1.4178, "pass" ],
+          "batch": [ 0.4133, -0.7255, 1.2564, "pass" ]
+        }
+      },
+      "batch_minus_manual_ms": {
+        "openMs": [
+          [ 0.8375, -11.065, 28.5984 ],
+          [ -14.9077, -14.9077, 39.8916 ]
+        ],
+        "oldestMs": [
+          [ 29.5787, -141.566, 147.0545 ],
+          [ -64.9601, -225.6435, 209.3165 ]
+        ],
+        "shutdownMs": [
+          [ 0.1886, -2.1425, 3.8679 ],
+          [ 2.6834, -0.7092, 4.4289 ]
+        ],
+        "refreshMs": [
+          [ -11.4917, -16.9096, 2.0836 ],
+          [ -19.9432, -27.6016, 0.4619 ]
+        ],
+        "open_readerCpuMs": [
+          [ -0.266, -1.631, 1.6015 ],
+          [ -1.23, -1.23, 0.192 ]
+        ],
+        "open_rendererCpuMs": [
+          [ 4.019, -6.9155, 16.271 ],
+          [ 4.578, -1.683, 19.108 ]
+        ],
+        "open_browserCpuMs": [
+          [ 2.584, -12.4235, 22.596 ],
+          [ 5.51, -2.592, 23.725 ]
+        ],
+        "write_readerCpuMs": [
+          [ -8.524, -10.3495, -6.641 ],
+          [ -8.612, -10.079, -6.612 ]
+        ],
+        "write_rendererCpuMs": [
+          [ -28.494, -39.041, 15.7505 ],
+          [ -0.489, -8.197, 13.849 ]
+        ],
+        "write_browserCpuMs": [
+          [ -51.832, -73.877, 16.989 ],
+          [ -15.211, -32.397, 13.944 ]
+        ],
+        "paging_readerCpuMs": [
+          [ -0.3115, -1.223, 0.7245 ],
+          [ 1.62, -1.493, 2.707 ]
+        ],
+        "paging_rendererCpuMs": [
+          [ -1.7805, -3.8955, 0.6425 ],
+          [ 10.37, -5.478, 15.994 ]
+        ],
+        "paging_browserCpuMs": [
+          [ -2.9645, -5.589, 2.159 ],
+          [ 24.31, -7.778, 33.743 ]
+        ]
+      },
+      "off_a": {
+        "writer_io": [ 200704, 348487680 ],
+        "logical": [ 2995420600, 348232600 ]
+      },
+      "manual": {
+        "writer_io": [ 4096, 348487680 ],
+        "logical": [ 2995420600, 348232600 ],
+        "peak_mib": 47.84375,
+        "subscriptions": 0,
+        "reader_bytes": 138318112,
+        "ledger_bytes": 4194304,
+        "pages": 16,
+        "bootMs": [ 408.6882, 709.4286 ],
+        "openMs": [ 108.8023, 165.2175 ],
+        "shutdownMs": [ 107.421, 110.024 ],
+        "oldestMs": [ 531.4038, 806.7974 ],
+        "recoveries": 8,
+        "refreshMs": [ 63.5114, 86.4501 ],
+        "recoveryMs": [ 52.6528, 104.344 ],
+        "historyMs": [ 85.6148, 89.7286 ],
+        "eventsMs": [ 77.5009, 104.7247 ],
+        "open": {
+          "reader": [ 13.9618, 15.9487 ],
+          "renderer": [ 119.1757, 123.1412 ],
+          "browser": [ 164.9322, 171.0468 ],
+          "combined": [ 178.3004, 186.3022 ],
+          "renderer_mib": [ 162.3516, 162.7969 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 573440, 0 ],
+          "readerCpuMs": [ 16.5785, 20.682 ],
+          "rendererCpuMs": [ 133.2865, 152.861 ],
+          "browserCpuMs": [ 185.536, 213.777 ]
+        },
+        "write": {
+          "reader": [ 1.9744, 2.2534 ],
+          "renderer": [ 7.6782, 8.7476 ],
+          "browser": [ 14.727, 16.3643 ],
+          "combined": [ 16.7977, 18.6177 ],
+          "renderer_mib": [ 180.6797, 180.875 ],
+          "index": [ 2.0, 2 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 16384, 0 ],
+          "readerCpuMs": [ 21.3955, 23.945 ],
+          "rendererCpuMs": [ 83.9905, 101.74 ],
+          "browserCpuMs": [ 159.7085, 197.587 ]
+        },
+        "paging": {
+          "reader": [ 4.3748, 4.6049 ],
+          "renderer": [ 27.9031, 30.3432 ],
+          "browser": [ 49.5458, 53.2046 ],
+          "combined": [ 53.9763, 57.8095 ],
+          "renderer_mib": [ 198.2969, 198.6719 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 1179648, 0 ],
+          "readerCpuMs": [ 14.3445, 16.059 ],
+          "rendererCpuMs": [ 92.6655, 99.472 ],
+          "browserCpuMs": [ 163.5435, 174.417 ]
+        }
+      },
+      "batch": {
+        "writer_io": [ 245760, 348487680 ],
+        "logical": [ 2995420600, 348232600 ],
+        "peak_mib": 47.59375,
+        "subscriptions": 1,
+        "reader_bytes": 103761520,
+        "ledger_bytes": 4194304,
+        "pages": 16,
+        "bootMs": [ 382.6763, 405.7373 ],
+        "openMs": [ 109.6398, 150.3098 ],
+        "shutdownMs": [ 107.6096, 112.7074 ],
+        "oldestMs": [ 560.9825, 741.8373 ],
+        "recoveries": 3,
+        "refreshMs": [ 52.0196, 66.5069 ],
+        "recoveryMs": [ 61.8723, 63.3452 ],
+        "historyMs": [ 87.2411, 133.5526 ],
+        "eventsMs": [ 77.5545, 102.4967 ],
+        "open": {
+          "reader": [ 13.4841, 15.8303 ],
+          "renderer": [ 119.2279, 124.1292 ],
+          "browser": [ 164.6253, 169.9896 ],
+          "combined": [ 179.0428, 184.1827 ],
+          "renderer_mib": [ 162.3438, 162.5312 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 2277376, 0 ],
+          "readerCpuMs": [ 16.3125, 19.452 ],
+          "rendererCpuMs": [ 137.3055, 157.439 ],
+          "browserCpuMs": [ 188.12, 219.287 ]
+        },
+        "write": {
+          "reader": [ 1.1966, 1.313 ],
+          "renderer": [ 5.6266, 8.2061 ],
+          "browser": [ 10.9421, 14.4292 ],
+          "combined": [ 12.2116, 15.6907 ],
+          "renderer_mib": [ 173.9688, 183.1562 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 16384, 0 ],
+          "readerCpuMs": [ 12.8715, 15.333 ],
+          "rendererCpuMs": [ 55.4965, 101.251 ],
+          "browserCpuMs": [ 107.8765, 182.376 ]
+        },
+        "paging": {
+          "reader": [ 4.1851, 4.6893 ],
+          "renderer": [ 27.3618, 28.769 ],
+          "browser": [ 48.6501, 51.0036 ],
+          "combined": [ 52.9273, 55.693 ],
+          "renderer_mib": [ 191.1875, 200.375 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 163840, 0 ],
+          "readerCpuMs": [ 14.033, 17.679 ],
+          "rendererCpuMs": [ 90.885, 109.842 ],
+          "browserCpuMs": [ 160.579, 198.727 ]
+        }
+      },
+      "off_b": {
+        "writer_io": [ 16384, 348487680 ],
+        "logical": [ 2995420600, 348232600 ]
+      }
+    },
+    "long-repeat-1": {
+      "retries": {
+        "off_a": 0,
+        "manual": 0,
+        "batch": 0,
+        "off_b": 0
+      },
+      "retry_gate": {
+        "manual": "pass",
+        "batch": "pass"
+      },
+      "wall_ms": {
+        "off_a": [ 76.5933, 98.823 ],
+        "manual": [ 77.6377, 89.9207 ],
+        "batch": [ 76.3223, 99.5273 ],
+        "off_b": [ 76.0092, 84.2681 ],
+        "median": {
+          "limit": 2,
+          "control": 0.7656,
+          "manual": [ 1.7515, 0.2236, 2.9783, "inconclusive" ],
+          "batch": [ 0.0275, -1.0856, 1.7144, "pass" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 15.899,
+          "manual": [ -1.7748, -14.5172, 33.4697, "inconclusive" ],
+          "batch": [ 8.7189, -17.6084, 21.1944, "inconclusive" ]
+        }
+      },
+      "cpu_ms": {
+        "off_a": [ 74.748, 78.351 ],
+        "manual": [ 75.0185, 78.318 ],
+        "batch": [ 74.3595, 78.23 ],
+        "off_b": [ 74.2475, 77.055 ],
+        "median": {
+          "limit": 2,
+          "control": 0.6718,
+          "manual": [ 0.699, 0.1404, 1.7603, "pass" ],
+          "batch": [ -0.1856, -1.0237, 0.8321, "pass" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 1.6679,
+          "manual": [ 0.7915, -1.7363, 3.1788, "pass" ],
+          "batch": [ 0.6782, -2.7437, 4.3526, "pass" ]
+        }
+      },
+      "hold_ms": {
+        "off_a": [ 76.3556, 98.5084 ],
+        "manual": [ 77.3665, 89.7055 ],
+        "batch": [ 76.0701, 99.1483 ],
+        "off_b": [ 75.7336, 84.038 ],
+        "tail": {
+          "limit": 5,
+          "control": 15.854,
+          "manual": [ -1.7176, -14.5211, 33.7396, "inconclusive" ],
+          "batch": [ 8.6281, -17.629, 21.32, "inconclusive" ]
+        }
+      },
+      "wait_ms": {
+        "off_a": [ 0.1475, 0.1885 ],
+        "manual": [ 0.1456, 0.2054 ],
+        "batch": [ 0.1467, 0.2107 ],
+        "off_b": [ 0.149, 0.1957 ],
+        "tail": {
+          "limit": 0.5,
+          "control": 0.0071,
+          "manual": [ 0.0133, -0.0246, 0.1065, "pass" ],
+          "batch": [ 0.0186, -0.0018, 0.1364, "pass" ]
+        }
+      },
+      "peak": {
+        "off_a": [ 162.565, 164.44 ],
+        "manual": [ 161.22, 164.92 ],
+        "batch": [ 161.105, 163.44 ],
+        "off_b": [ 161.19, 165.3 ],
+        "maximum": {
+          "limit": 2,
+          "control": 0.5216,
+          "manual": [ 0.0303, -1.2191, 0.8778, "pass" ],
+          "batch": [ -0.8674, -1.1234, -0.0765, "pass" ]
+        }
+      },
+      "batch_minus_manual_ms": {
+        "openMs": [
+          [ -0.6118, -2.4663, 0.5975 ],
+          [ 0.4737, -15.8592, 13.2287 ]
+        ],
+        "oldestMs": [
+          [ 36.6935, 29.091, 48.4965 ],
+          [ -105.4333, -106.3062, 71.5225 ]
+        ],
+        "shutdownMs": [
+          [ -0.4788, -1.7639, 1.3414 ],
+          [ -14.5788, -16.7817, 5.269 ]
+        ],
+        "refreshMs": [
+          [ -3.6286, -8.9256, 3.3808 ],
+          [ -3.4337, -8.1275, -2.7006 ]
+        ],
+        "open_readerCpuMs": [
+          [ -0.6895, -1.4655, 0.338 ],
+          [ -0.857, -1.694, 1.554 ]
+        ],
+        "open_rendererCpuMs": [
+          [ 0.1605, -3.802, 2.226 ],
+          [ -3.687, -15.228, 7.572 ]
+        ],
+        "open_browserCpuMs": [
+          [ -1.8795, -5.4265, 1.635 ],
+          [ -5.468, -20.438, 7.623 ]
+        ],
+        "write_readerCpuMs": [
+          [ -9.5905, -10.1525, -9.017 ],
+          [ -10.652, -11.099, -8.892 ]
+        ],
+        "write_rendererCpuMs": [
+          [ -21.9875, -27.531, -17.729 ],
+          [ -13.156, -33.056, -3.615 ]
+        ],
+        "write_browserCpuMs": [
+          [ -37.9495, -49.3965, -31.3765 ],
+          [ -36.226, -59.014, -17.254 ]
+        ],
+        "paging_readerCpuMs": [
+          [ 0.057, -0.254, 0.4655 ],
+          [ 0.466, -0.124, 0.861 ]
+        ],
+        "paging_rendererCpuMs": [
+          [ -1.841, -3.938, 0.5535 ],
+          [ 4.593, -1.021, 4.593 ]
+        ],
+        "paging_browserCpuMs": [
+          [ -3.531, -6.29, 0.9495 ],
+          [ 10.144, -1.637, 10.144 ]
+        ]
+      },
+      "off_a": {
+        "writer_io": [ 61440, 696975360 ],
+        "logical": [ 5990841200, 696465200 ]
+      },
+      "manual": {
+        "writer_io": [ 217088, 696975360 ],
+        "logical": [ 5990841200, 696465200 ],
+        "peak_mib": 47.703125,
+        "subscriptions": 0,
+        "reader_bytes": 276636224,
+        "ledger_bytes": 8388608,
+        "pages": 32,
+        "bootMs": [ 386.2083, 701.681 ],
+        "openMs": [ 108.5948, 126.7522 ],
+        "shutdownMs": [ 107.4579, 128.1372 ],
+        "oldestMs": [ 514.6646, 701.3178 ],
+        "recoveries": 16,
+        "refreshMs": [ 59.6616, 68.8527 ],
+        "recoveryMs": [ 49.2075, 116.8294 ],
+        "historyMs": [ 85.9748, 90.4931 ],
+        "eventsMs": [ 77.7732, 78.9534 ],
+        "open": {
+          "reader": [ 14.0398, 15.9773 ],
+          "renderer": [ 118.1133, 125.5387 ],
+          "browser": [ 163.6555, 172.4308 ],
+          "combined": [ 177.4518, 187.2397 ],
+          "renderer_mib": [ 162.2109, 162.75 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 2441216, 0 ],
+          "readerCpuMs": [ 15.775, 18.748 ],
+          "rendererCpuMs": [ 132.937, 149.169 ],
+          "browserCpuMs": [ 185.1905, 204.955 ]
+        },
+        "write": {
+          "reader": [ 2.1581, 2.2362 ],
+          "renderer": [ 8.1119, 9.1326 ],
+          "browser": [ 15.3734, 17.0065 ],
+          "combined": [ 17.4715, 19.164 ],
+          "renderer_mib": [ 180.4609, 180.8281 ],
+          "index": [ 2.0, 2 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 0, 0 ],
+          "readerCpuMs": [ 21.137, 23.605 ],
+          "rendererCpuMs": [ 78.3385, 98.417 ],
+          "browserCpuMs": [ 147.7015, 188.945 ]
+        },
+        "paging": {
+          "reader": [ 4.2283, 4.3948 ],
+          "renderer": [ 27.6866, 29.8458 ],
+          "browser": [ 49.3131, 53.0731 ],
+          "combined": [ 53.4669, 57.4679 ],
+          "renderer_mib": [ 198.1797, 201.0781 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 327680, 0 ],
+          "readerCpuMs": [ 13.873, 14.426 ],
+          "rendererCpuMs": [ 91.2695, 94.01 ],
+          "browserCpuMs": [ 162.463, 166.436 ]
+        }
+      },
+      "batch": {
+        "writer_io": [ 20480, 696975360 ],
+        "logical": [ 5990841200, 696465200 ],
+        "peak_mib": 47.84375,
+        "subscriptions": 1,
+        "reader_bytes": 207523040,
+        "ledger_bytes": 8388608,
+        "pages": 32,
+        "bootMs": [ 385.5465, 470.4321 ],
+        "openMs": [ 107.983, 127.2258 ],
+        "shutdownMs": [ 106.9791, 113.5584 ],
+        "oldestMs": [ 551.3581, 595.8845 ],
+        "recoveries": 2,
+        "refreshMs": [ 56.033, 65.419 ],
+        "recoveryMs": [ 46.7735, 47.3617 ],
+        "historyMs": [ 85.8272, 90.4854 ],
+        "eventsMs": [ 77.8277, 110.7065 ],
+        "open": {
+          "reader": [ 13.4588, 15.6374 ],
+          "renderer": [ 120.6564, 122.9768 ],
+          "browser": [ 165.3822, 169.5909 ],
+          "combined": [ 178.6662, 183.543 ],
+          "renderer_mib": [ 162.4609, 163.7812 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 2654208, 0 ],
+          "readerCpuMs": [ 15.0855, 17.891 ],
+          "rendererCpuMs": [ 133.0975, 145.482 ],
+          "browserCpuMs": [ 183.311, 199.487 ]
+        },
+        "write": {
+          "reader": [ 1.1221, 1.2484 ],
+          "renderer": [ 5.6536, 8.1344 ],
+          "browser": [ 10.9342, 14.5702 ],
+          "combined": [ 12.0764, 15.6923 ],
+          "renderer_mib": [ 174.0469, 183.1094 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 0, 0 ],
+          "readerCpuMs": [ 11.5465, 12.953 ],
+          "rendererCpuMs": [ 56.351, 85.261 ],
+          "browserCpuMs": [ 109.752, 152.719 ]
+        },
+        "paging": {
+          "reader": [ 4.2346, 4.5885 ],
+          "renderer": [ 27.0937, 30.3816 ],
+          "browser": [ 48.4892, 54.408 ],
+          "combined": [ 52.7874, 58.9965 ],
+          "renderer_mib": [ 191.25, 200.1719 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 409600, 0 ],
+          "readerCpuMs": [ 13.93, 14.892 ],
+          "rendererCpuMs": [ 89.4285, 98.603 ],
+          "browserCpuMs": [ 158.932, 176.58 ]
+        }
+      },
+      "off_b": {
+        "writer_io": [ 24576, 696975360 ],
+        "logical": [ 5990841200, 696465200 ]
+      }
+    },
+    "outcome-1": {
+      "receipt": "de22cba12ce504a43e3682812bb0d8272af911aa4cb285e949ffdec6c4c17547",
+      "wall_ms": {
+        "off_a": [ 1783.4754, 2458.3385 ],
+        "manual": [ 1655.4369, 1882.7667 ],
+        "batch": [ 1772.7825, 2458.2618 ],
+        "off_b": [ 1963.0175, 3450.2632 ],
+        "median": {
+          "limit": 2,
+          "control": 9.5845,
+          "manual": [ -11.6274, -15.5094, -0.2179, "inconclusive" ],
+          "batch": [ -5.3631, -12.6056, 7.5532, "inconclusive" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 33.5756,
+          "manual": [ -36.2703, -39.4239, -6.9117, "inconclusive" ],
+          "batch": [ -16.7904, -34.3511, 21.5422, "inconclusive" ]
+        }
+      },
+      "cpu_ms": {
+        "off_a": [ 1598.5455, 1726.603 ],
+        "manual": [ 1532.872, 1654.558 ],
+        "batch": [ 1566.7005, 1656.926 ],
+        "off_b": [ 1630.899, 1723.68 ],
+        "median": {
+          "limit": 2,
+          "control": 2.0037,
+          "manual": [ -5.069, -8.3083, 0.9047, "inconclusive" ],
+          "batch": [ -2.974, -6.2533, 2.858, "inconclusive" ]
+        },
+        "tail": {
+          "limit": 5,
+          "control": 0.1694,
+          "manual": [ -4.0915, -9.8692, -0.3716, "pass" ],
+          "batch": [ -3.9542, -6.0687, -0.229, "pass" ]
+        }
+      },
+      "batch_minus_manual_ms": {
+        "openMs": [
+          [ 8.6265, -1.2286, 80.9051 ],
+          [ 80.0308, 40.0776, 81.937 ]
+        ],
+        "shutdownMs": [
+          [ 9.4205, -40.6698, 38.7906 ],
+          [ -286.6093, -303.6636, 50.5855 ]
+        ],
+        "refreshMs": [
+          [ -0.4578, -7.4921, 2.7707 ],
+          [ 2.3752, -2.3574, 6.3483 ]
+        ],
+        "open_readerCpuMs": [
+          [ 0.1005, -0.707, 0.6385 ],
+          [ 0.253, -0.166, 0.253 ]
+        ],
+        "open_rendererCpuMs": [
+          [ 3.472, -2.5985, 26.857 ],
+          [ 19.762, 15.415, 26.158 ]
+        ],
+        "open_browserCpuMs": [
+          [ 6.813, -3.171, 32.4245 ],
+          [ 21.129, 19.541, 29.98 ]
+        ],
+        "operation_readerCpuMs": [
+          [ 0.3065, -0.244, 0.6665 ],
+          [ -0.596, -0.871, 0.658 ]
+        ],
+        "operation_rendererCpuMs": [
+          [ 1.6895, -1.0895, 4.468 ],
+          [ 0.893, 0.764, 1.946 ]
+        ],
+        "operation_browserCpuMs": [
+          [ 2.135, -1.485, 6.914 ],
+          [ 2.24, 1.422, 3.61 ]
+        ]
+      },
+      "off_a": {},
+      "manual": {
+        "peak_mib": 32.859375,
+        "subscriptions": 0,
+        "reader_bytes": 67488,
+        "ledger_bytes": 0,
+        "pages": 0,
+        "bootMs": [ 2669.6773, 4142.2282 ],
+        "openMs": [ 91.2904, 109.0351 ],
+        "shutdownMs": [ 143.7032, 484.416 ],
+        "recoveries": 0,
+        "refreshMs": [ 44.1043, 48.6023 ],
+        "open": {
+          "reader": [ 4.2288, 4.7741 ],
+          "renderer": [ 109.2037, 116.5524 ],
+          "browser": [ 160.1575, 169.8023 ],
+          "combined": [ 164.3731, 173.6281 ],
+          "renderer_mib": [ 145.2969, 145.5 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 1785856, 0 ],
+          "readerCpuMs": [ 3.9405, 4.861 ],
+          "rendererCpuMs": [ 100.9065, 117.116 ],
+          "browserCpuMs": [ 148.217, 173.061 ]
+        },
+        "operation": {
+          "reader": [ 0.1119, 0.1691 ],
+          "renderer": [ 2.1115, 2.319 ],
+          "browser": [ 4.2529, 4.6348 ],
+          "combined": [ 4.3588, 4.7595 ],
+          "renderer_mib": [ 152.4453, 152.6562 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 0, 0 ],
+          "readerCpuMs": [ 1.949, 3.35 ],
+          "rendererCpuMs": [ 37.9205, 40.053 ],
+          "browserCpuMs": [ 75.8035, 79.318 ]
+        }
+      },
+      "batch": {
+        "peak_mib": 33.09375,
+        "subscriptions": 1,
+        "reader_bytes": 67488,
+        "ledger_bytes": 0,
+        "pages": 0,
+        "bootMs": [ 2925.0127, 3927.6612 ],
+        "openMs": [ 99.9169, 189.0659 ],
+        "shutdownMs": [ 153.1237, 197.8067 ],
+        "recoveries": 0,
+        "refreshMs": [ 43.6466, 50.9775 ],
+        "open": {
+          "reader": [ 3.2622, 4.8647 ],
+          "renderer": [ 99.5749, 114.5215 ],
+          "browser": [ 148.6259, 167.1389 ],
+          "combined": [ 152.4761, 170.5613 ],
+          "renderer_mib": [ 145.25, 145.5781 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 57253888, 0 ],
+          "readerCpuMs": [ 4.041, 5.114 ],
+          "rendererCpuMs": [ 104.3785, 136.878 ],
+          "browserCpuMs": [ 155.03, 194.19 ]
+        },
+        "operation": {
+          "reader": [ 0.1156, 0.1561 ],
+          "renderer": [ 2.1197, 2.1757 ],
+          "browser": [ 4.1708, 4.3531 ],
+          "combined": [ 4.2978, 4.4911 ],
+          "renderer_mib": [ 152.4453, 152.6094 ],
+          "index": [ 1.0, 1 ],
+          "reader_io": [ 0, 0 ],
+          "browser_io": [ 344064, 0 ],
+          "readerCpuMs": [ 2.2555, 2.754 ],
+          "rendererCpuMs": [ 39.61, 40.946 ],
+          "browserCpuMs": [ 77.9385, 81.558 ]
+        }
+      },
+      "off_b": {}
+    }
+  }
+}
