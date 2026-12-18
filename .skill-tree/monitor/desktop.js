@@ -20,6 +20,10 @@ const paths = {
   clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2',
   branch:'M3 9h6v6H3zM15 2h6v6h-6zM15 16h6v6h-6zM9 12h3m0 0V6q0-1 1-1h2m-3 7v6q0 1 1 1h2',
   arrow:'M4 12h16m-6-6 6 6-6 6', right:'M9 6l6 6-6 6', down:'M6 9l6 6 6-6',
+  server:'M3 4h18v6H3zM3 14h18v6H3zM7 7h.5M7 17h.5',
+  web:'M4 3h16q2 0 2 2v14q0 2-2 2H4q-2 0-2-2V5q0-2 2-2M3 9h18M6 6h.1M9 6h.1',
+  phone:'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M10 18h4',
+  check:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7 12l3 3 7-7',
   help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 3q-1 .4-1 2m0 3v.2',
   search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M16 16l5 5',
   'claude-code':'M12 2v20M2 12h20M5 5l14 14M5 19 19 5M8 3l8 18M3 16l18-8M3 8l18 8M8 21l8-18',
@@ -77,19 +81,6 @@ function chatIdentity(chat) {
   return `<span class="hostIcon">${icon(iconName)}</span>
     <span class="hostName"><strong title="${name}">${name}</strong>
       <small class="${chat.waiting ? 'waiting' : ''}">${esc(provider(chat))} · ${chat.waiting ? 'Ожидает' : 'В работе'} · Агентов ${chat.count}</small></span>`;
-}
-
-function hostTeam(chat) {
-  const states = {working:'В работе',idle:'Нет активного хода',finished:'Завершён',unconfirmed:'Статус не подтверждён'};
-  function tree(nodes) {
-    return `<ul>${nodes.map(a => `<li><div>${icon('bot')}<strong>${esc(a.name)}</strong>
-      <span class="tag ${a.state === 'working' ? 'live' : 'quiet'}">${states[a.state]}</span></div>
-      ${a.children.length ? tree(a.children) : ''}</li>`).join('')}</ul>`;
-  }
-  return `<article class="hostTeam" data-chat-team="${chat.key}" tabindex="-1">
-    <div class="chat" data-host="${chat.provider}">${chatIdentity(chat)}</div>
-    ${chat.count ? tree(chat.agents) : '<p>Нет подтверждённых субагентов в этом чате.</p>'}
-    </article>`;
 }
 
 function chatGaps(frame) {
@@ -186,17 +177,23 @@ function controls() {
     };
   }
 
+  const presets = [];
+  let mapSize = false;
   for (const split of $$('.split')) {
     const axis = split.dataset.axis, horizontal = axis === 'wide';
-    const [min, max, initial] = horizontal ? [35, 74, 66] : [33, 72, 60];
-    function size(number) {
+    const [min, max] = horizontal ? [35, 74] : [33, 72];
+    const initial = () => horizontal ? (mapSize ? 67 : 66) : (mapSize ? 65 : 60);
+    let custom = false;
+    function size(number, changed = true) {
+      custom = changed;
       const percent = Math.max(min, Math.min(max, Math.round(number)));
       desk.style.setProperty('--' + axis, percent + '%');
       split.setAttribute('aria-valuenow', percent);
     }
     split.setAttribute('aria-valuemin', min);
     split.setAttribute('aria-valuemax', max);
-    split.ondblclick = () => size(initial);
+    split.ondblclick = () => size(initial(), false);
+    presets.push(() => { if (!custom) split.ondblclick(); });
     split.onpointerdown = e => {
       if (e.isPrimary && !e.button) split.setPointerCapture(e.pointerId);
     };
@@ -212,7 +209,7 @@ function controls() {
       e.preventDefault();
       size(values[e.key]);
     };
-    size(initial);
+    split.ondblclick();
   }
   $('#reset').onclick = () => {
     order = [...panels];
@@ -220,11 +217,17 @@ function controls() {
     $$('.split').forEach(split => split.ondblclick());
     layout();
   };
-  return (next, reveal = false) => {
+  function changeView(next, reveal = false) {
     if (reveal) zoom = null;
     view = next;
     layout();
+  }
+  changeView.map = enabled => {
+    if (mapSize === enabled) return;
+    mapSize = enabled;
+    presets.forEach(apply => apply());
   };
+  return changeView;
 }
 
 function chart(tasks, current) {
@@ -264,39 +267,276 @@ const ownerOf = task => task.session || task.owner;
 const agentsOf = run => (run.work || []).flatMap(w => w.agents);
 const ref = id => short(id) + '…' + id.slice(-4);
 
-function sessionMap(run, tasks, live, inspected, compact) {
-  const titles = new Map(tasks.map(t => [t.id, t.title]));
-  function tile(a) {
-    const status = !live ? 'Снимок' : workStates[a.status];
-    const working = live && a.status === 'running';
-    const style = working ? 'live' : live && ['waiting','stalled','stale'].includes(a.status) ? 'wait' : 'quiet';
-    const role = a.role === 'supervisor' ? 'Координатор' : 'Исполнитель';
-    const glyph = live && providers.has(a.provider) ? a.provider : 'bot';
-    return `<button class="agent" data-agent="${esc(a.key)}" aria-pressed="${inspected === a.key}">
-      ${icon(glyph)}<span><strong>${esc(a.name)}</strong><small>${role}${live && a.provider ? ' · ' + esc(provider(a)) : ''}</small></span>
-      <span class="tag ${style}">${working ? '<i class="spin" aria-hidden="true"></i>' : ''}${esc(status)}</span></button>`;
+// The approved offline map supplies the geometry and artwork. Only the snapshot
+// supplies the tree. Host children have no workflow identity or task attribution.
+const faces = [
+  'M7 9 4 5m13 4 3-4M7 13h2v3H7zm8 0h2v3h-2z',
+  'M12 8V5m-1-2h2v2h-2zm-4 11 2-2 2 2m4 0 2-2 2 2',
+  'M5 8 6 4l4 4m4 0 4-4 1 4M7 13h2v3H7zm8 0h2v3h-2z',
+  'M9 8V5h6V3m-7 11h.3m7.7 0h.3M10 17h4',
+  'M8 8V5h8v3M6 14h4m4 0h4'
+];
+function avatar(index) {
+  return `<span class="avatar"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="3.5" y="8" width="17" height="12" rx="4" fill="currentColor" fill-opacity=".09"/>
+    <path d="M1 12v4m22-4v4${faces[index % faces.length]}"/></svg></span>`;
+}
+function badge(host) {
+  const name = providers.has(host.provider) ? host.provider : 'help';
+  return `<span class="provider" data-host="${name}">${icon(name)}${esc(provider(host))}</span>`;
+}
+function rootCard(attrs, name, subtitle, text, count) {
+  return `<button ${attrs}><i class="port"></i>
+    <span class="mapHead"><span class="emblem">${icon('tree')}</span>
+      <span><strong>${esc(name)}</strong><small>${esc(subtitle)}</small></span></span>
+    <span class="quote">${esc(text)}</span>
+    <span class="foot">${esc(count)}${icon('arrow')}</span></button>`;
+}
+
+function areaIcon(area) {
+  const name = area.toLowerCase().split(/[ _-]/);
+  if (name.includes('api') || name.includes('server')) return icon('server');
+  if (name.includes('web')) return icon('web');
+  if (name.includes('mobile')) return icon('phone');
+  return icon(name.includes('qa') ? 'check' : 'layers');
+}
+
+function workMap(root, nodes, {compact, inspected, overview}, info = '') {
+  const signals = {working:'В работе', supervising:'Контроль', waiting:'Ждут ответа',
+    idle:'Ожидают', done:'Готово', quiet:'Без активности', unknown:'Нет данных'};
+  const indicators = {
+    working:'<i class="spin"></i>', waiting:icon('help'), supervising:icon('branch'),
+    idle:'<i class="sleep">z<sup>z</sup></i>', done:icon('check')
+  };
+  const counts = new Map();
+  function lane(node, parent, tint) {
+    const {agent, status, label, title, area, children} = node;
+    if (!agent) return `<li class="family"><div class="lane pendingLane tone${tint}">
+      <i class="port"></i><b>${esc(area)}</b>${esc(title)}<span>${esc(label)}</span></div></li>`;
+    const chosen = inspected === agent.key;
+    counts.set(status, (counts.get(status) || 0) + 1);
+    if (chosen) info += node.inspection;
+    return `<li class="family tone${tint}">
+      <button class="lane agent ${status}${parent ? ' child' : ''}${chosen ? ' chosen' : ''}"
+          data-agent="${esc(agent.key)}" aria-pressed="${chosen}">
+        <i class="port"></i>${avatar(parent ? 3 : tint === 3 ? 4 : tint)}
+        <span class="name"><b>${esc(agent.name)}</b>${badge(agent)}</span>
+        <span class="state"><span aria-hidden="true">${indicators[status] || ''}</span>${esc(label)}</span>
+        <span class="job">${esc(title)}</span>
+        <span class="bottom">${area ? `<span class="project">${areaIcon(area)}${esc(area)}</span>` : ''}
+          ${parent ? `<span>↳ от ${esc(parent.name)}</span>` : ''}</span>
+      </button>${children.length ? `<ul class="branch">${children.map(c => lane(c, agent, tint)).join('')}</ul>` : ''}</li>`;
   }
-  return `<div class="topology${compact ? ' flat' : ''}" data-map="${esc(run.id)}">` +
-    run.work.map(work => {
-      const children = new Map();
-      for (const agent of work.agents) {
-        if (!children.has(agent.parent)) children.set(agent.parent, []);
-        children.get(agent.parent).push(agent);
+  const lines = nodes.map((node, i) => lane(node, null, i % 4)).join('');
+  const legend = Object.entries(signals).filter(([key]) => counts.has(key))
+    .map(([key, text]) => `<span class="signal ${key}">${text} · ${counts.get(key)}</span>`).join('');
+  const extra = nodes.length ? '' : '<li class="family"><div class="lane pendingLane"><i class="port"></i>Назначений пока нет</div></li>';
+  return `<div class="workMap${compact ? ' flat' : ''}">
+    <div class="mapCanvas">${compact ? '' : '<svg class="wires" aria-hidden="true"></svg>'}
+      ${root}<ul class="lanes">${lines || extra}</ul></div>${info}
+    ${legend || overview ? `<div class="mapLegend">${legend}${overview ?
+      `<button class="link" data-team>Все агенты ${icon('arrow')}</button>` : ''}</div>` : ''}</div>`;
+}
+
+function hostTeam(chat, options) {
+  const {overview} = options;
+  const name = chat.name === 'Чат без названия' ? 'Чат · ' + chat.key.slice(0, 6) : chat.name;
+  const key = esc(chat.key);
+  const title = esc(provider(chat));
+  const attr = overview ? '' : ` data-chat-team="${key}" tabindex="-1"`;
+  if (!chat.count) return `<article class="hostTeam"${attr}>
+    <div class="chat" data-host="${esc(chat.provider)}">${chatIdentity(chat)}</div>
+    <p>Нет подтверждённых субагентов в этом чате.</p></article>`;
+  const root = rootCard(`class="director" data-host-root="${key}" title="${overview ? 'Посмотреть агентов чата' : 'К обзору проекта'}"`, provider(chat),
+    chat.waiting ? 'Чат · Ожидает' : 'Чат · В работе', name, 'Агентов · ' + chat.count);
+  const states = {working:['working','В работе'], idle:['idle','Ожидает'],
+    finished:['done','Готово'], unconfirmed:['unknown','Нет данных']};
+  function children(list, path, parent) {
+    return list.map((a, i) => {
+      // A host node is addressable only inside this snapshot. Never use this for log queries.
+      const id = path + '.' + i;
+      const [status, label] = states[a.state];
+      return {agent:{name:a.name, key:id, provider:chat.provider}, status, label,
+        title:parent ? 'Вложенный агент' : 'Субагент', children:children(a.children, id, a.name),
+        inspection:`<div class="inspection" role="status">${icon('bot')}<strong>${esc(a.name)}</strong>
+          ${title} · ${esc(name)} · ${label}${parent ? ' · от ' + esc(parent) : ''}
+          <span>Связь с задачей не подтверждена.</span></div>`};
+    });
+  }
+  return `<article class="hostTeam"${attr}>${workMap(root, children(chat.agents, 'host.' + chat.key), options)}</article>`;
+}
+
+function sessionMap(run, tasks, options) {
+  const {live, overview, pinned, current} = options;
+  const titles = new Map(tasks.map(t => [t.id, t.title]));
+  const tag = current && providers.has(run.provider) ? run.provider : 'branch';
+  const identity = esc(run.id + (live ? ' · ' + provider(run) : ''));
+  const attr = overview ? `class="director run single" data-run="${esc(run.id)}" data-provider="${tag}"
+    aria-pressed="${pinned}" title="${identity} · ${pinned ? 'Ко всем сессиям' : 'Показать задачи сессии'}"` :
+    `class="director" data-target="${esc(run.id)}" title="${identity} · Открыть сессию"`;
+  const phase = !live ? 'Последний снимок' : run.objective ? 'Входящий запрос' : 'Цель недоступна';
+  const root = rootCard(attr + (current ? '' : ' disabled'), 'Director', phase, run.objective || ref(run.id),
+    tasks.length ? 'Задач · ' + tasks.length : run.objective ? 'Запрос получен' : 'Нет задач');
+  const notes = [];
+  const nodes = run.work.flatMap(work => {
+    const children = new Map();
+    for (const agent of work.agents) {
+      if (!children.has(agent.parent)) children.set(agent.parent, []);
+      children.get(agent.parent).push(agent);
+    }
+    const task = id => titles.get(id) || ref(id);
+    const assigned = work.tasks.filter(id => id !== work.target).map(task);
+    const waits = live ? work.waits.map(w => reasons[w]).join(' · ') : '';
+    const shown = waits === reasons.question && work.agents.some(a => a.status === 'waiting');
+    const note = [!shown && waits, work.incomplete && 'Связь не подтверждена'].filter(Boolean).join(' · ');
+    if (assigned.length || note && work.agents.length) {
+      notes.push(`<div class="area">${icon('layers')}<b>${esc(work.area)}</b>
+        ${assigned.map(t => `<span>${esc(t)}</span>`).join('')}<em>${esc(note)}</em></div>`);
+    }
+    function branch(parent) {
+      return (children.get(parent) || []).map(a => {
+        const control = a.role === 'supervisor' && children.has(a.key) &&
+          (a.status === 'running' || a.status === 'picked' && children.get(a.key).some(c => c.status === 'running'));
+        const status = !live ? 'quiet' : control ? 'supervising' : a.status === 'running' ? 'working' :
+          ({waiting:'waiting', idle:'idle', completed:'done', unverified:'unknown'})[a.status] || 'quiet';
+        const label = !live ? 'Снимок' : status === 'supervising' ? 'Контроль' :
+          status === 'waiting' && work.waits.includes('question') ? 'Ждёт ответа' :
+          status === 'idle' ? 'Ожидает' : status === 'done' ? 'Готово' : workStates[a.status];
+        const title = work.target ? task(work.target) : 'Задача не подтверждена';
+        return {agent:live ? a : {...a, provider:null}, status, label, area:work.area,
+          title, children:branch(a.key), inspection:`<div class="inspection" role="status">${icon('bot')}
+          <strong>${esc(a.name)}</strong>${a.role === 'supervisor' ? 'Координатор' : 'Исполнитель'}
+          · ${esc(live ? provider(a) : 'Последний снимок')} · ${esc(live ? workStates[a.status] : label)}
+          <span>${esc(title)}</span><code>${esc(work.child || '')}</code>
+          <span>Director · ${live ? badge(run) : 'Последний снимок'} <code>${esc(ref(run.id))}</code></span>
+          ${live ? `<button class="link" data-log-agent="${esc(a.key)}" data-owner="${esc(run.id)}">События агента</button>
+            ${work.target ? `<button class="link" data-log-task="${esc(work.target)}">События задачи</button>` : ''}` : ''}</div>`};
+      });
+    }
+    const roots = branch(null);
+    return roots.length ? roots : [{area:work.area, title:work.target ? task(work.target) : '', label:note || 'Назначений пока нет'}];
+  });
+  return workMap(root, nodes, options, notes.join(''));
+}
+
+// Measure actual ports after wrapping, panel resize and text zoom. No animation
+// frame loop: CSS moves the highlights, geometry changes only with layout.
+function connect(canvas) {
+  const wires = canvas.querySelector('.wires');
+  if (!wires || !canvas.offsetWidth) return;
+  const base = canvas.getBoundingClientRect();
+  const point = port => {
+    const rect = port.getBoundingClientRect();
+    return [rect.left - base.left + rect.width / 2, rect.top - base.top + rect.height / 2];
+  };
+  const [x,y] = point(canvas.querySelector('.director .port'));
+  const mobile = getComputedStyle(canvas).display === 'block';
+  const lines = document.createDocumentFragment();
+  for (const [i, port] of canvas.querySelectorAll('.lane:not(.child) .port').entries()) {
+    const [a,b] = point(port);
+    const mid = mobile ? x - 15 : (a + x) / 2;
+    const sign = Math.sign(b - y);
+    const r = Math.min(13, Math.abs(b - y) / 2, Math.abs(a - mid) * .75);
+    const curve = mobile ?
+      `M${x} ${y} H${mid+10} q-10 0 -10 10 V${b-10} q0 10 10 10 H${a}` :
+      `M${x} ${y} H${mid-r} q${r} 0 ${r} ${r*sign} V${b-r*sign} q0 ${r*sign} ${r} ${r*sign} H${a}`;
+    const line = document.createElementNS(wires.namespaceURI, 'path');
+    line.setAttribute('d', curve);
+    line.setAttribute('stroke', getComputedStyle(port).backgroundColor);
+    lines.append(line);
+    if (port.closest('.working,.supervising')) {
+      const flow = line.cloneNode();
+      flow.classList.add('flow');
+      flow.style.animationDelay = -i * .6 + 's';
+      lines.append(flow);
+    } else line.setAttribute('stroke-dasharray', '4 5');
+    line.setAttribute('opacity', port.closest('.family').querySelector('.chosen') ? '1' : '.49');
+  }
+  wires.replaceChildren(lines);
+}
+
+// Match the 3px dash, round caps, 118px spacing and 236px travel in four
+// seconds. Short links can move small composited marks instead of repainting
+// an SVG on every frame. Bound both the sampling work and the layer count.
+function highlights(canvas, reduced) {
+  for (const mark of canvas.querySelectorAll('.highlight')) {
+    for (const motion of mark.getAnimations()) motion.cancel();
+    mark.remove();
+  }
+  const visible = canvas.classList.contains('onScreen') && !document.hidden && !reduced;
+  const paths = canvas.querySelectorAll('path.flow');
+  if (!visible || paths.length > 4 || !Element.prototype.animate) return;
+  for (const path of paths) {
+    const length = path.getTotalLength();
+    if (!length || length > 236) continue;
+    const points = [];
+    for (let d = 0; d < length; d += 2) {
+      const p = path.getPointAtLength(d), q = path.getPointAtLength(d + 1);
+      const angle = Math.atan2(q.y - p.y, q.x - p.x);
+      points.push({d, transform:`translate(${p.x - 2.325}px,${p.y - .825}px) rotate(${angle}rad)`});
+    }
+    const last = path.getPointAtLength(length);
+    points.push({d:length, transform:`translate(${last.x - 2.325}px,${last.y - .825}px)`});
+    for (let start = -234.5; start < length; start += 118) {
+      const frames = points.map(({d, transform}) => ({offset:(d - start) / 236, transform, opacity:1}))
+        .filter(f => f.offset >= 0 && f.offset <= 1);
+      if (!frames.length) continue;
+      const mark = document.createElement('span');
+      mark.className = 'highlight';
+      mark.setAttribute('aria-hidden','true');
+      mark.style.backgroundColor = path.getAttribute('stroke');
+      canvas.append(mark);
+      if (start < 0) frames.unshift({...frames[0],offset:0,opacity:0}, {...frames[0],opacity:0});
+      else frames[0].offset = 0;
+      if (start + 236 > length) frames.push({...frames.at(-1),opacity:0}, {...frames.at(-1),offset:1,opacity:0});
+      else frames.at(-1).offset = 1;
+      mark.animate(frames, {id:'travel', duration:4000, iterations:Infinity,
+        delay:parseFloat(path.style.animationDelay) * 1000});
+    }
+    path.classList.add('composite');
+  }
+}
+
+function mapRenderer(panel) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  function update() {
+    for (const canvas of panel.querySelectorAll('.mapCanvas')) highlights(canvas, reduced.matches);
+  }
+  reduced.addEventListener('change', update);
+  document.addEventListener('visibilitychange', update);
+  const visibility = new IntersectionObserver(entries => {
+    for (const {target, isIntersecting} of entries) {
+      if (!target.isConnected) continue;
+      target.classList.toggle('onScreen', isIntersecting);
+      if (target.matches('.mapCanvas')) highlights(target, reduced.matches);
+    }
+  });
+  const sizes = new ResizeObserver(entries => {
+    const canvases = new Set(entries.map(e => e.target.closest('.mapCanvas')));
+    for (const canvas of canvases) if (canvas?.isConnected) {
+      connect(canvas);
+      highlights(canvas, reduced.matches);
+    }
+  });
+  let last;
+  return html => {
+    if (last === html) return;
+    sizes.disconnect();
+    visibility.disconnect();
+    for (const canvas of panel.querySelectorAll('.mapCanvas')) highlights(canvas, true);
+    last = html;
+    if (html === null) return; // The journal now owns this panel.
+    panel.innerHTML = html;
+    for (const canvas of panel.querySelectorAll('.mapCanvas')) {
+      visibility.observe(canvas);
+      if (canvas.querySelector('.wires')) {
+        sizes.observe(canvas);
+        for (const card of canvas.querySelectorAll('.director,.lane')) sizes.observe(card);
       }
-      const tree = (children.get(null) || []).map(a => tile(a) + (children.has(a.key) ?
-        `<div class="branch">${children.get(a.key).map(tile).join('')}</div>` : '')).join('');
-      const selected = work.agents.find(a => a.key === inspected);
-      const info = selected ? `<div class="inspection" role="status">${icon('bot')}
-        <strong>${esc(selected.name)}</strong>${esc(live ? provider(selected) : 'Последний снимок')}
-        <span>${esc(titles.get(work.target) || work.target)}</span>
-        <code>${esc(work.child)}</code>
-        ${live ? `<button class="link" data-log-agent="${esc(selected.key)}" data-owner="${esc(run.id)}">События агента</button>
-          <button class="link" data-log-task="${esc(work.target)}">События задачи</button>` : ''}</div>` : '';
-      const tasks = work.tasks.map(tid => `<span title="${esc(tid)}">${esc(titles.get(tid) || ref(tid))}</span>`).join('');
-      const waits = live ? work.waits.map(w => reasons[w]).join(' · ') : '';
-      return `<section class="work"><div class="area">${icon('layers')}<b>${esc(work.area)}</b>
-        ${tasks}<em>${esc(waits || (work.incomplete ? 'Связь не подтверждена' : ''))}</em></div>${tree}${info}</section>`;
-    }).join('') + '</div>';
+      for (const lane of canvas.querySelectorAll('.working,.idle')) visibility.observe(lane);
+    }
+  };
 }
 
 function groups(rows, by) {
@@ -695,6 +935,10 @@ function boot() {
   const layout = controls();
   const project = $('#project'), session = $('#session'), refresh = $('#refresh');
   const cards = $('#cards'), table = $('#table'), query = $('#query');
+  const writeCards = mapRenderer(cards), writeTeams = mapRenderer($('#other'));
+  const activity = new IntersectionObserver(entries => {
+    for (const e of entries) e.target.classList.toggle('onScreen', e.isIntersecting);
+  });
   const unavailable = {status:'unavailable', runs:[], tasks:[]};
   let inspected = null;
   let state = observe({}, unavailable);
@@ -868,6 +1112,7 @@ function boot() {
     itemRows = new Map(matches.map(t => [t.id,t]));
     groupsOnScreen = groups(matches, queue ? group.value : 'none');
     if (!matches.length) {
+      activity.disconnect();
       lastTable = null;
       table.innerHTML = !frame.version ? missing() : !rows.length ?
         empty('list', scoped || queue && chosenRun ? 'Нет задач у сессии' : 'В очереди нет задач', 'Данные на момент обновления.') :
@@ -905,6 +1150,8 @@ function boot() {
           </div></td></tr>` : '';
         return heading + tasks.map(row).join('');
       }).join('') + '</tbody></table>';
+    activity.disconnect();
+    for (const spin of table.querySelectorAll('.spin')) activity.observe(spin);
     lastTable = signature;
   }
 
@@ -923,23 +1170,36 @@ function boot() {
     const chats = current && frame.chatSources ? frame.chats : [];
     const showChats = !pin && view === 'overview' && current && !!frame.chatSources;
     chatSummary(frame, showChats);
+    const chatMaps = showChats ? chats.filter(c => c.count) : [];
+    const detailed = list.length === 1 && !!list[0].work;
+    const mapped = detailed || chatMaps.length > 0;
+    if (view === 'overview') layout.map(mapped);
+    cards.classList.toggle('detailed', mapped);
     const agents = view === 'agents' && (teams.length || chats.length);
     const other = $('#other');
     other.classList.toggle('teams', !!agents);
+    const modePicker = $('#mode');
+    $('#teamTools').hidden = !agents;
+    if (agents && !$('#teamTools').contains(modePicker)) $('#teamTools').append(modePicker);
+    if (!agents && $('#teamTools').contains(modePicker)) $('#runs .expand').before(modePicker);
+    modePicker.hidden = !agents && !mapped && (!multiple || !!pin);
+    const mapMode = mapped || agents;
+    const first = modePicker.querySelector('[data-mode=cards]');
+    const labelText = mapMode ? 'Схема' : 'Карточки';
+    if (first.textContent !== labelText) first.innerHTML = icon(mapMode ? 'branch' : 'grid') + labelText;
+    if (!current || inspected && !inspected.startsWith('host.') &&
+        ![...list, ...teams].some(r => agentsOf(r).some(a => a.key === inspected))) inspected = null;
+    const options = {current, live:current, inspected, compact:mode === 'list', overview:false};
     const gaps = current && view === 'agents' ? chatGaps(frame).join('　 /　 ') : '';
     if (agents) {
       const warning = gaps ? `<p class="hostGap">${esc(gaps)}</p>` : '';
-      other.innerHTML = warning + chats.map(hostTeam).join('') + teams.map(r => `<article>
-        <button class="link" data-target="${esc(r.id)}">${esc(r.objective || ref(r.id))} ${icon('arrow')}</button>
-        ${sessionMap(r, byRun.get(r.id), current, inspected, mode === 'list')}</article>`).join('');
-    } else if (view === 'agents' && current && frame.chatSources) {
-      other.innerHTML = empty('bot', noTeam[1], gaps || 'Активных чатов с подтверждёнными данными нет. Для команд директора нужны --director и --run.');
-    }
-    const detailed = list.length === 1 && list[0].work;
-    cards.classList.toggle('detailed', !!detailed);
-    if (!current || inspected && ![...list, ...teams].some(r => agentsOf(r).some(a => a.key === inspected))) {
-      inspected = null;
-    }
+      writeTeams(warning + chats.map(chat => hostTeam(chat, options)).join('') +
+        teams.map(r => `<article>${sessionMap(r, byRun.get(r.id), options)}</article>`).join(''));
+    } else if (view === 'agents') {
+      writeTeams(current && frame.chatSources ?
+        empty('bot', noTeam[1], gaps || 'Активных чатов с подтверждёнными данными нет. Для команд директора нужны --director и --run.') :
+        empty(...noTeam));
+    } else writeTeams(log.active() ? null : '');
     const single = list.length === 1;
     const label = r => current ? provider(r) : 'Последний снимок';
     $('.sessions').hidden = !multiple || view !== 'overview';
@@ -949,24 +1209,28 @@ function boot() {
     if (pin?.retired) session.add(new Option('Снимок · ' + short(pin.run.id), pin.run.id));
     session.value = pin?.run.id || '';
     $('#back').hidden = !pin || view !== 'overview';
-    $('#mode').hidden = !detailed && (!multiple || !!pin);
     cards.classList.toggle('compact', !single && mode === 'list');
-    $('#runTitle span').textContent = showChats ? `Чаты проекта · ${chats.length}` : pin?.retired ? 'Последний снимок сессии' :
+    $('#runTitle span').textContent = pin?.retired ? 'Последний снимок сессии' : mapped ? 'Карта работы' :
+      showChats ? `Чаты проекта · ${chats.length}` :
       single ? 'Сессия проекта' : 'Сессии проекта';
     $('#runFoot').textContent = !frame.version ? 'Ожидание данных' : pin?.retired ?
       'Сессии больше нет среди активных. Показаны последние известные задачи.' :
       pin ? 'Показаны только задачи выбранной сессии' :
-      showChats ? `Запуски Skill Tree · ${list.length}   /   Чат не всегда связан с задачей` :
+      showChats ? `Чаты · ${chats.length}   /   Запуски Skill Tree · ${list.length}   /   Чат не всегда связан с задачей` :
       'Открытые сессии · ' + list.length + (list.length && current ? '     /     Выберите сессию для просмотра задач' : '');
+    $('#runFoot').hidden = mapped && !pin?.retired && (!showChats || !list.length);
+    if (view !== 'overview') return writeCards('');
+    const maps = chatMaps.map(chat => hostTeam(chat, {...options, overview:true})).join('');
     if (!list.length) {
-      cards.innerHTML = !frame.version ? missing() :
+      writeCards(maps || (!frame.version ? missing() :
         showChats ? empty('branch', 'Нет открытых запусков Skill Tree', 'Чаты могут работать без запуска задачи из очереди.') :
-        empty('branch', 'Нет открытых сессий', 'Когда начнётся работа, обновите снимок проекта.');
+        empty('branch', 'Нет открытых сессий', 'Когда начнётся работа, обновите снимок проекта.')));
       return;
     }
-    cards.innerHTML = list.map(r => {
+    writeCards(maps + list.map(r => {
       const tasks = pin ? pin.tasks : byRun.get(r.id);
       const live = current && !pin?.retired;
+      if (detailed) return sessionMap(r, tasks, {...options, overview:true, live, pinned:!!pin});
       const focus = tasks.find(t => t.active) || tasks[0];
       const glyph = current && providers.has(r.provider) ? r.provider : 'branch';
       const workers = agentsOf(r).filter(a => a.role === 'worker');
@@ -986,8 +1250,8 @@ function boot() {
         <span class="meta">${r.work ? 'Директор · ' : ''}<code title="${esc(r.id)}">${esc(ref(r.id))}</code>${esc(label(r))}</span></span>
         <span class="runRight"><span class="phase ${style}">${esc(phase)}</span>${counts}</span>
         ${single && !detailed ? `<span class="runDetail"><code>${esc(r.id)}</code>${icon(pin ? 'back' : 'arrow')}</span>` : ''}
-      </button>${detailed ? sessionMap(r, tasks, live, inspected, mode === 'list') : ''}`;
-    }).join('');
+      </button>`;
+    }).join(''));
   }
 
   function render(keepPanels = false) {
@@ -1016,7 +1280,7 @@ function boot() {
     if (!log.active() && ['events','history'].includes(view)) log.choose(view);
     $('#sessionLog').hidden = view !== 'overview' || !pin || pin.retired || frame.status !== 'current';
     $('#other').hidden = view !== 'agents' && !log.active();
-    if (!log.active()) $('#other').innerHTML = view === 'agents' ? empty(...noTeam) : '';
+    if (log.active()) writeTeams(null);
     log.render();
     for (const button of $$('[data-view]')) {
       if (button.dataset.view === view) button.setAttribute('aria-current', 'page');
@@ -1053,21 +1317,44 @@ function boot() {
     [...panel.querySelectorAll('[data-agent]')].find(a => a.dataset.agent === chosen)?.focus({preventScroll:true});
   }
   $('#other').onclick = e => {
+    const host = e.target.closest('[data-host-root]');
+    if (host) {
+      state.pin = null;
+      layout('overview', true);
+      $('nav [data-view="overview"]').click();
+      const target = $$('#cards [data-host-root]').find(el => el.dataset.hostRoot === host.dataset.hostRoot);
+      target?.focus();
+      target?.scrollIntoView({block:'nearest'});
+      return;
+    }
     const link = e.target.closest('[data-target]');
     if (!link) return inspectAgent(e);
     view = 'overview';
+    layout(view, true);
     select(link.dataset.target, inspected);
   };
   $('#chatPanel').onclick = e => {
     const button = e.target.closest('[data-chat]');
     if (!button) return;
-    const id = button.dataset.chat;
+    showTeam(button.dataset.chat);
+  };
+  function showTeam(id) {
     $('nav [data-view="agents"]').click();
     const card = $$('[data-chat-team]').find(el => el.dataset.chatTeam === id);
     card?.focus();
     card?.scrollIntoView({block:'nearest'});
-  };
+  }
   cards.onclick = e => {
+    const host = e.target.closest('[data-host-root],[data-team]');
+    if (host) {
+      const root = host.closest('.workMap').querySelector('.director');
+      if (root.dataset.hostRoot) return showTeam(root.dataset.hostRoot);
+      $('nav [data-view="agents"]').click();
+      const target = $$('#other [data-target]').find(el => el.dataset.target === root.dataset.run);
+      target?.focus();
+      target?.scrollIntoView({block:'nearest'});
+      return;
+    }
     inspectAgent(e);
     const row = e.target.closest('[data-run]');
     if (row && !row.disabled) select(state.pin ? '' : row.dataset.run);
@@ -1128,6 +1415,7 @@ function boot() {
       const frame = await post('/snapshot/' + project.value, request.signal);
       if (pending || document.hidden) return;
       if (!frame.version) throw new Error('No consistent snapshot');
+      if (inspected?.startsWith('host.')) inspected = null;
       state = observe(state, frame);
       if (frame.status === 'current' && chosen.size) {
         const ids = new Set(frame.tasks.map(t => t.id));
@@ -1230,5 +1518,5 @@ function boot() {
   visibility();
 }
 
-if (typeof module !== 'undefined') module.exports = {observe, inspect, groups, destination};
+if (typeof module !== 'undefined') module.exports = {observe, inspect, groups, destination, sessionMap, hostTeam};
 else boot();

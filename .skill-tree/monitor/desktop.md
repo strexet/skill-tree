@@ -17,7 +17,7 @@ Use the power button and confirm shutdown or press Ctrl+C in the terminal. The a
 
 The five tabs use Russian labels in the following order.
 
-- **Overview** shows local project chats above open workflow sessions, project totals and task headers. Choose a chat to inspect the corresponding team. The two counts can differ. One open run gets a single card. A second run reveals a selector and a scrollable overview. More runs share the same project snapshot. Select a workflow card to restrict the task panel. Choose **Back to sessions** to return. The summary always covers the project.
+- **Overview** shows local project chats above open workflow sessions, project totals and task headers. Choose a chat to inspect the corresponding team. The two counts can differ. One Core run gets a single card. One Director run opens a map. A second run reveals a selector and a scrollable overview. More runs share the same project snapshot. Select a workflow card to restrict the task panel. Choose **Back to sessions** to return. The summary always covers the project.
 - **Queue** shows the shared project inventory or the selected session. Search by title, ID, parent Pending ID, owner, topic or batch. Ready includes reserved and active tasks. A confirmed claim marks a taken task. A spinner requires current work evidence. A task may belong to several batches. Missing group keys remain separate.
 - **Agents** shows the available chat teams and [selected Director teams](sessionmap.md). Host links establish membership. Director assignments identify workflow peers and tasks. A chat without confirmed children still appears.
 - **Events** selects all open sessions, one run, one verified agent with confirmed children or one exact task across transfers. Press **Show events** to read the selected page. Session and agent details also open the matching scope directly.
@@ -32,6 +32,15 @@ The run registry supplies session identity. Trusted integrations can pass direct
 Open, change project or press **Refresh** for a [manual snapshot](updates.md). A successful refresh preserves the selection, filters, scroll position and layout within the project. Unchanged task rows retain the existing table when only chat status changes. If the inspected run disappears, the last confirmed rows remain visible as a snapshot until explicit navigation. Disappearance alone cannot prove success. No other session takes over the selection. A failed refresh displays stale data without active indicators. Failure before the first observation leaves the project empty. Use **Retry** after recovery. Hiding the document interrupts a pending browser read and pauses animations.
 
 Drag the dotted grip to another panel or activate the grip by keyboard to swap with the next panel. Drag a separator or use arrows, Home and End on a focused separator. Double-click a separator for the default split. Expand and restore with the corner button. Reset the desktop with the circular arrow near the heading. Narrow screens stack the panels. The system reduced-motion setting replaces spinning indicators with dots.
+
+### Work map
+
+**Work map** follows the [approved example](../examples/monitor/index.html). Choose **Diagram** for the root and connected cards or **List** for a compact view. Overview shows a map for each chat with verified children. Select a Director from multiple runs to see that map. **Agents** shows teams together. The root opens the related session or switches between the project and the selected team. Selecting a card highlights the matching branch and shows available details.
+
+- A Director root uses the recorded objective. A lane shows the assigned task, area, provider and confirmed parent when available. Choose the agent or task events from the selected assignment.
+- A local chat root uses the provider and safe display name. Nested cards identify roles and direct parents. Host positions expire on refresh. Local chat membership alone supplies no workflow ID, task, prompt, event stream or progress fraction.
+- A moving avatar and spinner mark reported work. An active supervisor or one that has picked up a team with a running child shows the control symbol. A question marks waiting. Sleeping letters indicate idle. Completion has a static check. Pickup without progress, stale evidence and unconfirmed states show no work animation. The legend counts agents per team.
+- The viewer aligns connectors with card centers after layout changes. The map animates the visible snapshot until the next observation. Motion makes no requests and verifies no new progress. Hidden pages pause motion. System reduced motion disables animation. See the [cost study](impact.md).
 
 ## Reading previous work
 
@@ -62,6 +71,9 @@ BROWSER_ENGINE=chromium node .skill-tree/monitor/check-delivery.cjs
 python3 -B .skill-tree/tests/test-monitor-desktop.py
 BROWSER_ENGINE=webkit node .skill-tree/monitor/check-desktop.cjs
 BROWSER_ENGINE=chromium node .skill-tree/monitor/check-desktop.cjs
+python3 -B .skill-tree/tests/test-monitor-graph.py
+BROWSER_ENGINE=webkit node .skill-tree/monitor/check-graph.cjs
+BROWSER_ENGINE=chromium node .skill-tree/monitor/check-graph.cjs
 python3 -B .skill-tree/tests/test-monitor-navigation.py
 BROWSER_ENGINE=webkit node .skill-tree/monitor/check-navigation.cjs
 python3 -B .skill-tree/tests/test-monitor-events.py

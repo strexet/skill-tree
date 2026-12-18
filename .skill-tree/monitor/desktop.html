@@ -36,6 +36,7 @@
       <button id="back" class="link" hidden><i data-icon="back"></i>К сессиям</button>
       <button id="returnQueue" class="link" hidden><i data-icon="back"></i>Назад к задачам</button>
       <button class="link" id="sessionLog" hidden>События сессии</button>
+      <div id="teamTools" hidden></div>
       <button class="square" id="reset" title="Сбросить расположение панелей" aria-label="Сбросить расположение панелей"><i data-icon="reset"></i></button>
       <div class="refreshTools">
         <span id="fresh" role="status">Загрузка…</span>
@@ -46,9 +47,9 @@
     <div id="desk">
       <section id="runs" class="panel" aria-labelledby="runTitle">
         <div class="panelHead">
-          <h2 id="runTitle"><i data-icon="branch"></i><span>Сессии проекта</span></h2>
+          <h2 id="runTitle"><i data-icon="branch"></i><span>Карта работы</span></h2>
           <div class="segment" id="mode">
-            <button data-mode="cards" aria-pressed="true"><i data-icon="grid"></i>Карточки</button>
+            <button data-mode="cards" aria-pressed="true"><i data-icon="branch"></i><span>Схема</span></button>
             <button data-mode="list" aria-pressed="false"><i data-icon="list"></i>Список</button>
           </div>
         </div>
