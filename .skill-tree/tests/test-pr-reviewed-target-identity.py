@@ -19,6 +19,47 @@ class ReviewedPair(unittest.TestCase):
         self.live={**self.pr,'state':'OPEN','headRefName':'topic','baseRefName':'develop','headRefOid':self.head,
                    'baseRefOid':self.base,'headRepositoryOwner':{'login':'fixture'},'headRepository':{'name':'repo'},'isCrossRepository':False}
 
+    def test_open_base_mismatch_explains_recovery_without_trusting_either_ref(self):
+        provider = PR.GitHub('/unused','fixture/repo','fixture/repo')
+        stale = {**self.live,'baseRefOid':'d'*40}
+        for expected,error in [(None,PR.ReviewError),(self.pr,PR.ProviderHandoffChanged)]:
+            with self.subTest(expected=expected), patch.object(provider,'pull_view',return_value=stale), \
+                    patch.object(provider,'gh') as send:
+                with self.assertRaises(error) as caught:
+                    provider.snapshot(8,self.context,{},expected_pr=expected)
+                message = str(caught.exception)
+                for part in (self.base,stale['baseRefOid'],'baseRefOid','Git','prepare-review-round'):
+                    self.assertIn(part,message)
+                send.assert_not_called()
+
+    def test_other_mismatches_take_precedence_over_base_recovery(self):
+        provider = PR.GitHub('/unused','fixture/repo','fixture/repo')
+        for change in ({'headRefOid':'a'*40},{'headRepository':{'name':'foreign'}},
+                       {'baseRefName':'another'},{'baseRefOid':'invalid'},{'state':'CLOSED'}):
+            raw = {**self.live,'baseRefOid':'d'*40,**change}
+            for expected in (None,self.pr):
+                with self.subTest(change=change,expected=expected), patch.object(provider,'pull_view',return_value=raw), \
+                        patch.object(provider,'gh') as send:
+                    with self.assertRaises(PR.ReviewError) as caught:
+                        provider.snapshot(8,self.context,{},expected_pr=expected)
+                    self.assertNotIn('prepare-review-round',str(caught.exception))
+                    send.assert_not_called()
+
+    def test_snapshot_rechecks_base_after_reading_the_discussion(self):
+        first = {**self.live,'changedFiles':0,'statusCheckRollup':[],'reviewDecision':None,'mergeable':'MERGEABLE'}
+        page = {'id':self.pr['id'],'reviewThreads':{'nodes':[],'pageInfo':{'hasNextPage':False}}}
+        for base in (self.base,'d'*40):
+            replies = [[],[],[],[],{'data':{'repository':{'pullRequest':page}}}]
+            with patch.object(self.provider,'pull_view',side_effect=[first,{**first,'baseRefOid':base}]) as view, \
+                    patch.object(self.provider,'gh',side_effect=replies) as send:
+                if base == self.base:
+                    result = self.provider.snapshot(8,self.context,{},expected_pr=self.pr)
+                    self.assertEqual(result['base_oid'],self.base)
+                else:
+                    with self.assertRaisesRegex(PR.ProviderHandoffChanged,'prepare-review-round'):
+                        self.provider.snapshot(8,self.context,{},expected_pr=self.pr)
+                self.assertEqual((view.call_count,send.call_count),(2,5))
+
     def test_base_change_before_request_requires_new_review_and_strict_never_sends_put(self):
         with patch.object(self.provider,'pull_view',return_value={**self.live,'baseRefOid':'d'*40}), patch.object(self.provider,'gh') as send:
             with self.assertRaisesRegex(PR.ProviderHandoffChanged,'target base changed'):

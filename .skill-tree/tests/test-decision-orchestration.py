@@ -63,6 +63,36 @@ class OrchestrationTests(unittest.TestCase):
     def test_api_is_runnable(self):
         for name in ['start','read','next_action','mutate','timing_timeline']:self.assertTrue(callable(getattr(flow,name)))
 
+    def test_accepted_plan_survives_a_changed_worker_brief(self):
+        task = wf.identity('T')
+        context = {'kind':'task','task_ids':[task],'semantic_fingerprint':sha('task'),'content_fingerprint':sha('body')}
+        store = SimpleNamespace(run_id=wf.identity('WR'),load=lambda:{
+            'active_run':{'current_task_id':task,'delivery':{'authorization':{'pr':True}}}})
+        request = {'orchestration_id':wf.identity('DO')}
+        receipt = {'decision_id':wf.identity('DG'),'digest':sha('accepted decision'),'answer':'accept'}
+        frame = {'id':request['orchestration_id'],'revision':8,'orchestration_hash':sha('frame'),
+                 'context':context,'phase':'implement','execution_snapshot':{},'plan':{'required_checks':['unit']},
+                 'acceptance':receipt,'plan_acceptance':receipt}
+        helper = SimpleNamespace(read=lambda *_:frame, reference=flow.reference, scoped_frontier=flow.scoped_frontier,
+            next_action=lambda *_:{'phase':'implement','action':'accepted','acceptance':receipt,'frame':frame},
+            OrchestrationError=ValueError)
+        brief = {**context,'task_id':task,'checks':[{'check_id':'unit'}]}
+        with (patch.object(wf,'owned_module',return_value=helper),
+              patch.object(wf,'orchestration_execution_snapshot',return_value={}),
+              patch.object(wf,'decision_context_guard'),
+              patch.object(wf,'next_task',side_effect=[wf.WorkerBriefChanged(),{'worker_brief':brief},
+                                                       wf.WorkflowError('unrelated refusal')])):
+            blocked = wf.orchestration_drive(store,request)
+            self.assertEqual(blocked['action'],'prerequisite')
+            self.assertEqual(blocked['plan_acceptance'],flow.reference(receipt))
+            self.assertIn('orchestration-drive',blocked['prerequisites'][0])
+            self.assertNotIn('worker_brief',blocked)
+            retry = wf.orchestration_drive(store,request)
+            self.assertEqual(retry['worker_brief'],brief)
+            self.assertEqual(retry['transitions'],[])
+            with self.assertRaisesRegex(wf.WorkflowError,'unrelated refusal'):
+                wf.orchestration_drive(store,request)
+
     def test_core_handoff_requires_the_exact_task_and_accepted_check_ids(self):
         task_id = wf.identity('T')
         run_id = wf.identity('WR')

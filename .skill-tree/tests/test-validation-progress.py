@@ -901,9 +901,10 @@ class ValidationProgressTests(unittest.TestCase):
         self.store.future.write_text('# Future Work\n\n## Pending Task Format\n\n## Pending Queue\n\n## Prioritized Next Changes\n\n## Backlog\n')
         config=self.store.base/'config';config.mkdir(exist_ok=True);(config/'repository.json').write_text(json.dumps({'schema':1,'role':'source'}))
         (self.root/'source.py').write_text('value = 1\n');(self.root/'report.json').write_text('{"assertion":"value is preserved"}')
-    def task(self,title='Feature',group=None,deps=(),timing='immediate',fresh_review=False,recipe='static-inspection',independent_source=None):
+    def task(self,title='Feature',group=None,deps=(),timing='immediate',fresh_review=False,recipe='static-inspection',independent_source=None, sources=None):
         p=wf.intake(self.store,{'title':title,'description':'Implement scoped behavior.','expected_behavior':'Preserve the observable value.'})
         check={'id':'behavior','recipe_id':recipe,'criteria':['Preserve the value.'],'sources':['source.py'],'parameters':{},'assertion':'The value remains observable.','timing':timing}
+        if sources is not None:check['sources']=sources
         if fresh_review:check['fresh_review']=True
         checks = [check]
         if independent_source:
@@ -2318,20 +2319,40 @@ sys.stdin.readline()
             wf.accept_revalidation(self.store,{'task_id':task})
         self.assertEqual(wf.next_task(self.store)['phase'],'deferred-processing')
 
-    def test_changed_recipe_input_holds_registered_consumer_until_current_verification(self):
+    def test_prepare_names_only_missing_declared_inputs_and_allows_retry(self):
+        tid = self.task(recipe=self.local_runner_fixture('unit'), sources=['source.py','new.py','docs/new.md'])
+        wf.begin_task(self.store,{'task_id':tid})
+        request = {'task_id':tid,'check_id':'behavior'}
+        self.assertEqual(wf.validation_preflight(self.store,request)['status'],'requirements')
+        before = self.store.state.read_bytes()
+        with self.assertRaises(wf.WorkflowError) as caught:
+            wf.prepare_check(self.store,request)
+        self.assertIn('new.py',str(caught.exception))
+        self.assertIn('docs/new.md',str(caught.exception))
+        self.assertNotIn('source.py',str(caught.exception))
+        self.assertEqual(self.store.state.read_bytes(),before)
+        (self.root/'new.py').write_text('pass\n')
+        (self.root/'docs').mkdir()
+        (self.root/'docs/new.md').write_text('New documentation.\n')
+        self.assertIn('attempt_id',wf.prepare_check(self.store,request))
+
+    def registered_consumer(self, producer_recipe='shared-static', intermediate_recipe='static-inspection'):
         configuration = self.store.base/'config/repository.json'
+        (self.root/'run.py').write_text('pass\n')
         configuration.write_text(json.dumps({'schema':1,'role':'source','recipes':{
             'shared-static':{'lane':'static','input_paths':['contract-config.txt'],
                              'assertion_contract':'Review declared source and configuration inputs.'},
+            'focused':{'lane':'static','argv':['python3','run.py'],'input_paths':['run.py']},
+            'configured':{'lane':'static','argv':['python3','run.py'],'input_paths':['run.py','contract-config.txt']},
         }}))
         (self.root/'contract-config.txt').write_text('original configuration\n')
-        producer = self.task('Completed producer',recipe='shared-static')
+        producer = self.task('Completed producer',recipe=producer_recipe)
         self.progress(producer)
         self.passed(producer)
         wf.complete(self.store,{'task_id':producer,'outcome':'The scoped value remains visible.',
                      'acceptance':[{'criterion':'Preserve the value.','result':'pass','evidence':['report.json']}],
                      'source_fingerprints':wf.fingerprints(self.store,['source.py'])})
-        intermediate = self.task('Completed intermediary',deps=[producer])
+        intermediate = self.task('Completed intermediary',deps=[producer],recipe=intermediate_recipe)
         self.progress(intermediate)
         self.passed(intermediate)
         wf.complete(self.store,{'task_id':intermediate,'outcome':'The scoped intermediate behavior remains visible.',
@@ -2351,6 +2372,30 @@ sys.stdin.readline()
         checkout = Path(wf.workspaces.runtime(self.root)['worktrees'][run['id']])
         self.store = wf.Store(checkout,run['id'])
         self.assertEqual(wf.next_task(self.store)['task_id'],consumer)
+        return checkout,producer,intermediate,consumer
+
+    def test_implemented_reports_the_stale_dependency_and_guards_changed_order(self):
+        checkout,producer,intermediate,consumer = self.registered_consumer('focused','configured')
+        wf.begin_task(self.store,{'task_id':consumer})
+        (checkout/'contract-config.txt').write_text('changed common configuration\n')
+        result = wf.mark_implemented(self.store,{'task_id':consumer,'changed_files':['contract-config.txt']})
+        with self.subTest('consumer waits for prerequisite'):
+            self.assertEqual(result['next_action'],'advance')
+            self.assertEqual(result['checks'],[])
+            self.assertEqual(result['revalidation_required'],{'task_id':intermediate,'check_id':'behavior'})
+            self.assertEqual(self.store.load()['task_progress'][consumer]['stage'],'awaiting-validation')
+        self.assertEqual(wf.advance(self.store)['task_id'],intermediate)
+        request = {'task_id':intermediate,'check_id':'behavior','action':'inspect'}
+        self.assertEqual(wf.run_check(self.store,request)['status'],'due')
+        (checkout/'source.py').write_text('value = 2\n')
+        with self.assertRaisesRegex(wf.WorkflowError,'advance.*same run'):
+            wf.run_check(self.store,request)
+        self.assertEqual(wf.advance(self.store)['task_id'],producer)
+        self.assertEqual(wf.run_check(self.store,{**request,'task_id':producer})['status'],'due')
+        self.assertFalse((checkout/'runner-invocations').exists())
+
+    def test_changed_recipe_input_holds_registered_consumer_until_current_verification(self):
+        checkout,producer,intermediate,consumer = self.registered_consumer()
         (checkout/'contract-config.txt').write_text('changed common configuration\n')
         with self.assertRaisesRegex(wf.WorkflowError,'dependency.*'+producer):
             wf.begin_task(self.store,{'task_id':consumer})
