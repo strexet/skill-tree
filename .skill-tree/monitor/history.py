@@ -3,11 +3,13 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 import json
 import os
+import re
 import secrets
 
 from access import binding, label
 from activity import _selected
 from events import PAGE, MAX_RUNS, checkpoint, core_page, director_page, seconds, utc
+from identity import _digest
 import sessions
 from snapshot import INDEX, TEXT, Gap, Window, areas, identity, owner, require, unique, valid
 
@@ -16,13 +18,14 @@ OUTCOMES = 40
 DISPOSITIONS = {'completed', 'cancelled', 'superseded', 'merged', 'deferred', 'blocked'}
 
 
-def _row(record, registry):
+def _row(record, registry, usage=None):
     oid, tid, rid = record['id'], record['task_id'], record.get('run_id')
     require(valid(oid, 'O') and valid(tid, 'T'))
     linked = False
     if valid(rid, 'WR'):
         try:
-            linked = checkpoint(registry, rid).get('completion_refs', {}).get(tid) == oid
+            run = checkpoint(registry, rid)
+            linked = run.get('completion_refs', {}).get(tid) == oid
         except Gap:
             pass
     else:
@@ -33,12 +36,27 @@ def _row(record, registry):
         result = item.get('result', {}).get('result')
         checks.append(dict(name=label(item.get('check', {}).get('id'), 'Проверка'),
                            result=result if result in ('pass', 'fail', 'red', 'blocked') else None))
-    return dict(id=oid, task=tid, run=rid, linked=linked, checks=checks,
-                limitations=len(record.get('limitations') or []), title=label(record.get('title'), tid),
-                time=utc(record.get('recorded_at')), status=status if status in DISPOSITIONS else 'unknown')
+    row = dict(id=oid, task=tid, run=rid, linked=linked, checks=checks,
+               limitations=len(record.get('limitations') or []), title=label(record.get('title'), tid),
+               time=utc(record.get('recorded_at')), status=status if status in DISPOSITIONS else 'unknown')
+    if (usage is not None and linked and status == 'completed' and run.get('phase') == 'completed'
+            and isinstance(run.get('completed_ids'), list) and tid in run['completed_ids']):
+        summary = usage.lookup(registry['queue_id'], record)
+        if summary is not None:
+            row['usage'] = summary
+    return row
 
 
-def outcomes(window, path, registry, cursor=None):
+def _commit(item):
+    attempt = item.get('task_git_commit')
+    if (isinstance(attempt, dict) and valid(attempt.get('review_id'), 'DO')
+            and re.fullmatch(r'[0-9a-f]{40}(?:[0-9a-f]{24})?', str(attempt.get('commit')))
+            and re.fullmatch(r'[0-9a-f]{64}', str(attempt.get('request_sha256')))
+            and item.get('commits') == [attempt['commit']]):
+        return _digest(attempt)
+
+
+def outcomes(window, path, registry, cursor=None, usage=None, proofs=None):
     """The unread leading fragment is retried in full, or drained for an oversized row."""
     token = window.file(path)
     end, discard = cursor or (token[3], False)
@@ -63,7 +81,11 @@ def outcomes(window, path, registry, cursor=None):
         if not line.strip():
             continue
         try:
-            rows.append(_row(json.loads(line, object_pairs_hook=unique), registry))
+            record = json.loads(line, object_pairs_hook=unique)
+            row = _row(record, registry, usage)
+            if proofs is not None and row['linked']:
+                proofs[row['id']] = _commit(record)
+            rows.append(row)
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             gap = True
     return rows, (start + pos, False) if start + pos else None, gap
@@ -73,42 +95,106 @@ def outcomes(window, path, registry, cursor=None):
 class Coverage:
     """Only proof of the selected completion can establish the task clock."""
     pin: dict
+    selected: set = field(default_factory=set)
     order: list = field(default_factory=list)
-    begins: list = field(default_factory=list)
-    ends: list = field(default_factory=list)
+    begins: dict = field(default_factory=dict)
+    ends: dict = field(default_factory=dict)
     gap: bool = False
+    complete: bool = False
+    prepared: dict = field(default_factory=dict)
+    closed: dict = field(default_factory=dict)
+
+    def commit_event(self, event):
+        # The writer stamps the outcome, saves the Git attempt, then applies the outcome.
+        if not self.selected or event['run_id'] != self.pin['run']:
+            return
+        seq = event['sequence']
+        for change in event.get('progress_changes', []):
+            tid = change['task_id']
+            if tid not in self.selected:
+                continue
+            old = (change.get('before') or {}).get('task_git_attempt')
+            new = (change.get('after') or {}).get('task_git_attempt')
+            if not old and new:
+                self.prepared[tid] = (seq, _digest(new)) if tid not in self.prepared else None
+            if old and change.get('after') is None:
+                for item in event.get('outcomes', []):
+                    if item['task_id'] == tid and old == item.get('task_git_commit'):
+                        self.closed[tid] = (seq, _commit(item)) if tid not in self.closed else None
 
     def observe(self, page, registry):
         rid = self.pin['run']
         self.gap |= page.gap
         self.order.extend((seq, time) for run, seq, time in page.sequences if run == rid)
         for e in page.rows:
-            if e['run'] != rid or e.get('task') != self.pin['task']:
+            if e['run'] != rid or e['kind'] not in ('begin', 'outcome'):
                 continue
-            if e['kind'] == 'begin':
-                self.begins.append(e)
-            if e['kind'] == 'outcome':
-                self.ends.append(e)
-        if (self.gap or page.more or self.pin['status'] != 'completed'
-                or len(self.begins) != 1 or len(self.ends) != 1):
-            return None
-        start, end = self.begins[0], self.ends[0]
+            events = self.begins if e['kind'] == 'begin' else self.ends
+            task = e['task']
+            events[task] = None if task in events else e
         limit = registry.get('event_sequences', {}).get(rid)
-        if not limit or len(self.order) != limit:
+        if self.gap or page.more or not limit or len(self.order) != limit:
             return None
         newer = None
         for expected, (seq, stamp) in enumerate(self.order):
             if seq != limit - expected or not stamp or newer and seconds(stamp, newer) is None:
                 return None
             newer = stamp
-        if (not end['completed'] or end['outcome'] != self.pin['id'] or start['sequence'] >= end['sequence']
-                or self.pin['time'] != end['finished'] or seconds(end['finished'], end['time']) is None):
+        self.complete = True
+        return self.duration(self.pin)
+
+    def duration(self, pin):
+        if not self.complete or pin['run'] != self.pin['run'] or pin['status'] != 'completed':
+            return None
+        start, end = self.begins.get(pin['task']), self.ends.get(pin['task'])
+        if (not start or not end or not end['completed'] or end['outcome'] != pin['id']
+                or start['sequence'] >= end['sequence'] or pin['time'] != end['finished']
+                or seconds(end['finished'], end['time']) is None):
             return None
         # The receipt timestamp also has to fit between the adjacent applied events.
-        previous_time = self.order[limit - end['sequence'] + 1][1]
-        if seconds(previous_time, end['finished']) is None:
-            return None
+        seq, task, proof = end['sequence'], pin['task'], pin.get('commit')
+        prior = len(self.order) - seq + 1
+        if seconds(self.order[prior][1], end['finished']) is None:
+            # Only an exact adjacent prepare/close pair can move the lower bound one event back.
+            if (not proof or self.prepared.get(task) != (seq - 1, proof)
+                    or self.closed.get(task) != (seq, proof) or start['sequence'] >= seq - 1
+                    or seconds(self.order[prior + 1][1], end['finished']) is None):
+                return None
         return seconds(start['time'], end['finished'])
+
+
+class Comparison:
+    """One history page. Read each run once, starting with the shortest event streams."""
+
+    def __init__(self, pins, registry):
+        grouped = {}
+        for pin in pins:
+            if pin['status'] == 'completed':
+                grouped.setdefault(pin['run'], []).append(pin)
+        limits = registry.get('event_sequences', {})
+
+        def size(group):
+            value = limits.get(group[0]['run']) if isinstance(limits, dict) else None
+            return value if type(value) is int else 0
+
+        self.pending = sorted(grouped.values(), key=size, reverse=True)
+        self.clock = None
+
+    def read(self, window, root, registry, offset):
+        pins = self.pending[-1]
+        rid = pins[0]['run']
+        if not offset:
+            self.clock = Coverage(pins[0], {p['task'] for p in pins if p['commit']})
+        page = core_page(window, root, registry, [rid], offset=offset, observe=self.clock.commit_event)
+        tasks = {p['task'] for p in pins}
+        page.rows = [row for row in page.rows if row.get('task') in tasks]
+        self.clock.observe(page, registry)
+        if page.more and not self.clock.gap:
+            return dict(rows=[]), offset + PAGE
+        self.pending.pop()
+        rows = [dict(detail=p['detail'], seconds=self.clock.duration(p)) for p in pins]
+        self.clock = None
+        return dict(rows=rows), 0 if self.pending else None
 
 
 def _index(raw):
@@ -195,7 +281,8 @@ def _events(window, project, registry, common, query, offset, clock, seen):
             result['partial'] |= page.partial_order
             more |= page.more
     if runs:
-        page = core_page(window, root, registry, runs, task=task, offset=offset)
+        page = core_page(window, root, registry, runs, task=task, offset=offset,
+                         observe=clock.commit_event if clock else None)
         keys = {(rid, seq) for rid, seq, _ in page.sequences if seq is not None}
         repeats = seen.intersection(keys)
         if repeats:
@@ -218,7 +305,8 @@ def _events(window, project, registry, common, query, offset, clock, seen):
 class History:
     """Only summary keys and bounded continuations survive a request."""
 
-    def __init__(self, project):
+    def __init__(self, project, usage=None):
+        self.usage = usage
         self.project = project
         self.cache = {}
         self.entries = OrderedDict()
@@ -263,19 +351,30 @@ class History:
             window.directory(ledger.parent)
             require(window.file(ledger) == token and
                     checkpoint(registry, pin['run'])['completion_refs'].get(pin['task']) == pin['id'], 'expired')
-            clock = Coverage(pin)
+            clock = Coverage(pin, {pin['task']} if pin['commit'] else set())
             query = dict(view='events', task=pin['task'])
         if query == dict(view='history'):
+            proofs, pins = {}, []
             if window.watch(ledger.parent):
                 window.directory(ledger.parent)
             if window.watch(ledger) is None:
                 rows, next_page, gap = [], None, False
             else:
-                rows, next_page, gap = outcomes(window, ledger, registry, cursor)
+                rows, next_page, gap = outcomes(window, ledger, registry, cursor, self.usage, proofs)
             for row in rows:
                 if row['linked']:
-                    row['detail'] = self._remember(self.entries, (row.copy(), window.file(ledger)), 256)
+                    pin = {k: row[k] for k in ('run', 'task', 'id', 'time', 'status')}
+                    pin['commit'] = proofs[row['id']]
+                    row['detail'] = self._remember(self.entries, (pin, window.file(ledger)), 256)
+                    pins.append(dict(pin, detail=row['detail']))
             result = dict(rows=rows, gap=gap)
+            group = Comparison(pins, registry)
+            if group.pending:
+                saved = (dict(view='compare'), 0, group, window.observed, set())
+                result['compare'] = self._remember(self.pages, saved, 12)
+        elif query == dict(view='compare'):
+            require(isinstance(clock, Comparison))
+            result, next_page = clock.read(window, root, registry, cursor)
         else:
             require(query.get('view') == 'events' and set(query) <= {'view', 'run', 'task', 'agent'})
             result, next_page = _events(window, project, registry, common, query, cursor or 0, clock, seen)

@@ -411,3 +411,41 @@ body.hidden *,body.hidden *::before,body.hidden *::after {animation-play-state:p
   .resultStats {grid-template-columns:1fr}
   .past {grid-template-columns:1fr 1fr}
 }
+.comparison .journalBar {min-height:54px; padding-block:8px; justify-content:space-between}
+#rankProvider {background:var(--sub); border:1px solid var(--edge); border-radius:8px; padding:7px 10px; font-size:13px}
+.ranking {padding:20px 24px}
+.ranking p,.coverage,.calculate,.rankEmpty,.rankName small {color:var(--muted); font-size:13px}
+.ranking p {margin:14px 0}
+.coverage {display:grid; grid-template-columns:repeat(3,1fr); background:#10141b;
+  border:1px solid var(--line); padding-block:15px; border-radius:11px}
+.coverage div {padding-inline:19px}
+.coverage div+div {border-left:1px solid var(--line)}
+.coverage strong {display:block; font-size:24px; color:var(--ink); margin-top:2px; line-height:1.2}
+.coverage div:nth-child(2) strong,.rankRow b,.breakdown strong {color:var(--green)}
+.coverage div:last-child strong {color:#bac6d6}
+.calculate,.rankEmpty {display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding-block:4px 16px}
+.rankEmpty {margin-top:8px; padding:18px; border:1px dashed var(--edge); border-radius:10px}
+.rankRow {width:100%; display:grid; grid-template-columns:26px minmax(0,1fr) auto 16px;
+  padding:15px 9px; gap:10px; border-top:1px solid var(--line); align-items:center}
+.rankRow:hover {background:#1b222d}
+.rankNumber {color:var(--dim); font:13px var(--mono); justify-self:center}
+.rankName {overflow-wrap:anywhere; white-space:normal; color:var(--ink)}
+.rankName small {display:block; font-weight:400; margin-top:3px; font-size:12px}
+.rankRow b {font-size:16px}
+.rankRow progress {grid-column:2/4; width:100%; height:6px; border:none; border-radius:4px;
+  overflow:hidden; appearance:none; color:var(--green); background:#2a323e}
+.rankRow progress::-webkit-progress-bar {background:#2a323e}
+.rankRow progress::-webkit-progress-value {background:var(--green); border-radius:4px}
+.rankRow progress::-moz-progress-bar {background:var(--green); border-radius:4px}
+[data-back-comparison] {margin-bottom:13px}
+.breakdown {margin:14px 0 18px; padding:14px 16px; border-radius:9px; background:#10141b}
+.breakdown h3 {display:flex; justify-content:space-between; align-items:center}
+.breakdown strong {font-size:16px}
+.breakdown li b {color:var(--ink)}
+@media (max-width:760px) {
+  .ranking {padding:14px 12px}
+  .coverage div {padding-inline:10px}
+  .coverage {font-size:12px}
+  .rankRow {grid-template-columns:16px minmax(0,1fr) auto 13px; gap:7px; padding-inline:2px}
+  .rankRow b {font-size:14px; white-space:normal; overflow-wrap:anywhere; max-width:110px}
+}

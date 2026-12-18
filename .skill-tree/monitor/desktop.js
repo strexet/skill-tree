@@ -335,7 +335,7 @@ function copyRef(id) {
 
 function journal(panel, send, snapshot, copy, blocked) {
   let tab, scope, archive, picked, stream, fault, pending, last;
-  let mode = 'all';
+  let mode = 'all', metric = 'seconds', host = '';
   const active = () => tab === 'events' || tab === 'history';
   function cancel() {
     pending?.abort();
@@ -416,7 +416,7 @@ function journal(panel, send, snapshot, copy, blocked) {
   }
   function historyList() {
     if (!archive) return pending || fault ? '' : `<div class="startLog">
-      ${empty('clock', 'Завершённые задачи', 'Сначала загрузится последняя страница. Подробные события и время работы появятся при выборе задачи.')}
+      ${empty('clock', 'Завершённые задачи', 'Сравните результаты последних задач или откройте одну из них, чтобы увидеть проверки и события.')}
       <button class="action showLog" data-read>${icon('clock')}Показать историю</button></div>`;
     return `<div class="archiveList"><div class="journalBar"><h2>${icon('layers')}Результаты
       <span class="counter">${archive.rows.length}</span></h2></div>
@@ -428,16 +428,81 @@ function journal(panel, send, snapshot, copy, blocked) {
         || empty('clock', 'Нет записей', archive.next ? 'Проверьте предыдущую страницу.' : 'Результаты появятся после завершения задач.')}
       ${paging(archive, 'history')}</div></div>`;
   }
+  function comparison() {
+    const rows = archive.rows;
+    if (!rows.length) return empty('clock', 'Сравнение задач', 'Для сравнения нужны результаты из истории.');
+    const supported = rows.some(row => row.usage);
+    const hosts = [...new Set(rows.map(r => r.usage?.provider).filter(Boolean))];
+    const tokens = metric === 'tokens' && supported;
+    const sample = rows.map((row,i) => ({row, i, value:tokens ? row.usage?.tokens : row.seconds}))
+      .filter(({row}) => !host || row.usage?.provider === host);
+    const known = sample.filter(item => item.value != null).sort((a,b) => b.value - a.value);
+    const max = known[0]?.value || 1;
+    const waiting = rows.filter(r => r.detail && r.status === 'completed' && r.seconds === undefined).length;
+    const more = !tokens && archive.cursors.length && waiting;
+    const description = tokens ? 'Вход, запись и чтение кэша, выход. Только подтверждённые суммы.' :
+      'Время от начала задачи до результата, включая ожидание.';
+    return `<section class="comparison">
+      <div class="journalBar"><h2>${icon('pulse')}Сравнение задач</h2>
+      ${supported ? `<div class="segment"><button data-metric="seconds" aria-pressed="${!tokens}">Длительность</button>
+        <button data-metric="tokens" aria-pressed="${tokens}">Токены</button></div>` : ''}
+      ${hosts.length ? `<select id="rankProvider" aria-label="Провайдер для сравнения">
+        <option value="">Все провайдеры</option>${hosts.map(id =>
+          `<option value="${esc(id)}" ${host === id ? 'selected' : ''}>${esc(providers.get(id))}</option>`).join('')}</select>` : ''}</div>
+      <div class="ranking">
+        <div class="coverage" role="status">
+          <div>В выборке<strong>${sample.length}</strong></div>
+          <div>С данными<strong>${known.length}</strong></div>
+          <div>Без данных<strong>${sample.length-known.length}</strong></div>
+        </div>
+        <p>${description} Учитываются загруженные результаты проекта.</p>
+        ${more ? `<div class="calculate">
+          <button class="action showLog" data-compare ${pending ? 'disabled' : ''}>${icon('clock')}
+          ${archive.started ? 'Продолжить расчёт' : 'Рассчитать время'}</button>
+          <span>${pending ? 'Читаем события…' : 'Осталось проверить в истории · ' + waiting}</span></div>` : ''}
+        ${known.map(({row,i,value},pos) => `<button class="rankRow" data-past="${i}">
+          <span class="rankNumber">${pos + 1}</span><span class="rankName"><strong>${esc(row.title)}</strong>
+          <small>${row.usage?.provider ? esc(provider(row.usage)) + ' · ' : ''}${ref(row.task)}</small></span>
+          <b>${tokens ? value.toLocaleString('ru-RU') : span(value)}</b>${icon('right')}
+          <progress aria-hidden="true" value="${value}" max="${max}"></progress></button>`).join('')}
+        ${known.length ? '' : `<div class="rankEmpty">${icon('clock')}
+          ${more ? 'После расчёта здесь появятся задачи по убыванию длительности.' :
+          'В этой выборке нет подтверждённых значений.'}</div>`}
+      </div></section>`;
+  }
+  function breakdown(usage) {
+    if (!usage) return '';
+    const labels = {fresh_input:'Новый ввод', cache_write:'Запись в кэш', cache_read:'Чтение из кэша', output:'Вывод'};
+    return `<section class="breakdown"><h3>Токены${usage.provider ? ' · ' + esc(provider(usage)) : ''}
+      <strong>${usage.tokens.toLocaleString('ru-RU')}</strong></h3>
+      <ul>${Object.entries(labels).map(([field,label]) =>
+        `<li>${label}<b>${usage.counters[field].toLocaleString('ru-RU')}</b></li>`).join('')}</ul></section>`;
+  }
+  async function calculate(token) {
+    // At most four sequential pages per explicit action. Never schedule a refresh.
+    archive.started = true;
+    const byKey = new Map(archive.rows.filter(r => r.detail).map(r => [r.detail, r]));
+    for (let i = 0; i < 4 && archive.cursors.length && !document.hidden; i++) {
+      const result = await send({cursor:archive.cursors[0]}, token.signal);
+      if (token !== pending) return;
+      if (result.status !== 'current') throw new Error();
+      for (const value of result.rows) byKey.get(value.detail).seconds = value.seconds;
+      if (result.next) archive.cursors[0] = result.next;
+      else archive.cursors.shift();
+    }
+  }
   function detail(frame) {
-    if (!picked) return empty('clock','Выберите задачу','Здесь появятся проверки, длительность и события выбранной задачи.');
+    if (!picked) return comparison();
     const c = picked.checks.map(item =>
       `<li><span>${esc(item.name)}</span><b>${checks[item.result] || 'Нет данных'}</b></li>`).join('');
-    const elapsed = stream?.seconds;
+    const elapsed = stream?.seconds ?? picked.seconds;
     const timing = elapsed != null ? span(elapsed) : pending ? 'Загрузка…' : stream?.next ? 'Нужны ранние события' : 'Нет данных';
     return `<div class="resultHead">
+      <button class="link" data-back-comparison>${icon('back')}К сравнению</button>
       <h2>${esc(picked.title)}</h2><div class="byline">${copyRef(picked.task)} ${copyRef(picked.run)}</div>
       <div class="resultStats"><div>Длительность с ожиданием<strong id="duration">${timing}</strong></div>
       <div>Завершение<strong>${localTime(picked.time)}</strong></div></div>
+      ${breakdown(picked.usage)}
       ${c ? `<h3>Проверки</h3><ul>${c}</ul>` : ''}
       ${picked.limitations ? notice('В результате отмечены ограничения · ' + picked.limitations + '. Подробности хранятся в проекте.') : ''}
       </div>${picked.linked ? feed(frame) : notice('Нет точной связи с завершением запуска. Расчёт времени недоступен.')}`;
@@ -469,6 +534,7 @@ function journal(panel, send, snapshot, copy, blocked) {
     const timeout = setTimeout(() => token.abort(), 10000);
     render();
     try {
+      if (section === 'compare') return await calculate(token);
       const data = await send(query, token.signal);
       if (token !== pending) return;
       if (data.status !== 'current') throw new Error();
@@ -478,8 +544,15 @@ function journal(panel, send, snapshot, copy, blocked) {
         data.partial ||= prev.partial;
         data.gap ||= prev.gap;
       }
-      if (section === 'history') archive = data;
-      else stream = data;
+      if (section === 'history') {
+        data.cursors = [...(prev?.cursors || [])];
+        if (data.compare) data.cursors.push(data.compare);
+        data.started = prev?.started;
+        archive = data;
+      } else {
+        stream = data;
+        if (picked && !data.next) picked.seconds = data.seconds;
+      }
       last = section;
     } catch {
       if (token !== pending) return;
@@ -502,7 +575,11 @@ function journal(panel, send, snapshot, copy, blocked) {
       return;
     }
     picked = stream = null;
-    if (tab === 'history') archive = null;
+    if (tab === 'history') {
+      archive = null;
+      metric = 'seconds';
+      host = '';
+    }
     return read({view:tab,...scope}, tab);
   }
   function scopeBy(key, id) {
@@ -510,6 +587,12 @@ function journal(panel, send, snapshot, copy, blocked) {
     return {agent:id, run:snapshot().runs.find(r => agentsOf(r).some(a => a.key === id))?.id};
   }
   panel.addEventListener('change', e => {
+    if (e.target.id === 'rankProvider') {
+      host = e.target.value;
+      render();
+      panel.querySelector('#rankProvider')?.focus();
+      return;
+    }
     if (e.target.id !== 'logScope') return;
     scope = scopeBy(mode, e.target.value);
     cancel();
@@ -522,6 +605,22 @@ function journal(panel, send, snapshot, copy, blocked) {
     const button = e.target.closest('button');
     if (!button) return;
     const {idcopy,kind,past,earlier} = button.dataset;
+    if (button.hasAttribute('data-compare')) return read(null, 'compare');
+    if (button.dataset.metric) {
+      metric = button.dataset.metric;
+      render();
+      panel.querySelector('[data-metric="' + metric + '"]')?.focus();
+      return;
+    }
+    if (button.hasAttribute('data-back-comparison')) {
+      cancel();
+      picked = stream = null;
+      render();
+      const pane = panel.querySelector('.activity');
+      pane.scrollTop = 0;
+      pane.focus({preventScroll:true});
+      return;
+    }
     if (idcopy) return copy(idcopy);
     if (kind) {
       cancel();

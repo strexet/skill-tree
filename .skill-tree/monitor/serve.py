@@ -9,8 +9,8 @@ from updates import Observer
 from history import History
 
 
-def create_server(roots, *, hosts=(), director=None, run_ids=()):
-    """Trusted integrations may supply scoped identity.HostEvidence records."""
+def create_server(roots, *, hosts=(), director=None, run_ids=(), usage=None):
+    """Trusted integrations can bind prequalified usage indexes by canonical project path."""
     root = Path(__file__).resolve().parent
     assets = {'/': ('text/html', (root / 'desktop.html').read_bytes()),
               '/desktop.css': ('text/css', (root / 'desktop.css').read_bytes()),
@@ -20,8 +20,13 @@ def create_server(roots, *, hosts=(), director=None, run_ids=()):
     for project in projects.values():
         project.hosts = records
         project.presenter = Activity(director, selected)
+    indexes = {}
+    if usage:
+        from usage import UsageIndex
+        indexes = {root: value for root, value in usage.items() if isinstance(value, UsageIndex)}
     server = Monitor(projects, assets=assets, observer=Observer)
-    server.history = {'/history/' + name: History(project) for name, project in projects.items()}
+    server.history = {'/history/' + name: History(project, indexes.get(project.root))
+                      for name, project in projects.items()}
     return server
 
 

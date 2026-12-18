@@ -191,7 +191,7 @@ def _members(window, home, rid):
     return ids
 
 
-def core_page(window, root, registry, runs, *, task=None, offset=0):
+def core_page(window, root, registry, runs, *, task=None, offset=0, observe=None):
     """Page the applied IDs, newest first. An unapplied file never enters the decoder."""
     require(not task or valid(task, '[PTB]'))
     require(type(offset) is int and offset >= 0 and len(runs) <= MAX_RUNS)
@@ -234,6 +234,8 @@ def core_page(window, root, registry, runs, *, task=None, offset=0):
                 seen.add((rid, seq))
             stamp = utc(row.get('recorded_at'))
             facts = list(islice(_facts(row, task), MAX_ROWS + 1))
+            if observe and seq is not None:
+                observe(row)
             page.sequences.append((rid, seq, stamp))
             if not stamp:
                 page.partial_order = True
