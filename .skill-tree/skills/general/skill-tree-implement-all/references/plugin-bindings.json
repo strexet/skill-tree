@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "b22d3148de32faf19324ee66c25813a6ea854b3f156b30f1bb72f37c42be7ff0",
+  "identity": "6762869991597c04e902c7f50a012858ceddb2c631f4e1a097540fbab1c50353",
   "operation": "skill-tree-implement-all",
   "operations": {
     "skill-tree-2d": {
@@ -3786,7 +3786,7 @@
     "scripts/plugin-runtime.js": "62caaa416cb4f375fef45edb71c1cbe3b2f9c0acb734a95e0b9099470cf6c8a5",
     "scripts/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
     "scripts/pr-review-state.py": "ae3eabdabb9ddb824c68ad53f9c73603704633b60f96698e5e4f6c8ffcf7b5ab",
-    "scripts/run-workspaces.py": "cfdf02f9553029ecb95293c8b55e52b26b1a243f9f719dfa6bca658408539583",
+    "scripts/run-workspaces.py": "19736cbdd5f310b15709be0f55c1cfb0fa255a92be139c85c2a7ffbade12ca9c",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/workflow-focus.py": "ddbc5bb3d73c0043e7a0ca3712a57261b2204543db15ec23c889cba0c1100385",
