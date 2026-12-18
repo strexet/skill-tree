@@ -264,6 +264,9 @@ def _events(window, project, registry, common, query, offset, clock, seen):
     more = False
     if view:
         for key, session in view.sessions.items():
+            # Only the combined feed follows the overview. Explicit history can outlive a session.
+            if not run and not task and not session.active:
+                continue
             rid = key.director_run_id
             for work in session.assignments.values():
                 if work.child:

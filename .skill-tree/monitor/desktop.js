@@ -368,7 +368,7 @@ function journal(panel, send, snapshot, copy, blocked) {
     const value = scope[mode];
     const missing = mode !== 'all' && !available.some(([id]) => id === value);
     return `<div class="journalTools">
-      <div class="segment">${Object.entries({all:'Все сессии',run:'Сессия',agent:'Агент',task:'Задача'})
+      <div class="segment">${Object.entries({all:'Открытые сессии',run:'Сессия',agent:'Агент',task:'Задача'})
         .map(([k,name]) => `<button data-kind="${k}" aria-pressed="${mode === k}">${name}</button>`).join('')}</div>
       ${mode === 'all' ? '' : `<select id="logScope" aria-label="Область ленты">
        ${missing ? '<option value="">Выберите источник</option>' : ''}${options(available,value)}</select>`}
@@ -385,7 +385,7 @@ function journal(panel, send, snapshot, copy, blocked) {
   }
   function feed(frame) {
     if (!stream) return pending || fault ? '' :
-      empty('pulse', 'Какие события показать?', 'Выберите все сессии, одну сессию, агента с его подчинёнными или задачу у разных исполнителей.');
+      empty('pulse', 'Какие события показать?', 'Выберите открытые сессии, отдельную сессию, агента с его подчинёнными или задачу у разных исполнителей.');
     const runs = new Map(frame.runs.map(r => [r.id,r]));
     const titles = new Map(frame.tasks.map(t => [t.id,t.title]));
     const rows = stream.rows.map(e => {
