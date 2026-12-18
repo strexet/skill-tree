@@ -132,20 +132,22 @@ class OrchestrationTests(unittest.TestCase):
         brief = {'task_id':task_id,'run_id':run_id,'semantic_fingerprint':context['semantic_fingerprint'],
                  'content_fingerprint':context['content_fingerprint'],'checks':[{'check_id':'unit'}]}
         with patch.object(wf.workspaces, 'runtime', return_value={'worktrees': {run_id: str(linked)}}):
-            frame = {'context':context,'phase':'implement','plan':{'required_checks':['unit']},
+            request = {'orchestration_id':wf.identity('DO')}
+            frame = {'id':request['orchestration_id'],'context':context,'phase':'implement',
+                     'plan':{'required_checks':['unit']},
                      'execution_snapshot':wf.orchestration_execution_snapshot(
                          SimpleNamespace(root=canonical, source_root=canonical), context)}
             helper = SimpleNamespace(read=lambda *_:frame, next_action=lambda *_:{'phase':'implement','action':'phase'},
-                                     OrchestrationError=ValueError)
-            request = {'orchestration_id':wf.identity('DO')}
+                                     OrchestrationError=flow.OrchestrationError)
             with (patch.object(wf,'owned_module',return_value=helper),
                   patch.object(wf,'decision_context_guard'),
                   patch.object(wf,'next_task',return_value={'worker_brief':brief})):
                 self.assertEqual(wf.orchestration_action(store,'orchestration-next',request)['worker_brief'],brief)
                 (linked/'.skill-tree/installation/profile.json').write_text('changed worktree profile')
                 store.source_root = canonical
-                with self.assertRaisesRegex(wf.WorkflowError, 'Core bundle/profile changed'):
+                with self.assertRaisesRegex(wf.OrchestrationGenerationChanged, 'Core bundle/profile changed') as raised:
                     wf.orchestration_action(store,'orchestration-next',request)
+                self.assertEqual(raised.exception.orchestration_id, request['orchestration_id'])
 
     def test_review_verification_uses_the_frame_run_profile_from_any_root(self):
         canonical, linked = self.profile_checkouts()
