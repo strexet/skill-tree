@@ -1,6 +1,7 @@
 """Start the local Skill Tree workspace for the selected canonical projects."""
 import argparse
 from pathlib import Path
+from pkgutil import get_data
 import sys
 
 from access import Monitor, register
@@ -21,12 +22,19 @@ class ProjectActivity(Activity):
         return frame
 
 
+def resource(name):
+    # The sibling access module has a loader both in the source tree and in a zipapp.
+    data = get_data('access', name)
+    if data is None:
+        raise OSError('Missing monitor resource')
+    return data
+
+
 def create_server(roots, *, hosts=(), director=None, run_ids=(), usage=None, chats=None):
     """Trusted integrations can bind prequalified usage indexes by canonical project path."""
-    root = Path(__file__).resolve().parent
-    assets = {'/': ('text/html', (root / 'desktop.html').read_bytes()),
-              '/desktop.css': ('text/css', (root / 'desktop.css').read_bytes()),
-              '/desktop.js': ('text/javascript', (root / 'desktop.js').read_bytes())}
+    assets = {'/': ('text/html', resource('desktop.html')),
+              '/desktop.css': ('text/css', resource('desktop.css')),
+              '/desktop.js': ('text/javascript', resource('desktop.js'))}
     projects = register(roots)
     records, selected = tuple(hosts), tuple(run_ids)
     for project in projects.values():
@@ -43,7 +51,10 @@ def create_server(roots, *, hosts=(), director=None, run_ids=(), usage=None, cha
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:] == ['--guide']:
+        print(resource('delivery.md').decode('utf-8'), end='')
+        return
+    parser = argparse.ArgumentParser(description=__doc__, epilog='Use --guide alone for offline instructions.')
     parser.add_argument('projects', metavar='PROJECT', type=Path, nargs='+')
     parser.add_argument('--director', type=Path, help='Registered Director workspace for all selected projects')
     parser.add_argument('--run', action='append', default=[], metavar='DR-ID', help='Exact Director run ID, repeatable')

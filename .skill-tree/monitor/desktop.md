@@ -1,6 +1,6 @@
 # Desktop monitor
 
-Start the local workspace from a trusted source checkout. Supply one or more authorized physical project roots. For a registered worktree use the canonical checkout as the project argument.
+Use the [portable build and verification guide](delivery.md) or start the local workspace directly from a trusted source checkout. Both launch methods use the same foreground server and desktop. Supply one or more authorized physical project roots. For a registered worktree use the canonical checkout as the project argument.
 
 ```sh
 python3 -B .skill-tree/monitor/serve.py "$PWD"
@@ -56,6 +56,9 @@ The standalone server has no source of task token totals. A trusted host can pas
 Use Python 3 and Node.js for the local suite. The optional browser check uses a separately installed Playwright module and browser binaries. Set `PLAYWRIGHT_MODULE` to an external module directory when needed. Use `BROWSER_EXECUTABLE` for a matching isolated engine or leave the variable unset for Playwright's own browser. An existing `MONITOR_OUTPUT` directory enables synthetic screenshots.
 
 ```sh
+python3 -B .skill-tree/tests/test-monitor-delivery.py
+BROWSER_ENGINE=webkit node .skill-tree/monitor/check-delivery.cjs
+BROWSER_ENGINE=chromium node .skill-tree/monitor/check-delivery.cjs
 python3 -B .skill-tree/tests/test-monitor-desktop.py
 BROWSER_ENGINE=webkit node .skill-tree/monitor/check-desktop.cjs
 BROWSER_ENGINE=chromium node .skill-tree/monitor/check-desktop.cjs

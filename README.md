@@ -59,6 +59,10 @@ node .skill-tree/bin/install.js --target "/path/to/project" --only codex --flavo
 
 Open the target project in the selected client. Invoke `skill-tree-repo-documentation` to initialize documentation and a queue when the project needs setup. Installation discovers capabilities and copies the selected packages. Project dependencies, Editor sessions and tests require separate operations. [Installation guide](.skill-tree/documents/install.md)
 
+### Optional local monitor
+
+Use the [portable monitor guide](.skill-tree/monitor/delivery.md) to build and verify a single file for a trusted Mac. The [desktop](.skill-tree/monitor/desktop.md) shows active local Codex and Claude Code chats alongside open runs, the project queue and task history. Start the monitor when needed. Refresh manually and stop the process after use. Project installation and agent workflows remain unchanged.
+
 ## Default delivery workflow
 
 Use Full Cycle to deliver one understood task or one explicit group through a reviewed PR. The direct order selects the scope and authorizes the implementation, scoped commits, source-branch push, shared PR and merge into `develop` subject to the current repository and provider gates.
