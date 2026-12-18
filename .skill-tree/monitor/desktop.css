@@ -29,7 +29,7 @@ header {border-bottom:1px solid var(--line)}
 .brand {gap:9px; font-size:19px; font-weight:670; letter-spacing:-.65px; white-space:nowrap}
 .brand svg {width:32px; height:32px; color:var(--green)}
 .picker {position:relative; gap:7px; min-width:0; color:#c6d1df}
-.project {border-left:1px solid var(--edge); padding-left:16px}
+.picker.project {border-left:1px solid var(--edge); padding-left:16px}
 .picker select {appearance:none; padding:4px 23px 4px 0; border:0; background:transparent; min-width:0; max-width:15vw; font-weight:550; text-overflow:ellipsis}
 .picker option {background:var(--sub)}
 .picker svg {color:var(--dim)}
@@ -147,12 +147,11 @@ th:nth-child(4) {width:155px}
 th:nth-child(5) {width:115px}
 td:last-child {color:var(--orange); font-family:var(--mono)}
 tr:hover td {background:#1b222c}
-.spin {display:inline-block; width:13px; height:13px; border-radius:100%; border:1.5px solid var(--green); animation:activity .7s linear; vertical-align:-2px; margin-right:8px}
+.spin {display:inline-block; width:12px; height:12px; border-radius:50%; border:1.8px solid var(--green);
+  border-right-color:transparent; vertical-align:-2px; margin-right:8px}
+.spin.onScreen,.lane.onScreen .spin,.reading .spin {animation:turn 1.2s linear infinite}
 @keyframes spin {to{transform:rotate(360deg)}}
-@keyframes activity {
-  from {border-right-color:transparent; transform:rotate(0)}
-  to {border-right-color:transparent; transform:rotate(360deg)}
-}
+@keyframes turn {to{transform:rotate(360deg)}}
 footer {min-height:44px; margin-top:auto; gap:20px; border-top:1px solid var(--line); font-size:12px; color:var(--muted)}
 footer span {gap:7px}
 footer span:last-child {margin-left:auto}
@@ -222,7 +221,7 @@ dialog form {display:flex; justify-content:flex-end; gap:10px}
   .brand {font-size:16px; gap:5px}
   .brand svg {width:26px; height:26px}
   .top {gap:6px}
-  .project {padding-left:9px; gap:4px}
+  .picker.project {padding-left:9px; gap:4px}
   .project select {max-width:31vw; font-size:13px}
   .tools {gap:0}
   .local {display:none}
@@ -258,38 +257,135 @@ body.hidden *,body.hidden *::before,body.hidden *::after {animation-play-state:p
   nav {gap:9px; font-size:12px}
 }
 
-/* Selected sessions stay in their panel. The assignment tree scrolls with the Director. */
-#cards.detailed .run {margin:0; max-width:none; padding:13px 15px}
-.topology {display:grid; gap:10px; text-align:left; overflow-wrap:anywhere; flex:none}
-.work {border-left:1px solid #37574f; padding:5px 0 3px 14px; margin-left:20px; min-width:0}
-.area,.inspection,.agent,.branch {display:flex; align-items:center; gap:8px; flex-wrap:wrap}
-.area {font-size:12px; color:var(--muted); margin:0 0 9px}
+/* Approved work map. Each team measures its own column, including on Agents. */
+#runs:has(.detailed) .panelHead {padding-block:7px}
+#runs:has(.detailed) .segment button {font-weight:400}
+#cards.detailed {padding:0; background:#10151b; gap:0}
+#cards.detailed>.run:not(.director) {margin:8px auto; width:96%}
+#cards.detailed>article,#cards.detailed>.workMap {flex:1 0 auto; display:flex; flex-direction:column}
+#cards.detailed>article+article {border-top:1px solid var(--line)}
+#other.teams {overflow:auto; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(655px,100%),1fr));
+  justify-content:stretch; align-content:start; align-items:start; gap:16px; padding:16px; text-align:left}
+.teams article {background:var(--surface); border-radius:12px; border:1px solid var(--line); min-width:0; overflow:hidden}
+.hostTeam:has(>.chat) {padding:16px}
+.workMap {container-type:inline-size; display:flex; flex-direction:column; flex:auto; text-align:left;
+  min-width:0; overflow-wrap:anywhere; background:var(--surface); color:var(--ink)}
+.workMap button {scroll-margin-block:12px 64px}
+.workMap ul {list-style:none; padding:0; margin:0}
+.mapCanvas {isolation:isolate; position:relative; flex:auto; display:grid; grid-template-columns:minmax(178px,32%) 1fr minmax(327px,56%);
+  align-items:center; padding:11px 3.2%; background:#10151b radial-gradient(#30384495 .85px,transparent 1px) 0 0/17px 17px}
+.mapCanvas::before {content:""; position:absolute; inset:0; z-index:-1;
+  background:radial-gradient(ellipse at 18% 49%,#3cecb40a,transparent 48%),linear-gradient(180deg,#10151b80,transparent 20%,transparent 80%,#10151b9c)}
+.mapCanvas .director,.lane {position:relative; min-width:0; display:block; width:100%; margin:0; max-width:none;
+  border-radius:12px; background:#1a2029; color:var(--ink); border:1px solid var(--edge);
+  box-shadow:0 4px 12px #0002; white-space:normal; overflow-wrap:anywhere; font-weight:400}
+.mapCanvas button.director {grid-column:1; padding:16px; background:linear-gradient(145deg,#19312f,#152329 70%);
+  border-color:#336759; box-shadow:0 0 0 4px #4cd8a507,0 6px 16px #0002}
+.mapCanvas button.director:hover {border-color:var(--green)}
+.mapHead,.director .foot,.lane .name,.lane .state,.lane .bottom,.provider,.lane .project,.mapLegend,.signal {
+  display:flex; align-items:center; gap:6px; min-width:0}
+.mapHead {gap:14px}
+.director strong {font-size:17px; letter-spacing:-.3px}
+.director small {display:block; font-size:12px; color:var(--muted)}
+.director .emblem {display:grid; place-items:center; color:var(--green); background:#24493f; border:1px solid #396657;
+  width:39px; height:39px; flex:none; border-radius:11px}
+.emblem svg {width:24px; height:24px}
+.director .quote {font-size:14px; display:block; margin:12px 0 14px; line-height:1.52; color:#e5efee}
+.director .foot {border-top:1px solid #ffffff16; padding-top:10px; font-size:12px; color:#abd4c7; justify-content:space-between}
+.director .foot svg {height:15px; width:15px}
+.lanes {display:grid; gap:7px; grid-column:3; --accent:var(--green)}
+.tone0 {--accent:#8eb8ff}
+.tone1 {--accent:#bb9aff}
+.tone2 {--accent:#59d9d4}
+.tone3 {--accent:#f4bb77}
+.family {position:relative; min-width:0}
+.lane {padding:8px 12px; display:grid; grid-template-columns:35px minmax(0,1fr) fit-content(45%);
+  gap:3px 10px; align-items:center}
+.lane:hover {border-color:var(--accent); background:#1e2631}
+.lane.waiting {background:linear-gradient(120deg,#2c2622,#201f20); border-color:#614731}
+.lane.waiting:hover {border-color:var(--orange)}
+.lane.chosen {border-color:var(--accent); background:color-mix(in srgb,var(--accent) 10%,#171d26);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 14%,transparent)}
+.lane .avatar {grid-row:1/3; display:inline-grid; width:34px; height:34px; place-items:center; border-radius:10px;
+  color:var(--accent); background:color-mix(in srgb,currentColor 12%,#151921); border:1px solid color-mix(in srgb,currentColor 22%,transparent)}
+.avatar svg {width:26px; height:26px}
+.lane .name {font-size:14px; gap:7px; flex-wrap:wrap}
+.provider {font-size:12px; color:var(--muted); gap:5px}
+.provider svg {height:15px; width:15px}
+.provider[data-host=codex] svg {color:#81cbff}
+.provider[data-host=claude-code] svg {color:#ff9679}
+.provider[data-host=gemini-cli] svg {color:#a79cfc}
+.lane .job {grid-area:2/2; color:#c6cfdc; font-size:13px; line-height:1.32}
+.lane .bottom {grid-area:2/3; gap:7px; color:var(--dim); font-size:11px; justify-content:flex-end; flex-wrap:wrap}
+.lane .project {font-size:12px; gap:5px; color:var(--accent)}
+.lane .project svg,.state svg {height:14px; width:14px}
+.lane .state {font-size:12px; justify-self:end; line-height:1.45; color:var(--muted)}
+.state>span {display:inline-flex}
+.working .state,.signal.working,.signal.done {color:var(--green)}
+.done .state {color:var(--blue)}
+.waiting .state,.signal.waiting {color:var(--orange)}
+.supervising .state {color:var(--lilac)}
+.pendingLane {display:flex; align-items:flex-start; flex-direction:column; color:var(--muted); padding:18px}
+.port {position:absolute; background:var(--accent); top:50%; left:-5px; width:9px; height:9px; transform:translateY(-50%);
+  border:2px solid #182128; border-radius:99px; box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
+.director .port {left:auto; right:-5px; --accent:var(--green)}
+.wires {position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:-1; overflow:visible}
+.wires path {fill:none; stroke-width:1.65}
+.wires .flow {stroke-linecap:round; stroke-dasharray:3 115}
+.mapCanvas.onScreen .flow:not(.composite) {animation:travel 4s linear infinite}
+.flow.composite {opacity:0}
+.highlight {position:absolute; left:0; top:0; z-index:-1; pointer-events:none; width:4.65px; height:1.65px; border-radius:3px}
+.lane .spin {width:12px; height:12px; border-width:1.8px; margin:0}
+.sleep {font:bold 12px/1 var(--mono); letter-spacing:-1px}
+.lane.onScreen .sleep {animation:rest 3s ease-in-out infinite}
+.lane.working.onScreen .avatar svg {animation:work 2s ease-in-out infinite}
+@keyframes travel {to {stroke-dashoffset:-236}}
+@keyframes work {50% {transform:translateY(-2px) rotate(5deg)}}
+@keyframes rest {50% {transform:translateY(-2px); opacity:.65}}
+/* Keep the elbow attached to the right parent even with several siblings. */
+.workMap .branch {--indent:34px; padding-left:var(--indent)}
+.branch>.family {padding-top:7px}
+.branch .port {display:none}
+.child::before,.branch>.family:not(:last-child)::after {content:""; position:absolute; top:0; left:calc(var(--indent) / -2);
+  width:calc(var(--indent) / 2 - 1px); border:solid var(--accent); border-width:0 0 1.5px 1.5px; border-bottom-left-radius:9px; opacity:.7}
+.child::before {top:-8px; height:calc(50% + 6px)}
+.branch>.family:not(:last-child)::after {height:100%; border-width:0 0 0 1.5px; border-radius:0}
+.mapLegend {position:sticky; bottom:0; z-index:1; background:var(--surface); flex-wrap:wrap; gap:15px; padding:10px 18px; color:var(--muted); border-top:1px solid var(--line); font-size:12px}
+.mapLegend button {font-size:12px; font-weight:500; margin-left:auto}
+.signal::before {content:""; width:6px; height:6px; border-radius:50%; background:currentColor; box-shadow:0 0 0 3px #ffffff10}
+.area,.inspection {display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:6px 16px; font-size:12px; color:var(--muted)}
 .area b,.inspection strong {color:var(--ink)}
 .area em {font-style:normal; color:var(--orange); margin-left:auto}
-.area svg,.inspection svg {color:var(--green); width:15px; flex:none}
-.agent {position:relative; flex:1 1 175px; padding:10px 12px; margin-bottom:6px; border-radius:9px;
-  min-width:0; background:#1b222c; border:1px solid var(--edge); color:var(--ink); white-space:normal; text-align:left}
-.agent:hover,.agent[aria-pressed=true] {border-color:var(--blue); background:#1c2a3d}
-.agent>svg {width:20px; height:20px; color:var(--blue); flex:none}
-.agent strong,.agent small {display:block}
-.agent small {font-size:11px; color:var(--muted); margin-top:1px}
-.agent .tag {margin-left:auto; font-size:11px}
-.agent .spin {width:10px; height:10px; margin-right:4px}
-.branch {margin-left:20px; padding-left:15px; border-left:1px solid #455877}
-.flat .work,.flat .branch {margin:0; padding:0; border:0}
-.flat .branch {display:block; padding-left:15px}
-.flat .agent {width:100%; padding:6px 10px}
-.flat .agent strong,.flat .agent small {display:inline; margin-right:7px}
-.inspection {border:1px solid #355179; background:#132032; color:#aacbff; padding:10px 14px; font-size:12px; border-radius:10px}
+.area>svg,.inspection svg {color:var(--green); width:15px; flex:none}
+.inspection {border:1px solid #355179; background:#132032; color:#aacbff; padding:10px 14px; border-radius:10px}
 .inspection code {white-space:normal; color:var(--muted); font-size:11px}
-#other.teams {overflow:auto; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(465px,100%),1fr));
-  justify-content:stretch; align-content:start; align-items:start; gap:16px; padding:16px; text-align:left}
-.teams article {background:var(--page); border-radius:12px; border:1px solid var(--line); padding:14px; min-width:0}
-.teams .link {white-space:normal; overflow-wrap:anywhere; color:var(--green); margin:0 0 14px}
+.flat .mapCanvas {display:block; background:transparent; padding:16px}
+.flat .port,.flat .mapCanvas::before {display:none}
+.flat .mapCanvas button.director {margin-bottom:12px; display:flex; gap:20px; align-items:center; padding:15px}
+.flat .director .quote {margin:0; flex:1; font-size:13px}
+.flat .director .foot {border:0; padding:0}
+.flat .lane .job {color:var(--ink)}
+@container (max-width:599px) {
+  .mapCanvas {display:block; padding:14px 14px 14px 29px}
+  .mapCanvas button.director,.flat .mapCanvas button.director {display:block; margin:0 0 12px; padding:12px}
+  .director .quote,.flat .director .quote {font-size:13px; margin:9px 0}
+  .director .port {left:-5px; right:auto}
+  .flat .mapCanvas {padding:10px}
+  .lane .name {gap:4px 6px}
+  .lane .state {font-size:11px}
+  .lane {padding:9px; grid-template-columns:29px minmax(0,1fr) fit-content(43%); gap:3px 7px}
+  .lane .job,.lane .bottom {grid-column:2/-1; grid-row:auto}
+  .lane .bottom {justify-content:flex-start}
+  .lane .avatar {width:29px; height:29px}
+  .lane .provider {font-size:11px}
+  .workMap .branch {--indent:clamp(7px,4cqw,21px)}
+  .mapLegend {padding:9px 14px; gap:11px}
+}
 @container (max-width:530px) {
-  .work,.branch {margin-left:4px; padding-left:9px}
-  .agent {padding:8px}
   .runText .meta {white-space:normal; flex-wrap:wrap; gap:3px}
+}
+@container (max-width:340px) {
+  .lane .state {grid-column:2/-1; justify-self:start}
 }
 
 /* Copy-only selection and navigation are independent actions. */
@@ -469,13 +565,3 @@ button.chat:hover,.hostTeam:focus {border-color:var(--green)}
 .hostName small.waiting::before {background:var(--orange)}
 .chatList:not(:empty)+p,.hostTeam p {margin-top:10px}
 .hostGap {grid-column:1/-1; color:var(--muted); font-size:13px}
-.hostTeam ul {margin:0 0 0 16px; border-left:1px solid #384756; list-style:none; padding:0 0 0 18px}
-.hostTeam li>div {display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:14px 0 3px; font-size:13px}
-.hostTeam li>div::before {content:""; margin-left:-19px; width:11px; height:1px; background:#384756}
-.hostTeam li svg {flex:none; color:var(--muted)}
-.hostTeam li strong {overflow-wrap:anywhere; flex:1}
-.hostTeam .tag {white-space:normal}
-@container (max-width:530px) {
-  .hostTeam ul {margin-left:4px; padding-left:6px}
-  .hostTeam li>div::before {margin-left:-7px; width:4px}
-}

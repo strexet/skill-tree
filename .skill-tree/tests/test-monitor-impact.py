@@ -16,13 +16,14 @@ def blocks(manual=100, batch=100, b=100):
 
 
 class ImpactTests(unittest.TestCase):
-    def test_activity_motion_stops_but_loading_and_accessibility_survive(self):
+    def test_motion_requires_visibility_or_loading_and_respects_accessibility(self):
         css = (MONITOR/'desktop.css').read_text()
         self.assertTrue(re.search(r'#refresh svg[^{}]*\{animation:spin [^}]*infinite',css))
         styles = re.findall(r'([^{}]*\.spin)\s*\{([^}]+)\}',css)
-        motion = [body for _,body in styles if 'animation:' in body]
-        self.assertTrue(motion)
-        self.assertNotIn('infinite',''.join(motion))
+        motion = [selector.strip() for selector,body in styles if 'animation:' in body]
+        self.assertEqual(motion, ['.spin.onScreen,.lane.onScreen .spin,.reading .spin'])
+        self.assertIn('animation:turn 1.2s linear infinite',css)
+        self.assertIn('new IntersectionObserver', (MONITOR/'desktop.js').read_text())
         self.assertIn('prefers-reduced-motion:reduce',css)
         self.assertIn('animation-play-state:paused',css)
 

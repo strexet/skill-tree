@@ -119,8 +119,16 @@ async function trial(kind, n, arm, block, smoke) {
             }
           });
           await delay(1100);
-          row.moving = await page.locator('.spin').evaluateAll(els =>
-            els.reduce((n,el) => n + el.getAnimations().length,0));
+          row.foreground = await page.evaluate(() => {
+            const visible = document.querySelectorAll('#table .spin.onScreen').length;
+            const moving = document.getAnimations().filter(a => a.playState === 'running');
+            return {visible, names:moving.map(a => a.animationName),
+              confirmed:moving.every(a => a.effect.target.matches('#table .spin.onScreen') &&
+                a.effect.target.closest('tr')?.querySelector('.tag.live') &&
+                a.animationName === 'turn' && a.effect.getTiming().duration === 1200)};
+          });
+          assert.ok(row.foreground.confirmed && row.foreground.visible > 0);
+          assert.equal(row.foreground.names.length, row.foreground.visible);
           // Synthetic visibility event exercises the desktop handler in a headless tab.
           await page.evaluate(() => {
             Object.defineProperty(document,'hidden',{value:true,configurable:true});
@@ -128,6 +136,8 @@ async function trial(kind, n, arm, block, smoke) {
           });
           assert.equal((await ask('hide')).watches,0);
           await window('hidden', () => delay(smoke ? 150 : 5000));
+          row.moving = await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running').length);
+          assert.equal(row.moving,0);
           await page.evaluate(() => {
             delete document.hidden;
             document.dispatchEvent(new Event('visibilitychange'));
@@ -136,6 +146,7 @@ async function trial(kind, n, arm, block, smoke) {
           if (arm === 'batch') await ask('connect');
         }
       }
+      assert.equal(await page.evaluate(() => document.getAnimations().length),0);
       const start = performance.now();
       await page.reload();
       await page.locator('body[data-status=current]').waitFor();
@@ -203,7 +214,7 @@ async function main(mode) {
     const row = await trial('window',4,'manual',0,true);
     assert.equal(row.moving,0);
     await trial('long',2,'manual',0,true);
-    console.log(JSON.stringify({mode:'smoke',version:row.version,transitions:row.reads.length}));
+    console.log(JSON.stringify({mode:'smoke',version:row.version,foreground:row.foreground,transitions:row.reads.length}));
     return;
   }
   if (mode === '--windows') {
