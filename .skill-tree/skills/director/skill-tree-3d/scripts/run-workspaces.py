@@ -424,8 +424,15 @@ def repo_id(root):
 
 
 def unfinished(root):
-    for item in ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-apply', 'rebase-merge', 'BISECT_START']:
-        location = Path(git(root, 'rev-parse', '--git-path', item))
+    markers = ('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-apply', 'rebase-merge', 'BISECT_START')
+    args = [part for marker in markers for part in ('--git-path', marker)]
+    paths = git(root, 'rev-parse', *args).split('\n')
+    # Never accept a partial or misordered list of worktree-specific paths.
+    if len(paths) != len(markers) or any(
+            '\0' in path or Path(path).name != marker for marker, path in zip(markers, paths)):
+        raise RunError('Cannot verify Git operation state')
+    for item, path in zip(markers, paths):
+        location = Path(path)
         if not location.is_absolute():
             location = Path(root)/location
         if location.exists():

@@ -23,6 +23,7 @@ class Observation(unittest.TestCase):
         fixture = fixtures['RunWorkspaceTests']()
         self.addCleanup(fixture.doCleanups)
         fixture.setUp()
+        self.fixture = fixture
         self.root, self.store = fixture.root, fixture.store
         self.request = fixture.base/'input.json'
 
@@ -93,6 +94,94 @@ class Observation(unittest.TestCase):
         summary, = report(rows)
         self.assertEqual((summary['retries'],summary['first_success'],summary['operations']), (2,0,1))
         self.assertIsNone(report(rows[1:])[0]['first_success'])
+
+    def invoke(self, command, run, payload, attempt=1, barrier=None):
+        args = [sys.executable, '-B', wf.__file__, command, str(self.fixture.location(run)),
+                '--run-id', run['id'], '--writer-observation', command, '--writer-attempt', str(attempt)]
+        if payload:
+            path = self.request.with_name(command+'.json')
+            path.write_text(json.dumps(payload))
+            args.extend(['--input', str(path)])
+        if barrier:
+            barrier.wait()
+        proc = subprocess.run(args, text=True, capture_output=True, timeout=90)
+        result, trace = json.loads(proc.stdout), json.loads(proc.stderr)
+        self.assertEqual((trace['command'], trace['attempt']), (command, attempt))
+        if proc.returncode:
+            self.assertEqual(proc.returncode, 2, result)
+            self.assertEqual(result.get('lock', {}).get('kind'), 'queue-writer', result)
+            # Never rerun a command that acquired the writer or launched a check.
+            self.assertEqual((trace['result'], trace['locks']), ('queue-writer', 0))
+            self.assertGreaterEqual(trace['wait_ns'], 3_000_000_000)
+        else:
+            self.assertEqual(trace['result'], 'success', result)
+            self.assertGreater(trace['hold_ns'], 0)
+        return result, trace
+
+    def test_three_second_refusal_preserves_owner_and_retries_once(self):
+        self.assertEqual(ws.METADATA_LOCK_WAIT_SECONDS, 3)
+        run = self.fixture.start(self.fixture.task())
+        payload = {'partial_work':['retry.py']}
+        path = self.store.base/'.writer-lock'
+        with self.store.lock():
+            before = path.read_bytes(), self.store.state.read_bytes(), self.store.future.read_bytes()
+            _, refused = self.invoke('checkpoint', run, payload)
+            self.assertEqual(refused['result'], 'queue-writer')
+            self.assertEqual((path.read_bytes(), self.store.state.read_bytes(), self.store.future.read_bytes()), before)
+        _, retried = self.invoke('checkpoint', run, payload, attempt=2)
+        self.assertEqual(retried['operation_id'], refused['operation_id'])
+        self.assertEqual(retried['result'], 'success')
+        registry = json.loads(self.store.state.read_bytes())['run_registry']
+        self.assertEqual(registry['runs'][run['id']]['partial_work'], payload['partial_work'])
+        self.assertEqual(len(registry['applied_events']), len(json.loads(before[1])['run_registry']['applied_events'])+1)
+        self.assertFalse(path.exists())
+
+    def test_mixed_commands_preserve_claims_and_run_one_check(self):
+        runner = runpy.run_path(str(HERE/'test-validation-progress.py'))['ValidationProgressTests']
+        recipe = runner.local_runner_fixture(self)
+        self.fixture.call(self.root, 'add', 'verify-runner.py', '.skill-tree/config/repository.json')
+        self.fixture.call(self.root, 'commit', '-m', 'Declare local check')
+        self.fixture.call(self.root, 'push', 'origin', 'main', 'HEAD:develop')
+        commands = ['advance','checkpoint','implemented','prepare-check','run-check']
+        tasks = {op:self.fixture.task(op, recipe_id=recipe if op=='run-check' else 'static-inspection')
+                 for op in commands}
+        runs = {op:self.fixture.start(tid) for op,tid in tasks.items()}
+        for op in ('implemented','prepare-check','run-check'):
+            selected = wf.Store(self.fixture.location(runs[op]), runs[op]['id'])
+            wf.begin_task(selected, {'task_id':tasks[op]})
+            if op != 'implemented':
+                wf.mark_implemented(selected, {'task_id':tasks[op], 'changed_files':['source.py']})
+        requests = {
+            'advance':None, 'checkpoint':{'partial_work':['concurrent.py']},
+            'implemented':{'task_id':tasks['implemented'], 'changed_files':['source.py']},
+            'prepare-check':{'task_id':tasks['prepare-check'], 'check_id':'behavior'},
+            'run-check':runner.local_runner_request(self, tasks['run-check'])
+        }
+        barrier = threading.Barrier(len(commands), timeout=30)
+        with ThreadPoolExecutor(len(commands)) as pool:
+            jobs = {op:pool.submit(self.invoke, op, runs[op], requests[op], barrier=barrier) for op in commands}
+        results = {}
+        for op,job in jobs.items():
+            result, trace = job.result()
+            if trace['result']=='queue-writer':
+                result, retry = self.invoke(op, runs[op], requests[op], attempt=2)
+                self.assertEqual((retry['result'], retry['operation_id']), ('success', trace['operation_id']))
+            results[op] = result
+
+        state = json.loads(self.store.state.read_bytes())
+        registry, progress = state['run_registry'], state['task_progress']
+        self.assertEqual(registry['claims'], {tasks[op]:runs[op]['id'] for op in commands})
+        self.assertEqual(len(registry['applied_events']), len(set(registry['applied_events'])))
+        self.assertEqual(results['advance']['task_id'], tasks['advance'])
+        self.assertEqual(registry['runs'][runs['checkpoint']['id']]['partial_work'], ['concurrent.py'])
+        self.assertEqual(progress[tasks['implemented']]['stage'], 'awaiting-validation')
+        for op,slot in [('prepare-check','attempt'), ('run-check','result')]:
+            stored = progress[tasks[op]]['checks']['behavior'][slot]
+            self.assertEqual(stored['attempt_id'], results[op]['attempt_id'])
+        self.assertEqual(results['run-check']['record']['result'], 'pass')
+        self.assertEqual((self.fixture.location(runs['run-check'])/'runner-invocations').read_text(), 'run\n')
+        for name in ('.writer-lock','.transaction.json'):
+            self.assertFalse((self.store.base/name).exists())
 
     def test_matched_bursts(self):
         report = runpy.run_path(str(HERE.parent/'scripts/measure-writer.py'))['summarize']

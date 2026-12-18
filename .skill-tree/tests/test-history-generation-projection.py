@@ -157,6 +157,39 @@ class CanonicalHistoryTests(unittest.TestCase):
         for file,raw in originals.items():
             self.assertEqual(file.read_bytes(),raw)
 
+    def test_event_and_admission_read_verified_history_without_copying_rows(self):
+        run=self.start(self.task())
+        store=wf.Store(self.location(run),run['id'])
+        store.load()  # Select the registered run before constructing its next event.
+        state=json.loads(store.state.read_bytes())
+        ledger=store.owned(wf.OUTCOME_LEDGER)
+        ledger.parent.mkdir(parents=True,exist_ok=True)
+        a,b=({'id':wf.identity('O'),'task_id':wf.identity('T'),'disposition':'completed',
+              'recorded_at':wf.now()} for _ in range(2))
+        def lines(*rows):
+            return ''.join(json.dumps(row)+'\n' for row in rows)
+        ledger.write_text(lines(a))
+        changed=store.outcomes()
+        changed[0]['id']=b['id']
+        with patch.object(store,'outcomes',side_effect=AssertionError('copied the full ledger')):
+            for existing,new in ((a,b),(b,a)):
+                ledger.write_text(lines(existing))
+                with self.subTest(reader='clarifications',task=existing['task_id']):
+                    with patch.object(store,'text',side_effect=AssertionError('completed task was missed')):
+                        wf.clarification_admission(store,existing['task_id'],hook_gate=False)
+                with self.subTest(reader='events',task=existing['task_id']):
+                    writes={wf.OUTCOME_LEDGER:lines(existing,new)}
+                    store.record_run_event(store.text(),state,writes)
+                    event_id=state['run_registry']['applied_events'][-1]
+                    path=store.base/'history/run-events'/run['id'].lower()/(event_id.lower()+'.json')
+                    path.write_text(writes[path.relative_to(store.root).as_posix()])
+                    self.assertEqual(json.loads(wf.event_bytes(store,path))['outcomes'],[new])
+            ledger.write_text('broken line\n')
+            with self.assertRaisesRegex(wf.WorkflowError,'Corrupt'):
+                wf.clarification_admission(store,a['task_id'],hook_gate=False)
+            with self.assertRaisesRegex(wf.WorkflowError,'Corrupt'):
+                store.record_run_event(store.text(),state,{})
+
     def test_complete_state_and_generation_checked_ledger_fallback(self):
         store=wf.Store(self.root,route_queue=False,neutral=True)
         ledger=store.owned(wf.OUTCOME_LEDGER)

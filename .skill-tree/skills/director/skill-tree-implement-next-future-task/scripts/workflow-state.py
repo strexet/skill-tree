@@ -1099,7 +1099,7 @@ class Store:
                 grouped.extend(task for task in (a,b) if task)
                 changes.append({'task_id':tid,'before':a and {'queue':a['queue'],'body':a['body']},'after':b and {'queue':b['queue'],'body':b['body']}})
         ledger=writes.get('.skill-tree/history/task-outcomes.jsonl','')
-        prior_ids={r['id'] for r in self.outcomes()}
+        prior_ids={r['id'] for r in self.outcome_projection()[2]}
         outcomes=[json.loads(line) for line in ledger.splitlines() if line.strip() and json.loads(line)['id'] not in prior_ids]
         prior=old.get('run_registry',{}).get('runs',{}).get(rid)
         current=registry['runs'].get(rid)
@@ -13713,7 +13713,8 @@ def clarification_invalidate(record,baselines,applied=()):
 
 def clarification_admission(store,task_id,hook_gate=True):
     if hook_gate:hook_admission(store,scope=task_id)
-    done={o['task_id']:o for o in store.outcomes() if o['disposition']=='completed'}
+    # Read only within this admission check. Writers still need detached outcomes().
+    done={o['task_id']:o for o in store.outcome_projection()[2] if o['disposition']=='completed'}
     if task_id in done:return
     tasks={t['id']:t for t in parse(store.text())}
     required=[];satisfied=[]
