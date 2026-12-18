@@ -67,9 +67,47 @@ const phases = {
   'refresh-profile':'Обновление профиля', unknown:'Этап неизвестен'
 };
 const names = {overview:'Обзор проекта', queue:'Очередь задач', agents:'Агенты', events:'События', history:'История'};
-const noTeam = ['bot', 'Нет данных об агентах', 'Снимок проекта содержит сессии. Состав команды и вложенность агентов пока неизвестны.'];
+const noTeam = ['bot', 'Нет данных об агентах', 'В снимке нет подтверждённых команд. Для команд директора нужны параметры --director и --run.'];
 const provider = run => providers.get(run.provider) || run.provider || 'Провайдер неизвестен';
 const short = id => id.slice(0, id.indexOf('-') + 9);
+
+function chatIdentity(chat) {
+  const name = esc(chat.name === 'Чат без названия' ? 'Чат · ' + chat.key.slice(0, 6) : chat.name);
+  const iconName = providers.has(chat.provider) ? chat.provider : 'bot';
+  return `<span class="hostIcon">${icon(iconName)}</span>
+    <span class="hostName"><strong title="${name}">${name}</strong>
+      <small class="${chat.waiting ? 'waiting' : ''}">${esc(provider(chat))} · ${chat.waiting ? 'Ожидает' : 'В работе'} · Агентов ${chat.count}</small></span>`;
+}
+
+function hostTeam(chat) {
+  const states = {working:'В работе',idle:'Нет активного хода',finished:'Завершён',unconfirmed:'Статус не подтверждён'};
+  function tree(nodes) {
+    return `<ul>${nodes.map(a => `<li><div>${icon('bot')}<strong>${esc(a.name)}</strong>
+      <span class="tag ${a.state === 'working' ? 'live' : 'quiet'}">${states[a.state]}</span></div>
+      ${a.children.length ? tree(a.children) : ''}</li>`).join('')}</ul>`;
+  }
+  return `<article class="hostTeam" data-chat-team="${chat.key}" tabindex="-1">
+    <div class="chat" data-host="${chat.provider}">${chatIdentity(chat)}</div>
+    ${chat.count ? tree(chat.agents) : '<p>Нет подтверждённых субагентов в этом чате.</p>'}
+    </article>`;
+}
+
+function chatGaps(frame) {
+  return Object.entries(frame.chatSources || {}).filter(([,state]) => state !== 'available')
+    .map(([host,state]) => provider({provider:host}) +
+      (state === 'partial' ? ' · часть данных недоступна' : ' · нет данных'));
+}
+
+function chatSummary(frame, show) {
+  const panel = $('#chatPanel');
+  const chats = frame.chats || [];
+  const gaps = chatGaps(frame);
+  panel.hidden = !show || (!chats.length && !gaps.length);
+  panel.innerHTML = panel.hidden ? '' : `<div class="chatList">${chats.map(c =>
+    `<button type="button" class="chat" data-host="${c.provider}" data-chat="${c.key}" title="Посмотреть агентов чата">
+      ${chatIdentity(c)}${icon('right')}</button>`).join('')}</div>
+    ${gaps.length ? `<p>${esc(gaps.join('　 /　 '))}</p>` : ''}`;
+}
 
 function empty(glyph, title, description) {
   return `<div class="placeholder"><span class="emptyGlyph">${icon(glyph)}</span>
@@ -779,9 +817,11 @@ function boot() {
   $('#copyDetail').onclick = () => copy(fallback);
   $('#copySelected').onclick = () => copy([...chosen].join('\n'));
   $('#clearSelected').onclick = () => { chosen.clear(); renderTasks(); };
+  let lastTable;
   table.onchange = event => {
     const id = event.target.dataset.choose;
     if (!id) return;
+    lastTable = null;
     if (event.target.checked) chosen.add(id);
     else chosen.delete(id);
     for (const box of $$('#table [data-choose]')) box.checked = chosen.has(box.dataset.choose);
@@ -828,11 +868,15 @@ function boot() {
     itemRows = new Map(matches.map(t => [t.id,t]));
     groupsOnScreen = groups(matches, queue ? group.value : 'none');
     if (!matches.length) {
+      lastTable = null;
       table.innerHTML = !frame.version ? missing() : !rows.length ?
         empty('list', scoped || queue && chosenRun ? 'Нет задач у сессии' : 'В очереди нет задач', 'Данные на момент обновления.') :
         empty('search', 'Ничего не найдено', 'Измените запрос или выберите другой статус.');
       return;
     }
+    // A chat can change while every visible task stays the same. Keep focus and DOM nodes.
+    const signature = JSON.stringify([queue, current, group.value, groupsOnScreen, [...chosen]]);
+    if (signature === lastTable) return;
     function row(t) {
       const active = current && t.active;
       const label = active ? 'В работе' : current && t.owner && t.status === 'Ready' ? 'Взята' :
@@ -861,6 +905,7 @@ function boot() {
           </div></td></tr>` : '';
         return heading + tasks.map(row).join('');
       }).join('') + '</tbody></table>';
+    lastTable = signature;
   }
 
   function missing() {
@@ -875,13 +920,20 @@ function boot() {
     const byRun = new Map(frame.runs.map(r => [r.id, []]));
     for (const task of frame.tasks) byRun.get(ownerOf(task))?.push(task);
     const teams = frame.runs.filter(r => r.work);
-    const agents = view === 'agents' && teams.length;
+    const chats = current && frame.chatSources ? frame.chats : [];
+    const showChats = !pin && view === 'overview' && current && !!frame.chatSources;
+    chatSummary(frame, showChats);
+    const agents = view === 'agents' && (teams.length || chats.length);
     const other = $('#other');
     other.classList.toggle('teams', !!agents);
+    const gaps = current && view === 'agents' ? chatGaps(frame).join('　 /　 ') : '';
     if (agents) {
-      other.innerHTML = teams.map(r => `<article>
+      const warning = gaps ? `<p class="hostGap">${esc(gaps)}</p>` : '';
+      other.innerHTML = warning + chats.map(hostTeam).join('') + teams.map(r => `<article>
         <button class="link" data-target="${esc(r.id)}">${esc(r.objective || ref(r.id))} ${icon('arrow')}</button>
         ${sessionMap(r, byRun.get(r.id), current, inspected, mode === 'list')}</article>`).join('');
+    } else if (view === 'agents' && current && frame.chatSources) {
+      other.innerHTML = empty('bot', noTeam[1], gaps || 'Активных чатов с подтверждёнными данными нет. Для команд директора нужны --director и --run.');
     }
     const detailed = list.length === 1 && list[0].work;
     cards.classList.toggle('detailed', !!detailed);
@@ -899,14 +951,16 @@ function boot() {
     $('#back').hidden = !pin || view !== 'overview';
     $('#mode').hidden = !detailed && (!multiple || !!pin);
     cards.classList.toggle('compact', !single && mode === 'list');
-    $('#runTitle span').textContent = pin?.retired ? 'Последний снимок сессии' :
+    $('#runTitle span').textContent = showChats ? `Чаты проекта · ${chats.length}` : pin?.retired ? 'Последний снимок сессии' :
       single ? 'Сессия проекта' : 'Сессии проекта';
     $('#runFoot').textContent = !frame.version ? 'Ожидание данных' : pin?.retired ?
       'Сессии больше нет среди активных. Показаны последние известные задачи.' :
       pin ? 'Показаны только задачи выбранной сессии' :
+      showChats ? `Запуски Skill Tree · ${list.length}   /   Чат не всегда связан с задачей` :
       'Открытые сессии · ' + list.length + (list.length && current ? '     /     Выберите сессию для просмотра задач' : '');
     if (!list.length) {
       cards.innerHTML = !frame.version ? missing() :
+        showChats ? empty('branch', 'Нет открытых запусков Skill Tree', 'Чаты могут работать без запуска задачи из очереди.') :
         empty('branch', 'Нет открытых сессий', 'Когда начнётся работа, обновите снимок проекта.');
       return;
     }
@@ -1004,6 +1058,15 @@ function boot() {
     view = 'overview';
     select(link.dataset.target, inspected);
   };
+  $('#chatPanel').onclick = e => {
+    const button = e.target.closest('[data-chat]');
+    if (!button) return;
+    const id = button.dataset.chat;
+    $('nav [data-view="agents"]').click();
+    const card = $$('[data-chat-team]').find(el => el.dataset.chatTeam === id);
+    card?.focus();
+    card?.scrollIntoView({block:'nearest'});
+  };
   cards.onclick = e => {
     inspectAgent(e);
     const row = e.target.closest('[data-run]');
@@ -1096,6 +1159,7 @@ function boot() {
   }
 
   function resetQueue() {
+    lastTable = null;
     log.reset();
     route++;
     trail = null;

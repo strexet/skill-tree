@@ -7,6 +7,8 @@ python3 -B .skill-tree/monitor/serve.py "$PWD"
 python3 -B .skill-tree/monitor/serve.py "$project_a" "$project_b"
 ```
 
+The launcher includes [local Codex and Claude Code status](chats.md) by default. Add `--no-chats` to skip host metadata. Restart the server after changing the source checkout.
+
 Open the private loopback link printed by the foreground process. Keep the link out of chat, issue reports and shared logs. The page removes the credential from the address bar and uses tab-scoped session storage for reloads when available. Choose a project in the header. Each selection is limited to the [startup list](access.md). Titles can contain private text.
 
 Use the power button and confirm shutdown or press Ctrl+C in the terminal. The action stops the monitor and invalidates the link for every viewer. Skill Tree continues running. Closing a tab alone leaves the foreground listener idle. No installation, agent changes, background polling, browser extensions or provider credentials are needed.
@@ -15,9 +17,9 @@ Use the power button and confirm shutdown or press Ctrl+C in the terminal. The a
 
 The five tabs use Russian labels in the following order.
 
-- **Overview** shows open sessions, project totals and task headers. One open run gets a single card. A second run reveals a selector and a scrollable overview. More runs share the same project snapshot. Select a card to restrict the task panel. Choose **Back to sessions** to return. The summary always covers the project.
+- **Overview** shows local project chats above open workflow sessions, project totals and task headers. Choose a chat to inspect the corresponding team. The two counts can differ. One open run gets a single card. A second run reveals a selector and a scrollable overview. More runs share the same project snapshot. Select a workflow card to restrict the task panel. Choose **Back to sessions** to return. The summary always covers the project.
 - **Queue** shows the shared project inventory or the selected session. Search by title, ID, parent Pending ID, owner, topic or batch. Ready includes reserved and active tasks. A confirmed claim marks a taken task. A spinner requires current work evidence. A task may belong to several batches. Missing group keys remain separate.
-- **Agents** shows [selected Director teams](sessionmap.md) with confirmed assignments and peers. Core-only projects show the evidence gap.
+- **Agents** shows the available chat teams and [selected Director teams](sessionmap.md). Host links establish membership. Director assignments identify workflow peers and tasks. A chat without confirmed children still appears.
 - **Events** selects all open sessions, one run, one verified agent with confirmed children or one exact task across transfers. Press **Show events** to read the selected page. Session and agent details also open the matching scope directly.
 - **History** loads recent outcomes on request. Select a row to inspect checks, limitations and the timeline. Use the earlier records button to extend coverage. The standalone [six-scenario example](../examples/monitor/index.html) stays separate.
 
@@ -25,9 +27,9 @@ Click a title for one new observation. The desktop checks the full owner and ses
 
 Use ID buttons to copy full identifiers. Queue checkboxes only select IDs for copying. Selection survives filtering and deduplicates tasks across batches. Group actions copy the exact key or the visible member IDs. A denied clipboard request opens a manual selection. Switching projects clears local selections.
 
-The run registry supplies session identity. Trusted integrations can pass direct run-scoped [HostEvidence](identity.md) records to `create_server(roots, hosts=records)`. The command-line launcher has no such feed. An unknown provider stays unknown. No session inherits another session's provider.
+The run registry supplies session identity. Trusted integrations can pass direct run-scoped [HostEvidence](identity.md) records to `create_server(roots, hosts=records)`. The command-line launcher reads chat status separately and has no direct run attribution feed. An unknown provider stays unknown. No session inherits another session's provider.
 
-Open, change project or press **Refresh** for a [manual snapshot](updates.md). A successful refresh preserves the selection, filters, scroll position and layout within the project. If the inspected run disappears, the last confirmed rows remain visible as a snapshot until explicit navigation. Disappearance alone cannot prove success. No other session takes over the selection. A failed refresh displays stale data without active indicators. Failure before the first observation leaves the project empty. Use **Retry** after recovery. Hiding the document interrupts a pending browser read and pauses animations.
+Open, change project or press **Refresh** for a [manual snapshot](updates.md). A successful refresh preserves the selection, filters, scroll position and layout within the project. Unchanged task rows retain the existing table when only chat status changes. If the inspected run disappears, the last confirmed rows remain visible as a snapshot until explicit navigation. Disappearance alone cannot prove success. No other session takes over the selection. A failed refresh displays stale data without active indicators. Failure before the first observation leaves the project empty. Use **Retry** after recovery. Hiding the document interrupts a pending browser read and pauses animations.
 
 Drag the dotted grip to another panel or activate the grip by keyboard to swap with the next panel. Drag a separator or use arrows, Home and End on a focused separator. Double-click a separator for the default split. Expand and restore with the corner button. Reset the desktop with the circular arrow near the heading. Narrow screens stack the panels. The system reduced-motion setting replaces spinning indicators with dots.
 

@@ -9,7 +9,19 @@ from updates import Observer
 from history import History
 
 
-def create_server(roots, *, hosts=(), director=None, run_ids=(), usage=None):
+class ProjectActivity(Activity):
+    def __init__(self, director, selected, chats):
+        super().__init__(director, selected)
+        self.chats = chats
+
+    def read(self, project):
+        frame = super().read(project)
+        if self.chats is not None:
+            frame.update(self.chats.snapshot(project.root))
+        return frame
+
+
+def create_server(roots, *, hosts=(), director=None, run_ids=(), usage=None, chats=None):
     """Trusted integrations can bind prequalified usage indexes by canonical project path."""
     root = Path(__file__).resolve().parent
     assets = {'/': ('text/html', (root / 'desktop.html').read_bytes()),
@@ -19,7 +31,7 @@ def create_server(roots, *, hosts=(), director=None, run_ids=(), usage=None):
     records, selected = tuple(hosts), tuple(run_ids)
     for project in projects.values():
         project.hosts = records
-        project.presenter = Activity(director, selected)
+        project.presenter = ProjectActivity(director, selected, chats)
     indexes = {}
     if usage:
         from usage import UsageIndex
@@ -35,9 +47,14 @@ def main():
     parser.add_argument('projects', metavar='PROJECT', type=Path, nargs='+')
     parser.add_argument('--director', type=Path, help='Registered Director workspace for all selected projects')
     parser.add_argument('--run', action='append', default=[], metavar='DR-ID', help='Exact Director run ID, repeatable')
+    parser.add_argument('--no-chats', action='store_true', help='Skip local Codex and Claude Code metadata')
     args = parser.parse_args()
+    chats = None
+    if not args.no_chats:
+        from chats import ChatSources
+        chats = ChatSources()
     try:
-        server = create_server(args.projects, director=args.director, run_ids=args.run)
+        server = create_server(args.projects, director=args.director, run_ids=args.run, chats=chats)
     except (OSError, ValueError, RuntimeError):
         parser.error('Cannot open the local monitor. Check the physical project roots and local access.')
     print('Open the private local link. Press Ctrl+C to stop the monitor.', file=sys.stderr)
