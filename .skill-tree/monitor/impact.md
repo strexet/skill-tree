@@ -2,6 +2,42 @@
 
 **Keep continuous refresh disabled.** The [desktop](desktop.md) still takes explicit snapshots. The [baseline limits](../examples/monitor/baseline.md) apply unchanged. The study measures the integrated reader and browser with synthetic host records. The project workflow has no dependency on the study.
 
+## Large manual snapshots
+
+The [desktop](desktop.md) still requests a complete fresh observation. The browser compares current payloads without the queue revision before deciding whether to reuse panels. A new revision alone can leave all content identical. A changed chat, nested worker, coverage flag or assignment under the same revision forces normal rendering. Host child inspection and open journals retain separate refresh behavior. The loading rule now affects SVGs inside the refresh toolbar. Hiding the page pauses the animation targets without styling the whole task table.
+
+On macOS with isolated Chromium 159 at 1440 × 940, the [refresh probe](check-refresh.cjs) used 1,006 task headers, four runs and Codex and Claude Code records with two children each. A warm-up preceded 20 explicit reads of equivalent republished data. Eight pairs alternated the order of the previous desktop and the optimized build. System reduced motion isolated refresh work. The table shows medians of the eight run means. Each pair improved on all three time metrics.
+
+| Per refresh | Previous desktop | Optimized desktop |
+| --- | ---: | ---: |
+| Browser main-thread work | 16.33 ms | 11.12 ms |
+| Style recalculation | 4.82 ms | 0.68 ms |
+| Layout | 0.67 ms | 0.21 ms |
+| Child-list mutations inside the desk | 13 | 0 |
+
+Style and layout are parts of the main-thread measurement. Each pass still made 20 snapshot requests. A separate control alternating three and four runs triggered panel changes on every update. Chromium and WebKit checks cover a host-only update at the same queue revision, a task change, stale data and recovery. The [graph checks](check-graph.cjs) exercise both stable Director and snapshot-local host selections.
+
+### Complete viewer cost
+
+The **1% active target remains unmet**. Separate windows used the same mixed project with five explicit refreshes 12 seconds apart. Each window recorded five requests and five index reads. Figures include the browser process group and reader as percentages of one CPU core. Some isolated processes shared the test machine concurrently. The samples describe local costs and cannot establish a stable foreground improvement.
+
+| Chromium rendering mode | Source | Portable |
+| --- | ---: | ---: |
+| Apple M1 Max with Metal compositing | 5.11% | 5.23% |
+| Software compositing, both launch orders | 16.82–18.35% | 13.59–18.98% |
+| Software compositing with reduced motion | 0.76% | 0.75% |
+
+The two Metal control windows on the previous build spanned 5.15–7.25%. In separate 60-second portable windows on Metal, the visible animated scene used 6.71% and system reduced motion used 0.25%. Both windows had zero requests and zero index reads. The five seconds starting at a simulated page hide used 0.31–0.34% after the change and 2.05–2.09% before the change with Metal and normal motion. The separate 300-second idle control without chats or runs used 0.055% and made zero requests.
+
+Run the short probe and the browser assertions from a trusted checkout. Use the same probe and [mixed fixture](../tests/test-monitor-cpu.py) in a disposable copy of the comparison revision. The profile uses Chromium performance counters. The short probe cannot certify the combined CPU budget.
+
+```sh
+python3 -B .skill-tree/tests/test-monitor-cpu.py
+BROWSER_ENGINE=chromium node .skill-tree/monitor/check-refresh.cjs --profile
+BROWSER_ENGINE=chromium node .skill-tree/monitor/check-refresh.cjs
+BROWSER_ENGINE=webkit node .skill-tree/monitor/check-refresh.cjs
+```
+
 ## Work map follow-up
 
 The [work map](desktop.md) restores the motion in the approved design. A current visible task spins every 1.2 seconds. Working avatars move every two seconds, idle marks every three and link highlights every four. The browser recalculates geometry on layout changes. The map samples up to four short animated links of at most 236 pixels for composited marks. Other links use the original SVG dash animation. Animation adds no writer operations, provider calls, timers or snapshot requests.

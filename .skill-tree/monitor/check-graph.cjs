@@ -85,6 +85,11 @@ async function director({page, loc, change, update, url, shot, snapshots}) {
   await page.keyboard.press('Enter');
   assert.match(await loc('.inspection').innerText(),/Claude Code/);
   assert.equal(await loc('.lane.chosen:focus').count(),1);
+  const selected = await loc('.lane.chosen').elementHandle();
+  await update();
+  assert.ok(await selected.evaluate(node => node.isConnected && node.matches('.chosen')));
+  await selected.dispose();
+  await moving(page, '.flow', 'travel', 4000);
   await loc('#runs .expand').click();
   await aligned(page, map);
   await loc('#runs .expand').click();
@@ -96,7 +101,7 @@ async function director({page, loc, change, update, url, shot, snapshots}) {
   await aligned(page, map);
   assert.equal(await loc('.mapCanvas').evaluate(el => el.scrollWidth <= el.clientWidth), true);
   await shot('director-narrow');
-  assert.equal(snapshots(),1);
+  assert.equal(snapshots(),2);
   await change('busy');
   await update('stale');
   assert.equal(await loc('.spin,.flow,.sleep').count(),0);
@@ -124,6 +129,11 @@ async function teams({page, loc, change, update, url, shot, snapshots}) {
   await page.evaluate(() => { window.firstMap = document.querySelector('.mapCanvas'); });
   await update();
   assert.ok(await page.evaluate(() => window.firstMap === document.querySelector('.mapCanvas')));
+  await loc('#cards .lane.idle').click();
+  assert.match(await loc('.chosen').innerText(),/Reviewer/);
+  await update();
+  // Host children have positions, not stable cross-snapshot identities.
+  assert.equal(await loc('#cards .chosen,#cards .inspection').count(),0);
   const before = snapshots();
   await loc('#runs .expand').click();
   await aligned(page, map);

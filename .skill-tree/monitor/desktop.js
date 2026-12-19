@@ -49,6 +49,14 @@ function observe(previous, frame) {
   return {frame, pin, multiple: frame.runs.length > 1};
 }
 
+// Publication can change the version without changing the displayed data.
+// Host teams and assignments can also change independently of the queue.
+function samePanels(previous, next) {
+  const content = ({version, ...data}) => JSON.stringify(data);
+  return previous.status === 'current' && next.status === 'current' &&
+    content(previous) === content(next);
+}
+
 function icon(name) {
   return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="${name === 'gemini-cli' ? 'currentColor' : 'none'}"
     stroke="currentColor" stroke-width="${name === 'grip' ? 3 : 1.7}" stroke-linecap="round"
@@ -1256,25 +1264,27 @@ function boot() {
 
   function render(keepPanels = false) {
     const {frame, pin} = state;
+    const reuse = keepPanels && frame.version;
     const focused = document.activeElement;
-    const scroll = $$('.contents').map(el => [el, el.scrollTop, el.scrollLeft]);
+    const scroll = !reuse && $$('.contents').map(el => [el, el.scrollTop, el.scrollLeft]);
     const status = stopped ? 'stopped' : loading ? 'loading' : frame.status;
-    document.body.dataset.view = view;
     document.body.dataset.status = status;
     document.body.dataset.version = frame.version || '';
-    $('#heading').textContent = view === 'overview' && pin ? ref(pin.run.id) : names[view];
-    $('#total').hidden = !frame.version;
-    $('#total').textContent = frame.tasks.length;
-    $('#source').textContent = project.disabled ? '' : project.selectedOptions[0].textContent;
     $('#fresh').textContent = {loading:'Загрузка…', current:'Снимок в ' + updated,
       stale:'Данные устарели', unavailable:'Нет связи', stopped:'Остановлен'}[status];
+    $('.refreshTools').classList.toggle('loading', loading);
     refresh.disabled = stopped || !key;
     refresh.setAttribute('aria-disabled', loading || refresh.disabled);
     $('#stop').disabled = stopped || !key || loading;
     refresh.querySelector('span').textContent = ['unavailable','stale'].includes(status) ? 'Повторить' : 'Обновить';
     $('#notice').textContent = problem;
     $('#notice').hidden = !problem;
-    if (keepPanels && frame.version) return;
+    if (reuse) return;
+    document.body.dataset.view = view;
+    $('#heading').textContent = view === 'overview' && pin ? ref(pin.run.id) : names[view];
+    $('#total').hidden = !frame.version;
+    $('#total').textContent = frame.tasks.length;
+    $('#source').textContent = project.disabled ? '' : project.selectedOptions[0].textContent;
     layout(view);
     if (log.active() && !['events','history'].includes(view)) log.reset();
     if (!log.active() && ['events','history'].includes(view)) log.choose(view);
@@ -1403,6 +1413,7 @@ function boot() {
     log.cancel();
     loading = true;
     render(true);
+    let reuse = false;
     try {
       if (project.disabled) {
         const items = await post('/projects', request.signal);
@@ -1415,9 +1426,13 @@ function boot() {
       const frame = await post('/snapshot/' + project.value, request.signal);
       if (pending || document.hidden) return;
       if (!frame.version) throw new Error('No consistent snapshot');
-      if (inspected?.startsWith('host.')) inspected = null;
+      // Host child paths are positional and valid for this snapshot only.
+      // The journal has its own reads and cancellation state.
+      const hostSelection = inspected?.startsWith('host.');
+      const equivalent = !hostSelection && !log.active() && samePanels(state.frame, frame);
+      if (hostSelection) inspected = null;
       state = observe(state, frame);
-      if (frame.status === 'current' && chosen.size) {
+      if (!equivalent && frame.status === 'current' && chosen.size) {
         const ids = new Set(frame.tasks.map(t => t.id));
         for (const id of chosen) if (!ids.has(id)) chosen.delete(id);
       }
@@ -1427,6 +1442,7 @@ function boot() {
       } else {
         problem = 'Не удалось прочитать изменения. Показан последний доступный снимок.';
       }
+      reuse = equivalent;
     } catch {
       if (!pending) {
         const frame = state.frame;
@@ -1438,7 +1454,7 @@ function boot() {
       clearTimeout(timeout);
       request = null;
       loading = false;
-      render();
+      render(reuse);
       if (pending) {
         pending = false;
         load();
@@ -1518,5 +1534,5 @@ function boot() {
   visibility();
 }
 
-if (typeof module !== 'undefined') module.exports = {observe, inspect, groups, destination, sessionMap, hostTeam};
+if (typeof module !== 'undefined') module.exports = {observe, inspect, groups, destination, sessionMap, hostTeam, samePanels};
 else boot();
