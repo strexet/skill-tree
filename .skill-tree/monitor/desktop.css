@@ -56,7 +56,8 @@ main {display:flex; flex:1; min-height:0; flex-direction:column; padding-bottom:
 #fresh {font-size:13px; color:var(--muted); display:flex; align-items:center; gap:8px}
 #fresh::before,.phase::before,.tag::before,.key::before {content:""; display:inline-block; width:6px; height:6px; border-radius:50%; background:currentColor; flex:none}
 body[data-status=current] #fresh::before {color:var(--green)}
-body[data-status=loading] #refresh svg {animation:spin 1.15s linear infinite}
+/* Keep loading invalidation inside the toolbar, away from the task SVGs. */
+.refreshTools.loading #refresh svg {animation:spin 1.15s linear infinite}
 #notice {border:1px solid #57442c; color:#f6cb90; background:#241f19; border-radius:9px; margin-bottom:12px; padding:9px 14px; font-size:13px}
 .link {color:var(--green); font-size:13px}
 #desk {--wide:66%; --tall:60%; display:grid; grid-template-columns:calc(var(--wide) - 7px) 14px minmax(0,1fr);
@@ -238,7 +239,8 @@ dialog form {display:flex; justify-content:flex-end; gap:10px}
   *,*::before,*::after {animation:none!important; transition:none!important}
   .spin {border-right-color:var(--green); background:var(--green); width:8px; height:8px; vertical-align:0}
 }
-body.hidden *,body.hidden *::before,body.hidden *::after {animation-play-state:paused!important}
+/* Pause only animation targets. Avoid restyling every cell on a visibility change. */
+body.hidden :is(.spin,.flow,.sleep,.avatar svg,#refresh svg) {animation-play-state:paused!important}
 
 .k0 {--key:var(--green)}
 .k1 {--key:var(--blue)}

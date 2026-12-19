@@ -111,6 +111,9 @@ async function trial(kind, n, arm, block, smoke) {
         assert.deepEqual(frame.runs.map(r => r.provider),['codex','claude-code','gemini-cli','local-host'].slice(0,count));
         assert.equal(await page.locator('#cards .run').count(),count);
         if (count === 4) {
+          // A republished queue has a fresh revision but identical panel content.
+          const panels = await page.evaluateHandle(() => ['#cards .run','#counts .key',
+            '#table tbody tr','#session option','#scope option'].map(s => document.querySelector(s)));
           await window('active', async () => {
             for (let i=0; i<5; i++) {
               await delay(smoke ? 80 : 12000);
@@ -118,6 +121,11 @@ async function trial(kind, n, arm, block, smoke) {
               await refresh('active');
             }
           });
+          assert.ok(await panels.evaluate(nodes => nodes.every(node => node?.isConnected)));
+          await panels.dispose();
+          const {before:start, after:end} = row.windows.at(-1);
+          assert.equal(end.reader.index - start.reader.index, 5);
+          assert.equal(end.requests - start.requests, 5);
           await delay(1100);
           row.foreground = await page.evaluate(() => {
             const visible = document.querySelectorAll('#table .spin.onScreen').length;
