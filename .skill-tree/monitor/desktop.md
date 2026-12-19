@@ -43,6 +43,7 @@ Drag the dotted grip to another panel or activate the grip by keyboard to swap w
 - A local chat root uses the provider and safe display name. Nested cards identify roles and direct parents. Host positions expire on refresh. Local chat membership alone supplies no workflow ID, task, prompt, event stream or progress fraction.
 - A moving avatar and spinner mark reported work. An active supervisor or one that has picked up a team with a running child shows the control symbol. A question marks waiting. Sleeping letters indicate idle. Completion has a static check. Pickup without progress, stale evidence and unconfirmed states show no work animation. The legend counts agents per team.
 - The viewer aligns connectors with card centers after layout changes. The map animates the visible snapshot until the next observation. Motion makes no requests and verifies no new progress. Hidden pages pause motion. System reduced motion disables animation. See the [cost study](impact.md).
+- Scrolling past an avatar or status pauses the hidden indicator even if a card edge remains visible. A connector keeps moving while the middle crosses the panel, including when both cards are outside the view. A fully clipped connector pauses once the entire outline leaves the panel. Returning brings the highlight back into phase with the map.
 
 ## Reading previous work
 
@@ -76,6 +77,9 @@ BROWSER_ENGINE=chromium node .skill-tree/monitor/check-desktop.cjs
 python3 -B .skill-tree/tests/test-monitor-graph.py
 BROWSER_ENGINE=webkit node .skill-tree/monitor/check-graph.cjs
 BROWSER_ENGINE=chromium node .skill-tree/monitor/check-graph.cjs
+python3 -B .skill-tree/tests/test-monitor-motion.py
+BROWSER_ENGINE=webkit node .skill-tree/monitor/check-motion.cjs
+BROWSER_ENGINE=chromium node .skill-tree/monitor/check-motion.cjs
 python3 -B .skill-tree/tests/test-monitor-navigation.py
 BROWSER_ENGINE=webkit node .skill-tree/monitor/check-navigation.cjs
 python3 -B .skill-tree/tests/test-monitor-events.py

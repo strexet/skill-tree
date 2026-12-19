@@ -2,6 +2,29 @@
 
 **Keep continuous refresh disabled.** The [desktop](desktop.md) still takes explicit snapshots. The [baseline limits](../examples/monitor/baseline.md) apply unchanged. The study measures the integrated reader and browser with synthetic host records. The project workflow has no dependency on the study.
 
+## Motion between snapshots
+
+A large map can stay on screen while a whole stroke sits outside the panel. The viewer observes the bounds of each active link and the stationary containers for avatar and status motion. A visible middle segment keeps moving even with both endpoints outside the panel. Returning highlights follow the map clock. The observer runs on visibility changes with no animation loop in the application.
+
+The [motion check](check-motion.cjs) uses a [mixed project](../tests/test-monitor-cpu.py) with 1,006 headers, four runs and Codex and Claude Code records with two children each. For the long link case, replace the first team with 26 top-level agents, only the first working. Filter Pending to remove task spinners. Scroll the cards by 68% of map height to move the active stroke 310 pixels above the panel. Use 22% to see a crossing segment.
+
+The local measurements used isolated Chromium 159 at 1440 × 940 on Apple M1 Max with Metal compositing. The control uses the desktop from PR #144. After settling, sample process CPU time at both ends of each window. Divide by elapsed time for percentages of one core. The combined column includes the reader and all browser processes, including the renderer and GPU process. All windows had zero requests and zero index or history reads. The single-spinner control paused all other animations in the probe.
+
+| View | Seconds | Reader | Renderer | Combined |
+| --- | ---: | ---: | ---: | ---: |
+| Source, clipped link before | 60.0 | 0.0005% | 28.58% | 29.40% |
+| Source, clipped link after | 60.0 | 0.0005% | 0.24% | 0.28% |
+| Source, one spinner before | 60.0 | 0.0003% | 2.11% | 4.93% |
+| Source, visible before | 60.0 | 0.0004% | 3.28% | 7.60% |
+| Source, visible after | 60.0 | 0.0004% | 3.59% | 8.26% |
+| Portable, visible after | 60.0 | 0.0005% | 3.58% | 8.27% |
+| Portable, reduced motion after | 60.0 | 0.0006% | 0.24% | 0.28% |
+| Portable, simulated hidden tab after | 5.0 | 0.0032% | 0.31% | 0.54% |
+
+Eight additional pairs used the same browser and alternated the order of the two desktops. Each window covered 7.5 seconds of the visible graph after settling. Median combined CPU was 8.65% before and 8.05% after. The paired bootstrap 95% interval with 10,000 resamples for the difference of medians was -1.08 to +0.05 percentage points. The interval spans zero. The trials cannot establish a change in visible CPU.
+
+**The 1% active target remains unmet.** The large saving applies to the clipped stroke. Continuous visible movement alone exceeded the target on the test machine. System reduced motion and a simulated visibility event provide controls. Neither measurement qualifies operating system suspension, live provider cost or writer performance. The manual refresh policy and approved animation periods remain unchanged.
+
 ## Large manual snapshots
 
 The [desktop](desktop.md) still requests a complete fresh observation. The browser compares current payloads without the queue revision before deciding whether to reuse panels. A new revision alone can leave all content identical. A changed chat, nested worker, coverage flag or assignment under the same revision forces normal rendering. Host child inspection and open journals retain separate refresh behavior. The loading rule now affects SVGs inside the refresh toolbar. Hiding the page pauses the animation targets without styling the whole task table.
