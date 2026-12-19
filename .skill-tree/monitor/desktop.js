@@ -428,6 +428,13 @@ function sessionMap(run, tasks, options) {
   return workMap(root, nodes, options, notes.join(''));
 }
 
+// Include the mobile elbow and 3px for the moving cap. A horizontal path
+// alone has a zero-height bounding box in some browsers.
+function flowBounds(x, y, a, b, mid) {
+  const left = Math.min(x, a, mid), top = Math.min(y, b);
+  return {x:left - 3, y:top - 3, width:Math.max(x, a, mid) - left + 6, height:Math.abs(y - b) + 6};
+}
+
 // Measure actual ports after wrapping, panel resize and text zoom. No animation
 // frame loop: CSS moves the highlights, geometry changes only with layout.
 function connect(canvas) {
@@ -458,10 +465,36 @@ function connect(canvas) {
       flow.classList.add('flow');
       flow.style.animationDelay = -i * .6 + 's';
       lines.append(flow);
+      const bounds = document.createElementNS(wires.namespaceURI, 'rect');
+      bounds.setAttribute('fill', 'none');
+      for (const [key, value] of Object.entries(flowBounds(x, y, a, b, mid))) bounds.setAttribute(key, value);
+      lines.append(bounds);
     } else line.setAttribute('stroke-dasharray', '4 5');
     line.setAttribute('opacity', port.closest('.family').querySelector('.chosen') ? '1' : '.49');
   }
   wires.replaceChildren(lines);
+}
+
+const linkMarks = new WeakMap();
+const linkClock = new WeakMap();
+
+// A link may cross the panel while both cards are outside it. Pause only
+// when the entire stroke is clipped. Rejoin the map's phase on return.
+function linkVisibility(path, visible) {
+  if (path.classList.contains('clipped') === !visible) return;
+  path.classList.toggle('clipped', !visible);
+  const marks = linkMarks.get(path);
+  if (!visible) {
+    for (const motion of marks || []) motion.pause();
+    return;
+  }
+  const clock = linkClock.get(path.closest('.mapCanvas'));
+  if (!clock || document.hidden) return;
+  const start = marks ? clock.marks : clock.svg;
+  for (const motion of marks || path.getAnimations()) {
+    motion.currentTime = document.timeline.currentTime - start;
+    if (marks) motion.play();
+  }
 }
 
 // Match the 3px dash, round caps, 118px spacing and 236px travel in four
@@ -472,9 +505,22 @@ function highlights(canvas, reduced) {
     for (const motion of mark.getAnimations()) motion.cancel();
     mark.remove();
   }
-  const visible = canvas.classList.contains('onScreen') && !document.hidden && !reduced;
   const paths = canvas.querySelectorAll('path.flow');
-  if (!visible || paths.length > 4 || !Element.prototype.animate) return;
+  for (const path of paths) linkMarks.delete(path);
+  if (!canvas.classList.contains('onScreen') || reduced) {
+    linkClock.delete(canvas);
+    return;
+  }
+  // CSS pauses during a hidden tab. Composited marks are recreated on return.
+  const now = document.timeline.currentTime;
+  const clock = linkClock.get(canvas);
+  if (document.hidden) {
+    if (clock && clock.hidden == null) clock.hidden = now;
+    return;
+  }
+  const svg = clock?.hidden == null ? now : clock.svg + now - clock.hidden;
+  linkClock.set(canvas, {svg, marks:now});
+  if (paths.length > 4 || !Element.prototype.animate) return;
   for (const path of paths) {
     const length = path.getTotalLength();
     if (!length || length > 236) continue;
@@ -486,6 +532,8 @@ function highlights(canvas, reduced) {
     }
     const last = path.getPointAtLength(length);
     points.push({d:length, transform:`translate(${last.x - 2.325}px,${last.y - .825}px)`});
+    const marks = [];
+    linkMarks.set(path, marks);
     for (let start = -234.5; start < length; start += 118) {
       const frames = points.map(({d, transform}) => ({offset:(d - start) / 236, transform, opacity:1}))
         .filter(f => f.offset >= 0 && f.offset <= 1);
@@ -499,8 +547,10 @@ function highlights(canvas, reduced) {
       else frames[0].offset = 0;
       if (start + 236 > length) frames.push({...frames.at(-1),opacity:0}, {...frames.at(-1),offset:1,opacity:0});
       else frames.at(-1).offset = 1;
-      mark.animate(frames, {id:'travel', duration:4000, iterations:Infinity,
+      const motion = mark.animate(frames, {id:'travel', duration:4000, iterations:Infinity,
         delay:parseFloat(path.style.animationDelay) * 1000});
+      if (path.classList.contains('clipped')) motion.pause();
+      marks.push(motion);
     }
     path.classList.add('composite');
   }
@@ -516,6 +566,10 @@ function mapRenderer(panel) {
   const visibility = new IntersectionObserver(entries => {
     for (const {target, isIntersecting} of entries) {
       if (!target.isConnected) continue;
+      if (target.matches('.wires rect')) {
+        linkVisibility(target.previousElementSibling, isIntersecting);
+        continue;
+      }
       target.classList.toggle('onScreen', isIntersecting);
       if (target.matches('.mapCanvas')) highlights(target, reduced.matches);
     }
@@ -523,7 +577,9 @@ function mapRenderer(panel) {
   const sizes = new ResizeObserver(entries => {
     const canvases = new Set(entries.map(e => e.target.closest('.mapCanvas')));
     for (const canvas of canvases) if (canvas?.isConnected) {
+      for (const bounds of canvas.querySelectorAll('.wires rect')) visibility.unobserve(bounds);
       connect(canvas);
+      for (const bounds of canvas.querySelectorAll('.wires rect')) visibility.observe(bounds);
       highlights(canvas, reduced.matches);
     }
   });
@@ -542,7 +598,10 @@ function mapRenderer(panel) {
         sizes.observe(canvas);
         for (const card of canvas.querySelectorAll('.director,.lane')) sizes.observe(card);
       }
-      for (const lane of canvas.querySelectorAll('.working,.idle')) visibility.observe(lane);
+      // Observe stationary wrappers so the animation itself cannot trigger observation.
+      for (const part of canvas.querySelectorAll('.working,.idle,.working .avatar,.working .state,.idle .state')) {
+        visibility.observe(part);
+      }
     }
   };
 }
@@ -1534,5 +1593,5 @@ function boot() {
   visibility();
 }
 
-if (typeof module !== 'undefined') module.exports = {observe, inspect, groups, destination, sessionMap, hostTeam, samePanels};
+if (typeof module !== 'undefined') module.exports = {observe, inspect, groups, destination, sessionMap, hostTeam, samePanels, flowBounds};
 else boot();

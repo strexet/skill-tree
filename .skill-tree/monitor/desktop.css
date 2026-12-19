@@ -335,12 +335,15 @@ body.hidden :is(.spin,.flow,.sleep,.avatar svg,#refresh svg) {animation-play-sta
 .wires path {fill:none; stroke-width:1.65}
 .wires .flow {stroke-linecap:round; stroke-dasharray:3 115}
 .mapCanvas.onScreen .flow:not(.composite) {animation:travel 4s linear infinite}
+.mapCanvas.onScreen .flow.clipped {animation-play-state:paused}
 .flow.composite {opacity:0}
 .highlight {position:absolute; left:0; top:0; z-index:-1; pointer-events:none; width:4.65px; height:1.65px; border-radius:3px}
 .lane .spin {width:12px; height:12px; border-width:1.8px; margin:0}
 .sleep {font:bold 12px/1 var(--mono); letter-spacing:-1px}
 .lane.onScreen .sleep {animation:rest 3s ease-in-out infinite}
 .lane.working.onScreen .avatar svg {animation:work 2s ease-in-out infinite}
+.lane.onScreen .avatar:not(.onScreen) svg,
+.lane.onScreen .state:not(.onScreen) :is(.spin,.sleep) {animation-play-state:paused}
 @keyframes travel {to {stroke-dashoffset:-236}}
 @keyframes work {50% {transform:translateY(-2px) rotate(5deg)}}
 @keyframes rest {50% {transform:translateY(-2px); opacity:.65}}
