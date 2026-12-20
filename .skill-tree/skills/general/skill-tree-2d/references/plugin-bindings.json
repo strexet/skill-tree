@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "1822f7924f6727b7d19e58e9a3a055846e0fbec22defd9747ce37f64ef6e4ef1",
+  "identity": "2618ddb05ac4dc833af586bd56b36414fef0f3e9022a7a9086fc4ff02fb3a9d3",
   "operation": "skill-tree-2d",
   "operations": {
     "skill-tree-2d": {
@@ -3841,7 +3841,7 @@
   "owned_resources": {
     "SKILL.md": "d56df87a15cb9a69e78e0664814efcf9ad2573eae85be4bde53cde41d956bbae",
     "agents/openai.yaml": "d6be466e778987f86b517a6c0746eeb3f88653aee8cd21b7a89862524a69e6fb",
-    "references/2d-workflow.md": "e1e31fdbff41c4855546abf80964cf2862689da7b258237df72c03a661f320ae",
+    "references/2d-workflow.md": "2f6c338c2b861908d748c4c4c00520dd9dd7af3d232d3c13b8d63cbf740c836c",
     "references/decision-governance.md": "3ca8f64b9be365de20a62f2f31687332bc780cda08d76e37c3fbb232d29d0772",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "dae60c40b6ea391bf8596b77af2a08551c14d8c5da1fa4fdd2c8748209f37fb4",
@@ -3863,7 +3863,8 @@
     "scripts/2d-series.py": "d502ac50147ce62ab35eec4c38fcdb7ad53b9c051a496fa55a40a0eb801e3a78",
     "scripts/2d-sources.py": "7a7f211b3a5980027e14def8ba378c616c6461805a2be444c6e6f1862c76f384",
     "scripts/2d-style.py": "2c027f85a93ca846111d5f98033b8032a88c4879a7c4933ec0748d3b56159342",
-    "scripts/2d-workflow.py": "20a191a9df4de96cf75a62d4104f842ac3429f15ce6e2f12f7f49b028e784182",
+    "scripts/2d-tracks.py": "0805d58f8f1e8bdc5389b6b0794bb793bb5285ab3f678da279e7487f3c6cfc84",
+    "scripts/2d-workflow.py": "c4928c31456e6faa5514b73e1ecb729b87c64688228d36e7806bebab8eef63d4",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",

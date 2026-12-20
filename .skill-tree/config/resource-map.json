@@ -43,7 +43,8 @@
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
-      "2d-animation.py": "common/scripts/2d-animation.py"
+      "2d-animation.py": "common/scripts/2d-animation.py",
+      "2d-tracks.py": "common/scripts/2d-tracks.py"
     }
   },
   "skill-tree-2d-animate": {
@@ -90,7 +91,8 @@
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
-      "2d-animation.py": "common/scripts/2d-animation.py"
+      "2d-animation.py": "common/scripts/2d-animation.py",
+      "2d-tracks.py": "common/scripts/2d-tracks.py"
     }
   },
   "skill-tree-2d-create": {
@@ -137,7 +139,8 @@
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
-      "2d-animation.py": "common/scripts/2d-animation.py"
+      "2d-animation.py": "common/scripts/2d-animation.py",
+      "2d-tracks.py": "common/scripts/2d-tracks.py"
     }
   },
   "skill-tree-2d-edit": {
@@ -184,7 +187,8 @@
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
-      "2d-animation.py": "common/scripts/2d-animation.py"
+      "2d-animation.py": "common/scripts/2d-animation.py",
+      "2d-tracks.py": "common/scripts/2d-tracks.py"
     }
   },
   "skill-tree-2d-review": {
@@ -231,7 +235,8 @@
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
-      "2d-animation.py": "common/scripts/2d-animation.py"
+      "2d-animation.py": "common/scripts/2d-animation.py",
+      "2d-tracks.py": "common/scripts/2d-tracks.py"
     }
   },
   "skill-tree-2d-stylize": {
@@ -278,7 +283,8 @@
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
-      "2d-animation.py": "common/scripts/2d-animation.py"
+      "2d-animation.py": "common/scripts/2d-animation.py",
+      "2d-tracks.py": "common/scripts/2d-tracks.py"
     }
   },
   "skill-tree-3d": {
