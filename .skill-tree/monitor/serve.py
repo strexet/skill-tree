@@ -50,26 +50,50 @@ def create_server(roots, *, hosts=(), director=None, run_ids=(), usage=None, cha
     return server
 
 
-def main():
-    if sys.argv[1:] == ['--guide']:
+def current_project():
+    here = Path.cwd()
+    for root in (here, *here.parents):
+        if (root / '.skill-tree').exists() or (root / '.git').exists():
+            return root
+    return here
+
+
+def main(argv=None, *, opener=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv == ['--guide']:
         print(resource('delivery.md').decode('utf-8'), end='')
         return
-    parser = argparse.ArgumentParser(description=__doc__, epilog='Use --guide alone for offline instructions.')
-    parser.add_argument('projects', metavar='PROJECT', type=Path, nargs='+')
+    parser = argparse.ArgumentParser(prog='skill-tree monitor' if opener else None,
+                                     description=__doc__, epilog='Use --guide alone for offline instructions.')
+    if opener:
+        parser.add_argument('--no-open', action='store_true', help='Print the private link without opening Safari')
+    parser.add_argument('projects', metavar='PROJECT', type=Path, nargs='*' if opener else '+',
+                        help='Canonical project roots' + (' (default: nearest project)' if opener else ''))
     parser.add_argument('--director', type=Path, help='Registered Director workspace for all selected projects')
     parser.add_argument('--run', action='append', default=[], metavar='DR-ID', help='Exact Director run ID, repeatable')
     parser.add_argument('--no-chats', action='store_true', help='Skip local Codex and Claude Code metadata')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     chats = None
     if not args.no_chats:
         from chats import ChatSources
         chats = ChatSources()
     try:
+        if opener:
+            args.projects = args.projects or [current_project()]
+            if any(not (root / '.skill-tree/documents/future.json').is_file() for root in args.projects):
+                parser.error('No Skill Tree queue found. Run inside a project or pass the main project root.')
         server = create_server(args.projects, director=args.director, run_ids=args.run, chats=chats)
     except (OSError, ValueError, RuntimeError):
         parser.error('Cannot open the local monitor. Check the physical project roots and local access.')
-    print('Open the private local link. Press Ctrl+C to stop the monitor.', file=sys.stderr)
-    print(server.origin + '/#' + server.key, flush=True)
+    url = server.origin + '/#' + server.key
+    if opener and not args.no_open and opener(url):
+        print('Monitor opened in Safari. Press Ctrl+C to stop the monitor.', file=sys.stderr)
+    else:
+        if opener and not args.no_open:
+            print('Could not open Safari automatically.', file=sys.stderr)
+        print('Open the private local link. Press Ctrl+C to stop the monitor.', file=sys.stderr)
+        print(url, flush=True)
     server.run()
 
 

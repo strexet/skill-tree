@@ -1,0 +1,38 @@
+#!/usr/bin/env -S python3 -IB
+"""Launch Skill Tree tools from a trusted checkout, independent of the current project."""
+import argparse
+from pathlib import Path
+import subprocess
+import sys
+
+
+def open_monitor(url):
+    """Send only the server-generated loopback URL to Safari via standard input."""
+    if sys.platform != 'darwin':
+        return False
+    # Launch Services avoids browser automation permissions and shell arguments.
+    script = '''
+        ObjC.import('AppKit')
+        const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile
+        const url = $.NSURL.URLWithString($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding))
+        const ok = $.NSWorkspace.sharedWorkspace
+            .openURLsWithAppBundleIdentifierOptionsAdditionalEventParamDescriptorLaunchIdentifiers(
+                $.NSArray.arrayWithObject(url), "com.apple.Safari", 0, $(), Ref())
+        if (!ok) throw Error("Cannot open Safari")
+    '''
+    try:
+        result = subprocess.run(['/usr/bin/osascript', '-l', 'JavaScript', '-e', script],
+                                input=url, text=True, timeout=5,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('command', choices=['monitor'], help='Open the local project monitor')
+    parser.parse_args(sys.argv[1:2])
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from serve import main
+    main(sys.argv[2:], opener=open_monitor)
