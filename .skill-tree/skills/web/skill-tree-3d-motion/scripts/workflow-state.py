@@ -9082,6 +9082,11 @@ def worker_commit_model(run, progress):
     return {'kind':kind,'instruction':WORKER_COMMIT_MODELS[kind]}
 
 
+def validates_source_inputs(store):
+    declaration = store.base / 'config/repository.json'
+    return declaration.is_file() and json.loads(declaration.read_text()).get('role') == 'source'
+
+
 def focused_worker_brief(store, state, task, checks):
     """Project the exact implementation handoff without preparing or launching checks."""
     run = state['active_run']
@@ -9103,6 +9108,11 @@ def focused_worker_brief(store, state, task, checks):
         'commit_model': worker_commit_model(run, progress),
         'checks': [],
     }
+    if validates_source_inputs(store):
+        brief['before_implemented'] = (
+            'In the task checkout, run npm run sync for package changes. For canonical edits, '
+            'run python3 -B .skill-tree/common/scripts/workflow-state.py manifest . --apply '
+            'and review the generated diff before implemented.')
     try:
         profile, profile_path, profile_hash = verified_recipe_profile(store,state,require_pin=True)
     except WorkerProfileAdmissionRequired as error:
@@ -9891,8 +9901,7 @@ def begin_task(store,payload):
         store.save(text,state);return result
 
 def validate_changed_sources(store, paths):
-    declaration=store.base/'config/repository.json'
-    if not declaration.is_file() or json.loads(declaration.read_text()).get('role')!='source':
+    if not validates_source_inputs(store):
         return
     rules=owned_module('skill_tree_document_rules',Path(__file__).with_name('validate-document-rules.py'))
     try:

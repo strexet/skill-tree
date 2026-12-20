@@ -112,4 +112,4 @@ Use identical required assertions, environment, selected check inputs, effective
 
 ## Validate changed source inputs
 
-Source repository candidates require valid owned names, document rules and current registered digests. Refresh the source manifest after synchronization. Inspect a due completed prerequisite with run-check action inspect and the original run, task and check identifiers. Reconcile stale attempts before preparing replacements.
+Source repository candidates require valid owned names, document rules and current registered digests. Before `implemented`, work in the task checkout. For package changes, run `npm run sync`. After canonical changes, including new scripts and documents, run `python3 -B .skill-tree/common/scripts/workflow-state.py manifest . --apply`. Review the diff and include the changed generated files in the handoff. Keep the canonical queue unchanged during regeneration. Inspect a due completed prerequisite with run-check action inspect and the original run, task and check identifiers. Reconcile stale attempts before preparing replacements.
