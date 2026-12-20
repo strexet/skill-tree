@@ -5571,7 +5571,9 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
     delivery = run['delivery']
     record = delivery.get('worktree_cleanup', {})
     if record.get('status') == 'removed':
-        return replay_worktree_cleanup(record,external_removal,archive)
+        result = replay_worktree_cleanup(record,external_removal,archive)
+        workspaces.retire_removed_locator(store.root, run)
+        return result
     original = record.get('attempt')
 
     def persist(status, reason=None, *, removal=None, ignored=None):
@@ -5593,6 +5595,9 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
                 run['workspace_state']='removed'
             state['run_registry']['runs'][run['id']] = run
             store.save(store.text(), state, update_navigation=False)
+        if status == 'removed':
+            # A crash after the save leaves the key for the replay to drop.
+            workspaces.retire_removed_locator(store.root, run)
         record = result
         return result
 
@@ -5747,7 +5752,10 @@ def cleanup_controller_worktree(store,payload=None):
         raise WorkflowError('Only a closed or superseded publication requires an explicit retirement archive')
     previous = run['delivery'].get('worktree_cleanup', {})
     if previous.get('status') == 'removed':
-        return replay_worktree_cleanup(previous,external_removal,archive)
+        result = replay_worktree_cleanup(previous,external_removal,archive)
+        with store.lock():
+            workspaces.retire_removed_locator(store.root, store.load()['active_run'])
+        return result
     try:
         scope = cleanup_delivery_scope(store, run, archive)
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired):

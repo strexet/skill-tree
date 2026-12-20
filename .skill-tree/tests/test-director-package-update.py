@@ -650,5 +650,37 @@ class UpdateTransactionTests(UpdateTransactionFixture):
         self.assertEqual({root:self.profile(root) for root in old},old)
         self.assertFalse((self.service/'.skill-tree/installation/.journal.json').exists())
 
+class RetiredPublicationIdleTests(unittest.TestCase):
+    """Check the idle gate with synthetic closed and superseded run records."""
+
+    def run_record(self, status='closed', retired=True, **delivery):
+        scope = {'disposition': 'closed', 'merge_commit': None, 'source_ref': 'refs/heads/bugfix/example',
+                 'archive': {'kind': 'bundle', 'request_sha256': 'a' * 64, 'sha256': 'b' * 64}}
+        cleanup = {'status': 'removed', 'attempt': {'id': 'attempt', 'scope': scope, 'locator_sha256': 'c' * 64}}
+        return {'id': 'WR-00000000-0000-4000-8000-000000000001', 'phase': 'completed',
+                'workspace_state': 'removed' if retired else 'ready',
+                'delivery': {'implementation': 'completed', 'status': status, 'publication': 'pub.json',
+                             'merge_commit': None, 'order_completed': False,
+                             **({'worktree_cleanup': cleanup} if retired else {}), **delivery}}
+
+    def state(self, run):
+        return {'active_run': None, 'task_progress': {},
+                'run_registry': {'claims': {}, 'resources': {}, 'runs': {run['id']: run}}}
+
+    def test_retired_closed_or_superseded_run_is_idle(self):
+        U.assert_idle(self.state(self.run_record()))
+        U.assert_idle(self.state(self.run_record('superseded', superseded_by={'publication': 'next.json'})))
+
+    def test_unretired_or_merged_claim_holds_with_the_exact_reason(self):
+        with self.assertRaisesRegex(U.UpdateHold, 'delivery.status=closed awaits worktree retirement'):
+            U.assert_idle(self.state(self.run_record(retired=False)))
+        with self.assertRaisesRegex(U.UpdateHold, 'superseded awaits worktree retirement'):
+            U.assert_idle(self.state(self.run_record('superseded')))
+        with self.assertRaisesRegex(U.UpdateHold, 'awaits worktree retirement'):
+            U.assert_idle(self.state(self.run_record(order_completed=True)))
+        with self.assertRaisesRegex(U.UpdateHold, 'awaits worktree retirement'):
+            U.assert_idle(self.state(self.run_record(merge_commit='d' * 40)))
+
+
 if __name__ == '__main__':
     unittest.main()
