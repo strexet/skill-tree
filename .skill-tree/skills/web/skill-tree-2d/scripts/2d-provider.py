@@ -236,6 +236,8 @@ def repair_target(plan):
 
 
 def source_pins_current(root, spec, findings, sources):
+    if "operation" in spec:
+        spending_scope(root, spec, findings, sources)
     if "repair_clearance" in spec:
         pin = spec["repair_plan"]
         record = findings.repair_record(root, pin, "repair plan", sources)
@@ -333,6 +335,11 @@ def reopen(root, path, attempt, findings, sources):
         except (OSError, ValueError) as error:
             issues.append(str(error))
     outcome_path = path / "outcome.json"
+    if (path / "settled.json").exists():
+        if outcome_path.exists():
+            record["interruption"], evidence["interruption"] = read_attempt_record(
+                root, outcome_path, "original interruption", sources)
+        outcome_path = path / "settled.json"
     if outcome_path.is_file():
         outcome, evidence["outcome"] = read_attempt_record(root, outcome_path, "provider outcome", sources)
         sources.require(outcome.get("kind") == "2d-provider-outcome" and outcome.get("attempt") == attempt
@@ -340,6 +347,13 @@ def reopen(root, path, attempt, findings, sources):
                         and outcome.get("status") in STATES and isinstance(outcome.get("outputs"), list)
                         and "dispatch" in record and outcome.get("dispatch_sha256") == evidence["dispatch"]["sha256"],
                         "Provider outcome does not match the prepared attempt and its exact dispatch")
+        if outcome_path.name == "settled.json":
+            evidence["resolution"] = outcome["resolution"]
+            proof = findings.repair_record(root, evidence["resolution"], "provider reconciliation", sources)
+            sources.require(outcome["prior"] == evidence.get("interruption") and proof["dispatch"] == evidence["dispatch"]
+                            and proof["result"]["status"] == outcome["status"]
+                            and proof["result"].get("outputs", []) == [item["path"] for item in outcome["outputs"]],
+                            "Reconciliation or interruption evidence changed")
         for item in outcome["outputs"]:
             try:
                 findings.pinned(root, item, "provider output", sources)
@@ -348,12 +362,156 @@ def reopen(root, path, attempt, findings, sources):
         record.update(status=outcome["status"], outcome=outcome)
     else:
         record["status"] = "in-progress-or-interrupted" if "dispatch" in record else "prepared"
+    for action, state in (("cancel", "cancelled"), ("reject", "rejected")):
+        if (path / (action + ".json")).is_file():
+            proof, pin = read_attempt_record(root, path / (action + ".json"), action, sources)
+            sources.require(proof["evidence"] == evidence and proof["request_sha256"] == record["request_sha256"],
+                            "Disposition no longer matches attempt history")
+            evidence[action] = pin
+            record.update(status=state, reason=proof["reason"])
     if issues:
         record.update(status="stale", issues=issues)
     return record | {"evidence": evidence}
 
 
+
+def spending_scope(root, spec, findings, sources):
+    """Match the normalized, preflighted request against one owner-authorized operation."""
+    scope = spec["operation"]
+    require = sources.require
+    require(isinstance(scope, dict) and set(scope) == {"authorization", "lane", "retry_of"}
+            and sources.identifier(scope["lane"]) and (scope["retry_of"] is None or sources.identifier(scope["retry_of"])),
+            "Specify an operation grant, work lane and previous attempt if retrying")
+    grant = findings.repair_record(root, scope["authorization"], "operation permission", sources)
+    limits = {"attempts", "parallel", "stop_after", "units", "per_attempt"}
+    require(set(grant) == limits | {"kind", "operation", "owner", "lanes", "unit"}
+            and grant["kind"] == "owner-generation-budget"
+            and all(sources.identifier(grant[k]) for k in ("operation", "owner", "unit"))
+            and all(type(grant[k]) is int and grant[k] > 0 for k in limits)
+            and grant["parallel"] <= grant["attempts"] and isinstance(grant["lanes"], dict)
+            and all(sources.identifier(k) and isinstance(v, list) and v and all(map(sources.identifier, v))
+                    for k, v in grant["lanes"].items()), "Use a bounded owner generation grant")
+    keys = [key for choices in grant["lanes"].values() for key in choices]
+    digest = sources.digest(encode({k: v for k, v in spec.items() if k != "operation"}))
+    require(len(keys) == len(set(keys)) and digest in grant["lanes"].get(scope["lane"], []),
+            "Authorize the exact current method, provider settings and inputs")
+    path = sources.local_path(root, sources.INDEX + "/operations/" +
+                              sources.identity_key(grant["operation"], "operation"), "operation")
+    return grant, path, digest
+
+
+def transaction(root, sources):
+    # Serialize short local decisions, never the provider call. SQLite releases the lock on process exit.
+    import sqlite3
+    from contextlib import contextmanager, closing
+
+    @contextmanager
+    def guard():
+        path = sources.local_path(root, sources.INDEX + "/attempt-lock.sqlite", "attempt lock")
+        with closing(sqlite3.connect(path, timeout=30)) as db:
+            db.execute("BEGIN IMMEDIATE")
+            yield
+    return guard()
+
+
+def accounting(record):
+    outcome = record.get("outcome", {})
+    usage = (record.get("interruption", {}).get("usage") or {}) | (outcome.get("usage") or {})
+    elapsed = None
+    if "dispatch" in record and "ended_at" in outcome:
+        elapsed = max(0, round((datetime.fromisoformat(outcome["ended_at"]) -
+                               datetime.fromisoformat(record["dispatch"]["dispatched_at"])).total_seconds() * 1000))
+    return dict(attempt_ms=elapsed, provider_ms=outcome.get("duration_ms"), local_ms=record.get("dispatch", {}).get("local_ms"),
+                agent_ms=usage.get("agent_ms"), tokens=usage.get("tokens"), spend=usage.get("spend"),
+                interrupted_usage=record.get("interruption", {}).get("usage"),
+                unmatched={k: v for k, v in usage.items() if k not in ("agent_ms", "tokens", "spend")})
+
+
+def reservations(root, spec, findings, sources):
+    grant, directory, digest = spending_scope(root, spec, findings, sources)
+    scope = spec["operation"]
+    slots = []
+    for path in sorted(directory.glob("slot-*.json")):
+        slot = sources.object_record(path.read_bytes(), "reservation")
+        sources.require(slot["authorization"] == scope["authorization"], "Operation budget changed")
+        attempt = slot["attempt"]
+        row = reopen(root, attempt_dir(root, attempt, sources), attempt, findings, sources)
+        sources.require(row["request_sha256"] == slot["request_sha256"] and row["status"] != "stale",
+                        "Reconcile changed evidence before reserving another attempt")
+        slots.append(dict(slot, status=row["status"], observed=accounting(row)))
+    return grant, directory, digest, slots
+
+
+def reserve(root, path, record, findings, sources):
+    spec = record["request"]
+    if "operation" not in spec:
+        return
+    scope = spec["operation"]
+    grant, directory, digest, slots = reservations(root, spec, findings, sources)
+    active = [s for s in slots if s["status"] != "cancelled"]
+    require = sources.require
+    require(not any(s["status"] in ("interrupted", "prepared") for s in active),
+            "Reconcile interrupted effects or cancel the incomplete reservation first")
+    require(sum(s["status"] == "in-progress-or-interrupted" for s in active) < grant["parallel"],
+            "Parallel limit reached. Reconcile outstanding work")
+    prior = [s for s in active if s["lane"] == scope["lane"]]
+    require(not prior or prior[-1]["status"] in ("failed", "rejected"),
+            "Reopen the existing result or reconcile outstanding effects before retry")
+    require(scope["retry_of"] == (prior[-1]["attempt"] if prior else None),
+            "Retry only the most recent rejected or failed attempt")
+    require(sum(s["method"] == digest for s in prior) < grant["stop_after"],
+            "Repeated failure limit reached. Select an authorized alternative")
+    units = sum(max(grant["per_attempt"], s["observed"]["spend"] or grant["per_attempt"]) for s in active)
+    require(len(active) < grant["attempts"] and units + grant["per_attempt"] <= grant["units"],
+            "Operation budget exhausted. Obtain additional authorization")
+    slot = dict(scope, method=digest, attempt=record["attempt"], request_sha256=record["request_sha256"])
+    sources.publish_record(directory / f"slot-{len(slots):09}.json", slot)
+
+
 def claim(root, path, record, reference, executor, findings, sources):
+    started = time.monotonic()
+    with transaction(root, sources):
+        sources.require(not (path / "cancel.json").exists(), "Attempt was cancelled")
+        return dispatch_once(root, path, record, reference, executor, findings, sources, started)
+
+
+def disposition(root, request, path, images, findings, sources):
+    action = request["action"]
+    with transaction(root, sources):
+        row = reopen(root, path, request["attempt"], findings, sources)
+        sources.require(row["request_sha256"] == request["request_sha256"], "Wrong attempt identity")
+        if action == "account":
+            report = dict(status=row["status"], observed=accounting(row))
+            if "operation" in row["request"]:
+                grant, _, _, slots = reservations(root, row["request"], findings, sources)
+                totals = {}
+                for key in ("tokens", "spend"):
+                    values = [s["observed"][key] for s in slots if s["status"] != "cancelled"]
+                    totals[key] = sum(values) if values and None not in values else None
+                report.update(unit=grant["unit"], reservations=slots, totals=totals)
+            return report
+        if action == "reconcile":
+            sources.require(row["status"] in ("interrupted", "in-progress-or-interrupted"),
+                            "Reconcile only an unresolved dispatch")
+            proof = findings.repair_record(root, request["evidence"], "provider reconciliation", sources)
+            sources.require(set(proof) == {"kind", "dispatch", "result"} and proof["kind"] == "provider-reconciliation"
+                            and proof["dispatch"] == row["evidence"]["dispatch"] and isinstance(proof["result"], dict)
+                            and proof["result"].get("status") in ("succeeded", "failed"),
+                            "Reconciliation must settle the original dispatch")
+            known = row.get("outcome", {}).get("usage") or {}
+            reported = proof["result"].get("usage") or {}
+            sources.require(isinstance(reported, dict) and all(known[k] == reported[k] for k in known.keys() & reported.keys()),
+                            "Resolve conflicting usage before settling the dispatch")
+            return record_outcome(root, path, row, proof["result"], row["dispatch"]["executor"],
+                                  images, findings, sources, resolution=request["evidence"])
+        expected = "prepared" if action == "cancel" else "succeeded"
+        sources.require(row["status"] == expected and sources.identifier(request["reason"]),
+                        "Cancel only unclaimed work or reject a current successful result with a reason")
+        sources.publish_record(path / (action + ".json"), dict(request, evidence=row["evidence"]))
+        return reopen(root, path, request["attempt"], findings, sources)
+
+
+def dispatch_once(root, path, record, reference, executor, findings, sources, started):
     sources.require(sources.identifier(reference), "Dispatch requires a traceable executor reference")
     sources.require(not dispatch_file(path).exists(), "Provider attempt was already dispatched. Reopen the exact attempt.")
     spec = record["request"]
@@ -364,6 +522,7 @@ def claim(root, path, record, reference, executor, findings, sources):
               for row in spec["images"]]
     execution = spec | {"images": inputs}
     # Keep local plan and permission evidence out of the provider payload.
+    execution.pop("operation", None)
     execution.pop("subject_origin", None)
     execution.pop("style_approval", None)
     execution.pop("repair_clearance", None)
@@ -376,7 +535,8 @@ def claim(root, path, record, reference, executor, findings, sources):
         if spec[key] is not None:
             execution[key] = staged_input(root, directory, spec[key], key, findings, sources)
     source_pins_current(root, execution, findings, sources)
-    proof = {"attempt": record["attempt"], "request_sha256": record["request_sha256"], "executor": executor,
+    reserve(root, path, record, findings, sources)
+    proof = {"local_ms": round((time.monotonic()-started)*1000), "attempt": record["attempt"], "request_sha256": record["request_sha256"], "executor": executor,
              "dispatched_at": now(), "executor_reference": reference, "execution": execution,
              "execution_sha256": sources.digest(encode(execution))}
     with tempfile.TemporaryDirectory(dir=path) as temp:
@@ -389,7 +549,7 @@ def claim(root, path, record, reference, executor, findings, sources):
     return proof
 
 
-def record_outcome(root, path, record, response, executor, images, findings, sources):
+def record_outcome(root, path, record, response, executor, images, findings, sources, resolution=None):
     dispatch, dispatch_pin = read_dispatch(root, path, record, sources)
     sources.require(dispatch["executor"] == executor, "Provider response must use the original dispatch channel")
     fields = {"status", "outputs", "reference", "usage", "duration_ms", "message"}
@@ -416,7 +576,13 @@ def record_outcome(root, path, record, response, executor, images, findings, sou
     sources.require(duration is None or type(duration) is int and duration >= 0, "Invalid provider duration")
     outcome = {"kind": "2d-provider-outcome", "attempt": record["attempt"], "request_sha256": record["request_sha256"],
                "dispatch_sha256": dispatch_pin["sha256"], **response, "outputs": pins}
-    sources.publish_record(path / "outcome.json", outcome)
+    dest = path / ("settled.json" if resolution else "outcome.json")
+    if resolution:
+        outcome.update(resolution=resolution, prior=record["evidence"].get("outcome"))
+    else:
+        sources.require(not (path / "settled.json").exists(), "Already reconciled")
+    outcome["ended_at"] = sources.object_record(dest.read_bytes(), "prior result").get("ended_at") if dest.exists() else now()
+    sources.publish_record(dest, outcome)
     return reopen(root, path, record["attempt"], findings, sources)
 
 
@@ -473,6 +639,22 @@ def run_command(adapter, root, payload, timeout):
             process.stdout.close()
 
 
+def uncertain_result(response, reference, message, duration=None):
+    """Preserve provider receipts even if local validation fails after dispatch."""
+    response = response if isinstance(response, dict) else {}
+    reported = response.get("reference")
+    result = dict(status="interrupted", message=message, reference=reported if isinstance(reported, str)
+                  and reported.strip() else reference)
+    elapsed = response.get("duration_ms", duration)
+    if type(elapsed) is int and elapsed >= 0:
+        result["duration_ms"] = elapsed
+    usage = response.get("usage")
+    if isinstance(usage, dict):
+        result["usage"] = {k: v for k, v in usage.items()
+                           if type(v) in (float, int) and v >= 0 and math.isfinite(v)}
+    return result
+
+
 def execute(root, path, record, images, findings, sources):
     choice = os.environ.get("SKILL_TREE_2D_PROVIDER_EXECUTABLE")
     sources.require(choice and Path(choice).is_absolute(), "Select the provider adapter via SKILL_TREE_2D_PROVIDER_EXECUTABLE")
@@ -481,31 +663,49 @@ def execute(root, path, record, images, findings, sources):
     reference = adapter.name + " sha256:" + sources.image_digest(adapter)
     dispatch = claim(root, path, record, reference, "command", findings, sources)
     started = time.monotonic()
+    response = None
     try:
         payload = record | {"request": dispatch["execution"], "execution_sha256": dispatch["execution_sha256"]}
         raw = run_command(adapter, root, payload, record["request"]["timeout_seconds"])
         response = sources.object_record(raw, "provider adapter response")
         response.setdefault("reference", reference)
         response.setdefault("duration_ms", int((time.monotonic() - started) * 1000))
-        return record_outcome(root, path, record, response, "command", images, findings, sources)
+        with transaction(root, sources):
+            return record_outcome(root, path, record, response, "command", images, findings, sources)
     except subprocess.TimeoutExpired:
-        status, message = "interrupted", "The provider adapter exceeded the dispatch time limit"
+        message = "The provider adapter exceeded the dispatch time limit"
     except (OSError, ValueError) as error:
-        status, message = "failed", str(error)
-    return record_outcome(root, path, record, {"status": status, "reference": reference, "message": message,
-                              "duration_ms": int((time.monotonic() - started) * 1000)}, "command", images, findings, sources)
+        message = str(error)
+    result = uncertain_result(response, reference, message, int((time.monotonic() - started) * 1000))
+    with transaction(root, sources):
+        return record_outcome(root, path, record, result, "command", images, findings, sources)
 
 
 def operate(root, request, images, findings, sources, *, load=None):
     action = request.get("action")
     attempt = request.get("attempt")
+    if action == "preflight":
+        sources.require(set(request) == {"action", "spec"}, "Use a single proposed request")
+        checked = normalize(root, request["spec"], images, findings, sources, load)
+        return dict(method=sources.digest(encode(checked)), route=checked["route"])
     additions = {"prepare": {"spec"}, "execute": {"spec"}, "reopen": set(),
                  "claim": {"request_sha256", "reference"}, "record": {"request_sha256", "result"}}
+    for key in ("reject", "cancel"):
+        additions[key] = {"request_sha256", "reason"}
+    additions.update(reconcile={"request_sha256", "evidence"}, account={"request_sha256"})
+    if action in ("prepare", "execute") and "operation" in request:
+        additions[action].add("operation")
     sources.require(isinstance(action, str) and action in additions
                     and request.keys() == {"action", "attempt"} | additions[action], "Select an exact provider attempt operation")
     path = attempt_dir(root, attempt, sources)
+    if action in ("cancel", "reject", "account", "reconcile"):
+        sources.require(path.is_dir(), "Select an existing attempt")
+        return disposition(root, request, path, images, findings, sources)
     if action in ("prepare", "execute"):
         spec = normalize(root, request["spec"], images, findings, sources, load)
+        if "operation" in request:
+            spec["operation"] = request["operation"]
+            spending_scope(root, spec, findings, sources)
         path.mkdir(parents=True, exist_ok=True)
         output = path / "outputs"
         sources.require(not output.is_symlink(), "Provider attempt output directory cannot be a symlink")
@@ -521,7 +721,15 @@ def operate(root, request, images, findings, sources, *, load=None):
         if action == "claim":
             return record | {"status": "dispatched", "dispatch": claim(root, path, record, request["reference"],
                                                                      "host", findings, sources)}
-        return record_outcome(root, path, record, request["result"], "host", images, findings, sources)
+        with transaction(root, sources):
+            try:
+                return record_outcome(root, path, record, request["result"], "host", images, findings, sources)
+            except (OSError, ValueError) as error:
+                if ("operation" not in record["request"] or (path / "outcome.json").exists()
+                        or not isinstance(request["result"], dict) or request["result"].get("status") != "succeeded"):
+                    raise
+                result = uncertain_result(request["result"], "unverified host result", str(error))
+                return record_outcome(root, path, record, result, "host", images, findings, sources)
     return reopen(root, path, attempt, findings, sources)
 
 
@@ -554,7 +762,11 @@ def managed_origin(root, base, sources):
         request, _ = prepared(root, directory, record["attempt"], sources)
         spec = request["request"]
         if any(row["role"] == "subject" for row in spec["images"]):
-            outcome = sources.object_record((directory / "outcome.json").read_bytes(), "input outcome")
+            sources.require(not (directory / "reject.json").exists(), "Do not reuse a rejected subject output")
+            path_out = directory / "settled.json"
+            if not path_out.exists():
+                path_out = directory / "outcome.json"
+            outcome = sources.object_record(path_out.read_bytes(), "input outcome")
             _, receipt = read_dispatch(root, directory, record, sources)
             sources.require(outcome["status"] == "succeeded" and outcome["dispatch_sha256"] == receipt["sha256"]
                             and outcome["request_sha256"] == request["request_sha256"]

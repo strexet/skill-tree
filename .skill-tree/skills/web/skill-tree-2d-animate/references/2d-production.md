@@ -111,3 +111,13 @@ Before final review use `--review-art` with action `prepare-observations`. In `i
 For a later pass supply an optional `prior` pin to a record of kind `region-observations` with the original inputs, reviewer and observations by name. Record the original region signature, a verified boolean and a concrete observation per region. Never put verdicts or approvals in the record. Use routine risk for an independent, clearly visible detail. Route identity, ambiguous or conflict risk through independent comparison.
 
 Send only the chosen request and named attachments. Use the evidence pin for full context on demand. Compare full and adaptive payloads and attachment bytes before selecting a request. Call counts are plans and missing token counts remain unknown. Always perform fresh final whole-frame, local, regression and protected sample checks and obtain owner approval.
+
+## Reserving and reconciling attempts
+
+Use provider action `preflight` with the exact specification to obtain a normalized method digest without sending a request. For grouped work, pin an actual `owner-generation-budget` with operation, owner, unit, attempts, parallel, stop_after, units, per_attempt and lanes. Each lane lists permitted method digests for a distinct job. Use integer maximum charges in the approved unit. Require an adapter with a known upper bound or stop for authorization.
+
+Attach `operation` to prepare or execute with the authorization pin, lane and `retry_of` set to null initially. After failure or documented rejection name the exact previous attempt. Keep the same reservation group across retries. A single ungrouped request has only one dispatch and grants no additional spending permission.
+
+Use the attempt and request digest for account, cancel, reject and reconcile. Cancel only before dispatch. Include a reason for cancellation or rejection. Reopen the original attempt after interruption. Reconcile only against an evidence pin of kind `provider-reconciliation` with the original dispatch pin and confirmed provider result. Never submit again to discover the outcome. Keep the accepted base.
+
+Account reports separate observed tokens, spend, agent time, provider duration, local dispatch preparation and elapsed attempt time. Keep unmatched provider measurements. Totals with missing values remain unknown. Reserve the full maximum charge when spend is unavailable. Resolve changed methods, repeated failures or exhausted limits with the owner before more spending.
