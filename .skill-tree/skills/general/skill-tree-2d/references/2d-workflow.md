@@ -161,3 +161,9 @@ List `keys` from zero up to the exclusive end. Use `hold_until` to prolong a dra
 ### Regression sequences
 
 Use `--regression` with `{"kind":"animation","output":"controls"}` in a disposable project. The generator draws paired original geometric controls. Freeze the returned manifest, pass only verified inputs to the detector and open labels separately for scoring. An empty interval denotes a clean observation and null denotes uncertainty. Recreating the same corpus checks the frame and label bytes. Use a fresh directory for a new corpus revision.
+
+### Draw key poses
+
+Use `--animate` with a pinned `session`, `method: "keys"`, the provider capability record and `limits` containing integer `calls`, `unit_cost`, `budget` and a traceable `authorization` for spending. Record an actual owner grant before any paid dispatch. Each key needs a `guide` with pose, trajectory, lighting, visibility and contacts. Add a pinned `drawing` for a composition guide, `edit` for a change request or supply an approved style transfer under `style`.
+
+Start with action `estimate`. Select a scheduled `time` for `prepare`, then `claim` with a host reference before dispatching once through the provider workflow. Submit the provider `result` with `record`. Use `reopen` to recover an interrupted attempt. For `review`, pin the normal visual verdict under `visual` with the returned review identity and property checks for identity, pose and contacts. Only a passing verdict releases an accepted drawing. Keep rejected revisions for diagnosis. A new attempt needs a revised brief.

@@ -207,6 +207,7 @@ def main(argv=None):
     modes.add_argument("--provider-run", action="store_true")
     modes.add_argument("--style", action="store_true")
     modes.add_argument("--recovery", action="store_true")
+    modes.add_argument("--animate", action="store_true")
     modes.add_argument("--series", action="store_true")
     modes.add_argument("--concepts", action="store_true")
     modes.add_argument("--edit-candidate", action="store_true")
@@ -218,7 +219,12 @@ def main(argv=None):
         require(root.is_dir(), "Select a project directory")
         request = object_record(args.input.read_bytes(), "2D request")
         production = next((name for name in ("style", "series", "recovery") if getattr(args, name)), None)
-        if production:
+        if args.animate:
+            require(not (args.operation or args.resume), "Use a pinned animation session")
+            response = load_resource("2d-animation").produce(root, request, route, load_resource, sources)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "animation result"), response)
+        elif production:
             require(not (args.operation or args.resume), "Select a separate production operation")
             response = load_resource("2d-" + production).operate(
                 root, request, load_resource("2d-provider"), load_resource("2d-images"),
