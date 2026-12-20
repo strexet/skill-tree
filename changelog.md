@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.22.0 (2026-12-20)
+
+### Added
+
+- Animate 2D sequences with the [2D Animate](https://github.com/strexet/skill-tree/blob/v0.22.0/.skill-tree/skills/general/skill-tree-2d-animate/SKILL.md) stage and check continuity across frames. Repair rejected frames, invalidate the frames that depend on them and resume from verified revisions. [PR #147](https://github.com/strexet/skill-tree/pull/147) and [PR #148](https://github.com/strexet/skill-tree/pull/148)
+- Launch the local monitor with the global `skill-tree monitor` command. Collect every registered Director project and its queue with `skill-tree monitor --all`. [PR #149](https://github.com/strexet/skill-tree/pull/149), [PR #150](https://github.com/strexet/skill-tree/pull/150) and [PR #152](https://github.com/strexet/skill-tree/pull/152)
+- Compare three trusted queue exports offline before retiring a Director snapshot. Check queue lineage, task evidence and outcome identities, and list changed historic records for manual review. [PR #153](https://github.com/strexet/skill-tree/pull/153)
+
+### Fixed
+
+- Validate limb identity, planted contacts and playback views in 3D motion. [PR #146](https://github.com/strexet/skill-tree/pull/146)
+- Count a closed or superseded run whose worktree was retired with a verified archive as finished, so the package update and locator recovery no longer wait for it. The run stays unmerged. A removed worktree cleanup drops the run from the runtime locator, and a bundle path through a symbolic link names the canonical path. [PR #151](https://github.com/strexet/skill-tree/pull/151)
+- Show source workers the package sync and manifest refresh before submission. Return the original read-only query after a stale actor preparation, and run Director search with the complete supported Git environment. [PR #154](https://github.com/strexet/skill-tree/pull/154)
+
 ## 0.21.0 (2026-12-20)
 
 ### Added
