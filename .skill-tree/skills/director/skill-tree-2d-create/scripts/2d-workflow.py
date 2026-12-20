@@ -9,6 +9,7 @@ import sys
 
 
 STAGE_INPUTS = {
+    "animate": "timeline",
     "create": "brief",
     "stylize": "style_direction",
     "edit": "change_request",
@@ -129,7 +130,7 @@ def route(root, request, focused_operation=None, saved=None):
     stage_input = STAGE_INPUTS[operation]
     for field in STAGE_INPUTS.values():
         if field in intent:
-            require(field == stage_input and identifier(intent[field]), f"Invalid {field} for the selected operation")
+            require(field == stage_input and (field == "timeline" or identifier(intent[field])), f"Invalid {field} for the selected operation")
     selected, indexed = indexed_selection(root, intent)
     source, pins, approved_images = resolve_selection(root, selected)
     require(saved is None or saved.get("approval_sha256") == pins, "Saved approval evidence changed")
@@ -158,6 +159,9 @@ def route(root, request, focused_operation=None, saved=None):
             else:
                 require(previous == indexed, "Saved indexed revision changed")
         response["revision_inputs"] = indexed
+    if operation == "animate" and "timeline" in intent:
+        response["animation"] = load_resource("2d-animation").compile_timeline(root, response, sources)
+        require(saved is None or saved == response, "Saved animation timeline changed")
     return response
 
 

@@ -153,6 +153,7 @@
   },
   "core_operations": [
     "skill-tree-2d",
+    "skill-tree-2d-animate",
     "skill-tree-2d-create",
     "skill-tree-2d-edit",
     "skill-tree-2d-review",

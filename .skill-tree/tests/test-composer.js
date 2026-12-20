@@ -6,7 +6,7 @@ const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const source = path.resolve(__dirname, '..');
 const c = require('../lib/composer.js');
-const art2dOperations = ['skill-tree-2d', 'skill-tree-2d-create', 'skill-tree-2d-edit', 'skill-tree-2d-review', 'skill-tree-2d-stylize'];
+const art2dOperations = ['skill-tree-2d', 'skill-tree-2d-animate', 'skill-tree-2d-create', 'skill-tree-2d-edit', 'skill-tree-2d-review', 'skill-tree-2d-stylize'];
 const expectedOperations = [...art2dOperations,'skill-tree-3d','skill-tree-3d-blender','skill-tree-3d-motion','skill-tree-3d-references','skill-tree-3d-texture','skill-tree-3d-unity','skill-tree-add-pending-task','skill-tree-clarify-tasks','skill-tree-create-documents-snapshot','skill-tree-force-process','skill-tree-full-cycle','skill-tree-game-design','skill-tree-game-design-balance','skill-tree-game-design-mechanics','skill-tree-implement-all','skill-tree-implement-next-future-task','skill-tree-narative','skill-tree-plugins','skill-tree-pr-review-cycle','skill-tree-process-future-pending','skill-tree-repo-documentation','skill-tree-repo-documentation-audit','skill-tree-whats-next','skill-tree-work-through-next'];
 function fixture(t) { const root=fs.mkdtempSync(path.join(os.tmpdir(),'skill-tree-compose-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));return root; }
 function write(root,rel,data) { const p=path.join(root,rel);fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,typeof data==='string'?data:JSON.stringify(data)); }

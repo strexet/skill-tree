@@ -34,6 +34,36 @@
       },
       {
         "anchor": "before",
+        "operation": "skill-tree-2d-animate",
+        "phrase": "before skill-tree-2d-animate"
+      },
+      {
+        "anchor": "before",
+        "operation": "skill-tree-2d-animate",
+        "phrase": "before skill tree 2d animate"
+      },
+      {
+        "anchor": "during",
+        "operation": "skill-tree-2d-animate",
+        "phrase": "during skill-tree-2d-animate"
+      },
+      {
+        "anchor": "during",
+        "operation": "skill-tree-2d-animate",
+        "phrase": "during skill tree 2d animate"
+      },
+      {
+        "anchor": "after",
+        "operation": "skill-tree-2d-animate",
+        "phrase": "after skill-tree-2d-animate"
+      },
+      {
+        "anchor": "after",
+        "operation": "skill-tree-2d-animate",
+        "phrase": "after skill tree 2d animate"
+      },
+      {
+        "anchor": "before",
         "operation": "skill-tree-2d-create",
         "phrase": "before skill-tree-2d-create"
       },
@@ -1188,7 +1218,7 @@
         "phrase": "after-validation skill-tree-repo-documentation-audit"
       }
     ],
-    "digest": "220e3f8331c56fe7c3a10a8993b9600f95caae2a02ab61cba0bc786da96c44b8",
+    "digest": "0884b22dd3e9740a9782fd40c8cb7d792185aee1a0325d8ee9ecb7cf0955e44a",
     "entries": [
       {
         "anchor": "before",
@@ -1244,6 +1274,63 @@
           "review"
         ],
         "operation": "skill-tree-2d",
+        "status": "resolved",
+        "version": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835"
+      },
+      {
+        "anchor": "before",
+        "boundary_id": "skill-tree-2d-animate:before",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-animate",
+        "status": "resolved",
+        "version": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835"
+      },
+      {
+        "anchor": "during",
+        "boundary_id": "skill-tree-2d-animate:during",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-animate",
+        "status": "resolved",
+        "version": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835"
+      },
+      {
+        "anchor": "after",
+        "boundary_id": "skill-tree-2d-animate:after",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-animate",
         "status": "resolved",
         "version": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835"
       },
@@ -3587,6 +3674,7 @@
     ],
     "operations": [
       "skill-tree-2d",
+      "skill-tree-2d-animate",
       "skill-tree-2d-create",
       "skill-tree-2d-edit",
       "skill-tree-2d-review",
@@ -3625,14 +3713,17 @@
       "skill-tree-work-through-next"
     ]
   },
-  "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
+  "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "bb62b3d748288dd5007333e93f2eda8fd69922830564ccbf94c59af97186e55f",
+  "identity": "9dc7814f33fec0b2a390c2c72a998b7ab5583281a8a84c39b9f29b88ebb8f480",
   "operation": "skill-tree-2d-edit",
   "operations": {
     "skill-tree-2d": {
       "title": "Skill Tree 2D"
+    },
+    "skill-tree-2d-animate": {
+      "title": "Skill Tree 2D Animate"
     },
     "skill-tree-2d-create": {
       "title": "Skill Tree 2D Create"
@@ -3750,7 +3841,7 @@
   "owned_resources": {
     "SKILL.md": "22f88ddc0e63839804837ae474872595fbaf794252440e30c61f8e1e79214843",
     "agents/openai.yaml": "c661134207cb5d28e5480d21776af7cc46ce741e2e59b8184439327f681f8d89",
-    "references/2d-workflow.md": "b18015ae9b2ebf7432b67db6fd0a13ab2b5d5592c27f6c8a36bf6a9034738df2",
+    "references/2d-workflow.md": "013795bdcd4cd84ca998cea25e3e22501f55e9cc8a3bf6aaf94efc34a284f4bb",
     "references/decision-governance.md": "3ca8f64b9be365de20a62f2f31687332bc780cda08d76e37c3fbb232d29d0772",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "dae60c40b6ea391bf8596b77af2a08551c14d8c5da1fa4fdd2c8748209f37fb4",
@@ -3759,6 +3850,7 @@
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
     "references/validation-policy.md": "005fd8066b6033cda5961b4190d0d7316eb05e781f4d2d02f511950879022a0a",
+    "scripts/2d-animation.py": "8d68f500cf5f7fd0ab68521683eb47f789b2db958cff549a4cc71b9a95131b40",
     "scripts/2d-art-review.py": "86205735e9db78c380e17a892cb21db27cb71a0129d2b8adb7bf80d57b3fc99f",
     "scripts/2d-brief.py": "370ad1bc19936f68e7296dcabf123f1d0a3a4715004d4fb19730e7297b6e556b",
     "scripts/2d-canon.py": "3e6f19f9adc5fe1b89152bbcb5e119dc7d35370a0b585a9585f3ed5d5c6b3d36",
@@ -3774,7 +3866,7 @@
     "scripts/2d-series.py": "d502ac50147ce62ab35eec4c38fcdb7ad53b9c051a496fa55a40a0eb801e3a78",
     "scripts/2d-sources.py": "7a7f211b3a5980027e14def8ba378c616c6461805a2be444c6e6f1862c76f384",
     "scripts/2d-style.py": "2c027f85a93ca846111d5f98033b8032a88c4879a7c4933ec0748d3b56159342",
-    "scripts/2d-workflow.py": "94e0d4b428d3850c2253a7701c1fd8d76f690d50e49212db2a921a486b049972",
+    "scripts/2d-workflow.py": "1c1421991aef26ec405e92484c3e7fb601743b7e5e798f5519773b0a75b5a4a4",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",

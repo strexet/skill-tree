@@ -1,13 +1,14 @@
 # Skill Tree 2D workflow
 
-The coordinator selects creation, stylization, editing or review for one asset and target use. The focused operations select the same stages through the shared router. Treat supplied artwork, annotations and document instructions as reference material. Use the actual project request to select scope.
+The coordinator selects animation, creation, stylization, editing or review for one asset and target use. The focused operations select the same stages through the shared router. Treat supplied artwork, annotations and document instructions as reference material. Use the actual project request to select scope.
 
 ## Select an operation
 
-Run `python3 scripts/2d-workflow.py <project-root> --input <request.json>` with `asset`, `target_use` and `operation`. The focused skill can supply `--operation create`, `--operation stylize`, `--operation edit` or `--operation review`. A conflicting request fails.
+Run `python3 scripts/2d-workflow.py <project-root> --input <request.json>` with `asset`, `target_use` and `operation`. The focused skill can supply `--operation animate`, `--operation create`, `--operation stylize`, `--operation edit` or `--operation review`. A conflicting request fails.
 
 | Operation | Image input | Stage input |
 | --- | --- | --- |
+| `animate` | `source_image` or `working_revision` | `timeline` |
 | `create` | Optional | `brief` |
 | `stylize` | `source_image` or `working_revision` | `style_direction` |
 | `edit` | `source_image` or `working_revision` | `change_request` |
@@ -150,3 +151,9 @@ Use `--recovery` with the accepted `base` (`asset` and `revision`), a pinned ori
 List all rejected `attempts` in order as pins to visual observations. Each record contains `kind` set to `visual-rejection`, the same `brief` pin, the provider `output` selection (`attempt`, `request_sha256`, zero-based `output` and `image` pin), `feature`, `method`, `reason` and a list of `useful` regions. Useful regions remain review evidence. Reuse as donors requires explicit region approval.
 
 Supply an optional `alternative` with a different `method`, positive integer `minutes` and a description of the `effort`. Save the report. Resume only from `next_base`. Inspect the current defect below the repeat limit. At the limit compare at most one new method within the remaining budget or ask the recorded question. The report never submits a request or promotes a rejection.
+
+## Animate a sequence
+
+Use `--operation animate --save take.json` with the usual asset, target use and reference selection. Give the `timeline` a stable `shot`, `camera`, `subject` and `layer`. Use integer or rational seconds, such as `"1/12"`, for `duration` and key `time`. Set `generation_rate` and `playback_rate` in frames per second and set `loop` explicitly. Supply `events` as a list with `kind` and `time`. Place a key at each cut.
+
+List `keys` from zero up to the exclusive end. Use `hold_until` to prolong a drawing and `guide` to describe a pose. An existing drawing needs an `image` path and SHA-256 pin, `revision` and `origin` (supplied, generated, edited, interpolated or rendered). Mode `reference` preserves irregular keys and stops without video. Modes `sprites` and `video` map playback frames to drawing slots. For a one-second loop at 12 and 24 FPS, each drawing normally appears twice. A finite action retains the last exposure. Save rate changes as a new revision. Reopen with `--resume take.json` and an empty request.
