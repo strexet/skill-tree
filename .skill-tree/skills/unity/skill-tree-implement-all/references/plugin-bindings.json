@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "38575fc54eb6a25b6890bcb370f60fc10585759111f7334d5ce150dcd4ea0b8c",
+  "identity": "cd666655c2125aa4cad0846ebf948c83e6938af4815f58b095b5530d374326a2",
   "operation": "skill-tree-implement-all",
   "operations": {
     "skill-tree-2d": {
@@ -3762,7 +3762,7 @@
     "references/pending-task-intake.md": "dae60c40b6ea391bf8596b77af2a08551c14d8c5da1fa4fdd2c8748209f37fb4",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/pr-review-cycle.md": "5c8c289ebee22e0f1d8adde1ff31836559e7f8e6fc43242acc15073f9e04017f",
-    "references/project-profile.md": "0f8c9ba846ec2458e6e3b643c7fcd376eb3f3d63a08d746ff2bb070bb3c97e75",
+    "references/project-profile.md": "76c565c8e08ac9a2c3c3fdde35bd8a68e89691ede55c9d915651804dc87308be",
     "references/run-workspaces.md": "1d6c573109a5976cb208e9c8117d842e6dd42db302e8f96d0a13753237bb3c93",
     "references/ugui-testing.md": "873c236f793ff3c9ece8f0d0346c5c48513e8220406fce216751571c58b79073",
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",

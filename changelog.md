@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.0 (2026-12-20)
+
+### Added
+
+- Open the [portable monitor](https://github.com/strexet/skill-tree/blob/v0.21.0/.skill-tree/monitor/delivery.md) to see active local Codex and Claude Code chats alongside registered workflow runs. Follow confirmed agent relationships on the animated work map or switch to a list. [PR #141](https://github.com/strexet/skill-tree/pull/141), [PR #142](https://github.com/strexet/skill-tree/pull/142) and [PR #143](https://github.com/strexet/skill-tree/pull/143)
+- Explore events by Director, agent or task. Browse completed tasks and compare elapsed time and attributable token counts within a project. Missing usage stays unknown. [PR #132](https://github.com/strexet/skill-tree/pull/132) and [PR #135](https://github.com/strexet/skill-tree/pull/135)
+- Develop 2D concepts from a brief, extend image edges, transfer a style and review consistency across a series. Resume from an accepted image after repeated visual failures. [PR #133](https://github.com/strexet/skill-tree/pull/133)
+- Adjust an active Director's worker limit and process selected Pending tasks across intake batches. [PR #130](https://github.com/strexet/skill-tree/pull/130)
+
+### Changed
+
+- Reduce queue history copying and group Git checks during workspace verification. [PR #140](https://github.com/strexet/skill-tree/pull/140)
+- Reuse unchanged monitor panels after a fresh read and pause fully clipped indicators. Visible animations retain the approved timing. The [cost study](https://github.com/strexet/skill-tree/blob/v0.21.0/.skill-tree/monitor/impact.md) records the remaining CPU cost of continuous motion. Refresh stays manual. [PR #137](https://github.com/strexet/skill-tree/pull/137), [PR #139](https://github.com/strexet/skill-tree/pull/139), [PR #144](https://github.com/strexet/skill-tree/pull/144) and [PR #145](https://github.com/strexet/skill-tree/pull/145)
+
+### Fixed
+
+- Protect cross-project prerequisites and target synchronization. Release stopped runs without consuming unfinished tasks. Bound Director package downloads and verify the source. [PR #130](https://github.com/strexet/skill-tree/pull/130)
+- Recover interrupted worktree admission, validation and worker handoffs. Detect profile changes and stale review targets and explain recovery after a failed reserved fetch. [PR #131](https://github.com/strexet/skill-tree/pull/131), [PR #134](https://github.com/strexet/skill-tree/pull/134), [PR #136](https://github.com/strexet/skill-tree/pull/136) and [PR #138](https://github.com/strexet/skill-tree/pull/138)
+
 ## 0.20.0 (2026-12-18)
 
 ### Added
