@@ -55,7 +55,7 @@ def edit_plan(root, request, directory, images, pixels, findings, sources, outpa
     extra = {"insert": {"destination", "donor", "placement"}, "repair": {"destination"}, "broad": {"change"},
              "outpaint": {"sides"}}
     sources.require(isinstance(mode, str) and mode in extra and common | extra[mode] <= request.keys()
-                    <= common | extra[mode] | {"base_approval"}
+                    <= common | extra[mode] | {"base_approval"} | ({"repair_crop"} if mode == "repair" else set())
                     and all(sources.identifier(request[name]) for name in names), "Supply the exact edit plan for one operation")
     base = indexed(root, request["base"], {"working", "accepted"}, sources)
     if base["status"] == "accepted":
@@ -94,8 +94,19 @@ def edit_plan(root, request, directory, images, pixels, findings, sources, outpa
                           pixels.encode_png({"pixel_format": "gray", "color_chunks": {}}, canvas, samples, 1, images), sources)
     protection = {"mode": "masked", "canvas": canvas, "mask": mask}
     sources.require(image["native_png"], "Strict edits require a native 8-bit PNG base")
-    _, _, _, scope_sha = pixels.geometry(root, protection, facts, images, sources)
+    _, support, _, scope_sha = pixels.geometry(root, protection, facts, images, sources)
     result["protection"] = protection | {"scope_sha256": scope_sha}
+    if mode == "repair":
+        result["repair_bounds"] = images.mask_bounds(support, canvas)
+        if "repair_crop" in request:
+            mapping = request["repair_crop"]
+            sources.require(isinstance(mapping, dict) and set(mapping) == {"crop", "fragment"}
+                            and isinstance(mapping["fragment"], dict), "Provide an explicit crop transform")
+            crop = sources.crop_record(mapping["crop"])
+            sources.require(crop["frame"] == "top-left source pixels" and
+                            all(x + w <= limit for x, w, limit in zip(crop["origin"], crop["size"], canvas)),
+                            "Repair crop is outside the native source")
+            images.repair_placement(result, crop, mapping["fragment"], crop["size"])
     if mode == "insert":
         donor = request["donor"]
         sources.require(isinstance(donor, dict) and set(donor) in ({"revision", "mask"}, {"revision", "mask", "approval"}),
@@ -199,7 +210,17 @@ def insert_object(root, plan, directory, images, pixels, sources):
     return image_file(root, directory, "donor-composite", pixels.encode_png(base, canvas, result, base_channels, images), sources)
 
 
-def provider_output(root, selection, plan, provider, findings, sources):
+def repair_input(root, path, plan, attempt, provider, sources):
+    if plan["mode"] == "repair" and attempt is None:
+        managed = sources.local_path(root, provider.ATTEMPTS, "provider storage")
+        # On case-insensitive volumes resolve() may preserve a different spelling.
+        inside = path.is_relative_to(managed) or (
+            managed.is_dir() and any(parent.samefile(managed) for parent in path.parents))
+        sources.require("repair_crop" not in plan and not inside,
+                        "Managed repair inputs require an exact provider selection")
+
+
+def provider_output(root, selection, plan, stored, fragment, provider, images, findings, sources):
     sources.require(isinstance(selection, dict) and set(selection) == {"attempt", "request_sha256", "output"}
                     and type(selection["output"]) is int and selection["output"] >= 0, "Select an exact provider output")
     attempt = selection["attempt"]
@@ -207,16 +228,22 @@ def provider_output(root, selection, plan, provider, findings, sources):
     sources.require(record["status"] == "succeeded" and record["request_sha256"] == selection["request_sha256"],
                     "Edit requires a current successful provider attempt")
     spec = record["request"]
-    bases = [row.get("source", row["file"]) for row in spec["images"]
-             if row["role"] == "base" and ("crop" not in row or "source" in row)]
-    sources.require(len(bases) == 1 and bases[0]["sha256"] == plan["base"]["image"]["sha256"],
+    bases = [row for row in spec["images"] if row["role"] == "base"]
+    sources.require(len(bases) == 1 and ("crop" not in bases[0] or "source" in bases[0])
+                    and bases[0].get("source", bases[0]["file"])["sha256"] == plan["base"]["image"]["sha256"],
                     "Provider attempt used a different base")
+    if "repair_plan" in spec or "repair_crop" in plan:
+        sources.require(spec.get("repair_plan") == stored, "Provider repair requires the pinned edit plan")
     if spec["mask"] is not None:
         sources.require(plan.get("protection", {}).get("mask", {}).get("sha256") == spec["mask"]["sha256"],
                         "Provider attempt used a different mask")
     outputs = record["outcome"]["outputs"]
     sources.require(selection["output"] < len(outputs), "Provider output index is outside the recorded attempt")
-    return outputs[selection["output"]], record["evidence"]
+    output = outputs[selection["output"]]
+    if plan["mode"] == "repair":
+        facts, _ = images.image(root, output, "repair output", sources)
+        images.repair_placement(plan, bases[0].get("crop"), fragment, facts["size"])
+    return output, record["evidence"]
 
 
 def register_promotion(root, plan, candidate, result_path, decision, decision_path, sources):
@@ -312,8 +339,10 @@ def operate(root, request, modules, sources):
         else:
             sources.require((candidate is None) != (attempt is None), "Select one exact candidate file or provider output")
             if attempt is not None:
-                candidate, provider_evidence = provider_output(root, attempt, plan, provider, findings, sources)
+                candidate, provider_evidence = provider_output(
+                    root, attempt, plan, stored, fragment, provider, images, findings, sources)
         input_path = findings.pinned(root, candidate, "candidate input", sources)
+        repair_input(root, input_path, plan, attempt, provider, sources)
         artifact = {"kind": "2d-edit-candidate", "plan": stored, "input": candidate, "provider": attempt,
                     "provider_evidence": provider_evidence, "placement_confirmation": confirmation, "fragment": fragment}
         if mode == "broad":
@@ -334,9 +363,17 @@ def operate(root, request, modules, sources):
     sources.require(candidate.get("kind") == "2d-edit-candidate" and candidate.get("plan") == stored,
                     "Stored candidate differs from the pinned plan")
     findings.pinned(root, candidate["candidate"], "stored candidate", sources)
-    findings.pinned(root, candidate["input"], "original candidate", sources)
+    original = findings.pinned(root, candidate["input"], "original candidate", sources)
+    repair_input(root, original, plan, candidate["provider"], provider, sources)
+    if mode == "repair":
+        inputs = {k: v for k, v in candidate.items() if k not in {"candidate", "protection"}}
+        expected = directory / ("candidate-" + identity(inputs, sources) + ".png")
+        sources.require(candidate["candidate"]["path"] == expected.relative_to(root).as_posix()
+                        and candidate["protection"]["fragment"] == candidate["fragment"],
+                        "Stored repair placement or inputs changed")
     if candidate["provider"] is not None:
-        observed = provider_output(root, candidate["provider"], plan, provider, findings, sources)
+        observed = provider_output(root, candidate["provider"], plan, stored, candidate["fragment"],
+                                   provider, images, findings, sources)
         sources.require(observed == (candidate["input"], candidate["provider_evidence"]),
                         "The recorded provider output or execution evidence changed")
     if candidate["placement_confirmation"] is not None:

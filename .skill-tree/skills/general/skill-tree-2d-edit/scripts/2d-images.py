@@ -425,3 +425,50 @@ def validate(root, request, sources):
     require(isinstance(evidence, list), "Evidence targets must be an array")
     return {"schema": 1, "kind": "2d-image-validation", "images": images,
             "evidence": [evidence_anchor(root, item, sources) for item in evidence]}
+
+
+def mask_bounds(mask, canvas):
+    width, height = canvas
+    left, top, right, bottom = width, height, 0, 0
+    for y in range(height):
+        row = mask[y * width:(y + 1) * width]
+        first = row.find(255)
+        if first >= 0:
+            left, top = min(left, first), min(top, y)
+            right, bottom = max(right, row.rfind(255) + 1), y + 1
+    return [left, top, right - left, bottom - top]
+
+
+def candidate_placement(candidate, scope, fragment):
+    cw, ch = candidate["size"]
+    ow, oh = scope["canvas"]
+    if fragment is None:
+        require(candidate["size"] == scope["canvas"],
+                "Candidate requires the exact output dimensions or an explicit equal-size fragment placement")
+        return (0, 0, cw, ch, 0, 0)
+    require(isinstance(fragment, dict) and set(fragment) == {"source_origin", "size", "destination"}
+            and pair(fragment["source_origin"]) and pair(fragment["size"], 1)
+            and pair(fragment["destination"]), "A fragment requires integer origins and native size")
+    sx, sy = fragment["source_origin"]
+    width, height = fragment["size"]
+    dx, dy = fragment["destination"]
+    require(sx + width <= cw and sy + height <= ch and dx + width <= ow and dy + height <= oh,
+            "Candidate fragment is outside the source or output canvas")
+    return (sx, sy, width, height, dx, dy)
+
+
+def repair_placement(plan, crop, fragment, size):
+    """Map a verified native input crop into the protected output canvas."""
+    scope = plan["protection"]
+    origin = crop["origin"] if crop else [0, 0]
+    expected = crop["size"] if crop else scope["canvas"]
+    require(size == expected, "Repair output dimensions differ from the input grid")
+    sx, sy, width, height, dx, dy = candidate_placement({"size": size}, scope, fragment)
+    explicit = plan.get("repair_crop")
+    if explicit is not None:
+        require(explicit == {"crop": crop, "fragment": fragment}, "Repair differs from the planned transform")
+    else:
+        require([dx - sx, dy - sy] == origin, "Repair placement differs from the verified crop origin")
+    left, top, w, h = plan["repair_bounds"]
+    require(dx <= left and dy <= top and left + w <= dx + width and top + h <= dy + height,
+            "Repair fragment does not cover the editable mask")

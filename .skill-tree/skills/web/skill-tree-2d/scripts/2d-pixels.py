@@ -92,24 +92,6 @@ def scan_base(base, export, mask, offset, channels):
             "mismatch_examples": examples}
 
 
-def candidate_placement(candidate, scope, fragment, images, sources):
-    cw, ch = candidate["size"]
-    ow, oh = scope["canvas"]
-    if fragment is None:
-        sources.require(candidate["size"] == scope["canvas"],
-                        "Candidate requires the exact output dimensions or an explicit equal-size fragment placement")
-        return (0, 0, cw, ch, 0, 0)
-    sources.require(isinstance(fragment, dict) and set(fragment) == {"source_origin", "size", "destination"}
-                    and images.pair(fragment["source_origin"]) and images.pair(fragment["size"], 1)
-                    and images.pair(fragment["destination"]), "A fragment requires integer origins and native size")
-    sx, sy = fragment["source_origin"]
-    width, height = fragment["size"]
-    dx, dy = fragment["destination"]
-    sources.require(sx + width <= cw and sy + height <= ch and dx + width <= ow and dy + height <= oh,
-                    "Candidate fragment is outside the source or output canvas")
-    return (sx, sy, width, height, dx, dy)
-
-
 def blend_samples(original, patch, alpha):
     if alpha == 255:
         return patch
@@ -165,16 +147,11 @@ def encode_png(base, canvas, samples, channels, images):
     return images.SIGNATURE + png_chunk(b"IHDR", header) + metadata + png_chunk(b"IDAT", compressed) + png_chunk(b"IEND", b"")
 
 
-def review_regions(scope, mask):
+def review_regions(scope, mask, images):
     width, height = scope["canvas"]
     if mask is not None:
-        left, top, right, bottom = width, height, 0, 0
-        for y in range(height):
-            row = mask[y * width:(y + 1) * width]
-            first = row.find(255)
-            if first >= 0:
-                left, top = min(left, first), min(top, y)
-                right, bottom = max(right, row.rfind(255) + 1), y + 1
+        left, top, w, h = images.mask_bounds(mask, scope["canvas"])
+        right, bottom = left + w, top + h
         seam_x, seam_y = max(left - 1, 0), max(top - 1, 0)
         return {"regions": [[left, top, right - left, bottom - top]],
                 "transition": [[seam_x, seam_y, min(right + 1, width) - seam_x, min(bottom + 1, height) - seam_y]],
@@ -202,11 +179,11 @@ def operate(root, request, images, sources):
     scope, mask, softness, scope_sha = geometry(root, request, base_facts, images, sources)
     channels = images.PIXEL_CHANNELS[base["pixel_format"]]
     report = {"schema": 1, "kind": "2d-protected-pixels", "scope": scope, "scope_sha256": scope_sha}
-    review = review_regions(scope, mask)
+    review = review_regions(scope, mask, images)
     if action == "compose":
         candidate_facts, candidate = exact_input(root, request.get("candidate"), "candidate", images, sources)
         check_representation(base_facts, candidate_facts, "Candidate", sources)
-        placement = candidate_placement(candidate, scope, request.get("fragment"), images, sources)
+        placement = images.candidate_placement(candidate, scope, request.get("fragment"))
         raw = composite(base, candidate, scope, mask, softness, placement, channels)
         encoded = encode_png(base, scope["canvas"], raw, channels, images)
         output = sources.local_path(root, request.get("output"), "lossless output")

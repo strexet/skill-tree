@@ -17,3 +17,13 @@ In the verdict set `kind` to `2d-visual-verdict`, use `checks` to map every requ
 ```
 
 Include target, seam, neighbors, full-frame, thumbnail and every requested `property:<name>` exactly once. Describe a specific visible fact for each. Inspect the artwork at the intended size. The validator checks the report binding and rejects blank or repeated notes. A human reviewer assesses visual accuracy. Preserve the reports with the verdict for reopen. Keep sequence review, donor permissions and whole-image owner approval separate.
+
+## Local repair coordinates
+
+Supply the returned edit plan pin as `repair_plan` in the provider specification before requesting a repair. Preflight checks the actual mask against the input grid. The dispatch keeps the plan local. Use one base role, with the original source pin and verified crop when cropping.
+
+Use integer coordinates from the top left. The returned image must match the input dimensions. For a padded crop, add the fragment source origin to the crop origin to obtain the destination. Cover the complete mask. For example, an origin of [2, 1] and an inner offset of [1, 1] place the first editable sample at [3, 2].
+
+For intentional translation, include `repair_crop` in the initial repair plan. Supply the exact `crop` record and a `fragment` with `source_origin`, `size` and `destination`. Use the same records for dispatch and composition. Rotation or scaling of a donor belongs to insertion. A general crop request without a repair plan carries no permission to translate the output.
+
+Select managed outputs through `provider` with the attempt, request hash and output index. Direct candidate files are for independent local artwork. A file path into provider attempt storage cannot replace the selection.

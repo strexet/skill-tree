@@ -15,6 +15,7 @@ import time
 
 
 ROUTES = {"generate", "image-conditioned", "masked-edit", "crop-only"}
+ATTEMPTS = ".skill-tree/art-2d/provider-attempts"
 STATES = {"succeeded", "failed", "interrupted"}
 
 
@@ -45,7 +46,7 @@ def verify_crop(root, source, crop, fragment, facts, images, findings, sources):
 
 
 def normalize(root, spec, images, findings, sources):
-    allowed = {"provider", "route", "prompt", "images", "mask", "settings", "brief", "timeout_seconds"}
+    allowed = {"provider", "route", "prompt", "images", "mask", "settings", "brief", "timeout_seconds", "repair_plan"}
     sources.require(isinstance(spec, dict) and spec.keys() <= allowed and sources.identifier(spec.get("prompt")),
                     "Provide the exact provider request and prompt")
     provider = spec.get("provider")
@@ -110,16 +111,47 @@ def normalize(root, spec, images, findings, sources):
         route_base = record.get("route", {}).get("source_sha256")
         sources.require(supplied == expected and (route_base is None or ("base", route_base) in supplied),
                         "Provider images differ from the ordered inputs of the ready brief")
-    return {"provider": provider, "route": inferred, "prompt": spec["prompt"], "images": ordered,
+    binding = {}
+    if "repair_plan" in spec:
+        pin = spec["repair_plan"]
+        record = findings.json_record(root, pin, "repair plan", sources)
+        plan = record.get("plan")
+        bases = [row for row in ordered if row["role"] == "base"]
+        sources.require(record.get("kind") == "2d-edit-plan" and isinstance(plan, dict)
+                        and plan.get("mode") == "repair" and len(bases) == 1
+                        and isinstance(plan.get("repair_bounds"), list), "Select one planned repair base")
+        base = bases[0]
+        crop = base.get("crop")
+        sources.require((crop is None or "source" in base)
+                        and base.get("source", base["file"]) == plan["base"]["image"],
+                        "Repair source differs from the planned base")
+        approved = plan["protection"]["mask"]
+        findings.pinned(root, approved, "repair mask", sources)
+        facts, decoded = images.image(root, approved, "repair mask", sources)
+        sources.require(facts["native_png"] and facts["pixel_format"] == "gray"
+                        and facts["size"] == plan["protection"]["canvas"]
+                        and set(decoded["pixels"]) == {0, 255}
+                        and images.mask_bounds(decoded["pixels"], facts["size"]) == plan["repair_bounds"],
+                        "Planned repair bounds differ from the actual mask")
+        sources.require(mask is None or mask == approved, "Provider attempt used a different mask")
+        fragment = plan.get("repair_crop", {}).get("fragment")
+        if crop and fragment is None:
+            fragment = dict(source_origin=[0, 0], size=crop["size"], destination=crop["origin"])
+        images.repair_placement(plan, crop, fragment, base["size"])
+        binding = {"repair_plan": pin, "repair_mask": approved}
+    return {**binding, "provider": provider, "route": inferred, "prompt": spec["prompt"], "images": ordered,
             "mask": mask, "settings": settings, "brief": brief, "timeout_seconds": timeout}
 
 
 def attempt_dir(root, attempt, sources):
     key = sources.identity_key(attempt, "provider attempt")
-    return sources.local_path(root, f".skill-tree/art-2d/provider-attempts/{key}", "provider attempt")
+    return sources.local_path(root, f"{ATTEMPTS}/{key}", "provider attempt")
 
 
 def source_pins_current(root, spec, findings, sources):
+    for key in ("repair_plan", "repair_mask"):
+        if key in spec:
+            findings.pinned(root, spec[key], key, sources)
     for image in spec["images"]:
         findings.pinned(root, image["file"], image["role"], sources)
         if "source" in image:
@@ -216,6 +248,9 @@ def claim(root, path, record, reference, executor, findings, sources):
               | {"file": staged_input(root, directory, row["file"], row["role"], findings, sources)}
               for row in spec["images"]]
     execution = spec | {"images": inputs}
+    # Keep local plan and permission evidence out of the provider payload.
+    execution.pop("repair_plan", None)
+    execution.pop("repair_mask", None)
     for key in ("mask", "brief"):
         if spec[key] is not None:
             execution[key] = staged_input(root, directory, spec[key], key, findings, sources)

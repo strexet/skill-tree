@@ -176,6 +176,75 @@ class EditTests(unittest.TestCase):
         self.assertIn("provider output or execution evidence changed",
                       self.edit("reopen", plan=plan, status=2)["error"])
 
+    def test_crop_preflight_padding_and_explicit_translation(self):
+        def plan(name, points, **kw):
+            return self.edit("plan", edit=name, spec=dict(self.spec, destination={
+                "mask": self.gray(name+".png", points)}, **kw))["file"]
+
+        crop = dict(name="ear", frame="top-left source pixels", origin=[2, 1], size=[2, 2])
+        material = self.write("ear.png", PNG(2, 2, [
+            ([x, y, x+1, y+1], [20+x, 52+y, 110, 255]) for x in range(2) for y in range(2)]))
+        spec = dict(provider=dict(id="fixture", routes=["crop-only"], settings=[]), prompt="Fix the ear",
+                    images=[dict(role="base", file=material, source=self.base, crop=crop)])
+        flag = ("--provider-run",)
+
+        def prepare(name, binding, status=0):
+            request = dict(spec, repair_plan=binding) if binding else spec
+            return self.call(flag, dict(action="prepare", attempt=name, spec=request), status)
+
+        def produce(name, binding=None, width=2):
+            prepared = prepare(name, binding)
+            key = dict(attempt=name, request_sha256=prepared["request_sha256"])
+            claim = self.call(flag, dict(key, action="claim", reference="fixture-host"))
+            self.assertNotIn("repair_plan", claim["dispatch"]["execution"])
+            output = prepared["output_directory"] + "/fixture.png"
+            self.write(output, PNG(width, 2, [([0, 0, width, 2], [180, 90, 8, 255])]))
+            self.call(flag, dict(key, action="record", result=dict(
+                status="succeeded", reference="fixture-host", outputs=[output])))
+            return dict(key, output=0)
+
+        wrong = plan("shift", {(0, 0)})
+        partial = plan("partial", {(2, 1), (4, 1)})
+        for name, binding in [("shift", wrong), ("partial", partial)]:
+            self.assertIn("cover", prepare(name, binding, 2)["error"])
+        self.assertFalse(list(self.root.rglob("dispatch.json")))
+        original = produce("generic")
+        shifted = dict(source_origin=[0, 0], size=[1, 1], destination=[0, 0])
+        self.assertIn("origin", self.edit("compose", edit="shift", plan=wrong, provider=original,
+                                           fragment=shifted, status=2)["error"])
+        generic = self.call(flag, dict(action="reopen", attempt="generic"))
+        managed = generic["outcome"]["outputs"][0]
+        (self.root / "alias.png").symlink_to(self.root / managed["path"])
+        aliases = [managed, dict(managed, path="alias.png")]
+        alternate = managed["path"].replace(".skill-tree/", ".SKILL-TREE/")
+        if (self.root / alternate).exists():
+            self.assertTrue((self.root / alternate).samefile(self.root / managed["path"]))
+            aliases.append(dict(managed, path=alternate))
+        for raw in aliases:
+            error = self.edit("compose", edit="shift", plan=wrong, candidate=raw, fragment=shifted, status=2)
+            self.assertIn("provider selection", error["error"])
+        padded = plan("padded", {(3, 2)})
+        fragment = dict(shifted, source_origin=[1, 1], destination=[3, 2])
+        resized = produce("resized", padded, 3)
+        self.assertIn("dimensions", self.edit("compose", edit="padded", plan=padded, provider=resized,
+                                              fragment=fragment, status=2)["error"])
+        aligned = produce("padded", padded)
+        for offset in [[0, 1], [1.0, 1]]:
+            self.edit("compose", edit="padded", plan=padded, provider=aligned,
+                      fragment=dict(fragment, source_origin=offset), status=2)
+        translated = plan("translated", {(0, 0)}, repair_crop=dict(crop=crop, fragment=shifted))
+        moved = produce("translated", translated)
+        for name, pin, attempt, mapping, pixel in [("padded", padded, aligned, fragment, 13),
+                                                   ("translated", translated, moved, shifted, 0)]:
+            result = self.edit("compose", edit=name, plan=pin, provider=attempt, fragment=mapping)
+            self.assertEqual(self.edit("reopen", edit=name, plan=pin), result)
+            expected = bytearray(self.rgba("base.png"))
+            expected[4*pixel:4*pixel+4] = bytes([180, 90, 8, 255])
+            self.assertEqual(self.rgba(result["candidate"]["path"]), expected)
+            result["fragment"]["size"] = [2, 1]
+            self.write(str(Path(pin["path"]).with_name("candidate.json")), result)
+            self.assertIn("placement", self.edit("reopen", edit=name, plan=pin, status=2)["error"])
+
     def test_legacy_accepted_base_requires_matching_whole_image_approval(self):
         base = self.base_revision | {"revision": "legacy"}
         self.call(("--sources", "register"), base | {"status": "accepted", "image": "base.png", "target_use": "model"})
