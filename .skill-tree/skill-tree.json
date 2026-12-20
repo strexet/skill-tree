@@ -8298,7 +8298,7 @@
   "source_digests": {
     ".skill-tree/bin/compose.js": "a76cc67f569a0eed011baff1fa3f0a75354263af8ab67493a09005a399f134b4",
     ".skill-tree/bin/install.js": "3a0bb89cfcc40eed6f4ea2ece719e1d27ce3a85be6997ab07c96f7a93160af9f",
-    ".skill-tree/common/references/2d-workflow.md": "013795bdcd4cd84ca998cea25e3e22501f55e9cc8a3bf6aaf94efc34a284f4bb",
+    ".skill-tree/common/references/2d-workflow.md": "bb81ff1cb1748f73c0b69b7b9b42396b50b02a3fae58c6eb2326291720def099",
     ".skill-tree/common/references/3d-authoring-roles.md": "0aac08b921775d50751ba1515e4b65953a371361d066564799f1dd8796c99749",
     ".skill-tree/common/references/3d-stages.md": "26ef560317ef1a86d6a6c554e636ca1a7528570cff891823b64615086b825ab8",
     ".skill-tree/common/references/3d-unity-roles.md": "a2dfd76eab6f4d4565007cfcdc6009b4aa3583642cede908d12f6c7cbf04fd75",
@@ -8415,7 +8415,7 @@
     ".skill-tree/common/scripts/2d-pixels.py": "67b4cb769c14ff482232dcb00f3c0924fe1f76314b0b4cb53f7b739045f256c1",
     ".skill-tree/common/scripts/2d-provider.py": "09c8e319d17ac2d77080a4caaf003190717269d1dcde1b6cb206205acd3773be",
     ".skill-tree/common/scripts/2d-recovery.py": "4e282b208e4c7d7f654ecf9682b3947ea1a0a9558dd88db8ae4a387104190356",
-    ".skill-tree/common/scripts/2d-regression.py": "aad871fb07d0a633af8f555cf90eca2c335d24ef292630fd7e32d54365a7d9f0",
+    ".skill-tree/common/scripts/2d-regression.py": "58e1c2f1591e97f8b2af4c26d2cf17ed7dd60dfaa995447bb5979358c29af13d",
     ".skill-tree/common/scripts/2d-series.py": "d502ac50147ce62ab35eec4c38fcdb7ad53b9c051a496fa55a40a0eb801e3a78",
     ".skill-tree/common/scripts/2d-sources.py": "7a7f211b3a5980027e14def8ba378c616c6461805a2be444c6e6f1862c76f384",
     ".skill-tree/common/scripts/2d-style.py": "2c027f85a93ca846111d5f98033b8032a88c4879a7c4933ec0748d3b56159342",

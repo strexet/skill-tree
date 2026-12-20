@@ -91,6 +91,8 @@ def pilot_protocol(cases):
 
 
 def materialize(root, request, sources):
+    if request.get("kind") == "animation":
+        return animation_corpus(root, request, sources)
     sources.require(set(request) == {"output"}, "Regression corpus requires a project-relative output directory")
     output = sources.local_path(root, request["output"], "regression output")
     output.mkdir(parents=True, exist_ok=True)
@@ -126,3 +128,133 @@ def materialize(root, request, sources):
     }
     sources.publish_record(output / "manifest.json", manifest)
     return manifest
+
+
+def sequence(root, folder, issue, defective, sources):
+    """Draw original geometric actors. Only measured inputs leave the generator."""
+    length = 72 if issue == "drift" else 12
+    start = length - 1 if issue == "seam" else length // 2
+    actors = {
+        "paw": dict(subject="fox", chain="foreleg", side="left", feature="red", attachment="fox"),
+        "other": dict(subject="fox", chain="foreleg", side="right", feature="blue", attachment="fox"),
+        "bird": dict(subject="bird", chain="wing", side="left", feature="gold", attachment="bird"),
+        "ball": dict(subject="ball", chain="prop", side="none", feature="white", attachment="paw"),
+    }
+    events = []
+    if issue in {"transfer", "hold", "light", "turn", "stylization"}:
+        events.append(dict(kind=issue, index=start, track="ball" if issue == "transfer" else "paw"))
+        if issue == "transfer":
+            events[-1]["attachment"] = "bird"
+    frames = []
+    for i in range(length):
+        fault = defective and (i == start or (issue in ("drift", "swap") and i > start))
+        if issue == "missing" and fault:
+            continue
+        pan = i if issue == "camera" else 0
+        phase = i - 1 if (issue == "frozen" and fault or issue == "hold" and i == start) else i
+        x = 4 + phase % 12
+        if issue in {"contact", "drift", "seam"}:
+            x = 8
+        if issue == "turn" and i >= start:
+            x = 20 - x
+        if fault and issue in {"drift", "contact", "camera", "seam"}:
+            x += (i - start + 1) // 4 if issue == "drift" else 5
+        hidden = issue == "occlusion" and i in (start - 2, start - 1)
+        transfer = issue == "transfer" and i >= start and not fault
+        mirror = issue == "mirror"
+        points = [(x, 6), (19 - phase % 12, 12), (18 - phase % 12, 3),
+                  (18 - phase % 12, 6) if transfer else (x, 9)]
+        pixels, observations = [], []
+        for j, (name, actor) in enumerate(actors.items()):
+            px, py = points[j]
+            px = (24 - px if mirror else px) + pan
+            sample = dict(actor, id=name, visible=not (hidden and j == 0), confidence=1,
+                          xy=[px, py], region=[px - 1, py - 1, px + 2, py + 2])
+            if j == 3 and transfer:
+                sample["attachment"] = "bird"
+            if issue == "contact" and j == 0:
+                sample["contact"] = "floor"
+                if fault:
+                    sample["contact"] = None
+            if fault and ((issue == "swap" and j < 2) or (issue in {"turn", "occlusion", "mirror"} and j == 0)):
+                sample.update(actors["other" if j == 0 else "paw"])
+            if not sample["visible"]:
+                sample.update(xy=None, region=None)
+            else:
+                color = {"red": [220, 30, 40], "blue": [20, 45, 205], "gold": [230, 160, 15],
+                         "white": [245, 245, 245]}[sample["feature"]]
+                if j == 0 and ((fault and issue in {"flash", "light", "hold"}) or
+                               (issue == "light" and i == start)):
+                    color = [0, 0, 0] if fault else [250, 60, 70]
+                box = sample["region"].copy()
+                if fault and j == 0 and issue in {"skin", "stylization"}:
+                    box[0] += 2
+                pixels.append((box, color + [255]))
+            observations.append(sample)
+        raw = fixture_image(40, 16, pixels)
+        path = folder / (sources.digest(raw) + ".png")
+        sources.require(not path.is_symlink(), "Invalid frame path")
+        publish_bytes(path, raw, sources)
+        frames.append(dict(time=f"{i}/12", image=sources.file_pin(root, path.relative_to(root).as_posix(), "frame"),
+                           camera=[pan, 0], root=[0, 0], mirror=mirror and not fault if issue == "mirror" else False,
+                           observations=observations))
+    return dict(view="front", shot="take", layer="actors", identities=actors, frames=frames, events=events,
+                mirror=issue == "mirror", loop=issue == "seam", duration=f"{length}/12", rate=12)
+
+
+def animation_corpus(root, request, sources):
+    sources.require(set(request) == {"kind", "output"}, "Choose a corpus directory")
+    folder = sources.local_path(root, request["output"], "corpus")
+    folder.mkdir(parents=True, exist_ok=True)
+    inputs, labels = {}, {}
+    for pair, issue in enumerate(("swap", "turn", "transfer", "occlusion", "missing", "contact", "skin",
+                                  "camera", "frozen", "flash", "drift", "seam", "mirror", "hold", "light",
+                                  "stylization")):
+        for bad in (False, True):
+            clip = sources.digest(f"study-{pair}-{bad}".encode())[:12]
+            data = sequence(root, folder, issue, bad, sources)
+            start = {"drift": 36, "seam": 11}.get(issue, 6)
+            labels[clip] = {"class": issue, "defect": bad, "interval": (
+                [start + 3, 71] if issue == "drift" else [start, 11 if issue == "swap" else start]) if bad else [],
+                "controls": ["crossing", "asymmetry", issue]}
+            inputs[clip] = data
+    result = {"kind": "animation", "schema": 1}
+    for key, data in (("inputs", inputs), ("labels", labels)):
+        path = folder / (key + ".json")
+        sources.require(not path.is_symlink(), "Invalid corpus file")
+        sources.publish_record(path, data)
+        result[key] = sources.file_pin(root, path.relative_to(root).as_posix(), key)
+    sources.publish_record(folder / "manifest.json", result)
+    return result
+
+
+def load_sequences(root, manifest, sources, *, labels=False):
+    section = "labels" if labels else "inputs"
+    pin = manifest[section]
+    sources.verify_source_image(root, pin, section)
+    data = sources.object_record(sources.file_path(root, pin["path"], section).read_bytes(), section)
+    if not labels:
+        for seq in data.values():
+            for frame in seq["frames"]:
+                sources.verify_source_image(root, frame["image"], "frame")
+    return data
+
+
+def score(labels, predictions):
+    if set(labels) != set(predictions):
+        raise ValueError("Score all controls exactly once")
+    results = {}
+    for clip, truth in labels.items():
+        counts = results.setdefault(truth["class"], dict(missed=0, false_alarm=0, uncertain=0, misplaced=0, correct=0))
+        interval = predictions[clip]
+        if interval is None:
+            counts["uncertain"] += 1
+        elif interval == truth["interval"]:
+            counts["correct"] += 1
+        elif not interval:
+            counts["missed"] += 1
+        elif not truth["defect"]:
+            counts["false_alarm"] += 1
+        else:
+            counts["misplaced"] += 1
+    return results
