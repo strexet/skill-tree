@@ -1,8 +1,10 @@
 """Check Director's local Git view inside a desktop host."""
 import importlib.util
+import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -26,6 +28,36 @@ class HostGit(unittest.TestCase):
                 self.assertEqual(ws.local_git(root, 'config', '--get', 'credential.https://example.invalid/.useHttpPath',
                                              accepted=(1,)).returncode, 1)
                 self.assertEqual(os.environ['GIT_CONFIG_COUNT'], '2')
+
+    def test_context_search_requires_the_count_with_indexed_host_settings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+
+            def git(*args):
+                return subprocess.check_output(['git', '-C', str(root), *args], text=True).strip()
+
+            git('init', '-q')
+            (root / 'guide.md').write_text('Pinned lantern instructions.')
+            git('add', 'guide.md')
+            git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid',
+                '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Pin guide')
+            commit = git('rev-parse', 'HEAD')
+            (root / 'guide.md').write_text('Changed working copy.')
+            command = [sys.executable, '-B', str(path.with_name('context-search.py')), 'search',
+                       str(root), '--commit', commit, '--scope', 'guide.md', '--query', 'lantern']
+            env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_CONFIG_')}
+            env.update(GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='http.https://example.invalid/.extraheader',
+                       GIT_CONFIG_VALUE_0='X-Example: private-fixture-value')
+            complete = subprocess.run(command, env=env, text=True, capture_output=True)
+            self.assertEqual(complete.returncode, 0, complete.stderr)
+            match, = json.loads(complete.stdout)['matches']
+            self.assertEqual((match['path'], match['commit']), ('guide.md', commit))
+            del env['GIT_CONFIG_COUNT']
+            partial = subprocess.run(command, env=env, text=True, capture_output=True)
+            self.assertEqual(partial.returncode, 2)
+            self.assertIn('outside GIT_CONFIG_COUNT', partial.stderr)
+            for result in (complete, partial):
+                self.assertNotIn('private-fixture-value', result.stdout + result.stderr)
 
     def test_null_devices_stay_in_the_environment_of_the_local_git_process(self):
         with tempfile.TemporaryDirectory() as directory:
