@@ -1,6 +1,8 @@
 """Decode and validate pinned still images and the evidence used to compare them."""
 
 from bisect import bisect_right
+from collections import OrderedDict
+from copy import deepcopy
 import json
 import re
 import struct
@@ -281,11 +283,42 @@ def pinned_bytes(root, spec, label, sources):
     return raw, sha
 
 
+class DecodeCache:
+    """One operation, bounded by retained payload bytes and entry count."""
+
+    def __init__(self, budget=64 * 1024 * 1024):
+        self.budget = budget
+        self.entries = OrderedDict()
+        self.retained = 0
+
+    def read(self, raw, sha, label):
+        # The file digest includes orientation, color chunks and embedded profiles.
+        # All consumers use native PNG or RGB(A), one frame, no autorotation.
+        key = (sha, "native-or-rgb", "normal-orientation", "preserve-profile", 1)
+        if key in self.entries:
+            self.entries.move_to_end(key)
+            return deepcopy(self.entries[key][0])
+        decoded = decode(raw, label)
+        size = len(decoded["pixels"]) + len(decoded["embedded_profile"] or b"")
+        size += sum(map(len, decoded["color_chunks"].values()))
+        if size <= self.budget:
+            while self.retained + size > self.budget or len(self.entries) >= 64:
+                self.retained -= self.entries.popitem(last=False)[1][1]
+            # bytes are immutable and shared. Lists and metadata need private copies.
+            self.entries[key] = (deepcopy(decoded), size)
+            self.retained += size
+        return decoded
+
+
+# The router creates a private module for an operation. Standalone calls stay uncached.
+operation_cache = None
+
+
 def image(root, spec, label, sources):
     require(isinstance(spec, dict) and spec.keys() <= {"path", "sha256", "size", "alpha", "native_png", "pixel_format", "color_sha256", "regions"},
             f"{label} has unknown image constraints")
     raw, sha = pinned_bytes(root, spec, label, sources)
-    decoded = decode(raw, label)
+    decoded = operation_cache.read(raw, sha, label) if operation_cache is not None else decode(raw, label)
     color_pins = {name.decode("ascii"): sources.digest(data) for name, data in decoded["color_chunks"].items()}
     color_inputs = {"decoded": decoded["color"], "png": color_pins}
     profile = decoded["embedded_profile"]

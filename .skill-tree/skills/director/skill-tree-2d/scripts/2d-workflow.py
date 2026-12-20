@@ -2,6 +2,8 @@
 """Route 2D art requests and reopen an exact project-local session."""
 
 import argparse
+from contextlib import contextmanager
+from contextvars import ContextVar
 import importlib.util
 import json
 from pathlib import Path
@@ -16,11 +18,34 @@ STAGE_INPUTS = {
     "review": "review_criteria",
 }
 
+
+_operation = ContextVar("2d_operation", default=None)
+
+
+@contextmanager
+def image_operation(budget=None):
+    state = {"budget": budget}
+    token = _operation.set(state)
+    try:
+        yield
+    finally:
+        _operation.reset(token)
+        if "images" in state:
+            state["images"].operation_cache = None
+
+
 def load_resource(name):
+    state = _operation.get() if name == "2d-images" else None
+    if state is not None and "images" in state:
+        return state["images"]
     path = Path(__file__).with_name(name + ".py")
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if state is not None:
+        state["images"] = module
+        budget = state["budget"]
+        module.operation_cache = module.DecodeCache() if budget is None else module.DecodeCache(budget)
     return module
 
 
@@ -190,7 +215,12 @@ def indexed_selection(root, intent):
     return resolved, selected
 
 
-def main(argv=None):
+def main(argv=None, *, decode_budget=None):
+    with image_operation(decode_budget):
+        return run_operation(argv)
+
+
+def run_operation(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("--input", type=Path, required=True)

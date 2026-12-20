@@ -31,3 +31,7 @@ Select managed outputs through `provider` with the attempt, request hash and out
 ## Feathered pixels
 
 Use a binary permission mask and a separate grayscale coverage image. Zero coverage keeps the original samples and full coverage copies the patch exactly, including hidden colors. For intermediate weights, multiply the two coverage weights by the corresponding sample opacities before combining colors. Round each final channel to the nearest byte with ties rounded up. If the blended opacity rounds to zero, store zero color. RGB and grayscale without alpha use ordinary coverage interpolation.
+
+## Repeated image inputs
+
+One router operation can reuse up to 64 decoded inputs with a combined payload budget of 64 MiB. Every lookup reads the current file, checks the pin and validates all requested constraints. The byte digest covers embedded profiles, orientation and color metadata. Independent export verification reads the exported bytes. The router discards cached images on return or error.

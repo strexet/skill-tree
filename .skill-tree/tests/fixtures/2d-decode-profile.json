@@ -1,0 +1,113 @@
+{
+  "command": "python3 -B .skill-tree/tests/profile-2d-decodes.py",
+  "platform": "macOS-27.0-arm64-arm-64bit-Mach-O",
+  "python": "3.15.2",
+  "scope": "One local synthetic edit with a one-pixel change. Each size and budget runs in a separate process. First and repeat use independent operation caches. File system caches were not flushed.",
+  "metrics": "Reads count bounded image reads and digest passes. Protected scans count full protection checks. Peak RSS covers the Python process including preparation and both reviews, excluding subprocesses. Elapsed time covers review only. No provider or token measurements.",
+  "runs": [
+    [
+      {
+        "canvas": [
+          5,
+          4
+        ],
+        "budget": 0,
+        "first": {
+          "reads": 18,
+          "ffprobe": 8,
+          "ffmpeg": 8,
+          "protected_scans": 1,
+          "elapsed_ms": 1879.51,
+          "retained_bytes": 0
+        },
+        "repeat": {
+          "reads": 20,
+          "ffprobe": 8,
+          "ffmpeg": 8,
+          "protected_scans": 1,
+          "elapsed_ms": 1730.3,
+          "retained_bytes": 0
+        },
+        "process_peak_bytes": 35028992,
+        "verdict_sha256": "8b89af7056f08218d597edec1aa0115c4f99010327b89dee1e48908dfec84217"
+      },
+      {
+        "canvas": [
+          5,
+          4
+        ],
+        "budget": 67108864,
+        "first": {
+          "reads": 18,
+          "ffprobe": 3,
+          "ffmpeg": 3,
+          "protected_scans": 1,
+          "elapsed_ms": 1011.15,
+          "retained_bytes": 180
+        },
+        "repeat": {
+          "reads": 20,
+          "ffprobe": 3,
+          "ffmpeg": 3,
+          "protected_scans": 1,
+          "elapsed_ms": 902.67,
+          "retained_bytes": 180
+        },
+        "process_peak_bytes": 34979840,
+        "verdict_sha256": "8b89af7056f08218d597edec1aa0115c4f99010327b89dee1e48908dfec84217"
+      }
+    ],
+    [
+      {
+        "canvas": [
+          1122,
+          1402
+        ],
+        "budget": 0,
+        "first": {
+          "reads": 18,
+          "ffprobe": 8,
+          "ffmpeg": 8,
+          "protected_scans": 1,
+          "elapsed_ms": 2667.23,
+          "retained_bytes": 0
+        },
+        "repeat": {
+          "reads": 20,
+          "ffprobe": 8,
+          "ffmpeg": 8,
+          "protected_scans": 1,
+          "elapsed_ms": 3020.15,
+          "retained_bytes": 0
+        },
+        "process_peak_bytes": 86589440,
+        "verdict_sha256": "b66257f4030f08cf35e2c0c5782e1a5ea8ee11e6afa61e9020ad55a9b2238910"
+      },
+      {
+        "canvas": [
+          1122,
+          1402
+        ],
+        "budget": 67108864,
+        "first": {
+          "reads": 18,
+          "ffprobe": 3,
+          "ffmpeg": 3,
+          "protected_scans": 1,
+          "elapsed_ms": 1337.15,
+          "retained_bytes": 14157396
+        },
+        "repeat": {
+          "reads": 20,
+          "ffprobe": 3,
+          "ffmpeg": 3,
+          "protected_scans": 1,
+          "elapsed_ms": 1738.61,
+          "retained_bytes": 14157396
+        },
+        "process_peak_bytes": 88080384,
+        "verdict_sha256": "b66257f4030f08cf35e2c0c5782e1a5ea8ee11e6afa61e9020ad55a9b2238910"
+      }
+    ]
+  ]
+}
