@@ -116,7 +116,10 @@ def inspect(root, request, router, load, sources):
         rows, issues = observe(root, seq, sources)
         report = dict(revision=animation.fingerprint(dict(sequence=seq, session=request.get("session")), sources),
                       findings=issues, observed=len(times), presentation=False)
-        require(request.get("action", "tracks") == "tracks", "Unknown sequence check")
+        action = request.get("action", "tracks")
+        require(action in ("tracks", "trajectory"), "Unknown sequence check")
+        if action != "tracks":
+            load("2d-continuity").motion(seq, rows, report, times, end, rate, session, sources, finding)
         report["technical"] = "blocked" if issues else "pass"
         return report
     except (TypeError, KeyError, AttributeError, IndexError, OverflowError) as error:

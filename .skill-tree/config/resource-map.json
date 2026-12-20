@@ -44,7 +44,8 @@
       "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "2d-animation.py": "common/scripts/2d-animation.py",
-      "2d-tracks.py": "common/scripts/2d-tracks.py"
+      "2d-tracks.py": "common/scripts/2d-tracks.py",
+      "2d-continuity.py": "common/scripts/2d-continuity.py"
     }
   },
   "skill-tree-2d-animate": {
@@ -92,7 +93,8 @@
       "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "2d-animation.py": "common/scripts/2d-animation.py",
-      "2d-tracks.py": "common/scripts/2d-tracks.py"
+      "2d-tracks.py": "common/scripts/2d-tracks.py",
+      "2d-continuity.py": "common/scripts/2d-continuity.py"
     }
   },
   "skill-tree-2d-create": {
@@ -140,7 +142,8 @@
       "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "2d-animation.py": "common/scripts/2d-animation.py",
-      "2d-tracks.py": "common/scripts/2d-tracks.py"
+      "2d-tracks.py": "common/scripts/2d-tracks.py",
+      "2d-continuity.py": "common/scripts/2d-continuity.py"
     }
   },
   "skill-tree-2d-edit": {
@@ -188,7 +191,8 @@
       "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "2d-animation.py": "common/scripts/2d-animation.py",
-      "2d-tracks.py": "common/scripts/2d-tracks.py"
+      "2d-tracks.py": "common/scripts/2d-tracks.py",
+      "2d-continuity.py": "common/scripts/2d-continuity.py"
     }
   },
   "skill-tree-2d-review": {
@@ -236,7 +240,8 @@
       "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "2d-animation.py": "common/scripts/2d-animation.py",
-      "2d-tracks.py": "common/scripts/2d-tracks.py"
+      "2d-tracks.py": "common/scripts/2d-tracks.py",
+      "2d-continuity.py": "common/scripts/2d-continuity.py"
     }
   },
   "skill-tree-2d-stylize": {
@@ -284,7 +289,8 @@
       "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
       "2d-animation.py": "common/scripts/2d-animation.py",
-      "2d-tracks.py": "common/scripts/2d-tracks.py"
+      "2d-tracks.py": "common/scripts/2d-tracks.py",
+      "2d-continuity.py": "common/scripts/2d-continuity.py"
     }
   },
   "skill-tree-3d": {

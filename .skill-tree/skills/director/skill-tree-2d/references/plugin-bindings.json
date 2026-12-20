@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "12b5eef2218485594030622ea939f8154a0ccbdba59e76b25f82ef7942a9faa7",
+  "identity": "985664d7cc8becd12a74ba261f9e58ecbbb17fe126bb6ad7552e8821b54dc305",
   "operation": "skill-tree-2d",
   "operations": {
     "skill-tree-2d": {
@@ -3841,7 +3841,7 @@
   "owned_resources": {
     "SKILL.md": "1df12fb7239c0bfd626384b41ff15de5fd1aec4d9c600b266b55f833e979a0f4",
     "agents/openai.yaml": "d14586785dda1af037e2943185ab6ae52273d7fdaf59a4ed5df42190670ac98a",
-    "references/2d-workflow.md": "2f6c338c2b861908d748c4c4c00520dd9dd7af3d232d3c13b8d63cbf740c836c",
+    "references/2d-workflow.md": "3d87ae89c78d0829c2001da33ddb9876d586b4fdc60c2991b9bc27c30815f7a3",
     "references/decision-governance.md": "3ca8f64b9be365de20a62f2f31687332bc780cda08d76e37c3fbb232d29d0772",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "dae60c40b6ea391bf8596b77af2a08551c14d8c5da1fa4fdd2c8748209f37fb4",
@@ -3852,6 +3852,7 @@
     "scripts/2d-brief.py": "370ad1bc19936f68e7296dcabf123f1d0a3a4715004d4fb19730e7297b6e556b",
     "scripts/2d-canon.py": "3e6f19f9adc5fe1b89152bbcb5e119dc7d35370a0b585a9585f3ed5d5c6b3d36",
     "scripts/2d-concepts.py": "2baf82269ca9dd2f614791752955133e222eca0cb09cacfc4b3e0008ee882bf0",
+    "scripts/2d-continuity.py": "fce106d52041b2f69636d9744562e818a2e3272881a70d4ba81812889bcf538c",
     "scripts/2d-edit-candidate.py": "979a5109d6fad6c7c2a099d54cb9a3fca526f69586764c1643d6d66eb1332d12",
     "scripts/2d-findings.py": "b230879e370ff2edeeb77d8e7650a038fad06c9999de01cc43ca324f29ad65f7",
     "scripts/2d-images.py": "00520ad9b3baad91c260c852a2885e5dc4870df79ed8045ad2cac36b732ff10a",
@@ -3863,7 +3864,7 @@
     "scripts/2d-series.py": "d502ac50147ce62ab35eec4c38fcdb7ad53b9c051a496fa55a40a0eb801e3a78",
     "scripts/2d-sources.py": "7a7f211b3a5980027e14def8ba378c616c6461805a2be444c6e6f1862c76f384",
     "scripts/2d-style.py": "2c027f85a93ca846111d5f98033b8032a88c4879a7c4933ec0748d3b56159342",
-    "scripts/2d-tracks.py": "0805d58f8f1e8bdc5389b6b0794bb793bb5285ab3f678da279e7487f3c6cfc84",
+    "scripts/2d-tracks.py": "fcd98238c5ed9cb218026da050bf909836903a346ec350bae88351b7258aa39a",
     "scripts/2d-workflow.py": "c4928c31456e6faa5514b73e1ecb729b87c64688228d36e7806bebab8eef63d4",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
