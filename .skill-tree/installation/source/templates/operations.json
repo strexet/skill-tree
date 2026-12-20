@@ -459,11 +459,21 @@
   },
   "skill-tree-2d": {
     "title": "Skill Tree 2D",
-    "description": "Coordinate creation, stylization, editing and review of project images.",
+    "description": "Coordinate animation, creation, stylization, editing and review of project images.",
     "sections": [
       {
         "id": "operation",
-        "text": "Read the [shared 2D workflow](references/2d-workflow.md). Resolve the selected project, asset and target use. Select `create`, `stylize`, `edit` or `review` as the requested operation. Route the exact request with scripts/2d-workflow.py. Present prerequisites or the selected stage handoff. Reopen an exact saved session when requested. Preserve working, master and donor roles and bind artistic acceptance to an actual owner decision on the reviewed revision and scope."
+        "text": "Read the [shared 2D workflow](references/2d-workflow.md). Resolve the selected project, asset and target use. Select `animate`, `create`, `stylize`, `edit` or `review` as the requested operation. Route the exact request with scripts/2d-workflow.py. Present prerequisites or the selected stage handoff. Reopen an exact saved session when requested. Preserve working, master and donor roles and bind artistic acceptance to an actual owner decision on the reviewed revision and scope."
+      }
+    ]
+  },
+  "skill-tree-2d-animate": {
+    "title": "Skill Tree 2D Animate",
+    "description": "Plan and review timed drawings against a fixed visual reference.",
+    "sections": [
+      {
+        "id": "operation",
+        "text": "Read the [shared 2D workflow](references/2d-workflow.md). Run scripts/2d-workflow.py with `--operation animate`. Freeze the source revision, camera, timing, contacts and intended holds before generation. Verify observed identities and playback before presentation. Keep owner approval separate."
       }
     ]
   },

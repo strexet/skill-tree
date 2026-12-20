@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "composer_version": "1.0.0",
-  "release_version": "0.21.0",
+  "release_version": "0.22.0",
   "flavors": {
     "general": {
       "sections": "domains/general/sections.json",
@@ -153,6 +153,7 @@
   },
   "core_operations": [
     "skill-tree-2d",
+    "skill-tree-2d-animate",
     "skill-tree-2d-create",
     "skill-tree-2d-edit",
     "skill-tree-2d-review",
