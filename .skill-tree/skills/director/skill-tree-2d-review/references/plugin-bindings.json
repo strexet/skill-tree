@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "3ec86abddde45cb9454b43ba256f39d48c99feb7e45c497f17fb0420f3e63aa0",
+  "identity": "b711d0230ae217c9fc02e0585b66a0f96c64acd63c0e7d112addecdde95b94e9",
   "operation": "skill-tree-2d-review",
   "operations": {
     "skill-tree-2d": {
@@ -3842,7 +3842,7 @@
     "SKILL.md": "67f6eb234c70799fd8f79e121eed36e5e01756af1f69a5674012c2aeb1f02a50",
     "agents/openai.yaml": "b58b31d2f0d2c1414d118236c44ad1d283fface0e2462cbb95a6d68822f07a3b",
     "references/2d-workflow.md": "92f33c1f43db22bb41846e5dfba82bdd1251ad1744f111d4af950326556f01ca",
-    "references/decision-governance.md": "3ca8f64b9be365de20a62f2f31687332bc780cda08d76e37c3fbb232d29d0772",
+    "references/decision-governance.md": "cf8ddd95b8627b1f5096c2ef6d24b5b8dff64bae729d5d84b9d62ddc09606ac2",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "dae60c40b6ea391bf8596b77af2a08551c14d8c5da1fa4fdd2c8748209f37fb4",
     "references/project-profile.md": "46f11e7d6d2bd89bad3f8438eb26545d020aa3087ca8e23f748821f70bb13014",
@@ -3885,7 +3885,7 @@
     "scripts/run-workspaces.py": "ecd25c760b7e630d8d8e02f86791c5d07e0a6a63481e2d3115bf43d32ce2a8c2",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
-    "scripts/workflow-state.py": "e6a6da297effa938af0ae5f391c072e86aa0571c79684ef35a7c13fc01a71243"
+    "scripts/workflow-state.py": "fecf42887c626ab2cf44faae8336549c8e97732faaccde235f706a69a9d0a5ce"
   },
   "packages": {},
   "parameter_defaults": {},

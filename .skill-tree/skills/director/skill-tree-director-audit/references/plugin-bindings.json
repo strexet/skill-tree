@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "d0691470464f751fddf592b84f554fec8f6a798b7b1fbe2dedfebeaf17f6943b",
+  "identity": "1c7f75722b2b8aaafcee73677d6526c7771c410af8a1b2e7cc28fc9b856bffde",
   "operation": "skill-tree-director-audit",
   "operations": {
     "skill-tree-2d": {
@@ -3841,7 +3841,7 @@
   "owned_resources": {
     "SKILL.md": "28887c920f74627ee2dbf361462a2563f278c77bec3194fa9228f98faf3edd9c",
     "agents/openai.yaml": "8a366400c980d7f4bc6ab27694b7dbb1d957283f2dcfdd835c4530f3a40b8a81",
-    "references/decision-governance.md": "3ca8f64b9be365de20a62f2f31687332bc780cda08d76e37c3fbb232d29d0772",
+    "references/decision-governance.md": "cf8ddd95b8627b1f5096c2ef6d24b5b8dff64bae729d5d84b9d62ddc09606ac2",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/director-capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
     "references/director-workflow.md": "45dd2591a75c0e0fcd6ca4cad9c29cebc39a9d525cccc9f5670e3bf4cddce9cb",
@@ -3900,7 +3900,7 @@
     "scripts/runtime/common/scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/runtime/common/scripts/validate-future-document.py": "54647bb7dc7b7ec670d29a2f395b3bee53b90ff37bc646ce5d3aa98d562518d5",
     "scripts/runtime/common/scripts/validate-repository-documentation.py": "3b25db90b0e57c8433c5bc30d6f22066374f0dbedb06610df011a2f82268b0aa",
-    "scripts/runtime/common/scripts/workflow-state.py": "e6a6da297effa938af0ae5f391c072e86aa0571c79684ef35a7c13fc01a71243",
+    "scripts/runtime/common/scripts/workflow-state.py": "fecf42887c626ab2cf44faae8336549c8e97732faaccde235f706a69a9d0a5ce",
     "scripts/runtime/lib/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
     "scripts/runtime/lib/composer.js": "6b19d06ac77ebbbfcf1c5ed6bdc557d2e98c363a98dd25b9e53ae84c7bb27ee9",
     "scripts/runtime/lib/development-policies.js": "9d3036e0dd2b2aaf070f3ec92f9e1d6d6830fe35cd8ebb1a78135c3ad792a2fd",

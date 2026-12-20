@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "0dcd454d1681b6b0b45387ede876350d06a76a0613428ecf16bd089121815736",
+  "identity": "1838cc9726c685c30595c3f724cd838f9beb31ee76271a6c397401a298f4a72e",
   "operation": "skill-tree-game-design-balance",
   "operations": {
     "skill-tree-2d": {
@@ -3841,7 +3841,7 @@
   "owned_resources": {
     "SKILL.md": "129f32367fc2bd94173d3caa43c4366e360163c6a9880cedd8f48ff7fca79a5a",
     "agents/openai.yaml": "d33aac59902b39b3d9371b03af92aa40cb4c6d03ca061287632784e981846dba",
-    "references/decision-governance.md": "3ca8f64b9be365de20a62f2f31687332bc780cda08d76e37c3fbb232d29d0772",
+    "references/decision-governance.md": "cf8ddd95b8627b1f5096c2ef6d24b5b8dff64bae729d5d84b9d62ddc09606ac2",
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
     "references/game-design-balance-methods.md": "22544cebf9a6001faf5ed54b19523542fb02b725ca97b6ad52e331d8d44d1e8d",
     "references/game-design-balance-study.md": "8d28a473095d5ec4e457c5ea0bb61adaf43c0be8c2f0dbb9eb8aaf93b65cdc77",
@@ -3872,7 +3872,7 @@
     "scripts/run-workspaces.py": "ecd25c760b7e630d8d8e02f86791c5d07e0a6a63481e2d3115bf43d32ce2a8c2",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
-    "scripts/workflow-state.py": "e6a6da297effa938af0ae5f391c072e86aa0571c79684ef35a7c13fc01a71243"
+    "scripts/workflow-state.py": "fecf42887c626ab2cf44faae8336549c8e97732faaccde235f706a69a9d0a5ce"
   },
   "packages": {},
   "parameter_defaults": {},

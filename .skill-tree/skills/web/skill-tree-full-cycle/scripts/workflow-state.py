@@ -15055,7 +15055,18 @@ def dispatch_command(args):
     except (WorkflowError,workspaces.RunError,OSError,json.JSONDecodeError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
         workspaces.writer_result(exc)
         result = {'ok': False, 'error': str(exc), **workspaces.lock_error_details(exc, args.command)}
-        if isinstance(exc,StaleWriterInput) or 'lock' in result:
+        if isinstance(exc, StaleWriterInput) and args.command == 'orchestration-prepare-actor':
+            # Offer a read-only inspection, never a new write token or a replacement actor.
+            result['recovery'] = {
+                'command': args.command, 'run_id': args.run_id,
+                'inspect': {'command': 'orchestration-next',
+                            'input': {'orchestration_id': payload['orchestration_id']}},
+                'next_action': (
+                    'Inspect the original frame and receipts. Resume a matching wait on the same attempt. '
+                    'Only for unchanged scope, authority, profile, plan, decision and input, verify the '
+                    'queue hash and dry-run the original preparation before retry. Never relaunch the actor.'),
+            }
+        elif isinstance(exc,StaleWriterInput) or 'lock' in result:
             result['recovery']={'command':args.command,'run_id':args.run_id,
                 'next_action':'After release, read the original operation and receipt. Confirm queue, authority, profile and selection before retrying the same request. Reconcile prepared actors and checks without relaunch.'}
         elif isinstance(exc,OrchestrationGenerationChanged):
