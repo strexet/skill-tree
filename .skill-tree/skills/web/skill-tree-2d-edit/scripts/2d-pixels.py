@@ -224,3 +224,110 @@ def operate(root, request, images, sources):
         verdict = scan_base(base, export, mask, scope["base_offset"], channels)
     report.update(verdict, review=review | {"frame": pin(export_facts), "coordinate_frame": "top-left output pixels"})
     return report
+
+
+def raster_regions(shapes, canvas, sources):
+    """Union native, top-left pixel regions. Each byte represents one full binary sample."""
+    from math import isqrt, ceil
+    from fractions import Fraction
+
+    width, height = canvas
+    require = sources.require
+    require(isinstance(shapes, list), "Supply a list of native shapes")
+    if not shapes:
+        return 0
+    data = bytearray(width * height)
+
+    def span(y, left, end):
+        require(0 <= y < height and 0 <= left < end <= width, "Shape clipped at canvas edge")
+        start = y * width + left
+        data[start:start + end - left] = b"\xff" * (end - left)
+
+    def numbers(value, count):
+        return isinstance(value, list) and len(value) == count and all(type(v) is int for v in value)
+
+    for shape in shapes:
+        require(isinstance(shape, dict) and len(shape) == 1, "Use a circle, polygon or rectangle")
+        kind, points = next(iter(shape.items()))
+        if kind == "rectangle":
+            require(numbers(points, 4), "Use integer rectangle coordinates")
+            x, y, w, h = points
+            require(0 <= y < y + h <= height, "Empty or clipped rectangle")
+            for row in range(y, y + h):
+                span(row, x, x + w)
+        elif kind == "circle":
+            require(numbers(points, 3), "Use an integer pixel center and radius")
+            x, y, radius = points
+            require(radius > 0 and radius <= x < width-radius and radius <= y < height-radius, "Empty or clipped circle")
+            for dy in range(-radius, radius+1):
+                dx = isqrt(radius*radius - dy*dy)
+                span(y+dy, x-dx, x+dx+1)
+        else:
+            require(kind == "polygon" and isinstance(points, list) and 3 <= len(points) <= 256
+                    and all(numbers(p, 2) and 0 <= p[0] <= width and 0 <= p[1] <= height for p in points),
+                    "A polygon requires native vertices inside canvas edges")
+            # Even-odd fill at pixel centers with left-inclusive, right-exclusive edges.
+            edges = [(a, b) if a[1] < b[1] else (b, a) for a, b in zip(points, points[1:] + points[:1])]
+            filled = False
+            for y in range(min(p[1] for p in points), max(p[1] for p in points)):
+                stops = sorted(ceil(x1 + Fraction((2*y+1-2*y1)*(x2-x1), 2*(y2-y1)) - Fraction(1, 2))
+                               for (x1, y1), (x2, y2) in edges if y1 <= y < y2)
+                for left, end in zip(stops[::2], stops[1::2]):
+                    if left < end:
+                        span(y, left, end)
+                        filled = True
+            require(filled, "Empty polygon")
+    return int.from_bytes(data, "little")
+
+
+def repair_geometry(finding, grant, proposal, canvas, sources):
+    """Rasterize proposed writes against the independent grant, never against a previous proposal."""
+    require = sources.require
+    area = canvas[0] * canvas[1]
+    require(set(proposal) == {"finding", "authority", "transition", "context", "holes", "moves"}
+            and isinstance(grant["locks"], dict) and isinstance(grant["movable"], list)
+            and all(sources.identifier(k) for k in grant["locks"])
+            and all(sources.identifier(k) for k in grant["movable"])
+            and isinstance(proposal["moves"], list) and all(sources.identifier(k) for k in proposal["moves"])
+            and set(proposal["moves"]) <= set(grant["movable"]) <= grant["locks"].keys(),
+            "Moving a locked feature requires revised permission")
+    require(type(grant["limit"]) is int and 0 < grant["limit"] < area, "Set a local pixel limit below the canvas area")
+
+    def render(shapes):
+        return raster_regions(shapes, canvas, sources)
+
+    current = render(finding["current"])
+    intended = render(finding["intended"])
+    require(current or intended, "Locate the defect or intended silhouette")
+    transition = render(proposal["transition"])
+    context = render(proposal["context"])
+    holes = render(proposal["holes"])
+    locks = moving = 0
+    for name, regions in grant["locks"].items():
+        selection = render(regions)
+        require(selection, "Empty lock")
+        if name in proposal["moves"]:
+            moving |= selection
+        else:
+            locks |= selection
+    support = current | intended | transition
+    require(not holes & ~support and not holes & ~locks, "Holes must cover declared locks within the proposal")
+    writable = support & ~holes
+    require(writable and not writable & (locks | context) and not moving & ~writable,
+            "Protect locked features and read-only context. Include each authorized move in full")
+    require(all(not selection or selection & writable for selection in (current, intended)),
+            "A hole eliminates the entire defect or intended extent")
+    require(not writable & ~render(grant["allowed"]) and writable.bit_count() // 8 <= grant["limit"],
+            "Proposed mask exceeds the original grant or pixel limit")
+    samples = writable.to_bytes(area, "little")
+    return samples, {k: v.bit_count() // 8 for k, v in
+                     dict(current=current, intended=intended, transition=transition, context=context,
+                          holes=holes, protected=locks, moved=moving, writes=writable).items()}
+
+
+def mask_overlay(samples, canvas, images, color=(255, 64, 32)):
+    """A transparent overlay for display directly above the unmodified base."""
+    layer = bytearray(4 * len(samples))
+    for channel, intensity in enumerate((*color, 176)):
+        layer[channel::4] = samples.translate(bytes.maketrans(b"\xff", bytes([intensity])))
+    return encode_png({"pixel_format": "rgba", "color_chunks": {}}, canvas, layer, 4, images)

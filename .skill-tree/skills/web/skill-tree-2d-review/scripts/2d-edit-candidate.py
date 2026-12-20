@@ -34,20 +34,6 @@ def indexed(root, selection, statuses, sources):
             "target_use": record["target_use"], "status": record["status"]}
 
 
-def mask_rectangle(rectangle, canvas, sources):
-    sources.require(isinstance(rectangle, list) and len(rectangle) == 4 and all(type(n) is int for n in rectangle),
-                    "A described destination requires an integer [x, y, width, height] proposal")
-    x, y, width, height = rectangle
-    canvas_w, canvas_h = canvas
-    sources.require(0 <= x and 0 <= y and 0 < width <= canvas_w - x and 0 < height <= canvas_h - y,
-                    "Destination proposal is outside the base frame")
-    samples = bytearray(canvas_w * canvas_h)
-    for row in range(y, y + height):
-        start = row * canvas_w + x
-        samples[start:start + width] = bytes([255]) * width
-    return samples
-
-
 def edit_plan(root, request, directory, images, pixels, findings, sources, outpaint):
     names = {"view", "brief", "revision", "change_request"}
     common = names | {"mode", "base"}
@@ -82,14 +68,26 @@ def edit_plan(root, request, directory, images, pixels, findings, sources, outpa
 
     destination = request["destination"]
     canvas = facts["size"]
-    sources.require(isinstance(destination, dict) and set(destination) in ({"mask"}, {"description", "rectangle"}),
+    sources.require(isinstance(destination, dict) and (set(destination) in ({"mask"}, {"description", "rectangle"})
+                    or mode == "repair" and set(destination) == {"description", "proposal"}),
                     "Select a destination mask or a described rectangle proposal")
     if "mask" in destination:
         mask = destination["mask"]
         findings.pinned(root, mask, "destination mask", sources)
     else:
         sources.require(sources.identifier(destination["description"]), "Describe the intended destination")
-        samples = mask_rectangle(destination["rectangle"], canvas, sources)
+        if "proposal" in destination:
+            proposal = destination["proposal"]
+            scope = dict(base=base["selection"], image=base["image"], view=request["view"], brief=request["brief"],
+                         canvas=canvas, frame="top-left source pixels", change=request["change_request"])
+            finding, grant = findings.repair_records(root, proposal, scope, sources)
+            samples, counts = pixels.repair_geometry(finding, grant, proposal, canvas, sources)
+            overlay = image_file(root, directory, "overlay", pixels.mask_overlay(samples, canvas, images), sources)
+            result["repair"] = dict(overlay=overlay, counts=counts, scope=scope, id=finding["id"],
+                                    side=finding["side"], criterion=finding["criterion"], constraints=grant["constraints"])
+        else:
+            support = pixels.raster_regions([{"rectangle": destination["rectangle"]}], canvas, sources)
+            samples = support.to_bytes(canvas[0]*canvas[1], "little")
         mask = image_file(root, directory, "proposed-mask",
                           pixels.encode_png({"pixel_format": "gray", "color_chunks": {}}, canvas, samples, 1, images), sources)
     protection = {"mode": "masked", "canvas": canvas, "mask": mask}

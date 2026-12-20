@@ -159,3 +159,36 @@ def trait_finding(scope, trait, detail, candidate, critical, views):
                 region=str(detail["region"]), severity="blocking" if critical else "advisory",
                 before=candidate, after=dict(path=next(v["path"] for v in views if v["sha256"] == source["image_sha256"]), sha256=source["image_sha256"]),
                 check=dict(kind="visual", criterion=f"{trait['trait']} {trait['side']} {trait['value']}"))
+
+
+def repair_record(root, pin, label, sources):
+    import json
+
+    def unique(pairs):
+        record = {}
+        for key, value in pairs:
+            sources.require(key not in record, f"Duplicate field in {label}: {key}")
+            record[key] = value
+        return record
+
+    raw = pinned(root, pin, label, sources).read_bytes()
+    sources.require(sources.digest(raw) == pin["sha256"], f"Changed bytes for {label}")
+    record = json.loads(raw, object_pairs_hook=unique)
+    sources.require(isinstance(record, dict), f"{label} must be a JSON object")
+    return record
+
+
+def repair_records(root, proposal, scope, sources):
+    sources.require(isinstance(proposal, dict), "Describe the repair extent")
+    finding = repair_record(root, proposal.get("finding"), "localized reviewer finding", sources)
+    grant = repair_record(root, proposal.get("authority"), "repair authority", sources)
+    sources.require(set(finding) == {"kind", "scope", "id", "side", "criterion", "current", "intended"}
+                    and finding["kind"] == "repair-finding" and finding["scope"] == scope
+                    and sources.identifier(finding["id"]) and sources.identifier(finding["criterion"])
+                    and finding["side"] in ("left", "right", "none"), "Locate a current finding in the native frame")
+    sources.require(set(grant) == {"kind", "scope", "id", "side", "allowed", "limit", "locks", "movable", "constraints"}
+                    and grant["kind"] == "repair-authority" and grant["scope"] == scope
+                    and grant["id"] == finding["id"] and grant["side"] == finding["side"]
+                    and isinstance(grant["constraints"], list) and all(map(sources.identifier, grant["constraints"])),
+                    "Bind original permission to the same defect, side, base revision, brief and canvas")
+    return finding, grant

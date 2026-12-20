@@ -79,3 +79,11 @@ Use `--series` and save a pinned JSON response after each action. Ask an observe
 Use `reveal` with the saved `blind` pin and original brief pin as `origin`. Reconcile each source crop with a native candidate region. For `compare`, supply panels with a `questions` pin, scores from 0 to 5 for brief, style, scene and quality, and traits keyed by name. Give each trait a region, subject side, observation, value and status. Choose preserved, adapted, missing, conflicting, occluded or uncertain. Use the exact permitted treatment for an adaptation. Supply a previous single-panel comparison pin to recheck verified fixes.
 
 Use identity rankings alongside the four independent scores. Optional metrics remain advisory. Inspect blocked traits and localized findings before selection or repair. Make geometric comparisons only across matched neutral views. Pass the comparison pin as `subject_review` to `--review-art`. Whole-image owner approval and fresh visual panels remain mandatory.
+
+## Planning local repairs
+
+For a repair destination, supply a description and a proposal with pinned `finding` and `authority` records. Bind both records to the same defect ID and subject side. Include the exact base selection and image pin, view, brief, change request as `change`, canvas and frame `top-left source pixels` in the shared scope.
+
+Record the criterion, current defect regions and intended extent in `repair-finding`. Include new space for a growing ear or missing tooth. For removal, include restored background, shadow and reflection. In `repair-authority`, provide allowed regions, a local pixel limit, named locks, movable names and semantic constraints. Moving a locked feature requires explicit revised permission.
+
+Use native region lists for current, intended, allowed, transition, holes, context and individual locks. Use integer rectangle origin and size, circle pixel center and radius, or polygon edge vertices. The same geometry applies to still images and individual sequence drawings. Overlay the returned transparent layer at native size. Only highlighted pixels belong to the binary mask. Read-only context supplies no writes. List authorized moves in the proposal and protect other overlapping locks with holes. Confirm the exact placement before composing.

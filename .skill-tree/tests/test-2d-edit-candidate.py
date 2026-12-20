@@ -70,6 +70,70 @@ class EditTests(unittest.TestCase):
                            | {"kind": "owner-approval", "scope": scope, "image_sha256": fields["candidate_sha256"]})
         return {"visual": visual, "approval": owner}
 
+    def proposal(self, name="ear"):
+        scope = dict(base=self.base_revision, image=self.base, view="front", brief="b1", canvas=[5, 4],
+                     frame="top-left source pixels", change=self.spec["change_request"])
+        self.eye = {"rectangle": [1, 2, 1, 1]}
+        self.ring = {"rectangle": [3, 2, 1, 1]}
+        self.finding = dict(kind="repair-finding", scope=scope, id=name, side="left", criterion="Extend upward",
+                            current=[{"circle": [2, 2, 1]}],
+                            intended=[{"polygon": [[1, 0], [4, 0], [4, 2], [1, 2]]}])
+        self.grant = dict(kind="repair-authority", scope=scope, id=name, side="left",
+                          allowed=[{"rectangle": [1, 0, 4, 4]}], limit=12,
+                          locks={"eye": [self.eye], "ring": [self.ring]}, movable=[], constraints=["Keep pose"])
+        return dict(finding=self.write(name+".json", self.finding), authority=self.write(name+"-authority", self.grant),
+                    transition=[], context=[{"rectangle": [0, 0, 1, 4]}], holes=[self.eye, self.ring], moves=[])
+
+    def geometry_plan(self, name, proposal, status=0):
+        destination = dict(description=self.spec["change_request"], proposal=proposal)
+        return self.edit("plan", edit=name, spec=dict(self.spec, destination=destination), status=status)
+
+    def test_upward_repair_locks_and_overlay(self):
+        proposal = self.proposal()
+        plan = self.geometry_plan("up", proposal)
+        result = plan["plan"]
+        mask = self.rgba(result["protection"]["mask"]["path"])[::4]
+        overlay = self.rgba(result["repair"]["overlay"]["path"])[3::4]
+        expected = {1, 2, 3, 6, 7, 8, 12, 17}
+        for data in (mask, overlay):
+            self.assertEqual({i for i, n in enumerate(data) if n}, expected)
+        self.assertEqual(result["repair"]["counts"]["writes"], 8)
+        self.assertIn("confirmation", self.edit("compose", edit="up", plan=plan["file"], status=2)["error"])
+        for i, change in enumerate([{"holes": []}, {"moves": ["ring"]},
+                                    {"holes": [self.eye, self.ring, {"rectangle": [2, 0, 1, 1]}]},
+                                    {"transition": [{"circle": [0, 0, 1]}]},
+                                    {"transition": [{"rectangle": [0, 2, 1, 1]}]},
+                                    {"transition": [{"polygon": [[0, 0], [0, 2], [6, 1]]}]}]):
+            self.geometry_plan(f"wrong{i}", dict(proposal, **change), 2)
+        duplicate = json.dumps(self.grant)[:-1] + ', "locks": {}}'
+        bad = dict(proposal, holes=[], authority=self.write("duplicate", duplicate.encode()))
+        self.assertIn("Duplicate", self.geometry_plan("duplicate", bad, 2)["error"])
+        nested = json.dumps(self.finding).replace('"side":', '"side": "right", "side":')
+        bad = dict(proposal, finding=self.write("repeated", nested.encode()))
+        self.assertIn("Duplicate", self.geometry_plan("repeated", bad, 2)["error"])
+        revised = self.write("move", dict(self.grant, movable=["ring"]))
+        moved = self.geometry_plan("move", dict(proposal, authority=revised, moves=["ring"], holes=[self.eye]))
+        self.assertEqual(moved["plan"]["repair"]["counts"]["moved"], 1)
+        self.write("ear.json", {})
+        self.edit("compose", edit="up", plan=plan["file"], status=2)
+
+    def test_missing_and_removed_extents(self):
+        proposal = dict(self.proposal("detail"), holes=[])
+        tooth = {"rectangle": [2, 0, 1, 1]}
+        shadow = {"rectangle": [4, 3, 1, 1]}
+        reflection = {"rectangle": [4, 1, 1, 1]}
+        def detail(key, current, intended, status=0, **changes):
+            pin = self.write(key+".json", dict(self.finding, current=current, intended=intended, **changes))
+            return self.geometry_plan(key, dict(proposal, finding=pin), status)
+        self.assertEqual(detail("fang", [], [tooth])["plan"]["repair"]["counts"]["writes"], 1)
+        bottle = detail("remove", [tooth], [tooth, shadow, reflection])
+        self.assertEqual(bottle["plan"]["repair"]["counts"]["writes"], 3)
+        detail("empty", [], [], 2)
+        detail("mirrored", [], [tooth], 2, side="right")
+        detail("misaligned", [], [tooth], 2, scope=dict(self.finding["scope"], canvas=[4, 5]))
+        proposal["authority"] = self.write("small", dict(self.grant, limit=1))
+        detail("excess", [tooth], [shadow], 2)
+
     def test_extract_rotate_scale_occlude_and_review_whole_object(self):
         red, blue = [210, 0, 0, 255], [0, 0, 210, 255]
         donor = self.write("donor.png", PNG(4, 2, (([0, 0, 4, 2], [90, 91, 92, 0]),

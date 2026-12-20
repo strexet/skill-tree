@@ -38,7 +38,8 @@ class Project(base["Sequence"]):
                  base=self.base, candidate=self.good, mask=self.mask) for i in faults])
 
     def mask_at(self, x):
-        samples = load("2d-edit-candidate").mask_rectangle([x, 5, 3, 3], [40, 16], sources)
+        region = {"rectangle": [x, 5, 3, 3]}
+        samples = load("2d-pixels").raster_regions([region], [40, 16], sources).to_bytes(40 * 16, "little")
         return self.pin(f"mask{x}.png", load("2d-pixels").encode_png(
             {"pixel_format": "gray", "color_chunks": {}}, [40, 16], samples, 1, load("2d-images")))
 
