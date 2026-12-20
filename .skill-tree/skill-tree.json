@@ -8414,7 +8414,7 @@
   "source_digests": {
     ".skill-tree/bin/compose.js": "a76cc67f569a0eed011baff1fa3f0a75354263af8ab67493a09005a399f134b4",
     ".skill-tree/bin/install.js": "3a0bb89cfcc40eed6f4ea2ece719e1d27ce3a85be6997ab07c96f7a93160af9f",
-    ".skill-tree/common/references/2d-production.md": "107f21e285b62148e73deddff80a2d612b59ae786154dbc80543cbe8cba9a16d",
+    ".skill-tree/common/references/2d-production.md": "3704aa0a70405cad791ac011a739f7a9ef2ebf8f5a8b044c523bbdb7750c68f9",
     ".skill-tree/common/references/2d-workflow.md": "92f33c1f43db22bb41846e5dfba82bdd1251ad1744f111d4af950326556f01ca",
     ".skill-tree/common/references/3d-authoring-roles.md": "0aac08b921775d50751ba1515e4b65953a371361d066564799f1dd8796c99749",
     ".skill-tree/common/references/3d-stages.md": "26ef560317ef1a86d6a6c554e636ca1a7528570cff891823b64615086b825ab8",
@@ -8530,7 +8530,7 @@
     ".skill-tree/common/scripts/2d-findings.py": "b230879e370ff2edeeb77d8e7650a038fad06c9999de01cc43ca324f29ad65f7",
     ".skill-tree/common/scripts/2d-images.py": "412f89563cca67e8028499ab269f14d32bc0441822394381106b423c0e797aec",
     ".skill-tree/common/scripts/2d-outpaint.py": "941bae9ef4870619b46506a7172e2469c8007bd832d5e9caa36b154148b68b28",
-    ".skill-tree/common/scripts/2d-pixels.py": "744dc346f0ccb62f071eb399f3b56d764905dc586b6a8b03bacaaf6e3f51781c",
+    ".skill-tree/common/scripts/2d-pixels.py": "293f16cb42f2afa74b280b0492e0c93c5fc1d15c4587032f1e62ad294244dd10",
     ".skill-tree/common/scripts/2d-playback.py": "cc77804421c259272422aced2b14141794627e57e799650fa1b3727ca0476b64",
     ".skill-tree/common/scripts/2d-provider.py": "ec73088eb2d6f29610fa0f78431ce28fbe4edecbff70d7b4836700fd41307edc",
     ".skill-tree/common/scripts/2d-recovery.py": "7412b0f30f715fe95931b673cdb5eb173256236059e25e7fc24521d431b6570a",

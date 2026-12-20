@@ -92,10 +92,24 @@ def scan_base(base, export, mask, offset, channels):
             "mismatch_examples": examples}
 
 
-def blend_samples(original, patch, alpha):
-    if alpha == 255:
+def blend_samples(original, patch, coverage):
+    """Mix straight samples through premultiplied weights, rounding half up."""
+    if coverage == 0:
+        return original
+    if coverage == 255:
         return patch
-    return bytes((a * (255 - alpha) + b * alpha + 127) // 255 for a, b in zip(original, patch))
+    left, right = 255 - coverage, coverage
+    if len(original) in (2, 4):
+        left *= original[-1]
+        right *= patch[-1]
+        total = left + right
+        opacity = (total + 127) // 255
+        if not opacity:
+            return bytes(len(original))
+        colors = ((a * left + b * right + total // 2) // total
+                  for a, b in zip(original[:-1], patch[:-1]))
+        return bytes(colors) + bytes([opacity])
+    return bytes((a * left + b * right + 127) // 255 for a, b in zip(original, patch))
 
 
 def composite(base, candidate, scope, mask, softness, placement, channels):

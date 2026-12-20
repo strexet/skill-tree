@@ -27,3 +27,7 @@ Use integer coordinates from the top left. The returned image must match the inp
 For intentional translation, include `repair_crop` in the initial repair plan. Supply the exact `crop` record and a `fragment` with `source_origin`, `size` and `destination`. Use the same records for dispatch and composition. Rotation or scaling of a donor belongs to insertion. A general crop request without a repair plan carries no permission to translate the output.
 
 Select managed outputs through `provider` with the attempt, request hash and output index. Direct candidate files are for independent local artwork. A file path into provider attempt storage cannot replace the selection.
+
+## Feathered pixels
+
+Use a binary permission mask and a separate grayscale coverage image. Zero coverage keeps the original samples and full coverage copies the patch exactly, including hidden colors. For intermediate weights, multiply the two coverage weights by the corresponding sample opacities before combining colors. Round each final channel to the nearest byte with ties rounded up. If the blended opacity rounds to zero, store zero color. RGB and grayscale without alpha use ordinary coverage interpolation.
