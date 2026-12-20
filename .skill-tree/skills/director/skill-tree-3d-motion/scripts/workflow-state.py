@@ -4106,7 +4106,22 @@ def completed_revalidation_handoff(store,root,gap,state,completed,candidates):
     handoff['retained_check_ids'] = list(kept)
     if not due:
         handoff.update(revalidation_guidance())
-    if not group or not due:
+        return handoff
+    # Keep check definitions and the persisted next action unchanged.
+    if store.run_id:
+        handoff['inspection'] = {
+            'command': 'run-check', 'run_id': store.run_id,
+            'input': {'action': 'inspect', 'task_id': task_id, 'check_id': due[0]['id']},
+        }
+        handoff['guidance'] = (
+            'Skip validation-preflight for completed tasks. After advance, use run-check with '
+            '--run-id from inspection.run_id and inspection.input for the first due check. '
+            'For each other due check, replace only check_id. Reconcile pending attempts before retrying.')
+    else:
+        handoff['guidance'] = (
+            'Skip validation-preflight for completed tasks. Reconcile pending attempts before '
+            'preparing any remaining checks with prepare-check.')
+    if not group:
         return handoff
     eligible = set(candidates) & set(run['admitted_task_ids']) & set(run['required_ids'])
     eligible &= set(run.get('admitted_groups',{}).get(group,[]))

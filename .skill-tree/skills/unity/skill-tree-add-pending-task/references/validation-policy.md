@@ -104,7 +104,9 @@ An added test can change a runtime input directory even when the completed depen
 
 ## Validation evidence preflight
 
-Read the current evidence contract with `validation-preflight` before preparing a selected check. Product lanes describe the owned execution-session identity, deadline and cleanup reserve. Browser passes carry actual counts with nonzero discovery. Server passes carry matching executed assertions. A task boundary prerequisite must be resolved before preparing an affected attempt.
+For a current prioritized task, read the evidence contract with `validation-preflight` before preparing a selected check. Product lanes describe the owned execution-session identity, deadline and cleanup reserve. Browser passes carry actual counts with nonzero discovery. Server passes carry matching executed assertions. A task boundary prerequisite must be resolved before preparing an affected attempt.
+
+For a completed task, skip `validation-preflight`. Use `advance` to identify due checks. When `completed_contract` is true and `inspection` is present, run `run-check` in the admitted checkout with `--run-id` from `inspection.run_id` and pass `inspection.input` as the request. The first request uses `action: inspect`. For another due check, substitute only the corresponding `check_id`. Reconcile a pending attempt before any retry. Follow explicit execution requirements for bound checks. After all due checks pass, use `accept-revalidation` and supply source review evidence only when requested.
 
 ## Comparable observations
 
