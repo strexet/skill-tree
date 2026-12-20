@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "259f2c37f6af58de4bd0827dfc49cd5d556e9a206657e3dd9b091fcb590bbd76",
+  "identity": "266dc07fdabc43de42b7baddd235997ab963281234a68e53409db043761a34c8",
   "operation": "skill-tree-director-run",
   "operations": {
     "skill-tree-2d": {
@@ -3890,7 +3890,7 @@
     "scripts/runtime/common/scripts/run-workspaces.py": "ecd25c760b7e630d8d8e02f86791c5d07e0a6a63481e2d3115bf43d32ce2a8c2",
     "scripts/runtime/common/scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/runtime/common/scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
-    "scripts/runtime/common/scripts/workflow-state.py": "6ba458c796fae13949055de56ac9c57cf4c490d17688680ef4144f9ea7d89a41",
+    "scripts/runtime/common/scripts/workflow-state.py": "aba1db6a7b53b0613b194f83ca076ab8e7e048b7c47cc0533260cfee85086c2c",
     "scripts/runtime/lib/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
     "scripts/runtime/lib/composer.js": "6b19d06ac77ebbbfcf1c5ed6bdc557d2e98c363a98dd25b9e53ae84c7bb27ee9",
     "scripts/runtime/lib/development-policies.js": "9d3036e0dd2b2aaf070f3ec92f9e1d6d6830fe35cd8ebb1a78135c3ad792a2fd",

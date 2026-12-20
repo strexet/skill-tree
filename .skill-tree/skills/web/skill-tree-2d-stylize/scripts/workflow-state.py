@@ -7126,6 +7126,42 @@ def finish_withdrawal(store, state, run, withdrawn):
     run.update(current_task_id=None, withdrawal={tid:digest(dump(row).encode()) for tid,row in withdrawn.items()})
 
 
+def _completed_cycle_receipt(store, state, run, withdrawn):
+    """Recognize only the original pre-publication completion under the queue writer."""
+    rid = run['id']
+    registry = state['run_registry']
+    delivery = run['delivery']
+    grant = delivery['authorization']
+    instruction = grant.get('owner_instruction', grant.get('instruction'))
+    target = run['workspace']['base_branch']
+    receipt = _delivery_receipt_path(run)
+    if (store.run_id != rid or run['phase'] != 'completed' or not run.get('finished_at')
+            or delivery.get('implementation') != 'completed' or delivery.get('status') != 'implementation-completed'
+            or delivery.get('publication') != 'not-requested' or delivery.get('order_completed') is not False
+            or grant.get('pr') is not True or grant.get('target_branch') != target
+            or not isinstance(instruction, str) or not instruction.strip()
+            or delivery['final_qualification'] != dict(run_id=rid, target_branch=target,
+                                                       owner_instruction_sha256=digest(instruction.encode()))
+            or _delivery_path_hash(store.root, receipt) != digest(dump(run).encode())):
+        raise WorkflowError('Verify the exact --run-id, original grant and unchanged completed checkpoint against '
+                            + receipt + ' before continuing. Reconcile any existing publication separately.')
+    completed = set(run['completed_ids'])
+    refs = run.get('completion_refs', {})
+    rows = [row for row in store.outcome_projection()[2]
+            if row.get('run_id') == rid or row['task_id'] in completed and row['disposition'] == 'completed']
+    if (not completed or len(completed) != len(run['completed_ids']) or set(refs) != completed | set(withdrawn)
+            or not set(run['snapshot'] + run['required_ids']) <= set(refs) <= set(run['admitted_task_ids'])
+            or len(rows) != len(refs) or any(row.get('run_id') != rid for row in rows)
+            or {row['task_id']: row.get('id') for row in rows} != refs
+            or any((row['disposition'] == 'completed') != (row['task_id'] in completed) for row in rows)
+            or rid in registry['claims'].values() or set(refs).intersection(registry['claims'])
+            or any(lease.get('run_id') == rid for lease in registry['resources'].values())):
+        raise WorkflowError('Verify the original task scope, unique outcomes and released claims before continuing')
+    if extension_review_helper().finish_publication(store, state, run) != delivery:
+        raise WorkflowError('Reconcile the existing Full Cycle publication before continuing')
+    return run
+
+
 def _finish_implementation(store, reviewed=None, owner=None, *, withdrawal_only=False):
     inspected=store.load().get('active_run')
     if inspected:
@@ -7149,6 +7185,10 @@ def _finish_implementation(store, reviewed=None, owner=None, *, withdrawal_only=
             store.save(text,state,{ref:dump(summary)});return summary
         withdrawn = _implementation_finish_checks(store, state, run, text)
         hook_admission(store,chain_ids=run.get('hook_chains',[]))
+        delivery = run.get('delivery', {})
+        if (state.get('run_registry') and delivery.get('final_qualification')
+                and (run['phase'] == 'completed' or delivery.get('implementation') == 'completed')):
+            return _completed_cycle_receipt(store, state, run, withdrawn)
         for tid in withdrawn:
             state['task_progress'].pop(tid, None)
         if withdrawn and not run['completed_ids']:
