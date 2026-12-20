@@ -61,3 +61,13 @@ Add `likeness.views` in subject reference order. Each entry supplies `image_sha2
 Use one stable trait name across views, matching the corresponding canon property. Use separate names for distinct asymmetric features. Side can be left, right, unknown or none. Visibility can be visible, partial, occluded or uncertain. Use high, medium or low confidence. For temporary observations use expression, pose, lighting or temporary as the kind. Record explicit owner instructions only in `likeness.owner_cues`, mapping trait names to requested values. Resolve disagreements with approved facts before dispatch.
 
 Rank importance from 1 to 4. Set `likeness.mode` to loose for critical traits only, recognizable for ranks 3 and 4 by default, close for ranks 2 through 4, or faithful for all supported traits. Review the compact prompt, submit the ready brief pin and keep the original ordered subject images in the provider request.
+
+## Selection, refinement and styling
+
+Use creation with declared changes for a new pose or costume. Include the subject views in the scene brief alongside the working base for a scene edit. Keep the same inspected profile across brief revisions. Preserve the subject roles and order when dispatching the ready brief.
+
+For concepts, pass the returned refinement specification unchanged. The selected draft becomes the base. Original subject views follow the base. The `subject_evidence` handoff contains the brief pin, profile digest, required names and source view pins for downstream reference consumers. Selection grants no artistic approval.
+
+For a fixed-camera style trial or transfer, provide `subject_origin` as the original brief pin and `subject_base` as the exact selected provider output. Keep the original subject and camera. Declare only surface treatments and supply scoped style approval for transfer. Do not copy identity or composition from the style sample.
+
+Include `scene` in the final checks for subject refinement and style. Bind `image_sha256` and `profile_sha256`. Under `observations` record readability at display size, occlusion, lighting, contact, style and each required `trait:<name>`. Each entry contains a result and a specific observation. Retain the draft only after every required check passes. A hidden trait needs further evidence.

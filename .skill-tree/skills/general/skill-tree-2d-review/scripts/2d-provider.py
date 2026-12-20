@@ -46,7 +46,7 @@ def verify_crop(root, source, crop, fragment, facts, images, findings, sources):
 
 
 def normalize(root, spec, images, findings, sources):
-    allowed = {"provider", "route", "prompt", "images", "mask", "settings", "brief", "timeout_seconds", "repair_plan"}
+    allowed = {"provider", "route", "prompt", "images", "mask", "settings", "brief", "timeout_seconds", "repair_plan", "subject_origin", "style_approval"}
     sources.require(isinstance(spec, dict) and spec.keys() <= allowed and sources.identifier(spec.get("prompt")),
                     "Provide the exact provider request and prompt")
     provider = spec.get("provider")
@@ -100,13 +100,25 @@ def normalize(root, spec, images, findings, sources):
                     f"The selected provider does not support the required {inferred} route")
     subject_inputs = [r for r in ordered if r["role"] == "subject"]
     brief = spec.get("brief")
-    if subject_inputs:
-        sources.require(brief is not None and all("crop" not in r for r in subject_inputs),
-                        "Subject inputs require the complete inspected views and ready brief")
-    if brief is not None:
-        record = findings.json_record(root, brief, "art brief", sources)
-        sources.require(record.get("kind") == "2d-art-brief" and record.get("ready") is True
-                        and record.get("draft_prompt") == spec["prompt"], "The provider prompt differs from the ready pinned brief")
+    origin = spec.get("subject_origin")
+    if subject_inputs or origin is not None:
+        sources.require((brief is None) != (origin is None) and subject_inputs
+                        and all("crop" not in r for r in subject_inputs),
+                        "Subject inputs require the complete inspected views and one ready brief")
+    if brief is not None or origin is not None:
+        record = findings.json_record(root, brief if origin is None else origin, "art brief", sources)
+        sources.require(record.get("kind") == "2d-art-brief" and record.get("ready") is True,
+                        "Use a ready pinned brief")
+        if origin is None:
+            sources.require(record.get("draft_prompt") == spec["prompt"],
+                            "The provider prompt differs from the ready pinned brief")
+        else:
+            guide = record.get("subject_guidance")
+            roles = [r["role"] for r in ordered if r["role"] != "subject"]
+            sources.require(roles in (["base"], ["base", "style"])
+                            and ordered[len(roles):] == subject_inputs and sources.identifier(guide)
+                            and guide in spec["prompt"] and record.get("subject_profile"),
+                            "Derived requests must retain the inspected subject and original guidance")
         references = record.get("references")
         sources.require(isinstance(references, list) and all(isinstance(item, dict) for item in references),
                         "The ready brief requires ordered reference roles")
@@ -127,9 +139,23 @@ def normalize(root, spec, images, findings, sources):
             for ref in subjects:
                 findings.pinned(root, {k: ref[k] for k in ("path", "sha256")}, "subject reference", sources)
         route_base = record.get("route", {}).get("source_sha256")
-        sources.require(supplied == expected and (route_base is None or ("base", route_base) in supplied),
+        sources.require(origin is not None or (supplied == expected and
+                        (route_base is None or ("base", route_base) in supplied)),
                         "Provider images differ from the ordered inputs of the ready brief")
-    binding = {}
+    binding = {} if origin is None else {"subject_origin": origin}
+    if origin is not None:
+        sources.require(managed_origin(root, ordered[0]["file"], sources) == origin,
+                        "The derived base must be an output of the original subject")
+        if roles == ["base", "style"]:
+            approval = findings.json_record(root, spec.get("style_approval"), "style approval", sources)
+            sources.require(approval.get("kind") == "owner-style-approval"
+                            and approval.get("sample") == ordered[1]["file"]
+                            and "Scope: " + json.dumps(approval.get("scope"), sort_keys=True,
+                                                       ensure_ascii=False) in spec["prompt"],
+                            "Select the approved style sample and treatment")
+            binding["style_approval"] = spec["style_approval"]
+    sources.require("style_approval" not in spec or "style_approval" in binding,
+                    "Style approval requires a scoped subject transfer")
     if "repair_plan" in spec:
         pin = spec["repair_plan"]
         record = findings.json_record(root, pin, "repair plan", sources)
@@ -156,7 +182,7 @@ def normalize(root, spec, images, findings, sources):
         if crop and fragment is None:
             fragment = dict(source_origin=[0, 0], size=crop["size"], destination=crop["origin"])
         images.repair_placement(plan, crop, fragment, base["size"])
-        binding = {"repair_plan": pin, "repair_mask": approved}
+        binding.update(repair_plan=pin, repair_mask=approved)
     return {**binding, "provider": provider, "route": inferred, "prompt": spec["prompt"], "images": ordered,
             "mask": mask, "settings": settings, "brief": brief, "timeout_seconds": timeout}
 
@@ -167,7 +193,7 @@ def attempt_dir(root, attempt, sources):
 
 
 def source_pins_current(root, spec, findings, sources):
-    for key in ("repair_plan", "repair_mask"):
+    for key in ("repair_plan", "repair_mask", "subject_origin", "style_approval"):
         if key in spec:
             findings.pinned(root, spec[key], key, sources)
     for image in spec["images"]:
@@ -267,6 +293,8 @@ def claim(root, path, record, reference, executor, findings, sources):
               for row in spec["images"]]
     execution = spec | {"images": inputs}
     # Keep local plan and permission evidence out of the provider payload.
+    execution.pop("subject_origin", None)
+    execution.pop("style_approval", None)
     execution.pop("repair_plan", None)
     execution.pop("repair_mask", None)
     for key in ("mask", "brief"):
@@ -436,3 +464,56 @@ def selected_output(root, item, images, findings, sources):
     facts["samples_sha256"] = sources.digest(decoded["pixels"])
     facts["dispatched_at"] = record["dispatch"].get("dispatched_at")
     return record["request"], facts
+
+
+def managed_origin(root, base, sources):
+    """Resolve the actual recorded output before deriving a new scene or style."""
+    path = sources.file_path(root, base["path"], "working base")
+    attempts = sources.local_path(root, ATTEMPTS, "provider storage")
+    if not attempts.is_dir():
+        return None
+    for directory in path.parents:
+        if not directory.parent.samefile(attempts):
+            continue
+        record = sources.object_record((directory / "request.json").read_bytes(), "input attempt")
+        request, _ = prepared(root, directory, record["attempt"], sources)
+        spec = request["request"]
+        if any(row["role"] == "subject" for row in spec["images"]):
+            outcome = sources.object_record((directory / "outcome.json").read_bytes(), "input outcome")
+            _, receipt = read_dispatch(root, directory, record, sources)
+            sources.require(outcome["status"] == "succeeded" and outcome["dispatch_sha256"] == receipt["sha256"]
+                            and outcome["request_sha256"] == request["request_sha256"]
+                            and any(row["sha256"] == base["sha256"] and
+                                    path.samefile(sources.file_path(root, row["path"], "output"))
+                                    for row in outcome["outputs"]), "Use a recorded subject output")
+            return spec["brief"] or spec["subject_origin"]
+        break
+    return None
+
+
+def carry_subject(spec, brief, origin):
+    """Keep the original views available after selecting a working base."""
+    profile = brief["subject_profile"]
+    spec["subject_origin"] = origin
+    spec["images"].extend({"role": "subject", "file": {k: view[k] for k in ("path", "sha256")}}
+                          for view in profile["images"])
+    if brief["subject_guidance"] not in spec["prompt"]:
+        spec["prompt"] += "\n" + brief["subject_guidance"]
+    return dict(brief=origin, profile_sha256=profile["sha256"], views=profile["images"],
+                required=[r["trait"] for r in profile["traits"] if r["required"]])
+
+
+def scene_checks(checks, handoff, output, sources):
+    sources.require(isinstance(checks, dict) and isinstance(checks.get("scene"), dict),
+                    "Record subject and scene observations at target size")
+    scene = checks["scene"]
+    names = {"readability", "occlusion", "lighting", "contact", "style"}
+    names.update("trait:" + k for k in handoff["required"])
+    sources.require(scene.get("image_sha256") == output["sha256"]
+                    and scene.get("profile_sha256") == handoff["profile_sha256"]
+                    and isinstance(scene.get("observations"), dict) and set(scene["observations"]) == names,
+                    "Bind every scene and subject check to the current image and original profile")
+    for row in scene["observations"].values():
+        sources.require(isinstance(row, dict) and row.get("result") == "pass"
+                        and sources.identifier(row.get("observation")), "Resolve missing traits and scene drift")
+    return {k: v for k, v in checks.items() if k != "scene"}

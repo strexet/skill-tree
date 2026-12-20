@@ -62,6 +62,9 @@ def previous_record(root, path, current, sources):
                     and sources.identifier(previous.get("revision")) and previous["revision"] != current["revision"],
                     "Previous brief must name an earlier revision of the same asset, operation and target use")
     sources.require(sources.file_pin(root, path, "previous brief") == pin, "Previous brief bytes changed")
+    if "subject_profile" in previous:
+        sources.require(previous["subject_profile"] == current.get("subject_profile"),
+                        "A revised brief must retain the original inspected subject")
     return pin | {"revision": previous["revision"]}
 
 
@@ -161,6 +164,20 @@ def build(root, request, focused, router, canon_resolver, sources, load):
         profile = subject.build(root, request.get("likeness"), references, facts, load("2d-images"), sources)
         if profile:
             questions.extend(profile["questions"])
+    if intent["operation"] == "edit":
+        base = next(ref for ref in references if ref["role"] == "base")
+        origin = load("2d-provider").managed_origin(root, base, sources)
+        if origin:
+            original = load("2d-findings").json_record(root, origin, "original subject brief", sources)
+            sources.require(profile and original.get("subject_profile") == profile,
+                            "Preserve the original subject views and traits on scene edits")
+        if profile:
+            changes = {key.strip().casefold() for key in scope["allowed"]}
+            if scope["property"]:
+                changes.add(scope["property"].strip().casefold())
+            fixed = {"identity", "camera", "pose"} | {row["trait"].casefold() for row in profile["traits"]
+                                                        if row["required"]}
+            sources.require(not changes & fixed, "Protect identity in scene edits. Route a new pose through creation")
     if intent["operation"] == "edit" and route["next_input"] == "change_request":
         questions.append("What change should the edit make?")
     if not scope["criterion"]:
@@ -183,7 +200,8 @@ def build(root, request, focused, router, canon_resolver, sources, load):
     }
     if profile:
         response["subject_profile"] = profile
-        response["draft_prompt"] += "\n" + subject.guidance(profile)
+        response["subject_guidance"] = subject.guidance(profile)
+        response["draft_prompt"] += "\n" + response["subject_guidance"]
     response["previous"] = previous_record(root, request.get("previous"), response, sources)
     return response
 
