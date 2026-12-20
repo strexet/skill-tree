@@ -90,7 +90,9 @@ def pilot_protocol(cases):
     }
 
 
-def materialize(root, request, sources):
+def materialize(root, request, sources, load=None):
+    if request.get("kind") == "reference-v1":
+        return references(root, request, sources, load)
     if request.get("kind") == "animation":
         return animation_corpus(root, request, sources)
     sources.require(set(request) == {"output"}, "Regression corpus requires a project-relative output directory")
@@ -263,3 +265,169 @@ def score(labels, predictions):
         else:
             counts["misplaced"] += 1
     return results
+
+
+def reference_rubric():
+    return dict(
+        review=["adaptive", "full"],
+        recognition="Choose one anonymous source or mark uncertain before seeing traits.",
+        traits="Judge each visible trait at target size as preserved, lost or uncertain. Exclude hidden traits.",
+        repair="Compare proposed and expected native xywh regions. Record omissions and any reopened prior fix.",
+        human=["source_choice", "visible", "traits", "critical_omissions", "preserved_fixes", "uncertainty"],
+        judgments=["accepted", "false_pass", "needless_repair", "reopened", "mask_verdict"],
+        resource=["attempt", "status", "local_ms", "provider_ms", "agent_calls", "tokens", "cost", "unit"],
+        missing="Keep unknown measurements null. Report numerators and eligible denominators by cohort and category.")
+
+
+def reference_controls():
+    """Abstract pixel controls only. Never count fixture labels as human recognition."""
+    for index, (category, feature, detail) in enumerate((
+        ("cat", "folded ear", "stylization"), ("cat", "fang", "mirrored"), ("cat", "eye", "hidden"),
+        ("bottle", "stopper", "small"), ("bottle", "label", "wrong-mask"), ("bottle", "rim", "translucent"),
+        ("unfamiliar-prop", "fin", "undersized"), ("unfamiliar-prop", "grip", "interacting"),
+        ("unfamiliar-prop", "loop", "omission"),
+    )):
+        expected = [[4, 5, 6, 4]]
+        if detail == "mirrored":
+            expected.append([22, 5, 6, 4])
+        proposed = {"wrong-mask": [[20, 5, 6, 4]], "undersized": [[4, 6, 3, 2]]}.get(detail, expected)
+        variants = {}
+        for variant in range(3):
+            markers = (([0, 0, 32, 24], [80, 90 + index * 6, 60, 255]),
+                       ([4, 5, 10, 9], [255, 140, 16, 96 if detail == "translucent" else 255]),
+                       ([3 + variant, 13, 9, 17], [30, 50, 90, 255]))
+            variants[f"group-{index}-{variant}"] = fixture_image(32, 24, markers)
+        changes = [([0, 0, 32, 24], [80, 90 + index * 6, 60, 255]),
+                   ([3 + index % 3, 13, 9, 17], [30, 50, 90, 255])]
+        if detail not in ("hidden", "omission"):
+            changes.append(([22, 5, 28, 9] if detail == "mirrored" else [4, 5, 10, 9],
+                            [248, 125, 24, 96 if detail == "translucent" else 255]))
+        truth = dict(category=category, edit=detail, source=f"group-{index}-{index % 3}",
+                     target=[8, 6] if detail == "small" else [32, 24], canvas=[32, 24],
+                     traits={feature: {"hidden": "hidden", "mirrored": "mirrored",
+                                       "omission": "missing"}.get(detail, "preserved")},
+                     critical=[] if detail == "hidden" else [feature],
+                     omitted=[feature] if detail == "omission" else [], prior=["body color"],
+                     expected=expected, proposed=proposed, coupled=["hand"] if detail == "interacting" else [])
+        yield truth, variants, fixture_image(32, 24, changes)
+
+
+def reference_groups(root, authorization, load, sources):
+    """Permission covers the private cohort and labels together. Strip filenames and image metadata."""
+    require = sources.require
+    findings, images, pixels = (load("2d-" + name) for name in ("findings", "images", "pixels"))
+    record = findings.repair_record(root, authorization, "local evaluation grant", sources)
+    require(set(record) == {"kind", "authority", "excluded", "groups"} and record["kind"] == "local-evaluation"
+            and sources.identifier(record["authority"]) and isinstance(record["groups"], list) and record["groups"]
+            and isinstance(record["excluded"], list) and all(map(sources.identifier, record["excluded"])),
+            "Identify the permission, excluded development identities and held-out groups")
+    names = {v.strip().casefold() for v in record["excluded"]}
+    seen = set()
+
+    def clean(spec, size=None):
+        require(isinstance(spec, dict) and set(spec) == {"path", "sha256"}, "Select an exact visual file")
+        _, decoded = images.image(root, spec, "local visual", sources)
+        require(not size or decoded["size"] == size, "Mismatched candidate canvas")
+        mode = decoded["pixel_format"]
+        require(mode in ("rgb24", "rgba"), "Use RGB or RGBA visual inputs")
+        samples = decoded["pixels"]
+        if mode == "rgba":
+            require(all(v == 255 for v in samples[3::4]), "Use opaque visual plates")
+            rgb = bytearray(len(samples) // 4 * 3)
+            for channel in range(3):
+                rgb[channel::3] = samples[channel::4]
+            samples = rgb
+        signature = sources.digest(samples)
+        require(signature not in seen, "Repeated or leaked held-out visual")
+        seen.add(signature)
+        return pixels.encode_png(dict(pixel_format="rgb24", color_chunks={}), decoded["size"], samples, 3, images)
+
+    fields = {"category", "edit", "source", "target", "canvas", "traits", "critical", "omitted", "prior",
+              "expected", "proposed", "coupled"}
+    for group in record["groups"]:
+        require(isinstance(group, dict) and set(group) == {"choices", "truth", "candidate"}, "Use a labeled visual group")
+        choices, truth = group["choices"], group["truth"]
+        require(isinstance(choices, dict) and len(choices) >= 3 and all(map(sources.identifier, choices))
+                and isinstance(truth, dict) and set(truth) == fields and sources.identifier(truth["source"])
+                and truth["source"] in choices and truth["category"] in ("cat", "bottle", "unfamiliar-prop")
+                and sources.identifier(truth["edit"]) and images.pair(truth["target"], 1)
+                and images.pair(truth["canvas"], 1) and truth["canvas"][0]*truth["canvas"][1] <= images.MAX_PIXELS,
+                "Label the original choice, intended edit, canvas and target size")
+        traits = truth["traits"]
+        require(isinstance(traits, dict) and traits and all(sources.identifier(k) and v in
+                ("preserved", "missing", "mirrored", "hidden") for k, v in traits.items())
+                and all(isinstance(truth[k], list) and all(map(sources.identifier, truth[k]))
+                        and len(set(truth[k])) == len(truth[k]) for k in ("critical", "omitted", "prior", "coupled"))
+                and set(truth["critical"]) <= {k for k in traits if traits[k] != "hidden"}
+                and set(truth["omitted"]) <= {k for k in traits if traits[k] == "missing"}, "Supply valid trait truth")
+        for key in ("expected", "proposed"):
+            boxes = truth[key]
+            require(isinstance(boxes, list) and all(isinstance(b, list) and len(b) == 4 for b in boxes),
+                    "Use native xywh regions")
+            pixels.raster_regions([dict(rectangle=b) for b in boxes], truth["canvas"], sources)
+        for label in choices:
+            key = label.strip().casefold()
+            require(key not in names, "Keep development and held-out identities disjoint")
+            names.add(key)
+        yield truth, {k: clean(v) for k, v in choices.items()}, clean(group["candidate"], truth["canvas"])
+
+
+def references(root, request, sources, load):
+    import secrets
+
+    require = sources.require
+    verify = "manifest" in request
+    if verify:
+        require(set(request) == {"kind", "manifest"}, "Reopen one frozen evaluation")
+        manifest = load("2d-findings").repair_record(root, request["manifest"], "reference manifest", sources)
+        folder = sources.file_path(root, request["manifest"]["path"], "reference manifest").parent
+        require(folder.name == "private" and request["manifest"]["path"] == (folder / "manifest.json").relative_to(root).as_posix()
+                and manifest.get("kind") == "reference-v1" and "authorization" in manifest
+                and sources.identifier(manifest.get("seed")), "Use the frozen reference manifest")
+        output, authorization, seed = folder.parent, manifest["authorization"], manifest["seed"]
+    else:
+        require(set(request) in ({"kind", "output"}, {"kind", "output", "authorization"}),
+                "Keep source identities and answers out of reviewer requests")
+        output = sources.local_path(root, request["output"], "reference output")
+        authorization = request.get("authorization")
+        seed = "portable" if authorization is None else secrets.token_hex(32)
+        if authorization is not None:
+            require(not output.exists(), "Use a fresh private evaluation directory")
+    public, private = output / "blind", output / "private"
+    files = set()
+
+    def persist(folder, name, data):
+        target = folder / name
+        require(not folder.is_symlink() and not target.is_symlink(), "Reject linked evaluation files")
+        if not verify:
+            folder.mkdir(parents=True, exist_ok=True)
+            publish_bytes(target, data, sources)
+        require(target.is_file() and target.read_bytes() == data, "Missing or changed evaluation evidence")
+        if folder == public:
+            files.add(name)
+        return dict(path=name, sha256=sources.digest(data))
+
+    packet, labels = {}, {}
+    cohort = "synthetic" if authorization is None else "local-visual"
+    groups = reference_controls() if authorization is None else reference_groups(root, authorization, load, sources)
+    for truth, choices, candidate in groups:
+        key = sources.digest(sources.record_content(dict(truth=truth, candidate=sources.digest(candidate),
+                             choices={k: sources.digest(v) for k, v in choices.items()})))
+        order = sorted(choices, key=lambda k: sources.digest((seed + key + k).encode()))
+        trial = sources.digest((seed + key).encode())[:16]
+        require(trial not in labels, "Duplicate trial")
+        packet[trial] = dict(target=truth["target"], candidate=persist(public, trial+".png", candidate),
+                             choices=[persist(public, f"{trial}-{i}.png", choices[k]) for i, k in enumerate(order, 1)])
+        labels[trial] = dict(truth, identity=key, order=order, correct=order.index(truth["source"]) + 1)
+    prompts = persist(public, "choices.json", sources.record_content(packet))
+    require({p.name for p in public.iterdir()} == files, "Unexpected files in blind packet")
+    answers = persist(private, "labels.json", sources.record_content(labels))
+    frozen = dict(kind="reference-v1", cohort=cohort, seed=seed, authorization=authorization, rubric=reference_rubric(),
+                  prompts=prompts, labels=answers, count=len(labels))
+    require(not verify or frozen == manifest, "Changed evaluation manifest")
+    persist(private, "manifest.json", sources.record_content(frozen))
+
+    def locate(path):
+        return sources.file_pin(root, path.relative_to(root).as_posix(), "evaluation")
+    return dict(cohort=cohort, count=len(labels), manifest=locate(private / "manifest.json"),
+                blind=locate(public / "choices.json"))

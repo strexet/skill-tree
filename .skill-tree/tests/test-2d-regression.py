@@ -91,5 +91,87 @@ class CorpusTests(unittest.TestCase):
             self.assertTrue(manifest["pilot"]["unavailable_historical_denominators"])
 
 
+    def test_blind_reference_controls(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            baseline = self.generate(root, "original")
+            def call(status=0, **kw):
+                request = root / "request.json"
+                request.write_text(json.dumps(dict(kind="reference-v1", **kw)))
+                result = subprocess.run([sys.executable, str(ROUTER), str(root), "--regression",
+                                         "--input", str(request)], text=True, capture_output=True)
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                return json.loads(result.stdout)
+            a = call(output="test")
+            self.assertEqual(a["cohort"], "synthetic")
+            self.assertEqual(a, call(manifest=a["manifest"]))
+            self.assertEqual(a["manifest"]["sha256"], call(output="other")["manifest"]["sha256"])
+            self.assertEqual(self.generate(root, "original"), baseline)
+            self.assertEqual(len(baseline["pilot"]["paired_cases"]), 9)
+            folder = root / "test/blind"
+            private = root / "test/private"
+            packet = json.loads((folder/"choices.json").read_bytes())
+            key = private / "labels.json"
+            labels = json.loads(key.read_bytes())
+            self.assertEqual(set(packet), set(labels))
+            self.assertEqual({v["edit"] for v in labels.values()}, {"stylization", "mirrored", "hidden",
+                             "small", "wrong-mask", "undersized", "translucent", "interacting", "omission"})
+            self.assertGreater(len({v["correct"] for v in labels.values()}), 1)
+            for name, row in packet.items():
+                self.assertEqual(set(row), {"choices","candidate","target"})
+                label = labels[name]
+                self.assertEqual(label["source"], label["order"][label["correct"]-1])
+                self.assertEqual(len(row["choices"]), 3)
+                for pin in row["choices"]+[row["candidate"]]:
+                    self.assertTrue(pin["path"].startswith(name))
+                    self.assertEqual(hashlib.sha256((folder/pin["path"]).read_bytes()).hexdigest(), pin["sha256"])
+                source = read_fixture(folder/row["choices"][label["correct"]-1]["path"])
+                candidate = read_fixture(folder/row["candidate"]["path"])
+                delta = {(x,y) for y,line in enumerate(source) for x,pixel in enumerate(line) if candidate[y][x] != pixel}
+                def support(key):
+                    return {(x,y) for left,top,w,h in label[key] for x in range(left,left+w) for y in range(top,top+h)}
+                self.assertEqual(delta, support("expected"))
+                self.assertEqual(delta <= support("proposed"), label["edit"] not in ("wrong-mask", "undersized"))
+            call(2, output="leak", correct=1)
+            def tamper(path):
+                old = path.read_bytes() if path.exists() else None
+                path.write_bytes(b"answer")
+                call(2, manifest=a["manifest"])
+                if old is not None:
+                    path.write_bytes(old)
+                else:
+                    path.unlink()
+            for item in (key, folder/"correct.txt", folder/"choices.json", folder/row["candidate"]["path"]):
+                tamper(item)
+
+            # Offline contract for a local cohort. Fixture permission has no authority outside this directory.
+            def pin(path):
+                return dict(path=str(path.relative_to(root)), sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+            name = next(k for k in labels if labels[k]["edit"] == "stylization")
+            row, label = packet[name], labels[name]
+            choices = {k:pin(folder/v["path"]) for k,v in zip(label["order"], row["choices"])}
+            truth = {k:v for k,v in label.items() if k not in ("order","identity","correct")}
+            group = dict(choices=choices, truth=truth, candidate=pin(folder/row["candidate"]["path"]))
+            permit = root / "permission.json"
+            def authorize(excluded):
+                permit.write_text(json.dumps(dict(kind="local-evaluation", authority="offline fixture",
+                                                  excluded=excluded, groups=[group])))
+                return pin(permit)
+            call(2, output="development", authorization=authorize([label["source"]]))
+            grant = authorize(["unused"])
+            result = call(output="private-local", authorization=grant)
+            self.assertEqual(result, call(manifest=result["manifest"]))
+            self.assertNotIn("group-", (root/result["blind"]["path"]).read_text())
+            self.assertNotEqual(result["cohort"], a["cohort"])
+            original = folder/row["choices"][0]["path"]
+            data = original.read_bytes()
+            original.write_bytes(b"changed")
+            call(2, manifest=result["manifest"])
+            original.write_bytes(data)
+            truth["source"] = label["order"][label["correct"] % 3]
+            authorize(["unused"])
+            call(2, manifest=result["manifest"])
+
+
 if __name__ == "__main__":
     unittest.main()

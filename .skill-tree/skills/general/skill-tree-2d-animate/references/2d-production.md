@@ -131,3 +131,17 @@ Use `dispatch` after checking the group. Plan a joint mask for conflicting lanes
 Use `assemble` with the selected zero-based `output` per lane. A rejected patch also requires a pinned `donor` owner approval naming the lane in `scope.region`, the parent selection, target revision, rejection evidence pin, output image and mask. Review the reconstructed export against the verified union. Supply a fresh `property:interactions` panel alongside all still panels before whole-image approval. Preserve the plan, attempt evidence and assembled image together.
 
 Respect unmoved locks from every participating grant across the entire union, including protected holes and features outside a proposed silhouette. A conflict requires joint review before dispatch or assembly.
+
+### Separate recognition and repair evaluation
+
+Run `--regression` with `kind` set to `reference-v1` and an `output` directory. The default cohort contains abstract synthetic controls for test purposes. Keep the original paired pilot separate. The private manifest freezes the rubric and evidence. Reopen with `kind` and the returned `manifest` pin before scoring.
+
+For authorized visual material, use a fresh local directory and supply an `authorization` pin to a private `local-evaluation` record. Record the permission reference in `authority`, excluded development identities in `excluded` and held-out examples in `groups`. Each group needs a candidate image pin, at least three similar `choices` keyed by identity and private `truth`. Use opaque RGB or RGBA plates without labels or identifying marks. Check the content visually for clues before release. Never commit private assets.
+
+Give the evaluator only the contents of the blind directory. Show the candidate at target size and record the one-based choice or uncertainty before asking about details. Keep filenames, ordering keys, trait labels and source mappings private. Supply literal category, edit, source, target size, candidate canvas, visible and hidden trait judgments, critical traits, deliberate omissions, prior fixes, native expected and proposed mask rectangles and coupled elements in the private record. For example, a test record can use the following shape.
+
+```json
+{"category":"cat","edit":"illustrate","source":"subject-b","target":[96,96],"canvas":[512,512],"traits":{"ear":"preserved","fang":"missing","eye":"hidden"},"critical":["ear","fang"],"omitted":["fang"],"prior":[],"expected":[[187,270,24,32]],"proposed":[[188,272,18,21]],"coupled":[]}
+```
+
+Categories include `cat`, `bottle` and `unfamiliar-prop`. Mark reversed details as `mirrored`. Exclude hidden traits from recognition scores. Record unavailable resource figures as null. Report eligible counts by category and cohort.

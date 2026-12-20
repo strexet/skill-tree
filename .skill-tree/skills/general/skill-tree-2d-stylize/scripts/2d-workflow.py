@@ -334,7 +334,7 @@ def run_operation(argv=None):
                 sources.publish_record(local_path(root, args.save, "image validation output"), response)
         elif args.regression:
             require(not (args.operation or args.resume or args.save), "Select a separate regression corpus operation")
-            response = load_resource("2d-regression").materialize(root, request, sources)
+            response = load_resource("2d-regression").materialize(root, request, sources, load_resource)
         elif args.sources:
             require(not (args.operation or args.resume or args.save), "Select a source operation separately from a stage handoff")
             action = sources.register if args.sources == "register" else sources.reopen
