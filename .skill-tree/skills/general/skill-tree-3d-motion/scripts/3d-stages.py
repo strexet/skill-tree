@@ -244,6 +244,10 @@ def stage_status(root, state, stage):
     try:
         if current["packet"].get("validation-rules") != stage_rules(root, state, stage):
             return "stale"
+        if stage == "unity":
+            review = current["packet"].get("requirements", {}).get("unity-motion-review")
+            if review and not stage_checks.unity_motion_scope(review, {}, current["packet"]["shots"]):
+                return "stale"
         sealed_inputs = current["packet"]["inputs"]
         if sealed_inputs:
             load_pins(root, sealed_inputs)

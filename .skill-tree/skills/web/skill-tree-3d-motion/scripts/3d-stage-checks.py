@@ -380,6 +380,38 @@ def temporal_review(record, scope, capture, require, require_id, *, unity=False)
     return rejected, rejected_media
 
 
+def plant_intervals(contact, span):
+    """Split wrapped intervals for overlap checks, retaining one touchdown."""
+    limits = ("max-slip-m", "max-penetration-m", "max-hover-m")
+    if (not named_map(contact, (*limits, "plants"))
+            or not all(number(contact[k]) and contact[k] >= 0 for k in limits)
+            or not isinstance(contact["plants"], list) or not contact["plants"]):
+        return None
+    first, last = 4 * span["start"], 4 * span["end"]
+    intervals, occupied, limbs = [], {}, {}
+    for plant in contact["plants"]:
+        if (not named_map(plant, ("limb", "patch", "surface", "start", "end"))
+                or not all(isinstance(plant[k], str) and plant[k].strip() for k in ("limb", "patch", "surface"))
+                or not all(type(plant[k]) is int and first <= plant[k] <= last for k in ("start", "end"))):
+            return None
+        patch, start, end = plant["patch"], plant["start"], plant["end"]
+        if limbs.setdefault(patch, plant["limb"]) != plant["limb"] or start == end:
+            return None
+        ranges = [(start, end)]
+        if start > end:
+            if not span["loop"]:
+                return None
+            ranges = [(start, last), (first, end)]
+        for lo, hi in ranges:
+            for a, b in occupied.setdefault(patch, []):
+                if (lo <= b + 1 and hi >= a - 1) or (span["loop"] and
+                        ((lo == first and b == last) or (hi == last and a == first))):
+                    return None
+        occupied[patch].extend(ranges)
+        intervals.append((plant, ranges))
+    return intervals
+
+
 def unity_motion_scope(scope, clips, shots):
     fields = {"views", "ranges", "cases", "regions"}
     if (not isinstance(scope, dict) or not fields <= set(scope) <= fields | {"blend-holds"}
@@ -393,7 +425,7 @@ def unity_motion_scope(scope, clips, shots):
             or len(set(regions)) != len(regions)):
         return False
     pure = set()
-    for case in cases.values():
+    for name, case in cases.items():
         if (not named_map(case, {"kind", "sequence", "contact"})
                 or case["kind"] not in {"clip", "transition", "control", "hold"}
                 or not isinstance(case["sequence"], list) or not case["sequence"]
@@ -406,8 +438,8 @@ def unity_motion_scope(scope, clips, shots):
         elif len(case["sequence"]) < 2:
             return False
         contact = case["contact"]
-        if named_map(contact, {"max-slip-m", "max-penetration-m"}):
-            if not all(number(limit) and limit >= 0 for limit in contact.values()):
+        if isinstance(contact, dict) and "plants" in contact:
+            if not plant_intervals(contact, scope["ranges"][name]):
                 return False
         elif not (isinstance(contact, dict) and set(contact) in
                   ({"no-plant-reason"}, {"no-plant-reason", "max-penetration-m"})
@@ -461,7 +493,7 @@ def unity_motion_checks(root, workshop, artifacts, observations, packet, *, veri
     if not bound:
         return {"unity-motion-capture": False}
     media = ordered_playback(root, workshop, capture.get("clips"), scope, artifacts, verify_media=verify_media)
-    traces = {}
+    result = {"unity-motion-capture": True}
     held = {}
     for case, row in evidence.items():
         media = media and (
@@ -472,15 +504,16 @@ def unity_motion_checks(root, workshop, artifacts, observations, packet, *, veri
             trace = load_observation(root, workshop, row["trace"])
             media = (trace.get("kind") == "unity-motion-trace" and trace.get("scene") == artifacts["scene"]
                      and trace.get("case") == case)
-            traces[case] = unity_contact_metrics(trace.get("frames"), scope["ranges"][case])
-            media = media and traces[case] is not None
+            if media:
+                failure = contact_failure(trace.get("frames"), scope["ranges"][case], scope["cases"][case]["contact"])
+                if failure:
+                    category, reason, patch, tick = failure
+                    if category == "recapture":
+                        result["unity-motion-capture"] = False
+                    result[f"unity-{category}-{case}/{patch}/{tick}/{reason}"] = False
             held[case] = trace.get("held")
     if not media:
         return {"unity-motion-capture": False}
-    result = {"unity-motion-capture": True}
-    for case, stats in traces.items():
-        contact = scope["cases"][case]["contact"]
-        result[f"unity-contact-{case}"] = contact_passes(stats, contact)
     for interval in scope.get("blend-holds", {}).values():
         for value, case in interval["samples"].items():
             settled = settled_blend(held[case], scope["ranges"][case], float(value),
@@ -527,40 +560,56 @@ def settled_blend(record, span, target, basis, cyclic=None):
                                   for left, right in phases)
 
 
-def contact_passes(stats, contact):
-    if stats["max-penetration-m"] > contact.get("max-penetration-m", 0):
-        return False
-    if "no-plant-reason" in contact:
-        return stats["support-samples"] == 0
-    return stats["planted-pairs"] > 0 and stats["max-slip-m"] <= contact["max-slip-m"]
-
-
-def unity_contact_metrics(frames, span):
-    """Measure the largest support drift from touchdown and between adjacent samples."""
-    start, end = 4 * span["start"], 4 * span["end"]
-    if not isinstance(frames, list) or len(frames) != end - start + 1:
-        return None
-    anchors, previous = {}, {}
-    slip, penetration, pairs, supported = 0.0, 0.0, 0, 0
-    for tick, frame in enumerate(frames, start):
+def contact_failure(frames, span, contact):
+    """Return a capture gap or a measured motion defect, with patch and tick."""
+    first, last = 4 * span["start"], 4 * span["end"]
+    intervals = [] if "no-plant-reason" in contact else plant_intervals(contact, span)
+    if intervals is None or not isinstance(frames, list):
+        return "recapture", "plan-or-trace", "unknown", first
+    penetration = contact.get("max-penetration-m", 0)
+    for index, tick in enumerate(range(first, last + 1)):
+        expected = {plant["patch"]: plant for plant, ranges in intervals
+                    if any(lo <= tick <= hi for lo, hi in ranges)}
+        frame = frames[index] if index < len(frames) else None
         if (not named_map(frame, {"tick", "support", "floor-clearance-m"})
                 or type(frame["tick"]) is not int or frame["tick"] != tick
                 or not number(frame["floor-clearance-m"]) or not isinstance(frame["support"], dict)):
-            return None
+            return "recapture", "sample", ",".join(sorted(expected)) or "floor", tick
         current = frame["support"]
-        supported += bool(current)
-        for foot, uv in current.items():
-            if not isinstance(foot, str) or not foot or not isinstance(uv, list) or len(uv) != 2 or not all(map(number, uv)):
-                return None
-            if foot in previous:
-                pairs += 1
-                slip = max(slip, *(hypot(uv[0] - sample[0], uv[1] - sample[1])
-                                   for sample in (anchors[foot], previous[foot])))
-        anchors = {foot: anchors.get(foot, uv) for foot, uv in current.items()}
-        previous = current
-        penetration = max(penetration, -frame["floor-clearance-m"])
-    return {"planted-pairs": pairs, "support-samples": supported,
-            "max-slip-m": slip, "max-penetration-m": penetration}
+        for patch, plant in expected.items():
+            if patch not in current:
+                return "contact", "missing", patch, tick
+            sample = current[patch]
+            if (not named_map(sample, ("limb", "surface", "uv-m", "clearance-m"))
+                    or not all(isinstance(sample[k], str) and sample[k].strip() for k in ("limb", "surface"))
+                    or not isinstance(sample["uv-m"], list) or len(sample["uv-m"]) != 2
+                    or not all(map(number, sample["uv-m"])) or not number(sample["clearance-m"])):
+                return "recapture", "measurement", patch, tick
+            if any(sample[k] != plant[k] for k in ("limb", "surface")):
+                return "contact", "wrong-support", patch, tick
+            if sample["clearance-m"] > contact["max-hover-m"]:
+                return "contact", "hover", patch, tick
+            if sample["clearance-m"] < -penetration:
+                return "contact", "penetration", patch, tick
+        if current.keys() - expected.keys():
+            return "contact", "unexpected", min(current.keys() - expected.keys()), tick
+        if frame["floor-clearance-m"] < -penetration:
+            return "contact", "penetration", "floor", tick
+    if len(frames) != last - first + 1:
+        return "recapture", "extra-sample", "floor", last + 1
+    for plant, ranges in intervals:
+        patch = plant["patch"]
+        anchor = previous = None
+        for lo, hi in ranges:
+            for tick in range(lo, hi + 1):
+                uv = frames[tick - first]["support"][patch]["uv-m"]
+                if anchor is None:
+                    anchor = uv
+                elif any(hypot(uv[0] - ref[0], uv[1] - ref[1]) > contact["max-slip-m"]
+                         for ref in (anchor, previous)):
+                    return "contact", "slip", patch, tick
+                previous = uv
+    return None
 
 
 def matching_blend_scope(receipt, scope):

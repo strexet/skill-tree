@@ -58,7 +58,9 @@ class ArtStages(unittest.TestCase):
                 "views": {"left": "side", "right": "other-side", "underside": "under", "oblique": "three-quarter"},
                 "ranges": {"walk": {"start": 0, "end": 2, "fps": 30, "loop": True}},
                 "cases": {"walk": {"kind": "clip", "sequence": ["walk"],
-                                   "contact": {"max-slip-m": .002, "max-penetration-m": .002}}},
+                                   "contact": {"max-slip-m": .002, "max-penetration-m": .002, "max-hover-m": .002,
+                                               "plants": [{"limb": "left", "patch": "pad", "surface": "floor",
+                                                           "start": 0, "end": 8}]}}},
                 "regions": ["front paw", "tail", "abdomen"],
             }
         if diagnostic:
@@ -1209,7 +1211,7 @@ class ArtStages(unittest.TestCase):
         self.approve(texture)
         return self.submit(self.begin("export"), {"round-trip": dict.fromkeys(stages.stage_checks.ROUND_TRIP, True)})
 
-    def submit_unity_motion(self, exported, revision, *, slide=0.0, missing=False):
+    def submit_unity_motion(self, exported, revision, *, slide=0.0, missing=False, samples=None):
         scope = self.plan["unity"]["requirements"]["unity-motion-review"]
         artifacts = {shot: self.artifact((shot + revision).encode()) for shot in self.plan["unity"]["shots"]}
         artifacts["scene"] = scene = self.artifact(("native scene " + revision).encode(), "unity")
@@ -1226,8 +1228,10 @@ class ArtStages(unittest.TestCase):
                 artifacts[key] = self.artifact((key + revision).encode(), "mp4")
                 row[speed] = {"video": artifacts[key], "ticks": list(range(0, 9, stride))}
             videos[role] = row
-        frames = [{"tick": tick, "support": {"left": [slide * tick, 0]}, "floor-clearance-m": 0}
-                  for tick in range(9)]
+        frames = samples if samples is not None else [
+            {"tick": tick, "support": {"pad": {"limb": "left", "surface": "floor", "uv-m": [slide * tick, 0],
+                                                "clearance-m": 0}}, "floor-clearance-m": 0}
+            for tick in range(9)]
         artifacts["trace"] = trace = self.artifact({"kind": "unity-motion-trace", "scene": scene, "case": "walk",
                                                     "frames": frames[:-1] if missing else frames})
         capture = self.artifact({"kind": "unity-motion-capture", "scene": scene, "export": export,
@@ -1243,7 +1247,7 @@ class ArtStages(unittest.TestCase):
         self.assertIn("technical-unity-motion-capture", missing["failures"])
         self.repair(missing, method="capture-source-samples")
         sliding, _ = self.submit_unity_motion(exported, "r2", slide=.001)
-        self.assertEqual(sliding["motion_findings"], ["technical-unity-contact-walk"])
+        self.assertEqual(sliding["motion_findings"], ["technical-unity-contact-walk/pad/3/slip"])
         self.assert_unity_motion_routes(sliding)
         ready, videos = self.submit_unity_motion(exported, "r3")
         with self.assertRaisesRegex(ValueError, "Playback review must cover"):
@@ -1323,13 +1327,12 @@ class ArtStages(unittest.TestCase):
         span = {"start": 0, "end": 2, "fps": 30, "loop": True}
         frames = [{"tick": tick, "floor-clearance-m": 0, "support": {}} for tick in range(9)]
         contact = {"no-plant-reason": "Airborne movement"}
-        self.assertTrue(checks.contact_passes(checks.unity_contact_metrics(frames, span), contact))
+        self.assertIsNone(checks.contact_failure(frames, span, contact))
         frames[4]["support"] = {"left": [0, 0]}
-        self.assertFalse(checks.contact_passes(checks.unity_contact_metrics(frames, span), contact))
+        self.assertEqual(checks.contact_failure(frames, span, contact)[1], "unexpected")
         frames[4].update({"support": {}, "floor-clearance-m": -.001})
-        stats = checks.unity_contact_metrics(frames, span)
-        self.assertFalse(checks.contact_passes(stats, contact))
-        self.assertTrue(checks.contact_passes(stats, {**contact, "max-penetration-m": .001}))
+        self.assertEqual(checks.contact_failure(frames, span, contact)[1], "penetration")
+        self.assertIsNone(checks.contact_failure(frames, span, {**contact, "max-penetration-m": .001}))
 
         rows = [{"tick": i, "value": .5, "phases": [i / 4, None]} for i in range(9)]
         record = {"basis": "weight", "samples": rows}

@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "c311ebc5db2a604eb6aa56feccf00fc2748afa239d3c18a99c86877a997ec93b",
+  "identity": "1e19c56181622761fcfa81b9f4d0f5ddaea57710a2bf05cec689356e20e8b8a8",
   "operation": "skill-tree-3d-blender",
   "operations": {
     "skill-tree-2d": {
@@ -3751,7 +3751,7 @@
     "SKILL.md": "a458f048a61087e4f6835b3e7897f8fb2246da7f2aaa3e0905987d1f3cd165f0",
     "agents/openai.yaml": "cb5ef30cf90f45f1f6daba85575d2eef21a4f24b7efc4790e6e9e7e3d72b053a",
     "references/3d-authoring-roles.md": "9983b41a3b78f7a359cf10572ba42a30bae63629661f7ee13c5a471d572306f9",
-    "references/3d-stages.md": "6034c75768333c48ba2215f59d6d9af961679cc5816c60a1d98cd8bfe605abc0",
+    "references/3d-stages.md": "e7102c467778732f451d4c1a728b85aadbb3f79ef0843b89829fded0daf86710",
     "references/3d-unity-roles.md": "a2dfd76eab6f4d4565007cfcdc6009b4aa3583642cede908d12f6c7cbf04fd75",
     "references/3d-workflow.md": "6411cd008b0ac6e5b9efa59cb2b5b2097481168533ca0730787e0b55bf3c5f89",
     "references/3d-workshop-roles.md": "22607b28fd6303000d10bf3763fb54835e75d61097599939b71e9fe74e83ba5d",
@@ -3776,8 +3776,8 @@
     "scripts/3d-review/evidence.py": "5ac272ec3fc1b80efb6ad033b51247c2281271ed4689b9ac1df493f855f988d9",
     "scripts/3d-review/review.py": "1038e615a9671a368387dc37462d44fee96207ca3d80f3f73807ea77102114e8",
     "scripts/3d-review/visual.py": "03495e7240539b83ad853f6bf1d971b7352ef4c7ba5994df0206f989cdc6d3c7",
-    "scripts/3d-stage-checks.py": "bd3e76494ca0570de243b397d2265d153732a04070a85d93d196886fbfbf9168",
-    "scripts/3d-stages.py": "85e51ead3279be0f29dd08a0e40c9f5777374031ab9662ac7889ed3d2d267e45",
+    "scripts/3d-stage-checks.py": "b84e32a196407c80179af824f9abb99e10a228ad527c2a88968466fdd087b5ef",
+    "scripts/3d-stages.py": "a1a44667266f9379cca10b9a4f1101ba3f6a414fd3905f1cba35987558bf6e1d",
     "scripts/3d-texture-snapshot.py": "8d2e0ec890ffb405ab082d7d019aba8e6ebe175f5019f1cfcf842839be236ee6",
     "scripts/3d-validation-rules.py": "6211e365273cc57cf67da9fd3cc113b728bf581ed00b1a3456eb095db8867228",
     "scripts/3d-workshop.py": "7396b7d18f0460c3a32ff771cf0a1a2c55c41aa8ac3b5470e6b07207b1c20b7e",
