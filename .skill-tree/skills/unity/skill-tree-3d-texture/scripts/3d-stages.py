@@ -150,7 +150,7 @@ def plan_for(root, request, *, new_run=True):
                 f"Visual stage requires distinct named shots: {stage}")
         requirements = row.get("requirements", {})
         require(isinstance(requirements, dict), "Stage requirements must be an object")
-        permitted = {"references": {"shot-states"}, "motion": {"clips", "temporal-review", "bone-segments", "bone-length-exceptions"},
+        permitted = {"references": {"shot-states", "motion-phases"}, "motion": {"clips", "temporal-review", "bone-segments", "bone-length-exceptions"},
                      "unity": {"controls", "unity-motion-review"},
                      "blockout": {"protected-values"}, "detail": {"protected-values"}}.get(stage, set())
         if stage in SURFACE_REVIEW:
@@ -166,6 +166,11 @@ def plan_for(root, request, *, new_run=True):
             states = requirements.get("shot-states", {})
             require(isinstance(states, dict) and set(states) == set(row["shots"])
                     and all(require_id(value) for value in states.values()), "Freeze a state for every reference shot")
+            if "motion-phases" in requirements or (motion and len(set(states.values())) > 1):
+                require(stage_checks.phase_plan_valid(requirements.get("motion-phases"), states),
+                        "Freeze anatomical bindings and contact schedules for each motion phase")
+                require("clay" not in plan or set(plan["clay"]["shots"]) == set(states),
+                        "Match every motion phase in color and clay")
             if request.get("orthographic"):
                 require(len({states[shot] for shot in VIEW_NAMES}) == 1,
                         "The primary orthographic set requires a single neutral state")
@@ -624,6 +629,11 @@ def patch(root, path, state, action, request):
         packet = {"asset": state["asset"], "target": state["target"], "stage": stage, "producer": actor,
                   **deepcopy(scope), "predecessors": {dep: item["seal"] for dep, item in preds.items()},
                   "supplied": supplied}
+        if stage == "clay":
+            reference = preds["references"]["packet"]["requirements"]
+            if "motion-phases" in reference:
+                packet.setdefault("requirements", {}).update(
+                    {key: deepcopy(reference[key]) for key in ("shot-states", "motion-phases")})
         if stage == "references" and "reference-style" in state:
             packet["reference-style"] = deepcopy(state["reference-style"])
         if stage in {"blockout", "texture"} and "provider" in state:

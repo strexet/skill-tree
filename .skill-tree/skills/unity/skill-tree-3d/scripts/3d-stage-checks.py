@@ -31,11 +31,64 @@ def verified_pin(root, workshop, pin):
     return path.is_file() and workshop.file_hash(path) == pin["sha256"]
 
 
-def consistent_views(shots, expected, observations, minimum=1):
+def phase_plan_valid(plan, states):
+    if not named_map(plan, ("limbs", "phases")):
+        return False
+    limbs, phases = plan["limbs"], plan["phases"]
+    if not isinstance(limbs, dict) or not limbs or not isinstance(phases, list):
+        return False
+    for limb, binding in limbs.items():
+        if (not limb.strip() or not named_map(binding, ("side", "chain", "anchor"))
+                or not all(isinstance(v, str) and v.strip() for v in binding.values())
+                or binding["side"] not in ("left", "right", "center", "none")):
+            return False
+    if len({tuple(row[k] for k in ("side", "chain", "anchor")) for row in limbs.values()}) != len(limbs):
+        return False
+    for phase in phases:
+        if (not named_map(phase, ("state", "contacts")) or phase["state"] not in states.values()
+                or not named_map(phase["contacts"], limbs)
+                or not all(type(v) is bool for v in phase["contacts"].values())):
+            return False
+    return len(phases) == len(set(states.values())) == len({row["state"] for row in phases})
+
+
+def phase_findings(requirements, observations):
+    """Compare every occurrence to the plan, never to the last visible frame."""
+    plan = requirements["motion-phases"]
+    rows = observations.get("views")
+    states = requirements["shot-states"]
+    if not named_map(rows, states):
+        return ["incomplete-views"]
+    failures = []
+    for phase in plan["phases"]:
+        state = phase["state"]
+        shots = [shot for shot, value in states.items() if value == state]
+        for limb, binding in plan["limbs"].items():
+            visible = False
+            for shot in shots:
+                row = rows[shot]
+                anchors = row.get("anchors") if isinstance(row, dict) else None
+                feature = anchors.get(limb) if isinstance(anchors, dict) else None
+                if (not named_map(anchors, plan["limbs"]) or row.get("state") != state
+                        or not named_map(feature, (*binding, "contact", "visible"))
+                        or type(feature["visible"]) is not bool
+                        or feature["contact"] is not phase["contacts"][limb]
+                        or any(feature[k] != v for k, v in binding.items())):
+                    failures.append(f"identity/{limb}/{state}/{shot}")
+                else:
+                    visible |= feature["visible"]
+            if not visible:
+                failures.append(f"missing-view/{limb}/{state}/" + ",".join(shots))
+    return failures
+
+
+def consistent_views(shots, expected, observations, minimum=1, phases=None):
     rows = observations.get("views")
     if not named_map(rows, shots):
         return False
-    states = {}
+    if phases and phase_findings({"shot-states": expected, "motion-phases": phases}, observations):
+        return False
+    states, bindings = {}, {}
     for shot, row in rows.items():
         if not isinstance(row, dict):
             return False
@@ -46,15 +99,18 @@ def consistent_views(shots, expected, observations, minimum=1):
             return False
         if not isinstance(anchors, dict) or len(anchors) < minimum:
             return False
-        for feature in anchors.values():
-            if not named_map(feature, {"side", "contact", "anchor"}) or feature["side"] not in {
-                    "left", "right", "center", "none"} or type(feature["contact"]) is not bool:
-                return False
-            if not isinstance(feature["anchor"], str) or not feature["anchor"]:
-                return False
-        comparable = (expression, anchors)
-        previous = states.setdefault(state, comparable)
-        if previous != comparable:
+        if not phases:
+            for limb, feature in anchors.items():
+                if (not named_map(feature, {"side", "contact", "anchor"})
+                        or feature["side"] not in ("left", "right", "center", "none")
+                        or type(feature["contact"]) is not bool
+                        or not isinstance(feature["anchor"], str) or not feature["anchor"]):
+                    return False
+                identity = (feature["side"], feature["anchor"])
+                if bindings.setdefault(limb, identity) != identity:
+                    return False
+        comparable = (expression, None if phases else anchors)
+        if states.setdefault(state, comparable) != comparable:
             return False
     return True
 
@@ -554,10 +610,15 @@ def evaluate(root, stage, packet, candidate, report, workshop, *, verify_media=T
             symmetry["neutral-geometry-symmetry"] = neutral_geometry_symmetry(root, workshop, observations, scope,
                                                                              artifacts["blend"])
     managed = packet.get("validation-rules", {}).get("rules", {})
+    requirements = packet.get("requirements", {})
+    phases = requirements.get("motion-phases")
+    if phases and stage in {"references", "clay"}:
+        for failure in phase_findings(requirements, observations):
+            symmetry["motion-" + failure] = False
     if stage == "references":
         if "consistent-views" not in managed:
             symmetry["consistent-views"] = consistent_views(packet["shots"], packet["requirements"]["shot-states"],
-                                                            observations)
+                                                            observations, phases=phases)
         return symmetry
     if stage == "clay":
         return {**matches_clay(packet["shots"], observations, packet["supplied"]["references"]), **symmetry}
@@ -682,7 +743,7 @@ def evaluate_managed(root, packet, candidate, report, workshop):
         parameters = row["parameters"]
         if ready and name == "consistent-views":
             passed = consistent_views(packet["shots"], packet["requirements"]["shot-states"], observations,
-                                      parameters["minimum-anchors"])
+                                      parameters["minimum-anchors"], packet["requirements"].get("motion-phases"))
         elif ready and name == "protected-form":
             passed = protected_form(packet, observations, parameters["minimum-features"])
         elif ready and name == "biological-segment-lengths":

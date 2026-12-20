@@ -15,7 +15,7 @@ LENGTH_ERROR_M = 0.000001
 
 CATALOG = {
     "consistent-views": {
-        "revision": 1, "lifecycle": "active", "stages": ("references",),
+        "revision": 2, "lifecycle": "active", "stages": ("references",),
         "severity": "required", "evidence": {"observations": ["views"]},
         "parameters": {"minimum-anchors": 1},
     },
