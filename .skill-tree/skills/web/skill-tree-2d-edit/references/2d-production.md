@@ -144,4 +144,16 @@ Give the evaluator only the contents of the blind directory. Show the candidate 
 {"category":"cat","edit":"illustrate","source":"subject-b","target":[96,96],"canvas":[512,512],"traits":{"ear":"preserved","fang":"missing","eye":"hidden"},"critical":["ear","fang"],"omitted":["fang"],"prior":[],"expected":[[187,270,24,32]],"proposed":[[188,272,18,21]],"coupled":[]}
 ```
 
-Categories include `cat`, `bottle` and `unfamiliar-prop`. Mark reversed details as `mirrored`. Exclude hidden traits from recognition scores. Record unavailable resource figures as null. Report eligible counts by category and cohort.
+Categories include `cat`, `dog`, `stemware`, `bottle` and `unfamiliar-prop`. Mark reversed details as `mirrored`. Exclude hidden traits from recognition scores. Record unavailable resource figures as null. Report eligible counts by category and cohort.
+
+### Comparing recognition reviews
+
+Use an isolated local study root for each visual cohort. Keep one attempt directory per dispatch, including rejected and failed work. Prepare both review packets for the same source, candidate and questions. Measure the shared preparation once. Send only the assigned packet to each independent reviewer. Reconcile the observations through the subject comparison route. Ask a human for a one-based blind choice before revealing trait questions. Use zero for uncertainty. Record visibility and any uncertainty at target size separately.
+
+Use `--regression` with `kind` set to `recognition-v1` and a pinned `study` with the frozen manifest pin, limitations and cases by trial. Each case references the preparation measurement. Visual cases also supply all attempt record pins, human observation and both reviewer records. Save the result locally and add the `report` pin to verify the totals against the ledger. Keep separate check requests under the private study directory `.skill-tree/artifacts/recognition-study` as `visual-check.json` and `controls-check.json` for focused verification. Portable checks cover scoring and rejection without personal material.
+
+Count false passes against cases needing repair, and needless repairs against cases with all critical traits preserved. Exclude unresolved judgments from both denominators. Count previous fixes only when applicable. Attribute shared costs once. A smaller packet alone cannot establish lower token usage, lower cost or faster review.
+
+Pin the initial source response separately in `human.source_response`. Bind the same evaluator and blind packet to the original reply and a map of answers by card containing trial and choice. Keep the later trait response distinct.
+
+Share one inspection pin between both reviewers. Keep the original native PNG and derive the review size from the brief and the target size from the cohort. Record `ffmpeg scale lanczos` and the actual source dimensions. Live verification requires FFmpeg and reproduces both views directly from the original to compare decoded samples.

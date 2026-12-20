@@ -173,5 +173,91 @@ class CorpusTests(unittest.TestCase):
             call(2, manifest=result["manifest"])
 
 
+    def test_judgment_denominators(self):
+        import runpy
+        count = runpy.run_path(str(ROUTER.with_name("2d-regression.py")))["judgment_counts"]
+        truth = dict(traits=dict(ear="preserved", fang="missing", eye="hidden"), prior=["collar"],
+                     critical=["ear","fang"], order=["u","v","w"], correct=2)
+        human = dict(choice=2, traits=dict(ear="preserved", fang="lost"), visible="yes", prior=dict(collar="preserved"))
+        reviews = dict(full=False, adaptive=True)
+        a = count(truth, human, reviews)
+        self.assertEqual((a["correct"],a["critical_omitted"],a["full_false_pass"],a["fixes_preserved"]),(1,1,1,1))
+        human["traits"]["fang"] = "preserved"
+        self.assertEqual(count(truth, human, reviews)["adaptive_needless"], 1)
+        human["traits"]["fang"] = "uncertain"
+        b = count(truth, dict(human, choice=0), reviews)
+        self.assertEqual((b["repair_needed"],b["repair_unneeded"],b["uncertain"],b["critical_known"]),(0,0,1,1))
+        with self.assertRaises(ValueError):
+            count(truth, dict(human, traits={}), reviews)
+
+    def test_matched_review(self):
+        def run(root, request, status=0):
+            with tempfile.TemporaryDirectory() as temp:
+                path = Path(temp)/"input.json"
+                path.write_text(json.dumps(request))
+                output = subprocess.run([sys.executable, str(ROUTER), str(root), "--regression", "--input", str(path)],
+                                        text=True, capture_output=True)
+            self.assertEqual(output.returncode, status, output.stdout[:300]+output.stderr[:300])
+            return json.loads(output.stdout)
+
+        def read(root, name):
+            return json.loads((root/name).read_bytes())
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = run(root, dict(kind="reference-v1", output="offline"))["manifest"]
+            bad = dict(manifest=manifest, cases={}, limitations="missing attempts")
+            data = json.dumps(bad).encode()
+            (root/"missing.json").write_bytes(data)
+            request = dict(kind="recognition-v1",study=dict(path="missing.json",sha256=hashlib.sha256(data).hexdigest()))
+            self.assertIn("every frozen case",run(root,request,2)["error"])
+
+        # Optional private evidence is available only in the study checkout.
+        folder = ROUTER.parents[2]/"artifacts/recognition-study"
+        if folder.is_dir():
+            for kind in ("controls","visual"):
+                request = read(folder,kind+"-check.json")
+                report = run(folder,request)
+                self.assertEqual(report,read(folder,request["report"]["path"]))
+                self.assertEqual(sum(r["cases"] for r in report["by_category"].values()),len(report["cases"]))
+                if kind=="controls":
+                    self.assertEqual(report["attempts"],0)
+                    self.assertEqual(len(report["cases"]),9)
+                else:
+                    self.assertEqual(report["cohort"],"local-visual")
+                    self.assertGreaterEqual(report["attempts"],len(report["cases"]))
+                    self.assertTrue(report["cases"])
+                with tempfile.TemporaryDirectory(dir=folder) as temp:
+                    def modified(name, obj):
+                        path = Path(temp)/name
+                        raw = json.dumps(obj).encode()
+                        path.write_bytes(raw)
+                        return dict(path=path.relative_to(folder).as_posix(),sha256=hashlib.sha256(raw).hexdigest())
+                    if kind=="visual":
+                        study = read(folder, request["study"]["path"])
+                        cases = list(study["cases"].values())
+                        if len(cases) > 1:
+                            case = cases[0]
+                            other = read(folder, cases[1]["human"]["path"])["target"]
+                            observation = read(folder, case["full"]["path"])
+                            inspection = read(folder, observation["inspection"]["path"])
+                            inspection["target"] = other
+                            swapped = modified("swapped.json", inspection)
+                            for arm in ("full", "adaptive"):
+                                result = read(folder, case[arm]["path"])
+                                case[arm] = modified(arm+".json", dict(result, inspection=swapped))
+                            human = read(folder, case["human"]["path"])
+                            case["human"] = modified("human.json", dict(human, target=other))
+                            bad = dict(request, study=modified("wrong-source.json", study))
+                            self.assertIn("Study view differs", run(folder,bad,2)["error"])
+                            study = read(folder, request["study"]["path"])
+                        next(iter(study["cases"].values()))["attempts"] = []
+                        bad = dict(request, study=modified("incomplete.json",study))
+                        self.assertIn("Missing generation attempts", run(folder,bad,2)["error"])
+                    next(iter(report["by_category"].values()))["cases"] += 1
+                    bad = dict(request, report=modified("invalid.json",report))
+                    self.assertIn("denominators",run(folder,bad,2)["error"])
+
+
 if __name__ == "__main__":
     unittest.main()
