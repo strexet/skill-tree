@@ -3316,6 +3316,25 @@ def new_record(snapshot,params):
     if not params['authorization'].get('pr'):raise ReviewError('Publication requires the direct owner invocation')
     return {'schema':1,'identity':identity(snapshot),'snapshot_key':review_key(snapshot),'hook_key':hook_review_key(snapshot),'authorization':params['authorization'],'status':'pr-review-in-progress','pr':snapshot.get('pr'),'rounds':[],'operations':{},**({'same_repository':snapshot['same_repository']} if 'same_repository' in snapshot else {}),**({'require_exact_pair': True} if params.get('require_exact_pair') else {})}
 
+def merge_confirmation_handoff(publication_id, payload):
+    """Report reconciliation steps only. A blocked writer cannot attest to current state."""
+    result = payload.get('result')
+    if not isinstance(result, dict) or result.get('merged') is not True:
+        return None
+    return {
+        'publication_id': publication_id,
+        'request_digest': digest(payload['request']),
+        'next': 'snapshot',
+        'guidance': (
+            'Keep the original response. Never repeat the provider merge. After writer release, '
+            'verify a fresh MERGED snapshot against the repository, PR, head, target and returned merge SHA. '
+            'Read the original publication and match the operation key, request digest and reviewed pair. '
+            'For prepared, record only the saved result with operation. For identical confirmed, skip recording. '
+            'Then observe the verified snapshot. Stop on missing evidence or any mismatch.'
+        ),
+    }
+
+
 def operation(record,key,request,result=None):
     record=deepcopy(record);ops=record.setdefault('operations',{});signature=digest(request)
     if key in ops:
@@ -4106,6 +4125,7 @@ def main(argv=None):
 
 def dispatch(args):
     action = None
+    publication_id = None
     try:
         payload=json.loads(args.input.read_text());root=args.root.resolve()
         if not isinstance(payload,dict):raise ReviewError('Publication requests require an object')
@@ -4240,6 +4260,8 @@ def dispatch(args):
                 store._review_requirement_preflight=prepared_review
                 request=payload.get('request')
                 merge_request = args.command=='operation' and isinstance(request,dict) and request.get('operation')=='merge'
+                if merge_request:
+                    publication_id = key
                 fresh_merge = merge_request and payload.get('key') not in (original or {}).get('operations',{})
                 merge_action = args.command == 'merge-gate' or merge_request or snapshot.get('state') == 'MERGED'
                 if args.command in {'ready','merge-gate'} or fresh_merge:
@@ -4506,6 +4528,9 @@ def dispatch(args):
         print(json.dumps(exc.result,ensure_ascii=False));return 2
     except (ReviewError,ws.RunError,OSError,ValueError,KeyError,subprocess.TimeoutExpired) as exc:
         details = ws.lock_error_details(exc,args.command,action=action)
+        if publication_id and details.get('lock', {}).get('kind') == 'queue-writer':
+            if handoff := merge_confirmation_handoff(publication_id, payload):
+                details['merge_confirmation'] = handoff
         print(json.dumps({'ok':False,'error':str(exc),**details},ensure_ascii=False));return 2
 
 if __name__=='__main__':raise SystemExit(main())
