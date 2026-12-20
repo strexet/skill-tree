@@ -121,3 +121,13 @@ Attach `operation` to prepare or execute with the authorization pin, lane and `r
 Use the attempt and request digest for account, cancel, reject and reconcile. Cancel only before dispatch. Include a reason for cancellation or rejection. Reopen the original attempt after interruption. Reconcile only against an evidence pin of kind `provider-reconciliation` with the original dispatch pin and confirmed provider result. Never submit again to discover the outcome. Keep the accepted base.
 
 Account reports separate observed tokens, spend, agent time, provider duration, local dispatch preparation and elapsed attempt time. Keep unmatched provider measurements. Totals with missing values remain unknown. Reserve the full maximum charge when spend is unavailable. Resolve changed methods, repeated failures or exhausted limits with the owner before more spending.
+
+### Independent repairs on an accepted image
+
+Prepare one authorized provider attempt per lane for the same accepted revision, destination revision, view and brief. Use one operation permission. Give `--edit-candidate` an edit name and a `jobs` map keyed by lane. Each entry supplies `attempt`, `request_sha256`, additional native shapes in `context`, and explicit lists of shared `lighting`, `occlusion` and `semantic` dependencies. Include the planned fragment for crops. Mark a hand and a held prop with the same grip dependency. An empty list means the reviewer found no such dependency. Review uncertain dependencies together.
+
+Use `dispatch` after checking the group. Plan a joint mask for conflicting lanes, including shared context. The command adapter runs independent prepared lanes within the grant. Reopen successful attempts, reconcile unknown dispatches and replace only failed or invalidated lanes with authorized linked retries.
+
+Use `assemble` with the selected zero-based `output` per lane. A rejected patch also requires a pinned `donor` owner approval naming the lane in `scope.region`, the parent selection, target revision, rejection evidence pin, output image and mask. Review the reconstructed export against the verified union. Supply a fresh `property:interactions` panel alongside all still panels before whole-image approval. Preserve the plan, attempt evidence and assembled image together.
+
+Respect unmoved locks from every participating grant across the entire union, including protected holes and features outside a proposed silhouette. A conflict requires joint review before dispatch or assembly.

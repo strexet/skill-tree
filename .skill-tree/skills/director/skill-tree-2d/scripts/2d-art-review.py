@@ -122,7 +122,7 @@ def inherited_findings(root, request, identity, findings, sources):
     return regression
 
 
-def review(root, request, images, pixels, findings, sources, *, subject=None, original=None):
+def review(root, request, images, pixels, findings, sources, *, subject=None, original=None, assembly=False):
     if request.get("action") == "prepare-observations" and original is None:
         return prepare_observations(root, request, images, pixels, findings, sources)
     allowed = {"mode", "asset", "view", "target_use", "brief", "revision", "base", "candidate", "protection",
@@ -172,7 +172,7 @@ def review(root, request, images, pixels, findings, sources, *, subject=None, or
         elif any(origins):
             likeness = {"eligible": False, "status": "missing"}
 
-    properties = []
+    properties = ["interactions"] if assembly else []
     if mode == "strict":
         sources.require("change" not in request, "Use a separate broad review for intentional full-frame changes")
         protection = verify_protection(root, request, base_pin, candidate_pin, images, pixels, sources)

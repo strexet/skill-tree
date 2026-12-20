@@ -502,5 +502,122 @@ class EditTests(unittest.TestCase):
         self.assertIn("Ineligible indexed revision", self.edit("reopen", plan=plan, status=2)["error"])
 
 
+    def test_batch(self):
+        import os
+        from unittest.mock import patch
+        base = dict(self.base_revision, revision="approved")
+        self.call(("--sources", "register"), base | dict(status="accepted", image="base.png", target_use="model"))
+        approved = self.write("accepted", base | dict(kind="owner-approval", target_use="model",
+                              image_sha256=self.base["sha256"], scope="whole-image"))
+        names = ["ear", "fang", "clothing", "overlap"]
+        specs, lanes = {}, {}
+
+        def run(action, **kw):
+            return self.call(("--provider-run",), dict(action=action, **kw))
+
+        for i, name in enumerate(names):
+            mask = self.gray(name+".png", {(i % 3, 0)})
+            plan = self.edit("plan", edit=name, spec=dict(self.spec, base=base, change_request=name,
+                             destination=dict(mask=mask), base_approval=approved))["file"]
+            specs[name] = dict(provider=dict(id="fixture", routes=["masked-edit"], settings=[]),
+                               prompt=name, images=[dict(role="base", file=self.base)], mask=mask,
+                               repair_plan=plan, repair_adapter=self.adapter())
+            lanes[name] = [run("preflight", spec=specs[name])["method"]]
+            self.write(name+".output", PNG(5, 4, (([0, 0, 5, 4], [100+i, 60, 90, 255]),)))
+        # One lock inside the proposed extent, another outside. Exercise both lane orders.
+        self.base_revision = base
+        self.spec.update(base=base, base_approval=approved)
+        self.proposal("guarded")
+        locks = dict(eye=[dict(rectangle=[1, 0, 1, 1])], ring=[dict(rectangle=[0, 0, 1, 1])])
+        finding = self.write("guarded.json", dict(self.finding, current=[dict(rectangle=[1, 0, 3, 1])], intended=[]))
+        permission = self.write("guarded-authority", dict(self.grant, locks=locks))
+        proposal = dict(finding=finding, authority=permission, transition=[], context=[], holes=locks["eye"], moves=[])
+        record = self.geometry_plan("guarded", proposal)
+        plan = record["file"]
+        accepted = self.exchange("guarded", plan, None, "accept")
+        checked = self.exchange("guarded", plan, accepted, "accept")
+        self.confirm("guarded", plan, checked, plan)
+        specs["eye"] = dict(specs["ear"], prompt=self.spec["change_request"],
+                            mask=record["plan"]["protection"]["mask"], repair_plan=plan)
+        lanes["eye"] = [run("preflight", spec=specs["eye"])["method"]]
+        command = self.root / "offline"
+        command.write_text(f"#!{sys.executable}\n" + """
+import json, sys, pathlib, time, shutil
+job = json.load(sys.stdin)
+lane = job["request"]["prompt"]
+attempt = job["attempt"]
+start = time.monotonic()
+time.sleep(float(pathlib.Path(lane+".delay").read_text()))
+out = job["output_directory"]+"/patch.png"
+shutil.copyfile(lane+".output", out)
+with open("runs","a") as log:
+    print(json.dumps([attempt,start,time.monotonic()]), file=log)
+print(json.dumps(dict(status="interrupted") if attempt=="a-clothing" else dict(status="succeeded",outputs=[out])))
+""")
+        command.chmod(0o700)
+        outputs = []
+        for prefix in ("a", "b"):
+            grant = self.write(prefix, dict(kind="owner-generation-budget", operation=prefix, owner="fixture",
+                               unit="credits", attempts=5, parallel=3, stop_after=2, units=5, per_attempt=1, lanes=lanes))
+            def prepare(lane, previous=None):
+                attempt = prefix+"-"+lane+("-2" if previous else "")
+                row = run("prepare", attempt=attempt, spec=specs[lane],
+                          operation=dict(authorization=grant, lane=lane, retry_of=previous))
+                return dict(attempt=attempt, request_sha256=row["request_sha256"], output=0, context=[],
+                            occlusion=[], lighting=[], semantic=[])
+            jobs = {k: prepare(k) for k in names[:3]}
+            if prefix == "a":
+                guarded = prepare("eye")
+                for lane in ("ear", "fang"):
+                    for action in ("dispatch", "assemble"):
+                        error = self.edit(action, jobs={lane: jobs[lane], "eye": guarded}, status=2)["error"]
+                        self.assertIn("protected feature", error)
+            with patch.dict(os.environ, SKILL_TREE_2D_PROVIDER_EXECUTABLE=str(command)):
+                for key in ("lighting", "semantic", "occlusion"):
+                    coupled = {k: dict(v, **{key: ["hand-holding-object"]}) for k, v in jobs.items()}
+                    self.assertIn("joint", self.edit("dispatch", jobs=coupled, status=2)["error"])
+                related = dict(jobs, ear=dict(jobs["ear"], context=[dict(rectangle=[1, 0, 1, 1])]))
+                self.assertIn("joint", self.edit("dispatch", jobs=related, status=2)["error"])
+                self.assertIn("Overlapping", self.edit("dispatch", jobs=dict(jobs, overlap=prepare("overlap")), status=2)["error"])
+                for i, lane in enumerate(names[:3]):
+                    (self.root / (lane+".delay")).write_text(str(.55 + .35*(i if prefix=="a" else 2-i)))
+                first = self.edit("dispatch", jobs=jobs)["attempts"]
+                runs = [json.loads(v) for v in (self.root/"runs").read_text().splitlines()][-3:]
+                self.assertLess(max(v[1] for v in runs), min(v[2] for v in runs))
+                self.assertEqual([v[0] for v in runs], [prefix+"-"+k for k in (names[:3] if prefix=="a" else names[2::-1])])
+                if prefix == "a":
+                    self.assertEqual(first["clothing"]["status"], "interrupted")
+                    self.assertEqual(self.edit("dispatch", jobs=jobs)["attempts"], first)
+                    proof = dict(kind="provider-reconciliation", dispatch=first["clothing"]["evidence"]["dispatch"],
+                                 result=dict(status="failed", reference="verified offline"))
+                    run("reconcile", attempt="a-clothing", request_sha256=jobs["clothing"]["request_sha256"],
+                        evidence=self.write("settlement", proof))
+                    self.edit("assemble", jobs=jobs, status=2)
+                    jobs["clothing"] = prepare("clothing", "a-clothing")
+                    second = self.edit("dispatch", jobs=jobs)["attempts"]
+                    self.assertEqual(second["ear"], first["ear"])
+                    self.assertEqual(self.edit("dispatch", jobs=jobs)["attempts"], second)
+                    self.assertEqual(len((self.root/"runs").read_text().splitlines()), 4)
+                    self.assertEqual(run("reopen", attempt="a-clothing")["status"], "failed")
+            result = self.edit("assemble", jobs=jobs)
+            outputs.append(self.rgba(result["candidate"]["path"]))
+            self.assertEqual(outputs[-1][12:], self.rgba("base.png")[12:])
+            self.assertEqual(outputs[-1][:12:4], bytes([100,101,102]))
+            self.assertFalse(result["promotable"])
+            self.edit("assemble", jobs=jobs, status=2, **self.approvals(result))
+        self.assertEqual(outputs[0], outputs[1])
+        ear = jobs["ear"]
+        rejected = run("reject", attempt=ear["attempt"], request_sha256=ear["request_sha256"], reason="bad background")
+        self.edit("assemble", jobs=jobs, status=2)
+        ear["donor"] = self.write("reuse", dict(kind="owner-approval", scope={"region":"ear"}, parent=base,
+            rejection=rejected["evidence"]["reject"], image=rejected["outcome"]["outputs"][0],
+            mask=specs["ear"]["mask"], revision="v2"))
+        result = self.edit("assemble", jobs=jobs)
+        verdict = self.approvals(result, **{"property:interactions":"pass"})
+        self.assertTrue(self.edit("assemble", jobs=jobs, **verdict)["promotable"])
+        self.write("base.png", PNG(6,4))
+        self.edit("assemble", jobs=jobs, status=2)
+
+
 if __name__ == "__main__":
     unittest.main()
