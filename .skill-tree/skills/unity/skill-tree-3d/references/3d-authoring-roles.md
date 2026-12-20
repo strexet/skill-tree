@@ -40,6 +40,8 @@ The [neutral model contract](3d-workflow.md#exact-symmetry-in-the-neutral-model)
 
 Inspect the exact Blender candidate in the rig's rest or bind pose before approving the rig or accepting motion. Record the anatomical left–right plane and an explicit mapping for every bone, including facial bones and rig helpers. In one common coordinate space, reflect the head and tail of each bone in a bilateral pair across the plane and compare the result with the corresponding endpoints of the opposite bone. Check paired hierarchy and corresponding lengths. Centerline bone endpoints lie on the plane. Record coverage, the numerical tolerance in model units and the largest residuals. An unmapped bone or an out-of-tolerance mismatch outside the brief's exception requires correction and recheck.
 
+For continuous playback, measure the initial anatomical axes and floor normal after evaluating the hierarchy. Record camera transforms and visible regions at each sample in both playback speeds. Keep the initial camera roles through subject turns. Add a complementary capture wherever all planned angles hide a required region.
+
 For symmetric actions, review opposing sides at equivalent local phases in the clip. Compare a walking left paw at lift-off with the right paw at lift-off. Check joint travel, contacts and deformed skin in matched views. A request for an asymmetric action such as a limp changes the bilateral motion expectation only for the described action.
 
 ### Biological segment lengths

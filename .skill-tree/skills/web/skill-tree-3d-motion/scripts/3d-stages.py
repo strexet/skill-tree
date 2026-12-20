@@ -150,7 +150,7 @@ def plan_for(root, request, *, new_run=True):
                 f"Visual stage requires distinct named shots: {stage}")
         requirements = row.get("requirements", {})
         require(isinstance(requirements, dict), "Stage requirements must be an object")
-        permitted = {"references": {"shot-states"}, "motion": {"clips", "temporal-review", "bone-segments", "bone-length-exceptions"},
+        permitted = {"references": {"shot-states", "motion-phases"}, "motion": {"clips", "temporal-review", "bone-segments", "bone-length-exceptions"},
                      "unity": {"controls", "unity-motion-review"},
                      "blockout": {"protected-values"}, "detail": {"protected-values"}}.get(stage, set())
         if stage in SURFACE_REVIEW:
@@ -166,6 +166,11 @@ def plan_for(root, request, *, new_run=True):
             states = requirements.get("shot-states", {})
             require(isinstance(states, dict) and set(states) == set(row["shots"])
                     and all(require_id(value) for value in states.values()), "Freeze a state for every reference shot")
+            if "motion-phases" in requirements or (motion and len(set(states.values())) > 1):
+                require(stage_checks.phase_plan_valid(requirements.get("motion-phases"), states),
+                        "Freeze anatomical bindings and contact schedules for each motion phase")
+                require("clay" not in plan or set(plan["clay"]["shots"]) == set(states),
+                        "Match every motion phase in color and clay")
             if request.get("orthographic"):
                 require(len({states[shot] for shot in VIEW_NAMES}) == 1,
                         "The primary orthographic set requires a single neutral state")
@@ -239,6 +244,10 @@ def stage_status(root, state, stage):
     try:
         if current["packet"].get("validation-rules") != stage_rules(root, state, stage):
             return "stale"
+        if stage == "unity":
+            review = current["packet"].get("requirements", {}).get("unity-motion-review")
+            if review and not stage_checks.unity_motion_scope(review, {}, current["packet"]["shots"]):
+                return "stale"
         sealed_inputs = current["packet"]["inputs"]
         if sealed_inputs:
             load_pins(root, sealed_inputs)
@@ -279,7 +288,7 @@ def motion_handoff_hold(state, stage):
     if stage == "motion":
         if "rule-context" not in state:
             return "Replan unfinished live motion with an asset family and current protection rules"
-        if "temporal-review" not in plan[stage].get("requirements", {}):
+        if "rigs" not in plan[stage].get("requirements", {}).get("temporal-review", {}):
             return "Replan unfinished live motion with frozen temporal review coverage"
     if stage not in {"export", "unity", "delivery"}:
         return None
@@ -288,14 +297,15 @@ def motion_handoff_hold(state, stage):
         rule_context = state.get("rule-context")
         pins = motion.get("observation_pins", {})
         if not (rule_context and "validation-rules" in motion.get("packet", {})
-                and "temporal-motion-capture" in pins):
+                and "temporal-motion-capture" in pins
+                and "rigs" in motion["packet"].get("requirements", {}).get("temporal-review", {})):
             return "Requalify legacy live motion with current rules and temporal playback before downstream execution"
         if rule_context["asset-family"] in validation_rules.BIOLOGICAL:
             result = motion.get("rule-results", {}).get(validation_rules.LENGTH_RULE, {})
             if result.get("result") != "pass" or not {"bone-bind-lengths", "bone-lengths"} <= pins.keys():
                 return "Requalify biological motion with protected length evidence before downstream execution"
     if stage in {"unity", "delivery"} and "motion" in plan:
-        if "unity-motion-review" not in plan.get("unity", {}).get("requirements", {}):
+        if "rigs" not in plan.get("unity", {}).get("requirements", {}).get("unity-motion-review", {}):
             return "Replan unfinished animated Unity review with frozen motion scenarios"
     return None
 
@@ -624,6 +634,11 @@ def patch(root, path, state, action, request):
         packet = {"asset": state["asset"], "target": state["target"], "stage": stage, "producer": actor,
                   **deepcopy(scope), "predecessors": {dep: item["seal"] for dep, item in preds.items()},
                   "supplied": supplied}
+        if stage == "clay":
+            reference = preds["references"]["packet"]["requirements"]
+            if "motion-phases" in reference:
+                packet.setdefault("requirements", {}).update(
+                    {key: deepcopy(reference[key]) for key in ("shot-states", "motion-phases")})
         if stage == "references" and "reference-style" in state:
             packet["reference-style"] = deepcopy(state["reference-style"])
         if stage in {"blockout", "texture"} and "provider" in state:
