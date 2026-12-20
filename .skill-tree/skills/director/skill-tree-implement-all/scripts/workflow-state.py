@@ -751,25 +751,29 @@ class Store:
                 and not path.is_dir()):
             self._write_hashes[relative] = self._future_baseline[relative] if relative in self._future_baseline else file_hash(path)
         return path
+    def wait_for_installation(self):
+        path = self.base/'installation/.install-lock'
+        budget = workspaces.METADATA_LOCK_WAIT_SECONDS
+        if not path.exists():
+            return budget
+        deadline = workspaces.monotonic() + budget
+        while path.exists():
+            remaining = deadline - workspaces.monotonic()
+            if remaining <= 0:
+                check_installation_lock(self)
+                return 0
+            workspaces.sleep(min(0.1, remaining))
+        return max(0, deadline - workspaces.monotonic())
+
     @contextmanager
     def lock(self, *, local_delivery=None, wait_seconds=None):
         self.base.mkdir(exist_ok=True)
-        # Only the ordinary pre-lock path can wait for an installer. A second
-        # installer check under the writer must always refuse immediately.
-        if (local_delivery is None and wait_seconds is None
-                and (self.base/'installation/.install-lock').exists()):
-            deadline=workspaces.monotonic()+workspaces.METADATA_LOCK_WAIT_SECONDS
-            while (self.base/'installation/.install-lock').exists():
-                remaining=deadline-workspaces.monotonic()
-                if remaining<=0:
-                    break
-                workspaces.sleep(min(0.1,remaining))
-            wait_seconds=max(0,deadline-workspaces.monotonic())
+        # Explicit budgets and local delivery never wait for an installer.
+        if wait_seconds is None:
+            wait_seconds = self.wait_for_installation() if local_delivery is None else 0
         check_installation_lock(self)
         path=self.base/'.writer-lock'
         try:
-            if wait_seconds is None:
-                wait_seconds = workspaces.METADATA_LOCK_WAIT_SECONDS if local_delivery is None else 0
             fd = workspaces.acquire_metadata_lock(path, wait_seconds=wait_seconds)
         except FileExistsError as exc:
             raise WriterLockBusy('Writer lock exists; verify owner PID/host before explicit lock removal') from exc
@@ -4168,9 +4172,11 @@ def completed_revalidation_handoff(store,root,gap,state,completed,candidates):
 
 
 def advance(store):
-    # Read-only selection prepares the exact initial and group-switched hook scopes.
+    # Prepare hook scopes after installation. Share the wait budget with the
+    # writer and refuse a new installer before repeating selection under lock.
+    wait_seconds = store.wait_for_installation()
     next_task(store)
-    with store.lock():
+    with store.lock(wait_seconds=wait_seconds):
         result=next_task(store);text=store.text();state=store.load(text);run=state['active_run']
         run=execution_run(run)
         run['admitted_groups']=admitted_groups(parse(text),run)
