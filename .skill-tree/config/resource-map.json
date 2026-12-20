@@ -1,6 +1,7 @@
 {
   "skill-tree-2d": {
     "references": {
+      "2d-production.md": "common/references/2d-production.md",
       "2d-workflow.md": "common/references/2d-workflow.md",
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
@@ -51,6 +52,7 @@
   },
   "skill-tree-2d-animate": {
     "references": {
+      "2d-production.md": "common/references/2d-production.md",
       "2d-workflow.md": "common/references/2d-workflow.md",
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
@@ -101,6 +103,7 @@
   },
   "skill-tree-2d-create": {
     "references": {
+      "2d-production.md": "common/references/2d-production.md",
       "2d-workflow.md": "common/references/2d-workflow.md",
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
@@ -151,6 +154,7 @@
   },
   "skill-tree-2d-edit": {
     "references": {
+      "2d-production.md": "common/references/2d-production.md",
       "2d-workflow.md": "common/references/2d-workflow.md",
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
@@ -201,6 +205,7 @@
   },
   "skill-tree-2d-review": {
     "references": {
+      "2d-production.md": "common/references/2d-production.md",
       "2d-workflow.md": "common/references/2d-workflow.md",
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
@@ -251,6 +256,7 @@
   },
   "skill-tree-2d-stylize": {
     "references": {
+      "2d-production.md": "common/references/2d-production.md",
       "2d-workflow.md": "common/references/2d-workflow.md",
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",

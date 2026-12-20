@@ -115,6 +115,7 @@
       "resources": [
         ".skill-tree/skills/director/skill-tree-2d/SKILL.md",
         ".skill-tree/skills/director/skill-tree-2d/agents/openai.yaml",
+        ".skill-tree/skills/director/skill-tree-2d/references/2d-production.md",
         ".skill-tree/skills/director/skill-tree-2d/references/2d-workflow.md",
         ".skill-tree/skills/director/skill-tree-2d/references/decision-governance.md",
         ".skill-tree/skills/director/skill-tree-2d/references/installation-profile.md",
@@ -169,6 +170,7 @@
       "resources": [
         ".skill-tree/skills/director/skill-tree-2d-animate/SKILL.md",
         ".skill-tree/skills/director/skill-tree-2d-animate/agents/openai.yaml",
+        ".skill-tree/skills/director/skill-tree-2d-animate/references/2d-production.md",
         ".skill-tree/skills/director/skill-tree-2d-animate/references/2d-workflow.md",
         ".skill-tree/skills/director/skill-tree-2d-animate/references/decision-governance.md",
         ".skill-tree/skills/director/skill-tree-2d-animate/references/installation-profile.md",
@@ -223,6 +225,7 @@
       "resources": [
         ".skill-tree/skills/director/skill-tree-2d-create/SKILL.md",
         ".skill-tree/skills/director/skill-tree-2d-create/agents/openai.yaml",
+        ".skill-tree/skills/director/skill-tree-2d-create/references/2d-production.md",
         ".skill-tree/skills/director/skill-tree-2d-create/references/2d-workflow.md",
         ".skill-tree/skills/director/skill-tree-2d-create/references/decision-governance.md",
         ".skill-tree/skills/director/skill-tree-2d-create/references/installation-profile.md",
@@ -277,6 +280,7 @@
       "resources": [
         ".skill-tree/skills/director/skill-tree-2d-edit/SKILL.md",
         ".skill-tree/skills/director/skill-tree-2d-edit/agents/openai.yaml",
+        ".skill-tree/skills/director/skill-tree-2d-edit/references/2d-production.md",
         ".skill-tree/skills/director/skill-tree-2d-edit/references/2d-workflow.md",
         ".skill-tree/skills/director/skill-tree-2d-edit/references/decision-governance.md",
         ".skill-tree/skills/director/skill-tree-2d-edit/references/installation-profile.md",
@@ -331,6 +335,7 @@
       "resources": [
         ".skill-tree/skills/director/skill-tree-2d-review/SKILL.md",
         ".skill-tree/skills/director/skill-tree-2d-review/agents/openai.yaml",
+        ".skill-tree/skills/director/skill-tree-2d-review/references/2d-production.md",
         ".skill-tree/skills/director/skill-tree-2d-review/references/2d-workflow.md",
         ".skill-tree/skills/director/skill-tree-2d-review/references/decision-governance.md",
         ".skill-tree/skills/director/skill-tree-2d-review/references/installation-profile.md",
@@ -385,6 +390,7 @@
       "resources": [
         ".skill-tree/skills/director/skill-tree-2d-stylize/SKILL.md",
         ".skill-tree/skills/director/skill-tree-2d-stylize/agents/openai.yaml",
+        ".skill-tree/skills/director/skill-tree-2d-stylize/references/2d-production.md",
         ".skill-tree/skills/director/skill-tree-2d-stylize/references/2d-workflow.md",
         ".skill-tree/skills/director/skill-tree-2d-stylize/references/decision-governance.md",
         ".skill-tree/skills/director/skill-tree-2d-stylize/references/installation-profile.md",
@@ -2291,6 +2297,7 @@
       "resources": [
         ".skill-tree/skills/general/skill-tree-2d/SKILL.md",
         ".skill-tree/skills/general/skill-tree-2d/agents/openai.yaml",
+        ".skill-tree/skills/general/skill-tree-2d/references/2d-production.md",
         ".skill-tree/skills/general/skill-tree-2d/references/2d-workflow.md",
         ".skill-tree/skills/general/skill-tree-2d/references/decision-governance.md",
         ".skill-tree/skills/general/skill-tree-2d/references/installation-profile.md",
@@ -2345,6 +2352,7 @@
       "resources": [
         ".skill-tree/skills/general/skill-tree-2d-animate/SKILL.md",
         ".skill-tree/skills/general/skill-tree-2d-animate/agents/openai.yaml",
+        ".skill-tree/skills/general/skill-tree-2d-animate/references/2d-production.md",
         ".skill-tree/skills/general/skill-tree-2d-animate/references/2d-workflow.md",
         ".skill-tree/skills/general/skill-tree-2d-animate/references/decision-governance.md",
         ".skill-tree/skills/general/skill-tree-2d-animate/references/installation-profile.md",
@@ -2399,6 +2407,7 @@
       "resources": [
         ".skill-tree/skills/general/skill-tree-2d-create/SKILL.md",
         ".skill-tree/skills/general/skill-tree-2d-create/agents/openai.yaml",
+        ".skill-tree/skills/general/skill-tree-2d-create/references/2d-production.md",
         ".skill-tree/skills/general/skill-tree-2d-create/references/2d-workflow.md",
         ".skill-tree/skills/general/skill-tree-2d-create/references/decision-governance.md",
         ".skill-tree/skills/general/skill-tree-2d-create/references/installation-profile.md",
@@ -2453,6 +2462,7 @@
       "resources": [
         ".skill-tree/skills/general/skill-tree-2d-edit/SKILL.md",
         ".skill-tree/skills/general/skill-tree-2d-edit/agents/openai.yaml",
+        ".skill-tree/skills/general/skill-tree-2d-edit/references/2d-production.md",
         ".skill-tree/skills/general/skill-tree-2d-edit/references/2d-workflow.md",
         ".skill-tree/skills/general/skill-tree-2d-edit/references/decision-governance.md",
         ".skill-tree/skills/general/skill-tree-2d-edit/references/installation-profile.md",
@@ -2507,6 +2517,7 @@
       "resources": [
         ".skill-tree/skills/general/skill-tree-2d-review/SKILL.md",
         ".skill-tree/skills/general/skill-tree-2d-review/agents/openai.yaml",
+        ".skill-tree/skills/general/skill-tree-2d-review/references/2d-production.md",
         ".skill-tree/skills/general/skill-tree-2d-review/references/2d-workflow.md",
         ".skill-tree/skills/general/skill-tree-2d-review/references/decision-governance.md",
         ".skill-tree/skills/general/skill-tree-2d-review/references/installation-profile.md",
@@ -2561,6 +2572,7 @@
       "resources": [
         ".skill-tree/skills/general/skill-tree-2d-stylize/SKILL.md",
         ".skill-tree/skills/general/skill-tree-2d-stylize/agents/openai.yaml",
+        ".skill-tree/skills/general/skill-tree-2d-stylize/references/2d-production.md",
         ".skill-tree/skills/general/skill-tree-2d-stylize/references/2d-workflow.md",
         ".skill-tree/skills/general/skill-tree-2d-stylize/references/decision-governance.md",
         ".skill-tree/skills/general/skill-tree-2d-stylize/references/installation-profile.md",
@@ -3783,6 +3795,7 @@
       "resources": [
         ".skill-tree/skills/unity/skill-tree-2d/SKILL.md",
         ".skill-tree/skills/unity/skill-tree-2d/agents/openai.yaml",
+        ".skill-tree/skills/unity/skill-tree-2d/references/2d-production.md",
         ".skill-tree/skills/unity/skill-tree-2d/references/2d-workflow.md",
         ".skill-tree/skills/unity/skill-tree-2d/references/decision-governance.md",
         ".skill-tree/skills/unity/skill-tree-2d/references/installation-profile.md",
@@ -3841,6 +3854,7 @@
       "resources": [
         ".skill-tree/skills/unity/skill-tree-2d-animate/SKILL.md",
         ".skill-tree/skills/unity/skill-tree-2d-animate/agents/openai.yaml",
+        ".skill-tree/skills/unity/skill-tree-2d-animate/references/2d-production.md",
         ".skill-tree/skills/unity/skill-tree-2d-animate/references/2d-workflow.md",
         ".skill-tree/skills/unity/skill-tree-2d-animate/references/decision-governance.md",
         ".skill-tree/skills/unity/skill-tree-2d-animate/references/installation-profile.md",
@@ -3899,6 +3913,7 @@
       "resources": [
         ".skill-tree/skills/unity/skill-tree-2d-create/SKILL.md",
         ".skill-tree/skills/unity/skill-tree-2d-create/agents/openai.yaml",
+        ".skill-tree/skills/unity/skill-tree-2d-create/references/2d-production.md",
         ".skill-tree/skills/unity/skill-tree-2d-create/references/2d-workflow.md",
         ".skill-tree/skills/unity/skill-tree-2d-create/references/decision-governance.md",
         ".skill-tree/skills/unity/skill-tree-2d-create/references/installation-profile.md",
@@ -3957,6 +3972,7 @@
       "resources": [
         ".skill-tree/skills/unity/skill-tree-2d-edit/SKILL.md",
         ".skill-tree/skills/unity/skill-tree-2d-edit/agents/openai.yaml",
+        ".skill-tree/skills/unity/skill-tree-2d-edit/references/2d-production.md",
         ".skill-tree/skills/unity/skill-tree-2d-edit/references/2d-workflow.md",
         ".skill-tree/skills/unity/skill-tree-2d-edit/references/decision-governance.md",
         ".skill-tree/skills/unity/skill-tree-2d-edit/references/installation-profile.md",
@@ -4015,6 +4031,7 @@
       "resources": [
         ".skill-tree/skills/unity/skill-tree-2d-review/SKILL.md",
         ".skill-tree/skills/unity/skill-tree-2d-review/agents/openai.yaml",
+        ".skill-tree/skills/unity/skill-tree-2d-review/references/2d-production.md",
         ".skill-tree/skills/unity/skill-tree-2d-review/references/2d-workflow.md",
         ".skill-tree/skills/unity/skill-tree-2d-review/references/decision-governance.md",
         ".skill-tree/skills/unity/skill-tree-2d-review/references/installation-profile.md",
@@ -4073,6 +4090,7 @@
       "resources": [
         ".skill-tree/skills/unity/skill-tree-2d-stylize/SKILL.md",
         ".skill-tree/skills/unity/skill-tree-2d-stylize/agents/openai.yaml",
+        ".skill-tree/skills/unity/skill-tree-2d-stylize/references/2d-production.md",
         ".skill-tree/skills/unity/skill-tree-2d-stylize/references/2d-workflow.md",
         ".skill-tree/skills/unity/skill-tree-2d-stylize/references/decision-governance.md",
         ".skill-tree/skills/unity/skill-tree-2d-stylize/references/installation-profile.md",
@@ -5395,6 +5413,7 @@
       "resources": [
         ".skill-tree/skills/web/skill-tree-2d/SKILL.md",
         ".skill-tree/skills/web/skill-tree-2d/agents/openai.yaml",
+        ".skill-tree/skills/web/skill-tree-2d/references/2d-production.md",
         ".skill-tree/skills/web/skill-tree-2d/references/2d-workflow.md",
         ".skill-tree/skills/web/skill-tree-2d/references/decision-governance.md",
         ".skill-tree/skills/web/skill-tree-2d/references/installation-profile.md",
@@ -5450,6 +5469,7 @@
       "resources": [
         ".skill-tree/skills/web/skill-tree-2d-animate/SKILL.md",
         ".skill-tree/skills/web/skill-tree-2d-animate/agents/openai.yaml",
+        ".skill-tree/skills/web/skill-tree-2d-animate/references/2d-production.md",
         ".skill-tree/skills/web/skill-tree-2d-animate/references/2d-workflow.md",
         ".skill-tree/skills/web/skill-tree-2d-animate/references/decision-governance.md",
         ".skill-tree/skills/web/skill-tree-2d-animate/references/installation-profile.md",
@@ -5505,6 +5525,7 @@
       "resources": [
         ".skill-tree/skills/web/skill-tree-2d-create/SKILL.md",
         ".skill-tree/skills/web/skill-tree-2d-create/agents/openai.yaml",
+        ".skill-tree/skills/web/skill-tree-2d-create/references/2d-production.md",
         ".skill-tree/skills/web/skill-tree-2d-create/references/2d-workflow.md",
         ".skill-tree/skills/web/skill-tree-2d-create/references/decision-governance.md",
         ".skill-tree/skills/web/skill-tree-2d-create/references/installation-profile.md",
@@ -5560,6 +5581,7 @@
       "resources": [
         ".skill-tree/skills/web/skill-tree-2d-edit/SKILL.md",
         ".skill-tree/skills/web/skill-tree-2d-edit/agents/openai.yaml",
+        ".skill-tree/skills/web/skill-tree-2d-edit/references/2d-production.md",
         ".skill-tree/skills/web/skill-tree-2d-edit/references/2d-workflow.md",
         ".skill-tree/skills/web/skill-tree-2d-edit/references/decision-governance.md",
         ".skill-tree/skills/web/skill-tree-2d-edit/references/installation-profile.md",
@@ -5615,6 +5637,7 @@
       "resources": [
         ".skill-tree/skills/web/skill-tree-2d-review/SKILL.md",
         ".skill-tree/skills/web/skill-tree-2d-review/agents/openai.yaml",
+        ".skill-tree/skills/web/skill-tree-2d-review/references/2d-production.md",
         ".skill-tree/skills/web/skill-tree-2d-review/references/2d-workflow.md",
         ".skill-tree/skills/web/skill-tree-2d-review/references/decision-governance.md",
         ".skill-tree/skills/web/skill-tree-2d-review/references/installation-profile.md",
@@ -5670,6 +5693,7 @@
       "resources": [
         ".skill-tree/skills/web/skill-tree-2d-stylize/SKILL.md",
         ".skill-tree/skills/web/skill-tree-2d-stylize/agents/openai.yaml",
+        ".skill-tree/skills/web/skill-tree-2d-stylize/references/2d-production.md",
         ".skill-tree/skills/web/skill-tree-2d-stylize/references/2d-workflow.md",
         ".skill-tree/skills/web/skill-tree-2d-stylize/references/decision-governance.md",
         ".skill-tree/skills/web/skill-tree-2d-stylize/references/installation-profile.md",
@@ -7100,6 +7124,11 @@
     },
     {
       "owner": "skill-tree",
+      "path": ".skill-tree/common/references/2d-production.md",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
       "path": ".skill-tree/common/references/2d-workflow.md",
       "role": "canonical"
     },
@@ -8385,6 +8414,7 @@
   "source_digests": {
     ".skill-tree/bin/compose.js": "a76cc67f569a0eed011baff1fa3f0a75354263af8ab67493a09005a399f134b4",
     ".skill-tree/bin/install.js": "3a0bb89cfcc40eed6f4ea2ece719e1d27ce3a85be6997ab07c96f7a93160af9f",
+    ".skill-tree/common/references/2d-production.md": "1e9f841872091869fa3c3fff174c959f3ee899078cabdae550672d296e2a1d9e",
     ".skill-tree/common/references/2d-workflow.md": "92f33c1f43db22bb41846e5dfba82bdd1251ad1744f111d4af950326556f01ca",
     ".skill-tree/common/references/3d-authoring-roles.md": "0aac08b921775d50751ba1515e4b65953a371361d066564799f1dd8796c99749",
     ".skill-tree/common/references/3d-stages.md": "26ef560317ef1a86d6a6c554e636ca1a7528570cff891823b64615086b825ab8",
@@ -8491,7 +8521,7 @@
     ".skill-tree/common/references/whats-next.md": "28f34d267d08fdecf08ccd4d182af4a17e8307c84165010eb65250a2b18921bb",
     ".skill-tree/common/references/workflow-metadata.md": "a09df49fc0461461a173beba956f0eb479bade6bb01bf5e78d40c9eec1dd0f43",
     ".skill-tree/common/scripts/2d-animation.py": "0a60ce91d5fe126427ea5b8537d4e9470b969f7006e3ab65e80253d3692695d7",
-    ".skill-tree/common/scripts/2d-art-review.py": "69e624620e05559625d506898c3b8b9baf3832a8dc383b432ef2eceed781cd46",
+    ".skill-tree/common/scripts/2d-art-review.py": "8d1547e20d5525e55dae6442216c61e4d5e4f1b88034f633b028293d41661dd3",
     ".skill-tree/common/scripts/2d-brief.py": "370ad1bc19936f68e7296dcabf123f1d0a3a4715004d4fb19730e7297b6e556b",
     ".skill-tree/common/scripts/2d-canon.py": "3e6f19f9adc5fe1b89152bbcb5e119dc7d35370a0b585a9585f3ed5d5c6b3d36",
     ".skill-tree/common/scripts/2d-concepts.py": "2baf82269ca9dd2f614791752955133e222eca0cb09cacfc4b3e0008ee882bf0",
@@ -8591,7 +8621,7 @@
     ".skill-tree/config/providers.json": "a436dd2deb2a81dbf8ed2817754697921233c41de76e393a841166765a16e32b",
     ".skill-tree/config/release-migrations.json": "19d6d5c7c3dc41770cfafacd42df683d7f6635bd39efcc8c0649b9f4a2ac264c",
     ".skill-tree/config/repository.json": "c9c8106a799778fae6fedbca29ea9aa12a14acad7c6d8072988aca08988f8297",
-    ".skill-tree/config/resource-map.json": "18e5bcecd9f4d2367a7edda6da36f15e60545f8ac8e192be4a53853c05a0d4e7",
+    ".skill-tree/config/resource-map.json": "95e732b90ddc70ce61a110b17cd8afe1af9b8592565e83ad3d80e66f0739c25a",
     ".skill-tree/config/source-delivery-suite.json": "ad75dc9bf07c4f1c867c54764b30ef84c7d646ea240cbb20fe0c71d3788663c0",
     ".skill-tree/documents/agent-compatibility.md": "e7b051efe37f0e528ff82db666e60ee6b05bb214dabbdc73e1eaac85daa8b5d6",
     ".skill-tree/documents/build-and-release.md": "444b777a3251ba3f3f0ce2d2206cc13d4039aae15be8e35b915471e930810b3e",
@@ -8670,7 +8700,7 @@
     ".skill-tree/scripts/validate-skill-repository.py": "67cb9673d2785d2f7317d92e14660094a20aedb33d279152fa9d8fd059ca2ba2",
     ".skill-tree/src/init-rules/skill-tree-skills.md": "a9d5520e710e1d2333925a9405c747a2876e75ee7616474334ee1fe5ffda5d19",
     ".skill-tree/templates/invariants.json": "adce5fbb5586a0ae252d8288920ccf81797d2b1302e0dcaf85118a4a68b313cd",
-    ".skill-tree/templates/operations.json": "095836e53515862da0c0f4181b7951e4645d7265f9de5576ebda17fcaa6d38ff"
+    ".skill-tree/templates/operations.json": "80a8be21019db0c04f4d1e916ed0f727f5eefee9b3ae421495df3823caa0795c"
   },
   "state": ".skill-tree/documents/future.json",
   "validation_commands": [

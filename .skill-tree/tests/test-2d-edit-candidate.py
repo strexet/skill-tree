@@ -60,9 +60,11 @@ class EditTests(unittest.TestCase):
 
     def approvals(self, result, scope="whole-image", **properties):
         fields = result["identity"]
-        panel = self.write("proof.md", b"# Visual panels\n")
         checks = {key: "pass" for key in ["target", "seam", "neighbors", "full-frame", "thumbnail"]}
         checks.update(properties)
+        rows = {k: dict(check=k, result=v, observation=f"Reviewed {k} against the donor outline")
+                for k, v in checks.items()}
+        panel = self.write("proof.json", dict(identity=fields, panels=rows))
         visual = self.write("visual.json", fields | {"kind": "2d-visual-verdict", "checks": checks, "evidence": [panel]})
         owner = self.write("owner.json", {key: value for key, value in fields.items() if key != "candidate_sha256"}
                            | {"kind": "owner-approval", "scope": scope, "image_sha256": fields["candidate_sha256"]})
@@ -105,6 +107,14 @@ class EditTests(unittest.TestCase):
         route = self.call(("--operation", "edit"), {"asset": "merchant", "target_use": "model",
                            "indexed_revision": "v2", "change_request": "Adjust another detail."})
         self.assertEqual(route["source_sha256"], artifact["candidate"]["sha256"])
+        (self.root / "proof.json").unlink()
+        reopened = self.call(("--sources", "reopen"), self.base_revision | {"revision": "v2"})
+        self.assertTrue(reopened["reproducible"])
+        panel = next(v for v in reopened["record"]["inputs"] if v["role"] == "visual-panel-1")
+        self.write(panel["file"]["path"], b"stale retained observations")
+        stale = self.call(("--sources", "reopen"), self.base_revision | {"revision": "v2"})
+        self.assertFalse(stale["reproducible"])
+        self.assertIn("visual-panel-1", " ".join(stale["issues"]))
         self.write("donor.png", PNG(4, 2))
         reopened = self.call(("--sources", "reopen"), self.base_revision | {"revision": "v2"})
         self.assertFalse(reopened["reproducible"])

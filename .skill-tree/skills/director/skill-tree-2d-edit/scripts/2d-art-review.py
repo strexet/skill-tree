@@ -20,11 +20,26 @@ def owner_decision(root, request, identity, findings, sources):
     return {"status": "scope-mismatch", "evidence": supplied}
 
 
+def visual_record(root, pin, label, findings, sources):
+    def unique_fields(pairs):
+        record = {}
+        for key, value in pairs:
+            sources.require(key not in record, f"Duplicate field in {label}: {key}")
+            record[key] = value
+        return record
+
+    raw = findings.pinned(root, pin, label, sources).read_bytes()
+    sources.require(sources.digest(raw) == pin["sha256"], f"Changed bytes for {label}")
+    record = json.loads(raw, object_pairs_hook=unique_fields)
+    sources.require(isinstance(record, dict), f"{label} must be a JSON object")
+    return record
+
+
 def visual_verdict(root, request, identity, properties, images, findings, sources):
     supplied = request.get("visual")
     if supplied is None:
         return {"status": "missing"}
-    observed = findings.json_record(root, supplied, "visual review", sources)
+    observed = visual_record(root, supplied, "visual review", findings, sources)
     sources.require(observed.get("kind") == "2d-visual-verdict"
                     and all(observed.get(key) == value for key, value in identity.items()),
                     "Visual verdict does not match the candidate, base and reviewed scope")
@@ -37,14 +52,31 @@ def visual_verdict(root, request, identity, properties, images, findings, source
         sources.require(value in ("pass", "fail"), "Visual review checks require pass or fail")
     evidence = observed.get("evidence")
     sources.require(isinstance(evidence, list) and evidence, "Visual verdict requires pinned review evidence")
-    verified = []
-    for item in evidence:
-        findings.pinned(root, {key: item[key] for key in ("path", "sha256") if key in item}
-                        if isinstance(item, dict) else item, "review panel", sources)
-        verified.append(images.evidence_anchor(root, item, sources))
+    # A report is either one named panel or a montage indexed by check.
+    # Read it once even when several checks share the same report.
+    observations = {}
+    seen = set()
+    for pin in evidence:
+        report = visual_record(root, pin, "review panel", findings, sources)
+        rows = report.get("panels")
+        sources.require(report.get("identity") == identity and isinstance(rows, dict) and rows,
+                        "Panel evidence requires the exact review identity and named panels")
+        for name, row in rows.items():
+            sources.require(name in names and name not in observations and isinstance(row, dict)
+                            and row.get("check") == name and row.get("result") == panels[name],
+                            "Duplicate, unrelated or mismatched review panel")
+            note = row.get("observation")
+            normalized = " ".join(note.casefold().split()) if isinstance(note, str) else ""
+            sources.require(sum(c.isalnum() for c in normalized) >= 6
+                            and normalized not in {name.casefold(), "passed", "failed", "looks good", "no issues"}
+                            and normalized not in seen,
+                            "Each panel requires a distinct visual observation")
+            seen.add(normalized)
+            observations[name] = {"observation": note, "report": pin, "label": name}
+    sources.require(set(observations) == names, "Missing evidence for a requested panel or property")
     failed = sorted(name for name, result in panels.items() if result == "fail")
     return {"status": "failed" if failed else "passed", "failed": failed, "checks": panels,
-            "evidence": supplied, "panels": verified}
+            "evidence": supplied, "panels": evidence, "observations": observations}
 
 
 def verify_protection(root, request, base, candidate, images, pixels, sources):

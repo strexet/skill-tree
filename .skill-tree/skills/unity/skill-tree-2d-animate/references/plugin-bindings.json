@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "d9b2a338f617fa4deb5550889d95861e4105457e78a149e9a6ea044a4f71d714",
+  "identity": "2da8276ab7856b66769062ee7700cc6a41742ebc7e37d08e66882d63e8b92f32",
   "operation": "skill-tree-2d-animate",
   "operations": {
     "skill-tree-2d": {
@@ -3839,8 +3839,9 @@
     }
   },
   "owned_resources": {
-    "SKILL.md": "3de63bcca50a492fbd556486e699d28d56eff161d2c971b42d112d206682b2c1",
+    "SKILL.md": "11d656fe3d9ce8b5656bac6188cb25590bd4de746c890deae4305722f1d63173",
     "agents/openai.yaml": "2e7919ab5937bbe036222d5243392a037961e7edcadefd89b12b8dd2edabb720",
+    "references/2d-production.md": "1e9f841872091869fa3c3fff174c959f3ee899078cabdae550672d296e2a1d9e",
     "references/2d-workflow.md": "92f33c1f43db22bb41846e5dfba82bdd1251ad1744f111d4af950326556f01ca",
     "references/decision-governance.md": "3ca8f64b9be365de20a62f2f31687332bc780cda08d76e37c3fbb232d29d0772",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
@@ -3851,7 +3852,7 @@
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
     "references/validation-policy.md": "005fd8066b6033cda5961b4190d0d7316eb05e781f4d2d02f511950879022a0a",
     "scripts/2d-animation.py": "0a60ce91d5fe126427ea5b8537d4e9470b969f7006e3ab65e80253d3692695d7",
-    "scripts/2d-art-review.py": "69e624620e05559625d506898c3b8b9baf3832a8dc383b432ef2eceed781cd46",
+    "scripts/2d-art-review.py": "8d1547e20d5525e55dae6442216c61e4d5e4f1b88034f633b028293d41661dd3",
     "scripts/2d-brief.py": "370ad1bc19936f68e7296dcabf123f1d0a3a4715004d4fb19730e7297b6e556b",
     "scripts/2d-canon.py": "3e6f19f9adc5fe1b89152bbcb5e119dc7d35370a0b585a9585f3ed5d5c6b3d36",
     "scripts/2d-concepts.py": "2baf82269ca9dd2f614791752955133e222eca0cb09cacfc4b3e0008ee882bf0",
