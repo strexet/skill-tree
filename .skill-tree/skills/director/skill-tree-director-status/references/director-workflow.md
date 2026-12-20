@@ -130,6 +130,8 @@ Use `setup-status` with `director_id` and `prepared_preview_sha256` to inspect p
 
 Request `plan-context` with an exact plan selector and `assignment_id`. Give the worker `context_search.request` with the assignment brief when the worker needs related project sources. Add a literal-term `query` to the request and call `scripts/director-entry.py context-search <director-root> --input <request.json>`.
 
+Keep the complete supported Git environment for `context-search`. Removing only `GIT_CONFIG_COUNT` leaves numbered `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n` entries without a count. If a local example drops the count, remove the override and rerun the original request from the intact host environment. Check each source status before interpreting empty matches. Never print configuration values.
+
 The lookup reads committed scopes under a registered read-only effect for the selected assignment and predecessor assignments. The lookup also covers exact verified fixture files pinned by the selected chain. Hits give the area, Git commit, source path, line and SHA-256. Use the pin review path when a discovered source becomes a required input.
 
 Use exact queue, task and run identities. Keep a durable child attempt and original workspace when asking the owner. Verify the matching guarded answer before explicit continuation. Delivery requires separate authority.

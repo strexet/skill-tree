@@ -125,6 +125,14 @@ Use `plan-freeze` with the same request and the reviewed `expected_preview_sha25
 
 Pass `assignment_id` with the exact objective ID, plan ID and plan revision to `plan-context`. The returned `context_search.request` carries the frozen plan digest. Add a literal-term `query` and an optional `limit` to that request, then call `context-search` on the Director root. Use project terms or identifiers such as `cave-lantern-carry belt`.
 
+From the Director root with the Codex plan package installed, run the search directly. Use the corresponding installed package path for another provider.
+
+```sh
+python3 -B .agents/skills/skill-tree-director-plan/scripts/director-entry.py context-search "$PWD" --input request.json
+```
+
+Keep the complete supported Git environment for `context-search`. Removing only `GIT_CONFIG_COUNT` leaves numbered `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n` entries without a count. If a local example drops the count, remove the override and rerun the original request from the intact host environment. Check each source status before interpreting empty matches. Never print configuration values.
+
 The lookup searches areas owned by the selected assignment and dependency assignments at the recorded Git commits. Each searched area requires a registered read-only effect. A verified Narrative or Art fixture pin with a path permits lookup of the exact file. For a pin queue without an unambiguous frozen commit, the lookup uses the observed local HEAD and checks the file against the recorded SHA-256 before returning context. Each hit supplies the area, repository identity, path, commit, SHA-256 and nearby source lines. Check the per-source status for unavailable material. Narrow the query if Git output exceeds the byte limit. Treat matches as research evidence and use the normal source-pin review to adopt a required input.
 
 For a standalone checkout, run `python3 .skill-tree/common/scripts/context-search.py search <checkout> --commit <full-commit-id> --scope <repository-relative-path> --query '<terms>'` from the Skill Tree source. Git reads locally available objects with protocol access disabled.
