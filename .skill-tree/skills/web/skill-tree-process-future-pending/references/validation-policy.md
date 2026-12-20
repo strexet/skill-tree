@@ -104,7 +104,11 @@ An added test can change a runtime input directory even when the completed depen
 
 ## Validation evidence preflight
 
-Read the current evidence contract with `validation-preflight` before preparing a selected check. Product lanes describe the owned execution-session identity, deadline and cleanup reserve. Browser passes carry actual counts with nonzero discovery. Server passes carry matching executed assertions. A task boundary prerequisite must be resolved before preparing an affected attempt.
+For a current prioritized task, read the evidence contract with `validation-preflight` before preparing a selected check. Product lanes describe the owned execution-session identity, deadline and cleanup reserve. Browser passes carry actual counts with nonzero discovery. Server passes carry matching executed assertions. A task boundary prerequisite must be resolved before preparing an affected attempt.
+
+For a completed task, skip `validation-preflight`. Use `advance` to identify due checks. When `completed_contract` is true and `inspection` is present, run `run-check` in the admitted checkout with `--run-id` from `inspection.run_id` and pass `inspection.input` as the request. The first request uses `action: inspect`. For another due check, substitute only the corresponding `check_id`. Reconcile a pending attempt before any retry. Follow explicit execution requirements for bound checks. After all due checks pass, use `accept-revalidation` and supply source review evidence only when requested.
+
+If installation blocks `advance` after revalidation, leave the installer lock intact. After release, run `read` with the original checkout and `--run-id`. Verify the original authorization, profile and accepted task evidence in `revalidated_checks` or `revalidation_source_reviews`. Use `next` with the same run to inspect current work without advancing. For matching evidence and scope, retry only `advance` once. Never repeat an accepted check or `accept-revalidation` to clear a lock. Changed inputs require current validation. Stop on conflicting evidence or another refusal.
 
 ## Comparable observations
 
@@ -112,4 +116,4 @@ Use identical required assertions, environment, selected check inputs, effective
 
 ## Validate changed source inputs
 
-Source repository candidates require valid owned names, document rules and current registered digests. Refresh the source manifest after synchronization. Inspect a due completed prerequisite with run-check action inspect and the original run, task and check identifiers. Reconcile stale attempts before preparing replacements.
+Source repository candidates require valid owned names, document rules and current registered digests. Before `implemented`, work in the task checkout. For package changes, run `npm run sync`. After canonical changes, including new scripts and documents, run `python3 -B .skill-tree/common/scripts/workflow-state.py manifest . --apply`. Review the diff and include the changed generated files in the handoff. Keep the canonical queue unchanged during regeneration. Inspect a due completed prerequisite with run-check action inspect and the original run, task and check identifiers. Reconcile stale attempts before preparing replacements.

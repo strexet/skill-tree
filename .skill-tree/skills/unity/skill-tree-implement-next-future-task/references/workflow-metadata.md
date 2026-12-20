@@ -30,6 +30,8 @@ Higher integer priority wins; ties follow document order. No fixed maximum. Ordi
 
 `start` records the selected root as `root_task_id`. When the root waits for unfinished prerequisites, `start` leaves `current_task_id` empty and sets `next_action` to advance; `advance` then records the first actionable prerequisite as the current task.
 
+Before initial selection, `advance` waits for an active installation using the shared metadata wait budget. Only the remaining budget is available for writer contention. A new installation detected before or immediately after writer acquisition stops the operation. Under the writer lock, the controller rechecks current admission and selection before saving. Installation timeout leaves the checkpoint and installer lock untouched. Follow the [validation recovery guidance](validation-policy.md) before retrying.
+
 Full Cycle implementation responses from `next`, `advance` and `begin` include `worker_brief` for the current task. `commit_model` names who commits the task change: `core-scoped-commit` leaves the edits uncommitted for the commit that `complete` creates, and `external-commit` means the reviewed change is committed outside Core. Each row names the check, timing, scope, lane and required evidence, or an exact prerequisite. Only worker-owned entries carry directly runnable argument vectors. The coordinator records evidence through the existing check receipt workflow. Briefs describe a current handoff and remain outside stored acceptance evidence. A retained run without an exact profile fingerprint can record the current profile through ordinary verified `admit`. Use `orchestration-drive --run-id` for a single admitted task with matching accepted check IDs. The full `orchestration-next` inspection remains available.
 
 ## Current index and run
@@ -55,6 +57,8 @@ Use `task-grouping-apply` with the same assignments and source hash plus `expect
 ## Helper interface
 
 Run `python3 scripts/workflow-state.py <command> <repository>`. Read-only commands: index, read --id, read --run-id, select --id, pending --names, group-selection, recent-batches, next, history --id/--component, manifest, prune. Modifying commands: refresh, intake, process, start, advance, checkpoint, complete, finish, audit, cycle; manifest/prune modify only with --apply. Structured payloads use --input <file>. Mutations accept --expected-source-hash where applicable.
+
+For a read-only manifest preview, run `python3 scripts/workflow-state.py manifest <repository>` from the package directory. The manifest belongs to the selected checkout. Omit `--standalone`. Add `--apply` only to save the manifest after checking the preview. Use `--catalog-only` to limit the operation to the installed catalog in an existing target manifest.
 
 Ordinary Core metadata writes wait up to three seconds for the canonical queue writer. After acquisition, the original transaction and source guards still apply. A lock refusal preserves the current holder and returns `lock.kind` and `lock.command` alongside the existing error. Local delivery and supervised operations follow the existing acquisition policies.
 

@@ -42,7 +42,61 @@
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "build-candidate.py": "common/scripts/build-candidate.py",
-      "workflow-state.py": "common/scripts/workflow-state.py"
+      "workflow-state.py": "common/scripts/workflow-state.py",
+      "2d-animation.py": "common/scripts/2d-animation.py",
+      "2d-tracks.py": "common/scripts/2d-tracks.py",
+      "2d-continuity.py": "common/scripts/2d-continuity.py",
+      "2d-playback.py": "common/scripts/2d-playback.py"
+    }
+  },
+  "skill-tree-2d-animate": {
+    "references": {
+      "2d-workflow.md": "common/references/2d-workflow.md",
+      "decision-governance.md": "common/references/decision-governance.md",
+      "installation-profile.md": "common/references/installation-profile.md",
+      "pending-task-intake.md": "common/references/pending-task-intake.md",
+      "validation-policy.md": "common/references/validation-policy.md"
+    },
+    "scripts": {
+      "2d-workflow.py": "common/scripts/2d-workflow.py",
+      "2d-sources.py": "common/scripts/2d-sources.py",
+      "2d-canon.py": "common/scripts/2d-canon.py",
+      "2d-regression.py": "common/scripts/2d-regression.py",
+      "2d-images.py": "common/scripts/2d-images.py",
+      "2d-brief.py": "common/scripts/2d-brief.py",
+      "2d-pixels.py": "common/scripts/2d-pixels.py",
+      "2d-findings.py": "common/scripts/2d-findings.py",
+      "2d-art-review.py": "common/scripts/2d-art-review.py",
+      "2d-provider.py": "common/scripts/2d-provider.py",
+      "2d-edit-candidate.py": "common/scripts/2d-edit-candidate.py",
+      "2d-recovery.py": "common/scripts/2d-recovery.py",
+      "2d-series.py": "common/scripts/2d-series.py",
+      "2d-style.py": "common/scripts/2d-style.py",
+      "2d-concepts.py": "common/scripts/2d-concepts.py",
+      "2d-outpaint.py": "common/scripts/2d-outpaint.py",
+      "package.json": "common/scripts/commonjs-package.json",
+      "decision-governance.py": "common/scripts/decision-governance.py",
+      "decision-orchestration.py": "common/scripts/decision-orchestration.py",
+      "director-dispatch.py": "common/scripts/director-dispatch.py",
+      "plugin-bindings.js": "lib/plugin-bindings.js",
+      "plugin-composition.js": "lib/plugin-composition.js",
+      "plugin-hooks.js": "common/scripts/plugin-hooks.js",
+      "plugin-invocation.py": "common/scripts/plugin-invocation.py",
+      "plugin-parameters.js": "lib/plugin-parameters.js",
+      "plugin-processing.py": "common/scripts/plugin-processing.py",
+      "plugin-registry.js": "lib/plugin-registry.js",
+      "plugin-runtime.js": "lib/plugin-runtime.js",
+      "plugin-sources.js": "lib/plugin-sources.js",
+      "branch-categories.json": "common/scripts/branch-categories.json",
+      "run-workspaces.py": "common/scripts/run-workspaces.py",
+      "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
+      "validate-document-rules.py": "common/scripts/validate-document-rules.py",
+      "build-candidate.py": "common/scripts/build-candidate.py",
+      "workflow-state.py": "common/scripts/workflow-state.py",
+      "2d-animation.py": "common/scripts/2d-animation.py",
+      "2d-tracks.py": "common/scripts/2d-tracks.py",
+      "2d-continuity.py": "common/scripts/2d-continuity.py",
+      "2d-playback.py": "common/scripts/2d-playback.py"
     }
   },
   "skill-tree-2d-create": {
@@ -88,7 +142,11 @@
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "build-candidate.py": "common/scripts/build-candidate.py",
-      "workflow-state.py": "common/scripts/workflow-state.py"
+      "workflow-state.py": "common/scripts/workflow-state.py",
+      "2d-animation.py": "common/scripts/2d-animation.py",
+      "2d-tracks.py": "common/scripts/2d-tracks.py",
+      "2d-continuity.py": "common/scripts/2d-continuity.py",
+      "2d-playback.py": "common/scripts/2d-playback.py"
     }
   },
   "skill-tree-2d-edit": {
@@ -134,7 +192,11 @@
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "build-candidate.py": "common/scripts/build-candidate.py",
-      "workflow-state.py": "common/scripts/workflow-state.py"
+      "workflow-state.py": "common/scripts/workflow-state.py",
+      "2d-animation.py": "common/scripts/2d-animation.py",
+      "2d-tracks.py": "common/scripts/2d-tracks.py",
+      "2d-continuity.py": "common/scripts/2d-continuity.py",
+      "2d-playback.py": "common/scripts/2d-playback.py"
     }
   },
   "skill-tree-2d-review": {
@@ -180,7 +242,11 @@
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "build-candidate.py": "common/scripts/build-candidate.py",
-      "workflow-state.py": "common/scripts/workflow-state.py"
+      "workflow-state.py": "common/scripts/workflow-state.py",
+      "2d-animation.py": "common/scripts/2d-animation.py",
+      "2d-tracks.py": "common/scripts/2d-tracks.py",
+      "2d-continuity.py": "common/scripts/2d-continuity.py",
+      "2d-playback.py": "common/scripts/2d-playback.py"
     }
   },
   "skill-tree-2d-stylize": {
@@ -226,7 +292,11 @@
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "build-candidate.py": "common/scripts/build-candidate.py",
-      "workflow-state.py": "common/scripts/workflow-state.py"
+      "workflow-state.py": "common/scripts/workflow-state.py",
+      "2d-animation.py": "common/scripts/2d-animation.py",
+      "2d-tracks.py": "common/scripts/2d-tracks.py",
+      "2d-continuity.py": "common/scripts/2d-continuity.py",
+      "2d-playback.py": "common/scripts/2d-playback.py"
     }
   },
   "skill-tree-3d": {

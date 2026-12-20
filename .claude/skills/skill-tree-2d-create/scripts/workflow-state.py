@@ -5571,7 +5571,9 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
     delivery = run['delivery']
     record = delivery.get('worktree_cleanup', {})
     if record.get('status') == 'removed':
-        return replay_worktree_cleanup(record,external_removal,archive)
+        result = replay_worktree_cleanup(record,external_removal,archive)
+        workspaces.retire_removed_locator(store.root, run)
+        return result
     original = record.get('attempt')
 
     def persist(status, reason=None, *, removal=None, ignored=None):
@@ -5593,6 +5595,9 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
                 run['workspace_state']='removed'
             state['run_registry']['runs'][run['id']] = run
             store.save(store.text(), state, update_navigation=False)
+        if status == 'removed':
+            # A crash after the save leaves the key for the replay to drop.
+            workspaces.retire_removed_locator(store.root, run)
         record = result
         return result
 
@@ -5747,7 +5752,10 @@ def cleanup_controller_worktree(store,payload=None):
         raise WorkflowError('Only a closed or superseded publication requires an explicit retirement archive')
     previous = run['delivery'].get('worktree_cleanup', {})
     if previous.get('status') == 'removed':
-        return replay_worktree_cleanup(previous,external_removal,archive)
+        result = replay_worktree_cleanup(previous,external_removal,archive)
+        with store.lock():
+            workspaces.retire_removed_locator(store.root, store.load()['active_run'])
+        return result
     try:
         scope = cleanup_delivery_scope(store, run, archive)
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired):
@@ -9074,6 +9082,11 @@ def worker_commit_model(run, progress):
     return {'kind':kind,'instruction':WORKER_COMMIT_MODELS[kind]}
 
 
+def validates_source_inputs(store):
+    declaration = store.base / 'config/repository.json'
+    return declaration.is_file() and json.loads(declaration.read_text()).get('role') == 'source'
+
+
 def focused_worker_brief(store, state, task, checks):
     """Project the exact implementation handoff without preparing or launching checks."""
     run = state['active_run']
@@ -9095,6 +9108,11 @@ def focused_worker_brief(store, state, task, checks):
         'commit_model': worker_commit_model(run, progress),
         'checks': [],
     }
+    if validates_source_inputs(store):
+        brief['before_implemented'] = (
+            'In the task checkout, run npm run sync for package changes. For canonical edits, '
+            'run python3 -B .skill-tree/common/scripts/workflow-state.py manifest . --apply '
+            'and review the generated diff before implemented.')
     try:
         profile, profile_path, profile_hash = verified_recipe_profile(store,state,require_pin=True)
     except WorkerProfileAdmissionRequired as error:
@@ -9883,8 +9901,7 @@ def begin_task(store,payload):
         store.save(text,state);return result
 
 def validate_changed_sources(store, paths):
-    declaration=store.base/'config/repository.json'
-    if not declaration.is_file() or json.loads(declaration.read_text()).get('role')!='source':
+    if not validates_source_inputs(store):
         return
     rules=owned_module('skill_tree_document_rules',Path(__file__).with_name('validate-document-rules.py'))
     try:
@@ -15038,7 +15055,18 @@ def dispatch_command(args):
     except (WorkflowError,workspaces.RunError,OSError,json.JSONDecodeError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
         workspaces.writer_result(exc)
         result = {'ok': False, 'error': str(exc), **workspaces.lock_error_details(exc, args.command)}
-        if isinstance(exc,StaleWriterInput) or 'lock' in result:
+        if isinstance(exc, StaleWriterInput) and args.command == 'orchestration-prepare-actor':
+            # Offer a read-only inspection, never a new write token or a replacement actor.
+            result['recovery'] = {
+                'command': args.command, 'run_id': args.run_id,
+                'inspect': {'command': 'orchestration-next',
+                            'input': {'orchestration_id': payload['orchestration_id']}},
+                'next_action': (
+                    'Inspect the original frame and receipts. Resume a matching wait on the same attempt. '
+                    'Only for unchanged scope, authority, profile, plan, decision and input, verify the '
+                    'queue hash and dry-run the original preparation before retry. Never relaunch the actor.'),
+            }
+        elif isinstance(exc,StaleWriterInput) or 'lock' in result:
             result['recovery']={'command':args.command,'run_id':args.run_id,
                 'next_action':'After release, read the original operation and receipt. Confirm queue, authority, profile and selection before retrying the same request. Reconcile prepared actors and checks without relaunch.'}
         elif isinstance(exc,OrchestrationGenerationChanged):

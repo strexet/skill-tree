@@ -115,6 +115,7 @@ class WithdrawnRuns(unittest.TestCase):
         self.assertFalse(self.checkout.exists())
         self.assertEqual(self.repo.call(self.root, 'for-each-ref', self.branch), '')
         self.assertTrue(self.repo.location(peer).is_dir())
+        self.assertNotIn(self.rid, ws.runtime(self.root)['worktrees'])
         self.assertEqual(wf.cleanup_controller_worktree(self.canonical), cleanup)
         self.assertEqual(json.loads(history.read_text()), result)
 

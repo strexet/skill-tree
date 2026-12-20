@@ -48,6 +48,20 @@ Use `setup-apply` with the reviewed `expected_preview_sha256` and identical area
 
 Use `rebind-preview` with `director_id`, `area_id` and the exact available canonical checkout. Use `rebind` with the reviewed digest after verifying the same queue and repository identity. A moved checkout can require Core locator recovery first. Rebind updates the local queue binding for all registered areas on the same owner and leaves the portable declaration unchanged.
 
+### Retire a read-only documentation snapshot
+
+A sparse checkout can carry the original task list under a separate local queue ID. Verify common repository identity and Git ancestry. Stop for active claims, unfinished work, additional writers or independent snapshot activity. Keep a private backup of both working states, Git locators, the pinned Git content, the Director registry, local bindings, objective ledger and search evidence. Include untracked records. Restore to a separate directory and compare file hashes before changing registrations.
+
+Use the [offline comparison](../scripts/verify-queue-consolidation.py) on trusted, quiescent schema-3 exports. Each argument names a root containing `.skill-tree`. The baseline contains the original committed queue and outcome ledger from the pinned revision. The sparse snapshot can omit the ledger. The primary export includes the current working queue, processing receipts and outcomes.
+
+```sh
+python3 -B .skill-tree/scripts/verify-queue-consolidation.py BASELINE SNAPSHOT PRIMARY
+```
+
+The report traces task IDs to active rows, parent references, completed or superseded outcomes and explicit resolutions. Missing coverage stops the comparison. Review changed outcome records, edited task bodies and successor chains against the backup. Identity coverage alone cannot establish semantic equivalence or recover missing files. Keep the original bytes and investigate any discrepancy before retirement.
+
+Preserve a runnable copy of the old Director for historical searches. Rehearse a separate plan revision against the primary registration. Validate the selected scope, permissions, source commits and match digests. Apply only the reviewed registry, binding and ledger changes together under the Director writer with unchanged source hashes. Never substitute queue IDs with `rebind` or copy historical tasks into a live queue. Repeat the search, compare both child states against the backup and check a fresh monitor selection. On failure, restore the previous Director records together only if the applied files remain unchanged. Preserve concurrent edits for explicit reconciliation.
+
 ## Opt in to the Claude Code write guard
 
 The guard covers one registered product checkout per session on the qualified Claude Code CLI 2.1.109. Open the Director workspace, verify the normal project route and use the owned Claude Code Setup entry to emit a separate settings file. Pass the exact project ID returned by `project-menu`. The guard leaves existing owner hooks and product bridge settings in place. Generate a new overlay after changing the project registration or the owned Setup location.
@@ -110,6 +124,14 @@ Use `plan-freeze` with the same request and the reviewed `expected_preview_sha25
 ### Look up project context for one assignment
 
 Pass `assignment_id` with the exact objective ID, plan ID and plan revision to `plan-context`. The returned `context_search.request` carries the frozen plan digest. Add a literal-term `query` and an optional `limit` to that request, then call `context-search` on the Director root. Use project terms or identifiers such as `cave-lantern-carry belt`.
+
+From the Director root with the Codex plan package installed, run the search directly. Use the corresponding installed package path for another provider.
+
+```sh
+python3 -B .agents/skills/skill-tree-director-plan/scripts/director-entry.py context-search "$PWD" --input request.json
+```
+
+Keep the complete supported Git environment for `context-search`. Removing only `GIT_CONFIG_COUNT` leaves numbered `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n` entries without a count. If a local example drops the count, remove the override and rerun the original request from the intact host environment. Check each source status before interpreting empty matches. Never print configuration values.
 
 The lookup searches areas owned by the selected assignment and dependency assignments at the recorded Git commits. Each searched area requires a registered read-only effect. A verified Narrative or Art fixture pin with a path permits lookup of the exact file. For a pin queue without an unambiguous frozen commit, the lookup uses the observed local HEAD and checks the file against the recorded SHA-256 before returning context. Each hit supplies the area, repository identity, path, commit, SHA-256 and nearby source lines. Check the per-source status for unavailable material. Narrow the query if Git output exceeds the byte limit. Treat matches as research evidence and use the normal source-pin review to adopt a required input.
 

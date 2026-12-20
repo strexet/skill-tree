@@ -52,3 +52,53 @@ On macOS with Python 3.15.2, the three series produced 2,898 writes including co
 | 4.28 MB, 24 | +0.07% | −0.64% | +0.31% | 8.340 ms |
 
 Writer bytes matched in each group and all 63 final reads matched the last generation. The single-writer increase in the first series was 0.325 ms and did not repeat. Tail costs still varied. With two writers in the repeat, p95 writer CPU rose 24.47% and p95 lock hold time rose 19.74%. With four writers and the large index, p95 lock wait rose 2.33 ms. The local trials do not establish a universal overhead bound or qualify unattended refresh. Leave continuous updates disabled.
+
+## Global monitor command on macOS
+
+Use a trusted, persistent Skill Tree checkout and Python 3.11 or newer. From the checkout root, create a user-level link once. The command below leaves an existing executable in place. Keep the checkout at the same path.
+
+```sh
+mkdir -p "$HOME/.local/bin"
+ln -s "$PWD/.skill-tree/monitor/skill-tree" "$HOME/.local/bin/skill-tree"
+```
+
+Include `$HOME/.local/bin` in the shell search path. For example, add `export PATH="$HOME/.local/bin:$PATH"` to the shell profile if needed. Run the command from a project or a subdirectory. Discovery stops at the nearest Git or Skill Tree root. Pass the main checkout explicitly for a linked worktree. Explicit paths select only the listed projects.
+
+```sh
+skill-tree monitor
+skill-tree monitor "$project_a" "$project_b"
+skill-tree monitor --no-open --no-chats
+```
+
+Safari opens the private loopback page on macOS. The monitor stays in the foreground until Ctrl+C or shutdown from the page. A failed launch or `--no-open` prints a private link for manual use. Keep the link out of logs, chat and screenshots. The existing [desktop options](desktop.md) apply. Direct Python and portable launches continue to print a link.
+
+To remove the command, run the following from the original trusted checkout. The guard checks the link target before removal.
+
+```sh
+tool="$HOME/.local/bin/skill-tree"
+[ "$(readlink "$tool")" = "$PWD/.skill-tree/monitor/skill-tree" ] && unlink "$tool"
+```
+
+### All registered projects
+
+List trusted Director roots once in `~/.config/skill-tree/directors.json`. Use a JSON array of absolute physical paths. Each root contains `.skill-tree/director/registry.json` and `.skill-tree/artifacts/director/local-bindings.json`. Include the hidden coordinator directory for a shared workspace. Keep this file local and private.
+
+```json
+[
+  "/Users/me/Projects/my-director",
+  "/Users/me/Projects/team/.skill-tree/.director"
+]
+```
+
+Run the global command from any directory.
+
+```sh
+skill-tree monitor --all
+skill-tree monitor --all --no-open --no-chats
+```
+
+Each launch reads the current registries and local bindings. Listing a Director also selects the Director’s own canonical queue when present. A workspace at `team/.skill-tree/.director` appears as `Director · team`. Registry-only Directors contribute registered projects as before. A missing or invalid coordinator locator cannot hide valid child projects. Discovery checks file metadata without opening task files.
+
+Only areas granting `status` with a matching physical Git directory and canonical queue locator qualify. An explicit area declaration for the coordinator queue retains the same access checks. The first valid registration for each queue ID wins in configuration order. The terminal identifies skipped Directors by position, starting at 1. Check missing directories, permissions and [stale bindings](../documents/director-workflow.md) before restarting. An empty selection stops before browser launch.
+
+Trust every listed Director to select the projects visible in the monitor, including projects added later. Restart to pick up changes. The monitor never scans the disk or polls registries. Use explicit project paths for unregistered projects or a single Director run. The `--all` option excludes positional paths, `--director` and `--run`.

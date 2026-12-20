@@ -182,6 +182,11 @@
       "access": "direct"
     },
     {
+      "path": "scripts/verify-queue-consolidation.py",
+      "case": "research",
+      "access": "direct"
+    },
+    {
       "path": "lib/composer.js",
       "case": "core",
       "access": "adapter"

@@ -1,0 +1,396 @@
+"""Plan, compose and review exact edits of an indexed 2D asset."""
+
+import json
+from pathlib import Path
+import tempfile
+
+
+def identity(value, sources):
+    return sources.digest(json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode())
+
+
+def pin(record):
+    return {key: record[key] for key in ("path", "sha256")}
+
+
+def image_file(root, directory, name, data, sources):
+    output = directory / (name + "-" + sources.digest(data) + ".png")
+    directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=directory) as tmp:
+        staged = Path(tmp) / "image.png"
+        staged.write_bytes(data)
+        sources.publish_file(output, staged)
+    return sources.file_pin(root, output.relative_to(root).as_posix(), name)
+
+
+def indexed(root, selection, statuses, sources):
+    sources.require(isinstance(selection, dict) and set(selection) == {"asset", "revision"},
+                    "Select an exact indexed asset and revision")
+    opened = sources.reopen(root, selection)
+    record = opened["record"]
+    sources.require(opened["reproducible"] and record["status"] in statuses,
+                    "Ineligible indexed revision: " + "; ".join(opened["issues"] or [record["status"]]))
+    return {"selection": selection, "record_sha256": opened["record_sha256"], "image": pin(record["image"]),
+            "target_use": record["target_use"], "status": record["status"]}
+
+
+def mask_rectangle(rectangle, canvas, sources):
+    sources.require(isinstance(rectangle, list) and len(rectangle) == 4 and all(type(n) is int for n in rectangle),
+                    "A described destination requires an integer [x, y, width, height] proposal")
+    x, y, width, height = rectangle
+    canvas_w, canvas_h = canvas
+    sources.require(0 <= x and 0 <= y and 0 < width <= canvas_w - x and 0 < height <= canvas_h - y,
+                    "Destination proposal is outside the base frame")
+    samples = bytearray(canvas_w * canvas_h)
+    for row in range(y, y + height):
+        start = row * canvas_w + x
+        samples[start:start + width] = bytes([255]) * width
+    return samples
+
+
+def edit_plan(root, request, directory, images, pixels, findings, sources, outpaint):
+    names = {"view", "brief", "revision", "change_request"}
+    common = names | {"mode", "base"}
+    mode = request.get("mode")
+    extra = {"insert": {"destination", "donor", "placement"}, "repair": {"destination"}, "broad": {"change"},
+             "outpaint": {"sides"}}
+    sources.require(isinstance(mode, str) and mode in extra and common | extra[mode] <= request.keys()
+                    <= common | extra[mode] | {"base_approval"}
+                    and all(sources.identifier(request[name]) for name in names), "Supply the exact edit plan for one operation")
+    base = indexed(root, request["base"], {"working", "accepted"}, sources)
+    if base["status"] == "accepted":
+        record, fingerprint = sources.read_revision(root, base["selection"]["asset"], base["selection"]["revision"])
+        sources.require(fingerprint == base["record_sha256"], "Indexed base changed while preparing the edit")
+        base["approval"] = sources.verified_whole_approval(root, record, request.get("base_approval"))
+    else:
+        sources.require("base_approval" not in request, "Base approval applies to an accepted revision")
+    sources.require(request["revision"] != base["selection"]["revision"], "The candidate requires a separate revision")
+    facts, image = images.image(root, base["image"], "edit base", sources)
+    result = request | {"base": base}
+    if mode == "broad":
+        change = request["change"]
+        sources.require(isinstance(change, dict) and set(change) == {"previous_brief", "properties", "reason"}
+                        and sources.identifier(change["previous_brief"]) and change["previous_brief"] != request["brief"]
+                        and sources.identifier(change["reason"]) and isinstance(change["properties"], list)
+                        and change["properties"] and all(sources.identifier(p) for p in change["properties"])
+                        and len(set(change["properties"])) == len(change["properties"]), "Broad edit requires a revised brief, properties and a reason")
+        return result
+
+    if mode == "outpaint":
+        sources.require(image["native_png"], "Expansion requires a native 8-bit PNG base")
+        return result | {"protection": outpaint.protection(root, request["sides"], facts, images, pixels, sources)}
+
+    destination = request["destination"]
+    canvas = facts["size"]
+    sources.require(isinstance(destination, dict) and set(destination) in ({"mask"}, {"description", "rectangle"}),
+                    "Select a destination mask or a described rectangle proposal")
+    if "mask" in destination:
+        mask = destination["mask"]
+        findings.pinned(root, mask, "destination mask", sources)
+    else:
+        sources.require(sources.identifier(destination["description"]), "Describe the intended destination")
+        samples = mask_rectangle(destination["rectangle"], canvas, sources)
+        mask = image_file(root, directory, "proposed-mask",
+                          pixels.encode_png({"pixel_format": "gray", "color_chunks": {}}, canvas, samples, 1, images), sources)
+    protection = {"mode": "masked", "canvas": canvas, "mask": mask}
+    sources.require(image["native_png"], "Strict edits require a native 8-bit PNG base")
+    _, _, _, scope_sha = pixels.geometry(root, protection, facts, images, sources)
+    result["protection"] = protection | {"scope_sha256": scope_sha}
+    if mode == "insert":
+        donor = request["donor"]
+        sources.require(isinstance(donor, dict) and set(donor) in ({"revision", "mask"}, {"revision", "mask", "approval"}),
+                        "Select an exact donor revision and a whole-object mask or its PNG transparency")
+        donor_info = indexed(root, donor["revision"], {"working", "accepted", "proposed", "rejected"}, sources)
+        donor_facts, donor_image = pixels.exact_input(root, donor_info["image"], "donor", images, sources)
+        sources.require(facts["pixel_format"] in {"rgb24", "rgba"} and donor_facts["pixel_format"] in {"rgb24", "rgba"}
+                        and facts["color_sha256"] == donor_facts["color_sha256"], "Donor requires RGB/RGBA and matching color metadata")
+        if donor["mask"] is not None:
+            findings.pinned(root, donor["mask"], "whole-object mask", sources)
+            _, samples = pixels.read_mask(root, donor["mask"], "whole-object mask", donor_image["size"], images, sources)
+            sources.require(255 in samples and set(samples) <= {0, 255}, "Donor mask requires a nonempty binary selection")
+        else:
+            sources.require(donor_image["pixel_format"] == "rgba", "A donor without a mask requires an RGBA object")
+        if donor_info["status"] == "rejected" or "approval" in donor:
+            decision = findings.json_record(root, donor.get("approval"), "donor region approval", sources)
+            expected = donor_info["selection"] | {"kind": "owner-approval", "target_use": donor_info["target_use"],
+                       "image_sha256": donor_info["image"]["sha256"], "region_mask_sha256": donor["mask"]["sha256"] if donor["mask"] else None}
+            scope = decision.get("scope")
+            sources.require(all(decision.get(k) == v for k, v in expected.items()) and donor["mask"] is not None
+                            and isinstance(scope, dict) and set(scope) == {"region"} and sources.identifier(scope["region"]),
+                            "Donor approval must bind the exact revision and its named region mask")
+        placement = request["placement"]
+        sources.require(isinstance(placement, dict) and {"origin", "size", "rotation"} <= placement.keys()
+                        <= {"origin", "size", "rotation", "occlusion"} and images.pair(placement["origin"])
+                        and images.pair(placement["size"], 1) and type(placement["rotation"]) is int
+                        and placement["rotation"] in (0, 90, 180, 270), "Provide placement, output scale and clockwise right-angle rotation")
+        x, y = placement["origin"]
+        width, height = placement["size"]
+        sources.require(x + width <= canvas[0] and y + height <= canvas[1], "The whole donor placement must fit the base")
+        if "occlusion" in placement:
+            findings.pinned(root, placement["occlusion"], "occlusion mask", sources)
+            _, samples = pixels.read_mask(root, placement["occlusion"], "occlusion mask", canvas, images, sources)
+            sources.require(set(samples) <= {0, 255}, "Occlusion mask requires binary samples")
+        result["donor"] = donor | {"indexed": donor_info}
+    return result
+
+
+def source_coordinate(x, y, width, height, rotation):
+    if rotation == 90:
+        return y, height - 1 - x
+    if rotation == 180:
+        return width - 1 - x, height - 1 - y
+    if rotation == 270:
+        return width - 1 - y, x
+    return x, y
+
+
+def insert_object(root, plan, directory, images, pixels, sources):
+    donor = plan["donor"]
+    _, source = pixels.exact_input(root, donor["indexed"]["image"], "donor", images, sources)
+    _, base = pixels.exact_input(root, plan["base"]["image"], "base", images, sources)
+    canvas = base["size"]
+    permitted = pixels.read_mask(root, plan["protection"]["mask"], "destination mask", canvas, images, sources)[1]
+    placement = plan["placement"]
+    occlusion = None
+    if "occlusion" in placement:
+        occlusion = pixels.read_mask(root, placement["occlusion"], "occlusion", canvas, images, sources)[1]
+    source_w, source_h = source["size"]
+    channels = images.PIXEL_CHANNELS[source["pixel_format"]]
+    alpha = source["pixels"][3::4] if channels == 4 else bytes([255]) * (source_w * source_h)
+    if donor["mask"] is not None:
+        mask = pixels.read_mask(root, donor["mask"], "whole-object mask", source["size"], images, sources)[1]
+        alpha = bytes(value if allowed else 0 for value, allowed in zip(alpha, mask))
+    rows = [y for y in range(source_h) if any(alpha[y * source_w:(y + 1) * source_w])]
+    sources.require(rows, "The selected donor has no visible pixels")
+    left, right = source_w, 0
+    for y in rows:
+        row = alpha[y * source_w:(y + 1) * source_w]
+        left, right = min(left, len(row) - len(row.lstrip(b"\x00"))), max(right, len(row.rstrip(b"\x00")))
+    top = rows[0]
+    width, height = right - left, rows[-1] - top + 1
+    rotation = placement["rotation"]
+    rw, rh = (height, width) if rotation in (90, 270) else (width, height)
+    x0, y0 = placement["origin"]
+    out_w, out_h = placement["size"]
+    base_channels = images.PIXEL_CHANNELS[base["pixel_format"]]
+    result = bytearray(base["pixels"])
+    visible = 0
+    for y in range(out_h):
+        for x in range(out_w):
+            sx, sy = source_coordinate(x * rw // out_w, y * rh // out_h, width, height, rotation)
+            i = (top + sy) * source_w + left + sx
+            weight = alpha[i]
+            j = (y0 + y) * canvas[0] + x0 + x
+            if not weight or (occlusion is not None and occlusion[j]):
+                continue
+            sources.require(permitted[j], "Visible donor pixels spill outside the approved destination")
+            visible += 1
+            offset = j * base_channels
+            original = result[offset:offset + base_channels]
+            target_alpha = original[3] if base_channels == 4 else 255
+            denominator = weight * 255 + target_alpha * (255 - weight)
+            colors = source["pixels"][i * channels:i * channels + 3]
+            for k, color in enumerate(colors):
+                numerator = color * weight * 255 + original[k] * target_alpha * (255 - weight)
+                result[offset + k] = (numerator + denominator // 2) // denominator
+            if base_channels == 4:
+                result[offset + 3] = (denominator + 127) // 255
+    sources.require(visible, "The placed donor is fully transparent or occluded")
+    return image_file(root, directory, "donor-composite", pixels.encode_png(base, canvas, result, base_channels, images), sources)
+
+
+def provider_output(root, selection, plan, provider, findings, sources):
+    sources.require(isinstance(selection, dict) and set(selection) == {"attempt", "request_sha256", "output"}
+                    and type(selection["output"]) is int and selection["output"] >= 0, "Select an exact provider output")
+    attempt = selection["attempt"]
+    record = provider.reopen(root, provider.attempt_dir(root, attempt, sources), attempt, findings, sources)
+    sources.require(record["status"] == "succeeded" and record["request_sha256"] == selection["request_sha256"],
+                    "Edit requires a current successful provider attempt")
+    spec = record["request"]
+    bases = [row.get("source", row["file"]) for row in spec["images"]
+             if row["role"] == "base" and ("crop" not in row or "source" in row)]
+    sources.require(len(bases) == 1 and bases[0]["sha256"] == plan["base"]["image"]["sha256"],
+                    "Provider attempt used a different base")
+    if spec["mask"] is not None:
+        sources.require(plan.get("protection", {}).get("mask", {}).get("sha256") == spec["mask"]["sha256"],
+                        "Provider attempt used a different mask")
+    outputs = record["outcome"]["outputs"]
+    sources.require(selection["output"] < len(outputs), "Provider output index is outside the recorded attempt")
+    return outputs[selection["output"]], record["evidence"]
+
+
+def register_promotion(root, plan, candidate, result_path, decision, decision_path, sources):
+    base = plan["base"]
+    report = decision["findings"]
+    findings_path = decision_path.with_name("findings-" + identity(report, sources) + ".json")
+    sources.publish_record(findings_path, report)
+    inputs = []
+    expected = {"image": candidate["candidate"]["sha256"], "parent": base["record_sha256"], "inputs": {}}
+
+    def add(role, artifact, *, retain=False, **provenance):
+        inputs.append({"role": role, "path": artifact["path"], "retain": retain, **provenance})
+        expected["inputs"][role] = artifact["sha256"]
+
+    def report_pin(path, data):
+        return {"path": path.relative_to(root).as_posix(), "sha256": sources.digest(sources.record_content(data))}
+
+    add("accepted-findings", report_pin(findings_path, report))
+    add("edit-plan", candidate["plan"])
+    add("edit-review", report_pin(decision_path, decision))
+    add("edit-candidate-record", report_pin(result_path, candidate))
+    add("candidate-input", candidate["input"], retain=True)
+    add("owner-approval", decision["approval"]["evidence"], retain=True)
+    add("visual-review", decision["visual"]["evidence"], retain=True)
+    for index, panel in enumerate(decision["visual"]["panels"], 1):
+        add(f"visual-panel-{index}", panel, retain=True)
+    if candidate["placement_confirmation"] is not None:
+        add("placement-confirmation", candidate["placement_confirmation"], retain=True)
+    if "mask" in plan.get("protection", {}):
+        add("destination-mask", plan["protection"]["mask"], retain=True)
+    if plan["mode"] == "insert":
+        donor = plan["donor"]
+        add("donor-source", donor["indexed"]["image"], retain=True, source_revision=donor["revision"])
+        expected["donor-source"] = donor["indexed"]["record_sha256"]
+        if donor["mask"] is not None:
+            add("donor-object-mask", donor["mask"], retain=True)
+        if "approval" in donor:
+            add("donor-region-approval", donor["approval"], retain=True)
+        if "occlusion" in plan["placement"]:
+            add("destination-occlusion", plan["placement"]["occlusion"], retain=True)
+    for name, evidence in candidate["provider_evidence"].items():
+        add("provider-" + name, evidence, retain=True)
+
+    registration = {"asset": base["selection"]["asset"], "revision": plan["revision"], "status": "accepted",
+                    "target_use": base["target_use"], "image": candidate["candidate"]["path"],
+                    "parent": base["selection"]["revision"], "inputs": inputs}
+    return sources.register(root, registration, expected=expected)
+
+
+def operate(root, request, modules, sources):
+    images, pixels, findings, review, provider, outpaint = modules
+    action, edit = request.get("action"), request.get("edit")
+    fields = {"plan": {"spec"}, "compose": {"plan", "candidate", "provider", "fragment", "placement_confirmation"},
+              "review": {"plan", "findings", "visual", "approval"}, "reopen": {"plan"}}
+    sources.require(isinstance(action, str) and action in fields and sources.identifier(edit)
+                    and request.keys() <= {"action", "edit"} | fields[action], "Select an exact edit operation")
+    directory = sources.local_path(root, ".skill-tree/art-2d/edits/" + sources.identity_key(edit, "edit"), "edit workspace")
+    if action == "plan":
+        spec = request.get("spec")
+        sources.require(isinstance(spec, dict), "Provide the requested edit specification")
+        plan = edit_plan(root, spec, directory, images, pixels, findings, sources, outpaint)
+        record = {"kind": "2d-edit-plan", "edit": edit, "source": spec, "plan": plan}
+        sources.publish_record(directory / "plan.json", record)
+        return record | {"file": sources.file_pin(root, (directory / "plan.json").relative_to(root).as_posix(), "edit plan")}
+
+    stored = request.get("plan")
+    sources.require(isinstance(stored, dict) and stored.get("path") == (directory / "plan.json").relative_to(root).as_posix(),
+                    "Select the exact stored edit plan pin")
+    record = findings.json_record(root, stored, "edit plan", sources)
+    plan = record["plan"]
+    sources.require(record.get("kind") == "2d-edit-plan" and record.get("edit") == edit
+                    and edit_plan(root, record["source"], directory, images, pixels, findings, sources, outpaint) == plan,
+                    "The saved edit plan or its inputs changed")
+    result_path = directory / "candidate.json"
+    mode = plan["mode"]
+    if action == "compose":
+        confirmation = request.get("placement_confirmation")
+        if "description" in plan.get("destination", {}):
+            decision = findings.json_record(root, confirmation, "owner placement confirmation", sources)
+            sources.require(decision == {"kind": "owner-placement-confirmation", "edit": edit, "plan_sha256": stored["sha256"],
+                            "mask_sha256": plan["protection"]["mask"]["sha256"]}, "Placement confirmation differs from the proposed mask")
+        else:
+            sources.require(confirmation is None, "Placement confirmation applies to a described destination")
+        candidate = request.get("candidate")
+        attempt = request.get("provider")
+        fragment = request.get("fragment")
+        if mode == "outpaint":
+            sources.require(fragment is None, "Use a complete canvas for outpainting")
+        provider_evidence = {}
+        if mode == "insert":
+            sources.require(candidate is None and attempt is None and fragment is None, "Insertion uses the selected whole donor object")
+            candidate = insert_object(root, plan, directory, images, pixels, sources)
+        else:
+            sources.require((candidate is None) != (attempt is None), "Select one exact candidate file or provider output")
+            if attempt is not None:
+                candidate, provider_evidence = provider_output(root, attempt, plan, provider, findings, sources)
+        input_path = findings.pinned(root, candidate, "candidate input", sources)
+        artifact = {"kind": "2d-edit-candidate", "plan": stored, "input": candidate, "provider": attempt,
+                    "provider_evidence": provider_evidence, "placement_confirmation": confirmation, "fragment": fragment}
+        if mode == "broad":
+            sources.require(fragment is None, "A broad candidate requires a full image")
+            images.image(root, candidate, "broad candidate", sources)
+            retained = sources.file_pin(root, input_path.relative_to(root).as_posix(), "broad candidate", retain=True)
+            sources.require(retained["sha256"] == candidate["sha256"], "Broad candidate bytes changed")
+            artifact["candidate"] = pin(retained)
+        else:
+            output = (directory / ("candidate-" + identity(artifact, sources) + ".png")).relative_to(root).as_posix()
+            proof = pixels.operate(root, plan["protection"] | {"action": "compose", "base": plan["base"]["image"],
+                                   "candidate": candidate, "fragment": fragment, "output": output}, images, sources)
+            artifact.update(candidate=pin(proof["review"]["frame"]), protection=proof)
+        sources.publish_record(result_path, artifact)
+        return artifact
+
+    candidate = sources.object_record(result_path.read_bytes(), "edit candidate")
+    sources.require(candidate.get("kind") == "2d-edit-candidate" and candidate.get("plan") == stored,
+                    "Stored candidate differs from the pinned plan")
+    findings.pinned(root, candidate["candidate"], "stored candidate", sources)
+    findings.pinned(root, candidate["input"], "original candidate", sources)
+    if candidate["provider"] is not None:
+        observed = provider_output(root, candidate["provider"], plan, provider, findings, sources)
+        sources.require(observed == (candidate["input"], candidate["provider_evidence"]),
+                        "The recorded provider output or execution evidence changed")
+    if candidate["placement_confirmation"] is not None:
+        findings.pinned(root, candidate["placement_confirmation"], "owner placement confirmation", sources)
+    if action == "reopen":
+        return candidate
+    base = plan["base"]
+    gate_input = {key: plan[key] for key in ("view", "brief", "revision")}
+    gate_input.update(mode="broad" if mode == "broad" else "strict", asset=base["selection"]["asset"],
+                      target_use=base["target_use"], base=base["image"], base_revision=base["selection"],
+                      candidate=candidate["candidate"], plan_sha256=stored["sha256"])
+    key = "change" if mode == "broad" else "protection"
+    gate_input[key] = plan[key]
+    gate_input.update({key: request[key] for key in ("findings", "visual", "approval") if key in request})
+    if "approval" in base:
+        gate_input["base_approval"] = base["approval"]
+    decision = review.review(root, gate_input, images, pixels, findings, sources)
+    decision_path = directory / ("review-" + identity(decision, sources) + ".json")
+    sources.publish_record(decision_path, decision)
+    result = decision | {"review_file": sources.file_pin(root, decision_path.relative_to(root).as_posix(), "edit review")}
+    if decision["promotable"]:
+        result["registered"] = register_promotion(root, plan, candidate, result_path, decision, decision_path,
+                                                  sources)
+    return result
+
+
+def repair_drawing(root, task, frame, view, revision, load, sources):
+    """Narrow an indexed Edit to a measured feature. Never promote a still separately."""
+    modules = tuple(load("2d-" + name) for name in
+                    ("images", "pixels", "findings", "art-review", "provider", "outpaint"))
+    images, pixels, findings = modules[:3]
+    require = sources.require
+    box = next((o["region"] for o in frame["observations"] if o["id"] == task["track"] and o["visible"]), None)
+    require(box is not None, "A repair requires a visible measured region")
+    mode = "insert" if "donor" in task else "repair"
+    spec = dict(mode=mode, base=task["base"], view=view, revision=revision, brief=revision,
+                change_request=task["reason"], destination={"mask": task["mask"]})
+    if "base_approval" in task:
+        spec["base_approval"] = task["base_approval"]
+    inputs = {k: task[k] for k in ("candidate", "provider", "fragment") if k in task}
+    if mode == "insert":
+        donor = task["donor"]
+        indexed(root, donor["revision"], {"accepted"}, sources)
+        record, _ = sources.read_revision(root, donor["revision"]["asset"], donor["revision"]["revision"])
+        sources.verified_whole_approval(root, record, task.get("donor_approval"))
+        spec.update(donor=donor, placement=task["placement"])
+    planned = operate(root, dict(action="plan", edit=revision, spec=spec), modules, sources)
+    plan = planned["plan"]
+    require(plan["base"]["image"] == frame["image"], "The edit base differs from the rejected drawing")
+    canvas = plan["protection"]["canvas"]
+    _, mask = pixels.read_mask(root, task["mask"], "repair mask", canvas, images, sources)
+    left, top, right, bottom = box
+    require(all(not value or left <= i % canvas[0] < right and top <= i // canvas[0] < bottom
+                for i, value in enumerate(mask)), "Mask outside the rejected feature")
+    result = operate(root, dict(action="compose", edit=revision, plan=planned["file"], **inputs), modules, sources)
+    require(result["protection"]["preserved"], "Protected samples changed")
+    return result

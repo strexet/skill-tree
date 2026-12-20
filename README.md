@@ -61,6 +61,10 @@ Open the target project in the selected client. Invoke `skill-tree-repo-document
 
 ### Optional local monitor
 
+On macOS, [install the global command](.skill-tree/monitor/README.md#global-monitor-command-on-macos) once. Run `skill-tree monitor` from a project folder to open Safari, or use `skill-tree monitor --no-open` to print the private link.
+
+[Configure trusted Directors](.skill-tree/monitor/README.md#all-registered-projects) once. Run `skill-tree monitor --all` to open Director queues and registered projects with status access.
+
 Use the [portable monitor guide](.skill-tree/monitor/delivery.md) to build and verify a single file for a trusted Mac. The [desktop](.skill-tree/monitor/desktop.md) shows active local Codex and Claude Code chats alongside open runs, the project queue and task history. Start the monitor when needed. Refresh manually and stop the process after use. Project installation and agent workflows remain unchanged.
 
 ## Default delivery workflow
