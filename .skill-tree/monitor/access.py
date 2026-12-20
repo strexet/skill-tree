@@ -184,13 +184,15 @@ class Monitor(HTTPServer):
     """No daemon, timer, worker pool or polling loop. Stop locally or with Ctrl+C."""
     allow_reuse_address = False
 
-    def __init__(self, projects, *, assets=None, observer=lambda project: project):
+    def __init__(self, projects, *, names=None, assets=None, observer=lambda project: project):
         require(bool(projects) and all(re.fullmatch(r'p[1-9][0-9]*', k) for k in projects), 'invalid-projects')
         self.key = secrets.token_urlsafe(32)
         self.stopped = False
         self.history = {}
         self.assets = dict(assets or {})
-        self.catalog = [dict(id=k, name=label(p.root.name, k)) for k, p in projects.items()]
+        names = names or {}
+        self.catalog = [dict(id=k, name=label(names.get(p.root, p.root.name), k))
+                        for k, p in projects.items()]
         self.sources = {'/snapshot/' + k: observer(p) for k, p in projects.items()}
         super().__init__(('127.0.0.1', 0), Handler)
         self.authority = '127.0.0.1:' + str(self.server_port)

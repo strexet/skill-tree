@@ -2,7 +2,7 @@
 from pathlib import Path
 import sys
 
-from snapshot import INDEX, Window, area_label, director_tables, owner, require, root_path, valid
+from snapshot import INDEX, TEXT, Window, area_label, director_tables, owner, require, root_path, valid
 
 
 INVALID = (OSError, ValueError, TypeError, KeyError, RuntimeError, OverflowError)
@@ -13,9 +13,35 @@ def physical(value):
     return root_path(value)
 
 
+def director_queue(root):
+    # A registry-only installation has no Core queue. Never follow a worktree
+    # or consult a child binding to locate a coordinator's own checkout.
+    window = Window({})
+    docs = root / '.skill-tree/documents'
+    if window.watch(docs) is None:
+        return None
+    window.directory(docs)
+    if window.watch(root / INDEX) is None:
+        return None
+    window.file(root / INDEX)
+    window.file(root / TEXT)
+    window.directory(root / '.git')
+    canonical, qid, common = owner(window, root)
+    require(canonical == root and common == root / '.git' and valid(qid, 'Q'))
+    window.verify()
+    return qid
+
+
+def director_name(root):
+    if root.name == '.director' and root.parent.name == '.skill-tree':
+        root = root.parent.parent
+    return 'Director · ' + root.name
+
+
 def registered_projects(director):
     registry = Window({})
-    areas, bindings = director_tables(registry, physical(director))
+    director = physical(director)
+    areas, bindings = director_tables(registry, director)
     projects = {}
     skipped = 0
     for name, area in areas.items():
@@ -39,12 +65,19 @@ def registered_projects(director):
             projects[qid] = root
         except INVALID:
             skipped += 1
+    try:
+        qid = director_queue(director)
+        # A declared area still needs its own status grant and valid binding.
+        if qid and not any(isinstance(a, dict) and a.get('queue_id') == qid for a in areas.values()):
+            projects[qid] = director
+    except INVALID:
+        skipped += 1
     registry.verify()
     return projects, skipped
 
 
 def discover():
-    """Never infer trust from the working directory or a filesystem search."""
+    """Map trusted canonical roots to catalog names in configuration order."""
     config = Path.home() / '.config/skill-tree/directors.json'
     try:
         window = Window({})
@@ -62,9 +95,11 @@ def discover():
             print(f'Director {index} unavailable. Check the registry and local bindings.', file=sys.stderr)
             continue
         if gaps:
-            print(f'Director {index} skipped {gaps} invalid or stale area(s). Check bindings.', file=sys.stderr)
+            print(f'Director {index} skipped {gaps} invalid or stale queue(s). '
+                  'Check bindings and locators.', file=sys.stderr)
         for qid, root in projects.items():
-            selected.setdefault(qid, root)
+            name = director_name(root) if root == Path(director) else root.name
+            selected.setdefault(qid, (root, name))
     if not selected:
-        raise ValueError('No verified projects with status access in the configured Directors.')
-    return list(selected.values())
+        raise ValueError('No verified queues in the configured Directors.')
+    return dict(selected.values())

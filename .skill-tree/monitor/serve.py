@@ -30,7 +30,7 @@ def resource(name):
     return data
 
 
-def create_server(roots, *, hosts=(), director=None, run_ids=(), usage=None, chats=None):
+def create_server(roots, *, names=None, hosts=(), director=None, run_ids=(), usage=None, chats=None):
     """Trusted integrations can bind prequalified usage indexes by canonical project path."""
     assets = {'/': ('text/html', resource('desktop.html')),
               '/desktop.css': ('text/css', resource('desktop.css')),
@@ -44,7 +44,7 @@ def create_server(roots, *, hosts=(), director=None, run_ids=(), usage=None, cha
     if usage:
         from usage import UsageIndex
         indexes = {root: value for root, value in usage.items() if isinstance(value, UsageIndex)}
-    server = Monitor(projects, assets=assets, observer=Observer)
+    server = Monitor(projects, names=names, assets=assets, observer=Observer)
     server.history = {'/history/' + name: History(project, indexes.get(project.root))
                       for name, project in projects.items()}
     return server
@@ -67,7 +67,7 @@ def main(argv=None, *, opener=None):
     parser = argparse.ArgumentParser(prog='skill-tree monitor' if opener else None,
                                      description=__doc__, epilog='Use --guide alone for offline instructions.')
     if opener:
-        parser.add_argument('--all', action='store_true', help='Collect projects from trusted Director registries')
+        parser.add_argument('--all', action='store_true', help='Collect trusted Director queues and registered projects')
         parser.add_argument('--no-open', action='store_true', help='Print the private link without opening Safari')
     parser.add_argument('projects', metavar='PROJECT', type=Path, nargs='*' if opener else '+',
                         help='Canonical project roots' + (' (default: nearest project)' if opener else ''))
@@ -75,12 +75,14 @@ def main(argv=None, *, opener=None):
     parser.add_argument('--run', action='append', default=[], metavar='DR-ID', help='Exact Director run ID, repeatable')
     parser.add_argument('--no-chats', action='store_true', help='Skip local Codex and Claude Code metadata')
     args = parser.parse_args(argv)
+    names = None
     if opener and args.all:
         if args.projects or args.director or args.run:
             parser.error('--all cannot be combined with PROJECT, --director or --run')
         from discovery import discover
         try:
-            args.projects = discover()
+            names = discover()
+            args.projects = list(names)
         except ValueError as error:
             parser.error(str(error))
     chats = None
@@ -92,7 +94,7 @@ def main(argv=None, *, opener=None):
             args.projects = args.projects or [current_project()]
             if any(not (root / '.skill-tree/documents/future.json').is_file() for root in args.projects):
                 parser.error('No Skill Tree queue found. Run inside a project or pass the main project root.')
-        server = create_server(args.projects, director=args.director, run_ids=args.run, chats=chats)
+        server = create_server(args.projects, names=names, director=args.director, run_ids=args.run, chats=chats)
     except (OSError, ValueError, RuntimeError):
         parser.error('Cannot open the local monitor. Check the physical project roots and local access.')
     url = server.origin + '/#' + server.key
