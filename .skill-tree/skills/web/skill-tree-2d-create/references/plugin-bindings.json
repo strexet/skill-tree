@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "ed32dfcdd6a01ad1570f635c8718a9f8b8552e5173b3e2f86639c9b901785737",
+  "identity": "e32f58df8f1c607d71127a2f8cb7a793774a63fdef7b8a039b6ab40ed299c67c",
   "operation": "skill-tree-2d-create",
   "operations": {
     "skill-tree-2d": {
@@ -3845,7 +3845,7 @@
     "references/decision-governance.md": "cf8ddd95b8627b1f5096c2ef6d24b5b8dff64bae729d5d84b9d62ddc09606ac2",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "dae60c40b6ea391bf8596b77af2a08551c14d8c5da1fa4fdd2c8748209f37fb4",
-    "references/project-profile.md": "42b795449425da0fa497ac70f446b6d9838a91a8f838ea62d155b586a4c3992a",
+    "references/project-profile.md": "a06537adffaee65f8aad853bea783fa9c16ac590e57d9b820d709700700f7fc6",
     "references/validation-policy.md": "3dd90378dbec295e3dd5afb449da2b75f1166ed727e18e0787c6a884347c7395",
     "references/web-development.md": "67bb456b2322e102e84e198ba89468159f59d05d7bed2c996d4eb97db38b1d90",
     "scripts/2d-animation.py": "0a60ce91d5fe126427ea5b8537d4e9470b969f7006e3ab65e80253d3692695d7",

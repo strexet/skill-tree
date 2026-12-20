@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "baa883889fd9cb3eb4a686122900b7391776d5b9be56ecd38c8c214fdcb48ed6",
+  "identity": "87f49f8fb170ab71bb503508d83178ac19c457ae0933d3ef7bd26224c4d9b0ce",
   "operation": "skill-tree-create-documents-snapshot",
   "operations": {
     "skill-tree-2d": {
@@ -3846,7 +3846,7 @@
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "dae60c40b6ea391bf8596b77af2a08551c14d8c5da1fa4fdd2c8748209f37fb4",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    "references/project-profile.md": "42b795449425da0fa497ac70f446b6d9838a91a8f838ea62d155b586a4c3992a",
+    "references/project-profile.md": "a06537adffaee65f8aad853bea783fa9c16ac590e57d9b820d709700700f7fc6",
     "references/snapshot-rules.md": "18142120546fcd532e496fbd14aefbe449fa63da40cbcca577db249b91dcd30e",
     "references/validation-policy.md": "3dd90378dbec295e3dd5afb449da2b75f1166ed727e18e0787c6a884347c7395",
     "references/web-development.md": "67bb456b2322e102e84e198ba89468159f59d05d7bed2c996d4eb97db38b1d90",
