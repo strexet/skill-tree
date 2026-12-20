@@ -76,6 +76,8 @@ def save(root, path, value, sources):
 
 def sequence(root, request, router, load, sources):
     try:
+        if request["action"] in ("select", "rollback"):
+            return select_revision(root, request, router, load, sources)
         sources.require(request["action"] == "repair", "Unknown sequence recovery action")
         return repair(root, request, router, load, sources)
     except (TypeError, KeyError, AttributeError, IndexError, OverflowError) as error:
@@ -179,3 +181,51 @@ def repair(root, request, router, load, sources):
     record = dict(result, status=status, budget=budget, approval=request.get("approval"))
     pin = save(root, decision_path, record, sources)
     return record | dict(decision=pin)
+
+
+def reopen_decision(root, pin, router, load, sources):
+    """Reconstruct approval from the original edit inputs and current playback evidence."""
+    findings = load("2d-findings")
+    decision = findings.json_record(root, pin, "accepted repair", sources)
+    sources.require(decision["status"] == "accepted", "Require an accepted sequence")
+    spec = findings.json_record(root, decision["attempt"], "repair attempt", sources)
+    visual = {v: report["visual"]["evidence"] for v, report in decision["reports"].items()}
+    replay = repair(root, dict(spec, cause="drawing", visual=visual, approval=decision["approval"]),
+                    router, load, sources)
+    sources.require(replay.get("decision") == pin and replay["status"] == "accepted",
+                    "Repair no longer matches the complete playback and approval")
+    return replay
+
+
+def select_revision(root, request, router, load, sources):
+    """Append an immutable selection. Each previous selection has at most one successor."""
+    findings, require = load("2d-findings"), sources.require
+    name = request["production"]
+    directory = sources.local_path(root, sources.INDEX + "/sequences/" +
+                                   sources.identity_key(name, "production"), "production")
+    current = request.get("current")
+
+    def read(pin):
+        entry = findings.json_record(root, pin, "sequence selection", sources)
+        require(entry["production"] == name and entry["kind"] == "sequence-selection"
+                and path_for(entry["previous"]) == sources.file_path(root, pin["path"], "selection"),
+                "Selection does not belong to this production")
+        return entry
+
+    def path_for(previous):
+        return directory / ((previous["sha256"] if previous else "first") + ".json")
+
+    prior = read(current) if current is not None else None
+    if request["action"] == "rollback":
+        require(prior is not None and prior["previous"] is not None and "decision" not in request,
+                "Rollback requires an earlier selection")
+        decision = read(prior["previous"])["decision"]
+    else:
+        decision = request["decision"]
+    replay = reopen_decision(root, decision, router, load, sources)
+    scope = {v: [item["sequence"][k] for k in ("shot", "layer")] for v, item in replay["candidates"].items()}
+    require(prior is None or scope == prior["scope"], "Mismatched paired views or shot")
+    entry = dict(kind="sequence-selection", production=name, decision=decision, revision=replay["revision"],
+                 previous=current, scope=scope)
+    pin = save(root, path_for(current), entry, sources)
+    return dict(selection=pin, active=not path_for(pin).exists(), revision=entry["revision"], decision=decision)
