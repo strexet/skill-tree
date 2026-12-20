@@ -98,3 +98,123 @@ def motion(seq, rows, report, times, end, rate, session, sources, finding):
         outgoing = diff(points[1], points[0], times[1]-times[0])
         if not events(seq, key, 0) & {"impact", "pivot", "hold"}:
             measure("seam", max(dist(incoming, wrap), dist(wrap, outgoing), dist(incoming, outgoing)), last, 0)
+
+
+def pixel(image, x, y):
+    mode = image["pixel_format"]
+    n = {"gray": 1, "ya8": 2, "rgb24": 3, "rgba": 4}[mode]
+    start = n * (y*image["size"][0] + x)
+    raw = image["pixels"][start:start+n]
+    if n < 3:
+        return (raw[0],)*3 + (raw[-1] if n == 2 else 255,)
+    return (*raw[:3], raw[3] if n == 4 else 255)
+
+
+def crop(image, box):
+    x, y, r, b = box
+    if not (0 <= x < r <= image["size"][0] and 0 <= y < b <= image["size"][1]):
+        raise ValueError("Measured region outside decoded frame")
+    w, h = r-x, b-y
+    return [pixel(image, x+(2*i+1)*w//32, y+(2*j+1)*h//32) for j in range(16) for i in range(16)]
+
+
+def background(frame, row, image):
+    w, h = image["size"]
+    ox, oy = frame["camera"]
+    scale = frame.get("scale", 1)
+    boxes = [o["region"] for o in row.values() if o["visible"]]
+    result = {}
+    for j in range(min(h, 32)):
+        for i in range(min(w, 32)):
+            x = round(i*max(w/32, 1)*scale + ox)
+            y = round(j*max(h/32, 1)*scale + oy)
+            if (0 <= x < w and 0 <= y < h
+                    and not any(l <= x < r and t <= y < b for l, t, r, b in boxes)):
+                result[i, j] = pixel(image, x, y)
+    return result
+
+
+def compare_regions(a, b, flags):
+    old, new = a["pixels"], b["pixels"]
+    alpha = sum(abs(x[3]-y[3]) for x, y in zip(old, new))/256
+    color = [max(abs(x[j]*x[3]-y[j]*y[3])/255 for j in range(3)) for x, y in zip(old, new)]
+    change = sum(color)/256
+    # Short-lived intent raises only the corresponding tolerance.
+    soft = bool(flags & {"blur", "stylization"})
+    brightness = 85 if "light" in flags else 74 if soft else 25
+    if alpha > (80 if soft else 16):
+        yield "alpha", alpha, 80 if soft else 16
+    if change > brightness:
+        yield "appearance", change, brightness
+    fraction = sum(d > max(brightness, 48) for d in color)/256
+    if fraction > (.45 if soft else .12):
+        yield "marking", fraction, .45 if soft else .12
+    ratio = max(abs(x/y-1) for x, y in zip(a["size"], b["size"]))
+    tolerance = 2 if flags & {"perspective", "turn", "stylization", "blur"} else .35
+    if ratio > tolerance:
+        yield "shape", ratio, tolerance
+
+
+def appearance(root, seq, rows, report, images, sources, finding):
+    frames, issues = seq["frames"], report["findings"]
+    baseline, previous, cache = {}, {}, {}
+    backdrop = initial = last_pixels = None
+    for i, (frame, row) in enumerate(zip(frames, rows)):
+        pin = frame["image"]
+        if pin["sha256"] not in cache:
+            _, decoded = images.image(root, pin, "frame", sources)
+            if sum(len(x["pixels"]) for x in cache.values()) + len(decoded["pixels"]) > 64*1024**2:
+                cache.clear()
+            cache[pin["sha256"]] = decoded
+        image = cache[pin["sha256"]]
+        flags = events(seq, None, i)
+        if flags & {"cut", "layer"}:
+            previous.clear()
+            baseline.clear()
+            initial = backdrop = None
+        moving = False
+        for key, obs in row.items():
+            intent = events(seq, key, i)
+            if not obs["visible"] or obs.get("aligned") is False:
+                issues.append(finding(seq, "alignment", key, i, i, "unresolved"))
+                previous.pop(key, None)
+                continue
+            box = obs["region"]
+            current = dict(index=i, pixels=crop(image, box), box=box, xy=obs["xy"], flags=intent,
+                           size=[(box[j+2]-box[j])/frame.get("scale", 1) for j in (0, 1)])
+            if intent & {"cut", "layer"}:
+                previous.pop(key, None)
+                baseline.pop(key, None)
+            old = previous.get(key)
+            if old and "hold" not in intent and (old["xy"] != obs["xy"] or "motion" in intent):
+                moving = True
+            for other in (old, baseline.get(key)):
+                if not other:
+                    continue
+                for kind, value, limit in compare_regions(other, current, intent | other["flags"]):
+                    issues.append(finding(seq, kind, key, other["index"], i, crops=[other["box"], box],
+                                          value=value, threshold=limit))
+                if old is baseline.get(key):
+                    break
+            baseline.setdefault(key, current)
+            previous[key] = current
+        if moving and image["pixels"] == last_pixels and "hold" not in flags:
+            issues.append(finding(seq, "frozen", None, i-1, i))
+        last_pixels = image["pixels"]
+        samples = background(frame, row, image)
+        for ref in (backdrop, initial):
+            if ref is None:
+                continue
+            start, pixels = ref
+            shared = pixels.keys() & samples.keys()
+            if not shared:
+                issues.append(finding(seq, "background", None, start, i, "unresolved"))
+                break
+            value = sum(max(abs(a-b) for a, b in zip(pixels[k], samples[k])) for k in shared)/len(shared)
+            limit = 80 if "light" in flags | events(seq, None, start) else 12
+            if value > limit:
+                issues.append(finding(seq, "background", None, start, i, value=value, threshold=limit))
+            if backdrop is initial:
+                break
+        backdrop = i, samples
+        initial = initial or backdrop

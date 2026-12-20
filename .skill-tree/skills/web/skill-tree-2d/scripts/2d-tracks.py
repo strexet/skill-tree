@@ -117,9 +117,11 @@ def inspect(root, request, router, load, sources):
         report = dict(revision=animation.fingerprint(dict(sequence=seq, session=request.get("session")), sources),
                       findings=issues, observed=len(times), presentation=False)
         action = request.get("action", "tracks")
-        require(action in ("tracks", "trajectory"), "Unknown sequence check")
+        require(action in ("tracks", "trajectory", "appearance"), "Unknown sequence check")
         if action != "tracks":
             load("2d-continuity").motion(seq, rows, report, times, end, rate, session, sources, finding)
+        if action == "appearance":
+            load("2d-continuity").appearance(root, seq, rows, report, load("2d-images"), sources, finding)
         report["technical"] = "blocked" if issues else "pass"
         return report
     except (TypeError, KeyError, AttributeError, IndexError, OverflowError) as error:

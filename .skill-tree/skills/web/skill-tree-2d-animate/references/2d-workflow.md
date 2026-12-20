@@ -181,3 +181,7 @@ Confidence below 0.8 or an ambiguous association needs a pinned `annotation` rec
 ### Projected motion
 
 Choose `action: trajectory`. Supply per-frame camera translation in pixels, optional positive camera scale and root translation after camera compensation. Ground contact uses camera compensation alone. Record a named `contact` until a release event. Use `stationary: true` on an identity or give each observation a projected `target` for cumulative drift. Set shot-specific `limits` by track using the reported units. Declare cut, turn, transfer, impact, pivot, ease or hold events at the transition index and optional track. A missing interval, sparse reference or unseen loop boundary cannot qualify playback. Single-view reports cover projected motion only.
+
+### Visual continuity
+
+Use `action: appearance` for motion plus pixel checks. Supply tight measured boxes. The checker samples aligned 16 by 16 regions, compares alpha, color and dimensions with both previous and initial regions, and samples uncovered background after camera compensation. A change above 25 mean channel levels or 12 percent of strongly changed samples triggers review under ordinary lighting. Use motion events even for movement within a fixed box, hold for intentional exposures, and local light, blur, stylization or perspective events for planned changes. Mark uncertain alignment with `aligned: false`. Occluded regions and absent background overlap need inspection. Calibrate on representative drawings before relying on defaults.
