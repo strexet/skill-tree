@@ -76,6 +76,35 @@ class BaseProfileConflict(RunError):
     """The committed base installation profile conflicts with the canonical provider scope."""
 
 TERMINAL = {'local-result', 'merged'}
+RETIRED_DISPOSITIONS = {'closed', 'superseded'}
+
+
+def retired_unmerged_run(run):
+    """A closed or superseded publication whose worktree was retired with a verified archive.
+
+    The retained cleanup scope freezes the disposition at retirement. A later
+    linked replacement PR can move a run retired while closed to superseded."""
+    delivery = run.get('delivery', {})
+    cleanup = delivery.get('worktree_cleanup')
+    attempt = cleanup.get('attempt') if isinstance(cleanup, dict) else None
+    scope = attempt.get('scope') if isinstance(attempt, dict) else None
+    if delivery.get('status') not in RETIRED_DISPOSITIONS or not isinstance(scope, dict):
+        return False
+    status, disposition, archive = delivery['status'], scope.get('disposition'), scope.get('archive')
+
+    def sha256(value):
+        return isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value) is not None
+
+    archived = (isinstance(archive, dict) and archive.get('kind') in {'remote', 'bundle'}
+                and sha256(archive.get('request_sha256'))
+                and (archive['kind'] == 'remote' or sha256(archive.get('sha256'))))
+    successor = disposition == 'closed' and status == 'superseded' and isinstance(delivery.get('superseded_by'), dict)
+    return (run.get('phase') == 'completed' and delivery.get('implementation') == 'completed'
+            and run.get('workspace_state') == 'removed' and cleanup.get('status') == 'removed'
+            and delivery.get('order_completed') is False and delivery.get('merge_commit') is None
+            and scope.get('merge_commit') is None and archived
+            and (disposition == status or successor))
+
 
 def withdrawn_run(run):
     delivery = run.get('delivery', {})
@@ -102,6 +131,8 @@ def delivery_finished(run):
         return withdrawn_run(run)
     if delivery.get('implementation') == 'cancelled' and run.get('phase') == 'cancelled' and run.get('cancellation'):
         return True
+    if delivery.get('status') in RETIRED_DISPOSITIONS:
+        return retired_unmerged_run(run)
     if run.get('reviewed_local_delivery') and delivery.get('publication')=='not-requested':
         return (delivery.get('implementation')=='completed'
                 and delivery.get('order_completed') is True and delivery.get('status') in {'review-ready','merged'})
@@ -767,6 +798,30 @@ def activate_worktree_locator(root, data, run_id, path):
     if not pending:
         data.pop('pending_worktrees',None)
     atomic(runtime_file(root),data)
+
+
+def retire_removed_locator(root, run):
+    """Drop the live locator of a confirmed removed worktree under the canonical writer.
+
+    Only the exact location recorded by the removal attempt is dropped, and only
+    while that path is absent. The run record keeps the removal receipt."""
+    data = runtime(root)
+    cleanup = run.get('delivery', {}).get('worktree_cleanup', {})
+    location = (data or {}).get('worktrees', {}).get(run['id'])
+    if not location or cleanup.get('status') != 'removed':
+        return False
+    path = Path(location)
+    if (cleanup.get('attempt', {}).get('locator_sha256') != locator_path_sha256(path)
+            or not path_absent(path)):
+        return False
+    del data['worktrees'][run['id']]
+    unverified = [rid for rid in data.get('unverified_worktrees', []) if rid != run['id']]
+    if unverified:
+        data['unverified_worktrees'] = unverified
+    else:
+        data.pop('unverified_worktrees', None)
+    atomic(runtime_file(root), data)
+    return True
 
 
 def start_path(store, run, payload):
@@ -1671,7 +1726,10 @@ def cleanup_target_head(root, target_ref, remote=None, remote_id=None):
 def verify_retirement_bundle(root,checkout,archive,source_ref,source_head):
     """A header alone proves neither intact objects nor independence from the original repository."""
     path = Path(archive['path'])
-    if (path.resolve()!=path or not path.is_file() or path.is_relative_to(checkout)
+    canonical = path.resolve()
+    if canonical != path:
+        raise RunError('The bundle path passes through a symbolic link. Use the canonical path '+str(canonical))
+    if (not path.is_file() or path.is_relative_to(checkout)
             or path.is_relative_to(common_dir(root))):
         raise RunError('Use a regular bundle outside the retired checkout and Git storage')
     with tempfile.TemporaryDirectory(prefix='verify-worktree-archive-') as temporary:
