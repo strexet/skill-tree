@@ -68,6 +68,73 @@ class ArtReviewTests(unittest.TestCase):
         decision.update(kind="owner-approval", image_sha256=request["candidate"]["sha256"], scope=approval)
         return request | {"visual": self.write("visual.json", proof), "approval": self.write("owner.json", decision)}
 
+    def analysis(self):
+        def region(x, source="candidate", depends=None):
+            return dict(source=source, box=[x, 20, 6, 8], context=2, depends=depends or [],
+                        question=f"Inspect the contour near {x}", risk="routine")
+        inputs = dict(asset="cat", scope="portrait", view="front", target_use="card", model="fixture",
+                      prompt="Retain asymmetry", candidate=self.write("first.png", PNG(96, 64)),
+                      reference=self.write("source.png", PNG(72, 64)), mask=None,
+                      regions=dict(source=region(12, "reference"), ear=region(10, depends=["source"]),
+                                   fang=region(45, depends=["source"]), lip=region(66, depends=["fang"])))
+        result = self.run_cli("--review-art", dict(action="prepare-observations", inputs=inputs))
+        notes = {k: dict(signature=v, verified=True, observation="Inspected the contour of "+k)
+                 for k, v in result["signatures"].items()}
+        prior = dict(kind="region-observations", inputs=inputs, observations=notes, reviewer="fixture")
+        return inputs, prior
+
+    def test_overlapping_observations_cannot_swap_names(self):
+        inputs, previous = self.analysis()
+        inputs["regions"]["lip"] = inputs["regions"]["fang"].copy()
+        request = dict(action="prepare-observations", inputs=inputs)
+        keys = self.run_cli("--review-art", request)["signatures"]
+        self.assertNotEqual(keys["fang"], keys["lip"])
+        previous["observations"]["lip"] = previous["observations"]["fang"]
+        request["prior"] = self.write("substitution", previous)
+        self.assertIn("substituted", self.run_cli("--review-art", request, expected=2)["error"])
+
+    def test_scoped_reuse(self):
+        inputs, previous = self.analysis()
+        prior = self.write("notes", previous)
+        request = dict(action="prepare-observations", inputs=inputs, prior=prior)
+        identical = self.run_cli("--review-art", request)
+        self.assertEqual(identical["adaptive"]["planned_calls"], 0)
+        changed = self.write("next.png", PNG(96, 64, [([44, 21, 45, 22], [8, 24, 90, 225])]))
+        result = self.run_cli("--review-art", dict(request, inputs=dict(inputs, candidate=changed)))
+        self.assertEqual(set(result["reused"]), {"source", "ear"})
+        self.assertEqual(result["required"], ["fang", "lip"])
+        self.assertFalse(result["promotable"])
+        self.assertIsNone(result["adaptive"]["tokens"])
+        self.assertLess(result["adaptive"]["total_bytes"], result["full"]["total_bytes"])
+        self.assertEqual(result["adaptive"]["planned_calls"], 1)
+        self.assertIn("full-frame", result["fresh_checks"])
+        self.assertEqual(len(result["adaptive"]["request"]["crops"]), 2)
+        for key in ("view", "model", "prompt", "scope", "target_use"):
+            altered = self.run_cli("--review-art", dict(request, inputs=dict(inputs, **{key: "new"})))
+            self.assertFalse(altered["reused"])
+        mask = b"\x89PNG\r\n\x1a\n" + CHUNK(b"IHDR", struct.pack(">IIBBBBB", 96, 64, 8, 0, 0, 0, 0))
+        data = b"\x00\xff" + bytes(97 * 64 - 2)
+        pin = self.write("new-mask.png", mask + CHUNK(b"IDAT", zlib.compress(data)) + CHUNK(b"IEND", b""))
+        self.assertFalse(self.run_cli("--review-art", dict(request, inputs=dict(inputs, mask=pin)))["reused"])
+        inputs["regions"]["ear"]["risk"] = "ambiguous"
+        result = self.run_cli("--review-art", request)
+        self.assertEqual(result["independent"], ["ear"])
+        self.assertEqual(result["adaptive"]["planned_calls"], 2)
+
+    def test_observation_dependencies_and_untrusted_evidence(self):
+        inputs, previous = self.analysis()
+        previous["observations"]["fang"]["verified"] = False
+        request = dict(action="prepare-observations", inputs=inputs, prior=self.write("notes", previous))
+        self.assertEqual(self.run_cli("--review-art", request)["required"], ["fang", "lip"])
+        inputs["regions"]["fang"]["depends"] = ["lip"]
+        self.run_cli("--review-art", request, expected=2)
+        inputs["regions"]["fang"]["depends"] = ["source"]
+        previous["observations"]["ear"]["signature"] = "forged"
+        self.run_cli("--review-art", dict(request, prior=self.write("forged", previous)), expected=2)
+        self.run_cli("--review-art", dict(request, prior=self.write("approval", dict(kind="owner-approval"))), expected=2)
+        self.write("source.png", PNG(72, 64, [([0, 0, 1, 1], [0, 0, 0, 0])]))
+        self.run_cli("--review-art", request, expected=2)
+
     def test_promotion_requires_independent_visual_and_owner_records(self):
         missing = self.run_cli("--review-art", self.request)
         self.assertEqual(missing["pixel_protection"]["status"], "passed")

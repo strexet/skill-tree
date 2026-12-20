@@ -123,6 +123,8 @@ def inherited_findings(root, request, identity, findings, sources):
 
 
 def review(root, request, images, pixels, findings, sources, *, subject=None, original=None):
+    if request.get("action") == "prepare-observations" and original is None:
+        return prepare_observations(root, request, images, pixels, findings, sources)
     allowed = {"mode", "asset", "view", "target_use", "brief", "revision", "base", "candidate", "protection",
                "change", "findings", "visual", "approval", "base_revision", "base_approval", "plan_sha256"}
     if subject:
@@ -234,3 +236,146 @@ def sequence_verdict(root, request, identity, panels, findings, sources):
                             for c in checks.values()), "Review every playback panel")
     return dict(status="passed" if all(c["result"] == "pass" for c in checks.values()) else "failed",
                 reviewer=note["reviewer"], evidence=pin, checks=checks)
+
+
+def observation_scope(root, inputs, images, pixels, findings, sources):
+    """Fingerprint observations using actual context pixels and upstream dependencies."""
+    require = sources.require
+    labels = {"asset", "scope", "view", "model", "prompt", "target_use"}
+    require(isinstance(inputs, dict) and set(inputs) == labels | {"reference", "candidate", "mask", "regions"}
+            and all(sources.identifier(inputs[k]) for k in labels)
+            and isinstance(inputs["regions"], dict) and inputs["regions"], "Declare exact review inputs")
+    decoded, colors = {}, {}
+    for key in ("reference", "candidate"):
+        findings.pinned(root, inputs[key], key, sources)
+        info, decoded[key] = images.image(root, inputs[key], key, sources)
+        colors[key] = info["color_sha256"]
+    if inputs["mask"] is not None:
+        findings.pinned(root, inputs["mask"], "review mask", sources)
+        _, mask = pixels.read_mask(root, inputs["mask"], "review mask", decoded["candidate"]["size"], images, sources)
+        require(set(mask) == {0, 255}, "Use the approved binary mask")
+    common = {k: inputs[k] for k in labels | {"mask"}}
+    signature = {}
+    regions = inputs["regions"]
+    boxes = {}
+    pending = dict(regions)
+    independent = set()
+    for name, row in regions.items():
+        require(sources.identifier(name) and isinstance(row, dict)
+                and set(row) == {"source", "box", "context", "depends", "risk", "question"}
+                and row["source"] in ("candidate", "reference")
+                and row["risk"] in ("routine", "identity", "ambiguous", "conflict")
+                and sources.identifier(row["question"]) and type(row["context"]) is int and row["context"] >= 1
+                and isinstance(row["depends"], list) and all(sources.identifier(k) and k in regions for k in row["depends"])
+                and len(set(row["depends"])) == len(row["depends"])
+                and isinstance(row["box"], list) and len(row["box"]) == 4 and all(type(n) is int for n in row["box"]),
+                "Describe the observation, dependencies, risk and native context")
+    while pending:
+        for name, row in list(pending.items()):
+            if not all(dep in signature for dep in row["depends"]):
+                continue
+            src = row["source"]
+            frame = decoded[src]
+            width, height = frame["size"]
+            x, y, w, h = row["box"]
+            require(0 <= x < x+w <= width and 0 <= y < y+h <= height, "Observation outside the current image")
+            pad = row["context"]
+            box = [max(0, x-pad), max(0, y-pad), min(width, x+w+pad), min(height, y+h+pad)]
+            boxes[name] = box
+            samples, _, _ = panel_samples(frame, box, 1, images)
+            if row["risk"] != "routine" or independent.intersection(row["depends"]):
+                independent.add(name)
+            facts = dict(common, name=name, region=row, size=frame["size"], format=frame["pixel_format"],
+                         color=colors[src],
+                         pixels=sources.digest(samples), depends=[signature[k] for k in row["depends"]],
+                         reference=inputs["reference"]["sha256"] if src == "reference" else None)
+            signature[name] = sources.digest(sources.record_content(facts))
+            del pending[name]
+            break
+        else:
+            raise ValueError("Observation dependencies form a cycle")
+    return signature, boxes, independent, decoded
+
+
+def panel_samples(frame, box, step, images):
+    x, y, end_x, end_y = box
+    n = images.PIXEL_CHANNELS[frame["pixel_format"]]
+    data = frame["pixels"]
+    stride = frame["size"][0] * n
+    rows = range(y, end_y, step)
+    columns = range(x, end_x, step)
+    if step == 1:
+        samples = b"".join(data[i*stride+x*n:i*stride+end_x*n] for i in rows)
+    else:
+        samples = b"".join(data[i*stride+j*n:i*stride+(j+1)*n] for i in rows for j in columns)
+    return samples, [len(columns), len(rows)], n
+
+
+def prepare_observations(root, request, images, pixels, findings, sources):
+    """Return observation work only. No verdict or approval can be carried by a packet."""
+    import tempfile
+    from pathlib import Path
+
+    require = sources.require
+    require(set(request) in ({"action", "inputs"}, {"action", "inputs", "prior"}), "Use a separate analysis request")
+    inputs = request["inputs"]
+    keys, boxes, independent, decoded = observation_scope(root, inputs, images, pixels, findings, sources)
+    reused = {}
+    if "prior" in request:
+        previous = visual_record(root, request["prior"], "observation evidence", findings, sources)
+        require(set(previous) == {"kind", "inputs", "observations", "reviewer"}
+                and previous["kind"] == "region-observations" and sources.identifier(previous["reviewer"])
+                and isinstance(previous["observations"], dict), "Only regional observations support analysis reuse")
+        old, _, _, _ = observation_scope(root, previous["inputs"], images, pixels, findings, sources)
+        for name, note in previous["observations"].items():
+            require(name in old and isinstance(note, dict) and set(note) == {"signature", "verified", "observation"}
+                    and note["signature"] == old[name] and type(note["verified"]) is bool
+                    and sources.identifier(note["observation"]), "Invalid or substituted observation evidence")
+        for name in keys:
+            note = previous["observations"].get(name)
+            if (name not in independent and note and note["verified"] and note["signature"] == keys[name]
+                    and all(k in reused for k in inputs["regions"][name]["depends"])):
+                reused[name] = note["observation"]
+
+    directory = sources.local_path(root, sources.INDEX + "/review-inputs", "observation inputs")
+    directory.mkdir(parents=True, exist_ok=True)
+
+    def store(name, data):
+        path = directory / (sources.digest(data) + name)
+        with tempfile.TemporaryDirectory(dir=directory) as tmp:
+            file = Path(tmp) / "prepared"
+            file.write_bytes(data)
+            sources.publish_file(path, file)
+        return sources.file_pin(root, path.relative_to(root).as_posix(), "review input")
+
+    evidence = store(".json", sources.record_content(dict(inputs=inputs, signatures=keys, prior=request.get("prior"))))
+
+    def crop(src, box, step=1):
+        frame = decoded[src]
+        raw, size, channels = panel_samples(frame, box, step, images)
+        return store(".png", pixels.encode_png(frame, size, raw, channels, images))
+
+    regions = inputs["regions"]
+    needed = [k for k in keys if k not in reused]
+    width, height = decoded["candidate"]["size"]
+    overview = crop("candidate", [0, 0, width, height], max(1, (max(width, height)+255)//256)) if needed else None
+    crops = {k: crop(regions[k]["source"], boxes[k]) for k in needed}
+
+    def packet(names, attachments, scoped=False):
+        files = list({f["sha256"]: f for f in attachments}.values())
+        body = dict(evidence=evidence, questions={k: regions[k]["question"] for k in names},
+                    independent=sorted(independent.intersection(names)), attachments=files)
+        if scoped and names:
+            body.update(overview=overview["sha256"], crops={k: v["sha256"] for k, v in crops.items()})
+        payload = len(sources.record_content(body))
+        media = sum(sources.file_path(root, pin["path"], "packet image").stat().st_size for pin in files)
+        return dict(request=body, payload_bytes=payload, attachment_bytes=media, total_bytes=payload+media,
+                    attachments=len(files), planned_calls=int(bool(names)) + int(bool(body["independent"])), tokens=None)
+
+    full = packet(list(keys), [inputs["reference"], inputs["candidate"]])
+    adaptive = packet(needed, [overview, *crops.values()] if needed else [], scoped=True)
+    return dict(kind="review-preparation", signatures=keys, reused=reused, required=needed, full=full, adaptive=adaptive,
+                recommended="adaptive" if (adaptive["planned_calls"], adaptive["total_bytes"]) <=
+                (full["planned_calls"], full["total_bytes"]) else "full",
+                independent=sorted(independent), evidence=evidence, promotable=False,
+                fresh_checks=["target", "seam", "neighbors", "full-frame", "thumbnail", "regressions", "pixels", "owner"])

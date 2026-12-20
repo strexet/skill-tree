@@ -103,3 +103,11 @@ For provider repairs use the plan change request verbatim as the prompt. The sel
 On the indexed repair plan, optional `coverage` pins a native grayscale PNG with zero weight outside the allowed pixels. For a provider repair selection include the exact returned `image` pin alongside attempt, request digest and output index. Direct local candidates and provider outputs use the same protected compositor. Replay verifies the pinned result against the same composition. Return clipping and seam defects for mask review. Retain the rejected attempt and approved base. Require fresh target, seam, neighbors, entire frame, thumbnail, prior fixes and owner checks.
 
 For sequence provider work, run `--recover-sequence` with `action` set to `plan-repair` on the localized edits before generation. Supply the returned plan per drawing to the provider. Run `repair` on the same inputs with the recorded provider selections. The final sequence revision also binds returned evidence.
+
+## Preparing a focused observation request
+
+Before final review use `--review-art` with action `prepare-observations`. In `inputs` record asset, view, scope, model, prompt, target use, reference and candidate pins, and a binary mask pin or null. Key regions by name. Give each a source, native box, context in pixels, question, risk and a list of dependencies under `depends`. Declare every visual dependency, including lighting and interacting features.
+
+For a later pass supply an optional `prior` pin to a record of kind `region-observations` with the original inputs, reviewer and observations by name. Record the original region signature, a verified boolean and a concrete observation per region. Never put verdicts or approvals in the record. Use routine risk for an independent, clearly visible detail. Route identity, ambiguous or conflict risk through independent comparison.
+
+Send only the chosen request and named attachments. Use the evidence pin for full context on demand. Compare full and adaptive payloads and attachment bytes before selecting a request. Call counts are plans and missing token counts remain unknown. Always perform fresh final whole-frame, local, regression and protected sample checks and obtain owner approval.
