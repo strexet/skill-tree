@@ -68,7 +68,7 @@ Use creation with declared changes for a new pose or costume. Include the subjec
 
 For concepts, pass the returned refinement specification unchanged. The selected draft becomes the base. Original subject views follow the base. The `subject_evidence` handoff contains the brief pin, profile digest, required names and source view pins for downstream reference consumers. Selection grants no artistic approval.
 
-For a fixed-camera style trial or transfer, provide `subject_origin` as the original brief pin and `subject_base` as the exact selected provider output. Keep the original subject and camera. Declare only surface treatments and supply scoped style approval for transfer. Do not copy identity or composition from the style sample.
+For a fixed-camera style trial or transfer, provide `subject_origin` as the original brief pin and `subject_base` as the exact selected provider output or the indexed asset and revision of a promoted edit. Standalone review resolves the recorded subject from the pinned working image even when the request omits the revision. Keep the original subject and camera. Declare only surface treatments and supply scoped style approval for transfer. Do not copy identity or composition from the style sample.
 
 Include `scene` in the final checks for subject refinement and style. Bind `image_sha256` and `profile_sha256`. Under `observations` record readability at display size, occlusion, lighting, contact, style and each required `trait:<name>`. Each entry contains a result and a specific observation. Retain the draft only after every required check passes. A hidden trait needs further evidence.
 

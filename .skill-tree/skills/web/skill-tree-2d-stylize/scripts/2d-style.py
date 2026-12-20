@@ -55,10 +55,14 @@ def operate(root, request, provider, images, findings, sources):
         forbidden = {"identity", "pose", "camera"} | {r["trait"].casefold() for r in profile["traits"]}
         sources.require(not forbidden.intersection(k.strip().casefold() for k in selected),
                         "Style transfer cannot change subject traits, pose or camera")
-        previous, _ = provider.selected_output(root, request["subject_base"], images, findings, sources)
-        sources.require(request["subject_base"]["image"] == request["base"]
-                        and (previous["brief"] or previous.get("subject_origin")) == origin,
-                        "Style base must trace back to the original subject")
+        selection = request["subject_base"]
+        if isinstance(selection, dict) and set(selection) == {"asset", "revision"}:
+            previous_origin = provider.indexed_subject(root, selection, request["base"], sources)
+        else:
+            previous, _ = provider.selected_output(root, selection, images, findings, sources)
+            sources.require(selection["image"] == request["base"], "Use the selected provider image")
+            previous_origin = previous["brief"] or previous.get("subject_origin")
+        sources.require(previous_origin == origin, "Style base must trace back to the original subject")
         evidence["subject_evidence"] = provider.carry_subject(spec, brief, origin)
         if mode == "transfer":
             spec["style_approval"] = request["approval"]

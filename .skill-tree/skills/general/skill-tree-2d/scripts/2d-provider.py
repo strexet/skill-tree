@@ -749,9 +749,46 @@ def selected_output(root, item, images, findings, sources):
     return record["request"], facts
 
 
+def indexed_subject(root, selection, base, sources):
+    """Match the selected revision, exact image and pinned original brief."""
+    entry = sources.reopen(root, selection)
+    record = entry["record"]
+    image = record["image"]
+    sources.require(entry["reproducible"] and record["status"] in ("accepted", "working")
+                    and image["sha256"] == base["sha256"]
+                    and sources.file_path(root, image["path"], "indexed image").samefile(
+                        sources.file_path(root, base["path"], "working base")),
+                    "Select the exact reproducible subject revision")
+    origins = [item["file"] for item in record["inputs"] if item["role"] == "subject-origin"]
+    sources.require(len(origins) == 1, "Use a single recorded subject origin")
+    return origins[0]
+
+
 def managed_origin(root, base, sources):
-    """Resolve the actual recorded output before deriving a new scene or style."""
+    """Resolve provider outputs and promoted edits even without a revision hint."""
     path = sources.file_path(root, base["path"], "working base")
+    origin = provider_origin(root, base, path, sources)
+    # Strict edits and assemblies have their own paths. Broad edits can also
+    # share a retained blob. Inspect metadata only until the exact path matches.
+    index = sources.local_path(root, sources.INDEX + "/revisions", "revision index")
+    for item in index.glob("*/*.json"):
+        sources.require(not item.is_symlink() and not item.parent.is_symlink(), "Invalid revision index link")
+        record = sources.object_record(item.read_bytes(), "indexed revision")
+        if record.get("status") not in ("accepted", "working") or not any(
+                ref.get("role") == "subject-origin" for ref in record.get("inputs", [])):
+            continue
+        indexed = sources.local_path(root, record["image"]["path"], "indexed image")
+        if not indexed.is_file() or not indexed.samefile(path):
+            continue
+        selection = {key: record[key] for key in ("asset", "revision")}
+        sources.require(sources.revision_file(root, **selection) == item, "Mismatched indexed revision")
+        actual = indexed_subject(root, selection, base, sources)
+        sources.require(origin is None or actual == origin, "Conflicting subject origins for one image")
+        origin = actual
+    return origin
+
+
+def provider_origin(root, base, path, sources):
     attempts = sources.local_path(root, ATTEMPTS, "provider storage")
     if not attempts.is_dir():
         return None

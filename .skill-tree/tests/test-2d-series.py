@@ -162,6 +162,36 @@ class LikenessTests(helpers["ArtCase"]):
         decision = edit("review", plan=plan, subject_review=self.write("retained", report))
         self.assertEqual(decision["blockers"], ["visual-review", "owner-whole-image-approval"])
 
+    def test_promoted_repair_keeps_subject_without_optional_revision(self):
+        self.setup_subject()
+        repaired = self.write("repair.png", helpers["PNG"](8, 6, [([2, 1, 4, 5], [4, 51, 100, 255])]))
+        ref = dict(asset="cat", revision="fixed")
+        self.call("sources", dict(ref, status="accepted", target_use="card", image=repaired["path"],
+                  inputs=[dict(role="subject-origin", path=self.origin["path"])]), 0, "register")
+        gate = dict(mode="broad", asset="cat", view="front", target_use="card", brief="initial",
+                    revision="v3", base=repaired, candidate=self.base,
+                    change=dict(previous_brief="b0", properties=["costume"], reason="new look"))
+        self.assertIn("subject-likeness", self.call("review-art", gate)["blockers"])
+        style = dict(mode="trial", base=repaired, subject="cat", camera="front",
+                     scope=dict(apply=dict(color=dict(region="coat", treatment="pale")), exclude=["pose"]))
+        alias = dict(repaired, path="REPAIR.png")
+        if not (self.root/alias["path"]).exists():
+            (self.root/alias["path"]).hardlink_to(self.root/repaired["path"])
+        self.assertIn("subject-likeness", self.call("review-art", dict(gate, base=alias))["blockers"])
+        self.call("style", dict(style, base=alias, camera="back"), 2)
+        self.call("style", style, 2)
+        bound = dict(style, subject_base=ref, subject_origin=self.origin)
+        self.call("style", dict(bound, camera="back"), 2)
+        self.call("style", dict(bound, scope=dict(apply=dict(fang=dict(region="teeth", treatment="remove")),
+                                                  exclude=["pose"])), 2)
+        self.call("style", dict(bound, subject_base=dict(ref, revision="unrelated")), 2)
+        spec = self.call("style", bound)["spec"]
+        self.assertEqual(self.call("style", dict(bound, base=alias))["spec"]["subject_origin"], self.origin)
+        self.assertEqual(spec["subject_origin"], self.origin)
+        self.assertEqual([x["role"] for x in spec["images"]], ["base", "subject"])
+        self.write("origin.json", {})
+        self.call("style", bound, 2)
+
     def test_object_regression(self):
         self.setup_subject("bottle", "label")
         previous = None
