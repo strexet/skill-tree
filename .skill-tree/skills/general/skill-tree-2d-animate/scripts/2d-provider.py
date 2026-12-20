@@ -98,7 +98,11 @@ def normalize(root, spec, images, findings, sources):
     route = spec.get("route", "auto")
     sources.require(route in ("auto", inferred) and inferred in provider["routes"],
                     f"The selected provider does not support the required {inferred} route")
+    subject_inputs = [r for r in ordered if r["role"] == "subject"]
     brief = spec.get("brief")
+    if subject_inputs:
+        sources.require(brief is not None and all("crop" not in r for r in subject_inputs),
+                        "Subject inputs require the complete inspected views and ready brief")
     if brief is not None:
         record = findings.json_record(root, brief, "art brief", sources)
         sources.require(record.get("kind") == "2d-art-brief" and record.get("ready") is True
@@ -108,6 +112,20 @@ def normalize(root, spec, images, findings, sources):
                         "The ready brief requires ordered reference roles")
         expected = [(item.get("role"), item.get("sha256")) for item in references if "path" in item]
         supplied = [(item["role"], item.get("source", item["file"])["sha256"]) for item in ordered]
+        subjects = [item for item in references if item.get("role") == "subject"]
+        if subjects or "subject_profile" in record:
+            profile = record.get("subject_profile")
+            sources.require(subjects and isinstance(profile, dict) and not profile.get("questions")
+                            and profile.get("sha256") == sources.digest(sources.record_content(
+                                {k: v for k, v in profile.items() if k != "sha256"}))
+                            and isinstance(profile.get("images"), list)
+                            and all(isinstance(p, dict) for p in profile["images"])
+                            and [(p.get("path"), p.get("sha256")) for p in profile["images"]]
+                            == [(p.get("path"), p.get("sha256")) for p in subjects]
+                            == [(r["file"]["path"], r["file"]["sha256"]) for r in subject_inputs],
+                            "Provider requires the current inspected subject profile")
+            for ref in subjects:
+                findings.pinned(root, {k: ref[k] for k in ("path", "sha256")}, "subject reference", sources)
         route_base = record.get("route", {}).get("source_sha256")
         sources.require(supplied == expected and (route_base is None or ("base", route_base) in supplied),
                         "Provider images differ from the ordered inputs of the ready brief")

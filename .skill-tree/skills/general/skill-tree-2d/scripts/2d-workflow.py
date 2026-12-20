@@ -278,7 +278,7 @@ def run_operation(argv=None):
 
             def reopen_creation(saved):
                 return load_resource("2d-brief").open_brief(
-                    root, {}, saved, "create", route, load_resource("2d-canon").resolve, sources)
+                    root, {}, saved, "create", route, load_resource("2d-canon").resolve, sources, load_resource)
 
             response = load_resource("2d-concepts").develop(
                 root, request, load_resource("2d-provider"), load_resource("2d-images"),
@@ -332,7 +332,7 @@ def run_operation(argv=None):
                 saved = object_record(file_path(root, args.resume, "saved session").read_bytes(), "saved session")
             if args.brief:
                 response = load_resource("2d-brief").open_brief(
-                    root, request, saved, args.operation, route, load_resource("2d-canon").resolve, sources)
+                    root, request, saved, args.operation, route, load_resource("2d-canon").resolve, sources, load_resource)
             elif args.canon:
                 require(args.operation is None, "Select visual canon separately from a stage handoff")
                 canon = load_resource("2d-canon")

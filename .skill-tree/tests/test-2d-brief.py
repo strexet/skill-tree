@@ -56,6 +56,111 @@ class BriefTests(unittest.TestCase):
                 "scope": {"allowed": ["eyes and cheek locks"], "protected": ["collar", "scales", "chest"],
                           "criterion": "Iris color matches the reference and the cheek locks retain their shape."}}
 
+    def subject_request(self, names):
+        from runpy import run_path
+        fixture = run_path(str(ROUTER.with_name("2d-regression.py")))["fixture_image"]
+        raw = fixture(8, 8)
+        (self.root / "subject.png").write_bytes(raw)
+        rows = [dict(trait=k, value=v, region=[1, 0, 3, 4], side="none", visibility="visible",
+                     confidence="high", importance=3, kind="identity", adaptation="round the outline")
+                for k, v in names.items()]
+        view = dict(image_sha256=hashlib.sha256(raw).hexdigest(), view="front",
+                    orientation="normal", observations=rows)
+        return dict(intent=dict(self.intent, operation="create"), revision="b1", direction=self.direction,
+                    references=[dict(role="subject", path="subject.png")],
+                    scope=dict(criterion="Keep the distinctive outline."), likeness=dict(views=[view]))
+
+    def test_subject_profile_and_reopen(self):
+        request = self.subject_request(dict(ear="folded tip", fang="single tooth", markings="uneven stripes",
+                                            gaze="half closed", light="blue rim"))
+        rows = request["likeness"]["views"][0]["observations"]
+        rows[0]["side"] = "left"
+        rows[3]["kind"], rows[4]["kind"] = "expression", "lighting"
+        request["likeness"]["owner_cues"] = {"fang": "single tooth"}
+        brief = self.run_brief(request, "--operation", "create", "--save", "inspected.json")
+        self.assertTrue(brief["ready"])
+        profile = brief["subject_profile"]
+        self.assertEqual(profile["mode"], "recognizable")
+        self.assertEqual(profile["traits"][0]["trait"], "fang")
+        self.assertEqual([r["trait"] for r in profile["traits"] if r["required"]], ["fang", "ear", "markings"])
+        self.assertNotIn("blue rim", brief["draft_prompt"])
+        self.assertIn("subject left", brief["draft_prompt"])
+        self.assertEqual(self.run_brief({}, "--resume", "inspected.json"), brief)
+        (self.root / "subject.png").write_bytes(b"replaced")
+        self.run_brief({}, "--resume", "inspected.json", expected=2)
+
+    def test_subject_inspection_modes_and_conflicts(self):
+        request = self.subject_request(dict(neck="short", shoulders="sloping", closure="ceramic",
+                                            label="octagonal", vane="off-center notch"))
+        rows = request["likeness"]["views"][0]["observations"]
+        rows[0]["importance"], rows[1]["importance"], rows[2]["importance"] = 1, 2, 4
+        for mode, count in [("loose", 1), ("recognizable", 3), ("close", 4), ("faithful", 5)]:
+            request["likeness"]["mode"] = mode
+            profile = self.run_brief(request)["subject_profile"]
+            self.assertEqual(sum(r["required"] for r in profile["traits"]), count)
+        draft = self.run_brief(dict(request, likeness={}))
+        self.assertFalse(draft["ready"])
+        self.assertEqual(draft["subject_profile"]["images"][0]["size"], [8, 8])
+        request["likeness"]["owner_cues"] = {"closure": "cork"}
+        self.assertFalse(self.run_brief(request)["ready"])
+        rows[0]["region"] = [7, 1, 3, 4]
+        self.run_brief(request, expected=2)
+
+    def test_subject_roles_at_provider_entry(self):
+        request = self.subject_request(dict(ear="folded"))
+        brief = self.run_brief(request, "--save", "inspected.json")
+
+        def pin(name):
+            return dict(path=name, sha256=hashlib.sha256((self.root / name).read_bytes()).hexdigest())
+
+        def prepare(role, status):
+            spec = dict(provider=dict(id="fixture", routes=["image-conditioned"], settings=[]),
+                        prompt=brief["draft_prompt"], brief=pin("inspected.json"),
+                        images=[dict(role=role, file=pin("subject.png"))])
+            self.request_file.write_text(json.dumps(dict(action="prepare", attempt="test", spec=spec)))
+            result = subprocess.run([sys.executable, str(ROUTER), str(self.root), "--provider-run",
+                                     "--input", str(self.request_file)], text=True, capture_output=True)
+            self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+            return json.loads(result.stdout)
+        self.assertIn("error", prepare("style", 2))
+        self.assertEqual(prepare("subject", 0)["request"]["images"][0]["role"], "subject")
+
+    def test_unavailable_canon_source_blocks_only_established_properties(self):
+        request = self.subject_request(dict(material="felt", ear="folded"))
+        request["canon"] = dict(work="boat", period="sail", subject=dict(kind="character", id="merchant"),
+                                properties=["material", "ear"], records=["facts.json"])
+        fact = dict(property="material", value="brass", authority="accepted", decision="brass",
+                    source=dict(asset="merchant", revision="missing"))
+        (self.root / "facts.json").write_text(json.dumps(dict(kind="project-visual-facts", work="boat",
+                                                              revision="r1", facts=[fact])))
+        brief = self.run_brief(request)
+        self.assertFalse(brief["ready"])
+        self.assertTrue(any("material" in q for q in brief["questions"]))
+        self.assertNotIn("felt", brief["draft_prompt"])
+        self.assertIn("folded", brief["draft_prompt"])
+
+    def test_multiple_subject_views_and_canon(self):
+        request = self.subject_request(dict(ear="folded", eye="green", fang="visible", material="felt"))
+        view = request["likeness"]["views"][0]
+        rows = view["observations"]
+        rows[0]["side"], rows[2]["visibility"] = "left", "occluded"
+        view["orientation"] = "mirrored"
+        other = json.loads(json.dumps(view))
+        other["view"] = "profile"
+        other["observations"][1]["value"] = "blue"
+        request["likeness"]["views"].append(other)
+        request["references"] *= 2
+        request["canon"] = dict(work="boat", period="sail", subject=dict(kind="character", id="merchant"),
+                                properties=["material"], records=["facts.json"])
+        (self.root / "facts.json").write_text(json.dumps(dict(kind="project-visual-facts", work="boat",
+            revision="r1", facts=[dict(property="material", value="brass", authority="accepted", decision="d1")])))
+        brief = self.run_brief(request)
+        traits = {r["trait"]: r["status"] for r in brief["subject_profile"]["traits"]}
+        self.assertEqual(traits, dict(ear="unverified", eye="conflict", fang="unverified", material="canon-conflict"))
+        self.assertFalse(brief["ready"])
+        self.assertIn("brass", brief["draft_prompt"])
+        self.assertNotIn("felt", brief["draft_prompt"])
+
     def test_text_only_with_resolved_canon(self):
         context = {"work": "boat", "period": "sail", "subject": {"kind": "character", "id": "merchant"},
                    "properties": ["material"], "records": ["visual.json"]}

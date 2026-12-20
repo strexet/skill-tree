@@ -35,3 +35,29 @@ Use a binary permission mask and a separate grayscale coverage image. Zero cover
 ## Repeated image inputs
 
 One router operation can reuse up to 64 decoded inputs with a combined payload budget of 64 MiB. Every lookup reads the current file, checks the pin and validates all requested constraints. The byte digest covers embedded profiles, orientation and color metadata. Independent export verification reads the exported bytes. The router discards cached images on return or error.
+
+## Subject likeness
+
+For a request to render a specific subject, inspect the original images before drafting. Assign each view the `subject` role under brief references. Keep style, material, composition, donor and approved master references separate. Run the brief once to obtain the exact subject pins and native dimensions. The initial incomplete profile is an inspection request. The visual agent supplies the observations.
+
+First describe the silhouette, proportions and asymmetries. Inspect details at the requested display size. For an animal compare ear folds, eye shape, markings, exposed teeth and habitual gaze. For an object compare the outline, joins, closure, label geometry and wear. Name unfamiliar details directly. Distinguish stable structure from expression, camera pose and illumination. Compare additional views before resolving a hidden feature. Record anatomical sides from the subject perspective. With uncertain image orientation leave side-specific observations unverified.
+
+Add `likeness.views` in subject reference order. Each entry supplies `image_sha256`, a descriptive `view`, `orientation` (normal, mirrored or unknown) and `observations`. Use a native top-left rectangle [x, y, width, height]. An example observation follows.
+
+```json
+{
+  "trait": "ear fold",
+  "value": "tip folds forward",
+  "side": "left",
+  "region": [34, 20, 90, 75],
+  "kind": "identity",
+  "visibility": "visible",
+  "confidence": "high",
+  "importance": 4,
+  "adaptation": "enlarge the ear while retaining the fold"
+}
+```
+
+Use one stable trait name across views, matching the corresponding canon property. Use separate names for distinct asymmetric features. Side can be left, right, unknown or none. Visibility can be visible, partial, occluded or uncertain. Use high, medium or low confidence. For temporary observations use expression, pose, lighting or temporary as the kind. Record explicit owner instructions only in `likeness.owner_cues`, mapping trait names to requested values. Resolve disagreements with approved facts before dispatch.
+
+Rank importance from 1 to 4. Set `likeness.mode` to loose for critical traits only, recognizable for ranks 3 and 4 by default, close for ranks 2 through 4, or faithful for all supported traits. Review the compact prompt, submit the ready brief pin and keep the original ordered subject images in the provider request.
