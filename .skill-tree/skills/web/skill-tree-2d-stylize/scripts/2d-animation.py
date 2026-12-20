@@ -90,8 +90,44 @@ def reopen(root, pin, router, sources):
 
 
 def schedule(spec, timeline, method, sources):
-    sources.require(method == "keys", "Choose key generation")
-    return {str(rational(key["time"])): key.get("guide") for key in spec["keys"]}
+    sources.require(method in ("keys", "midpoint", "full"), "Choose keys, midpoint or full generation")
+    jobs = {str(rational(key["time"])): key.get("guide") for key in spec["keys"]}
+    sources.require(all(isinstance(g, dict) and g.keys() <= {"pose", "trajectory", "visibility", "lighting",
+                        "contacts", "drawing", "edit"} for g in jobs.values()), "Invalid key guide")
+    if method == "keys":
+        return jobs
+    end = rational(spec["duration"])
+    times = [rational(slot["time"]) for slot in timeline["slots"]]
+    keys = [i for i, t in enumerate(times) if str(t) in jobs]
+    if spec["loop"]:
+        keys.append(len(times))
+        times.append(end)
+    sources.require(keys[-1] == len(times) - 1, "A finite action needs a final key or hold")
+    cuts = {rational(e["time"]) for e in spec["events"] if e["kind"] == "cut"}
+    for left, right in zip(keys, keys[1:]):
+        if right == left + 1:
+            continue
+        sources.require(times[right] % end not in cuts, "Do not generate across a cut")
+        # Work in unwrapped time so each wrap has a positive duration.
+        pending = [(left, right)]
+        while pending:
+            a, b = pending.pop()
+            if b <= a + 1:
+                continue
+            start, stop = times[a], times[b]
+            candidates = range(a + 1, b)
+            if method == "midpoint":
+                i = min(candidates, key=lambda n: abs(times[n] * 2 - start - stop))
+                candidates = [i]
+                pending.extend([(i, b), (a, i)])
+            bounds = [str(start), str(stop % end)]
+            for i in candidates:
+                weight = str((times[i] - start) / (stop - start))
+                jobs[str(times[i])] = dict(pose=f"Between {bounds[0]} and {bounds[1]} at fraction {weight}",
+                                            trajectory="Follow both bounding guides",
+                                            lighting="Preserve the planned light", visibility="Track occlusion",
+                                            contacts="Preserve timed support", bounds=bounds, fraction=weight)
+    return jobs
 
 
 def preflight(root, session, jobs, request, modules, sources):
@@ -107,12 +143,19 @@ def preflight(root, session, jobs, request, modules, sources):
     cost = len(jobs) * limits["unit_cost"]
     require(len(jobs) <= limits["calls"] and cost <= limits["budget"] and
             (cost == 0 or sources.identifier(limits["authorization"])), "Insufficient budget or spending permission")
+    if any(isinstance(g, dict) and "bounds" in g for g in jobs.values()):
+        capacity = request.get("max_inputs")
+        require(type(capacity) is int and capacity >= 3 + int("style" in request),
+                "Provider must support both bounds and original appearance")
     for guide in jobs.values():
         require(isinstance(guide, dict) and all(sources.identifier(guide.get(k)) for k in
                 ("pose", "trajectory", "lighting", "visibility", "contacts")), "Incomplete pose guide")
         if "drawing" in guide:
             findings.pinned(root, guide["drawing"], "guide", sources)
-    return dict(calls=len(jobs), cost=cost, times=list(jobs), revision=session["animation"]["revision"])
+    return dict(calls=len(jobs), cost=cost, times=list(jobs), revision=session["animation"]["revision"],
+                key_count=len(session["session"]["timeline"]["keys"]),
+                bounds={t: g["bounds"] for t, g in jobs.items() if "bounds" in g},
+                exposures=session["animation"]["frames"])
 
 
 def pose_brief(root, session, time, guide, request, router, load, modules, sources):
@@ -128,6 +171,9 @@ def pose_brief(root, session, time, guide, request, router, load, modules, sourc
         load("2d-style").operate(root, dict(style, base=base, subject=spec["subject"], camera=spec["camera"]),
                                  provider, images, findings, sources)
         refs.append(dict(role="style", path=style["sample"]["path"]))
+    for bound in guide.get("accepted_bounds", []):
+        sources.verify_source_image(root, bound["image"], "bounding drawing")
+        refs.append(dict(role="composition", path=bound["image"]["path"], note=bound["revision"]))
     if "drawing" in guide:
         refs.append(dict(role="composition", path=guide["drawing"]["path"]))
     change = guide.get("edit")
@@ -182,10 +228,35 @@ def produce(root, request, router, load, sources):
     sources.require(action in ("prepare", "claim", "record", "review", "reopen"), "Unknown animation action")
     time = str(rational(request.get("time")))
     sources.require(time in jobs, "Select a scheduled drawing")
-    guide = jobs[time]
+    resolved = {}
+
+    def resolve(t):
+        if t in resolved:
+            return resolved[t]
+        guide = jobs[t]
+        if "bounds" in guide:
+            parents = [resolve(parent) for parent in guide["bounds"]]
+            sources.require(all("accepted" in parent for parent in parents), "Review both bounding poses first")
+            guides = [jobs[parent] for parent in guide["bounds"]]
+            details = [" / ".join(g[k] for k in ("pose", "trajectory", "contacts", "visibility", "lighting"))
+                       for g in guides]
+            guide = dict(guide, accepted_bounds=[parent["accepted"] for parent in parents],
+                         trajectory="From " + details[0] + " to " + details[1])
+        operation = request if t == time else dict(request, action="reopen")
+        resolved[t] = draw_slot(root, session, t, guide, operation, router, load, modules, sources, estimate)
+        return resolved[t]
+
+    return resolve(time)
+
+
+def draw_slot(root, session, time, guide, request, router, load, modules, sources, estimate):
+    images, findings, provider = modules
+    action = request["action"]
     brief = pose_brief(root, session, time, guide, request, router, load, modules, sources)
     identity = dict(timeline=estimate["revision"], time=time, brief_sha256=fingerprint(brief, sources))
     directory = sources.local_path(root, sources.INDEX + "/poses/" + fingerprint(identity, sources), "pose")
+    if action == "reopen":
+        sources.require((directory / "brief.json").is_file(), "Review both bounding poses first")
     record = pose_record(root, directory, brief, request, modules, sources)
     sources.require(record["status"] != "stale", "Stale pose attempt")
     result = dict(estimate=estimate, provider=record, time=time)
@@ -207,5 +278,6 @@ def produce(root, request, router, load, sources):
         result["review"] = verdict
         if verdict["status"] == "passed":
             result["accepted"] = dict(image=image, revision=brief["revision"], time=time,
-                                      origin="edited" if guide.get("edit") else "generated", visual=visual)
+                                      origin="edited" if guide.get("edit") else "generated", visual=visual,
+                                      bounds=guide.get("bounds", []))
     return result
