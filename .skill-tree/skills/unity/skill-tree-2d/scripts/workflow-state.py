@@ -4106,7 +4106,22 @@ def completed_revalidation_handoff(store,root,gap,state,completed,candidates):
     handoff['retained_check_ids'] = list(kept)
     if not due:
         handoff.update(revalidation_guidance())
-    if not group or not due:
+        return handoff
+    # Keep check definitions and the persisted next action unchanged.
+    if store.run_id:
+        handoff['inspection'] = {
+            'command': 'run-check', 'run_id': store.run_id,
+            'input': {'action': 'inspect', 'task_id': task_id, 'check_id': due[0]['id']},
+        }
+        handoff['guidance'] = (
+            'Skip validation-preflight for completed tasks. After advance, use run-check with '
+            '--run-id from inspection.run_id and inspection.input for the first due check. '
+            'For each other due check, replace only check_id. Reconcile pending attempts before retrying.')
+    else:
+        handoff['guidance'] = (
+            'Skip validation-preflight for completed tasks. Reconcile pending attempts before '
+            'preparing any remaining checks with prepare-check.')
+    if not group:
         return handoff
     eligible = set(candidates) & set(run['admitted_task_ids']) & set(run['required_ids'])
     eligible &= set(run.get('admitted_groups',{}).get(group,[]))
@@ -14733,6 +14748,11 @@ def record_worker(store, state, payload, assignment, request):
             'checks': evidence, 'shared_inputs': shared}
 
 
+MANIFEST_ROUTING = (
+    'For manifest, omit --standalone. From the selected checkout root, use "manifest ." '
+    'to preview without writing. Add --apply only to save the manifest.')
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'release-run','satisfy-prerequisite','pending-revise','record-external-delivery'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','intake-prose-preview','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
@@ -14740,7 +14760,7 @@ def main(argv=None):
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
     parser.add_argument('--compact-receipts',type=Path,metavar='DIR',
                         help='Keep full output in DIR for refresh, index, runs or history. Use the same DIR for observation reads.')
-    parser.add_argument('--standalone',action='store_true',help='Use the canonical queue and selected checkout without attaching to a registered controller.')
+    parser.add_argument('--standalone',action='store_true',help='Use the canonical queue and selected checkout without attaching to a registered controller. '+MANIFEST_ROUTING)
     parser.add_argument('--preview',type=Path,help='Retained Force Process Preview JSON')
     parser.add_argument('--receipt',type=Path,help='Original Process Pending receipt JSON')
     parser.add_argument('--expected-preview-sha256',help='SHA-256 of the Preview accepted during plan review')
@@ -14848,6 +14868,8 @@ def dispatch_command(args):
             if args.run_id or args.names is not None or args.id or args.apply or not args.input:
                 raise WorkflowError('Pending revision requires queue-only input without a run or other selectors')
             args.standalone=True
+        if args.standalone and cmd == 'manifest':
+            raise WorkflowError(MANIFEST_ROUTING)
         if args.standalone and cmd in READ_ONLY_RUN_LISTINGS and not args.run_id:
             raise WorkflowError(f'The read-only {cmd} command needs no standalone routing; omit --standalone')
         if args.standalone and (cmd not in {'refresh','audit','satisfy-prerequisite','pending-revise','intake','capture-error','process','start','begin','implemented','prepare-check',
