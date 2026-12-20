@@ -4098,15 +4098,18 @@ def publication_complete(record):
         return record.get('local_target_sync', {}).get('status') == 'synchronized'
     return record['status'] == 'pr-ready' and not record['authorization'].get('merge')
 
-def wait_for_ready_installation(store, wf):
+def wait_for_publication_installation(store, wf, command):
     """Wait before reading the publication or acquiring either writer lock."""
     lock = store.base / 'installation/.install-lock'
     deadline = ws.monotonic() + ws.METADATA_LOCK_WAIT_SECONDS
     while lock.exists():
         remaining = deadline - ws.monotonic()
         if remaining <= 0:
-            raise wf.InstallationLockBusy(
-                'Installation lock exists. Refresh the provider snapshot and retry ready after release.')
+            if command == 'ready':
+                raise wf.InstallationLockBusy(
+                    'Installation lock exists. Refresh the provider snapshot and retry ready after release.')
+            wf.check_installation_lock(store)
+            return
         ws.sleep(min(0.1, remaining))
 
 
@@ -4126,6 +4129,7 @@ def main(argv=None):
 def dispatch(args):
     action = None
     publication_id = None
+    installation_recovery = None
     try:
         payload=json.loads(args.input.read_text());root=args.root.resolve()
         if not isinstance(payload,dict):raise ReviewError('Publication requests require an object')
@@ -4209,8 +4213,15 @@ def dispatch(args):
                 directory = wf.compact_receipt_directory(args.compact_receipts)
             store = (wf.Store(canonical,allow_unselected=True,neutral=True) if explicit_source
                      else wf.Store(root,allow_unselected=True))
-            if args.command == 'ready' and snapshot.get('state') == 'OPEN':
-                wait_for_ready_installation(store, wf)
+            if args.command == 'observe' and snapshot.get('state') == 'MERGED':
+                installation_recovery = (
+                    'After release, refresh the provider snapshot. Verify the same merged PR, source head, '
+                    'target and merge commit. Retry only observe for the original publication. Never repeat the merge.')
+            if installation_recovery or (args.command == 'ready' and snapshot.get('state') == 'OPEN'):
+                wait_for_publication_installation(store, wf, args.command)
+            # An explicit writer budget keeps queue contention bounded but refuses a new
+            # installation immediately instead of waiting again under the publication lock.
+            writer_options = {'wait_seconds': ws.METADATA_LOCK_WAIT_SECONDS} if installation_recovery else {}
             cleanup_run_id = None
             source_checkout = None
             with ws.publication_lock(root, snapshot.get('remote','origin'),
@@ -4269,7 +4280,7 @@ def dispatch(args):
                     inspected_carrier=_retire_review_hook_references(store,json.loads(prior.read_text()),snapshot) if prior.exists() else None
                     if inspected_carrier:
                         wf.prepare_hook_admission(store,chain_ids=inspected_carrier.get('hook_chains',[]))
-                with store.lock():
+                with store.lock(**writer_options):
                     if not args.publication_id and select_publication(store, snapshot, args.command, payload) != key:
                         raise ReviewError('Publication selection changed before the writer')
                     relative='.skill-tree/history/publications/pub-'+key+'.json';path=store.owned(relative)
@@ -4410,7 +4421,7 @@ def dispatch(args):
                                           (retained.get('status') in {'prepared', 'retryable'} and
                                            retained.get('authorization', {}).get('target_head')
                                            == result['local_target_sync']['local_head'])))
-                with store.lock():
+                with store.lock(**writer_options):
                     if not args.publication_id and select_publication(store, snapshot, args.command, payload) != key:
                         raise ReviewError('Publication selection changed before recording the result')
                     current_hash = hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
@@ -4528,6 +4539,8 @@ def dispatch(args):
         print(json.dumps(exc.result,ensure_ascii=False));return 2
     except (ReviewError,ws.RunError,OSError,ValueError,KeyError,subprocess.TimeoutExpired) as exc:
         details = ws.lock_error_details(exc,args.command,action=action)
+        if installation_recovery and details.get('lock', {}).get('kind') == 'installation':
+            details['installation_recovery'] = installation_recovery
         if publication_id and details.get('lock', {}).get('kind') == 'queue-writer':
             if handoff := merge_confirmation_handoff(publication_id, payload):
                 details['merge_confirmation'] = handoff
