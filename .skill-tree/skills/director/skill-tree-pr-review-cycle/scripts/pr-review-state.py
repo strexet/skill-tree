@@ -3408,6 +3408,15 @@ def publication_operation(root, record, snapshot, key, request, result=None):
         if pair and snapshot.get('state') == 'OPEN' and any(snapshot.get(k) != pair[k] for k in ('head', 'base_oid', 'target_branch')):
             raise ReviewError('The prepared merge pair changed. Review the current head and base before another operation.')
     operations = record['operations']
+    if isinstance(request, dict) and request.get('action') == 'push' and result is not None:
+        head = request.get('head', request.get('expected_head'))
+        ref = request.get('source_ref', request.get('ref'))
+        if key not in operations:
+            raise ReviewError('Push confirmation requires the original prepared operation')
+        if (not isinstance(result, dict) or not head or result.get('head') != head
+                or ref and result.get('ref', ref) != ref
+                or snapshot.get('pr') and snapshot.get('head') != head):
+            raise ReviewError('Push confirmation differs from the original source head or ref')
     if not isinstance(request, dict) or request.get('action') != 'create-pr':
         if creation_observation_handoff(record) and key not in operations:
             raise ReviewError(_OBSERVE_CREATED_PR)
@@ -4217,6 +4226,12 @@ def dispatch(args):
                 installation_recovery = (
                     'After release, refresh the provider snapshot. Verify the same merged PR, source head, '
                     'target and merge commit. Retry only observe for the original publication. Never repeat the merge.')
+            elif action == 'push' and payload.get('result') is not None:
+                installation_recovery = (
+                    'After release, verify the published source ref and head with the provider. '
+                    'For an existing PR, refresh the same open PR. Match the original publication, key and request. '
+                    'Retry only local operation with the saved result if still prepared. '
+                    'Skip identical confirmed results. Stop on any mismatch. Never repeat the push.')
             if installation_recovery or (args.command == 'ready' and snapshot.get('state') == 'OPEN'):
                 wait_for_publication_installation(store, wf, args.command)
             # An explicit writer budget keeps queue contention bounded but refuses a new
