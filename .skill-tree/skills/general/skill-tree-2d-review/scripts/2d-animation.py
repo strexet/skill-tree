@@ -214,6 +214,77 @@ def pose_record(root, directory, brief, request, modules, sources):
     return record
 
 
+def dependencies(root, request, session, jobs, findings, sources):
+    """Fingerprint the actual drawing tree separately from projections and exposure timing."""
+    pins = request.get("dependencies", {})
+    require = sources.require
+    require(isinstance(pins, dict) and pins.keys() <= {"motion_plan", "narrative", "masks", "paired_views",
+            "references", "export_settings"}, "Invalid animation dependency set")
+    for name in ("motion_plan", "narrative"):
+        if name in pins:
+            findings.pinned(root, pins[name], name, sources)
+    for name in ("references", "masks", "paired_views"):
+        group = pins.get(name, {})
+        require(isinstance(group, dict) and all(sources.identifier(k) for k in group), "Name each dependency")
+        for key, pin in group.items():
+            require(name != "masks" or key in jobs, "Select a scheduled time for each mask")
+            findings.pinned(root, pin, name, sources)
+    settings = pins.get("export_settings", {})
+    require(isinstance(settings, dict), "Supply export settings as an object")
+    spec = session["session"]["timeline"]
+    shared = {k: v for k, v in session.items() if k not in ("session", "animation")}
+    shared["intent"] = {k: v for k, v in session["session"].items() if k != "timeline"}
+    shared["scene"] = {k: spec[k] for k in ("shot", "layer", "camera", "subject", "events")}
+    shared["inputs"] = {k: pins.get(k) for k in ("motion_plan", "narrative", "references")}
+    shared["style"] = request.get("style")
+    shared["provider"] = request["provider"]
+    common = fingerprint(shared, sources)
+    keys = {str(rational(k["time"])): k for k in spec["keys"]}
+    drawings = {}
+    # schedule emits key poses and then children in dependency order.
+    for t, guide in jobs.items():
+        parents = {p: drawings[p] for p in guide.get("bounds", [])}
+        data = dict(common=common, time=t, key=keys.get(t), guide=guide, parents=parents,
+                    mask=pins.get("masks", {}).get(t))
+        drawings[t] = fingerprint(data, sources)
+    paired = {view: {t: fingerprint([view, pin, token], sources) for t, token in drawings.items()}
+              for view, pin in pins.get("paired_views", {}).items()}
+    times = sorted(drawings, key=rational)
+    windows = {}
+    for i, t in enumerate(times):
+        neighbors = [times[j % len(times)] for j in (i-1, i, i+1) if spec["loop"] or 0 <= j < len(times)]
+        windows[t] = fingerprint([[drawings[n], {v: p[n] for v, p in paired.items()}] for n in neighbors], sources)
+    playback = fingerprint([session["animation"], windows], sources)
+    return dict(drawings=drawings, paired_views=paired, findings=windows, playback=playback,
+                export=fingerprint([playback, settings], sources))
+
+
+def checkpoint(root, request, graph, findings, sources):
+    old = {}
+    if "previous" in request:
+        previous = findings.json_record(root, request["previous"], "animation checkpoint", sources)
+        sources.require(previous.get("kind") == "animation-checkpoint" and isinstance(previous.get("graph"), dict),
+                        "Supply a prior animation checkpoint")
+        expected = sources.INDEX + "/checkpoints/" + fingerprint(previous, sources) + ".json"
+        sources.require(request["previous"]["path"] == expected, "Use the immutable checkpoint location")
+        old = previous["graph"]
+
+    def changed(before, after):
+        return sorted((t for t in before.keys() | after.keys() if before.get(t) != after.get(t)), key=rational)
+
+    changes = {k: changed(old.get(k, {}), graph[k]) for k in ("drawings", "findings")}
+    pairs = old.get("paired_views", {})
+    changes["paired_views"] = {v: changed(pairs.get(v, {}), graph["paired_views"].get(v, {}))
+                               for v in pairs.keys() | graph["paired_views"].keys()}
+    changes.update({k: old.get(k) != graph[k] for k in ("playback", "export")})
+    record = dict(kind="animation-checkpoint", session=request["session"], graph=graph,
+                  dependencies=request.get("dependencies", {}), provider=request["provider"],
+                  method=request.get("method", "keys"), style=request.get("style"))
+    path = sources.INDEX + "/checkpoints/" + fingerprint(record, sources) + ".json"
+    sources.publish_record(sources.local_path(root, path, "checkpoint"), record)
+    return dict(checkpoint=sources.file_pin(root, path, "checkpoint"), invalidated=changes, graph=graph)
+
+
 def produce(root, request, router, load, sources):
     """Prepare a pinned host request. Only the external host can actually dispatch."""
     modules = load("2d-images"), load("2d-findings"), load("2d-provider")
@@ -223,8 +294,11 @@ def produce(root, request, router, load, sources):
     jobs = schedule(spec, session["animation"], request.get("method", "keys"), sources)
     estimate = preflight(root, session, jobs, request, modules, sources)
     action = request.get("action")
+    graph = dependencies(root, request, session, jobs, findings, sources)
     if action == "estimate":
         return estimate
+    if action == "checkpoint":
+        return checkpoint(root, request, graph, findings, sources)
     sources.require(action in ("prepare", "claim", "record", "review", "reopen"), "Unknown animation action")
     time = str(rational(request.get("time")))
     sources.require(time in jobs, "Select a scheduled drawing")
@@ -243,23 +317,35 @@ def produce(root, request, router, load, sources):
             guide = dict(guide, accepted_bounds=[parent["accepted"] for parent in parents],
                          trajectory="From " + details[0] + " to " + details[1])
         operation = request if t == time else dict(request, action="reopen")
-        resolved[t] = draw_slot(root, session, t, guide, operation, router, load, modules, sources, estimate)
+        resolved[t] = draw_slot(root, session, t, guide, operation, router, load, modules, sources, estimate,
+                                graph["drawings"][t])
         return resolved[t]
 
     return resolve(time)
 
 
-def draw_slot(root, session, time, guide, request, router, load, modules, sources, estimate):
+def draw_slot(root, session, time, guide, request, router, load, modules, sources, estimate, token):
     images, findings, provider = modules
     action = request["action"]
-    brief = pose_brief(root, session, time, guide, request, router, load, modules, sources)
-    identity = dict(timeline=estimate["revision"], time=time, brief_sha256=fingerprint(brief, sources))
-    directory = sources.local_path(root, sources.INDEX + "/poses/" + fingerprint(identity, sources), "pose")
+
+    def locate(revision):
+        source = dict(session, animation=dict(session["animation"], revision=revision))
+        brief = pose_brief(root, source, time, guide, request, router, load, modules, sources)
+        identity = dict(timeline=revision, time=time, brief_sha256=fingerprint(brief, sources))
+        path = sources.local_path(root, sources.INDEX + "/poses/" + fingerprint(identity, sources), "pose")
+        return brief, identity, path
+
+    brief, identity, directory = locate(token)
+    # Honor an outstanding dispatch from a pre-checkpoint session until that exact attempt is closed.
+    if not request.get("dependencies") and not (directory / "brief.json").exists():
+        existing = locate(estimate["revision"])
+        if (existing[2] / "brief.json").exists():
+            brief, identity, directory = existing
     if action == "reopen":
         sources.require((directory / "brief.json").is_file(), "Review both bounding poses first")
     record = pose_record(root, directory, brief, request, modules, sources)
     sources.require(record["status"] != "stale", "Stale pose attempt")
-    result = dict(estimate=estimate, provider=record, time=time)
+    result = dict(estimate=estimate, provider=record, time=time, drawing_token=token)
     if record["status"] != "succeeded":
         sources.require(action != "review", "Review a completed pose")
         return result

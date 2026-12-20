@@ -361,3 +361,36 @@ def operate(root, request, modules, sources):
         result["registered"] = register_promotion(root, plan, candidate, result_path, decision, decision_path,
                                                   sources)
     return result
+
+
+def repair_drawing(root, task, frame, view, revision, load, sources):
+    """Narrow an indexed Edit to a measured feature. Never promote a still separately."""
+    modules = tuple(load("2d-" + name) for name in
+                    ("images", "pixels", "findings", "art-review", "provider", "outpaint"))
+    images, pixels, findings = modules[:3]
+    require = sources.require
+    box = next((o["region"] for o in frame["observations"] if o["id"] == task["track"] and o["visible"]), None)
+    require(box is not None, "A repair requires a visible measured region")
+    mode = "insert" if "donor" in task else "repair"
+    spec = dict(mode=mode, base=task["base"], view=view, revision=revision, brief=revision,
+                change_request=task["reason"], destination={"mask": task["mask"]})
+    if "base_approval" in task:
+        spec["base_approval"] = task["base_approval"]
+    inputs = {k: task[k] for k in ("candidate", "provider", "fragment") if k in task}
+    if mode == "insert":
+        donor = task["donor"]
+        indexed(root, donor["revision"], {"accepted"}, sources)
+        record, _ = sources.read_revision(root, donor["revision"]["asset"], donor["revision"]["revision"])
+        sources.verified_whole_approval(root, record, task.get("donor_approval"))
+        spec.update(donor=donor, placement=task["placement"])
+    planned = operate(root, dict(action="plan", edit=revision, spec=spec), modules, sources)
+    plan = planned["plan"]
+    require(plan["base"]["image"] == frame["image"], "The edit base differs from the rejected drawing")
+    canvas = plan["protection"]["canvas"]
+    _, mask = pixels.read_mask(root, task["mask"], "repair mask", canvas, images, sources)
+    left, top, right, bottom = box
+    require(all(not value or left <= i % canvas[0] < right and top <= i // canvas[0] < bottom
+                for i, value in enumerate(mask)), "Mask outside the rejected feature")
+    result = operate(root, dict(action="compose", edit=revision, plan=planned["file"], **inputs), modules, sources)
+    require(result["protection"]["preserved"], "Protected samples changed")
+    return result
