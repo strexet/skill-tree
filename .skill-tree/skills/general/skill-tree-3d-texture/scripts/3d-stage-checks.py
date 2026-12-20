@@ -243,14 +243,22 @@ def motion_checks(observations, expected):
     return True
 
 
-def temporal_scope_valid(scope, clips, shots):
+def temporal_scope_valid(scope, clips, shots, space="blender"):
     """Validate the frozen coverage for a new live motion attempt."""
-    if not named_map(scope, {"views", "ranges"}) or not named_map(scope["views"], MOTION_VIEWS):
+    if (not named_map(scope, {"views", "ranges", "rigs", "regions"})
+            or not isinstance(scope["views"], dict) or not MOTION_VIEWS <= scope["views"].keys()
+            or not all(role.strip() for role in scope["views"])):
+        return False
+    regions = scope["regions"]
+    if (not isinstance(regions, list) or not regions
+            or not all(isinstance(region, str) and region.strip() for region in regions)
+            or len(set(regions)) != len(regions)):
         return False
     views = list(scope["views"].values())
     if not all(isinstance(view, str) and view in shots for view in views) or len(set(views)) != len(views):
         return False
-    if not named_map(scope["ranges"], clips):
+    if (not named_map(scope["ranges"], clips) or not named_map(scope["rigs"], clips)
+            or not all(valid_camera_rig(rig, scope["views"], space) for rig in scope["rigs"].values())):
         return False
     return all(named_map(span, {"start", "end", "fps", "loop"})
                and type(span["start"]) is int and type(span["end"]) is int and span["end"] > span["start"]
@@ -279,19 +287,59 @@ def video_timing(path, frames, fps):
         return False
 
 
-def camera_forward(camera):
-    if not named_map(camera, {"name", "forward"}) or not isinstance(camera["name"], str) or not camera["name"].strip():
-        return False
-    forward = camera["forward"]
-    return (isinstance(forward, list) and len(forward) == 3 and all(number(axis) and abs(axis) <= 1 for axis in forward)
-            and isclose(sum(axis * axis for axis in forward), 1, abs_tol=0.0001))
-
-
 def camera_dot(first, second):
     return sum(a * b for a, b in zip(first, second))
 
 
-def temporal_media(root, workshop, record, scope, artifacts, *, verify_media):
+def vector3(value, *, unit=False):
+    return (isinstance(value, list) and len(value) == 3 and all(number(v) for v in value)
+            and (not unit or isclose(hypot(*value), 1, abs_tol=1e-5)))
+
+
+def valid_camera_rig(rig, views, space):
+    """Use evaluated anatomical directions, independent of parent scale and screen order."""
+    if not named_map(rig, ("initial", "cameras")) or not named_map(rig["cameras"], views.values()):
+        return False
+    frame = rig["initial"]
+    if (not named_map(frame, ("space", "pose", "metres-per-unit", "origin", "right", "front", "floor-normal"))
+            or frame["space"] != space or not isinstance(frame["pose"], str) or not frame["pose"].strip()
+            or not number(frame["metres-per-unit"]) or frame["metres-per-unit"] <= 0
+            or not vector3(frame["origin"])):
+        return False
+    right, front, normal = axes = (frame["right"], frame["front"], frame["floor-normal"])
+    if (not all(vector3(axis, unit=True) for axis in axes)
+            or any(abs(camera_dot(axis, other)) > 1e-4 for i, axis in enumerate(axes) for other in axes[:i])):
+        return False
+    directions, names = {}, set()
+    for role, shot in views.items():
+        camera = rig["cameras"][shot]
+        if (not named_map(camera, ("name", "position", "z-axis", "up"))
+                or not isinstance(camera["name"], str) or not camera["name"].strip() or camera["name"] in names
+                or not vector3(camera["position"]) or not vector3(camera["z-axis"], unit=True)
+                or not vector3(camera["up"], unit=True) or abs(camera_dot(camera["up"], camera["z-axis"])) > 1e-4):
+            return False
+        names.add(camera["name"])
+        offset = [(a - b) * frame["metres-per-unit"] for a, b in zip(camera["position"], frame["origin"])]
+        distance = hypot(*offset)
+        if not isfinite(distance) or distance <= 1e-6:
+            return False
+        ray = [v / distance for v in offset]
+        # Blender looks down local -Z and Unity looks down local +Z.
+        aim = camera_dot(ray, camera["z-axis"]) * (1 if space == "blender" else -1)
+        if aim < .95 or any(camera_dot(ray, other) > .98 for other in directions.values()):
+            return False
+        directions[role] = ray
+        lateral, depth, height = (camera_dot(ray, axis) for axis in axes)
+        if ((role == "left" and lateral > -.9) or (role == "right" and lateral < .9)
+                or (role == "underside" and height > -.9)
+                or (role == "oblique" and min(abs(lateral), abs(depth)) < .35)):
+            return False
+    return (camera_dot(directions["left"], directions["right"]) <= -.75
+            and all(abs(camera_dot(directions["underside"], directions[side])) <= .75
+                    for side in ("left", "right")))
+
+
+def temporal_media(root, workshop, record, scope, artifacts, *, verify_media, gaps=None):
     """Bind each ordered video capture to the exact animated source and sampling grid."""
     blend = artifacts.get("blend")
     if (record.get("kind") != "temporal-motion-capture" or not blend
@@ -299,40 +347,47 @@ def temporal_media(root, workshop, record, scope, artifacts, *, verify_media):
             or not isinstance(record.get("scene"), str) or not record["scene"].strip()
             or record.get("clip") != artifacts["clip"]):
         return False
-    return ordered_playback(root, workshop, record.get("clips"), scope, artifacts, verify_media=verify_media)
+    return ordered_playback(root, workshop, record.get("clips"), scope, artifacts, verify_media=verify_media, gaps=gaps)
 
 
-def ordered_playback(root, workshop, sequences, scope, artifacts, *, verify_media):
+def ordered_playback(root, workshop, sequences, scope, artifacts, *, verify_media, space="blender", gaps=None):
     if not named_map(sequences, scope["ranges"]):
         return False
     used = {artifacts[shot]["sha256"] for shot in scope["views"].values()}
     for clip, rows in sequences.items():
         span = scope["ranges"][clip]
-        if not named_map(rows, {"action", "fps", "views"}) or rows["fps"] != span["fps"]:
+        rig = scope.get("rigs", {}).get(clip)
+        if (not valid_camera_rig(rig, scope["views"], space)
+                or not named_map(rows, {"action", "fps", "views", "initial"}) or rows["fps"] != span["fps"]
+                or rows["initial"] != rig["initial"]):
             return False
         if (not isinstance(rows["action"], str) or not rows["action"].strip()
                 or not named_map(rows["views"], scope["views"])):
             return False
         start, end = span["start"] * 4, span["end"] * 4
-        directions = {}
-        cameras = set()
+        coverage = {}
         for role, view in rows["views"].items():
-            if not named_map(view, {"shot", "camera", *MOTION_SAMPLE_STEP}) or view["shot"] != scope["views"][role]:
+            if not named_map(view, {"shot", *MOTION_SAMPLE_STEP}) or view["shot"] != scope["views"][role]:
                 return False
-            camera = view["camera"]
-            if not camera_forward(camera) or camera["name"] in cameras or any(
-                    camera_dot(camera["forward"], other) > 0.999 for other in directions.values()):
-                return False
-            cameras.add(camera["name"])
-            directions[role] = camera["forward"]
+            camera = rig["cameras"][view["shot"]]
             for speed, step in MOTION_SAMPLE_STEP.items():
                 capture = view[speed]
-                if not named_map(capture, {"video", "ticks"}) or not isinstance(capture["ticks"], list):
+                if not named_map(capture, {"video", "ticks", "samples"}) or not isinstance(capture["ticks"], list):
                     return False
                 ticks = capture["ticks"]
                 if len(ticks) != (end - start) // step + 1 or any(
                         type(tick) is not int or tick != start + index * step for index, tick in enumerate(ticks)):
                     return False
+                samples = capture["samples"]
+                if not isinstance(samples, list) or len(samples) != len(ticks):
+                    return False
+                for tick, sample in zip(ticks, samples):
+                    if (not named_map(sample, ("camera", "visible")) or sample["camera"] != camera
+                            or not isinstance(sample["visible"], list)
+                            or not all(isinstance(region, str) and region in scope["regions"]
+                                       for region in sample["visible"])):
+                        return False
+                    coverage.setdefault((speed, tick), set()).update(sample["visible"])
                 pin = capture["video"]
                 if (pin not in artifacts.values() or not verified_pin(root, workshop, pin)
                         or Path(pin["path"]).suffix.lower() not in MOTION_VIDEO_SUFFIXES or pin["sha256"] in used):
@@ -340,9 +395,12 @@ def ordered_playback(root, workshop, sequences, scope, artifacts, *, verify_medi
                 if verify_media and not video_timing(workshop.rooted(root, pin["path"]), len(ticks), span["fps"]):
                     return False
                 used.add(pin["sha256"])
-        if (camera_dot(directions["left"], directions["right"]) > -0.75
-                or any(abs(camera_dot(directions["underside"], directions[side])) > 0.75 for side in ("left", "right"))):
-            return False
+        for (speed, tick), visible in coverage.items():
+            missing = set(scope["regions"]) - visible
+            if missing:
+                if gaps is not None:
+                    gaps.append(f"complementary-view/{clip}/{speed}/{tick}/" + ",".join(sorted(missing)))
+                return False
     return True
 
 
@@ -413,16 +471,13 @@ def plant_intervals(contact, span):
 
 
 def unity_motion_scope(scope, clips, shots):
-    fields = {"views", "ranges", "cases", "regions"}
+    fields = {"views", "ranges", "cases", "regions", "rigs"}
     if (not isinstance(scope, dict) or not fields <= set(scope) <= fields | {"blend-holds"}
             or not isinstance(scope["cases"], dict)):
         return False
     cases = scope["cases"]
-    regions = scope["regions"]
-    if (not cases or not temporal_scope_valid({"views": scope["views"], "ranges": scope["ranges"]}, cases, shots)
-            or not isinstance(regions, list) or not regions
-            or not all(isinstance(region, str) and region.strip() for region in regions)
-            or len(set(regions)) != len(regions)):
+    playback = {k: scope[k] for k in ("views", "ranges", "rigs", "regions")}
+    if not cases or not temporal_scope_valid(playback, cases, shots, space="unity"):
         return False
     pure = set()
     for name, case in cases.items():
@@ -492,7 +547,9 @@ def unity_motion_checks(root, workshop, artifacts, observations, packet, *, veri
              and named_map(evidence, scope["cases"]))
     if not bound:
         return {"unity-motion-capture": False}
-    media = ordered_playback(root, workshop, capture.get("clips"), scope, artifacts, verify_media=verify_media)
+    gaps = []
+    media = ordered_playback(root, workshop, capture.get("clips"), scope, artifacts,
+                             verify_media=verify_media, space="unity", gaps=gaps)
     result = {"unity-motion-capture": True}
     held = {}
     for case, row in evidence.items():
@@ -513,7 +570,7 @@ def unity_motion_checks(root, workshop, artifacts, observations, packet, *, veri
                     result[f"unity-{category}-{case}/{patch}/{tick}/{reason}"] = False
             held[case] = trace.get("held")
     if not media:
-        return {"unity-motion-capture": False}
+        return {"unity-motion-capture": False, **dict.fromkeys(gaps, False)}
     for interval in scope.get("blend-holds", {}).values():
         for value, case in interval["samples"].items():
             settled = settled_blend(held[case], scope["ranges"][case], float(value),
@@ -682,8 +739,10 @@ def evaluate(root, stage, packet, candidate, report, workshop, *, verify_media=T
         temporal = packet["requirements"].get("temporal-review")
         if temporal is not None:
             capture = load_observation(root, workshop, observations.get("temporal-motion-capture"))
+            gaps = []
             results["temporal-motion-capture"] = temporal_media(
-                root, workshop, capture, temporal, artifacts, verify_media=verify_media)
+                root, workshop, capture, temporal, artifacts, verify_media=verify_media, gaps=gaps)
+            results.update(dict.fromkeys(gaps, False))
         return results
     if stage == "export":
         result = observations.get("round-trip")

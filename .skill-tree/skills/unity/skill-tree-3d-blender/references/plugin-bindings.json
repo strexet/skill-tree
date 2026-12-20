@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "4ad28690d348486aa670e566fc248766e6464300da9449ea83b189c723cc62f6",
+  "identity": "6b51f0d690a5bc832a317f3df3b222f192a52f12a033525e435093f936772e4c",
   "operation": "skill-tree-3d-blender",
   "operations": {
     "skill-tree-2d": {
@@ -3750,8 +3750,8 @@
   "owned_resources": {
     "SKILL.md": "8a2b4eddddd523a1adaf107ee0ee284ba3e788bd1fa23b6cc7af0db9c52cab8d",
     "agents/openai.yaml": "729d188dabb6a7315358234f1a367402451db237ede8c813ee9434c8be85b226",
-    "references/3d-authoring-roles.md": "9983b41a3b78f7a359cf10572ba42a30bae63629661f7ee13c5a471d572306f9",
-    "references/3d-stages.md": "e7102c467778732f451d4c1a728b85aadbb3f79ef0843b89829fded0daf86710",
+    "references/3d-authoring-roles.md": "0aac08b921775d50751ba1515e4b65953a371361d066564799f1dd8796c99749",
+    "references/3d-stages.md": "26ef560317ef1a86d6a6c554e636ca1a7528570cff891823b64615086b825ab8",
     "references/3d-unity-roles.md": "a2dfd76eab6f4d4565007cfcdc6009b4aa3583642cede908d12f6c7cbf04fd75",
     "references/3d-workflow.md": "6411cd008b0ac6e5b9efa59cb2b5b2097481168533ca0730787e0b55bf3c5f89",
     "references/3d-workshop-roles.md": "22607b28fd6303000d10bf3763fb54835e75d61097599939b71e9fe74e83ba5d",
@@ -3778,8 +3778,8 @@
     "scripts/3d-review/evidence.py": "5ac272ec3fc1b80efb6ad033b51247c2281271ed4689b9ac1df493f855f988d9",
     "scripts/3d-review/review.py": "1038e615a9671a368387dc37462d44fee96207ca3d80f3f73807ea77102114e8",
     "scripts/3d-review/visual.py": "03495e7240539b83ad853f6bf1d971b7352ef4c7ba5994df0206f989cdc6d3c7",
-    "scripts/3d-stage-checks.py": "b84e32a196407c80179af824f9abb99e10a228ad527c2a88968466fdd087b5ef",
-    "scripts/3d-stages.py": "a1a44667266f9379cca10b9a4f1101ba3f6a414fd3905f1cba35987558bf6e1d",
+    "scripts/3d-stage-checks.py": "92fe0d794e0affcc50f1651092514552df38edac43a509c7acb6ea862e74af80",
+    "scripts/3d-stages.py": "ef2f23f081262b55de8400155010cfd108ca6c00ffbb2dd23c5c6e2d862dda88",
     "scripts/3d-texture-snapshot.py": "8d2e0ec890ffb405ab082d7d019aba8e6ebe175f5019f1cfcf842839be236ee6",
     "scripts/3d-validation-rules.py": "6211e365273cc57cf67da9fd3cc113b728bf581ed00b1a3456eb095db8867228",
     "scripts/3d-workshop.py": "7396b7d18f0460c3a32ff771cf0a1a2c55c41aa8ac3b5470e6b07207b1c20b7e",

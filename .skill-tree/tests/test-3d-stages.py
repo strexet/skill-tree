@@ -17,6 +17,28 @@ stages = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(stages)
 
 
+def camera_rig(views, space="blender", mirror=1):
+    right = [mirror, 0, 0]
+    normal, front = ([0, 0, 1], [0, -1, 0]) if space == "blender" else ([0, 1, 0], [0, 0, 1])
+    scale = .01 if space == "blender" else 1
+    frame = {"space": space, "pose": "stride", "metres-per-unit": scale, "origin": [0, 0, 0],
+             "right": right, "front": front, "floor-normal": normal}
+    cameras = {}
+    for role, shot in views.items():
+        ray = {"left": [-x for x in right], "right": right, "underside": [-x for x in normal],
+               "oblique": [.6 * x + .8 * y for x, y in zip(right, front)]}[role]
+        cameras[shot] = {"name": shot, "position": [2 * x / scale for x in ray],
+                         "z-axis": ray if space == "blender" else [-v for v in ray],
+                         "up": front if role == "underside" else normal}
+    return {"initial": frame, "cameras": cameras}
+
+
+def footage(scope, shot, video, ticks):
+    return {"video": video, "ticks": ticks,
+            "samples": [{"camera": scope["rigs"]["walk"]["cameras"][shot], "visible": scope["regions"]}
+                        for _ in ticks]}
+
+
 class ArtStages(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
@@ -63,6 +85,8 @@ class ArtStages(unittest.TestCase):
                                                            "start": 0, "end": 8}]}}},
                 "regions": ["front paw", "tail", "abdomen"],
             }
+            playback = self.plan["unity"]["requirements"]["unity-motion-review"]
+            playback["rigs"] = {"walk": camera_rig(playback["views"], "unity")}
         if diagnostic:
             for stage in stages.SURFACE_REVIEW.intersection(self.plan):
                 shots = ["reverse-axilla", "grazing-underbody"]
@@ -75,6 +99,9 @@ class ArtStages(unittest.TestCase):
                           "underside": "grazing-underbody", "oblique": "reverse-axilla"},
                 "ranges": {"walk": {"start": 1, "end": 5, "fps": 30, "loop": True}},
             }
+            playback = self.plan["motion"]["requirements"]["temporal-review"]
+            playback["regions"] = ["paw", "tail"]
+            playback["rigs"] = {"walk": camera_rig(playback["views"])}
         if bones:
             self.plan["motion"]["requirements"]["bone-segments"] = bones
         if exceptions:
@@ -632,16 +659,16 @@ class ArtStages(unittest.TestCase):
         artifacts = {name: self.artifact(name.encode()) for name in ("clip", *self.plan["motion"]["shots"])}
         artifacts["blend"] = self.artifact(b"animated fixture", "blend")
         views = {}
-        for (role, shot), forward in zip(self.plan["motion"]["requirements"]["temporal-review"]["views"].items(),
-                                         ([0, -1, 0], [0, 1, 0], [0, 0, 1], [0.6, 0.8, 0])):
-            views[role] = {"shot": shot, "camera": {"name": shot, "forward": forward}}
+        scope = self.plan["motion"]["requirements"]["temporal-review"]
+        for role, shot in scope["views"].items():
+            views[role] = {"shot": shot}
             for speed, step in stages.stage_checks.MOTION_SAMPLE_STEP.items():
                 key = f"{role}-{speed}"
                 artifacts[key] = self.artifact(key.encode(), "mp4")
-                views[role][speed] = {"video": artifacts[key], "ticks": list(range(4, 21, step))}
+                views[role][speed] = footage(scope, shot, artifacts[key], list(range(4, 21, step)))
         capture = {"kind": "temporal-motion-capture", "scene": "Scene",
                    "blend": artifacts["blend"], "clip": artifacts["clip"],
-                   "clips": {"walk": {"action": "Walk", "fps": 30, "views": views}}}
+                   "clips": {"walk": {"action": "Walk", "fps": 30, "initial": scope["rigs"]["walk"]["initial"], "views": views}}}
         observation = {"clips": {"walk": {"sample_count": 17, "between_keys": True, "loop_ok": True,
                                           "intersections": 0, "penetrations": 0, "max_slip_m": 0}},
                        "temporal-motion-capture": self.artifact(capture),
@@ -1091,20 +1118,20 @@ class ArtStages(unittest.TestCase):
         artifacts = {shot: self.artifact(shot.encode()) for shot in ("clip", *plan["shots"])}
         artifacts["blend"] = self.artifact(b"exact animated source", "blend")
         views, playback = {}, {}
-        directions = {"left": [0, -1, 0], "right": [0, 1, 0], "underside": [0, 0, 1], "oblique": [0.6, 0.8, 0]}
-        for role, shot in plan["requirements"]["temporal-review"]["views"].items():
-            views[role] = {"shot": shot, "camera": {"name": shot, "forward": directions[role]}}
+        scope = plan["requirements"]["temporal-review"]
+        for role, shot in scope["views"].items():
+            views[role] = {"shot": shot}
             playback[role] = {}
             for speed, step in stages.stage_checks.MOTION_SAMPLE_STEP.items():
                 key = f"{role}-{speed}"
                 artifacts[key] = self.artifact(key.encode(), "mp4")
-                views[role][speed] = {"video": artifacts[key], "ticks": list(range(4, 21, step))}
+                views[role][speed] = footage(scope, shot, artifacts[key], list(range(4, 21, step)))
                 playback[role][speed] = {"video": artifacts[key], "full_playback": True,
                                          "loop_boundary_reviewed": True, "result": "pass",
                                          "observation": "Compared all consecutive samples on the fixed view."}
         capture = {"kind": "temporal-motion-capture", "scene": "Test Scene",
                    "blend": artifacts["blend"], "clip": artifacts["clip"],
-                   "clips": {"walk": {"action": "Walk", "fps": 30, "views": views}}}
+                   "clips": {"walk": {"action": "Walk", "fps": 30, "initial": scope["rigs"]["walk"]["initial"], "views": views}}}
         bad = self.submit(self.begin("motion"), {"clips": clips}, artifacts=artifacts)
         self.assertEqual(bad["failures"], ["technical-temporal-motion-capture"])
         self.repair(bad, "add-playback-captures")
@@ -1220,13 +1247,12 @@ class ArtStages(unittest.TestCase):
                                  "preview": artifacts["front"], "open_instructions": "Open and play",
                                  "unresolved": [], "controls": [], "animated": True})
         videos = {}
-        directions = {"left": [1, 0, 0], "right": [-1, 0, 0], "underside": [0, 1, 0], "oblique": [0, 0, 1]}
         for role, shot in scope["views"].items():
-            row = {"shot": shot, "camera": {"name": role, "forward": directions[role]}}
+            row = {"shot": shot}
             for speed, stride in stages.stage_checks.MOTION_SAMPLE_STEP.items():
                 key = f"{role}-{speed}"
                 artifacts[key] = self.artifact((key + revision).encode(), "mp4")
-                row[speed] = {"video": artifacts[key], "ticks": list(range(0, 9, stride))}
+                row[speed] = footage(scope, shot, artifacts[key], list(range(0, 9, stride)))
             videos[role] = row
         frames = samples if samples is not None else [
             {"tick": tick, "support": {"pad": {"limb": "left", "surface": "floor", "uv-m": [slide * tick, 0],
@@ -1237,7 +1263,8 @@ class ArtStages(unittest.TestCase):
         capture = self.artifact({"kind": "unity-motion-capture", "scene": scene, "export": export,
                                  "target": "target.test", "play-mode": True,
                                  "checks": {"walk": {"trace": trace, "regions": dict.fromkeys(scope["regions"], "Observed")}},
-                                 "clips": {"walk": {"action": "Walk on the floor", "fps": 30, "views": videos}}})
+                                 "clips": {"walk": {"action": "Walk on the floor", "fps": 30,
+                                                    "initial": scope["rigs"]["walk"]["initial"], "views": videos}}})
         return self.submit(self.begin("unity"), {"scene-receipt": receipt, "unity-motion-capture": capture},
                            revision, artifacts), videos
 
@@ -1294,6 +1321,7 @@ class ArtStages(unittest.TestCase):
         cases, ranges = scope["cases"], scope["ranges"]
         cases["trot"] = {**cases["walk"], "sequence": ["trot"]}
         cases["half"] = {**cases["walk"], "kind": "hold", "sequence": ["walk", "trot"]}
+        scope["rigs"].update(trot=scope["rigs"]["walk"], half=scope["rigs"]["walk"])
         ranges.update(trot=ranges["walk"], half=ranges["walk"])
         interval = {"basis": "weight", "from": "walk", "to": "trot", "samples": {"0.25": "half"}}
         scope["blend-holds"] = {"walk-trot": interval}

@@ -288,7 +288,7 @@ def motion_handoff_hold(state, stage):
     if stage == "motion":
         if "rule-context" not in state:
             return "Replan unfinished live motion with an asset family and current protection rules"
-        if "temporal-review" not in plan[stage].get("requirements", {}):
+        if "rigs" not in plan[stage].get("requirements", {}).get("temporal-review", {}):
             return "Replan unfinished live motion with frozen temporal review coverage"
     if stage not in {"export", "unity", "delivery"}:
         return None
@@ -297,14 +297,15 @@ def motion_handoff_hold(state, stage):
         rule_context = state.get("rule-context")
         pins = motion.get("observation_pins", {})
         if not (rule_context and "validation-rules" in motion.get("packet", {})
-                and "temporal-motion-capture" in pins):
+                and "temporal-motion-capture" in pins
+                and "rigs" in motion["packet"].get("requirements", {}).get("temporal-review", {})):
             return "Requalify legacy live motion with current rules and temporal playback before downstream execution"
         if rule_context["asset-family"] in validation_rules.BIOLOGICAL:
             result = motion.get("rule-results", {}).get(validation_rules.LENGTH_RULE, {})
             if result.get("result") != "pass" or not {"bone-bind-lengths", "bone-lengths"} <= pins.keys():
                 return "Requalify biological motion with protected length evidence before downstream execution"
     if stage in {"unity", "delivery"} and "motion" in plan:
-        if "unity-motion-review" not in plan.get("unity", {}).get("requirements", {}):
+        if "rigs" not in plan.get("unity", {}).get("requirements", {}).get("unity-motion-review", {}):
             return "Replan unfinished animated Unity review with frozen motion scenarios"
     return None
 
