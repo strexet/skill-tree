@@ -1207,23 +1207,25 @@ def unpublished_source_binding(store, selected, record, relative, head):
     return url, destinations[0]
 
 
-def unpublished_remote_refs(root, remotes, scope):
+def unpublished_remote_refs(root, remotes, scope, *, allow_missing_source=False):
     source, target = ('refs/heads/' + ws.branch(root, scope[field]) for field in ('source_branch', 'target_branch'))
     base_url, destination = remotes
     queries = [(destination, [source]), (base_url, [target])] if destination != base_url else [(base_url, [source, target])]
     observed = {}
     for url, refs in queries:
-        raw = ws.git(root, 'ls-remote', '--exit-code', '--refs', '--', url, *refs)
+        # Exit 2 for an absent ref is only acceptable for initial push preparation.
+        flags = [] if allow_missing_source else ['--exit-code']
+        raw = ws.git(root, 'ls-remote', *flags, '--refs', '--', url, *refs)
         found = {}
         for line in raw.splitlines():
             oid, _, ref = line.partition('\t')
             if ref in found or ref not in refs or not re.fullmatch('[a-f0-9]{40}|[a-f0-9]{64}', oid):
                 raise ReviewError('Candidate recovery requires the exact live remote branch commits')
             found[ref] = oid
-        if set(found) != set(refs):
+        if set(found) != set(refs) and not (allow_missing_source and set(refs) - set(found) == {source}):
             raise ReviewError('Candidate recovery requires both published branch refs')
         observed.update(found)
-    return observed[source], observed[target]
+    return observed.get(source), observed[target]
 
 
 def unpublished_snapshot(store, path, record, relative, heads, bases):
@@ -3339,14 +3341,59 @@ def verify_merge_confirmation(record, payload, evidence):
         raise ReviewError('Writer retry requires the prepared merge and matching merged provider snapshot')
 
 
-def verify_writer_retry(publication_id, carrier_hash, record, payload, action):
+def push_preparation_pending(record, payload):
+    if (not record or payload.get('result') is not None
+            or not isinstance(payload.get('key'), str) or not payload['key']
+            or payload['key'] in record['operations']):
+        return False
+    signature = digest(payload['request'])
+    return not any(slot.get('request_digest') == signature for slot in record['operations'].values())
+
+
+def verify_push_preparation(store, root, record, payload):
+    if not push_preparation_pending(record, payload):
+        raise ReviewError('Reconcile the existing push operation before preparing another one')
+    scope, request = record['identity'], payload['request']
+    snapshot = payload.get('snapshot') or {}
+    previous = request.get('previous_head')
+    head = request.get('head')
+    ref = 'refs/heads/' + scope['source_branch']
+    remote = scope.get('head_remote', scope['remote'])
+    if (not isinstance(snapshot, dict) or not same_publication_source(scope, snapshot)
+            or snapshot.get('target_branch') != scope['target_branch']
+            or not isinstance(head, str) or not re.fullmatch(r'[0-9a-f]{40}(?:[0-9a-f]{24})?', head)
+            or request.get('remote', remote) != remote
+            or request.get('ref', request.get('source_ref')) != ref or request.get('source_ref', ref) != ref
+            or request.get('base_oid', snapshot.get('base_oid')) != snapshot.get('base_oid')
+            or (previous is None and (record.get('pr') or head != scope['head'] or head != snapshot.get('head')))
+            or (previous is not None and (previous != snapshot.get('head') or previous == head))):
+        raise ReviewError('Push retry requires the original source ref, head and target')
+    path = payload.get('source_checkout', str(root))
+    relative = '.skill-tree/history/publications/pub-' + record['publication_id'] + '.json'
+    remotes = unpublished_source_binding(store, path, record, relative, head)
+    path = Path(path)
+    if repository_scope(scope):
+        if publication_repositories(path, scope, remotes[0], scope['remote']) != repository_scope(scope):
+            raise ReviewError('Push retry requires the original repositories')
+    elif not same_review_remote(path, *remotes):
+        raise ReviewError('Push retry requires the original destination')
+    observed = unpublished_remote_refs(path, remotes, scope, allow_missing_source=previous is None)
+    if observed != (previous, snapshot.get('base_oid')):
+        raise ReviewError('Remote refs changed. Reconcile the original push without repeating publication.')
+    if previous and ws.local_git(path, 'merge-base', '--is-ancestor', previous, head, accepted=(0, 1)).returncode:
+        raise ReviewError('Push retry requires fast-forward ancestry')
+
+
+def verify_writer_retry(store, root, publication_id, carrier_hash, record, payload, action):
     evidence = payload.get('writer_evidence')
     if (not record or record.get('publication_id') != publication_id
-            or not isinstance(evidence, dict) or not isinstance(payload.get('key'), str)
+            or (action == 'merge' and not isinstance(evidence, dict)) or not isinstance(payload.get('key'), str)
             or payload.get('writer_retry') != writer_retry_digest(publication_id, carrier_hash, payload)):
         raise ReviewError('Writer retry requires unchanged publication, original input and fresh evidence')
     if action == 'merge':
         verify_merge_confirmation(record, payload, evidence)
+    elif action == 'push' and 'writer_evidence' not in payload:
+        verify_push_preparation(store, root, record, payload)
     else:
         raise ReviewError('Unsupported publication writer retry')
 
@@ -4291,7 +4338,7 @@ def dispatch(args):
                         raise ReviewError('The publication changed after handoff preparation')
                 original=json.loads(carrier.read_text()) if carrier.exists() else None
                 if retry:
-                    verify_writer_retry(key, carrier_hash, original, payload, action)
+                    verify_writer_retry(store, root, key, carrier_hash, original, payload, action)
                 round_gate = args.command in {'inspection', 'review'} and requires_current_review_round(
                     root, original, snapshot)
                 if args.command == 'prepare-review-round' or round_gate:
@@ -4327,7 +4374,7 @@ def dispatch(args):
                 store._review_requirement_preflight=prepared_review
                 request=payload.get('request')
                 merge_request = args.command=='operation' and isinstance(request,dict) and request.get('operation')=='merge'
-                if merge_request:
+                if merge_request or (action == 'push' and payload.get('result') is None):
                     publication_id = key
                 fresh_merge = merge_request and payload.get('key') not in (original or {}).get('operations',{})
                 merge_action = args.command == 'merge-gate' or merge_request or snapshot.get('state') == 'MERGED'
@@ -4598,7 +4645,15 @@ def dispatch(args):
         if installation_recovery and details.get('lock', {}).get('kind') == 'installation':
             details['installation_recovery'] = installation_recovery
         if publication_id and details.get('lock', {}).get('kind') == 'queue-writer' and not retry:
-            if handoff := merge_confirmation_handoff(publication_id, payload):
+            if action == 'push' and push_preparation_pending(original, payload):
+                details['push_preparation'] = {
+                    'publication_id': publication_id,
+                    'writer_retry': writer_retry_digest(publication_id, carrier_hash, payload),
+                    'guidance': ('After release, inspect the original journal and remote refs. Retry local operation '
+                                 'once with the original input, publication ID and writer_retry. Stop on contention '
+                                 'or drift. Never repeat a push from a lock refusal.'),
+                }
+            elif action == 'merge' and (handoff := merge_confirmation_handoff(publication_id, payload)):
                 handoff['writer_retry'] = writer_retry_digest(publication_id, carrier_hash, payload)
                 details['merge_confirmation'] = handoff
         print(json.dumps({'ok':False,'error':str(exc),**details},ensure_ascii=False));return 2
