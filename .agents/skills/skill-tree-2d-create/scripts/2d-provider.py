@@ -367,3 +367,19 @@ def operate(root, request, images, findings, sources):
                                                                      "host", findings, sources)}
         return record_outcome(root, path, record, request["result"], "host", images, findings, sources)
     return reopen(root, path, attempt, findings, sources)
+
+
+def selected_output(root, item, images, findings, sources):
+    """Reopen a specific successful attempt and verify the observed output pin."""
+    sources.require(isinstance(item, dict) and set(item) == {"attempt", "request_sha256", "output", "image"}
+                    and type(item["output"]) is int and item["output"] >= 0, "Select a recorded provider image")
+    record = operate(root, {"action": "reopen", "attempt": item["attempt"]}, images, findings, sources)
+    sources.require(record["status"] == "succeeded" and record["request_sha256"] == item["request_sha256"],
+                    "The provider attempt is stale or unsuccessful")
+    outputs = record["outcome"]["outputs"]
+    sources.require(item["output"] < len(outputs) and outputs[item["output"]] == item["image"],
+                    "The selected output differs from the recorded image")
+    facts, decoded = images.image(root, item["image"], "selected provider image", sources)
+    facts["samples_sha256"] = sources.digest(decoded["pixels"])
+    facts["dispatched_at"] = record["dispatch"].get("dispatched_at")
+    return record["request"], facts

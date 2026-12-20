@@ -141,3 +141,9 @@ The mixed total of 4,561,619,825 tokens includes cache reads. The separate proje
 ## Repeated observations
 
 Where available, a host can preserve a private checkpoint for the same operation, actor, scope and generation. Suppress only an acknowledged, unchanged observation. Keep the full sealed role input, prior answers, rationale, evidence, obligations, authority and outstanding exceptions. Return to the ordinary detailed request on a gap. For orchestration-drive the optional expected_orchestration_hash binds the initial decision to the inspected frame. The current queue guard and the ordinary writer checks still apply.
+
+## Close an obsolete question
+
+Use decision-supersede with the inspected decision guards, queue hash, reason and replacement decision identifier. A replacement plan requires the plan digest and reference. Stale plan replacement closes the old question in the same transaction. Reconcile every pending actor first. Preserve accepted decisions.
+
+After a transient installer or writer conflict, inspect the original receipt before retrying the exact operation. Keep the original result. Verify the queue hash, selected scope, authorization and installation generation. Re-admit the matching profile and resume the enclosing orchestration when the profile changes. Material drift requires fresh plan review.

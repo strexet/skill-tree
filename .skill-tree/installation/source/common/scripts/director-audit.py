@@ -400,7 +400,8 @@ def _pending_attempts(state, run_id, task_ids):
 
 
 def _parent_timeline(director):
-    events = {'run-started', 'run-paused', 'run-resumed', 'run-cancelled', 'dispatch-prepared', 'dispatch-invoking',
+    events = {'run-started', 'run-paused', 'run-resumed', 'run-cancelled', 'workers-changed',
+              'implement-all-frontier', 'child-released', 'dispatch-prepared', 'dispatch-invoking',
               'dispatch-recorded', 'dispatch-failed', 'question-prepared', 'question-held', 'answer-recorded',
               'answer-delivered', 'question-failed', 'assignment-completed', 'queue-effects-completed',
               'batch-queue-effects-completed', 'batch-run-completed', 'run-completed'}
@@ -424,6 +425,10 @@ def _parent_timeline(director):
         detail.update({key: event[key] for key, prefix in identities.items() if D.WF.valid_id(event.get(key), prefix)})
         detail.update({key: event[key] for key, allowed in codes.items() if event.get(key) in allowed})
         detail.update({key: event[key] for key in ('receipt_sha256', 'failure_key') if D._sha(event.get(key))})
+        if event['event'] == 'workers-changed':
+            for key in ('previous_workers', 'workers'):
+                D._require(type(event.get(key)) is int and event[key] > 0, 'Invalid worker limit in Director timeline')
+                detail[key] = event[key]
         if type(event.get('failures')) is int and event['failures'] > 0:
             detail['failures'] = event['failures']
         yield detail
