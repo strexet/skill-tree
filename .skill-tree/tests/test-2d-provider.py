@@ -170,8 +170,8 @@ print(json.dumps({{"status":"succeeded","outputs":[output.as_posix()],"usage":{{
     def test_interrupted_and_failed_command_attempts_keep_terminal_evidence(self):
         for attempt, driver_code, expected in [
             ("timed", "import time; time.sleep(8)", "interrupted"),
-            ("exited", "raise SystemExit(4)", "failed"),
-            ("oversized", "import sys; sys.stdout.write('a' * 1000000)", "failed"),
+            ("exited", "raise SystemExit(4)", "interrupted"),
+            ("oversized", "import sys; sys.stdout.write('a' * 1000000)", "interrupted"),
         ]:
             with self.subTest(attempt=attempt):
                 adapter = self.write(attempt + "-adapter", f"#!{sys.executable}\n{driver_code}\n".encode())

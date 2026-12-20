@@ -90,7 +90,11 @@ def pilot_protocol(cases):
     }
 
 
-def materialize(root, request, sources):
+def materialize(root, request, sources, load=None):
+    if request.get("kind") == "recognition-v1":
+        return recognition(root, request, sources, load)
+    if request.get("kind") == "reference-v1":
+        return references(root, request, sources, load)
     if request.get("kind") == "animation":
         return animation_corpus(root, request, sources)
     sources.require(set(request) == {"output"}, "Regression corpus requires a project-relative output directory")
@@ -263,3 +267,335 @@ def score(labels, predictions):
         else:
             counts["misplaced"] += 1
     return results
+
+
+def reference_rubric():
+    return dict(
+        review=["adaptive", "full"],
+        recognition="Choose one anonymous source or mark uncertain before seeing traits.",
+        traits="Judge each visible trait at target size as preserved, lost or uncertain. Exclude hidden traits.",
+        repair="Compare proposed and expected native xywh regions. Record omissions and any reopened prior fix.",
+        human=["source_choice", "visible", "traits", "critical_omissions", "preserved_fixes", "uncertainty"],
+        judgments=["accepted", "false_pass", "needless_repair", "reopened", "mask_verdict"],
+        resource=["attempt", "status", "local_ms", "provider_ms", "agent_calls", "tokens", "cost", "unit"],
+        missing="Keep unknown measurements null. Report numerators and eligible denominators by cohort and category.")
+
+
+def reference_controls():
+    """Abstract pixel controls only. Never count fixture labels as human recognition."""
+    for index, (category, feature, detail) in enumerate((
+        ("cat", "folded ear", "stylization"), ("cat", "fang", "mirrored"), ("cat", "eye", "hidden"),
+        ("bottle", "stopper", "small"), ("bottle", "label", "wrong-mask"), ("bottle", "rim", "translucent"),
+        ("unfamiliar-prop", "fin", "undersized"), ("unfamiliar-prop", "grip", "interacting"),
+        ("unfamiliar-prop", "loop", "omission"),
+    )):
+        expected = [[4, 5, 6, 4]]
+        if detail == "mirrored":
+            expected.append([22, 5, 6, 4])
+        proposed = {"wrong-mask": [[20, 5, 6, 4]], "undersized": [[4, 6, 3, 2]]}.get(detail, expected)
+        variants = {}
+        for variant in range(3):
+            markers = (([0, 0, 32, 24], [80, 90 + index * 6, 60, 255]),
+                       ([4, 5, 10, 9], [255, 140, 16, 96 if detail == "translucent" else 255]),
+                       ([3 + variant, 13, 9, 17], [30, 50, 90, 255]))
+            variants[f"group-{index}-{variant}"] = fixture_image(32, 24, markers)
+        changes = [([0, 0, 32, 24], [80, 90 + index * 6, 60, 255]),
+                   ([3 + index % 3, 13, 9, 17], [30, 50, 90, 255])]
+        if detail not in ("hidden", "omission"):
+            changes.append(([22, 5, 28, 9] if detail == "mirrored" else [4, 5, 10, 9],
+                            [248, 125, 24, 96 if detail == "translucent" else 255]))
+        truth = dict(category=category, edit=detail, source=f"group-{index}-{index % 3}",
+                     target=[8, 6] if detail == "small" else [32, 24], canvas=[32, 24],
+                     traits={feature: {"hidden": "hidden", "mirrored": "mirrored",
+                                       "omission": "missing"}.get(detail, "preserved")},
+                     critical=[] if detail == "hidden" else [feature],
+                     omitted=[feature] if detail == "omission" else [], prior=["body color"],
+                     expected=expected, proposed=proposed, coupled=["hand"] if detail == "interacting" else [])
+        yield truth, variants, fixture_image(32, 24, changes)
+
+
+def reference_groups(root, authorization, load, sources):
+    """Permission covers the private cohort and labels together. Strip filenames and image metadata."""
+    require = sources.require
+    findings, images, pixels = (load("2d-" + name) for name in ("findings", "images", "pixels"))
+    record = findings.repair_record(root, authorization, "local evaluation grant", sources)
+    require(set(record) == {"kind", "authority", "excluded", "groups"} and record["kind"] == "local-evaluation"
+            and sources.identifier(record["authority"]) and isinstance(record["groups"], list) and record["groups"]
+            and isinstance(record["excluded"], list) and all(map(sources.identifier, record["excluded"])),
+            "Identify the permission, excluded development identities and held-out groups")
+    names = {v.strip().casefold() for v in record["excluded"]}
+    seen = set()
+
+    def clean(spec, size=None):
+        require(isinstance(spec, dict) and set(spec) == {"path", "sha256"}, "Select an exact visual file")
+        _, decoded = images.image(root, spec, "local visual", sources)
+        require(not size or decoded["size"] == size, "Mismatched candidate canvas")
+        mode = decoded["pixel_format"]
+        require(mode in ("rgb24", "rgba"), "Use RGB or RGBA visual inputs")
+        samples = decoded["pixels"]
+        if mode == "rgba":
+            require(all(v == 255 for v in samples[3::4]), "Use opaque visual plates")
+            rgb = bytearray(len(samples) // 4 * 3)
+            for channel in range(3):
+                rgb[channel::3] = samples[channel::4]
+            samples = rgb
+        signature = sources.digest(samples)
+        require(signature not in seen, "Repeated or leaked held-out visual")
+        seen.add(signature)
+        return pixels.encode_png(dict(pixel_format="rgb24", color_chunks={}), decoded["size"], samples, 3, images)
+
+    fields = {"category", "edit", "source", "target", "canvas", "traits", "critical", "omitted", "prior",
+              "expected", "proposed", "coupled"}
+    for group in record["groups"]:
+        require(isinstance(group, dict) and set(group) == {"choices", "truth", "candidate"}, "Use a labeled visual group")
+        choices, truth = group["choices"], group["truth"]
+        require(isinstance(choices, dict) and len(choices) >= 3 and all(map(sources.identifier, choices))
+                and isinstance(truth, dict) and set(truth) == fields and sources.identifier(truth["source"])
+                and truth["source"] in choices and truth["category"] in ("cat", "bottle", "unfamiliar-prop", "dog", "stemware")
+                and sources.identifier(truth["edit"]) and images.pair(truth["target"], 1)
+                and images.pair(truth["canvas"], 1) and truth["canvas"][0]*truth["canvas"][1] <= images.MAX_PIXELS,
+                "Label the original choice, intended edit, canvas and target size")
+        traits = truth["traits"]
+        require(isinstance(traits, dict) and traits and all(sources.identifier(k) and v in
+                ("preserved", "missing", "mirrored", "hidden") for k, v in traits.items())
+                and all(isinstance(truth[k], list) and all(map(sources.identifier, truth[k]))
+                        and len(set(truth[k])) == len(truth[k]) for k in ("critical", "omitted", "prior", "coupled"))
+                and set(truth["critical"]) <= {k for k in traits if traits[k] != "hidden"}
+                and set(truth["omitted"]) <= {k for k in traits if traits[k] == "missing"}, "Supply valid trait truth")
+        for key in ("expected", "proposed"):
+            boxes = truth[key]
+            require(isinstance(boxes, list) and all(isinstance(b, list) and len(b) == 4 for b in boxes),
+                    "Use native xywh regions")
+            pixels.raster_regions([dict(rectangle=b) for b in boxes], truth["canvas"], sources)
+        for label in choices:
+            key = label.strip().casefold()
+            require(key not in names, "Keep development and held-out identities disjoint")
+            names.add(key)
+        yield truth, {k: clean(v) for k, v in choices.items()}, clean(group["candidate"], truth["canvas"])
+
+
+def references(root, request, sources, load):
+    import secrets
+
+    require = sources.require
+    verify = "manifest" in request
+    if verify:
+        require(set(request) == {"kind", "manifest"}, "Reopen one frozen evaluation")
+        manifest = load("2d-findings").repair_record(root, request["manifest"], "reference manifest", sources)
+        folder = sources.file_path(root, request["manifest"]["path"], "reference manifest").parent
+        require(folder.name == "private" and request["manifest"]["path"] == (folder / "manifest.json").relative_to(root).as_posix()
+                and manifest.get("kind") == "reference-v1" and "authorization" in manifest
+                and sources.identifier(manifest.get("seed")), "Use the frozen reference manifest")
+        output, authorization, seed = folder.parent, manifest["authorization"], manifest["seed"]
+    else:
+        require(set(request) in ({"kind", "output"}, {"kind", "output", "authorization"}),
+                "Keep source identities and answers out of reviewer requests")
+        output = sources.local_path(root, request["output"], "reference output")
+        authorization = request.get("authorization")
+        seed = "portable" if authorization is None else secrets.token_hex(32)
+        if authorization is not None:
+            require(not output.exists(), "Use a fresh private evaluation directory")
+    public, private = output / "blind", output / "private"
+    files = set()
+
+    def persist(folder, name, data):
+        target = folder / name
+        require(not folder.is_symlink() and not target.is_symlink(), "Reject linked evaluation files")
+        if not verify:
+            folder.mkdir(parents=True, exist_ok=True)
+            publish_bytes(target, data, sources)
+        require(target.is_file() and target.read_bytes() == data, "Missing or changed evaluation evidence")
+        if folder == public:
+            files.add(name)
+        return dict(path=name, sha256=sources.digest(data))
+
+    packet, labels = {}, {}
+    cohort = "synthetic" if authorization is None else "local-visual"
+    groups = reference_controls() if authorization is None else reference_groups(root, authorization, load, sources)
+    for truth, choices, candidate in groups:
+        key = sources.digest(sources.record_content(dict(truth=truth, candidate=sources.digest(candidate),
+                             choices={k: sources.digest(v) for k, v in choices.items()})))
+        order = sorted(choices, key=lambda k: sources.digest((seed + key + k).encode()))
+        trial = sources.digest((seed + key).encode())[:16]
+        require(trial not in labels, "Duplicate trial")
+        packet[trial] = dict(target=truth["target"], candidate=persist(public, trial+".png", candidate),
+                             choices=[persist(public, f"{trial}-{i}.png", choices[k]) for i, k in enumerate(order, 1)])
+        labels[trial] = dict(truth, identity=key, order=order, correct=order.index(truth["source"]) + 1)
+    prompts = persist(public, "choices.json", sources.record_content(packet))
+    require({p.name for p in public.iterdir()} == files, "Unexpected files in blind packet")
+    answers = persist(private, "labels.json", sources.record_content(labels))
+    frozen = dict(kind="reference-v1", cohort=cohort, seed=seed, authorization=authorization, rubric=reference_rubric(),
+                  prompts=prompts, labels=answers, count=len(labels))
+    require(not verify or frozen == manifest, "Changed evaluation manifest")
+    persist(private, "manifest.json", sources.record_content(frozen))
+
+    def locate(path):
+        return sources.file_pin(root, path.relative_to(root).as_posix(), "evaluation")
+    return dict(cohort=cohort, count=len(labels), manifest=locate(private / "manifest.json"),
+                blind=locate(public / "choices.json"))
+
+
+def judgment_counts(label, human, reviews):
+    """Preserve eligible denominators. Uncertain replies are neither successes nor failures."""
+    visible = {k for k, v in label["traits"].items() if v != "hidden"}
+    states = human["traits"]
+    critical = set(label["critical"])
+    prior = human["prior"]
+    if (set(states) != visible or set(prior) != set(label["prior"])
+            or any(v not in ("preserved", "lost", "uncertain") for v in [*states.values(), *prior.values()])
+            or human["visible"] not in ("yes", "no", "uncertain")
+            or type(human["choice"]) is not int or not 0 <= human["choice"] <= len(label["order"])):
+        raise ValueError("Supply the blind choice or zero and each visible human judgment")
+    lost = sum(states[k] == "lost" for k in critical)
+    certain = sum(states[k] != "uncertain" for k in critical)
+    needs = True if lost else False if certain == len(critical) else None
+    counts = dict(cases=1, correct=int(human["choice"] == label["correct"]), uncertain=int(not human["choice"]),
+                  visible=int(human["visible"] == "yes"), visibility_known=int(human["visible"] != "uncertain"),
+                  critical_omitted=lost, critical_known=certain, critical_total=len(critical),
+                  traits_preserved=list(states.values()).count("preserved"), traits_total=len(states),
+                  traits_uncertain=list(states.values()).count("uncertain"),
+                  fixes_preserved=list(prior.values()).count("preserved"), fixes_known=len(prior)-list(prior.values()).count("uncertain"))
+    for arm, repair in reviews.items():
+        counts[arm+"_false_pass"] = int(needs is True and not repair)
+        counts[arm+"_needless"] = int(needs is False and repair)
+    counts.update(repair_needed=int(needs is True), repair_unneeded=int(needs is False))
+    return counts
+
+
+def recognition(root, request, sources, load):
+    import math
+    from collections import Counter
+
+    findings, images, provider, review, series = (load("2d-"+k) for k in
+                                                ("findings", "images", "provider", "art-review", "series"))
+    require = sources.require
+
+    def read(pin):
+        return findings.repair_record(root, pin, "recognition evidence", sources)
+
+    def brief(saved):
+        return load("2d-brief").open_brief(root, {}, saved, None, load("2d-workflow").route,
+                                           load("2d-canon").resolve, sources, load)
+
+    require(set(request) in ({"kind", "study"}, {"kind", "study", "report"}), "Use one pinned trial ledger")
+    study = read(request["study"])
+    require(set(study) == {"manifest", "cases", "limitations"} and sources.identifier(study["limitations"]),
+            "Record the cohort and interpretation limits")
+    frozen = references(root, dict(kind="reference-v1", manifest=study["manifest"]), sources, load)
+    folder = sources.file_path(root, study["manifest"]["path"], "manifest").parent
+    labels = read(sources.file_pin(root, (folder/"labels.json").relative_to(root).as_posix(), "truth"))
+    cases = study["cases"]
+    live = frozen["cohort"] == "local-visual"
+    require(isinstance(cases, dict) and cases.keys() == labels.keys(), "Include every frozen case exactly once")
+    groups = {}
+    if live:
+        for group in read(read(study["manifest"])["authorization"])["groups"]:
+            groups[group["truth"]["source"]] = group
+    rows, counts, attempts, batches = {}, {}, set(), {}
+    arms = ("full", "adaptive")
+    for trial, case in cases.items():
+        label = labels[trial]
+        require(isinstance(case, dict) and set(case) == ({"measurement", "attempts", "human", *arms} if live
+                else {"measurement"}), "Retain exact attempts and paired observations")
+        measure = read(case["measurement"])
+        packet = read(measure["packet"])
+        elapsed = measure["local_ms"]
+        require(type(elapsed) in (int, float) and math.isfinite(elapsed) and elapsed >= 0, "Invalid local timing")
+        inputs = read(packet["evidence"])["inputs"]
+        # JSON pins sort map keys. Recover the actual attachment order used by the observers.
+        order = packet["required"]
+        require(set(order) == inputs["regions"].keys() and len(order) == len(set(order)),
+                "Use the same questions in both arms")
+        inputs["regions"] = {key: inputs["regions"][key] for key in order}
+        require(review.prepare_observations(root, dict(action="prepare-observations", inputs=inputs),
+                                            images, pixels=load("2d-pixels"), findings=findings, sources=sources) == packet,
+                "Reproduce both review packets on the same inputs")
+        row = dict(category=label["category"], shared_local_ms=elapsed,
+                   bytes={arm:packet[arm]["total_bytes"] for arm in arms}, recommended=packet["recommended"])
+        rows[trial] = row
+        total = counts.setdefault(label["category"], Counter())
+        if not live:
+            choices = read(frozen["blind"])[trial]
+            for key, file in (("reference", choices["choices"][label["correct"]-1]), ("candidate", choices["candidate"])):
+                require(inputs[key]["sha256"] == file["sha256"], "Wrong synthetic inputs")
+            total.update(cases=1, wrong_or_small=int(label["expected"] != label["proposed"]),
+                         deliberate_omissions=len(label["omitted"]))
+            continue
+
+        group = groups[label["source"]]
+        require(inputs["reference"] == group["choices"][label["source"]] and inputs["candidate"] == group["candidate"],
+                "Review the same source and candidate as the evaluator")
+        history = case["attempts"]
+        require(isinstance(history, list) and history, "Missing generation attempts")
+        row["attempts"] = []
+        for record_pin in history:
+            record = read(record_pin)
+            name = record["attempt"]
+            actual = provider.reopen(root, provider.attempt_dir(root, name, sources), name, findings, sources)
+            require(name not in attempts and record == actual and record["status"] in ("failed", "rejected", "succeeded")
+                    and [x["file"] for x in record["request"]["images"] if x["role"] == "subject"] == [inputs["reference"]],
+                    "Retain each current matched generation record once")
+            attempts.add(name)
+            row["attempts"].append(dict(id=name, status=record["status"], observed=provider.accounting(record)))
+        require(record["status"] == "succeeded" and inputs["candidate"] in record["outcome"]["outputs"],
+                "Use the recorded output for both arms")
+        human = read(case["human"])
+        require(human["trial"] == trial and human["blind"] == frozen["blind"] and sources.identifier(human["response"])
+                and sources.identifier(human["evaluator"]), "Link the actual blind response to the trial")
+        choice = read(human["source_response"])
+        require(choice["blind"] == frozen["blind"] and choice["evaluator"] == human["evaluator"]
+                and sources.identifier(choice["response"]) and isinstance(choice["answers"], dict)
+                and [v for v in choice["answers"].values() if v["trial"] == trial]
+                == [dict(trial=trial, choice=human["choice"])], "Bind the original blind choice before trait disclosure")
+        # Both reviewers must have seen the same views of this exact output.
+        check = read(case["full"])["inspection"]
+        inspection = read(check)
+        original = inputs["candidate"]
+        facts, _ = images.image(root, original, "study original", sources)
+        require(inspection["original"] == original and inspection["actual"] == facts["size"]
+                and inspection["brief"] == record["request"]["brief"] and facts["native_png"]
+                and human["target"] == inspection["target"]
+                and inspection["resampling"] == "ffmpeg scale lanczos", "Wrong study source or resampling")
+        raw, _ = images.pinned_bytes(root, original, "study original", sources)
+        for key, size in (("target", label["target"]), ("review", read(inspection["brief"])["direction"]["size"])):
+            view, decoded = images.image(root, inspection[key], key, sources)
+            require(view["size"] == size and view["pixel_format"] == facts["pixel_format"]
+                    and view["native_png"], "Wrong study view dimensions or sample format")
+            width, height = view["size"]
+            expected = images.run_decoder(
+                ["ffmpeg", "-v", "error", "-f", "png_pipe", "-i", "pipe:0", "-vf",
+                 f"scale={width}:{height}:flags=lanczos", "-frames:v", "1",
+                 "-pix_fmt", view["pixel_format"], "-f", "rawvideo", "pipe:1"], raw, key)
+            require(decoded["pixels"] == expected, "Study view differs from the original output")
+        verdicts = {}
+        for arm in arms:
+            result = read(case[arm])
+            require(read(result["request"]) == packet[arm]["request"] and sources.identifier(result["reviewer"])
+                    and sources.identifier(result["batch"]), "Review input or reviewer is missing")
+            batch = (arm, result["reviewer"])
+            require(batches.setdefault(result["batch"], batch) == batch, "Do not pool different review calls")
+            observed = result["review"]
+            require(result["inspection"] == check, "Use a shared verified inspection")
+            report = series.reopen_comparison(result["comparison"], root, provider, images, findings, sources, brief)
+            require(len(report["panels"]) == 1 and report["panels"][0]["candidate"] == inspection["review"]
+                    and report["origin"] == inspection["brief"] and type(observed["repair"]) is bool,
+                    "Use matching series evidence")
+            reviewed = report["request"]["panels"][0]["traits"]
+            require(observed["traits"] == {k:[v["status"], v["observation"]] for k, v in reviewed.items()}
+                    and set(reviewed) == set(label["traits"]), "Preserve actual reviewer notes")
+            verdicts[arm] = observed["repair"]
+        require(read(case["full"])["reviewer"] != read(case["adaptive"])["reviewer"], "Use independent reviewers")
+        row["judgments"] = judgment_counts(label, human, verdicts)
+        total.update(row["judgments"])
+    if live:
+        directory = sources.local_path(root, provider.ATTEMPTS, "study attempts")
+        require({p.parent for p in directory.glob("*/request.json")} ==
+                {provider.attempt_dir(root, name, sources) for name in attempts}, "Missing attempts in isolated study")
+    report = dict(kind="recognition-results", cohort=frozen["cohort"], study=request["study"], cases=rows,
+                  by_category={k:dict(v) for k,v in counts.items()}, limitations=study["limitations"],
+                  attempts=len(attempts), review_calls={a:sum(k == a for k,_ in batches.values()) for a in arms},
+                  agent_tokens=None, agent_cost=None, arm_duration_ms=None, metric_weights=None)
+    if "report" in request:
+        require(sources.record_content(read(request["report"])) == sources.record_content(report),
+                "Report denominators or observations differ from retained records")
+    return report

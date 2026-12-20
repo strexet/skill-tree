@@ -31,16 +31,22 @@ def develop(root, request, provider, images, findings, sources, open_brief):
               + ". Resolve materials, contact, detail and applicable anatomy. Selection reason: " + request["reason"])
     refinement = {"prompt": prompt, "images": [{"role": "base", "file": selected["image"]}]}
     report = {"kind": "2d-concepts", "stage": "selected", "size": size, "refine": refinement, "comparison": request}
+    if "subject_profile" in brief:
+        report["subject_evidence"] = provider.carry_subject(refinement, brief, request["brief"])
     if "final" not in request:
         return report
     spec, facts = provider.selected_output(root, request["final"], images, findings, sources)
     sources.require(spec["prompt"] == prompt and spec["mask"] is None and spec["brief"] is None
-                    and spec["images"] == [refinement["images"][0] | {"size": size}]
+                    and spec.get("subject_origin") == refinement.get("subject_origin")
+                    and [{k: v for k, v in row.items() if k != "size"} for row in spec["images"]] == refinement["images"]
                     and facts["size"] == size and facts["samples_sha256"] not in seen,
                     "Refinement requires the selected concept, exact prompt and a new target-size output")
     required = {"silhouette", "focus", "material", "contact", "detail"}
     if request["subject"] == "character":
         required.add("anatomy")
-    sources.require(request["checks"] == dict.fromkeys(required, "pass"),
+    checks = request["checks"]
+    if "subject_evidence" in report:
+        checks = provider.scene_checks(checks, report["subject_evidence"], request["final"]["image"], sources)
+    sources.require(checks == dict.fromkeys(required, "pass"),
                     "Resolve incomplete or failed detail checks before retaining the detailed draft")
     return report | {"stage": "detailed-draft"}

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify protected image samples with independent PNG and RGBA byte probes."""
 
+from fractions import Fraction
 import hashlib
 import json
 from pathlib import Path
@@ -15,8 +16,9 @@ import zlib
 ROUTER = Path(__file__).resolve().parents[1] / "common/scripts/2d-workflow.py"
 
 
-def png(width, height, samples, alpha=True):
-    mode, channels = (6, 4) if alpha else (0, 1)
+def png(width, height, samples, alpha=True, channels=None):
+    channels = channels or (4 if alpha else 1)
+    mode = {1: 0, 2: 4, 3: 2, 4: 6}[channels]
     chunks = [b"\x89PNG\r\n\x1a\n"]
     stride = width * channels
     data = b"".join(b"\x00" + samples[y * stride:(y + 1) * stride] for y in range(height))
@@ -26,9 +28,25 @@ def png(width, height, samples, alpha=True):
     return b"".join(chunks)
 
 
-def pixels(path):
+def pixels(path, fmt="rgba"):
     return subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path), "-frames:v", "1",
-                                    "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"])
+                                    "-f", "rawvideo", "-pix_fmt", fmt, "pipe:1"])
+
+
+def reference(before, after, coverage):
+    if coverage in (0, 255):
+        return after if coverage else before
+    def rounded(value):
+        return int(value + Fraction(1, 2))
+    t = Fraction(coverage, 255)
+    if len(before) in (1, 3):
+        return bytes(rounded(a*(1-t) + b*t) for a, b in zip(before, after))
+    opacity = before[-1]*(1-t) + after[-1]*t
+    if rounded(opacity) == 0:
+        return bytes(len(before))
+    ratio = after[-1]*t / opacity
+    return bytes([rounded(a*(1-ratio) + b*ratio) for a, b in zip(before[:-1], after[:-1])]
+                 + [rounded(opacity)])
 
 
 class PixelTests(unittest.TestCase):
@@ -78,8 +96,7 @@ class PixelTests(unittest.TestCase):
         request = self.local | {"action": "compose", "candidate": candidate, "fragment": geometry,
                                 "coverage": coverage, "output": "inserted.png"}
         result = self.execute(request)
-        mixed = bytes((before * 127 + changed * 128 + 127) // 255
-                      for before, changed in zip(self.base_samples[8:12], donor))
+        mixed = reference(self.base_samples[8:12], donor, 128)
         self.assertEqual(pixels(self.root / "inserted.png"),
                          self.base_samples[:4] + donor + mixed + self.base_samples[12:])
         self.assertEqual(result["fragment"], geometry)
@@ -103,6 +120,28 @@ class PixelTests(unittest.TestCase):
         self.assertIn("geometry, mask or base changed", changed["error"])
         self.write("approved.png", png(3, 2, bytes([255, 0, 255, 0, 0, 0]), alpha=False))
         self.assertIn("approved mask SHA-256 changed", self.execute(self.local | {"action": "verify", "export": export}, 2)["error"])
+
+    def test_native_feather_export_and_hidden_channels(self):
+        weights = [0, 128, 64, 128, 255, 0]
+        mask = self.mask_image("binary.png", [0, 255, 255, 255, 255, 255])
+        coverage = self.mask_image("soft.png", weights)
+        for channels, fmt in enumerate(["gray", "ya8", "rgb24", "rgba"], 1):
+            with self.subTest(format=fmt):
+                before = [bytes(row[-channels:]) for row in [
+                    [30, 40, 50, 0], [0, 0, 255, 0], [60, 2, 100, 87],
+                    [90, 1, 230, 0], [10, 20, 33, 155], [19, 20, 2, 0]]]
+                after = [bytes(row[-channels:]) for row in [
+                    [11, 12, 13, 100], [255, 0, 0, 255], [95, 4, 180, 201],
+                    [63, 23, 12, 0], [19, 21, 233, 0], [12, 122, 245, 255]]]
+                base = self.write("native.png", png(3, 2, b"".join(before), channels=channels))
+                patch = self.write("patch.png", png(3, 2, b"".join(after), channels=channels))
+                report = self.execute(dict(self.local, base=base, mask=mask, coverage=coverage, action="compose",
+                                           candidate=patch, output=fmt+".png"))
+                actual = pixels(self.root / (fmt+".png"), fmt)
+                self.assertEqual(actual, b"".join(reference(a, b, w) for a, b, w in zip(before, after, weights)))
+                self.assertEqual(report["scope"]["base"]["color_sha256"], report["review"]["frame"]["color_sha256"])
+                if fmt == "rgba":
+                    self.assertEqual(actual[4:8], bytes([255, 0, 0, 128]))
 
     def test_asymmetric_expansion_protects_the_entire_original(self):
         width, height = 6, 5

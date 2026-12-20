@@ -64,3 +64,131 @@ def operate(root, request, provider, images, findings, sources):
     unresolved = any(row["unmatched"] or not row["target_matched"] for row in reviewed)
     status = "drift" if any(row["drift"] for row in reviewed) else "unresolved" if unresolved else "consistent"
     return {"kind": "2d-series", "status": status, "panels": reviewed, "observations": request}
+
+
+AXES = ("brief", "style", "scene", "quality")
+
+
+def observe(root, request, images, findings, sources):
+    """The first pass accepts no expected features or subject reference."""
+    sources.require(set(request) == {"action", "candidate", "visibility", "description", *CONDITIONS}
+                    and request["action"] == "observe"
+                    and all(sources.identifier(request[k]) for k in ("visibility", "description", "camera", "light", "pose"))
+                    and type(request["scale"]) in (int, float) and 0 < request["scale"] < math.inf,
+                    "Which areas are visible at display size? Describe the candidate without reference cues")
+    findings.pinned(root, request["candidate"], "blind observation", sources)
+    facts, decoded = images.image(root, request["candidate"], "candidate", sources)
+    return dict(kind="blind-observation", request=request, size=facts["size"], samples=sources.digest(decoded["pixels"]))
+
+
+def reveal(root, request, provider, images, findings, sources, reopen):
+    sources.require(set(request) == {"action", "blind", "origin"} and request["action"] == "reveal",
+                    "Pin the independent observation before requesting detail questions")
+    blind = findings.json_record(root, request["blind"], "blind observation", sources)
+    sources.require(blind == observe(root, blind.get("request", {}), images, findings, sources),
+                    "Blind observation changed")
+    panel = blind["request"]
+    origin = provider.managed_origin(root, panel["candidate"], sources)
+    sources.require(origin is None or origin == request["origin"], "Use the recorded subject origin")
+    brief = reopen(findings.json_record(root, request["origin"], "comparison brief", sources))
+    profile = brief.get("subject_profile")
+    sources.require(profile and brief["ready"] and blind["size"] == brief["direction"]["size"],
+                    "Compare at the ready subject brief size")
+    scope = dict(asset=brief["intent"]["asset"], view=panel["camera"],
+                 target_use=brief["intent"]["target_use"], brief=brief["revision"])
+    return dict(kind="trait-questions", request=request, blind=blind, scope=scope,
+                profile_sha256=profile["sha256"], target_camera=brief["direction"]["camera"],
+                images=profile["images"], questions=[t for t in profile["traits"] if t["status"] == "resolved"])
+
+
+def reconcile(trait, row, size, sources):
+    fields = {"status", "value", "side", "region", "observation"}
+    sources.require(isinstance(row, dict) and set(row) == fields
+                    and row["status"] in ("preserved", "adapted", "missing", "conflicting", "occluded", "uncertain")
+                    and all(sources.identifier(row[k]) for k in ("value", "observation"))
+                    and row["side"] in ("left", "right", "none", "unknown"), "Reconcile every visible feature")
+    box = row["region"]
+    sources.require(isinstance(box, list) and len(box) == 4 and all(type(x) is int for x in box)
+                    and all(0 <= x < x + n <= limit for x, n, limit in zip(box[:2], box[2:], size)),
+                    "Locate the observed or intended detail inside the candidate")
+    status = row["status"]
+    if status in ("preserved", "adapted"):
+        if row["side"] == "unknown":
+            return "uncertain"
+        expected = trait["value"] if status == "preserved" else trait["adaptation"]
+        if (row["side"] != trait["side"] or row["value"] != expected
+                or status == "adapted" and expected.strip().casefold() in ("none", "no", "forbidden")):
+            return "conflicting"
+    return status
+
+
+def compare(root, request, provider, images, findings, sources, reopen):
+    args = provider, images, findings, sources, reopen
+    if request.get("action") == "observe":
+        return observe(root, request, images, findings, sources)
+    if request.get("action") == "reveal":
+        return reveal(root, request, *args)
+    panels = request.get("panels")
+    sources.require(set(request) == {"action", "panels"} and request["action"] == "compare"
+                    and isinstance(panels, list) and panels, "Compare one or more reconciled candidates")
+    rows, seen = [], set()
+    for panel in panels:
+        fields = {"questions", "traits", "scores"}
+        sources.require(isinstance(panel, dict) and fields <= panel.keys() <= fields | {"metric", "previous"}
+                        and isinstance(panel["scores"], dict) and set(panel["scores"]) == set(AXES)
+                        and all(type(n) is int and 0 <= n <= 5 for n in panel["scores"].values())
+                        and isinstance(panel["traits"], dict), "Score brief, style, scene and quality independently")
+        q = findings.json_record(root, panel["questions"], "detail questions", sources)
+        sources.require(q == reveal(root, q.get("request", {}), *args), "Comparison evidence changed")
+        blind = q["blind"]
+        candidate = blind["request"]["candidate"]
+        sources.require(blind["samples"] not in seen and panel["traits"].keys() == {t["trait"] for t in q["questions"]},
+                        "Review all traits once on each distinct candidate")
+        seen.add(blind["samples"])
+        if not rows:
+            origin = q["request"]["origin"]
+            reference = blind["request"]
+        sources.require(q["request"]["origin"] == origin, "Compare alternatives from one brief")
+        unmatched = [k for k in CONDITIONS if reference[k] != blind["request"][k]]
+        if blind["request"]["pose"] != "neutral" and "pose" not in unmatched:
+            unmatched.append("pose")
+        if q["scope"]["view"] != q["target_camera"]:
+            unmatched.append("target-camera")
+        previous = {}
+        if "previous" in panel:
+            old = reopen_comparison(panel["previous"], root, *args)
+            prior = old["panels"]
+            sources.require(old["origin"] == origin and len(prior) == 1 and prior[0]["scope"] == q["scope"]
+                            and prior[0]["candidate"] != candidate, "Use one earlier review of the same view")
+            previous = prior[0]["traits"]
+        states, failures, blocked = {}, [], []
+        for t in q["questions"]:
+            name = t["trait"]
+            detail = panel["traits"][name]
+            state = reconcile(t, detail, blind["size"], sources)
+            ok = state in ("preserved", "adapted")
+            prior = previous.get(name, {})
+            fixed = prior.get("was_fixed", False) or (bool(prior) and not prior["verified"] and ok)
+            states[name] = dict(status=state, verified=ok, was_fixed=fixed, regression=fixed and not ok)
+            if not ok:
+                critical = t["required"] or fixed
+                if critical:
+                    blocked.append(name)
+                failures.append(findings.trait_finding(q["scope"], t, detail, candidate, critical, q["images"]))
+        count = sum(v["verified"] for v in states.values())
+        rows.append(dict(candidate=candidate, scope=q["scope"], traits=states, findings=failures, blocked=blocked,
+                         eligible=not blocked and count > 0, scores=dict(panel["scores"], identity=count),
+                         advisory_metric=panel.get("metric"), unmatched=unmatched, measurable=not unmatched))
+    rankings = {axis: sorted(range(len(rows)), key=lambda i: rows[i]["scores"][axis], reverse=True)
+                for axis in ("identity", *AXES)}
+    return dict(kind="subject-comparison", request=request, origin=origin,
+                profile_sha256=q["profile_sha256"], panels=rows, rankings=rankings)
+
+
+def reopen_comparison(pin, root, provider, images, findings, sources, reopen):
+    result = findings.json_record(root, pin, "subject comparison", sources)
+    request = result.get("request", {})
+    sources.require(isinstance(request, dict) and request.get("action") == "compare"
+                    and result == compare(root, request, provider, images, findings, sources, reopen),
+                    "Use a current comparison for the exact candidate")
+    return result

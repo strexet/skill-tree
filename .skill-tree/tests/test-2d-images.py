@@ -29,6 +29,49 @@ class ImageValidationTests(unittest.TestCase):
         (self.root / "base.png").write_bytes(self.base)
         self.sha = hashlib.sha256(self.base).hexdigest()
 
+    def test_strict_edit_review_reuses_decodes_only_inside_an_operation(self):
+        profile = runpy.run_path(str(Path(__file__).with_name("profile-2d-decodes.py")))
+        root = self.root.resolve()
+        request = profile["control"](root, 5, 4)
+        uncached, before = profile["measure"](root, request, 0)
+        cached, after = profile["measure"](root, request, 4096)
+        self.assertEqual(uncached, cached)
+        self.assertEqual(cached["pixel_protection"]["status"], "passed")
+        self.assertEqual((after["ffprobe"], after["ffmpeg"]), (3, 3))
+        self.assertLess(after["ffprobe"], before["ffprobe"])
+        self.assertEqual(after["protected_scans"], 1)
+
+    def test_cache_eviction_pin_recheck_constraints_and_mutation(self):
+        workflow = runpy.run_path(str(SCRIPTS / "2d-workflow.py"))
+        root = self.root.resolve()
+        spec = dict(path="base.png", sha256=self.sha)
+        with workflow["image_operation"](48):
+            images = workflow["load_resource"]("2d-images")
+            def read(pin):
+                return images.image(root, pin, "base", workflow["sources"])
+            first, data = read(spec)
+            data["size"][0] = 100
+            first["color"]["dummy"] = "altered"
+            facts, _ = read(spec)
+            self.assertEqual(facts["size"], [4, 3])
+            self.assertNotIn("dummy", facts["color"])
+            for other in [dict(size=[2, 6]), dict(color_sha256="0"*64), dict(pixel_format="gray")]:
+                with self.assertRaises(ValueError):
+                    read(dict(spec, **other))
+            (root / "base.png").write_bytes(FIXTURE(4, 3, [([0, 0, 1, 1], [1, 3, 5, 7])]))
+            with self.assertRaisesRegex(ValueError, "SHA-256 changed"):
+                read(spec)
+            updated, _ = read(dict(path="base.png"))
+            self.assertNotEqual(updated["sha256"], self.sha)
+            self.assertEqual(len(images.operation_cache.entries), 1)
+            self.assertEqual(images.operation_cache.retained, 48)
+            self.assertEqual(next(iter(images.operation_cache.entries))[0], updated["sha256"])
+        self.assertIsNone(images.operation_cache)
+        with workflow["image_operation"](47):
+            images = workflow["load_resource"]("2d-images")
+            read(dict(path="base.png"))
+            self.assertFalse(images.operation_cache.entries)
+
     def run_request(self, request, mode="--validate-images"):
         self.request_file.write_text(json.dumps(request))
         result = subprocess.run([sys.executable, str(SCRIPTS / "2d-workflow.py"), str(self.root),

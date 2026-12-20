@@ -34,9 +34,13 @@ class Drawings(base["Project"]):
                                 "property:identity", "property:pose", "property:contacts"], "pass")
         if not passed:
             panels["property:identity"] = "fail"
+        rows = {k: dict(check=k, result=v, observation=f"Inspected {k} for pose at {time}")
+                for k, v in panels.items()}
+        report = self.pin("pose-" + str(time).replace("/", "-") + ".json",
+                          dict(identity=row["review_identity"], panels=rows))
         visual = self.pin("review-" + str(time).replace("/", "-") + ".json", dict(
             row["review_identity"], kind="2d-visual-verdict", checks=panels,
-            evidence=[row["provider"]["outcome"]["outputs"][0]]))
+            evidence=[report]))
         return self.call("review", time, visual=visual)
 
 

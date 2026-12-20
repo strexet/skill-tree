@@ -34,20 +34,6 @@ def indexed(root, selection, statuses, sources):
             "target_use": record["target_use"], "status": record["status"]}
 
 
-def mask_rectangle(rectangle, canvas, sources):
-    sources.require(isinstance(rectangle, list) and len(rectangle) == 4 and all(type(n) is int for n in rectangle),
-                    "A described destination requires an integer [x, y, width, height] proposal")
-    x, y, width, height = rectangle
-    canvas_w, canvas_h = canvas
-    sources.require(0 <= x and 0 <= y and 0 < width <= canvas_w - x and 0 < height <= canvas_h - y,
-                    "Destination proposal is outside the base frame")
-    samples = bytearray(canvas_w * canvas_h)
-    for row in range(y, y + height):
-        start = row * canvas_w + x
-        samples[start:start + width] = bytes([255]) * width
-    return samples
-
-
 def edit_plan(root, request, directory, images, pixels, findings, sources, outpaint):
     names = {"view", "brief", "revision", "change_request"}
     common = names | {"mode", "base"}
@@ -55,7 +41,7 @@ def edit_plan(root, request, directory, images, pixels, findings, sources, outpa
     extra = {"insert": {"destination", "donor", "placement"}, "repair": {"destination"}, "broad": {"change"},
              "outpaint": {"sides"}}
     sources.require(isinstance(mode, str) and mode in extra and common | extra[mode] <= request.keys()
-                    <= common | extra[mode] | {"base_approval"}
+                    <= common | extra[mode] | {"base_approval"} | ({"repair_crop", "coverage"} if mode == "repair" else set())
                     and all(sources.identifier(request[name]) for name in names), "Supply the exact edit plan for one operation")
     base = indexed(root, request["base"], {"working", "accepted"}, sources)
     if base["status"] == "accepted":
@@ -82,20 +68,46 @@ def edit_plan(root, request, directory, images, pixels, findings, sources, outpa
 
     destination = request["destination"]
     canvas = facts["size"]
-    sources.require(isinstance(destination, dict) and set(destination) in ({"mask"}, {"description", "rectangle"}),
+    sources.require(isinstance(destination, dict) and (set(destination) in ({"mask"}, {"description", "rectangle"})
+                    or mode == "repair" and set(destination) == {"description", "proposal"}),
                     "Select a destination mask or a described rectangle proposal")
     if "mask" in destination:
         mask = destination["mask"]
         findings.pinned(root, mask, "destination mask", sources)
     else:
         sources.require(sources.identifier(destination["description"]), "Describe the intended destination")
-        samples = mask_rectangle(destination["rectangle"], canvas, sources)
+        if "proposal" in destination:
+            proposal = destination["proposal"]
+            scope = dict(base=base["selection"], image=base["image"], view=request["view"], brief=request["brief"],
+                         canvas=canvas, frame="top-left source pixels", change=request["change_request"])
+            finding, grant = findings.repair_records(root, proposal, scope, sources)
+            samples, counts = pixels.repair_geometry(finding, grant, proposal, canvas, sources)
+            overlay = image_file(root, directory, "overlay", pixels.mask_overlay(samples, canvas, images), sources)
+            result["repair"] = dict(overlay=overlay, counts=counts, scope=scope, id=finding["id"],
+                                    side=finding["side"], criterion=finding["criterion"], constraints=grant["constraints"])
+        else:
+            support = pixels.raster_regions([{"rectangle": destination["rectangle"]}], canvas, sources)
+            samples = support.to_bytes(canvas[0]*canvas[1], "little")
         mask = image_file(root, directory, "proposed-mask",
                           pixels.encode_png({"pixel_format": "gray", "color_chunks": {}}, canvas, samples, 1, images), sources)
     protection = {"mode": "masked", "canvas": canvas, "mask": mask}
+    if "coverage" in request:
+        findings.pinned(root, request["coverage"], "coverage", sources)
+        protection["coverage"] = request["coverage"]
     sources.require(image["native_png"], "Strict edits require a native 8-bit PNG base")
-    _, _, _, scope_sha = pixels.geometry(root, protection, facts, images, sources)
+    _, support, _, scope_sha = pixels.geometry(root, protection, facts, images, sources)
     result["protection"] = protection | {"scope_sha256": scope_sha}
+    if mode == "repair":
+        result["repair_bounds"] = images.mask_bounds(support, canvas)
+        if "repair_crop" in request:
+            mapping = request["repair_crop"]
+            sources.require(isinstance(mapping, dict) and set(mapping) == {"crop", "fragment"}
+                            and isinstance(mapping["fragment"], dict), "Provide an explicit crop transform")
+            crop = sources.crop_record(mapping["crop"])
+            sources.require(crop["frame"] == "top-left source pixels" and
+                            all(x + w <= limit for x, w, limit in zip(crop["origin"], crop["size"], canvas)),
+                            "Repair crop is outside the native source")
+            images.repair_placement(result, crop, mapping["fragment"], crop["size"])
     if mode == "insert":
         donor = request["donor"]
         sources.require(isinstance(donor, dict) and set(donor) in ({"revision", "mask"}, {"revision", "mask", "approval"}),
@@ -199,24 +211,47 @@ def insert_object(root, plan, directory, images, pixels, sources):
     return image_file(root, directory, "donor-composite", pixels.encode_png(base, canvas, result, base_channels, images), sources)
 
 
-def provider_output(root, selection, plan, provider, findings, sources):
-    sources.require(isinstance(selection, dict) and set(selection) == {"attempt", "request_sha256", "output"}
+def repair_input(root, path, plan, attempt, provider, sources):
+    if plan["mode"] == "repair" and attempt is None:
+        managed = sources.local_path(root, provider.ATTEMPTS, "provider storage")
+        # On case-insensitive volumes resolve() may preserve a different spelling.
+        inside = path.is_relative_to(managed) or (
+            managed.is_dir() and any(parent.samefile(managed) for parent in path.parents))
+        sources.require("repair_crop" not in plan and not inside,
+                        "Managed repair inputs require an exact provider selection")
+
+
+def provider_output(root, selection, plan, stored, fragment, provider, images, findings, sources):
+    fields = {"attempt", "request_sha256", "output"}
+    if plan["mode"] == "repair":
+        fields.add("image")
+    sources.require(isinstance(selection, dict) and set(selection) == fields
                     and type(selection["output"]) is int and selection["output"] >= 0, "Select an exact provider output")
     attempt = selection["attempt"]
     record = provider.reopen(root, provider.attempt_dir(root, attempt, sources), attempt, findings, sources)
     sources.require(record["status"] == "succeeded" and record["request_sha256"] == selection["request_sha256"],
                     "Edit requires a current successful provider attempt")
     spec = record["request"]
-    bases = [row.get("source", row["file"]) for row in spec["images"]
-             if row["role"] == "base" and ("crop" not in row or "source" in row)]
-    sources.require(len(bases) == 1 and bases[0]["sha256"] == plan["base"]["image"]["sha256"],
+    bases = [row for row in spec["images"] if row["role"] == "base"]
+    sources.require(len(bases) == 1 and ("crop" not in bases[0] or "source" in bases[0])
+                    and bases[0].get("source", bases[0]["file"])["sha256"] == plan["base"]["image"]["sha256"],
                     "Provider attempt used a different base")
+    if "repair_plan" in spec or plan["mode"] == "repair":
+        sources.require(spec.get("repair_plan") == stored, "Provider repair requires the pinned edit plan")
     if spec["mask"] is not None:
         sources.require(plan.get("protection", {}).get("mask", {}).get("sha256") == spec["mask"]["sha256"],
                         "Provider attempt used a different mask")
     outputs = record["outcome"]["outputs"]
     sources.require(selection["output"] < len(outputs), "Provider output index is outside the recorded attempt")
-    return outputs[selection["output"]], record["evidence"]
+    output = outputs[selection["output"]]
+    if plan["mode"] == "repair":
+        sources.require(output == selection["image"], "The selected repair output was substituted")
+        facts, _ = images.image(root, output, "repair output", sources)
+        try:
+            images.repair_placement(plan, bases[0].get("crop"), fragment, facts["size"])
+        except ValueError as error:
+            raise ValueError(f"review-mask: {error}") from error
+    return output, record["evidence"]
 
 
 def register_promotion(root, plan, candidate, result_path, decision, decision_path, sources):
@@ -235,6 +270,9 @@ def register_promotion(root, plan, candidate, result_path, decision, decision_pa
         return {"path": path.relative_to(root).as_posix(), "sha256": sources.digest(sources.record_content(data))}
 
     add("accepted-findings", report_pin(findings_path, report))
+    if decision.get("subject_review"):
+        add("subject-origin", decision["subject_review"]["origin"])
+        add("subject-comparison", decision["subject_review"]["comparison"], retain=True)
     add("edit-plan", candidate["plan"])
     add("edit-review", report_pin(decision_path, decision))
     add("edit-candidate-record", report_pin(result_path, candidate))
@@ -247,6 +285,11 @@ def register_promotion(root, plan, candidate, result_path, decision, decision_pa
         add("placement-confirmation", candidate["placement_confirmation"], retain=True)
     if "mask" in plan.get("protection", {}):
         add("destination-mask", plan["protection"]["mask"], retain=True)
+        if "coverage" in plan["protection"]:
+            add("coverage", plan["protection"]["coverage"], retain=True)
+        if "repair" in plan:
+            for role in ("authority", "finding"):
+                add("repair-" + role, plan["destination"]["proposal"][role], retain=True)
     if plan["mode"] == "insert":
         donor = plan["donor"]
         add("donor-source", donor["indexed"]["image"], retain=True, source_revision=donor["revision"])
@@ -266,14 +309,289 @@ def register_promotion(root, plan, candidate, result_path, decision, decision_pa
     return sources.register(root, registration, expected=expected)
 
 
-def operate(root, request, modules, sources):
+
+def feasibility(root, request, directory, modules, sources):
+    """Append one pinned exchange. The original plan owns the entire negotiation."""
+    images, pixels, findings, _, _, outpaint = modules
+    require = sources.require
+    edit, original = request["edit"], request["plan"]
+    require(isinstance(original, dict) and original.get("path") == (directory / "plan.json").relative_to(root).as_posix(),
+            "Start from the original repair plan")
+
+    def get_plan(pin):
+        record = findings.repair_record(root, pin, "repair plan", sources)
+        require(record["edit"] == edit and "repair" in record["plan"]
+                and record["plan"] == edit_plan(root, record["source"], directory, images, pixels, findings, sources, outpaint),
+                "Use the current reviewed repair plan")
+        return record
+
+    def save(name, value):
+        path = directory / (name + ".json")
+        sources.publish_record(path, value)
+        return sources.file_pin(root, path.relative_to(root).as_posix(), name)
+
+    initial = get_plan(original)
+    previous = request.get("previous")
+    history = []
+    limit = request.get("limit", 2)
+    require(type(limit) is int and 1 <= limit <= 8, "Set a bounded number of artist exchanges")
+    state = dict(status="artist", selected=original, round=0, limit=limit, participants={}, evidence=[])
+    if previous is not None:
+        state = findings.repair_record(root, previous, "previous decision", sources)
+        require(state.get("original") == original and "limit" not in request
+                and previous["path"] == (directory / f'exchange-{len(state["history"])+1}.json').relative_to(root).as_posix(),
+                "Continue the original exchange and limit")
+        history = state["history"] + [previous]
+        for pin in state["history"] + state["evidence"]:
+            findings.pinned(root, pin, "prior repair evidence", sources)
+    selected = state["selected"]
+    current = get_plan(selected)
+    role = state["status"]
+    require(role in ("artist", "reviewer", "independent", "placement"), "The exchange has already closed")
+    evidence = list(state["evidence"])
+    participants = state["participants"].copy()
+    number = state["round"]
+    delta = state.get("delta")
+    artist = state.get("artist")
+    if role == "placement":
+        require(set(request) == {"action", "edit", "plan", "previous", "placement_confirmation"},
+                "Confirm the newly reviewed plan")
+        confirmation = request["placement_confirmation"]
+        proof = findings.repair_record(root, confirmation, "owner placement confirmation", sources)
+        require(proof == dict(kind="owner-placement-confirmation", edit=edit, plan_sha256=selected["sha256"],
+                              mask_sha256=current["plan"]["protection"]["mask"]["sha256"]),
+                "Placement confirmation differs from the reviewed mask")
+        evidence.append(confirmation)
+        status = "ready"
+        decision = proof
+    else:
+        decision = request.get("decision")
+        require("placement_confirmation" not in request and isinstance(decision, dict)
+                and set(decision) in ({"role", "actor", "verdict", "reason"},
+                                      {"role", "actor", "verdict", "reason", "proposal"})
+                and decision["role"] == role and all(sources.identifier(decision[k]) for k in ("actor", "reason"))
+                and (("proposal" in decision) == (role == "artist" and decision["verdict"] == "revise")),
+                "Provide the next independent role, actor, verdict and rationale")
+        actor = decision["actor"]
+        require(actor == actor.strip()
+                and actor.casefold() not in {v.casefold() for k, v in participants.items() if k != role}
+                and participants.setdefault(role, actor) == actor, "Keep artist, reviewer and independent actors separate")
+        verdict = decision["verdict"]
+        if role == "artist":
+            require(verdict in ("accept", "revise", "contest", "wrong-side", "impossible", "changed-intent"),
+                    "Accept or challenge the current proposal")
+            number += 1
+            require(number <= state["limit"], "Exchange limit requires owner input")
+            artist = verdict
+            status = "owner" if verdict == "changed-intent" else "reviewer"
+            delta = None
+            if verdict == "revise":
+                proposal = decision["proposal"]
+                first = initial["source"]["destination"]["proposal"]
+                require(isinstance(proposal, dict) and proposal.get("authority") == first["authority"]
+                        and proposal.get("moves") == first["moves"], "Changes to original permission require owner input")
+                old, _ = findings.repair_records(root, first, initial["plan"]["repair"]["scope"], sources)
+                new, _ = findings.repair_records(root, proposal, initial["plan"]["repair"]["scope"], sources)
+                require(old | {"intended": new["intended"]} == new, "Keep the original defect, side and intent")
+                data = current["source"]
+                revised = dict(data, destination=dict(data["destination"], proposal=proposal))
+                plan = edit_plan(root, revised, directory, images, pixels, findings, sources, outpaint)
+                canvas = plan["protection"]["canvas"]
+
+                def bits(item):
+                    samples = pixels.read_mask(root, item["protection"]["mask"], "review extent", canvas, images, sources)[1]
+                    return int.from_bytes(samples, "little")
+
+                a, b = bits(current["plan"]), bits(plan)
+                require(a != b, "A repair revision requires a concrete mask change")
+                delta = {}
+                for key, bits_changed, color in (("added", b & ~a, (40, 220, 80)), ("removed", a & ~b, (255, 40, 50))):
+                    overlay = pixels.mask_overlay(bits_changed.to_bytes(canvas[0]*canvas[1], "little"), canvas, images, color)
+                    pin = image_file(root, directory, key, overlay, sources)
+                    delta[key] = dict(count=bits_changed.bit_count() // 8, overlay=pin)
+                    evidence.append(pin)
+                current = dict(initial, source=revised, plan=plan)
+                selected = save("revision-" + identity(current, sources), current)
+        else:
+            require(verdict in ("accept", "false-alarm", "revise", "disagree", "owner"), "Resolve the artist challenge")
+            if verdict == "false-alarm":
+                status = "closed"
+            elif verdict == "owner":
+                status = "owner"
+            elif verdict == "accept" and artist in ("accept", "revise"):
+                status = "placement"
+            elif verdict == "revise" and number < state["limit"]:
+                status = "artist"
+            elif role == "reviewer":
+                status = "independent"
+            else:
+                status = "owner"
+    for plan_pin, item in ((original, initial), (selected, current)):
+        proposal = item["source"]["destination"]["proposal"]
+        for pin in (plan_pin, proposal["finding"], proposal["authority"], item["plan"]["repair"]["overlay"],
+                    item["plan"]["protection"]["mask"]):
+            if pin not in evidence:
+                evidence.append(pin)
+    result = dict(kind="repair-exchange", original=original, selected=selected, status=status, decision=decision,
+                  history=history, evidence=evidence, round=number, limit=state["limit"], participants=participants,
+                  artist=artist, delta=delta, generation_attempts=0)
+    pin = save(f"exchange-{len(history)+1}", result)
+    if status == "ready":
+        save("clearance", dict(plan=selected, exchange=pin, confirmation=confirmation))
+    return dict(result, file=pin)
+
+
+def batch(root, request, directory, modules, sources, subject):
+    """Schedule prepared repairs only. Reconstruct the assembly from immutable outputs on every review."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    images, pixels, findings, review, provider, outpaint = modules
+    require = sources.require
+    jobs = request.get("jobs")
+    dispatch = request["action"] == "dispatch"
+    require(isinstance(jobs, dict) and len(jobs) >= 2 and all(map(sources.identifier, jobs)),
+            "Name at least two independent repair lanes")
+    selected, provenance, edges = {}, {}, {}
+    union = locked = 0
+    shared = base = permission = None
+    for lane, job in sorted(jobs.items()):
+        required = {"attempt", "request_sha256", "context", "occlusion", "lighting", "semantic"}
+        require(isinstance(job, dict) and required <= job.keys() <= required | {"output", "fragment", "donor"},
+                "Specify each exact attempt and all interaction dependencies")
+        attempt = job["attempt"]
+        path = provider.attempt_dir(root, attempt, sources)
+        row = provider.reopen(root, path, attempt, findings, sources)
+        spec = row["request"]
+        require(row["status"] != "stale" and row["request_sha256"] == job["request_sha256"]
+                and spec.get("operation", {}).get("lane") == lane and "repair_plan" in spec,
+                "Reopen the current authorized repair attempt")
+        grant, _, _ = provider.spending_scope(root, spec, findings, sources)
+        stored = spec["repair_plan"]
+        record = findings.repair_record(root, stored, "batch plan", sources)
+        workspace = sources.local_path(root, ".skill-tree/art-2d/edits/" +
+                                       sources.identity_key(record["edit"], "edit"), "edit workspace")
+        plan = edit_plan(root, record["source"], workspace, images, pixels, findings, sources, outpaint)
+        require(record["plan"] == plan and plan["mode"] == "repair" and plan["base"]["status"] == "accepted",
+                "Repair groups require verified plans on an accepted parent")
+        current = {k: plan[k] for k in ("base", "view", "brief", "revision")}
+        if shared is None:
+            shared, base = current, plan["base"]
+            permission = spec["operation"]["authorization"]
+        require(shared == current and permission == spec["operation"]["authorization"],
+                "Use one accepted parent, budget, view, brief and destination revision")
+        protection = plan["protection"]
+        canvas = protection["canvas"]
+        _, mask = pixels.read_mask(root, protection["mask"], "write permission", canvas, images, sources)
+        writes = int.from_bytes(mask, "little")
+        require(not union & writes, "Overlapping writes require a joint mask")
+        proposal = plan["destination"].get("proposal")
+        if proposal:
+            _, authority = findings.repair_records(root, proposal, plan["repair"]["scope"], sources)
+            # Every hole is a validated subset of these unmoved locks.
+            for name, regions in authority["locks"].items():
+                if name not in proposal["moves"]:
+                    locked |= pixels.raster_regions(regions, canvas, sources)
+        union |= writes
+        require(not union & locked, "Review a joint mask before moving a protected feature")
+        context = proposal["context"] if proposal else []
+        area = writes | pixels.raster_regions(context, canvas, sources) | pixels.raster_regions(job["context"], canvas, sources)
+        tags = {lane.casefold()}
+        for name in ("semantic", "lighting", "occlusion"):
+            require(isinstance(job[name], list) and all(map(sources.identifier, job[name])), "Name shared effects explicitly")
+            tags.update(v.strip().casefold() for v in job[name])
+        for other, (region, effects) in edges.items():
+            require(not (region & area or tags & effects), f"Review a joint mask for {other} and {lane}")
+        edges[lane] = area, tags
+        fragment = job.get("fragment")
+        image = spec["images"][0]
+        images.repair_placement(plan, image.get("crop"), fragment, image["size"])
+        selected[lane] = path, row, plan
+    require(union.bit_count() < 8 * canvas[0] * canvas[1], "Keep protected pixels outside the repair union")
+
+    if dispatch:
+        def execute(item):
+            path, row, _ = item
+            if row["status"] == "prepared":
+                prepared, _ = provider.prepared(root, path, row["attempt"], sources)
+                require(prepared["request_sha256"] == row["request_sha256"], "Prepared attempt changed")
+                row = provider.execute(root, path, prepared, images, findings, sources)
+            return dict(status=row["status"], evidence=row["evidence"])
+
+        with ThreadPoolExecutor(max_workers=min(len(jobs), grant["parallel"], 16)) as pool:
+            return dict(attempts=dict(zip(selected, pool.map(execute, selected.values()))))
+
+    facts, image = pixels.exact_input(root, base["image"], "accepted parent", images, sources)
+    channels = images.PIXEL_CHANNELS[image["pixel_format"]]
+    composed = image
+    for i, (lane, (_, row, plan)) in enumerate(selected.items()):
+        job = jobs[lane]
+        output = job.get("output")
+        require(row["status"] in ("succeeded", "rejected") and type(output) is int
+                and 0 <= output < len(row["outcome"]["outputs"]), "Reconcile or retry before selecting exact outputs")
+        result = row["outcome"]["outputs"][output]
+        protection = plan["protection"]
+        evidence = row["evidence"] | dict(plan=row["request"]["repair_plan"], image=result, mask=protection["mask"])
+        if row["status"] == "rejected":
+            approval = findings.repair_record(root, job.get("donor"), "rejected donor approval", sources)
+            require(approval == dict(kind="owner-approval", scope={"region": lane}, parent=base["selection"],
+                        rejection=row["evidence"]["reject"], image=result, mask=protection["mask"], revision=shared["revision"]),
+                    "Approve the exact rejected donor region")
+            evidence["donor"] = job["donor"]
+        else:
+            require("donor" not in job, "Use donor approval only for rejected outputs")
+        provenance.update({f"{i}-{key}": pin for key, pin in evidence.items()})
+        scope, mask, weights, _ = pixels.geometry(root, protection, facts, images, sources)
+        other, patch = pixels.exact_input(root, result, "selected patch", images, sources)
+        pixels.check_representation(facts, other, "Patch", sources)
+        fragment = job.get("fragment")
+        images.repair_placement(plan, row["request"]["images"][0].get("crop"), fragment, patch["size"])
+        placement = images.candidate_placement(patch, scope, fragment)
+        raw = pixels.composite(composed, patch, scope, mask, weights, placement, channels)
+        composed = dict(image, pixels=raw)
+
+    samples = union.to_bytes(canvas[0] * canvas[1], "little")
+    mask = image_file(root, directory, "union", pixels.encode_png(
+        {"pixel_format": "gray", "color_chunks": {}}, canvas, samples, 1, images), sources)
+    protection = dict(mode="masked", canvas=canvas, mask=mask)
+    protection["scope_sha256"] = pixels.geometry(root, protection, facts, images, sources)[3]
+    export = image_file(root, directory, "assembly", pixels.encode_png(image, canvas, raw, channels, images), sources)
+    plan = dict(shared, mode="batch", protection=protection, jobs=jobs, evidence=provenance)
+    plan_path = directory / ("batch-" + identity(plan, sources) + ".json")
+    sources.publish_record(plan_path, plan)
+    stored = sources.file_pin(root, plan_path.relative_to(root).as_posix(), "assembly plan")
+    candidate = dict(kind="2d-assembly", plan=stored, candidate=export, input=export,
+                     provider_evidence=provenance, placement_confirmation=None)
+    path = plan_path.with_suffix(".candidate.json")
+    sources.publish_record(path, candidate)
+    gate = dict(shared, mode="strict", base=base["image"], base_revision=base["selection"],
+                base_approval=base["approval"], candidate=export, asset=base["selection"]["asset"],
+                target_use=base["target_use"], plan_sha256=stored["sha256"], protection=protection)
+    gate.update({k: request[k] for k in ("visual", "approval", "subject_review", "findings") if k in request})
+    decision = review.review(root, gate, images, pixels, findings, sources, subject=subject, assembly=True)
+    require(decision["pixel_protection"]["status"] == "passed", "Assembly drift beyond approved union")
+    review_path = directory / ("review-" + identity(decision, sources) + ".json")
+    sources.publish_record(review_path, decision)
+    result = dict(decision, assembly=candidate)
+    if decision["promotable"]:
+        result["registered"] = register_promotion(root, plan, candidate, path, decision, review_path, sources)
+    return result
+
+
+def operate(root, request, modules, sources, *, subject=None):
     images, pixels, findings, review, provider, outpaint = modules
     action, edit = request.get("action"), request.get("edit")
-    fields = {"plan": {"spec"}, "compose": {"plan", "candidate", "provider", "fragment", "placement_confirmation"},
-              "review": {"plan", "findings", "visual", "approval"}, "reopen": {"plan"}}
+    fields = {"dispatch": {"jobs"}, "assemble": {"jobs", "visual", "approval", "subject_review", "findings"},
+              "feasibility": {"plan", "decision", "previous", "limit", "placement_confirmation"},
+              "plan": {"spec"}, "compose": {"plan", "candidate", "provider", "fragment", "placement_confirmation"},
+              "review": {"plan", "findings", "visual", "approval", "subject_review"}, "reopen": {"plan"}}
     sources.require(isinstance(action, str) and action in fields and sources.identifier(edit)
                     and request.keys() <= {"action", "edit"} | fields[action], "Select an exact edit operation")
     directory = sources.local_path(root, ".skill-tree/art-2d/edits/" + sources.identity_key(edit, "edit"), "edit workspace")
+    if action in ("dispatch", "assemble"):
+        return batch(root, request, directory, modules, sources, subject)
+    if action == "feasibility":
+        sources.require("plan" in request, "Select a repair proposal")
+        return feasibility(root, request, directory, modules, sources)
     if action == "plan":
         spec = request.get("spec")
         sources.require(isinstance(spec, dict), "Provide the requested edit specification")
@@ -283,13 +601,18 @@ def operate(root, request, modules, sources):
         return record | {"file": sources.file_pin(root, (directory / "plan.json").relative_to(root).as_posix(), "edit plan")}
 
     stored = request.get("plan")
-    sources.require(isinstance(stored, dict) and stored.get("path") == (directory / "plan.json").relative_to(root).as_posix(),
+    sources.require(isinstance(stored, dict) and isinstance(stored.get("path"), str)
+                    and (stored["path"] == (directory / "plan.json").relative_to(root).as_posix()
+                         or Path(stored["path"]).parent == directory.relative_to(root)
+                         and Path(stored["path"]).name.startswith("revision-")),
                     "Select the exact stored edit plan pin")
     record = findings.json_record(root, stored, "edit plan", sources)
     plan = record["plan"]
     sources.require(record.get("kind") == "2d-edit-plan" and record.get("edit") == edit
                     and edit_plan(root, record["source"], directory, images, pixels, findings, sources, outpaint) == plan,
                     "The saved edit plan or its inputs changed")
+    if "repair" in plan:
+        findings.clearance(root, stored, record, sources, request.get("placement_confirmation"))
     result_path = directory / "candidate.json"
     mode = plan["mode"]
     if action == "compose":
@@ -312,8 +635,10 @@ def operate(root, request, modules, sources):
         else:
             sources.require((candidate is None) != (attempt is None), "Select one exact candidate file or provider output")
             if attempt is not None:
-                candidate, provider_evidence = provider_output(root, attempt, plan, provider, findings, sources)
+                candidate, provider_evidence = provider_output(
+                    root, attempt, plan, stored, fragment, provider, images, findings, sources)
         input_path = findings.pinned(root, candidate, "candidate input", sources)
+        repair_input(root, input_path, plan, attempt, provider, sources)
         artifact = {"kind": "2d-edit-candidate", "plan": stored, "input": candidate, "provider": attempt,
                     "provider_evidence": provider_evidence, "placement_confirmation": confirmation, "fragment": fragment}
         if mode == "broad":
@@ -324,8 +649,13 @@ def operate(root, request, modules, sources):
             artifact["candidate"] = pin(retained)
         else:
             output = (directory / ("candidate-" + identity(artifact, sources) + ".png")).relative_to(root).as_posix()
-            proof = pixels.operate(root, plan["protection"] | {"action": "compose", "base": plan["base"]["image"],
-                                   "candidate": candidate, "fragment": fragment, "output": output}, images, sources)
+            try:
+                proof = pixels.operate(root, plan["protection"] | dict(action="compose", base=plan["base"]["image"],
+                                       candidate=candidate, fragment=fragment, output=output), images, sources)
+            except ValueError as error:
+                if mode == "repair":
+                    raise ValueError(f"review-mask: {error}") from error
+                raise
             artifact.update(candidate=pin(proof["review"]["frame"]), protection=proof)
         sources.publish_record(result_path, artifact)
         return artifact
@@ -334,13 +664,40 @@ def operate(root, request, modules, sources):
     sources.require(candidate.get("kind") == "2d-edit-candidate" and candidate.get("plan") == stored,
                     "Stored candidate differs from the pinned plan")
     findings.pinned(root, candidate["candidate"], "stored candidate", sources)
-    findings.pinned(root, candidate["input"], "original candidate", sources)
+    original = findings.pinned(root, candidate["input"], "original candidate", sources)
+    repair_input(root, original, plan, candidate["provider"], provider, sources)
+    if mode == "repair":
+        inputs = {k: v for k, v in candidate.items() if k not in {"candidate", "protection"}}
+        expected = directory / ("candidate-" + identity(inputs, sources) + ".png")
+        sources.require(candidate["candidate"]["path"] == expected.relative_to(root).as_posix()
+                        and candidate["protection"]["fragment"] == candidate["fragment"],
+                        "Stored repair placement or inputs changed")
     if candidate["provider"] is not None:
-        observed = provider_output(root, candidate["provider"], plan, provider, findings, sources)
+        observed = provider_output(root, candidate["provider"], plan, stored, candidate["fragment"],
+                                   provider, images, findings, sources)
         sources.require(observed == (candidate["input"], candidate["provider_evidence"]),
                         "The recorded provider output or execution evidence changed")
     if candidate["placement_confirmation"] is not None:
         findings.pinned(root, candidate["placement_confirmation"], "owner placement confirmation", sources)
+    def verify_replay(report):
+        # The independent export scan supplies the proof. Rebuild only the expected bytes.
+        facts, base_image = pixels.exact_input(root, plan["base"]["image"], "base", images, sources)
+        other, patch = pixels.exact_input(root, candidate["input"], "patch", images, sources)
+        pixels.check_representation(facts, other, "Patch", sources)
+        scope, mask, weights, _ = pixels.geometry(root, plan["protection"], facts, images, sources)
+        placement = images.candidate_placement(patch, scope, candidate["fragment"])
+        channels = images.PIXEL_CHANNELS[base_image["pixel_format"]]
+        samples = pixels.composite(base_image, patch, scope, mask, weights, placement, channels)
+        expected = pixels.encode_png(base_image, scope["canvas"], samples, channels, images)
+        sources.require(report and report["preserved"] and report["scope"] == scope
+                        and dict(report, candidate=pixels.pin(other), fragment=candidate["fragment"]) == candidate["protection"]
+                        and pin(report["review"]["frame"]) == candidate["candidate"]
+                        and sources.digest(expected) == candidate["candidate"]["sha256"],
+                        "Repair export differs from the original composition")
+
+    if action == "reopen" and mode == "repair":
+        verify_replay(pixels.operate(root, plan["protection"] | dict(action="verify", base=plan["base"]["image"],
+                                    export=candidate["candidate"]), images, sources))
     if action == "reopen":
         return candidate
     base = plan["base"]
@@ -350,10 +707,16 @@ def operate(root, request, modules, sources):
                       candidate=candidate["candidate"], plan_sha256=stored["sha256"])
     key = "change" if mode == "broad" else "protection"
     gate_input[key] = plan[key]
-    gate_input.update({key: request[key] for key in ("findings", "visual", "approval") if key in request})
+    gate_input.update({key: request[key] for key in ("findings", "visual", "approval", "subject_review") if key in request})
     if "approval" in base:
         gate_input["base_approval"] = base["approval"]
-    decision = review.review(root, gate_input, images, pixels, findings, sources)
+    decision = review.review(root, gate_input, images, pixels, findings, sources,
+                             subject=subject, original=candidate["input"])
+    if mode == "repair":
+        verify_replay(decision["pixel_protection"].get("report"))
+    if mode == "repair" and ("pixel-protection" in decision["blockers"]
+                             or {"seam", "target"} & set(decision["visual"].get("failed", []))):
+        decision["next_action"] = "review-mask"
     decision_path = directory / ("review-" + identity(decision, sources) + ".json")
     sources.publish_record(decision_path, decision)
     result = decision | {"review_file": sources.file_pin(root, decision_path.relative_to(root).as_posix(), "edit review")}
@@ -363,7 +726,7 @@ def operate(root, request, modules, sources):
     return result
 
 
-def repair_drawing(root, task, frame, view, revision, load, sources):
+def repair_drawing(root, task, frame, view, revision, load, sources, *, planning=False):
     """Narrow an indexed Edit to a measured feature. Never promote a still separately."""
     modules = tuple(load("2d-" + name) for name in
                     ("images", "pixels", "findings", "art-review", "provider", "outpaint"))
@@ -374,6 +737,9 @@ def repair_drawing(root, task, frame, view, revision, load, sources):
     mode = "insert" if "donor" in task else "repair"
     spec = dict(mode=mode, base=task["base"], view=view, revision=revision, brief=revision,
                 change_request=task["reason"], destination={"mask": task["mask"]})
+    if "coverage" in task:
+        require(mode == "repair", "Coverage applies only to drawing repairs")
+        spec["coverage"] = task["coverage"]
     if "base_approval" in task:
         spec["base_approval"] = task["base_approval"]
     inputs = {k: task[k] for k in ("candidate", "provider", "fragment") if k in task}
@@ -391,6 +757,8 @@ def repair_drawing(root, task, frame, view, revision, load, sources):
     left, top, right, bottom = box
     require(all(not value or left <= i % canvas[0] < right and top <= i // canvas[0] < bottom
                 for i, value in enumerate(mask)), "Mask outside the rejected feature")
+    if planning:
+        return planned
     result = operate(root, dict(action="compose", edit=revision, plan=planned["file"], **inputs), modules, sources)
     require(result["protection"]["preserved"], "Protected samples changed")
     return result

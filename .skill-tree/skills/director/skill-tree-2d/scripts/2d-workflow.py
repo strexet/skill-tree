@@ -2,6 +2,8 @@
 """Route 2D art requests and reopen an exact project-local session."""
 
 import argparse
+from contextlib import contextmanager
+from contextvars import ContextVar
 import importlib.util
 import json
 from pathlib import Path
@@ -16,11 +18,34 @@ STAGE_INPUTS = {
     "review": "review_criteria",
 }
 
+
+_operation = ContextVar("2d_operation", default=None)
+
+
+@contextmanager
+def image_operation(budget=None):
+    state = {"budget": budget}
+    token = _operation.set(state)
+    try:
+        yield
+    finally:
+        _operation.reset(token)
+        if "images" in state:
+            state["images"].operation_cache = None
+
+
 def load_resource(name):
+    state = _operation.get() if name == "2d-images" else None
+    if state is not None and "images" in state:
+        return state["images"]
     path = Path(__file__).with_name(name + ".py")
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if state is not None:
+        state["images"] = module
+        budget = state["budget"]
+        module.operation_cache = module.DecodeCache() if budget is None else module.DecodeCache(budget)
     return module
 
 
@@ -190,7 +215,12 @@ def indexed_selection(root, intent):
     return resolved, selected
 
 
-def main(argv=None):
+def main(argv=None, *, decode_budget=None):
+    with image_operation(decode_budget):
+        return run_operation(argv)
+
+
+def run_operation(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("--input", type=Path, required=True)
@@ -221,7 +251,18 @@ def main(argv=None):
         require(root.is_dir(), "Select a project directory")
         request = object_record(args.input.read_bytes(), "2D request")
         production = next((name for name in ("style", "series", "recovery") if getattr(args, name)), None)
-        if args.recover_sequence:
+        def subject_brief(saved):
+            return load_resource("2d-brief").open_brief(
+                root, {}, saved, None, route, load_resource("2d-canon").resolve, sources, load_resource)
+
+        if production == "series" and "action" in request:
+            require(not (args.operation or args.resume), "Use a separate comparison request")
+            response = load_resource("2d-series").compare(
+                root, request, load_resource("2d-provider"), load_resource("2d-images"),
+                load_resource("2d-findings"), sources, subject_brief)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "comparison record"), response)
+        elif args.recover_sequence:
             require(not (args.operation or args.resume), "Use exact sequence recovery inputs")
             response = load_resource("2d-recovery").sequence(root, request, route, load_resource, sources)
             if args.save:
@@ -248,7 +289,7 @@ def main(argv=None):
 
             def reopen_creation(saved):
                 return load_resource("2d-brief").open_brief(
-                    root, {}, saved, "create", route, load_resource("2d-canon").resolve, sources)
+                    root, {}, saved, "create", route, load_resource("2d-canon").resolve, sources, load_resource)
 
             response = load_resource("2d-concepts").develop(
                 root, request, load_resource("2d-provider"), load_resource("2d-images"),
@@ -259,19 +300,21 @@ def main(argv=None):
             require(not (args.operation or args.resume), "Select candidate editing separately from stage routing")
             modules = tuple(load_resource(name) for name in
                             ("2d-images", "2d-pixels", "2d-findings", "2d-art-review", "2d-provider", "2d-outpaint"))
-            response = load_resource("2d-edit-candidate").operate(root, request, modules, sources)
+            response = load_resource("2d-edit-candidate").operate(
+                root, request, modules, sources, subject=(load_resource("2d-series"), load_resource("2d-provider"), subject_brief))
             if args.save:
                 sources.publish_record(local_path(root, args.save, "edit operation report"), response)
         elif args.provider_run:
             require(not (args.operation or args.resume), "Select provider attempts separately from a stage handoff")
             response = load_resource("2d-provider").operate(root, request, load_resource("2d-images"),
-                load_resource("2d-findings"), sources)
+                load_resource("2d-findings"), sources, load=load_resource)
             if args.save:
                 sources.publish_record(local_path(root, args.save, "provider attempt report"), response)
         elif args.review_art:
             require(not (args.operation or args.resume), "Select candidate review separately from a stage handoff")
             response = load_resource("2d-art-review").review(root, request, load_resource("2d-images"),
-                load_resource("2d-pixels"), load_resource("2d-findings"), sources)
+                load_resource("2d-pixels"), load_resource("2d-findings"), sources,
+                subject=(load_resource("2d-series"), load_resource("2d-provider"), subject_brief))
             if args.save:
                 sources.publish_record(local_path(root, args.save, "art acceptance report"), response)
         elif args.findings:
@@ -291,7 +334,7 @@ def main(argv=None):
                 sources.publish_record(local_path(root, args.save, "image validation output"), response)
         elif args.regression:
             require(not (args.operation or args.resume or args.save), "Select a separate regression corpus operation")
-            response = load_resource("2d-regression").materialize(root, request, sources)
+            response = load_resource("2d-regression").materialize(root, request, sources, load_resource)
         elif args.sources:
             require(not (args.operation or args.resume or args.save), "Select a source operation separately from a stage handoff")
             action = sources.register if args.sources == "register" else sources.reopen
@@ -302,7 +345,7 @@ def main(argv=None):
                 saved = object_record(file_path(root, args.resume, "saved session").read_bytes(), "saved session")
             if args.brief:
                 response = load_resource("2d-brief").open_brief(
-                    root, request, saved, args.operation, route, load_resource("2d-canon").resolve, sources)
+                    root, request, saved, args.operation, route, load_resource("2d-canon").resolve, sources, load_resource)
             elif args.canon:
                 require(args.operation is None, "Select visual canon separately from a stage handoff")
                 canon = load_resource("2d-canon")

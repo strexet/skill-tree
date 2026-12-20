@@ -1,6 +1,7 @@
 {
   "skill-tree-2d": {
     "references": {
+      "2d-production.md": "common/references/2d-production.md",
       "2d-workflow.md": "common/references/2d-workflow.md",
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
@@ -14,6 +15,7 @@
       "2d-regression.py": "common/scripts/2d-regression.py",
       "2d-images.py": "common/scripts/2d-images.py",
       "2d-brief.py": "common/scripts/2d-brief.py",
+      "2d-subject.py": "common/scripts/2d-subject.py",
       "2d-pixels.py": "common/scripts/2d-pixels.py",
       "2d-findings.py": "common/scripts/2d-findings.py",
       "2d-art-review.py": "common/scripts/2d-art-review.py",
@@ -51,6 +53,7 @@
   },
   "skill-tree-2d-animate": {
     "references": {
+      "2d-production.md": "common/references/2d-production.md",
       "2d-workflow.md": "common/references/2d-workflow.md",
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
@@ -64,6 +67,7 @@
       "2d-regression.py": "common/scripts/2d-regression.py",
       "2d-images.py": "common/scripts/2d-images.py",
       "2d-brief.py": "common/scripts/2d-brief.py",
+      "2d-subject.py": "common/scripts/2d-subject.py",
       "2d-pixels.py": "common/scripts/2d-pixels.py",
       "2d-findings.py": "common/scripts/2d-findings.py",
       "2d-art-review.py": "common/scripts/2d-art-review.py",
@@ -101,6 +105,7 @@
   },
   "skill-tree-2d-create": {
     "references": {
+      "2d-production.md": "common/references/2d-production.md",
       "2d-workflow.md": "common/references/2d-workflow.md",
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
@@ -114,6 +119,7 @@
       "2d-regression.py": "common/scripts/2d-regression.py",
       "2d-images.py": "common/scripts/2d-images.py",
       "2d-brief.py": "common/scripts/2d-brief.py",
+      "2d-subject.py": "common/scripts/2d-subject.py",
       "2d-pixels.py": "common/scripts/2d-pixels.py",
       "2d-findings.py": "common/scripts/2d-findings.py",
       "2d-art-review.py": "common/scripts/2d-art-review.py",
@@ -151,6 +157,7 @@
   },
   "skill-tree-2d-edit": {
     "references": {
+      "2d-production.md": "common/references/2d-production.md",
       "2d-workflow.md": "common/references/2d-workflow.md",
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
@@ -164,6 +171,7 @@
       "2d-regression.py": "common/scripts/2d-regression.py",
       "2d-images.py": "common/scripts/2d-images.py",
       "2d-brief.py": "common/scripts/2d-brief.py",
+      "2d-subject.py": "common/scripts/2d-subject.py",
       "2d-pixels.py": "common/scripts/2d-pixels.py",
       "2d-findings.py": "common/scripts/2d-findings.py",
       "2d-art-review.py": "common/scripts/2d-art-review.py",
@@ -201,6 +209,7 @@
   },
   "skill-tree-2d-review": {
     "references": {
+      "2d-production.md": "common/references/2d-production.md",
       "2d-workflow.md": "common/references/2d-workflow.md",
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
@@ -214,6 +223,7 @@
       "2d-regression.py": "common/scripts/2d-regression.py",
       "2d-images.py": "common/scripts/2d-images.py",
       "2d-brief.py": "common/scripts/2d-brief.py",
+      "2d-subject.py": "common/scripts/2d-subject.py",
       "2d-pixels.py": "common/scripts/2d-pixels.py",
       "2d-findings.py": "common/scripts/2d-findings.py",
       "2d-art-review.py": "common/scripts/2d-art-review.py",
@@ -251,6 +261,7 @@
   },
   "skill-tree-2d-stylize": {
     "references": {
+      "2d-production.md": "common/references/2d-production.md",
       "2d-workflow.md": "common/references/2d-workflow.md",
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
@@ -264,6 +275,7 @@
       "2d-regression.py": "common/scripts/2d-regression.py",
       "2d-images.py": "common/scripts/2d-images.py",
       "2d-brief.py": "common/scripts/2d-brief.py",
+      "2d-subject.py": "common/scripts/2d-subject.py",
       "2d-pixels.py": "common/scripts/2d-pixels.py",
       "2d-findings.py": "common/scripts/2d-findings.py",
       "2d-art-review.py": "common/scripts/2d-art-review.py",
