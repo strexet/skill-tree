@@ -97,6 +97,8 @@ skill-tree monitor --all
 skill-tree monitor --all --no-open --no-chats
 ```
 
-Each launch reads the current registries and local bindings. Only areas granting `status` with a matching physical Git directory and canonical queue locator qualify. The first valid registration for each queue ID wins in configuration order. The terminal identifies skipped Directors by position, starting at 1. Check missing directories, permissions and [stale bindings](../documents/director-workflow.md) before restarting. An empty selection stops before browser launch.
+Each launch reads the current registries and local bindings. Listing a Director also selects the Director’s own canonical queue when present. A workspace at `team/.skill-tree/.director` appears as `Director · team`. Registry-only Directors contribute registered projects as before. A missing or invalid coordinator locator cannot hide valid child projects. Discovery checks file metadata without opening task files.
+
+Only areas granting `status` with a matching physical Git directory and canonical queue locator qualify. An explicit area declaration for the coordinator queue retains the same access checks. The first valid registration for each queue ID wins in configuration order. The terminal identifies skipped Directors by position, starting at 1. Check missing directories, permissions and [stale bindings](../documents/director-workflow.md) before restarting. An empty selection stops before browser launch.
 
 Trust every listed Director to select the projects visible in the monitor, including projects added later. Restart to pick up changes. The monitor never scans the disk or polls registries. Use explicit project paths for unregistered projects or a single Director run. The `--all` option excludes positional paths, `--director` and `--run`.

@@ -1,5 +1,6 @@
 """Verify opt-in registry discovery through the installed command with an isolated home."""
 from contextlib import contextmanager
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -66,6 +67,7 @@ class DirectorSelection(unittest.TestCase):
                     code, body = request(url, '/projects')
                     self.assertEqual(code, 200)
                     return [item['name'] for item in json.loads(body)]
+                self.url = url
                 yield names
                 self.assertEqual(request(url, '/stop')[0], 204)
                 out, err = proc.communicate(timeout=5)
@@ -84,6 +86,88 @@ class DirectorSelection(unittest.TestCase):
         self.assertEqual(p.returncode, 2)
         self.assertFalse(p.stdout)
         self.assertNotIn(str(self.home), p.stderr)
+
+    def own(self, root, qid):
+        save(root / '.git/skill-tree-runtime.json',
+             dict(schema=1, queue_id=qid, canonical_root=str(root), worktrees={}))
+        docs = root / '.skill-tree/documents'
+        save(docs / 'future.json', dict(
+            format='skill-tree-future', schema=3, source_hash=sha256(b'').hexdigest(), active_run=None,
+            tasks=[], task_progress={}, run_registry=dict(schema=1, queue_id=qid, runs={}, claims={})))
+        (docs / 'future.md').write_text('')
+
+    def test_workspace_queues_with_child_and_duplicate_registration(self):
+        first, second = [root / '.skill-tree/.director' for root in (self.first, self.second)]
+        save(self.config, [str(first), str(second), str(first)])
+        self.register(first, (self.one, 'Q-' + str(uuid4())))
+        self.own(first, self.qid)
+        self.register(second, (self.two, self.qid))
+        self.own(second, 'Q-' + str(uuid4()))
+        with self.launch() as names:
+            self.assertEqual(names(), ['App A', 'Director · Director one', 'Director · Другой'])
+            for handle in ('p2', 'p3'):
+                code, body = request(self.url, '/snapshot/' + handle)
+                self.assertEqual(code, 200)
+                self.assertEqual(json.loads(body)['status'], 'current')
+
+    def test_director_only_and_untrusted_registry(self):
+        _, bindings = self.register(self.first)
+        self.own(self.first, self.qid)
+        with self.launch() as names:
+            self.assertEqual(names(), ['Director · Director one'])
+        save(bindings, dict(schema=1, director_id='different', queues={}))
+        self.reject()
+
+    def test_invalid_coordinator_does_not_hide_child(self):
+        self.register(self.first, (self.one, self.qid))
+        self.own(self.first, 'Q-' + str(uuid4()))
+        locator = self.first / '.git/skill-tree-runtime.json'
+        data = json.loads(locator.read_text())
+        for value in (None, {**data, 'canonical_root': str(self.two)}, {**data, 'queue_id': 'bad'}):
+            save(locator, value)
+            with self.launch() as names:
+                self.assertEqual(names(), ['App A'])
+            self.assertIn('stale', self.diagnostics)
+        save(locator, data)
+        index = self.first / '.skill-tree/documents/future.json'
+        index.unlink()
+        index.symlink_to(self.one / '.skill-tree/documents/future.json')
+        with self.launch() as names:
+            self.assertEqual(names(), ['App A'])
+
+    def test_own_queue_does_not_override_denied_area(self):
+        registry, _ = self.register(self.first, (self.first, self.qid))
+        self.own(self.first, self.qid)
+        data = json.loads(registry.read_text())
+        data['areas'][self.first.name]['allowed_effects'] = ['audit']
+        save(registry, data)
+        self.reject()
+
+    def test_own_queue_never_reads_tasks_at_discovery(self):
+        self.register(self.first)
+        self.own(self.first, self.qid)
+        code = '''
+import sys
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+import discovery, snapshot
+read = snapshot.read_bytes
+def metadata_only(path, expected):
+    assert path.name not in ('future.json', 'future.md')
+    return read(path, expected)
+with patch.object(snapshot, 'read_bytes', metadata_only):
+    assert list(discovery.discover().values()) == ['Director · Director one']
+'''
+        subprocess.run([sys.executable, '-IB', '-c', code, CLI.parent], env=self.env,
+                       cwd=self.home, check=True, timeout=6)
+
+    def test_private_workspace_label(self):
+        root = self.home / 'token=private' / '.skill-tree/.director'
+        self.register(root)
+        self.own(root, self.qid)
+        save(self.config, [str(root)])
+        with self.launch() as names:
+            self.assertEqual(names(), ['p1'])
 
     def test_multiple_directors_shared_queue_and_restart(self):
         self.register(self.first, (self.one, self.qid))
