@@ -108,6 +108,8 @@ python3 scripts/workflow-state.py read "$worktree" --run-id "$run_id"
 python3 scripts/workflow-state.py finish "$worktree" --run-id "$run_id"
 ```
 
+After a conflicting or interrupted `finish`, read the exact registered run first. Compare the original grant, target, admitted scope and completed checkpoint with `.skill-tree/history/runs/run-<lowercase-run-id>.json`. Verify one matching outcome per terminal task and released claims. Before publication, `finish` with the original `--run-id` can return the unchanged completed receipt after current checks. No replacement history or new publication authority follows. Stop on missing or conflicting evidence. Reconcile an existing publication by the original publication ID.
+
 All roots and required descendants need terminal outcomes. A withdrawn prerequisite cannot satisfy a dependency for completion. In a mixed run, continue the ordinary implementation, source checks, acceptance and delivery for completed work. Follow the [check reconciliation steps](workflow-metadata.md#reconcile-an-interrupted-check) for a reported attempt. Recover a prepared task commit with the original `complete` request before withdrawal.
 
 When the standalone run has no completed work or new commits, `finish` records `implementation: withdrawn`, releases claims and writes the run summary without publishing. For the withdrawn result only, leave the checkout and run cleanup from the canonical project.
