@@ -207,6 +207,7 @@ def main(argv=None):
     modes.add_argument("--provider-run", action="store_true")
     modes.add_argument("--style", action="store_true")
     modes.add_argument("--recovery", action="store_true")
+    modes.add_argument("--recover-sequence", action="store_true")
     modes.add_argument("--review-sequence", action="store_true")
     modes.add_argument("--animate", action="store_true")
     modes.add_argument("--series", action="store_true")
@@ -220,7 +221,12 @@ def main(argv=None):
         require(root.is_dir(), "Select a project directory")
         request = object_record(args.input.read_bytes(), "2D request")
         production = next((name for name in ("style", "series", "recovery") if getattr(args, name)), None)
-        if args.review_sequence:
+        if args.recover_sequence:
+            require(not (args.operation or args.resume), "Use exact sequence recovery inputs")
+            response = load_resource("2d-recovery").sequence(root, request, route, load_resource, sources)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "recovery report"), response)
+        elif args.review_sequence:
             require(not (args.operation or args.resume), "Use a separate sequence review request")
             response = load_resource("2d-tracks").inspect(root, request, route, load_resource, sources)
             if args.save:
