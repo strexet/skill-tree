@@ -87,3 +87,11 @@ For a repair destination, supply a description and a proposal with pinned `findi
 Record the criterion, current defect regions and intended extent in `repair-finding`. Include new space for a growing ear or missing tooth. For removal, include restored background, shadow and reflection. In `repair-authority`, provide allowed regions, a local pixel limit, named locks, movable names and semantic constraints. Moving a locked feature requires explicit revised permission.
 
 Use native region lists for current, intended, allowed, transition, holes, context and individual locks. Use integer rectangle origin and size, circle pixel center and radius, or polygon edge vertices. The same geometry applies to still images and individual sequence drawings. Overlay the returned transparent layer at native size. Only highlighted pixels belong to the binary mask. Read-only context supplies no writes. List authorized moves in the proposal and protect other overlapping locks with holes. Confirm the exact placement before composing.
+
+## Checking feasibility before dispatch
+
+For proposed repairs, use the edit action `feasibility` with the original plan pin. Supply a decision with role, actor, verdict and reason. Use the returned file pin as `previous` on each subsequent call. Keep separate artist, reviewer and independent identities. Set an optional first-round limit of 1 through 8. The trial default allows two artist rounds. Exchanges spend no generation attempts.
+
+The artist may accept, revise, contest, report wrong-side or impossible placement, or identify changed-intent. For revise, attach a replacement proposal under the same authority with only the minimum change needed. Compare the green added and red removed overlays. The reviewer may accept, request another round with revise, record a false-alarm, disagree or request owner input. Send unresolved disagreement to an independent reviewer. Stop at closed or owner. Preserve the accepted base.
+
+At placement, submit a fresh `placement_confirmation` for the selected plan and mask with the previous exchange pin. Use the selected plan for dispatch and composition only at ready. A change to intent, lock permission or placement requires owner input. Keep all exchange files and original evidence current.

@@ -134,6 +134,94 @@ class EditTests(unittest.TestCase):
         proposal["authority"] = self.write("small", dict(self.grant, limit=1))
         detail("excess", [tooth], [shadow], 2)
 
+    def exchange(self, edit, plan, previous, verdict, status=0, **extra):
+        role = previous["status"] if previous else "artist"
+        decision = dict(role=role, actor=role+"-one", verdict=verdict, reason="Checked against left ear")
+        if "proposal" in extra:
+            decision["proposal"] = extra.pop("proposal")
+        if previous:
+            extra.update(previous=previous["file"])
+        return self.edit("feasibility", edit=edit, plan=plan, decision=decision, status=status, **extra)
+
+    def prepare_mask(self, edit, plan, status=0):
+        mask = json.loads((self.root / plan["path"]).read_text())["plan"]["protection"]["mask"]
+        spec = dict(provider=dict(id="fixture", routes=["masked-edit"], settings=[]),
+                    prompt=self.spec["change_request"], images=[dict(role="base", file=self.base)],
+                    mask=mask, repair_plan=plan)
+        return self.call(("--provider-run",), dict(action="prepare", attempt=edit, spec=spec), status)
+
+    def confirm(self, edit, plan, state, selected, status=0):
+        mask = json.loads((self.root / selected["path"]).read_text())["plan"]["protection"]["mask"]
+        owner = self.write(edit+selected["sha256"], dict(kind="owner-placement-confirmation", edit=edit,
+                           plan_sha256=selected["sha256"], mask_sha256=mask["sha256"]))
+        return self.edit("feasibility", edit=edit, plan=plan, previous=state["file"],
+                         placement_confirmation=owner, status=status)
+
+    def test_mask_feasibility_and_signed_changes(self):
+        proposal = self.proposal()
+        narrow = dict(proposal, finding=self.write("initial", dict(self.finding, intended=[])),
+                      transition=[{"rectangle": [4, 2, 1, 1]}])
+        plan = self.geometry_plan("grow", narrow)["file"]
+        self.prepare_mask("grow", plan, 2)
+        excess = dict(proposal, authority=self.write("expand", dict(self.grant, limit=17)))
+        self.exchange("grow", plan, None, "revise", 2, proposal=excess)
+        proposed = self.exchange("grow", plan, None, "revise", proposal=proposal)
+        self.assertEqual([proposed["delta"][k]["count"] for k in ("added", "removed")], [5, 1])
+        selected = proposed["selected"]
+        self.prepare_mask("grow", selected, 2)
+        for actor in (" artist-one ", "ARTIST-ONE"):
+            self.edit("feasibility", edit="grow", plan=plan, previous=proposed["file"], status=2,
+                      decision=dict(role="reviewer", actor=actor, verdict="accept", reason="Looks good"))
+        checked = self.exchange("grow", plan, proposed, "accept")
+        self.prepare_mask("grow", selected, 2)
+        self.confirm("grow", plan, checked, plan, 2)
+        final = self.confirm("grow", plan, checked, selected)
+        self.assertEqual(final["status"], "ready")
+        self.prepare_mask("grow", plan, 2)
+        prepared = self.prepare_mask("grow", selected)
+        saved = (self.root / "initial").read_bytes()
+        self.write("initial", {})
+        claim = dict(action="claim", attempt="grow", request_sha256=prepared["request_sha256"], reference="fixture-host")
+        self.call(("--provider-run",), claim, 2)
+        self.write("initial", saved)
+        self.write("ear.json", {})
+        self.call(("--provider-run",), claim, 2)
+        self.assertFalse(list(self.root.rglob("dispatch.json")))
+
+    def test_feasibility_stops_and_independent_resolution(self):
+        proposal = self.proposal()
+        for edit, verdict, answer, expected in [("false", "contest", "false-alarm", "closed"),
+                                                ("side", "wrong-side", "accept", "independent"),
+                                                ("limit", "impossible", "revise", "independent"),
+                                                ("intent", "changed-intent", None, "owner")]:
+            plan = self.geometry_plan(edit, proposal)["file"]
+            result = self.exchange(edit, plan, None, verdict, limit=1)
+            if answer:
+                result = self.exchange(edit, plan, result, answer)
+            self.assertEqual(result["status"], expected)
+            if expected == "independent":
+                result = self.exchange(edit, plan, result, "disagree")
+                self.assertEqual(result["status"], "owner")
+            self.assertEqual(result["generation_attempts"], 0)
+            self.prepare_mask(edit, plan, 2)
+        self.assertFalse(list(self.root.rglob("dispatch.json")))
+        plan = self.geometry_plan("accept", proposal)["file"]
+        artist = self.exchange("accept", plan, None, "accept")
+        retry = self.exchange("accept", plan, artist, "revise")
+        artist = self.exchange("accept", plan, retry, "accept")
+        review = self.exchange("accept", plan, artist, "disagree")
+        final = self.exchange("accept", plan, review, "accept")
+        self.assertEqual(final["round"], 2)
+        ready = self.confirm("accept", plan, final, plan)
+        prepared = self.prepare_mask("accept", plan)
+        claim = dict(action="claim", attempt="accept", request_sha256=prepared["request_sha256"], reference="fixture")
+        dispatch = self.call(("--provider-run",), claim)["dispatch"]
+        self.assertNotIn("repair_clearance", dispatch["execution"])
+        candidate = self.write("redraw.png", PNG(5, 4, [([0, 0, 5, 4], [85, 99, 50, 255])]))
+        proof = self.edit("compose", edit="accept", plan=plan, candidate=candidate,
+                          placement_confirmation=ready["evidence"][-1])
+        self.assertTrue(proof["protection"]["preserved"])
+
     def test_extract_rotate_scale_occlude_and_review_whole_object(self):
         red, blue = [210, 0, 0, 255], [0, 0, 210, 255]
         donor = self.write("donor.png", PNG(4, 2, (([0, 0, 4, 2], [90, 91, 92, 0]),

@@ -164,6 +164,8 @@ def normalize(root, spec, images, findings, sources):
         sources.require(record.get("kind") == "2d-edit-plan" and isinstance(plan, dict)
                         and plan.get("mode") == "repair" and len(bases) == 1
                         and isinstance(plan.get("repair_bounds"), list), "Select one planned repair base")
+        if "repair" in plan:
+            binding["repair_clearance"] = findings.clearance(root, pin, record, sources)
         base = bases[0]
         crop = base.get("crop")
         sources.require((crop is None or "source" in base)
@@ -193,6 +195,11 @@ def attempt_dir(root, attempt, sources):
 
 
 def source_pins_current(root, spec, findings, sources):
+    if "repair_clearance" in spec:
+        pin = spec["repair_plan"]
+        record = findings.repair_record(root, pin, "repair plan", sources)
+        sources.require(findings.clearance(root, pin, record, sources) == spec["repair_clearance"],
+                        "Changed repair clearance")
     for key in ("repair_plan", "repair_mask", "subject_origin", "style_approval"):
         if key in spec:
             findings.pinned(root, spec[key], key, sources)
@@ -295,6 +302,7 @@ def claim(root, path, record, reference, executor, findings, sources):
     # Keep local plan and permission evidence out of the provider payload.
     execution.pop("subject_origin", None)
     execution.pop("style_approval", None)
+    execution.pop("repair_clearance", None)
     execution.pop("repair_plan", None)
     execution.pop("repair_mask", None)
     for key in ("mask", "brief"):

@@ -294,14 +294,150 @@ def register_promotion(root, plan, candidate, result_path, decision, decision_pa
     return sources.register(root, registration, expected=expected)
 
 
+
+def feasibility(root, request, directory, modules, sources):
+    """Append one pinned exchange. The original plan owns the entire negotiation."""
+    images, pixels, findings, _, _, outpaint = modules
+    require = sources.require
+    edit, original = request["edit"], request["plan"]
+    require(isinstance(original, dict) and original.get("path") == (directory / "plan.json").relative_to(root).as_posix(),
+            "Start from the original repair plan")
+
+    def get_plan(pin):
+        record = findings.repair_record(root, pin, "repair plan", sources)
+        require(record["edit"] == edit and "repair" in record["plan"]
+                and record["plan"] == edit_plan(root, record["source"], directory, images, pixels, findings, sources, outpaint),
+                "Use the current reviewed repair plan")
+        return record
+
+    def save(name, value):
+        path = directory / (name + ".json")
+        sources.publish_record(path, value)
+        return sources.file_pin(root, path.relative_to(root).as_posix(), name)
+
+    initial = get_plan(original)
+    previous = request.get("previous")
+    history = []
+    limit = request.get("limit", 2)
+    require(type(limit) is int and 1 <= limit <= 8, "Set a bounded number of artist exchanges")
+    state = dict(status="artist", selected=original, round=0, limit=limit, participants={}, evidence=[])
+    if previous is not None:
+        state = findings.repair_record(root, previous, "previous decision", sources)
+        require(state.get("original") == original and "limit" not in request
+                and previous["path"] == (directory / f'exchange-{len(state["history"])+1}.json').relative_to(root).as_posix(),
+                "Continue the original exchange and limit")
+        history = state["history"] + [previous]
+        for pin in state["history"] + state["evidence"]:
+            findings.pinned(root, pin, "prior repair evidence", sources)
+    selected = state["selected"]
+    current = get_plan(selected)
+    role = state["status"]
+    require(role in ("artist", "reviewer", "independent", "placement"), "The exchange has already closed")
+    evidence = list(state["evidence"])
+    participants = state["participants"].copy()
+    number = state["round"]
+    delta = state.get("delta")
+    artist = state.get("artist")
+    if role == "placement":
+        require(set(request) == {"action", "edit", "plan", "previous", "placement_confirmation"},
+                "Confirm the newly reviewed plan")
+        confirmation = request["placement_confirmation"]
+        proof = findings.repair_record(root, confirmation, "owner placement confirmation", sources)
+        require(proof == dict(kind="owner-placement-confirmation", edit=edit, plan_sha256=selected["sha256"],
+                              mask_sha256=current["plan"]["protection"]["mask"]["sha256"]),
+                "Placement confirmation differs from the reviewed mask")
+        evidence.append(confirmation)
+        status = "ready"
+        decision = proof
+    else:
+        decision = request.get("decision")
+        require("placement_confirmation" not in request and isinstance(decision, dict)
+                and set(decision) in ({"role", "actor", "verdict", "reason"},
+                                      {"role", "actor", "verdict", "reason", "proposal"})
+                and decision["role"] == role and all(sources.identifier(decision[k]) for k in ("actor", "reason"))
+                and (("proposal" in decision) == (role == "artist" and decision["verdict"] == "revise")),
+                "Provide the next independent role, actor, verdict and rationale")
+        actor = decision["actor"]
+        require(actor == actor.strip()
+                and actor.casefold() not in {v.casefold() for k, v in participants.items() if k != role}
+                and participants.setdefault(role, actor) == actor, "Keep artist, reviewer and independent actors separate")
+        verdict = decision["verdict"]
+        if role == "artist":
+            require(verdict in ("accept", "revise", "contest", "wrong-side", "impossible", "changed-intent"),
+                    "Accept or challenge the current proposal")
+            number += 1
+            require(number <= state["limit"], "Exchange limit requires owner input")
+            artist = verdict
+            status = "owner" if verdict == "changed-intent" else "reviewer"
+            delta = None
+            if verdict == "revise":
+                proposal = decision["proposal"]
+                first = initial["source"]["destination"]["proposal"]
+                require(isinstance(proposal, dict) and proposal.get("authority") == first["authority"]
+                        and proposal.get("moves") == first["moves"], "Changes to original permission require owner input")
+                old, _ = findings.repair_records(root, first, initial["plan"]["repair"]["scope"], sources)
+                new, _ = findings.repair_records(root, proposal, initial["plan"]["repair"]["scope"], sources)
+                require(old | {"intended": new["intended"]} == new, "Keep the original defect, side and intent")
+                data = current["source"]
+                revised = dict(data, destination=dict(data["destination"], proposal=proposal))
+                plan = edit_plan(root, revised, directory, images, pixels, findings, sources, outpaint)
+                canvas = plan["protection"]["canvas"]
+
+                def bits(item):
+                    samples = pixels.read_mask(root, item["protection"]["mask"], "review extent", canvas, images, sources)[1]
+                    return int.from_bytes(samples, "little")
+
+                a, b = bits(current["plan"]), bits(plan)
+                require(a != b, "A repair revision requires a concrete mask change")
+                delta = {}
+                for key, bits_changed, color in (("added", b & ~a, (40, 220, 80)), ("removed", a & ~b, (255, 40, 50))):
+                    overlay = pixels.mask_overlay(bits_changed.to_bytes(canvas[0]*canvas[1], "little"), canvas, images, color)
+                    pin = image_file(root, directory, key, overlay, sources)
+                    delta[key] = dict(count=bits_changed.bit_count() // 8, overlay=pin)
+                    evidence.append(pin)
+                current = dict(initial, source=revised, plan=plan)
+                selected = save("revision-" + identity(current, sources), current)
+        else:
+            require(verdict in ("accept", "false-alarm", "revise", "disagree", "owner"), "Resolve the artist challenge")
+            if verdict == "false-alarm":
+                status = "closed"
+            elif verdict == "owner":
+                status = "owner"
+            elif verdict == "accept" and artist in ("accept", "revise"):
+                status = "placement"
+            elif verdict == "revise" and number < state["limit"]:
+                status = "artist"
+            elif role == "reviewer":
+                status = "independent"
+            else:
+                status = "owner"
+    for plan_pin, item in ((original, initial), (selected, current)):
+        proposal = item["source"]["destination"]["proposal"]
+        for pin in (plan_pin, proposal["finding"], proposal["authority"], item["plan"]["repair"]["overlay"],
+                    item["plan"]["protection"]["mask"]):
+            if pin not in evidence:
+                evidence.append(pin)
+    result = dict(kind="repair-exchange", original=original, selected=selected, status=status, decision=decision,
+                  history=history, evidence=evidence, round=number, limit=state["limit"], participants=participants,
+                  artist=artist, delta=delta, generation_attempts=0)
+    pin = save(f"exchange-{len(history)+1}", result)
+    if status == "ready":
+        save("clearance", dict(plan=selected, exchange=pin, confirmation=confirmation))
+    return dict(result, file=pin)
+
+
 def operate(root, request, modules, sources, *, subject=None):
     images, pixels, findings, review, provider, outpaint = modules
     action, edit = request.get("action"), request.get("edit")
-    fields = {"plan": {"spec"}, "compose": {"plan", "candidate", "provider", "fragment", "placement_confirmation"},
+    fields = {"feasibility": {"plan", "decision", "previous", "limit", "placement_confirmation"},
+              "plan": {"spec"}, "compose": {"plan", "candidate", "provider", "fragment", "placement_confirmation"},
               "review": {"plan", "findings", "visual", "approval", "subject_review"}, "reopen": {"plan"}}
     sources.require(isinstance(action, str) and action in fields and sources.identifier(edit)
                     and request.keys() <= {"action", "edit"} | fields[action], "Select an exact edit operation")
     directory = sources.local_path(root, ".skill-tree/art-2d/edits/" + sources.identity_key(edit, "edit"), "edit workspace")
+    if action == "feasibility":
+        sources.require("plan" in request, "Select a repair proposal")
+        return feasibility(root, request, directory, modules, sources)
     if action == "plan":
         spec = request.get("spec")
         sources.require(isinstance(spec, dict), "Provide the requested edit specification")
@@ -311,13 +447,18 @@ def operate(root, request, modules, sources, *, subject=None):
         return record | {"file": sources.file_pin(root, (directory / "plan.json").relative_to(root).as_posix(), "edit plan")}
 
     stored = request.get("plan")
-    sources.require(isinstance(stored, dict) and stored.get("path") == (directory / "plan.json").relative_to(root).as_posix(),
+    sources.require(isinstance(stored, dict) and isinstance(stored.get("path"), str)
+                    and (stored["path"] == (directory / "plan.json").relative_to(root).as_posix()
+                         or Path(stored["path"]).parent == directory.relative_to(root)
+                         and Path(stored["path"]).name.startswith("revision-")),
                     "Select the exact stored edit plan pin")
     record = findings.json_record(root, stored, "edit plan", sources)
     plan = record["plan"]
     sources.require(record.get("kind") == "2d-edit-plan" and record.get("edit") == edit
                     and edit_plan(root, record["source"], directory, images, pixels, findings, sources, outpaint) == plan,
                     "The saved edit plan or its inputs changed")
+    if "repair" in plan:
+        findings.clearance(root, stored, record, sources, request.get("placement_confirmation"))
     result_path = directory / "candidate.json"
     mode = plan["mode"]
     if action == "compose":

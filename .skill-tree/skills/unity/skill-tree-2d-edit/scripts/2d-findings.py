@@ -192,3 +192,28 @@ def repair_records(root, proposal, scope, sources):
                     and isinstance(grant["constraints"], list) and all(map(sources.identifier, grant["constraints"])),
                     "Bind original permission to the same defect, side, base revision, brief and canvas")
     return finding, grant
+
+
+def clearance(root, pin, record, sources, confirmation=None):
+    """Revalidate the selected plan, its immutable exchange and current placement at use time."""
+    plan = record["plan"]
+    directory = sources.local_path(root, ".skill-tree/art-2d/edits/" + sources.identity_key(record["edit"], "edit"),
+                                   "repair workspace")
+    path = directory / "clearance.json"
+    sources.require(path.is_file(), "Repair needs reviewer clearance and owner placement confirmation")
+    proof = sources.file_pin(root, path.relative_to(root).as_posix(), "clearance")
+    ready = repair_record(root, proof, "repair clearance", sources)
+    exchange = repair_record(root, ready["exchange"], "approved exchange", sources)
+    sources.require(ready["plan"] == pin == exchange["selected"] and exchange["status"] == "ready"
+                    and (confirmation is None or confirmation == ready["confirmation"])
+                    and exchange["decision"] == repair_record(root, ready["confirmation"], "placement", sources)
+                    and exchange["decision"] == dict(kind="owner-placement-confirmation", edit=record["edit"],
+                        plan_sha256=pin["sha256"], mask_sha256=plan["protection"]["mask"]["sha256"]),
+                    "Use a reviewed plan and its exact placement confirmation")
+    for item in exchange["history"] + exchange["evidence"] + [exchange["original"]]:
+        pinned(root, item, "exchange input", sources)
+    baseline = plan["base"]
+    opened = sources.reopen(root, baseline["selection"])
+    sources.require(opened["reproducible"] and opened["record_sha256"] == baseline["record_sha256"],
+                    "Original repair base changed")
+    return proof
