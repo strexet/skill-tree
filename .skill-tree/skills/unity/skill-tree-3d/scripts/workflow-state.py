@@ -15128,6 +15128,17 @@ def dispatch_command(args):
                     'Only for unchanged scope, authority, profile, plan, decision and input, verify the '
                     'queue hash and dry-run the original preparation before retry. Never relaunch the actor.'),
             }
+        elif isinstance(exc, InstallationLockBusy) and args.command == 'advance' and valid_id(args.run_id, 'WR'):
+            result['recovery'] = {
+                'command': 'advance', 'run_id': args.run_id,
+                'inspect': {'command': 'read', 'run_id': args.run_id},
+                'selection': {'command': 'next', 'run_id': args.run_id},
+                'next_action': (
+                    'After release, read the original run on the same checkout. Verify queue, authority, profile '
+                    'and any accepted revalidated_checks or revalidation_source_reviews. Inspect next. '
+                    'Retry advance once only for the same controller and current selection. '
+                    'Do not replay accepted checks or accept-revalidation. Stop on drift or renewed contention.'),
+            }
         elif isinstance(exc,StaleWriterInput) or 'lock' in result:
             result['recovery']={'command':args.command,'run_id':args.run_id,
                 'next_action':'After release, read the original operation and receipt. Confirm queue, authority, profile and selection before retrying the same request. Reconcile prepared actors and checks without relaunch.'}
