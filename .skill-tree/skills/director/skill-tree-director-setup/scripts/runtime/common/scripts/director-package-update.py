@@ -376,13 +376,20 @@ def assert_idle(state):
         phase = run.get('phase')
         delivery = run.get('delivery', {})
         withdrawn = D.WS.withdrawn_run(run)
+        # A retired closed or superseded publication stays unmerged by design.
+        retired = D.WS.retired_unmerged_run(run)
+        status = delivery.get('status')
         if phase not in ('completed', 'cancelled'):
             reason = f'phase={phase}'
         elif not withdrawn and delivery.get('implementation') != phase:
             reason = f"delivery.implementation={delivery.get('implementation')} differs from phase={phase}"
+        elif not D.WS.delivery_finished(run) and status in D.WS.RETIRED_DISPOSITIONS:
+            # The unretired source has no delivered or archived copy yet.
+            reason = (f'delivery.status={status} awaits worktree retirement. Retire the worktree with '
+                      'cleanup-worktree and an archive, or resume the work')
         elif not D.WS.delivery_finished(run):
-            reason = f"unfinished delivery.status={delivery.get('status')}"
-        elif not withdrawn and phase != 'cancelled' and delivery.get('order_completed', True) is not True:
+            reason = f'unfinished delivery.status={status}'
+        elif not (withdrawn or retired) and phase != 'cancelled' and delivery.get('order_completed', True) is not True:
             reason = 'delivery.order_completed is not true'
         elif run.get('maintenance'):
             reason = 'maintenance is active'
