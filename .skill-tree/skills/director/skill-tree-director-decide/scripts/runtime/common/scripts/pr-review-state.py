@@ -3316,6 +3316,41 @@ def new_record(snapshot,params):
     if not params['authorization'].get('pr'):raise ReviewError('Publication requires the direct owner invocation')
     return {'schema':1,'identity':identity(snapshot),'snapshot_key':review_key(snapshot),'hook_key':hook_review_key(snapshot),'authorization':params['authorization'],'status':'pr-review-in-progress','pr':snapshot.get('pr'),'rounds':[],'operations':{},**({'same_repository':snapshot['same_repository']} if 'same_repository' in snapshot else {}),**({'require_exact_pair': True} if params.get('require_exact_pair') else {})}
 
+def writer_retry_digest(publication_id, carrier_hash, payload):
+    original = {k: v for k, v in payload.items() if k not in ('writer_retry', 'writer_evidence')}
+    return digest([publication_id, carrier_hash, original])
+
+
+def verify_merge_confirmation(record, payload, evidence):
+    request = payload['request']
+    result = payload.get('result')
+    slot = record['operations'].get(payload['key'], {})
+    pair = slot.get('reviewed_pair', {})
+    pull = record.get('pr')
+    if (slot.get('state') != 'prepared' or slot.get('request_digest') != digest(request)
+            or not isinstance(result, dict) or result.get('merged') is not True
+            or not isinstance(result.get('sha'), str)
+            or not re.fullmatch(r'[0-9a-f]{40}(?:[0-9a-f]{24})?', result['sha'])
+            or evidence.get('state') != 'MERGED' or evidence.get('merge_commit') != result['sha']
+            or not pull or evidence.get('pr') != pull or request.get('number') != pull['number']
+            or not same_publication_source(record['identity'], evidence)
+            or any(not pair.get(k) or evidence.get(k) != pair[k]
+                   for k in ('head', 'base_oid', 'target_branch'))):
+        raise ReviewError('Writer retry requires the prepared merge and matching merged provider snapshot')
+
+
+def verify_writer_retry(publication_id, carrier_hash, record, payload, action):
+    evidence = payload.get('writer_evidence')
+    if (not record or record.get('publication_id') != publication_id
+            or not isinstance(evidence, dict) or not isinstance(payload.get('key'), str)
+            or payload.get('writer_retry') != writer_retry_digest(publication_id, carrier_hash, payload)):
+        raise ReviewError('Writer retry requires unchanged publication, original input and fresh evidence')
+    if action == 'merge':
+        verify_merge_confirmation(record, payload, evidence)
+    else:
+        raise ReviewError('Unsupported publication writer retry')
+
+
 def merge_confirmation_handoff(publication_id, payload):
     """Report reconciliation steps only. A blocked writer cannot attest to current state."""
     result = payload.get('result')
@@ -3329,7 +3364,8 @@ def merge_confirmation_handoff(publication_id, payload):
             'Keep the original response. Never repeat the provider merge. After writer release, '
             'verify a fresh MERGED snapshot against the repository, PR, head, target and returned merge SHA. '
             'Read the original publication and match the operation key, request digest and reviewed pair. '
-            'For prepared, record only the saved result with operation. For identical confirmed, skip recording. '
+            'For prepared, retry local operation once with the unchanged input, writer_retry and the '
+            'fresh snapshot as writer_evidence. Stop on renewed contention. Skip identical confirmed results. '
             'Then observe the verified snapshot. Stop on missing evidence or any mismatch.'
         ),
     }
@@ -4142,6 +4178,9 @@ def dispatch(args):
     try:
         payload=json.loads(args.input.read_text());root=args.root.resolve()
         if not isinstance(payload,dict):raise ReviewError('Publication requests require an object')
+        retry = 'writer_retry' in payload or 'writer_evidence' in payload
+        if retry and (args.command != 'operation' or not args.publication_id):
+            raise ReviewError('Writer retry requires operation and the original publication ID')
         if args.command == 'init':
             require_init_snapshot(payload.get('snapshot'))
         if args.compact_receipts is not None and args.command != 'ready':
@@ -4251,6 +4290,8 @@ def dispatch(args):
                             or expected != carrier_hash):
                         raise ReviewError('The publication changed after handoff preparation')
                 original=json.loads(carrier.read_text()) if carrier.exists() else None
+                if retry:
+                    verify_writer_retry(key, carrier_hash, original, payload, action)
                 round_gate = args.command in {'inspection', 'review'} and requires_current_review_round(
                     root, original, snapshot)
                 if args.command == 'prepare-review-round' or round_gate:
@@ -4556,8 +4597,9 @@ def dispatch(args):
         details = ws.lock_error_details(exc,args.command,action=action)
         if installation_recovery and details.get('lock', {}).get('kind') == 'installation':
             details['installation_recovery'] = installation_recovery
-        if publication_id and details.get('lock', {}).get('kind') == 'queue-writer':
+        if publication_id and details.get('lock', {}).get('kind') == 'queue-writer' and not retry:
             if handoff := merge_confirmation_handoff(publication_id, payload):
+                handoff['writer_retry'] = writer_retry_digest(publication_id, carrier_hash, payload)
                 details['merge_confirmation'] = handoff
         print(json.dumps({'ok':False,'error':str(exc),**details},ensure_ascii=False));return 2
 
