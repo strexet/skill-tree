@@ -149,3 +149,13 @@ def evaluate(root, request, images, sources, *, offset="auto"):
                 if row["finding"]["severity"] == "blocking" and row["verdict"] in ("fail", "unverified")]
     return {"schema": 1, "kind": "2d-art-findings", "scope": scope, "brief": brief, "candidate": candidate,
             "prior": prior_pin, "findings": results, "blocking": blocking}
+
+
+def trait_finding(scope, trait, detail, candidate, critical, views):
+    source = next(v for v in trait["observations"] if v["visibility"] == "visible"
+                  and v["confidence"] != "low" and v["side"] == trait["side"]
+                  and (v["orientation"] == "normal" or v["side"] == "none"))
+    return dict(id="trait:" + trait["trait"], asset=scope["asset"], view=scope["view"], brief=scope["brief"],
+                region=str(detail["region"]), severity="blocking" if critical else "advisory",
+                before=candidate, after=dict(path=next(v["path"] for v in views if v["sha256"] == source["image_sha256"]), sha256=source["image_sha256"]),
+                check=dict(kind="visual", criterion=f"{trait['trait']} {trait['side']} {trait['value']}"))

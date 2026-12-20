@@ -262,6 +262,9 @@ def register_promotion(root, plan, candidate, result_path, decision, decision_pa
         return {"path": path.relative_to(root).as_posix(), "sha256": sources.digest(sources.record_content(data))}
 
     add("accepted-findings", report_pin(findings_path, report))
+    if decision.get("subject_review"):
+        add("subject-origin", decision["subject_review"]["origin"])
+        add("subject-comparison", decision["subject_review"]["comparison"], retain=True)
     add("edit-plan", candidate["plan"])
     add("edit-review", report_pin(decision_path, decision))
     add("edit-candidate-record", report_pin(result_path, candidate))
@@ -293,11 +296,11 @@ def register_promotion(root, plan, candidate, result_path, decision, decision_pa
     return sources.register(root, registration, expected=expected)
 
 
-def operate(root, request, modules, sources):
+def operate(root, request, modules, sources, *, subject=None):
     images, pixels, findings, review, provider, outpaint = modules
     action, edit = request.get("action"), request.get("edit")
     fields = {"plan": {"spec"}, "compose": {"plan", "candidate", "provider", "fragment", "placement_confirmation"},
-              "review": {"plan", "findings", "visual", "approval"}, "reopen": {"plan"}}
+              "review": {"plan", "findings", "visual", "approval", "subject_review"}, "reopen": {"plan"}}
     sources.require(isinstance(action, str) and action in fields and sources.identifier(edit)
                     and request.keys() <= {"action", "edit"} | fields[action], "Select an exact edit operation")
     directory = sources.local_path(root, ".skill-tree/art-2d/edits/" + sources.identity_key(edit, "edit"), "edit workspace")
@@ -387,10 +390,11 @@ def operate(root, request, modules, sources):
                       candidate=candidate["candidate"], plan_sha256=stored["sha256"])
     key = "change" if mode == "broad" else "protection"
     gate_input[key] = plan[key]
-    gate_input.update({key: request[key] for key in ("findings", "visual", "approval") if key in request})
+    gate_input.update({key: request[key] for key in ("findings", "visual", "approval", "subject_review") if key in request})
     if "approval" in base:
         gate_input["base_approval"] = base["approval"]
-    decision = review.review(root, gate_input, images, pixels, findings, sources)
+    decision = review.review(root, gate_input, images, pixels, findings, sources,
+                             subject=subject, original=candidate["input"])
     decision_path = directory / ("review-" + identity(decision, sources) + ".json")
     sources.publish_record(decision_path, decision)
     result = decision | {"review_file": sources.file_pin(root, decision_path.relative_to(root).as_posix(), "edit review")}

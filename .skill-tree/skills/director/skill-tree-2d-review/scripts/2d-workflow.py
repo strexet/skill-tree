@@ -251,7 +251,18 @@ def run_operation(argv=None):
         require(root.is_dir(), "Select a project directory")
         request = object_record(args.input.read_bytes(), "2D request")
         production = next((name for name in ("style", "series", "recovery") if getattr(args, name)), None)
-        if args.recover_sequence:
+        def subject_brief(saved):
+            return load_resource("2d-brief").open_brief(
+                root, {}, saved, None, route, load_resource("2d-canon").resolve, sources, load_resource)
+
+        if production == "series" and "action" in request:
+            require(not (args.operation or args.resume), "Use a separate comparison request")
+            response = load_resource("2d-series").compare(
+                root, request, load_resource("2d-provider"), load_resource("2d-images"),
+                load_resource("2d-findings"), sources, subject_brief)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "comparison record"), response)
+        elif args.recover_sequence:
             require(not (args.operation or args.resume), "Use exact sequence recovery inputs")
             response = load_resource("2d-recovery").sequence(root, request, route, load_resource, sources)
             if args.save:
@@ -289,7 +300,8 @@ def run_operation(argv=None):
             require(not (args.operation or args.resume), "Select candidate editing separately from stage routing")
             modules = tuple(load_resource(name) for name in
                             ("2d-images", "2d-pixels", "2d-findings", "2d-art-review", "2d-provider", "2d-outpaint"))
-            response = load_resource("2d-edit-candidate").operate(root, request, modules, sources)
+            response = load_resource("2d-edit-candidate").operate(
+                root, request, modules, sources, subject=(load_resource("2d-series"), load_resource("2d-provider"), subject_brief))
             if args.save:
                 sources.publish_record(local_path(root, args.save, "edit operation report"), response)
         elif args.provider_run:
@@ -301,7 +313,8 @@ def run_operation(argv=None):
         elif args.review_art:
             require(not (args.operation or args.resume), "Select candidate review separately from a stage handoff")
             response = load_resource("2d-art-review").review(root, request, load_resource("2d-images"),
-                load_resource("2d-pixels"), load_resource("2d-findings"), sources)
+                load_resource("2d-pixels"), load_resource("2d-findings"), sources,
+                subject=(load_resource("2d-series"), load_resource("2d-provider"), subject_brief))
             if args.save:
                 sources.publish_record(local_path(root, args.save, "art acceptance report"), response)
         elif args.findings:

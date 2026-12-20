@@ -122,9 +122,11 @@ def inherited_findings(root, request, identity, findings, sources):
     return regression
 
 
-def review(root, request, images, pixels, findings, sources):
+def review(root, request, images, pixels, findings, sources, *, subject=None, original=None):
     allowed = {"mode", "asset", "view", "target_use", "brief", "revision", "base", "candidate", "protection",
                "change", "findings", "visual", "approval", "base_revision", "base_approval", "plan_sha256"}
+    if subject:
+        allowed.add("subject_review")
     mode = request.get("mode")
     names = ("asset", "view", "target_use", "brief", "revision")
     sources.require(request.keys() <= allowed and mode in ("strict", "broad")
@@ -142,6 +144,31 @@ def review(root, request, images, pixels, findings, sources):
         sources.require(isinstance(plan_sha, str) and len(plan_sha) == 64
                         and set(plan_sha) <= set("0123456789abcdef"), "Provide an exact edit plan hash")
         identity["plan_sha256"] = plan_sha
+
+    likeness = None
+    if subject:
+        series, provider, reopen = subject
+        origins = [provider.managed_origin(root, pin, sources) for pin in (base_pin, candidate_pin, original) if pin]
+        if request.get("base_revision"):
+            baseline = request["base_revision"]
+            sources.require(isinstance(baseline, dict) and set(baseline) == {"asset", "revision"},
+                            "Select the exact indexed review base")
+            record, _ = sources.read_revision(root, **baseline)
+            origins.extend(item["file"] for item in record["inputs"] if item["role"] == "subject-origin")
+        if "subject_review" in request:
+            pin = request["subject_review"]
+            report = series.reopen_comparison(pin, root, provider, images, findings, sources, reopen)
+            likeness = next((p for p in report["panels"] if p["candidate"] == candidate_pin), None)
+            sources.require(likeness and all(identity[k] == v for k, v in likeness["scope"].items()),
+                            "Use a comparison for the current candidate, brief, target and view")
+            for origin in filter(None, origins):
+                brief = reopen(findings.json_record(root, origin, "original subject", sources))
+                sources.require(brief["subject_profile"]["sha256"] == report["profile_sha256"],
+                                "Keep the original subject profile through local edits")
+            likeness = dict(likeness, comparison=pin, origin=report["origin"])
+            identity["subject_review_sha256"] = pin["sha256"]
+        elif any(origins):
+            likeness = {"eligible": False, "status": "missing"}
 
     properties = []
     if mode == "strict":
@@ -172,6 +199,8 @@ def review(root, request, images, pixels, findings, sources):
     visual = visual_verdict(root, request, identity, properties, images, findings, sources)
     approval = owner_decision(root, request, identity, findings, sources)
     blockers = []
+    if likeness and not likeness["eligible"]:
+        blockers.append("subject-likeness")
     if base["size"] == candidate["size"] and base["pixel_format"] == candidate["pixel_format"] and base["pixels"] == candidate["pixels"]:
         blockers.append("unchanged-candidate")
     if protection["status"] in ("missing", "failed"):
@@ -184,7 +213,7 @@ def review(root, request, images, pixels, findings, sources):
         blockers.append("owner-whole-image-approval")
     return {"schema": 1, "kind": "2d-art-acceptance", "identity": identity,
             "files": {"status": "passed", "base": base_facts, "candidate": candidate_facts}, "pixel_protection": protection,
-            "visual": visual, "findings": findings_report, "approval": approval, "blockers": blockers,
+            "visual": visual, "subject_review": likeness, "findings": findings_report, "approval": approval, "blockers": blockers,
             "candidate": candidate_pin, "next_base": base_pin if blockers else candidate_pin,
             "donor": {"image": candidate_pin, "region": approval["region"]} if approval["status"] == "region" else None,
             "promotable": not blockers}

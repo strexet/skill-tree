@@ -71,3 +71,11 @@ For concepts, pass the returned refinement specification unchanged. The selected
 For a fixed-camera style trial or transfer, provide `subject_origin` as the original brief pin and `subject_base` as the exact selected provider output. Keep the original subject and camera. Declare only surface treatments and supply scoped style approval for transfer. Do not copy identity or composition from the style sample.
 
 Include `scene` in the final checks for subject refinement and style. Bind `image_sha256` and `profile_sha256`. Under `observations` record readability at display size, occlusion, lighting, contact, style and each required `trait:<name>`. Each entry contains a result and a specific observation. Retain the draft only after every required check passes. A hidden trait needs further evidence.
+
+## Comparing recognizable subjects
+
+Use `--series` and save a pinned JSON response after each action. Ask an observer which areas remain visible at display size. During `observe`, show only the candidate. Record the candidate pin, camera, light, pose, scale, visibility and an independent description. Keep reference hints away from the observer until the description is recorded.
+
+Use `reveal` with the saved `blind` pin and original brief pin as `origin`. Reconcile each source crop with a native candidate region. For `compare`, supply panels with a `questions` pin, scores from 0 to 5 for brief, style, scene and quality, and traits keyed by name. Give each trait a region, subject side, observation, value and status. Choose preserved, adapted, missing, conflicting, occluded or uncertain. Use the exact permitted treatment for an adaptation. Supply a previous single-panel comparison pin to recheck verified fixes.
+
+Use identity rankings alongside the four independent scores. Optional metrics remain advisory. Inspect blocked traits and localized findings before selection or repair. Make geometric comparisons only across matched neutral views. Pass the comparison pin as `subject_review` to `--review-art`. Whole-image owner approval and fresh visual panels remain mandatory.
