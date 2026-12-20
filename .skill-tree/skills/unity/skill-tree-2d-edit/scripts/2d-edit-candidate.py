@@ -679,13 +679,25 @@ def operate(root, request, modules, sources, *, subject=None):
                         "The recorded provider output or execution evidence changed")
     if candidate["placement_confirmation"] is not None:
         findings.pinned(root, candidate["placement_confirmation"], "owner placement confirmation", sources)
-    if mode == "repair":
-        replay = pixels.operate(root, plan["protection"] | dict(action="compose", base=plan["base"]["image"],
-                                candidate=candidate["input"], fragment=candidate["fragment"],
-                                output=candidate["candidate"]["path"]), images, sources)
-        sources.require(replay == candidate["protection"] and replay["preserved"]
-                        and pin(replay["review"]["frame"]) == candidate["candidate"],
+    def verify_replay(report):
+        # The independent export scan supplies the proof. Rebuild only the expected bytes.
+        facts, base_image = pixels.exact_input(root, plan["base"]["image"], "base", images, sources)
+        other, patch = pixels.exact_input(root, candidate["input"], "patch", images, sources)
+        pixels.check_representation(facts, other, "Patch", sources)
+        scope, mask, weights, _ = pixels.geometry(root, plan["protection"], facts, images, sources)
+        placement = images.candidate_placement(patch, scope, candidate["fragment"])
+        channels = images.PIXEL_CHANNELS[base_image["pixel_format"]]
+        samples = pixels.composite(base_image, patch, scope, mask, weights, placement, channels)
+        expected = pixels.encode_png(base_image, scope["canvas"], samples, channels, images)
+        sources.require(report and report["preserved"] and report["scope"] == scope
+                        and dict(report, candidate=pixels.pin(other), fragment=candidate["fragment"]) == candidate["protection"]
+                        and pin(report["review"]["frame"]) == candidate["candidate"]
+                        and sources.digest(expected) == candidate["candidate"]["sha256"],
                         "Repair export differs from the original composition")
+
+    if action == "reopen" and mode == "repair":
+        verify_replay(pixels.operate(root, plan["protection"] | dict(action="verify", base=plan["base"]["image"],
+                                    export=candidate["candidate"]), images, sources))
     if action == "reopen":
         return candidate
     base = plan["base"]
@@ -700,6 +712,8 @@ def operate(root, request, modules, sources, *, subject=None):
         gate_input["base_approval"] = base["approval"]
     decision = review.review(root, gate_input, images, pixels, findings, sources,
                              subject=subject, original=candidate["input"])
+    if mode == "repair":
+        verify_replay(decision["pixel_protection"].get("report"))
     if mode == "repair" and ("pixel-protection" in decision["blockers"]
                              or {"seam", "target"} & set(decision["visual"].get("failed", []))):
         decision["next_action"] = "review-mask"

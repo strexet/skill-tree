@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "0d8a02d21f63c38dd3841d9bee4ba9e1244b5cad35f67dd380c488ebb57ce0d9",
+  "identity": "3a7deea8247ec4b4a2c33aab6485c620229c5e9b00af09e16fc7e36e6dd5ea36",
   "operation": "skill-tree-2d-review",
   "operations": {
     "skill-tree-2d": {
@@ -3854,7 +3854,7 @@
     "scripts/2d-canon.py": "3e6f19f9adc5fe1b89152bbcb5e119dc7d35370a0b585a9585f3ed5d5c6b3d36",
     "scripts/2d-concepts.py": "693041f54f17f64e1f220e0f7c88d19253c5543ff2dc24941940d96020e37d40",
     "scripts/2d-continuity.py": "f02b70f2ff9c1d19b5606106e30ffb36ba6adfd55eddc885603964960891af4b",
-    "scripts/2d-edit-candidate.py": "f11d2a4bf4cd5b3f619ec1682096219c048387ddcd4c0fca35e2707b478002c9",
+    "scripts/2d-edit-candidate.py": "7475efa51d8c4ddec6bdf8ed0e909f9fd001115cc6d895174ea6a4c8e0509406",
     "scripts/2d-findings.py": "8e64554ccd2783e170d064ce40547115cf6d831f8dc982c0519da23cdeef0ab3",
     "scripts/2d-images.py": "e601f35561a2681e22c238bfeb601667893d70be51843cf0d88afc973e4d0fe4",
     "scripts/2d-outpaint.py": "941bae9ef4870619b46506a7172e2469c8007bd832d5e9caa36b154148b68b28",
