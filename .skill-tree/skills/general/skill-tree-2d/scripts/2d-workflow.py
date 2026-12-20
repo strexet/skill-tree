@@ -9,6 +9,7 @@ import sys
 
 
 STAGE_INPUTS = {
+    "animate": "timeline",
     "create": "brief",
     "stylize": "style_direction",
     "edit": "change_request",
@@ -129,7 +130,7 @@ def route(root, request, focused_operation=None, saved=None):
     stage_input = STAGE_INPUTS[operation]
     for field in STAGE_INPUTS.values():
         if field in intent:
-            require(field == stage_input and identifier(intent[field]), f"Invalid {field} for the selected operation")
+            require(field == stage_input and (field == "timeline" or identifier(intent[field])), f"Invalid {field} for the selected operation")
     selected, indexed = indexed_selection(root, intent)
     source, pins, approved_images = resolve_selection(root, selected)
     require(saved is None or saved.get("approval_sha256") == pins, "Saved approval evidence changed")
@@ -158,6 +159,9 @@ def route(root, request, focused_operation=None, saved=None):
             else:
                 require(previous == indexed, "Saved indexed revision changed")
         response["revision_inputs"] = indexed
+    if operation == "animate" and "timeline" in intent:
+        response["animation"] = load_resource("2d-animation").compile_timeline(root, response, sources)
+        require(saved is None or saved == response, "Saved animation timeline changed")
     return response
 
 
@@ -203,6 +207,8 @@ def main(argv=None):
     modes.add_argument("--provider-run", action="store_true")
     modes.add_argument("--style", action="store_true")
     modes.add_argument("--recovery", action="store_true")
+    modes.add_argument("--review-sequence", action="store_true")
+    modes.add_argument("--animate", action="store_true")
     modes.add_argument("--series", action="store_true")
     modes.add_argument("--concepts", action="store_true")
     modes.add_argument("--edit-candidate", action="store_true")
@@ -214,7 +220,17 @@ def main(argv=None):
         require(root.is_dir(), "Select a project directory")
         request = object_record(args.input.read_bytes(), "2D request")
         production = next((name for name in ("style", "series", "recovery") if getattr(args, name)), None)
-        if production:
+        if args.review_sequence:
+            require(not (args.operation or args.resume), "Use a separate sequence review request")
+            response = load_resource("2d-tracks").inspect(root, request, route, load_resource, sources)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "sequence report"), response)
+        elif args.animate:
+            require(not (args.operation or args.resume), "Use a pinned animation session")
+            response = load_resource("2d-animation").produce(root, request, route, load_resource, sources)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "animation result"), response)
+        elif production:
             require(not (args.operation or args.resume), "Select a separate production operation")
             response = load_resource("2d-" + production).operate(
                 root, request, load_resource("2d-provider"), load_resource("2d-images"),

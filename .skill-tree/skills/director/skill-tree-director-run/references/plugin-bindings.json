@@ -34,6 +34,36 @@
       },
       {
         "anchor": "before",
+        "operation": "skill-tree-2d-animate",
+        "phrase": "before skill-tree-2d-animate"
+      },
+      {
+        "anchor": "before",
+        "operation": "skill-tree-2d-animate",
+        "phrase": "before skill tree 2d animate"
+      },
+      {
+        "anchor": "during",
+        "operation": "skill-tree-2d-animate",
+        "phrase": "during skill-tree-2d-animate"
+      },
+      {
+        "anchor": "during",
+        "operation": "skill-tree-2d-animate",
+        "phrase": "during skill tree 2d animate"
+      },
+      {
+        "anchor": "after",
+        "operation": "skill-tree-2d-animate",
+        "phrase": "after skill-tree-2d-animate"
+      },
+      {
+        "anchor": "after",
+        "operation": "skill-tree-2d-animate",
+        "phrase": "after skill tree 2d animate"
+      },
+      {
+        "anchor": "before",
         "operation": "skill-tree-2d-create",
         "phrase": "before skill-tree-2d-create"
       },
@@ -1188,7 +1218,7 @@
         "phrase": "after-validation skill-tree-repo-documentation-audit"
       }
     ],
-    "digest": "220e3f8331c56fe7c3a10a8993b9600f95caae2a02ab61cba0bc786da96c44b8",
+    "digest": "0884b22dd3e9740a9782fd40c8cb7d792185aee1a0325d8ee9ecb7cf0955e44a",
     "entries": [
       {
         "anchor": "before",
@@ -1244,6 +1274,63 @@
           "review"
         ],
         "operation": "skill-tree-2d",
+        "status": "resolved",
+        "version": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835"
+      },
+      {
+        "anchor": "before",
+        "boundary_id": "skill-tree-2d-animate:before",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-animate",
+        "status": "resolved",
+        "version": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835"
+      },
+      {
+        "anchor": "during",
+        "boundary_id": "skill-tree-2d-animate:during",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-animate",
+        "status": "resolved",
+        "version": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835"
+      },
+      {
+        "anchor": "after",
+        "boundary_id": "skill-tree-2d-animate:after",
+        "context_kinds": [
+          "request",
+          "project",
+          "document",
+          "snapshot",
+          "management",
+          "controller",
+          "pending",
+          "task",
+          "task-group",
+          "review"
+        ],
+        "operation": "skill-tree-2d-animate",
         "status": "resolved",
         "version": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835"
       },
@@ -3587,6 +3674,7 @@
     ],
     "operations": [
       "skill-tree-2d",
+      "skill-tree-2d-animate",
       "skill-tree-2d-create",
       "skill-tree-2d-edit",
       "skill-tree-2d-review",
@@ -3625,14 +3713,17 @@
       "skill-tree-work-through-next"
     ]
   },
-  "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
+  "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "6a05d7ca7bdcbdb7f85ae6032092aede3f4576ba17db4d54b9c4f4c2b1d32409",
+  "identity": "50da2ae63a0a3432ccbf0eb980a8f06dcc8d7e78db0be57a9ff1c697cb15782a",
   "operation": "skill-tree-director-run",
   "operations": {
     "skill-tree-2d": {
       "title": "Skill Tree 2D"
+    },
+    "skill-tree-2d-animate": {
+      "title": "Skill Tree 2D Animate"
     },
     "skill-tree-2d-create": {
       "title": "Skill Tree 2D Create"

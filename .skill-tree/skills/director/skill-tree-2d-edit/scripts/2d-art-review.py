@@ -156,3 +156,20 @@ def review(root, request, images, pixels, findings, sources):
             "candidate": candidate_pin, "next_base": base_pin if blockers else candidate_pin,
             "donor": {"image": candidate_pin, "region": approval["region"]} if approval["status"] == "region" else None,
             "promotable": not blockers}
+
+
+def sequence_verdict(root, request, identity, panels, findings, sources):
+    """External visual judgment is specific to one immutable playback packet."""
+    if "visual" not in request:
+        return dict(status="missing")
+    pin = request["visual"]
+    note = findings.json_record(root, pin, "sequence verdict", sources)
+    sources.require(note.get("identity") == identity and sources.identifier(note.get("reviewer"))
+                    and note["reviewer"].strip().casefold() != request["author"].strip().casefold(),
+                    "Supply an independent review of the current sequence")
+    checks = note["checks"]
+    sources.require(isinstance(checks, dict) and set(checks) == set(panels)
+                    and all(c["result"] in ("pass", "fail") and sources.identifier(c["observation"])
+                            for c in checks.values()), "Review every playback panel")
+    return dict(status="passed" if all(c["result"] == "pass" for c in checks.values()) else "failed",
+                reviewer=note["reviewer"], evidence=pin, checks=checks)
