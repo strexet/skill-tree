@@ -3628,7 +3628,7 @@
   "configuration_digest": "2bcb85f5a7826251c6699d0f66cf239c98f49428d2e82e980ad421f9902d8856",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "4f08ea4acd930b3413cbfa23ad4180a3536bce5f8079a511f3a9e6003375f300",
+  "identity": "ae95353da314545b603cbe3d3b552d89838783c2cd942b2fd7a885b67a64b412",
   "operation": "skill-tree-game-design-balance",
   "operations": {
     "skill-tree-2d": {
@@ -3761,7 +3761,7 @@
     "references/narrative-human-playtest.md": "f6894df614f45fbdc059147ab2100d9abed8cbb9dcd37ddbc5d02f0fd4b31238",
     "references/pending-task-intake.md": "dae60c40b6ea391bf8596b77af2a08551c14d8c5da1fa4fdd2c8748209f37fb4",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    "references/project-profile.md": "0f8c9ba846ec2458e6e3b643c7fcd376eb3f3d63a08d746ff2bb070bb3c97e75",
+    "references/project-profile.md": "76c565c8e08ac9a2c3c3fdde35bd8a68e89691ede55c9d915651804dc87308be",
     "references/ugui-testing.md": "873c236f793ff3c9ece8f0d0346c5c48513e8220406fce216751571c58b79073",
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
