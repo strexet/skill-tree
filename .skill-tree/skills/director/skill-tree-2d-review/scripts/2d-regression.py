@@ -141,6 +141,10 @@ def sequence(root, folder, issue, defective, sources):
         "ball": dict(subject="ball", chain="prop", side="none", feature="white", attachment="paw"),
     }
     events = []
+    if issue == "frozen":
+        events.append(dict(kind="motion", index=start, track="paw"))
+    if issue == "drift":
+        actors["paw"]["stationary"] = True
     if issue in {"transfer", "hold", "light", "turn", "stylization"}:
         events.append(dict(kind=issue, index=start, track="ball" if issue == "transfer" else "paw"))
         if issue == "transfer":
@@ -162,8 +166,9 @@ def sequence(root, folder, issue, defective, sources):
         hidden = issue == "occlusion" and i in (start - 2, start - 1)
         transfer = issue == "transfer" and i >= start and not fault
         mirror = issue == "mirror"
-        points = [(x, 6), (19 - phase % 12, 12), (18 - phase % 12, 3),
-                  (18 - phase % 12, 6) if transfer else (x, 9)]
+        step = 0 if issue in {"drift", "seam"} else phase % 12
+        points = [(x, 6), (19 - step, 12), (18 - step, 3),
+                  (18 - step, 9) if transfer else (x, 9)]
         pixels, observations = [], []
         for j, (name, actor) in enumerate(actors.items()):
             px, py = points[j]

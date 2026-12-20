@@ -83,10 +83,10 @@ def observe(root, seq, sources):
                     issues.append(finding(seq, "identity", key, start, i, field=field,
                                           expected=expected.get(field), observed=obs.get(field)))
             last[key] = i
-        for key in ids.keys() - row.keys():
+        for key in sorted(ids.keys() - row.keys()):
             issues.append(finding(seq, "missing", key, i, i))
         rows.append(row)
-    for key in ids.keys() - last.keys():
+    for key in sorted(ids.keys() - last.keys()):
         issues.append(finding(seq, "unseen", key, 0, len(rows)-1, "unresolved"))
     return rows, issues
 
@@ -117,12 +117,14 @@ def inspect(root, request, router, load, sources):
         report = dict(revision=animation.fingerprint(dict(sequence=seq, session=request.get("session")), sources),
                       findings=issues, observed=len(times), presentation=False)
         action = request.get("action", "tracks")
-        require(action in ("tracks", "trajectory", "appearance"), "Unknown sequence check")
+        require(action in ("tracks", "trajectory", "appearance", "review"), "Unknown sequence check")
         if action != "tracks":
             load("2d-continuity").motion(seq, rows, report, times, end, rate, session, sources, finding)
-        if action == "appearance":
+        if action in ("appearance", "review"):
             load("2d-continuity").appearance(root, seq, rows, report, load("2d-images"), sources, finding)
         report["technical"] = "blocked" if issues else "pass"
+        if action == "review":
+            load("2d-playback").review(root, request, report, session, times, end, rate, load, sources)
         return report
     except (TypeError, KeyError, AttributeError, IndexError, OverflowError) as error:
         raise ValueError(f"Malformed sequence evidence: {error}") from error
