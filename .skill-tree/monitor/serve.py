@@ -67,6 +67,7 @@ def main(argv=None, *, opener=None):
     parser = argparse.ArgumentParser(prog='skill-tree monitor' if opener else None,
                                      description=__doc__, epilog='Use --guide alone for offline instructions.')
     if opener:
+        parser.add_argument('--all', action='store_true', help='Collect projects from trusted Director registries')
         parser.add_argument('--no-open', action='store_true', help='Print the private link without opening Safari')
     parser.add_argument('projects', metavar='PROJECT', type=Path, nargs='*' if opener else '+',
                         help='Canonical project roots' + (' (default: nearest project)' if opener else ''))
@@ -74,6 +75,14 @@ def main(argv=None, *, opener=None):
     parser.add_argument('--run', action='append', default=[], metavar='DR-ID', help='Exact Director run ID, repeatable')
     parser.add_argument('--no-chats', action='store_true', help='Skip local Codex and Claude Code metadata')
     args = parser.parse_args(argv)
+    if opener and args.all:
+        if args.projects or args.director or args.run:
+            parser.error('--all cannot be combined with PROJECT, --director or --run')
+        from discovery import discover
+        try:
+            args.projects = discover()
+        except ValueError as error:
+            parser.error(str(error))
     chats = None
     if not args.no_chats:
         from chats import ChatSources

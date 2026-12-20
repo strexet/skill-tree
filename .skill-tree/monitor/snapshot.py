@@ -139,19 +139,46 @@ def owner(window, checkout):
     return root, runtime['queue_id'], common
 
 
-def areas(window, director, owners):
-    """Registry records may label selected queues. They cannot select new paths."""
+def director_tables(window, director):
+    def decode(data):
+        return json.loads(data, object_pairs_hook=unique)
+
     window.guard(director)
     base = director / '.skill-tree'
     window.directory(base / 'director')
     window.directory(base / 'artifacts')
     window.directory(base / 'artifacts/director')
-    registry = window.read(base / 'director/registry.json')
-    bindings = window.read(base / 'artifacts/director/local-bindings.json')
-    require(registry['schema'] == bindings['schema'] == 1 and
+    registry = window.read(base / 'director/registry.json', decode)
+    bindings = window.read(base / 'artifacts/director/local-bindings.json', decode)
+    require(type(registry['schema']) is int and type(bindings['schema']) is int and
+            registry['schema'] == bindings['schema'] == 1 and
+            isinstance(registry['director_id'], str) and registry['director_id'] and
             registry['director_id'] == bindings['director_id'], 'binding-mismatch')
+    require(isinstance(registry['areas'], dict) and isinstance(bindings['queues'], dict))
+    return registry['areas'], bindings['queues']
+
+
+def area_label(window, name, area, binding, root, common):
+    require(common is not None and name == area['id'], 'binding-mismatch')
+    _, device, inode = window.directory(common)
+    expected = dict(root=str(root), git_common_dir=str(common), device=device, inode=inode)
+    require(binding == expected, 'binding-mismatch')
+    scope = Path(area['scope'])
+    require(not scope.is_absolute() and '..' not in scope.parts and scope.as_posix() == area['scope'],
+            'invalid-scope')
+    directory = root
+    for part in scope.parts:
+        directory /= part
+        window.directory(directory)
+        require(window.watch(directory / '.git') is None, 'nested-checkout')
+    return {k: area[k] for k in ('id', 'role', 'scope', 'repo_id')}
+
+
+def areas(window, director, owners):
+    """Registry records may label selected queues. They cannot select new paths."""
+    entries, bindings = director_tables(window, director)
     result = {qid: [] for qid in owners}
-    for name, area in registry['areas'].items():
+    for name, area in entries.items():
         qid = area['queue_id']
         if qid not in owners:
             continue
@@ -159,19 +186,7 @@ def areas(window, director, owners):
         if 'status' not in area['allowed_effects']:
             continue
         root, common = owners[qid]
-        require(common is not None and name == area['id'], 'binding-mismatch')
-        _, device, inode = window.directory(common)
-        expected = dict(root=str(root), git_common_dir=str(common), device=device, inode=inode)
-        require(bindings['queues'][qid] == expected, 'binding-mismatch')
-        scope = Path(area['scope'])
-        require(not scope.is_absolute() and '..' not in scope.parts and scope.as_posix() == area['scope'],
-                'invalid-scope')
-        directory = root
-        for part in scope.parts:
-            directory /= part
-            window.directory(directory)
-            require(window.watch(directory / '.git') is None, 'nested-checkout')
-        result[qid].append({k: area[k] for k in ('id', 'role', 'scope', 'repo_id')})
+        result[qid].append(area_label(window, name, area, bindings[qid], root, common))
     require(all(result.values()), 'unregistered-project')
     return result
 
