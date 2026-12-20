@@ -143,11 +143,15 @@ class EditTests(unittest.TestCase):
             extra.update(previous=previous["file"])
         return self.edit("feasibility", edit=edit, plan=plan, decision=decision, status=status, **extra)
 
+    def adapter(self, size=None):
+        return dict(frame="top-left source pixels", alpha="straight", size=size or [5, 4],
+                    polarity="local-only" if size else "white-edits")
+
     def prepare_mask(self, edit, plan, status=0):
         mask = json.loads((self.root / plan["path"]).read_text())["plan"]["protection"]["mask"]
         spec = dict(provider=dict(id="fixture", routes=["masked-edit"], settings=[]),
                     prompt=self.spec["change_request"], images=[dict(role="base", file=self.base)],
-                    mask=mask, repair_plan=plan)
+                    mask=mask, repair_plan=plan, repair_adapter=self.adapter())
         return self.call(("--provider-run",), dict(action="prepare", attempt=edit, spec=spec), status)
 
     def confirm(self, edit, plan, state, selected, status=0):
@@ -277,16 +281,18 @@ class EditTests(unittest.TestCase):
         mask = self.gray("mask.png", {(0, 0), (3, 1)})
         plan = self.edit("plan", spec=self.spec | {"destination": {"mask": mask}})["file"]
         spec = {"provider": {"id": "fixture", "routes": ["masked-edit"], "settings": []},
-                "images": [{"role": "base", "file": self.base}], "mask": mask, "prompt": "Repair two details."}
+                "images": [{"role": "base", "file": self.base}], "mask": mask, "prompt": self.spec["change_request"],
+                "repair_plan": plan, "repair_adapter": self.adapter()}
         prepared = self.call(("--provider-run",), {"action": "prepare", "attempt": "repair1", "spec": spec})
         selection = {"attempt": "repair1", "request_sha256": prepared["request_sha256"]}
         self.call(("--provider-run",), selection | {"action": "claim", "reference": "fixture-host"})
         raw = prepared["output_directory"] + "/fixture.png"
         changed = [80, 90, 50, 255]
-        self.write(raw, PNG(5, 4, (([0, 0, 5, 4], changed),)))
+        returned = self.write(raw, PNG(5, 4, (([0, 0, 5, 4], changed),)))
         self.call(("--provider-run",), selection | {"action": "record",
                   "result": {"status": "succeeded", "reference": "fixture-host", "outputs": [raw]}})
-        artifact = self.edit("compose", plan=plan, provider=selection | {"output": 0})
+        self.edit("compose", plan=plan, provider=dict(selection, output=0, image=self.base), status=2)
+        artifact = self.edit("compose", plan=plan, provider=selection | {"output": 0, "image": returned})
         pixels = self.rgba(artifact["candidate"]["path"])
         original = self.rgba("base.png")
         self.assertEqual(pixels, bytes(changed) + original[4:32] + bytes(changed) + original[36:])
@@ -309,18 +315,19 @@ class EditTests(unittest.TestCase):
         plan = self.edit("plan", spec=self.spec | {"destination": {"mask": self.gray("mask.png", {(2, 1)})}})["file"]
         crop_pin = self.write("crop.png", PNG(1, 1, (([0, 0, 1, 1], [20, 52, 110, 255]),)))
         crop = {"name": "clasp", "frame": "top-left source pixels", "origin": [2, 1], "size": [1, 1]}
-        spec = {"provider": {"id": "fixture", "routes": ["crop-only"], "settings": []}, "prompt": "Repair a clasp.",
+        spec = {"provider": {"id": "fixture", "routes": ["crop-only"], "settings": []}, "prompt": self.spec["change_request"],
+                "repair_plan": plan, "repair_adapter": self.adapter([1, 1]),
                 "images": [{"role": "base", "file": crop_pin, "source": self.base, "crop": crop}]}
         prepared = self.call(("--provider-run",), {"action": "prepare", "attempt": "crop1", "spec": spec})
         selection = {"attempt": "crop1", "request_sha256": prepared["request_sha256"]}
         self.call(("--provider-run",), selection | {"action": "claim", "reference": "fixture-host"})
         raw = prepared["output_directory"] + "/fixture.png"
         changed = [80, 90, 50, 255]
-        self.write(raw, PNG(1, 1, (([0, 0, 1, 1], changed),)))
+        returned = self.write(raw, PNG(1, 1, (([0, 0, 1, 1], changed),)))
         recorded = self.call(("--provider-run",), selection | {"action": "record",
                              "result": {"status": "succeeded", "reference": "fixture-host", "outputs": [raw]}})
         fragment = {"source_origin": [0, 0], "size": [1, 1], "destination": [2, 1]}
-        result = self.edit("compose", plan=plan, provider=selection | {"output": 0}, fragment=fragment)
+        result = self.edit("compose", plan=plan, provider=selection | {"output": 0, "image": returned}, fragment=fragment)
         self.assertEqual(self.rgba(result["candidate"]["path"])[28:32], bytes(changed))
         self.assertEqual(result["provider_evidence"], recorded["evidence"])
         outcome = recorded["evidence"]["outcome"]["path"]
@@ -336,12 +343,12 @@ class EditTests(unittest.TestCase):
         crop = dict(name="ear", frame="top-left source pixels", origin=[2, 1], size=[2, 2])
         material = self.write("ear.png", PNG(2, 2, [
             ([x, y, x+1, y+1], [20+x, 52+y, 110, 255]) for x in range(2) for y in range(2)]))
-        spec = dict(provider=dict(id="fixture", routes=["crop-only"], settings=[]), prompt="Fix the ear",
+        spec = dict(provider=dict(id="fixture", routes=["crop-only"], settings=[]), prompt=self.spec["change_request"],
                     images=[dict(role="base", file=material, source=self.base, crop=crop)])
         flag = ("--provider-run",)
 
         def prepare(name, binding, status=0):
-            request = dict(spec, repair_plan=binding) if binding else spec
+            request = dict(spec, repair_plan=binding, repair_adapter=self.adapter([2, 2])) if binding else spec
             return self.call(flag, dict(action="prepare", attempt=name, spec=request), status)
 
         def produce(name, binding=None, width=2):
@@ -350,10 +357,10 @@ class EditTests(unittest.TestCase):
             claim = self.call(flag, dict(key, action="claim", reference="fixture-host"))
             self.assertNotIn("repair_plan", claim["dispatch"]["execution"])
             output = prepared["output_directory"] + "/fixture.png"
-            self.write(output, PNG(width, 2, [([0, 0, width, 2], [180, 90, 8, 255])]))
+            returned = self.write(output, PNG(width, 2, [([0, 0, width, 2], [180, 90, 8, 255])]))
             self.call(flag, dict(key, action="record", result=dict(
                 status="succeeded", reference="fixture-host", outputs=[output])))
-            return dict(key, output=0)
+            return dict(key, output=0, image=returned)
 
         wrong = plan("shift", {(0, 0)})
         partial = plan("partial", {(2, 1), (4, 1)})
@@ -362,7 +369,7 @@ class EditTests(unittest.TestCase):
         self.assertFalse(list(self.root.rglob("dispatch.json")))
         original = produce("generic")
         shifted = dict(source_origin=[0, 0], size=[1, 1], destination=[0, 0])
-        self.assertIn("origin", self.edit("compose", edit="shift", plan=wrong, provider=original,
+        self.assertIn("pinned edit plan", self.edit("compose", edit="shift", plan=wrong, provider=original,
                                            fragment=shifted, status=2)["error"])
         generic = self.call(flag, dict(action="reopen", attempt="generic"))
         managed = generic["outcome"]["outputs"][0]
@@ -396,6 +403,63 @@ class EditTests(unittest.TestCase):
             result["fragment"]["size"] = [2, 1]
             self.write(str(Path(pin["path"]).with_name("candidate.json")), result)
             self.assertIn("placement", self.edit("reopen", edit=name, plan=pin, status=2)["error"])
+
+    def test_incompatible_prepared_repair(self):
+        plan = self.edit("plan", spec=dict(self.spec, destination={"mask": self.gray("m.png", {(2, 1)})}))["file"]
+        self.prepare_mask("legacy", plan)
+        path, = self.root.rglob("provider-attempts/*/request.json")
+        record = json.loads(path.read_bytes())
+        spec = record["request"]
+        spec.pop("repair_adapter")
+        spec.pop("repair_target")
+        spec["prompt"] = "Unrelated work"
+        encoded = json.dumps(spec, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+        record["request_sha256"] = hashlib.sha256(encoded).hexdigest()
+        self.write(path, record)
+        claim = dict(action="claim", attempt="legacy", request_sha256=record["request_sha256"], reference="fixture")
+        self.assertIn("Stale repair binding", self.call(("--provider-run",), claim, 2)["error"])
+        self.assertFalse(list(self.root.rglob("dispatch.json")))
+        opened = self.call(("--provider-run",), dict(action="reopen", attempt="legacy"))
+        self.assertEqual(opened["status"], "stale")
+
+    def test_hostile_redraw_and_native_coverage(self):
+        mask = self.gray("allowed.png", {(1, 1), (2, 1)})
+        rows = b"".join(bytes([0, *(128 if (x, y) == (1, 1) else 0 for x in range(5))]) for y in range(4))
+        coverage = self.write("coverage.png", b"\x89PNG\r\n\x1a\n" +
+            CHUNK(b"IHDR", struct.pack(">IIBBBBB", 5, 4, 8, 0, 0, 0, 0)) +
+            CHUNK(b"IDAT", zlib.compress(rows)) + CHUNK(b"IEND", b""))
+        spec = dict(self.spec, destination={"mask": mask}, coverage=coverage)
+        self.edit("plan", status=2, spec=dict(spec, coverage=self.gray("escaped.png", {(0, 0)})))
+        plan = self.edit("plan", spec=spec)["file"]
+        provider = dict(provider=dict(id="fixture", routes=["masked-edit"], settings=[]),
+                        prompt=spec["change_request"], images=[dict(role="base", file=self.base)], mask=mask,
+                        repair_plan=plan, repair_adapter=self.adapter())
+        for wrong in [dict(polarity="black-edits"), dict(frame="bottom-left"), dict(alpha="premultiplied"),
+                      dict(size=[4, 5])]:
+            self.call(("--provider-run",), dict(action="prepare", attempt="wrong", spec=dict(
+                provider, repair_adapter=dict(self.adapter(), **wrong))), 2)
+        self.call(("--provider-run",), dict(action="prepare", attempt="wrong", spec=dict(provider, prompt="swap")), 2)
+        prepared = self.prepare_mask("paint", plan)
+        self.assertEqual(prepared["request"]["repair_coverage"], coverage)
+        self.assertEqual(prepared["request"]["repair_target"]["brief"], spec["brief"])
+        claim = dict(attempt="paint", request_sha256=prepared["request_sha256"])
+        self.call(("--provider-run",), dict(claim, action="claim", reference="fixture"))
+        output = prepared["output_directory"]+"/changed.png"
+        patch = self.write(output, PNG(5, 4, [([0, 0, 5, 4], [239, 20, 0, 255])]))
+        self.call(("--provider-run",), dict(claim, action="record", result=dict(
+            status="succeeded", reference="fixture", outputs=[output])))
+        result = self.edit("compose", plan=plan, provider=dict(claim, image=patch, output=0))
+        self.assertEqual(self.edit("reopen", plan=plan), result)
+        expected = bytearray(self.rgba("base.png"))
+        expected[24:28] = bytes([129, 36, 55, 255])
+        self.assertEqual(self.rgba(result["candidate"]["path"]), expected)
+        self.assertEqual(result["protection"]["mismatched_pixels"], 0)
+        review = self.edit("review", plan=plan)
+        rejected = self.edit("review", plan=plan, **self.approvals(review, seam="fail"))
+        self.assertEqual(rejected["next_action"], "review-mask")
+        self.assertEqual(rejected["next_base"], self.base)
+        self.write(result["candidate"]["path"], PNG(5, 4))
+        self.edit("reopen", plan=plan, status=2)
 
     def test_legacy_accepted_base_requires_matching_whole_image_approval(self):
         base = self.base_revision | {"revision": "legacy"}

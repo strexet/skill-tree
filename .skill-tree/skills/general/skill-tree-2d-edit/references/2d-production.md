@@ -95,3 +95,11 @@ For proposed repairs, use the edit action `feasibility` with the original plan p
 The artist may accept, revise, contest, report wrong-side or impossible placement, or identify changed-intent. For revise, attach a replacement proposal under the same authority with only the minimum change needed. Compare the green added and red removed overlays. The reviewer may accept, request another round with revise, record a false-alarm, disagree or request owner input. Send unresolved disagreement to an independent reviewer. Stop at closed or owner. Preserve the accepted base.
 
 At placement, submit a fresh `placement_confirmation` for the selected plan and mask with the previous exchange pin. Use the selected plan for dispatch and composition only at ready. A change to intent, lock permission or placement requires owner input. Keep all exchange files and original evidence current.
+
+## Binding repairs to the exported image
+
+For provider repairs use the plan change request verbatim as the prompt. The selected plan binds the brief revision, asset, target use, view, canvas, indexed source and binary mask. Supply a native `repair_adapter` with frame `top-left source pixels`, alpha `straight`, input grid size and polarity `white-edits` for a grayscale mask or `local-only` for verified crop and image conditioning. Use a single base and no adapter overrides. Confirm described rectangles before dispatch. Preserve the plan and coverage locally.
+
+On the indexed repair plan, optional `coverage` pins a native grayscale PNG with zero weight outside the allowed pixels. For a provider repair selection include the exact returned `image` pin alongside attempt, request digest and output index. Direct local candidates and provider outputs use the same protected compositor. Replay verifies the pinned result against the same composition. Return clipping and seam defects for mask review. Retain the rejected attempt and approved base. Require fresh target, seam, neighbors, entire frame, thumbnail, prior fixes and owner checks.
+
+For sequence provider work, run `--recover-sequence` with `action` set to `plan-repair` on the localized edits before generation. Supply the returned plan per drawing to the provider. Run `repair` on the same inputs with the recorded provider selections. The final sequence revision also binds returned evidence.

@@ -53,6 +53,57 @@ class Project(base["Sequence"]):
 
 
 class Repair(Project):
+    def prepare_recorded_drawing(self):
+        self.setup_repair([1], count=4)
+        task = self.repair["edits"][0]
+        task.pop("candidate")
+        planned = self.call_repair(action="plan-repair")
+        self.assertEqual(planned["remaining"], 1)
+        plan = planned["plans"][0]["plan"]
+        spec = dict(provider=dict(id="fixture", routes=["masked-edit"], settings=[]),
+                    prompt=task["reason"], images=[dict(role="base", file=self.bad)], mask=self.mask,
+                    repair_plan=plan, repair_adapter=dict(frame="top-left source pixels", alpha="straight",
+                                                         size=[40, 16], polarity="white-edits"))
+
+        def call(action, **data):
+            return load("2d-provider").operate(self.root, dict(action=action, attempt="paw", **data),
+                    load("2d-images"), load("2d-findings"), sources, load=load)
+
+        attempt = call("prepare", spec=spec)
+        sha = attempt["request_sha256"]
+        call("claim", request_sha256=sha, reference="fixture")
+        output = attempt["output_directory"] + "/restored.png"
+        pin = self.pin(output, (self.root / self.good["path"]).read_bytes())
+        call("record", request_sha256=sha, result=dict(status="succeeded", reference="fixture", outputs=[output]))
+        task["provider"] = dict(attempt="paw", request_sha256=sha, output=0, image=pin)
+        return plan
+
+    def test_recorded_provider_drawing(self):
+        plan = self.prepare_recorded_drawing()
+        result = self.call_repair()
+        self.assertEqual(result["status"], "review")
+        self.assertEqual(result["intervals"][0]["edit"]["plan"], plan)
+        self.assertEqual(result["intervals"][0]["edit"]["protection"]["mismatched_pixels"], 0)
+
+    def test_drawing_coverage(self):
+        self.setup_repair([1], count=4)
+        task = self.repair["edits"][0]
+        task["coverage"] = self.mask_at(6)
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            self.call_repair(action="plan-repair")
+        layer = bytearray(40 * 16)
+        layer[5 * 40 + 8] = 128
+        pixels, images = load("2d-pixels"), load("2d-images")
+        raw = pixels.encode_png({"pixel_format": "gray", "color_chunks": {}}, [40, 16], layer, 1, images)
+        task["coverage"] = self.pin("weight.png", raw)
+        task["candidate"] = self.pin("white.png", self.png(40, 16, [([0, 0, 40, 16], [255, 255, 255, 255])]))
+        plan = self.call_repair(action="plan-repair")["plans"][0]["plan"]
+        self.assertEqual(json.loads((self.root / plan["path"]).read_bytes())["plan"]["coverage"], task["coverage"])
+        result = self.call_repair()["intervals"][0]["edit"]
+        _, decoded = images.image(self.root, result["candidate"], "result", sources)
+        offset = (5 * 40 + 7) * 4
+        self.assertEqual(decoded["pixels"][offset:offset+8], bytes([0, 0, 0, 255, 128, 128, 128, 255]))
+
     def test_scoped(self):
         self.setup_repair(paired=True)
         self.pin("request.json", self.repair)
@@ -104,20 +155,7 @@ class Repair(Project):
         self.assertEqual(self.call_repair(views=[self.pin("render.json", view)])["producer"], "3d")
 
     def test_explicit_approval(self):
-        self.setup_repair([1], count=4)
-        task = self.repair["edits"][0]
-        provider = load("2d-provider")
-        args = load("2d-images"), load("2d-findings"), sources
-        spec = dict(provider=dict(id="fixture", routes=["masked-edit"], settings=[]),
-                    prompt="Restore paw", images=[dict(role="base", file=self.bad)], mask=self.mask)
-        prepared = provider.operate(self.root, dict(action="prepare", attempt="paw", spec=spec), *args)
-        dispatch = dict(attempt="paw", request_sha256=prepared["request_sha256"])
-        provider.operate(self.root, dict(dispatch, action="claim", reference="fixture"), *args)
-        output = prepared["output_directory"] + "/restored.png"
-        self.pin(output, (self.root / task.pop("candidate")["path"]).read_bytes())
-        provider.operate(self.root, dict(dispatch, action="record",
-                         result=dict(status="succeeded", reference="fixture", outputs=[output])), *args)
-        task["provider"] = dict(dispatch, output=0)
+        self.prepare_recorded_drawing()
         notes = self.visual_notes(self.call_repair())
         reviewed = self.call_repair(visual=notes)
         self.assertEqual(reviewed["status"], "awaiting-owner")

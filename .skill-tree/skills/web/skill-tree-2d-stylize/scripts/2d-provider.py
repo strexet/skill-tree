@@ -45,8 +45,8 @@ def verify_crop(root, source, crop, fragment, facts, images, findings, sources):
                         "Materialized crop differs from the declared source rectangle")
 
 
-def normalize(root, spec, images, findings, sources):
-    allowed = {"provider", "route", "prompt", "images", "mask", "settings", "brief", "timeout_seconds", "repair_plan", "subject_origin", "style_approval"}
+def normalize(root, spec, images, findings, sources, load=None):
+    allowed = {"provider", "route", "prompt", "images", "mask", "settings", "brief", "timeout_seconds", "placement_confirmation", "repair_adapter", "repair_plan", "subject_origin", "style_approval"}
     sources.require(isinstance(spec, dict) and spec.keys() <= allowed and sources.identifier(spec.get("prompt")),
                     "Provide the exact provider request and prompt")
     provider = spec.get("provider")
@@ -83,7 +83,10 @@ def normalize(root, spec, images, findings, sources):
         ordered.append(row)
     mask = spec.get("mask")
     if mask is not None:
-        findings.pinned(root, mask, "provider mask", sources)
+        mask_path = findings.pinned(root, mask, "provider mask", sources)
+        edits = sources.local_path(root, ".skill-tree/art-2d/edits", "edit storage")
+        if edits.is_dir() and any(parent.samefile(edits) for parent in mask_path.parents):
+            sources.require("repair_plan" in spec, "An indexed mask requires the approved repair plan")
         facts, _ = images.image(root, mask, "provider mask", sources)
         bases = [row for row in ordered if row["role"] == "base" and "crop" not in row]
         sources.require(len(bases) == 1 and facts["native_png"] and facts["pixel_format"] == "gray"
@@ -156,16 +159,27 @@ def normalize(root, spec, images, findings, sources):
             binding["style_approval"] = spec["style_approval"]
     sources.require("style_approval" not in spec or "style_approval" in binding,
                     "Style approval requires a scoped subject transfer")
+    if "repair_adapter" in spec:
+        sources.require("repair_plan" in spec, "Bind adapter settings to an exact plan")
     if "repair_plan" in spec:
         pin = spec["repair_plan"]
-        record = findings.json_record(root, pin, "repair plan", sources)
+        record = findings.repair_record(root, pin, "repair plan", sources)
         plan = record.get("plan")
         bases = [row for row in ordered if row["role"] == "base"]
         sources.require(record.get("kind") == "2d-edit-plan" and isinstance(plan, dict)
                         and plan.get("mode") == "repair" and len(bases) == 1
                         and isinstance(plan.get("repair_bounds"), list), "Select one planned repair base")
+        sources.require(load is not None, "Reopen the original edit plan before dispatch")
+        directory = sources.local_path(root, ".skill-tree/art-2d/edits/" + sources.identity_key(record["edit"], "edit"),
+                                       "repair workspace")
+        edit = load("2d-edit-candidate")
+        canonical = directory / "plan.json"
         if "repair" in plan:
             binding["repair_clearance"] = findings.clearance(root, pin, record, sources)
+        else:
+            sources.require(pin["path"] == canonical.relative_to(root).as_posix(), "Use the original indexed plan")
+        sources.require(edit.edit_plan(root, record["source"], directory, images, load("2d-pixels"), findings,
+                                       sources, load("2d-outpaint")) == plan, "Stale repair plan")
         base = bases[0]
         crop = base.get("crop")
         sources.require((crop is None or "source" in base)
@@ -184,7 +198,23 @@ def normalize(root, spec, images, findings, sources):
         if crop and fragment is None:
             fragment = dict(source_origin=[0, 0], size=crop["size"], destination=crop["origin"])
         images.repair_placement(plan, crop, fragment, base["size"])
-        binding.update(repair_plan=pin, repair_mask=approved)
+        adapter = repair_adapter(base, mask)
+        sources.require(spec.get("repair_adapter") == adapter and images.pair(spec["repair_adapter"]["size"], 1)
+                        and len(ordered) == 1 and not settings and brief is None
+                        and spec["prompt"] == plan["change_request"],
+                        "Match the repair prompt, native grid, straight alpha and mask polarity without adapter overrides")
+        if "description" in plan["destination"] and "repair" not in plan:
+            sources.require("placement_confirmation" in spec, "Confirm placement before provider dispatch")
+            proof = findings.repair_record(root, spec["placement_confirmation"], "placement confirmation", sources)
+            sources.require(proof == dict(kind="owner-placement-confirmation", edit=record["edit"],
+                            plan_sha256=pin["sha256"], mask_sha256=approved["sha256"]), "Placement confirmation differs")
+            binding["placement_confirmation"] = spec["placement_confirmation"]
+        binding.update(repair_plan=pin, repair_mask=approved, repair_adapter=adapter,
+                       repair_target=repair_target(plan))
+        if "coverage" in plan["protection"]:
+            binding["repair_coverage"] = plan["protection"]["coverage"]
+    sources.require("placement_confirmation" not in spec or "placement_confirmation" in binding,
+                    "Use a placement pin only for described rectangles")
     return {**binding, "provider": provider, "route": inferred, "prompt": spec["prompt"], "images": ordered,
             "mask": mask, "settings": settings, "brief": brief, "timeout_seconds": timeout}
 
@@ -194,13 +224,47 @@ def attempt_dir(root, attempt, sources):
     return sources.local_path(root, f"{ATTEMPTS}/{key}", "provider attempt")
 
 
+def repair_adapter(base, mask):
+    return dict(frame="top-left source pixels", alpha="straight", size=base["size"],
+                polarity="white-edits" if mask else "local-only")
+
+
+def repair_target(plan):
+    return {k: plan[k] for k in ("brief", "view", "revision")} | dict(
+        asset=plan["base"]["selection"]["asset"], target_use=plan["base"]["target_use"],
+        canvas=plan["protection"]["canvas"], scope=plan["protection"]["scope_sha256"])
+
+
 def source_pins_current(root, spec, findings, sources):
     if "repair_clearance" in spec:
         pin = spec["repair_plan"]
         record = findings.repair_record(root, pin, "repair plan", sources)
         sources.require(findings.clearance(root, pin, record, sources) == spec["repair_clearance"],
                         "Changed repair clearance")
-    for key in ("repair_plan", "repair_mask", "subject_origin", "style_approval"):
+    if "repair_plan" in spec:
+        record = findings.repair_record(root, spec["repair_plan"], "repair plan", sources)
+        plan = record["plan"]
+        base = spec["images"][0]
+        mask = spec["mask"]
+        scope = plan["protection"]
+        sources.require(len(spec["images"]) == 1 and base["role"] == "base"
+                        and base.get("source", base["file"]) == plan["base"]["image"]
+                        and spec["prompt"] == plan["change_request"] and spec["brief"] is None
+                        and not spec["settings"] and spec.get("repair_target") == repair_target(plan)
+                        and spec.get("repair_adapter") == repair_adapter(base, mask)
+                        and spec.get("repair_mask") == scope["mask"] and (mask is None or mask == scope["mask"])
+                        and spec.get("repair_coverage") == scope.get("coverage")
+                        and ("repair" in plan) == ("repair_clearance" in spec),
+                        "Stale repair binding. Prepare the current approved plan")
+        if "description" in plan["destination"] and "repair" not in plan:
+            proof = findings.repair_record(root, spec.get("placement_confirmation"), "placement confirmation", sources)
+            sources.require(proof == dict(kind="owner-placement-confirmation", edit=record["edit"],
+                            plan_sha256=spec["repair_plan"]["sha256"], mask_sha256=scope["mask"]["sha256"]),
+                            "Placement confirmation differs")
+        opened = sources.reopen(root, plan["base"]["selection"])
+        sources.require(opened["reproducible"] and opened["record_sha256"] == plan["base"]["record_sha256"],
+                        "The repair base changed")
+    for key in ("repair_plan", "repair_mask", "repair_coverage", "placement_confirmation", "subject_origin", "style_approval"):
         if key in spec:
             findings.pinned(root, spec[key], key, sources)
     for image in spec["images"]:
@@ -305,6 +369,9 @@ def claim(root, path, record, reference, executor, findings, sources):
     execution.pop("repair_clearance", None)
     execution.pop("repair_plan", None)
     execution.pop("repair_mask", None)
+    execution.pop("repair_coverage", None)
+    execution.pop("repair_target", None)
+    execution.pop("placement_confirmation", None)
     for key in ("mask", "brief"):
         if spec[key] is not None:
             execution[key] = staged_input(root, directory, spec[key], key, findings, sources)
@@ -429,7 +496,7 @@ def execute(root, path, record, images, findings, sources):
                               "duration_ms": int((time.monotonic() - started) * 1000)}, "command", images, findings, sources)
 
 
-def operate(root, request, images, findings, sources):
+def operate(root, request, images, findings, sources, *, load=None):
     action = request.get("action")
     attempt = request.get("attempt")
     additions = {"prepare": {"spec"}, "execute": {"spec"}, "reopen": set(),
@@ -438,7 +505,7 @@ def operate(root, request, images, findings, sources):
                     and request.keys() == {"action", "attempt"} | additions[action], "Select an exact provider attempt operation")
     path = attempt_dir(root, attempt, sources)
     if action in ("prepare", "execute"):
-        spec = normalize(root, request["spec"], images, findings, sources)
+        spec = normalize(root, request["spec"], images, findings, sources, load)
         path.mkdir(parents=True, exist_ok=True)
         output = path / "outputs"
         sources.require(not output.is_symlink(), "Provider attempt output directory cannot be a symlink")

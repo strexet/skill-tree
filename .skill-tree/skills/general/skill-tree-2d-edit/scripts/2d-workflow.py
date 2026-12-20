@@ -307,7 +307,7 @@ def run_operation(argv=None):
         elif args.provider_run:
             require(not (args.operation or args.resume), "Select provider attempts separately from a stage handoff")
             response = load_resource("2d-provider").operate(root, request, load_resource("2d-images"),
-                load_resource("2d-findings"), sources)
+                load_resource("2d-findings"), sources, load=load_resource)
             if args.save:
                 sources.publish_record(local_path(root, args.save, "provider attempt report"), response)
         elif args.review_art:
