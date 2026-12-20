@@ -8100,6 +8100,11 @@
     },
     {
       "owner": "skill-tree",
+      "path": ".skill-tree/scripts/verify-queue-consolidation.py",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
       "path": ".skill-tree/lib/api-contract-locks.js",
       "role": "canonical"
     },
@@ -8596,7 +8601,7 @@
     ".skill-tree/documents/agent-compatibility.md": "e7b051efe37f0e528ff82db666e60ee6b05bb214dabbdc73e1eaac85daa8b5d6",
     ".skill-tree/documents/build-and-release.md": "444b777a3251ba3f3f0ce2d2206cc13d4039aae15be8e35b915471e930810b3e",
     ".skill-tree/documents/dependencies.md": "e524d1d314d8c443e000260860e71fca6db4bd6938e86cb7443379a6fb2db4f3",
-    ".skill-tree/documents/director-workflow.md": "2f9f222e35040431c45a7c708015e51b16dda60e25e3b3be8f9e2c62ad9fd367",
+    ".skill-tree/documents/director-workflow.md": "d3ace255633b74392a317847ff3da6bd72db8995c7108eb360043beb9478c4e6",
     ".skill-tree/documents/early-review-pilot-report.md": "5b97f04b32fd4376894716a6e0fbbac79762a074a86e92e3e8befa2b98db7197",
     ".skill-tree/documents/early-review-policy-study.md": "02484cd40cdd1463cb5a415f1bbcff0cee7536c62e9e40c559e472856fe900b8",
     ".skill-tree/documents/features.md": "f6fcab1b248f9cada31199949a70f233845f03ae852aa98a4962640ff39c30bf",
@@ -8668,6 +8673,7 @@
     ".skill-tree/scripts/run-tests.py": "5b2230eaabd99dd35b61c8c34faa716ca931e50eaff93580fa353418efad6ade",
     ".skill-tree/scripts/sync-skill-references.py": "eafdc147fd80e69bbf7dfa3ecb3cb0004890dc02ebd5af07286228017298a9f4",
     ".skill-tree/scripts/validate-skill-repository.py": "67cb9673d2785d2f7317d92e14660094a20aedb33d279152fa9d8fd059ca2ba2",
+    ".skill-tree/scripts/verify-queue-consolidation.py": "9e8daf0f21f097152ab748fceac011b1448024d9e578215364007e0318bc1fa2",
     ".skill-tree/src/init-rules/skill-tree-skills.md": "a9d5520e710e1d2333925a9405c747a2876e75ee7616474334ee1fe5ffda5d19",
     ".skill-tree/templates/invariants.json": "adce5fbb5586a0ae252d8288920ccf81797d2b1302e0dcaf85118a4a68b313cd",
     ".skill-tree/templates/operations.json": "095836e53515862da0c0f4181b7951e4645d7265f9de5576ebda17fcaa6d38ff"
