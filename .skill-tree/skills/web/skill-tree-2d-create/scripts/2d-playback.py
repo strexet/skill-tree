@@ -150,3 +150,18 @@ def review(root, request, report, session, times, end, rate, load, sources):
     visual = load("2d-art-review").sequence_verdict(root, request, identity, panels, load("2d-findings"), sources)
     report.update(review_identity=identity, panels=panels, visual=visual, owner="unreviewed",
                   presentation=report["technical"] == "pass" and visual["status"] == "passed")
+
+
+def review_revision(root, directory, source, revision, visual, router, load, sources):
+    """Rebuild the order and inspect every exposure, including unchanged paired views."""
+    seq = source["sequence"]
+    order = {k: seq[k] for k in ("shot", "view", "layer", "loop", "duration", "rate")}
+    order.update(revision=revision, frames=[dict(time=f["time"], image=f["image"]) for f in seq["frames"]])
+    sources.publish_record(directory / "order.json", order)
+    prefix = directory.relative_to(root).as_posix()
+    request = dict(action="review", sequence=seq, author=source["author"], packet=prefix + "/review.html",
+                   order=sources.file_pin(root, prefix + "/order.json", "new order"))
+    if visual is not None:
+        request["visual"] = visual
+    result = load("2d-tracks").inspect(root, request, router, load, sources)
+    return request, result
