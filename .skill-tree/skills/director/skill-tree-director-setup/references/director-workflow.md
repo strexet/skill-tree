@@ -4,6 +4,8 @@ For a routine run read, call `director-entry.py run-status <director> --input <s
 
 To inspect an assignment, pass `assignment_id` and the summary's `run_sha256` as `expected_run_sha256` to `run-status`. Add the assignment's `dispatch_receipt_sha256` selector using a recorded dispatch's `receipt_sha256` to read that exact child receipt. To inspect the entire historical status after live state moves, use `director-entry.py receipt-read <director> --input <compact.json>`. The command verifies and prints the retained bytes. The ordinary full `run-status` response remains available without the compact option.
 
+A missing workflow reader blocks setup and rebind. Refresh the named package using the owned installer, verify the installation and repeat the original preview. Keep the existing binding until verification succeeds.
+
 Project setup verifies the coordinator Git owner, Core locator and owned installation before preparing maintenance sources or changing a child. A moved coordinator reports the verified queue and the applicable recovery command. After a move, recover the matching locator before rebinding the installed profile. Pass the reported recovery input with `--input` and supply exact paths for any listed retained worktrees. Recovery preserves existing workflow receipts and installation evidence. Retry the original setup after both checks pass.
 
 Coordinator setup protects machine-local maintenance checkouts in `sources/skill-tree/` and `sources/projects/`, plus `.skill-tree/artifacts/director/local-bindings.json`, through the coordinator Git local exclude file. The portable Director registry remains visible to Git. Tracked conflicts and higher-precedence ignore rules report the affected storage boundary.

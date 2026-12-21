@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "38068bb70b787226bbb1969ed1070d01b3e5245253688ca0684ac3479add44ac",
+  "identity": "f50fe1483067b13129e8025b24b9342635a550e3d8df248a89db3ff4d2cad2dc",
   "operation": "skill-tree-director-setup",
   "operations": {
     "skill-tree-2d": {
@@ -3844,7 +3844,7 @@
     "references/decision-governance.md": "cf8ddd95b8627b1f5096c2ef6d24b5b8dff64bae729d5d84b9d62ddc09606ac2",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/director-capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
-    "references/director-workflow.md": "d90b8804799fffb0185a552bcaf056908aad48bb5801143db95cb18e6dc86ea4",
+    "references/director-workflow.md": "0ea58f769601526cfb7efe2ec0dbaf57d195594b3b5c8f07202ef269a41c6be1",
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
     "references/feedback-filing.md": "023dae5bed1f522e16a29af6c36bb9e8ddc57e53d9b23b62f9e2b64715ee730f",
     "references/future-workflow.md": "22f44bf5a18081c2a3599300594a561ae5648cfb5f01034d06bc4ee31f2e343a",
@@ -3888,7 +3888,7 @@
     "scripts/runtime/common/scripts/director-release-package.py": "e27bd73f2c1056299542f554b0229f1a5fcdbe188395d41c218c7c422690b665",
     "scripts/runtime/common/scripts/director-run.py": "de5addb024edd8721325175dc2ac59360c1610eeee0d407cd90b54522016afa5",
     "scripts/runtime/common/scripts/director-source-repair.py": "d9f53a58cd06cd837d7758d118a029cc5db15a36c5574d02bb91bf873b208d35",
-    "scripts/runtime/common/scripts/director-state.py": "ad9f3513193a403964fdfa03834889e31fb55bb8b7958328460ed2eb9ca10daa",
+    "scripts/runtime/common/scripts/director-state.py": "fd74ca5506339a2c5871c4fb53888f0ddcc2301f85a1e64a252a57dc634d97b0",
     "scripts/runtime/common/scripts/director-update-report.py": "4f031a7ba32a6b73804238cefc33702d0f652c06050d6a538b09b9e3ef31b9ea",
     "scripts/runtime/common/scripts/feedback-events.py": "57198e9750101535b4aab4e0771d1c5222d59c60197e4730d227e7f45ec11f88",
     "scripts/runtime/common/scripts/feedback-filing.py": "9b497d08a1607ae44f629f309f8a66c9d95ae657253b90324b499b73faf61746",

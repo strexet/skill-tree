@@ -379,7 +379,10 @@ try {
     identity: receipt.identity, flavor: receipt.flavor, project_root: receipt.project_root
   }));
 } catch (error) {
-  if (mode === 'setup' && error.code === 'ST_PROFILE_REFRESH_REQUIRED') {
+  const reader = /^Missing workflow reader in (skill-tree-[a-z0-9-]+): (workflow-(?:focus|usage|review))$/.exec(error.message);
+  if (reader) {
+    process.stdout.write(JSON.stringify({missing_reader: reader[2], package: reader[1]}));
+  } else if (mode === 'setup' && error.code === 'ST_PROFILE_REFRESH_REQUIRED') {
     process.stdout.write(JSON.stringify({prerequisite: 'profile-refresh-required'}));
   }
   process.exitCode = 2;
@@ -389,9 +392,13 @@ try {
     mode = 'setup' if report_setup_prerequisites else 'strict'
     result = subprocess.run(['node', '-e', script, str(library), str(root), mode], capture_output=True,
                             text=True, timeout=30, env=environment)
-    if result.returncode and report_setup_prerequisites and result.stdout:
-        reason = json.loads(result.stdout).get('prerequisite')
-        if reason == 'profile-refresh-required':
+    if result.returncode and result.stdout:
+        failure = json.loads(result.stdout)
+        if 'missing_reader' in failure:
+            raise DirectorError('Missing workflow reader ' + failure['missing_reader']
+                                + '. Refresh the owned package ' + failure['package'] + ' before retrying.')
+        reason = failure.get('prerequisite')
+        if report_setup_prerequisites and reason == 'profile-refresh-required':
             raise DirectorPrerequisite('The Director installation profile requires refreshed discovery inputs.',
                                        reason, root)
     _require(result.returncode == 0, 'Area requires a current owned Skill Tree installation')

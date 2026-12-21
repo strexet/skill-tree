@@ -238,7 +238,11 @@ class ParallelReadyPreviewTests(unittest.TestCase):
                                 for row in reasons[runtime]), reasons[runtime])
             self.assertIn('dependency-source-unverified', {row['kind'] for row in reasons[dependent]})
 
-        self.assertEqual(neutral.load()['run_registry']['claims'].get(finished), run['id'])
+        # Completion releases the task. Review still reserves the exact paths
+        # through the completed outcome, before and after refreshing claims.
+        self.assertNotIn(finished, neutral.load()['run_registry']['claims'])
+        self.assertTrue(any(row['task_id'] == finished and row['run_id'] == run['id']
+                            for row in neutral.outcomes()))
         expected_review_window(selection())
         workflow.checkpoint(run_store, {'phase':'resume-parent'})
         self.assertNotIn(finished, neutral.load()['run_registry']['claims'])
