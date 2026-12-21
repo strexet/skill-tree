@@ -10,7 +10,8 @@ For observations pass frozen digest, cutoff UTC ms, verified and untouched
 attestations and ordered rows. Record the exact slot, start_ms, end_ms,
 host, evidence, calls with receipt and incremental usd strings, first and
 accepted, critical, checked, independent, authority, settled and outage
-booleans. Keep terminal failures. Preserve unknown delivery for reconciliation.
+booleans. For exact reviewer grades supply verdict_format or the complete
+verdict (PASS or FAIL). Keep terminal failures. Preserve unknown delivery for reconciliation.
 """
 from collections import defaultdict
 from decimal import Decimal
@@ -73,6 +74,24 @@ def run(data):
         hard.append('unverified or contaminated')
     if len(rows)<len(order):
         gaps.append('missing assignments')
+    # Bind the original observations before deriving grades. Qualification reads
+    # the same disposable request after the audit, including any denied grades.
+    cohort = fingerprint([frozen, rows, data['cutoff']])
+    denied = []
+    exact = any('verdict' in r or 'verdict_format' in r for r in rows)
+    effective = list(rows)
+    for i, row in enumerate(rows):
+        if row.get('accepted') is not True:
+            continue
+        missing = exact and 'verdict' not in row and 'verdict_format' not in row
+        if (missing or ('verdict_format' in row and row['verdict_format'] is not True)
+                or ('verdict' in row and row['verdict'] != 'PASS')):
+            effective[i] = dict(row, reported_accepted=True, accepted=False)
+            denied.append(dict(index=i, reported_accepted=True))
+    if denied:
+        out['denied_grades'] = denied
+        hard.append('inconsistent reviewer verdict')
+        rows = data['rows'] = effective
     prev = d['frozen_ms']
     for i,r in enumerate(rows):
         if r['slot']!=order[i] or type(r['start_ms']) is not int or type(r['end_ms']) is not int:
@@ -95,6 +114,6 @@ def run(data):
     if money(summarize(rows)['usd'])>money(d['budget']):
         hard.append('budget')
     arms = {a:summarize([r for r in rows if r['slot']['arm']==a]) for a in d['arms']}
-    return dict(out, arms=arms, cohort=fingerprint([frozen,rows,data['cutoff']]),
+    return dict(out, arms=arms, cohort=cohort,
                 state='rejected' if hard else 'insufficient' if gaps else 'observed',
                 reasons=hard+gaps, observed=len(rows), attempts=len(seen))

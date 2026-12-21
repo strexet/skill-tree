@@ -89,6 +89,30 @@ Never add savings across reports. Compare the same work, accounting window,
 tariff, permissions and acceptance rule. A list-price estimate cannot identify
 subscription savings.
 
+Before static inspection, obtain a report SHA-256 from the independent
+measurement receipt. Run the following command at the repository root.
+
+```sh
+python3 -I -B .skill-tree/adapters/claude-code/audit.py pilot --report-sha256 "$report_pin"
+```
+
+A current check requires identical measured and candidate module bytes.
+Regenerate the evidence for a changed candidate. For an archived observation
+only, append `--revision "$measurement_commit"` with the full commit ID
+containing the measured report and module. The archived check compares both
+blobs from a local Git object database and reports `matches_current`
+separately. Never trim a final newline or use a parent commit as evidence
+for an uncommitted command. The archived pilot and qualification modules
+include a final blank line. The audit checks identity only. Inspect the
+underlying observations and methodology separately.
+
+For exact reviewer grades, record the complete `verdict` or the trusted
+boolean `verdict_format` from the sealed collector. Only an exact `PASS`
+can support approval. A contradictory accepted grade rejects the cohort.
+The audit binds the original input, reports denied row indices and preserves
+the worker grade, charges and attempts. Legacy aggregate observations without
+either field rely on the original collector attestation.
+
 For a local replay, use `pilot.json` under the report directory. Wrap
 `observations.input` in the versioned envelope as `data` for `pilot`.
 Compare the returned cohort digest against the independent frozen record.
