@@ -27,6 +27,8 @@ class SourceHandoff(unittest.TestCase):
         reminder = brief()['before_implemented']
         self.assertIn('task checkout', reminder)
         self.assertLess(reminder.index('npm run sync'), reminder.index('manifest . --apply'))
+        self.assertIn('source-preview . --names', reminder)
+        self.assertIn('run-tests.py --module', reminder)
         declaration = self.store.base / 'config/repository.json'
         declaration.write_text(json.dumps({'role': 'target'}))
         self.assertNotIn('before_implemented', brief())
