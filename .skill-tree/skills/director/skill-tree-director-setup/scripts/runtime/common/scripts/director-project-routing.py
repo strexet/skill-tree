@@ -145,6 +145,35 @@ def inventory(core, director):
             + [{'operation': name, 'route': 'director'} for name in director])
 
 
+def existing_process_selection(D, store, tasks, summary, limitations):
+    """Describe existing child pins without granting dispatch or replacing intake authority."""
+    if not tasks:
+        limitations.append('director-process-no-pending-items')
+        return
+    receipts = {}
+    for task in tasks:
+        for batch in task.get('intake_batch_ids', []):
+            if batch not in receipts:
+                original = D.WF.read_intake_receipt(store, batch)
+                if original and 'full_cycle_partition' in original:
+                    limitations.append('director-process-requires-original-partition')
+                    return
+                receipts[batch] = {item['id'] for item in original['items']} if original else set()
+            if task['id'] not in receipts[batch]:
+                limitations.append('director-process-requires-original-intake-evidence')
+                return
+    pins = [{'task_id': task['id'], 'body_sha256': D.WF.digest(task['body'].encode())} for task in tasks]
+    selection = {'effects': ['process'], 'selectors': [pin['task_id'] for pin in pins],
+                 'requires': ['process_spec_sha256', 'expected_source_hash']}
+    if len(pins) == 1:
+        selection['child'] = pins[0]
+    else:
+        selection['child'] = {'pending_items': pins}
+        selection['proposal_fields'] = ['selectors', 'dispositions', 'tasks']
+    summary['process_selection'] = selection
+    limitations.append('director-process-requires-frozen-assignment')
+
+
 def task_preview(D, director_root, summary, request, operation, mode):
     project = summary['project']
     queue, required_effect = TASK_ROUTES[operation]
@@ -181,8 +210,9 @@ def task_preview(D, director_root, summary, request, operation, mode):
             limitations.append(f'director-{required_effect}-not-authorized')
         if operation == 'implement-all':
             limitations.append('director-managed-implement-all-requires-frozen-assignments')
-        elif operation == 'process' and len(tasks) > 1:
-            limitations.append('director-batch-processing-requires-frozen-intake-receipt')
+        elif operation == 'process':
+            if required_effect in project['allowed_effects']:
+                existing_process_selection(D, store, tasks, summary, limitations)
         elif operation != 'intake':
             limitations.append('director-dispatch-requires-one-exact-task-per-assignment')
         if operation == 'implement-next':
