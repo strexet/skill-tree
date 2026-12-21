@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "50f36d2a0474a5b72d0c0f339574477d8fc1bddc8be3cecf411e8c2c374c6487",
+  "identity": "5e6b59dc9829c329762ff34911c86e03b77b5c1810756f8b9586efeb5378a391",
   "operation": "skill-tree-game-design-mechanics",
   "operations": {
     "skill-tree-2d": {
@@ -3871,7 +3871,7 @@
     "scripts/run-workspaces.py": "0e08bf0364ddfce2752b856d1596e0c445acd69ef6570a80b2bfb6738338078f",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
-    "scripts/workflow-state.py": "d1cef6cb26eb20f64fa9cc5f71cff2fa22092f863541a5196e2d20480995dbe7"
+    "scripts/workflow-state.py": "793d8e1a7cec7a2cd73e4997734cef1f35dc38f72a094fcdc25d0ade350e6540"
   },
   "packages": {},
   "parameter_defaults": {},
