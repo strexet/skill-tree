@@ -4299,10 +4299,17 @@ def main(argv=None):
     parser.add_argument('--compact-receipts',type=Path,metavar='DIR',
                         help='Return compact readiness and retain the complete readiness output in DIR.')
     args=parser.parse_args(argv)
-    if args.command in {'final-validation', 'prepare-handoff', 'snapshot'}:
-        with offline_candidate_git():
-            return dispatch(args)
-    return dispatch(args)
+    def submit():
+        if args.command in {'final-validation', 'prepare-handoff', 'snapshot'}:
+            with offline_candidate_git():
+                return dispatch(args)
+        return dispatch(args)
+    try:
+        return ws.update_command(args.root, 'review', args.publication_id, args.command, submit,
+                                 reload_cli=__name__ == '__main__', input_path=args.input)
+    except (ValueError, OSError) as exc:
+        print(json.dumps({'ok': False, 'error': str(exc)}))
+        return 2
 
 
 def dispatch(args):

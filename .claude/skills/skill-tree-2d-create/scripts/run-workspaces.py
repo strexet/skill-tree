@@ -280,6 +280,157 @@ def canonical(root):
         raise RunError('Select the exact repository/worktree root')
     return owner
 
+
+# A worker acknowledges only a named participant at a boundary outside both writers.
+# The workflow record itself remains intact, including existing reservations and owner questions.
+UPDATE_REQUEST = '.skill-tree/.update-request.json'
+UPDATE_PERMIT = ContextVar('coordinated_update', default=None)
+UPDATE_BEFORE = {
+    'core': {'advance', 'next', 'begin', 'prepare-check', 'controller-review', 'orchestration-drive'},
+    'review': {'prepare-review-round', 'snapshot', 'merge-gate', 'ready'},
+    'director': {'run-supervise', 'run-dispatch', 'run-advance-all', 'run-complete-assignment'},
+}
+UPDATE_AFTER = {
+    'core': {'implemented', 'run-check', 'record-check', 'reconcile-check', 'complete', 'checkpoint',
+             'finish', 'orchestration-record-actor', 'hook-record'},
+    'review': {'review', 'observe', 'final-validation', 'inspection', 'operation', 'review-reconcile'},
+    'director': {'run-supervise', 'run-dispatch', 'run-advance-all', 'run-complete-assignment'},
+}
+
+
+def update_request(root):
+    path = root/UPDATE_REQUEST
+    if not path.exists() and not path.is_symlink():
+        return None
+    try:
+        info = path.lstat()
+        if path.resolve() != path or not stat.S_ISREG(info.st_mode) or info.st_size > 1024*1024:
+            raise RunError('Unsafe update request')
+        row = json.loads(path.read_bytes())
+    except FileNotFoundError:
+        return None
+    if (row.get('schema') != 1 or row.get('root') != str(root) or row.get('phase') not in ('draining', 'sealed')
+            or not re.fullmatch(r'DU-[0-9a-f-]{36}', row.get('operation_id', ''))
+            or not re.fullmatch('[a-f0-9]{64}', row.get('token', '')) or not isinstance(row.get('active'), dict)):
+        raise RunError('Invalid update request. Recover the original operation')
+    return row
+
+
+def update_ack_path(root, request, participant):
+    path = root/'.skill-tree/.update-pauses'/request['token']/(hashlib.sha256(participant.encode()).hexdigest()+'.json')
+    if path.resolve() != path:
+        raise RunError('Unsafe update acknowledgement')
+    return path
+
+
+def update_participant_hash(root, kind, participant):
+    if kind == 'core':
+        state = json.loads((root/'.skill-tree/documents/future.json').read_bytes())
+        reg = state.get('run_registry') or {}
+        run = reg.get('runs', {}).get(participant) or state.get('active_run')
+        claims = sorted(k for k, v in reg.get('claims', {}).items() if v == participant)
+        progress = {k: v for k, v in state['task_progress'].items() if k in claims or v.get('run_id') == participant}
+        raw = json.dumps([run, claims, progress], sort_keys=True).encode()
+    else:
+        if kind == 'review' and re.fullmatch('[a-f0-9]{32}', participant):
+            path = root/'.skill-tree/history/publications'/('pub-'+participant+'.json')
+        elif kind == 'director' and re.fullmatch('DR-[a-f0-9-]{36}', participant):
+            path = root/'.skill-tree/director/runs'/(participant.lower()+'.json')
+        else:
+            raise RunError('Invalid update participant')
+        if path.resolve() != path:
+            raise RunError('Unsafe participant record')
+        raw = path.read_bytes()
+    return hashlib.sha256(raw).hexdigest()
+
+
+def update_writer_blocked(root, run_id=None):
+    request = update_request(root)
+    if not request or UPDATE_PERMIT.get() == (str(root), request['token']):
+        return False
+    return (request['phase'] == 'sealed' or bool(run_id and
+            update_ack_path(root, request, run_id).exists()))
+
+
+def update_pause(root, request, kind, participant, command, *, after):
+    path = update_ack_path(root, request, participant)
+    data = dict(token=request['token'], participant=participant, kind=kind, command=command, after=after,
+                pid=os.getpid(), host=socket.gethostname(), checkpoint=update_participant_hash(root, kind, participant))
+    try:
+        atomic(path, data, exclusive=True)
+    except FileExistsError as exc:
+        raise RunError('A worker already owns the update pause for '+participant) from exc
+    try:
+        deadline = monotonic()+86400
+        while True:
+            current = update_request(root)
+            if not current or current['token'] != request['token']:
+                break
+            if monotonic() >= deadline:
+                raise RunError('Update pause expired. Inspect the retained operation and checkpoint before resuming')
+            sleep(.12)
+    finally:
+        if path.is_file() and not path.is_symlink() and json.loads(path.read_bytes()) == data:
+            path.unlink()
+
+
+def update_can_pause(root, kind, participant):
+    # A prepare receipt is not a boundary until the original effect has been settled.
+    if kind == 'review':
+        if not re.fullmatch('[a-f0-9]{32}', participant):
+            return False
+        path = root/'.skill-tree/history/publications'/('pub-'+participant+'.json')
+        if not path.is_file() or path.resolve() != path:
+            return False
+        row = json.loads(path.read_bytes())
+        return (all(op.get('state') == 'confirmed' for op in row.get('operations', {}).values())
+                and all(a.get('status') != 'prepared' for a in
+                        (row.get('final_validation') or {}).get('attempts', {}).values()))
+    if kind == 'core':
+        state = json.loads((root/'.skill-tree/documents/future.json').read_bytes())
+        for entry in state['task_progress'].values():
+            if entry.get('run_id') != participant:
+                continue
+            for slot in entry.get('checks', {}).values():
+                pending = (slot.get('attempt') or {}).get('attempt_id')
+                if pending and not any((proof or {}).get('attempt_id') == pending for proof in
+                                       (slot.get('result'), slot.get('red'), *slot.get('receipts', {}).values())):
+                    return False
+    return True
+
+
+def update_command(checkout, kind, participant, command, action, *, reload_cli=False, input_path=None):
+    """Run a step once. Only a command that has not started can reload the installed runtime."""
+    root = Path(checkout).resolve()
+    if (root/'.git').is_file():
+        root = canonical(root)
+    request = update_request(root)
+    before = command in UPDATE_BEFORE[kind]
+    finish = command in UPDATE_AFTER[kind]
+    if request:
+        named = participant and request['active'].get(participant) == kind
+        if before and named and update_can_pause(root, kind, participant):
+            original = hashlib.sha256(input_path.read_bytes()).digest() if input_path else None
+            update_pause(root, request, kind, participant, command, after=False)
+            if input_path and hashlib.sha256(input_path.read_bytes()).digest() != original:
+                raise RunError('The command input changed during the update pause')
+            if reload_cli:
+                import sys
+                os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
+        elif command in {'start', 'run-start', 'run-resume', 'init', 'worker-handoff', 'hook-start', 'hook-prepare',
+                         'hook-invoke', 'prepare-check'}:
+            raise RunError('An update request is waiting for checkpoints. Defer new work')
+        elif before and not named:
+            raise RunError('This command is outside the waiting update participants')
+    result = action()
+    if (before or finish) and participant and (result == 0 or isinstance(result, dict)):
+        request = update_request(root)
+        if (request and request['phase'] == 'draining' and request['active'].get(participant) == kind
+                and update_can_pause(root, kind, participant)):
+            update_pause(root, request, kind, participant, command, after=True)
+    return result
+
+
 def setup(store, payload, *, bootstrap_id=None, expected_state_sha256=None, expected_queue_sha256=None, update_navigation=True):
     """Explicit schema-2 extension; preserve the complete single-run record."""
     if not common_dir(store.root):raise RunError('Workspace setup requires a Git repository')
@@ -2059,6 +2210,9 @@ def lock_error_details(error, command, *, action=None):
 
 @contextmanager
 def publication_lock(root, remote, target, *, wait_seconds=0):
+    owner = canonical(root)
+    if update_writer_blocked(owner):
+        raise RunError('The coordinated update is installing the verified release')
     path = common_dir(root)/('skill-tree-publication-'+hashlib.sha256((remote+'\0'+target).encode()).hexdigest()+'.lock')
     try:
         fd = acquire_metadata_lock(path, wait_seconds=wait_seconds)
@@ -2066,6 +2220,8 @@ def publication_lock(root, remote, target, *, wait_seconds=0):
         raise PublicationLockBusy('Publication/merge lock exists; inspect owner before explicit recovery') from exc
     try:
         os.write(fd, json.dumps({'pid': os.getpid(), 'host': socket.gethostname()}).encode()); os.close(fd)
+        if update_writer_blocked(owner):
+            raise RunError('The coordinated update owns the publication checkpoint')
         yield
     finally:
         path.unlink(missing_ok=True)

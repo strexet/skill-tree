@@ -181,9 +181,23 @@ function withdrawnRun(run){
   &&Object.keys(receipts).length>0&&Object.keys(receipts).length===Object.keys(refs).length
   &&Object.entries(receipts).every(([id,sha])=>Object.hasOwn(refs,id)&&/^[a-f0-9]{64}$/.test(sha));
 }
+// Match retired_unmerged_run in run-workspaces.py. A closed PR alone has no durable delivery.
+function retiredPublication(run){
+ const d=run.delivery,cleanup=d.worktree_cleanup,scope=cleanup?.attempt?.scope,archive=scope?.archive;
+ const sha=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
+ const successor=scope?.disposition==='closed'&&d.status==='superseded'
+  &&d.superseded_by!==null&&typeof d.superseded_by==='object'&&!Array.isArray(d.superseded_by);
+ return run.phase==='completed'&&d.implementation==='completed'&&run.workspace_state==='removed'
+  &&cleanup?.status==='removed'&&d.order_completed===false&&d.merge_commit==null&&scope?.merge_commit==null
+  &&sha(archive?.request_sha256)&&(archive.kind==='remote'||archive.kind==='bundle'&&sha(archive.sha256))
+  &&(scope.disposition===d.status||successor);
+}
 function unfinishedRun(run){
  if(!run||withdrawnRun(run))return false;
  const delivery=run.delivery||{},authorization=delivery.authorization||{};
+ if(delivery.implementation==='cancelled'&&run.phase==='cancelled'&&run.cancellation
+    &&typeof run.cancellation==='object'&&!Array.isArray(run.cancellation)&&Object.keys(run.cancellation).length)return false;
+ if(['closed','superseded'].includes(delivery.status))return !retiredPublication(run);
  if(delivery.status==='externally-merged'){
   const tasks=run.completed_ids,records=delivery.external_deliveries;
   return !(run.phase==='completed'&&delivery.implementation==='completed'&&delivery.order_completed===true
@@ -250,12 +264,34 @@ function readHookRecords(root){
 }
 function pendingHookOperation(root){return readHookRecords(root).some(record=>Object.values(record.attempts).some(attempt=>['prepared','invoking','unknown'].includes(attempt.status)));}
 
+let updatePermit=null;
+function updateAuthorized(root){
+ const owner=queueRoot(root), request=c.readJson(owner,'.skill-tree/.update-request.json',null);
+ if(!request){
+  if(updatePermit)throw Error('Missing update request');
+  return false;
+ }
+ if(!updatePermit||request.schema!==1||request.phase!=='sealed'||request.root!==owner||
+    updatePermit.operation_id!==request.operation_id||updatePermit.token!==request.token||
+    updatePermit.scope!==request.scope||updatePermit.checkout!==root||
+    updatePermit.request_sha256!==c.hash(c.read(owner,'.skill-tree/.update-request.json')))
+  throw Error('A coordinated update owns the installation checkpoint');
+ const state=c.read(owner,WORKFLOW);
+ if((state===null?null:c.hash(state))!==request.state_sha256)throw Error('The sealed update checkpoint changed');
+ return true;
+}
+function withUpdatePermit(root,permit,action){
+ if(updatePermit||!permit)throw Error('Invalid nested update authority');
+ updatePermit=permit;
+ try{updateAuthorized(root);return action();}finally{updatePermit=null;}
+}
 function hasActiveOperation(root){
  if(pendingHookOperation(root))return true;
  const state=workflowState(root);if(!state)return false;
  for(const progress of Object.values(state.task_progress))for(const slot of Object.values(progress.checks||{})){
   const attempt=slot.attempt;if(attempt&&!Object.values(slot.receipts||{}).some(r=>r.attempt_id===attempt.attempt_id)&&slot.result?.attempt_id!==attempt.attempt_id&&slot.red?.attempt_id!==attempt.attempt_id)return true;
  }
+ if(updatePermit&&updateAuthorized(root))return false;
  const active=run=>{
   if(!run)return false;
   if(run.maintenance!==undefined&&run.maintenance!==null){
@@ -268,6 +304,7 @@ function hasActiveOperation(root){
  const runs=state.run_registry?Object.values(state.run_registry.runs):[state.active_run];return runs.some(active);
 }
 function stoppedWorkflow(root){
+ if(updatePermit&&updateAuthorized(root))return null;
  const state=workflowState(root);if(!state||queueRoot(root)!==root)return null;
  const runs=state.run_registry?Object.values(state.run_registry.runs):[state.active_run];
  const unfinished=runs.filter(unfinishedRun);if(!unfinished.length)return null;
@@ -531,6 +568,7 @@ function locked(root,action,{recoverPending=true,recoverPluginPending=true,onPen
    throw error;
   }
   if(fs.existsSync(c.safe(owner,'.skill-tree/.writer-lock')))throw Error('Workflow writer lock exists; reach a cleanup/handoff boundary before installation');
+  updateAuthorized(root);
   beforeRecovery?.();
   const session=setup?beginSetupOperation(root,setup):null;
   if(session?.replayed)return {...setup.replay(session.layout),operation_id:session.id,replayed:true};
@@ -711,12 +749,13 @@ function verify(root,source,allowForeign=false,operation){
  if(fs.existsSync(c.safe(root,transactionPaths('plugins').journal)))throw Error('Plugin installation recovery is required before profile verification');
  const p=receipt(root,true,allowForeign);verifyOwned(root,p,true,operation);const bundleSource=c.safe(root,INSTALL+'/source');
  verifyHiddenInstall(root,p.hidden_install,Object.keys(p.destinations),Object.keys(p.bridges||{}));
- const now=c.resolveProfile(bundleSource,root,p.flavor,{hiddenInstall:p.hidden_install});
+ const composer=operation===INHERITED_ROLLBACK?require(path.join(bundleSource,'lib/composer.js')):c;
+ const now=composer.resolveProfile(bundleSource,root,p.flavor,{hiddenInstall:p.hidden_install});
  for(const field of ['source_version','inputs','inventory','facts','recipes','gaps','environment_id','execution_bindings','worktree_environment','plugins','development_policies'])if(c.json(now[field])!==c.json(p[field])){
   throw Object.assign(Error('Profile refresh-required or resolved profile mismatch: node .skill-tree/installation/manager.js --refresh-profile'),{code:'ST_PROFILE_REFRESH_REQUIRED'});
  }
  if(p.identity!==compositionIdentity(p))throw Error('Composition receipt identity mismatch');
- const generated=c.compose(bundleSource,now,[...new Set(Object.values(p.destinations).map(record=>record.name))],
+ const generated=composer.compose(bundleSource,now,[...new Set(Object.values(p.destinations).map(record=>record.name))],
   {ownedWorkflow:usesSharedWorkflow(p)});
  const providers=c.readJson(bundleSource,'config/providers.json').providers;
  for(const [rel,record] of Object.entries(p.destinations)){
@@ -725,7 +764,7 @@ function verify(root,source,allowForeign=false,operation){
  }
  for(const [rel,digest] of Object.entries(p.bundle_digests))if(rel.startsWith(INSTALL+'/source/')&&p.source_digests[rel.slice((INSTALL+'/source/').length)]!==digest)throw Error('Bundle and source recipe identities disagree');
  const grouping=verifyTaskGroupingProof(p,groupingFileReader(root));
- if(!grouping)requireGroupedQueueCompatibility(root,p);
+ if(!grouping&&operation!==INHERITED_ROLLBACK)requireGroupedQueueCompatibility(root,p);
  return p;
 }
 function regenerateAgents(root,source,dryRun=false){
@@ -985,6 +1024,55 @@ function inheritedWorktreeProfile(target, expected, git, baseline) {
  }
  verifyOwned(target,prior);
  return prior;
+}
+
+const INHERITED_ROLLBACK=Symbol('inactive-tracked-generation');
+function legacyWorktreeOptions(target,proof){
+ const git=(root,...args)=>require('node:child_process').execFileSync('git',
+   ['--no-replace-objects','--no-optional-locks','--literal-pathspecs','-C',root,'-c','core.fsmonitor=false',...args],
+   {encoding:'utf8',timeout:15000,maxBuffer:16*1024*1024,env:{...process.env,GIT_NO_LAZY_FETCH:'1',GIT_ALLOW_PROTOCOL:''}}).trimEnd();
+ const fail=()=>{throw Error('Legacy profile requires the exact tracked worktree and paused canonical reservation');};
+ function binding(){
+  const root=queueRoot(target);
+  if(!proof||target===root||proof.root!==root||fs.realpathSync(root)!==root||fs.realpathSync(target)!==target)fail();
+  const common=git(root,'rev-parse','--path-format=absolute','--git-common-dir');
+  if(common!==git(target,'rev-parse','--path-format=absolute','--git-common-dir')||
+     git(target,'rev-parse','--show-toplevel')!==target||git(target,'rev-parse','HEAD')!==proof.head)fail();
+  const locator=c.readJson(common,'skill-tree-runtime.json');
+  const raw=c.read(root,WORKFLOW),id=proof.run_id;
+  if(!raw||c.hash(raw)!==proof.state_sha256||locator.queue_id!==proof.queue_id||
+     locator.worktrees?.[id]!==target||Object.values(locator.worktrees).filter(p=>p===target).length!==1)fail();
+  const state=workflowState(target),reg=state.run_registry,run=reg?.runs[id],ws=run?.workspace;
+  if(!run||reg.queue_id!==proof.queue_id||run.phase!=='blocked'||!run.stop_reason||run.current_task_id||
+     run.maintenance||(Object.hasOwn(run,'workspace_state')&&run.workspace_state!=='ready')||run.initial_profile?.status==='pending'||ws?.cleanup_owner||
+     ws?.worktree_id!==id||ws.repo_id!==c.hash(git(root,'rev-list','--max-parents=0','HEAD'))||
+     git(target,'symbolic-ref','HEAD')!=='refs/heads/'+ws.branch||Object.keys(state.task_progress).length||
+     Object.keys(reg.resources||{}).length||(updatePermit?!updateAuthorized(target):hasActiveOperation(root)))fail();
+  const claims=Object.entries(reg.claims||{});
+  if(!claims.length||!claims.every(([tid,owner])=>owner===id&&run.admitted_task_ids.includes(tid)))fail();
+  const linked=git(root,'worktree','list','--porcelain','-z').split('\0\0').map(row=>row.split('\0'));
+  const rows=linked.filter(row=>row[0]==='worktree '+target);
+  const registration=git(target,'rev-parse','--absolute-git-dir');
+  if(linked[0][0]!=='worktree '+root||rows.length!==1||!rows[0].includes('branch refs/heads/'+ws.branch)||
+     rows[0].some(field=>/^(locked|prunable)/.test(field))||path.dirname(registration)!==path.join(common,'worktrees')||
+     fs.existsSync(path.join(registration,'skill-tree-owner.json')))fail();
+  const snapshot=c.readJson(target,WORKFLOW);
+  if(snapshot?.run_registry?.queue_id!==reg.queue_id||c.json(snapshot.run_registry.runs[id])!==c.json(run)||
+     c.json(snapshot.run_registry.claims)!==c.json(reg.claims)||Object.keys(snapshot.task_progress).length)fail();
+  return root;
+ }
+ function original(){
+  const root=binding(),canonical=receipt(root,true);
+  verifyOwned(root,canonical);
+  const prior=inheritedWorktreeProfile(target,worktreeProfileScope(canonical),git,proof.head);
+  if(prior.flavor!==canonical.flavor||!path.isAbsolute(prior.project_root)||
+     path.normalize(prior.project_root)!==prior.project_root||fs.lstatSync(prior.project_root,{throwIfNoEntry:false})||
+     c.hash(c.read(target,PROFILE))!==proof.profile_sha256||usesSharedWorkflow(prior)||
+     Object.keys(prior.bridges||{}).some(name=>!canonical.bridges?.[name]))fail();
+  // Check all resolved inputs and outputs with the original tracked composer. No temporary profile rewrite.
+  return verify(target,c.safe(target,INSTALL+'/source'),true,INHERITED_ROLLBACK);
+ }
+ return {sharedRuntime:false,[INITIAL_TRACKED_PROFILE]:original,legacyProfile:original,legacyBinding:binding};
 }
 
 function sealInitialWorktreeRuntime(root, registration, owner, journalBytes) {
@@ -1539,7 +1627,7 @@ function updateDevelopmentPolicy(root,source,update) {
   return c.json(config)===c.json(next)?raw:development.encode(next);
  }});
 }
-function restoreGeneration(root,{sealJournal,operation}={}){
+function restoreGeneration(root,{sealJournal,operation,legacy}={}){
  const p=receipt(root,true);verifyOwned(root,p);if(hasActiveOperation(root))throw Error('Stop the active controller before rollback');
  const last=c.readJson(root,INSTALL+'/.last-transaction.json',null);if(!last)throw Error('No retained generation for rollback');
  const changes={},expected={};
@@ -1556,7 +1644,11 @@ function restoreGeneration(root,{sealJournal,operation}={}){
   expected[e.dest]=current;
   if(!full){changes[e.dest]=null;continue;}
   if(fs.lstatSync(full).isFile()){
-   if(previous&&previous.project_root!==p.project_root){
+   if(previous&&legacy){
+    if(c.hash(fs.readFileSync(full))!==legacy.profile_sha256||previous.project_root===root)
+     throw Error('The previous tracked profile changed');
+    changes[e.dest]=fs.readFileSync(full);
+   }else if(previous&&previous.project_root!==p.project_root){
     const rebound=c.json({...previous,project_root:p.project_root});
     if(rebound===c.json(p))throw Error('No retained rollback generation for the rebound project root');
     changes[e.dest]=rebound;
@@ -1565,17 +1657,20 @@ function restoreGeneration(root,{sealJournal,operation}={}){
   else changes[e.dest]=Object.fromEntries(Object.keys(filesAt(root,e.backup,plugin)).map(rel=>[rel,fs.readFileSync(c.safe(root,e.backup+'/'+rel))]));
  }
  const nextProfile=Object.hasOwn(changes,PROFILE)?changes[PROFILE]:c.json(p);
- requireGroupedQueueCompatibility(root,nextProfile===null?null:JSON.parse(nextProfile),groupingFileReader(root,changes));
+ if(legacy){
+  if(!operation||!Object.hasOwn(changes,PROFILE))throw Error('Legacy rollback requires the sealed profile backup');
+  legacyWorktreeOptions(root,legacy).legacyBinding();
+ }else requireGroupedQueueCompatibility(root,nextProfile===null?null:JSON.parse(nextProfile),groupingFileReader(root,changes));
  const stopped=stoppedWorkflow(root);if(stopped){changes[WORKFLOW]=stopped;expected[WORKFLOW]=treeHash(root,WORKFLOW);}
  transaction(root,changes,expected,null,'core',sealJournal,operation);
  return {action:'generation rolled back; project dependencies unchanged; verify freshness before admission'};
 }
-function rollback(root,{guard,sealJournal,operation}={}){
+function rollback(root,{guard,sealJournal,operation,legacy}={}){
  if(operation || sealJournal){
   if(typeof sealJournal!=='function'||!setupOperationId.test(operation?.id)||operation.kind!=='release-rollback'||
      !/^[a-f0-9]{64}$/.test(operation.request_sha256))throw Error('Select the exact guarded rollback operation');
  }
- return locked(root,()=>{guard?.();return restoreGeneration(root,{sealJournal,operation});},{recoverPending:false,recoverPluginPending:false});
+ return locked(root,()=>{guard?.();return restoreGeneration(root,{sealJournal,operation,legacy});},{recoverPending:false,recoverPluginPending:false});
 }
 function resumeRollback(root,operation,sha256,guard){
  if(!setupOperationId.test(operation?.id)||operation.kind!=='release-rollback'||
@@ -1642,4 +1737,4 @@ function localMain(root,source,args){
   const result=refresh(root,source,args.includes('--dry-run'));console.log(c.json({action:result.action,changed:result.delta,facts:result.profile.facts,gaps:result.profile.gaps,operation_id:result.operation_id,navigation_refresh:result.navigation_refresh}));return 0;
  }catch(error){console.error(error.message);if(error.operation_id)console.error('Setup operation '+error.operation_id);return 2;}
 }
-module.exports={INSTALL,PROFILE,filesAt,treeHash,receipt,verifyOwned,bridgeBlock,transactionPaths,recover,transaction,locked,queueRoot,workflowState,withdrawnRun,hasActiveOperation,readHookRecords,pendingHookOperation,stoppedWorkflow,plan,install,guardedInstallOperation,guardedMissingDestination,initialWorktreeProfile,inheritedProfileConflict,inheritedProfilePreflight,verify,verifyHiddenInstall,verifyTaskGroupingProfile,uninstall,refresh,maintainDeliveredProfile,maintainCompatibleWorktreeProfile,rollback,resumeRollback,rebind,localMain,updateDevelopmentPolicy};
+module.exports={INSTALL,PROFILE,withUpdatePermit,legacyWorktreeOptions,filesAt,treeHash,receipt,verifyOwned,bridgeBlock,transactionPaths,recover,transaction,locked,queueRoot,workflowState,withdrawnRun,hasActiveOperation,readHookRecords,pendingHookOperation,stoppedWorkflow,plan,install,guardedInstallOperation,guardedMissingDestination,initialWorktreeProfile,inheritedProfileConflict,inheritedProfilePreflight,verify,verifyHiddenInstall,verifyTaskGroupingProfile,uninstall,refresh,maintainDeliveredProfile,maintainCompatibleWorktreeProfile,rollback,resumeRollback,rebind,localMain,updateDevelopmentPolicy};
