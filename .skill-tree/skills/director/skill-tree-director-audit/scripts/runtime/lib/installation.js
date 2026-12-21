@@ -264,12 +264,34 @@ function readHookRecords(root){
 }
 function pendingHookOperation(root){return readHookRecords(root).some(record=>Object.values(record.attempts).some(attempt=>['prepared','invoking','unknown'].includes(attempt.status)));}
 
+let updatePermit=null;
+function updateAuthorized(root){
+ const owner=queueRoot(root), request=c.readJson(owner,'.skill-tree/.update-request.json',null);
+ if(!request){
+  if(updatePermit)throw Error('Missing update request');
+  return false;
+ }
+ if(!updatePermit||request.schema!==1||request.phase!=='sealed'||request.root!==owner||
+    updatePermit.operation_id!==request.operation_id||updatePermit.token!==request.token||
+    updatePermit.scope!==request.scope||updatePermit.checkout!==root||
+    updatePermit.request_sha256!==c.hash(c.read(owner,'.skill-tree/.update-request.json')))
+  throw Error('A coordinated update owns the installation checkpoint');
+ const state=c.read(owner,WORKFLOW);
+ if((state===null?null:c.hash(state))!==request.state_sha256)throw Error('The sealed update checkpoint changed');
+ return true;
+}
+function withUpdatePermit(root,permit,action){
+ if(updatePermit||!permit)throw Error('Invalid nested update authority');
+ updatePermit=permit;
+ try{updateAuthorized(root);return action();}finally{updatePermit=null;}
+}
 function hasActiveOperation(root){
  if(pendingHookOperation(root))return true;
  const state=workflowState(root);if(!state)return false;
  for(const progress of Object.values(state.task_progress))for(const slot of Object.values(progress.checks||{})){
   const attempt=slot.attempt;if(attempt&&!Object.values(slot.receipts||{}).some(r=>r.attempt_id===attempt.attempt_id)&&slot.result?.attempt_id!==attempt.attempt_id&&slot.red?.attempt_id!==attempt.attempt_id)return true;
  }
+ if(updatePermit&&updateAuthorized(root))return false;
  const active=run=>{
   if(!run)return false;
   if(run.maintenance!==undefined&&run.maintenance!==null){
@@ -282,6 +304,7 @@ function hasActiveOperation(root){
  const runs=state.run_registry?Object.values(state.run_registry.runs):[state.active_run];return runs.some(active);
 }
 function stoppedWorkflow(root){
+ if(updatePermit&&updateAuthorized(root))return null;
  const state=workflowState(root);if(!state||queueRoot(root)!==root)return null;
  const runs=state.run_registry?Object.values(state.run_registry.runs):[state.active_run];
  const unfinished=runs.filter(unfinishedRun);if(!unfinished.length)return null;
@@ -545,6 +568,7 @@ function locked(root,action,{recoverPending=true,recoverPluginPending=true,onPen
    throw error;
   }
   if(fs.existsSync(c.safe(owner,'.skill-tree/.writer-lock')))throw Error('Workflow writer lock exists; reach a cleanup/handoff boundary before installation');
+  updateAuthorized(root);
   beforeRecovery?.();
   const session=setup?beginSetupOperation(root,setup):null;
   if(session?.replayed)return {...setup.replay(session.layout),operation_id:session.id,replayed:true};
@@ -1713,4 +1737,4 @@ function localMain(root,source,args){
   const result=refresh(root,source,args.includes('--dry-run'));console.log(c.json({action:result.action,changed:result.delta,facts:result.profile.facts,gaps:result.profile.gaps,operation_id:result.operation_id,navigation_refresh:result.navigation_refresh}));return 0;
  }catch(error){console.error(error.message);if(error.operation_id)console.error('Setup operation '+error.operation_id);return 2;}
 }
-module.exports={INSTALL,PROFILE,legacyWorktreeOptions,filesAt,treeHash,receipt,verifyOwned,bridgeBlock,transactionPaths,recover,transaction,locked,queueRoot,workflowState,withdrawnRun,hasActiveOperation,readHookRecords,pendingHookOperation,stoppedWorkflow,plan,install,guardedInstallOperation,guardedMissingDestination,initialWorktreeProfile,inheritedProfileConflict,inheritedProfilePreflight,verify,verifyHiddenInstall,verifyTaskGroupingProfile,uninstall,refresh,maintainDeliveredProfile,maintainCompatibleWorktreeProfile,rollback,resumeRollback,rebind,localMain,updateDevelopmentPolicy};
+module.exports={INSTALL,PROFILE,withUpdatePermit,legacyWorktreeOptions,filesAt,treeHash,receipt,verifyOwned,bridgeBlock,transactionPaths,recover,transaction,locked,queueRoot,workflowState,withdrawnRun,hasActiveOperation,readHookRecords,pendingHookOperation,stoppedWorkflow,plan,install,guardedInstallOperation,guardedMissingDestination,initialWorktreeProfile,inheritedProfileConflict,inheritedProfilePreflight,verify,verifyHiddenInstall,verifyTaskGroupingProfile,uninstall,refresh,maintainDeliveredProfile,maintainCompatibleWorktreeProfile,rollback,resumeRollback,rebind,localMain,updateDevelopmentPolicy};

@@ -28,3 +28,11 @@ Use `director-package-update.py update-activity <checkout> --input <empty-object
 - Completed deliveries require consistent terminal evidence. A retained current task reference is harmless only with a completion reference, recorded finish and no live queue entry, progress or claim. Confirmed historical merges with old preparation records remain visible without repeating external effects.
 - A reviewed pull request waiting for the owner can stay open. Active review, pending validation, unknown hooks, incomplete dispatch, exclusive resources, queue writers and contradictory evidence block activation.
 - A checkpoint candidate still needs a handshake or exact independent evidence. Elapsed time, a stop string and an empty claim list grant no exception.
+
+## Cooperative checkpoints
+
+An update places an exclusive request at the canonical queue. New launches, plugin invocations and competing installations must wait. A running command can settle the current effect. Core, review and Director helpers acknowledge a named participant at a durable boundary outside queue and publication writers. A prepared validation or provider operation must receive the original result first.
+
+The coordinator checks the participant, command, host, operation token and checkpoint contents. The coordinator freezes the queue only after every active participant reaches a safe boundary or finishes. A second read under the freeze rejects a racing writer, changed acknowledgement or lost participant. Waiting uses local files. A timeout reports outstanding participants and confers no authority to install.
+
+Only the original request can release the pause. A worker waiting before a step reloads the installed runtime and verifies the input bytes. A worker waiting after a step returns the earlier result without repeating the effect. Earlier pauses remain in the original records. An exited worker requires inspection of the saved checkpoint.

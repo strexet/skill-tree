@@ -177,3 +177,109 @@ def activity(root, wf):
             result['safe'] = False
     result.update(checkpoint=digest(files), state_sha256=files.get('.skill-tree/documents/future.json'))
     return result
+
+
+def signal(root, wf, operation, scope):
+    """Own one queue by exclusive creation. A process restart must supply the original identity."""
+    import secrets
+    root = Path(root)
+    ws = wf.workspaces
+    if not wf.valid_id(operation, 'DU') or not re.fullmatch('[a-f0-9]{64}', scope):
+        raise ValueError('Select the exact authorized update and request digest')
+    path = root/ws.UPDATE_REQUEST
+    if path.resolve() != path or not (root/'.skill-tree').is_dir():
+        raise ValueError('Unsafe update barrier')
+    view = activity(root, wf)
+    marker = dict(schema=1, phase='draining', operation_id=operation, root=str(root), token=secrets.token_hex(32),
+                  scope=scope, active=view['active'], paused=view['paused'])
+    try:
+        ws.atomic(path, marker, exclusive=True)
+    except FileExistsError as exc:
+        raise ValueError('Another update owns the receiving checkpoint') from exc
+    return marker
+
+
+def owned(root, wf, marker):
+    request = wf.workspaces.update_request(root)
+    if not request or any(marker.get(k) != request.get(k) for k in
+            ('root', 'token', 'scope', 'operation_id', 'paused', 'active')):
+        raise ValueError('The original update checkpoint changed')
+    return request
+
+
+def acknowledgement(root, ws, marker, key):
+    import os
+    import socket
+    kind = marker['active'][key]
+    path = ws.update_ack_path(root, marker, key)
+    if not path.is_file():
+        return None
+    data = json.loads(path.read_bytes())
+    if (data.get('token') != marker['token'] or data.get('participant') != key or data.get('kind') != kind
+            or data.get('host') != socket.gethostname() or type(data.get('pid')) is not int or data['pid'] < 1
+            or data.get('command') not in (ws.UPDATE_AFTER[kind] | ws.UPDATE_BEFORE[kind] if data.get('after')
+                                            else ws.UPDATE_BEFORE[kind])
+            or data.get('checkpoint') != ws.update_participant_hash(root, kind, key)):
+        raise ValueError('The exact checkpoint acknowledgement is stale for '+key)
+    if os.name != 'nt':
+        try:
+            os.kill(data['pid'], 0)
+        except OSError as exc:
+            raise ValueError('The acknowledged worker is no longer waiting') from exc
+    return data
+
+
+def checkpoint(root, wf, marker, *, static=None):
+    """Freeze after the last safe boundary, then re-read under the barrier to close writer races."""
+    ws = wf.workspaces
+    request = owned(root, wf, marker)
+    view = activity(root, wf)
+    prior = request['phase'] == 'sealed'
+    if prior and request['checkpoint'] != view['checkpoint']:
+        raise ValueError('The sealed update state changed')
+    receipts = {key: data for key in marker['active'] if (data := acknowledgement(root, ws, marker, key))}
+    waiting = set(view['active']) - receipts.keys()
+    # An explicit old-client exception can only cover named, inspected stable boundaries.
+    forced = []
+    if static and waiting:
+        if (static.get('checkpoint') != view['checkpoint'] or set(static.get('participants', [])) != waiting
+                or not waiting.issubset(view['candidates']) or not str(static.get('evidence') or '').strip()):
+            raise ValueError('A forced update requires exact independently verified static checkpoints')
+        forced = sorted(waiting)
+        waiting.clear()
+    holds = list(view['holds'])
+    common = ws.common_dir(root)
+    if common and any(common.glob('skill-tree-publication-*.lock')):
+        holds.append('A publication writer still owns the repository')
+    if prior and (waiting or holds or request['receipts'] != receipts or request['static'] != forced):
+        raise ValueError('An original acknowledged pause lost the checkpoint')
+    if not holds and not waiting and not prior:
+        if owned(root, wf, marker) != request:
+            raise ValueError('Concurrent update checkpoint transition')
+        ws.atomic(root/ws.UPDATE_REQUEST, dict(request, phase='sealed', checkpoint=view['checkpoint'],
+                                             state_sha256=view['state_sha256'], receipts=receipts, static=forced))
+        try:
+            return checkpoint(root, wf, marker, static=static)
+        except (ValueError, OSError):
+            owned(root, wf, marker)
+            ws.atomic(root/ws.UPDATE_REQUEST, request)
+            raise
+    return dict(sealed=prior, waiting=sorted(waiting), holds=holds, paused_by_update=sorted(receipts),
+                paused_before=marker['paused'], retained=view['paused'], static=forced,
+                historical=view['historical'], checkpoint=view['checkpoint'])
+
+
+def wait(root, wf, marker, *, seconds, static=None):
+    import time
+    deadline = time.monotonic() + seconds
+    while True:
+        status = checkpoint(root, wf, marker, static=static)
+        remaining = deadline-time.monotonic()
+        if status['sealed'] or remaining <= 0:
+            return status
+        time.sleep(min(.25, remaining))
+
+
+def release(root, wf, marker):
+    owned(root, wf, marker)
+    (root/wf.workspaces.UPDATE_REQUEST).unlink()

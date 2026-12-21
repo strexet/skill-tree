@@ -111,6 +111,8 @@ class InstallationLockBusy(WorkflowError):
 
 
 def check_installation_lock(store):
+    if workspaces.update_writer_blocked(store.root, getattr(store, 'run_id', None)):
+        raise InstallationLockBusy('Installation lock exists for a coordinated update checkpoint')
     path = store.base/'installation/.install-lock'
     if not path.exists():
         return
@@ -3622,6 +3624,8 @@ PR_INTEGRATION_REQUIRED = 'Target integration requires the pull request review a
 
 
 def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directed=False,managed_queue_guard=None,directed_scope=None):
+    if workspaces.update_request(store.root):
+        raise InstallationLockBusy('An update is draining the queue. Defer new work')
     dispatch,options=child_dispatch('start',workspace or {},start_context={'mode':mode,'selector':selector,'limits':limits})
     requested_resume=options.get('resume_run_id')
     if 'resume_run_id' in options:
@@ -13105,6 +13109,8 @@ def _hook_register(store,writes,ctx,chain_id):
 
 
 def hook_action(store,command,payload,*,private_delivery_provider=None,private_delivery_sink=None):
+    if command in {'hook-start','hook-prepare','hook-invoke'} and workspaces.update_request(store.root):
+        raise InstallationLockBusy('An update is draining the queue. Defer new plugin effects')
     if not isinstance(payload,dict):raise WorkflowError('Hook operations require a structured payload')
     if any(key in payload for key in ['private_delivery_provider','private_delivery_sink']):raise WorkflowError('Private delivery callbacks are trusted in-process callables, never JSON input')
     if any(value is not None and not callable(value) for value in [private_delivery_provider,private_delivery_sink]):raise WorkflowError('Private delivery callbacks require actual in-process callables')
@@ -15160,13 +15166,21 @@ def main(argv=None):
     parser.add_argument('--writer-observation', metavar='REQUEST_ID', help='Emit bounded writer timing JSON on stderr')
     parser.add_argument('--writer-attempt', type=int, default=1, help='Caller attempt number for the same request')
     args=parser.parse_args(argv)
+    def submit():
+        try:
+            return workspaces.update_command(args.root, 'core', args.run_id, args.command,
+                                             lambda: dispatch_command(args), reload_cli=__name__ == '__main__',
+                                             input_path=args.input)
+        except (workspaces.RunError, ValueError, OSError) as exc:
+            print(dump({'ok': False, 'error': str(exc)}), end='')
+            return 2
     if args.writer_observation is None:
-        return dispatch_command(args)
+        return submit()
     if not args.writer_observation or not 1 <= args.writer_attempt <= 2147483647:
         parser.error('Supply a nonempty operation ID and a positive attempt number')
     with workspaces.observe_writer(args.command, args.writer_observation, args.run_id,
                                     args.writer_attempt, lambda row: print(json.dumps(row), file=sys.stderr)):
-        return dispatch_command(args)
+        return submit()
 
 
 def guarded_retry(command, run_id, payload):

@@ -219,6 +219,7 @@ class DirectorRun:
         return digests
 
     def start(self, payload):
+        D._require(not D.WS.update_request(self.store.root), 'A coordinated update is waiting for Director checkpoints')
         D._object(payload, SELECTOR | {'director_run_id', 'plan_sha256', 'assignment_ids', 'owner', 'authority',
                                       'approved_defaults'}, {'release_assignments', 'process_spec_sha256', 'supervision', 'implement_all', 'delivery'})
         owner = _host_owner(payload['owner'])
@@ -1727,6 +1728,8 @@ class DirectorRun:
         rel, before, sha = self._load(run_id)
         dispatches = before['assignments'].get(name, {}).get('dispatches', {})
         existing = dispatches.get(operation)
+        if not existing:
+            D._require(not D.WS.update_request(self.store.root), 'Defer new child dispatch during a coordinated update')
         original = dispatches.get('intake', {})
         historical = bool(operation in {'intake','process'} and existing and existing['status'] == 'recorded'
                           and original.get('status') == 'recorded'

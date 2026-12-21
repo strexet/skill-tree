@@ -756,7 +756,10 @@ function run(){
   }
   throw Error('Unsupported native update action');
 }
-try {process.stdout.write(JSON.stringify(run()));}
+try {
+  const result=observation.update_permit?core.withUpdatePermit(root,observation.update_permit,run):run();
+  process.stdout.write(JSON.stringify(result));
+}
 catch(error){process.stderr.write(error.message);process.exitCode=2;}
 """
 
