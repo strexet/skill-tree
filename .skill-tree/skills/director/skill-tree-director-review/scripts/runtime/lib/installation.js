@@ -1047,7 +1047,7 @@ function legacyWorktreeOptions(target,proof){
      run.maintenance||(Object.hasOwn(run,'workspace_state')&&run.workspace_state!=='ready')||run.initial_profile?.status==='pending'||ws?.cleanup_owner||
      ws?.worktree_id!==id||ws.repo_id!==c.hash(git(root,'rev-list','--max-parents=0','HEAD'))||
      git(target,'symbolic-ref','HEAD')!=='refs/heads/'+ws.branch||Object.keys(state.task_progress).length||
-     Object.keys(reg.resources||{}).length||hasActiveOperation(root))fail();
+     Object.keys(reg.resources||{}).length||(updatePermit?!updateAuthorized(target):hasActiveOperation(root)))fail();
   const claims=Object.entries(reg.claims||{});
   if(!claims.length||!claims.every(([tid,owner])=>owner===id&&run.admitted_task_ids.includes(tid)))fail();
   const linked=git(root,'worktree','list','--porcelain','-z').split('\0\0').map(row=>row.split('\0'));

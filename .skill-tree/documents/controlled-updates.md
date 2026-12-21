@@ -36,3 +36,9 @@ An update places an exclusive request at the canonical queue. New launches, plug
 The coordinator checks the participant, command, host, operation token and checkpoint contents. The coordinator freezes the queue only after every active participant reaches a safe boundary or finishes. A second read under the freeze rejects a racing writer, changed acknowledgement or lost participant. Waiting uses local files. A timeout reports outstanding participants and confers no authority to install.
 
 Only the original request can release the pause. A worker waiting before a step reloads the installed runtime and verifies the input bytes. A worker waiting after a step returns the earlier result without repeating the effect. Earlier pauses remain in the original records. An exited worker requires inspection of the saved checkpoint.
+
+## Receiving worktrees
+
+An automatic request seals the canonical queue before resolving related installations. A registered live workspace or retained branch for an open review needs a verified owner, Git registration, locator and installed profile. The release plan includes each required worktree and covers all managed changes and rollback receipts. A changed registration, dirty managed file or independent queue blocks activation.
+
+The report lists unrelated external checkouts, historical local or merged results and proven absent terminal copies separately. A verified historical task mirror can retain earlier completed delivery evidence. The canonical queue remains authoritative. An excluded copy keeps all local files, including any outdated execution bindings. Future execution still requires the normal admission checks. No update removes worktrees, clears claims or answers a question.

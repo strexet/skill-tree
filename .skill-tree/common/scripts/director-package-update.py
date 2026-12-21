@@ -1,6 +1,7 @@
 """Update an installed Director and selected registered Core generations from one sealed release."""
 import argparse
 import contextlib
+from contextvars import ContextVar
 import hashlib
 import importlib.util
 import json
@@ -147,6 +148,105 @@ def file_map(root, paths, exclusions=()):
     return result
 
 
+# The ordinary preview still requires idle recipients. Only the coordinator can
+# use an acknowledged queue checkpoint and expand its registered worktrees.
+CONTROL = ContextVar('update_control', default=None)
+
+
+@contextlib.contextmanager
+def coordinated(markers, *, legacy=(), standalone=False):
+    for root, marker in markers.items():
+        require(UPDATES.owned(Path(root), D.WF, marker)['phase'] == 'sealed', 'Require every selected checkpoint')
+    token = CONTROL.set(dict(markers=markers, legacy=set(legacy), standalone=standalone))
+    try:
+        yield
+    finally:
+        CONTROL.reset(token)
+
+
+def frozen(root):
+    control = CONTROL.get()
+    marker = (control or {}).get('markers', {}).get(str(root))
+    if not marker:
+        return None
+    row = UPDATES.owned(root, D.WF, marker)
+    require(row['phase'] == 'sealed' and fingerprint(root/STATE) == row['state_sha256'],
+            'The sealed queue or update authority changed')
+    return row
+
+
+def verify_snapshot(state, other):
+    """Old committed task mirrors cannot overrule the matching canonical queue."""
+    main, peer = state['run_registry'], other.get('run_registry') or {}
+    if (peer.get('queue_id') != main['queue_id'] or other.get('active_run') or other.get('task_progress')
+            or peer.get('resources') or not set(peer.get('applied_events', [])) <= set(main.get('applied_events', []))):
+        return False
+    for tid, owner in peer.get('claims', {}).items():
+        if main['claims'].get(tid) != owner:
+            return False
+    for rid, prior in peer.get('runs', {}).items():
+        live = main['runs'].get(rid)
+        if live == prior:
+            continue
+        if (not live or live.get('phase') != 'completed' or not D.WS.delivery_finished(live)
+                or prior.get('phase') != 'completed' or not prior.get('finished_at')
+                or peer.get('event_sequences', {}).get(rid, 0) > main.get('event_sequences', {}).get(rid, 0)
+                or any(prior.get(k) != live.get(k) for k in ('id', 'workspace', 'started_at', 'finished_at', 'snapshot',
+                                                             'completed_ids', 'completion_refs'))):
+            return False
+    return True
+
+
+def absent_legacy(root, run, fields):
+    delivery = run.get('delivery', {})
+    commit = delivery.get('merge_commit')
+    if (not frozen(root) or run['phase'] != 'completed' or delivery.get('status') != 'merged'
+            or not delivery.get('order_completed') or not D.WF.backlog_commit_id(commit)
+            or not run.get('finished_at') or not run.get('completed_ids')):
+        return False
+    archive = D._safe_path(root, '.skill-tree/history/runs/run-'+run['id'].lower()+'.json')
+    raw = read(archive)
+    if not raw:
+        return False
+    original = json.loads(raw)
+    if any(original.get(k) != run.get(k) for k in ('id', 'workspace', 'finished_at', 'phase',
+                                                   'completed_ids', 'completion_refs', 'admitted_task_ids')):
+        return False
+    fields[str(archive)] = digest(raw)
+    return D.WS.local_git(root, 'merge-base', '--is-ancestor', commit, 'HEAD', accepted=(0, 1, 128)).returncode == 0
+
+
+def related_recipients(rows):
+    if not CONTROL.get():
+        return rows, []
+    result, excluded, legacy = list(rows), [], set(CONTROL.get()['legacy'])
+    seen = {row['root'] for row in rows}
+    for owner in rows:
+        base = Path(owner['root'])
+        require(frozen(base), 'The update request omitted a receiving owner')
+        for git in owner['git']:
+            for peer in git.get('topology', {}).get('peers', []):
+                path, rid = Path(peer['path']), peer.get('run_id')
+                if peer['kind'] in ('external', 'stale-terminal', 'historical'):
+                    excluded.append(dict(path=str(path), run_id=rid, reason=peer['kind']))
+                    continue
+                require(peer['kind'] == 'required' and git['checkout'] == str(base) and str(path) not in seen,
+                        'The required worktree has ambiguous ownership')
+                seen.add(str(path))
+                item = {'id': 'wt-'+rid.lower(), 'kind': 'worktree', 'parent': owner['id'], 'run_id': rid,
+                        'canonical': str(base), **anchors(path), 'git': [git]}
+                if rid in legacy:
+                    legacy.remove(rid)
+                    head = D.WS.local_git_text(path, 'rev-parse', '--verify', 'HEAD')
+                    tracked = D.WS.local_git(path, 'show', head+':'+PROFILE).stdout
+                    item['legacy'] = dict(root=str(base), run_id=rid, head=head,
+                                          queue_id=json.loads(read(base/STATE))['run_registry']['queue_id'],
+                                          profile_sha256=digest(tracked), state_sha256=fingerprint(base/STATE))
+                result.append(item)
+    require(not legacy, 'Select only registered required worktrees for legacy relocation')
+    return result, excluded
+
+
 def worktree_topology(root, common, locator, ref):
     # Keep the canonical HEAD separate. Rollback may advance that one branch,
     # but every field of every additional Git registration must stay exact.
@@ -170,7 +270,8 @@ def worktree_topology(root, common, locator, ref):
                 ('pending_worktrees', 'unverified_worktrees', 'archived_worktrees')),
                 'Pending or unverified worktree ownership requires explicit reconciliation')
         state = D._canonical_queue_state(root, locator)
-        assert_idle(state)
+        if not frozen(root):
+            assert_idle(state)
         runs = state['run_registry']['runs']
         for rid, location in locator['worktrees'].items():
             require(rid in runs and D._absolute_checkout_path(location) and Path(location) not in bound,
@@ -204,14 +305,25 @@ def worktree_topology(root, common, locator, ref):
                     run.get('workspace_state', 'ready') == 'ready' and not D.WS.initial_profile_pending(run) and
                     (fields is None or 'branch refs/heads/' + branch in fields),
                     'The retained worktree repository, registration or branch changed')
-            move = D.WS.verified_move_chain(run, owner)
+            settled = (run['phase'] in ('completed', 'cancelled') and D.WS.delivery_finished(run)
+                       and run['delivery']['status'] not in ('pr-ready', 'review-ready'))
+            # A pre-ownership checkout can have a branch-only recovery receipt.
+            # Only exclude it. Never authorize installation or cleanup from that record.
+            history = run.get('workspace_recoveries', [])
+            historical = (settled and fields and frozen(root) and not owner and not D.WS.workspace_owner_token(run)
+                          and not D.WS.cleanup_origin_sha256(run) and history and all(
+                              isinstance(item, dict) and set(item) == {'branch', 'resolution'}
+                              and item['branch'] == branch and isinstance(item['resolution'], str)
+                              and item['resolution'].strip() for item in history))
+            move = None if historical else D.WS.verified_move_chain(run, owner)
             origin = move['to_locator_sha256'] if move else D.WS.cleanup_origin_sha256(run)
             require(origin is None or origin == D.WS.locator_path_sha256(path),
                     'The retained worktree location changed. Reconcile it with recover-workspace')
             peer.update(kind='terminal', run_id=rid, run_sha256=seal(run))
             if fields is None:
                 # Missing paths never authorize deletion, locator edits or claim release.
-                require(D.WS.path_absent(path) and origin is not None,
+                require(not frozen(root) or settled, 'A required worktree is missing '+rid)
+                require(D.WS.path_absent(path) and (origin is not None or not owner and absent_legacy(root, run, files)),
                         'Unproven stale worktree binding. Reconcile the exact queue with recover-locator')
                 if owner is not None:
                     _, _, _, registration = D.WS.cleanup_worktree_owner(root, state['run_registry'], run)
@@ -242,7 +354,14 @@ def worktree_topology(root, common, locator, ref):
         for file in (path/'.git', registration/'gitdir', registration/'commondir'):
             files[str(file)] = fingerprint(file)
         peer_state, files[str(path/STATE)] = D._read(path, STATE)
-        if peer_state is not None:
+        if rid and frozen(root):
+            if peer_state is not None:
+                require(verify_snapshot(state, peer_state), 'An independent linked task queue requires inspection')
+            peer['kind'] = 'historical' if settled else 'required'
+            if not settled:
+                require(verified or rid in CONTROL.get()['legacy'], 'Unverified required worktree ownership '+rid)
+                D.WS.unfinished(path)
+        elif peer_state is not None:
             assert_idle(peer_state)
         for name in ('.skill-tree/.writer-lock', '.skill-tree/.transaction.json',
                      '.skill-tree/installation/.install-lock', '.skill-tree/installation/.journal.json'):
@@ -404,7 +523,8 @@ def assert_idle(state):
             raise UpdateHold(f'The recipient has active work in task {tid} (stage=implementing)')
 
 
-def protected(root):
+def protected(root, *, canonical=None):
+    checkpoint = frozen(canonical or root)
     files = file_map(root, ['.skill-tree/documents', '.skill-tree/director', '.skill-tree/artifacts',
                             '.skill-tree/history', '.skill-tree/config', '.skill-tree/decisions',
                             '.skill-tree/clarifications', '.skill-tree/run-evidence',
@@ -413,18 +533,25 @@ def protected(root):
     for relative in ('.skill-tree/.writer-lock', '.skill-tree/.transaction.json'):
         require(not D._safe_path(root, relative).exists(), 'A live workflow writer or transaction needs its checkpoint')
     runs = D._safe_path(root, '.skill-tree/director/runs')
-    if runs.is_dir():
+    if runs.is_dir() and not checkpoint:
         for path in runs.glob('*.json'):
             run = json.loads(read(path))
             if run.get('phase') not in ('completed', 'cancelled') and run.get('status') not in ('completed','cancelled'):
                 raise UpdateHold(f"A Director run is active: {run.get('director_run_id', path.stem)}")
     markdown = read(D._safe_path(root, FUTURE))
     state = read(D._safe_path(root, STATE))
-    require((markdown is None) == (state is None), 'Incomplete task source or state at the receiving root')
+    # A bound checkout may inherit tracked Markdown while the ignored state
+    # lives exclusively at the canonical owner. Preserve this mirror verbatim.
+    require((markdown is None) == (state is None) or (canonical and checkpoint and state is None),
+            'Incomplete task source or state at the receiving root')
     if state is not None:
-        assert_idle(json.loads(state))
-        # The queue owner checks all task IDs, metadata, source hash and outcome projection.
-        D.WF.Store(root, route_queue=False, neutral=True).load()
+        if not checkpoint:
+            assert_idle(json.loads(state))
+        if canonical:
+            require(verify_snapshot(json.loads(read(canonical/STATE)), json.loads(state)), 'Linked queue changed')
+        else:
+            # The queue owner checks all task IDs, metadata, source hash and outcome projection.
+            D.WF.Store(root, route_queue=False, neutral=True).load()
     nav = read(D._safe_path(root, NAV))
     return {'files': files, 'markdown': markdown.decode() if markdown is not None else None,
             'state': json.loads(state) if state is not None else None,
@@ -482,7 +609,7 @@ const need = (condition, message) => {if (!condition) throw Error(message);};
 const same = (a,b) => c.json(a) === c.json(b);
 const directoryKey = name=>path.resolve(root,name).normalize('NFD').toLowerCase()+path.sep;
 const nested = observation.git.flatMap(g=>g.topology?.peers??[])
-  .map(peer=>directoryKey(peer.path)).filter(name=>name.startsWith(directoryKey(root)));
+  .map(peer=>directoryKey(peer.path)).filter(name=>name!==directoryKey(root)&&name.startsWith(directoryKey(root)));
 function guardWorktrees(names){
   if(!nested.length)return;
   for(const name of names){
@@ -569,7 +696,9 @@ function frontier() {
   for (const [file,expected] of Object.entries(observation.files)) {
     const current = fs.lstatSync(file,{throwIfNoEntry:false});
     need(!current || current.isFile() && !current.isSymbolicLink(),'Invalid protected input: '+file);
-    need(observed(file) === expected,'Protected input changed during activation: '+file);
+    if(observation.update_permit&&expected===null&&file===c.safe(root,core.INSTALL+'/.install-lock')&&current){
+      need(same(JSON.parse(fs.readFileSync(file)),{pid:process.pid,host}),'Unexpected worktree installation lock');
+    }else need(observed(file) === expected,'Protected input changed during activation: '+file);
   }
   for(const entry of observation.directories){
     const location=fs.statSync(entry.root,{bigint:true});
@@ -788,7 +917,7 @@ def observation(service, recipient, actual, launchers):
         if checkout != root:
             paths.append(checkout)
             state, files[str(checkout/STATE)] = D._read(checkout, STATE)
-            if state is not None:
+            if state is not None and not frozen(checkout):
                 assert_idle(state)
             for key in ('.skill-tree/.writer-lock', '.skill-tree/.transaction.json'):
                 files[str(checkout / key)] = fingerprint(D._safe_path(checkout, key))
@@ -798,7 +927,13 @@ def observation(service, recipient, actual, launchers):
                 'Terminal worktree evidence changed during observation')
     expected = [anchors(path) for path in dict.fromkeys(paths)] + peer_directories
     directories = [{k: str(v) for k,v in row.items()} for row in expected]
-    return {'coordinator':str(service),'files': files, 'directories': directories, 'git': recipient['git']}
+    result = {'coordinator':str(service),'files': files, 'directories': directories, 'git': recipient['git']}
+    canonical = Path(recipient.get('canonical', root))
+    marker = frozen(canonical)
+    if marker:
+        result['update_permit'] = dict(operation_id=marker['operation_id'], token=marker['token'], scope=marker['scope'],
+                                       checkout=str(root), request_sha256=fingerprint(canonical/D.WS.UPDATE_REQUEST))
+    return result
 
 
 def native_id(operation, recipient):
@@ -835,6 +970,10 @@ def version(value):
 
 def migration(manifest, plan):
     require(version(plan['from_version']) <= version(manifest['version']), 'A release downgrade needs an explicit migration')
+    # Older than the general migration table. Only the inactive tracked generation was qualified.
+    if (plan['from_version'] == '0.3.0' and plan.get('legacy', {}).get('profile_sha256') == plan['before']
+            and plan['flavor'] == 'web' and plan['version'] == manifest['version'] and plan.get('legacy')):
+        return
     routes = manifest.get('migrations', {})
     require(plan['version'] == manifest['version'] and routes.get('schema') == 1 and
             routes.get('routes', {}).get(plan['from_version']) == ['owned-installer-refresh'],
@@ -913,7 +1052,8 @@ def summary(job):
     return {'ok': True, 'operation_id': job['operation_id'], 'status': job['status'],
             'seal': job.get('seal'), 'revision': job.get('revision'), 'version': plan.get('version'),
             'archive_sha256':plan.get('sha256'), 'evidence': evidence(job),
-            'recipients': [{**{k: row[k] for k in ('id','kind','root')},
+            **({'excluded': plan['excluded']} if 'excluded' in plan else {}),
+            'recipients': [{**{k: row[k] for k in ('id','kind','root','run_id','parent') if k in row},
                             **{k:v for k,v in plan['native'][row['id']].items()
                                if k in ('flavor','from_version','version','before','after','hidden_install','complete','additions')},
                             'protected_sha256': seal(plan['protected'][row['id']]),
@@ -1015,6 +1155,7 @@ def preview(root, request):
                 'Map hidden_install from selected project IDs to nonempty branch prefixes')
         # Inspect ordinary holds before allocating a release journal or contacting the provider.
         recipients = checkout_identity(D.DirectorRegistry(root), root, selection, selecting=selecting)
+        recipients, excluded = related_recipients(recipients)
         recipient = 'director'
         launchers = descriptor(root)
         snapshots, observations = {}, {}
@@ -1024,7 +1165,7 @@ def preview(root, request):
             old_profile = read(D._safe_path(checkout, PROFILE))
             job.setdefault('before', {})[recipient] = ({'profile_sha256': digest(old_profile),
                 'installed_version': json.loads(old_profile).get('source_version')} if old_profile else {})
-            snapshots[recipient] = protected(checkout)
+            snapshots[recipient] = protected(checkout, canonical=Path(row['canonical']) if row.get('canonical') else None)
             observations[recipient] = observation(root, row, snapshots[recipient], launchers)
         recipient = 'director'
         directory.mkdir(mode=0o700, parents=True)
@@ -1063,7 +1204,7 @@ def preview(root, request):
             for row in recipients:
                 recipient = row['id']
                 plan = native(source, 'preview', row, observations[recipient], hidden_prefix=hidden.get(recipient),
-                              **({'complete': True} if recipient in complete else {}))
+                              **({'complete': True} if row.get('parent', recipient) in complete else {}))
                 require((plan['flavor'] == 'director') == (recipient == 'director'), 'Unexpected receiving installation flavor')
                 migration(manifest, plan)
                 plans[recipient] = plan
@@ -1074,6 +1215,8 @@ def preview(root, request):
                            'original': job.get('original'), 'revision': revision, 'fetch_timeout_seconds':timeout,
                            'version': manifest['version'], 'sha256': expected, 'migrations': manifest['migrations'],
                            'native': plans, 'protected': snapshots, 'launchers': launchers}
+            if CONTROL.get():
+                job['plan'].update(excluded=excluded, coordinated=True)
             job['seal'] = seal(job['plan'])
             job['steps'] = {row['id']: {'status': 'prepared'} for row in recipients}
             job['status'] = 'prepared'
@@ -1119,6 +1262,9 @@ def advanced(recorded, live):
 
 def live_scope(root, plan, *, rollback=False):
     live = checkout_identity(D.DirectorRegistry(root), root, plan['projects'])
+    require(bool(plan.get('coordinated')) == bool(CONTROL.get()), 'Recover the original coordinated operation')
+    live, excluded = related_recipients(live)
+    require(excluded == plan.get('excluded', []), 'The worktree exclusions changed')
     expected = advanced(plan['recipients'], live) if rollback else plan['recipients']
     require(live == expected, 'The selected registered recipients, Git owners or task queues changed')
     for filename, approved in plan['launchers'].items():
@@ -1131,7 +1277,7 @@ def live_scope(root, plan, *, rollback=False):
 
 def current_observation(root, plan, rec, step, live=None):
     checkout = Path(rec['root'])
-    current = protected(checkout)
+    current = protected(checkout, canonical=Path(rec['canonical']) if rec.get('canonical') else None)
     native_op = native_id(plan['operation_id'],rec['id'])
     relative = '.skill-tree/artifacts/setup-operations/' + native_op + '.json'
     if relative in current['files']:
@@ -1185,7 +1331,7 @@ def other_operations(root, job):
         try:
             recorded = other['plan']['recipients']
             require(isinstance(recorded, list) and all(isinstance(row, dict) and isinstance(row['root'], str)
-                    and row['kind'] in ('director', 'core') for row in recorded), 'Invalid journal plan')
+                    and row['kind'] in ('director', 'core', 'worktree') for row in recorded), 'Invalid journal plan')
         except (ValueError, TypeError, KeyError) as error:
             raise ValueError('An active update journal without a readable plan blocks this operation: '
                              + path.parent.name) from error
