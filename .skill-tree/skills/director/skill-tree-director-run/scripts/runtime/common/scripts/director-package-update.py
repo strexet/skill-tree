@@ -1174,6 +1174,54 @@ def selected_recipients(root, selection, *, selecting=None, standalone=False, pr
     return [dict(id='project', kind='core', **anchors(root), git=[git] if git else [])]
 
 
+def activation_request(root, project, native):
+    """Match the native guard to its automatic coordinator without relying on timestamps."""
+    if not native:
+        return None
+    cache = D._safe_path(root, CACHE)
+    matches = [path.parent.name for path in cache.glob('DU-*/request.json')
+               if native_id(path.parent.name, project) == native]
+    require(len(matches) <= 1, 'Ambiguous automatic activation')
+    return matches[0] if matches else None
+
+
+def previous_activations(root, plan):
+    """Seal only the previous generation. Older links remain in their own journals."""
+    links = {}
+    if not plan['director_runs']:
+        return links
+    for rec in plan['recipients']:
+        key, path = rec['id'], Path(rec['root'])
+        if rec['kind'] != 'core' or key not in plan['projects']:
+            continue
+        last = read(D._safe_path(path, LAST))
+        native = ((json.loads(last) if last else {}).get('guarded_operation') or {}).get('id')
+        operation = activation_request(root, key, native)
+        if not operation:
+            continue
+        prior = journal(root, operation)
+        previous = prior['plan']
+        common = plan['director_runs'].keys() & previous.get('director_runs', {}).keys()
+        if not common:
+            continue
+        control = load_control(root, operation)
+        step = prior['steps'][key]
+        profile = read(D._safe_path(path, PROFILE))
+        receipt = '.skill-tree/artifacts/setup-operations/'+native+'.json'
+        row, = (r for r in previous['recipients'] if r['id'] == key)
+        require(all(previous['director_runs'][run] == plan['director_runs'][run] for run in common)
+                and previous['coordinated'] and control['seal'] == prior['seal']
+                and control['phase'] == control['outcome'] == 'completed'
+                and prior['status'] == step['status'] == 'applied' and key in previous['projects']
+                and all(row[k] == rec[k] for k in ('kind', 'owner', 'repository_id', 'queue_id', 'root', 'device', 'inode'))
+                and digest(profile) == previous['native'][key]['after'] == plan['native'][key]['before']
+                and digest(last) == step['last_sha256']
+                and plan['protected'][key]['files'][receipt] == step['native_receipt_sha256'],
+                'Verify the previous automatic activation before replacing the registered profile')
+        links[key] = {'operation_id': operation, 'profile': profile.decode(), 'last': last.decode()}
+    return links
+
+
 def preview(root, request, *, operation=None):
     existing = operation is not None
     operation = operation or 'DU-' + str(uuid.uuid4())
@@ -1287,6 +1335,8 @@ def preview(root, request, *, operation=None):
                             if data.get('phase') in ('running', 'paused') and D._sha(data.get('plan_sha256')):
                                 director_runs[data['director_run_id']] = data['plan_sha256']
                 job['plan'].update(excluded=excluded, coordinated=True, standalone=standalone, director_runs=director_runs)
+                if links := previous_activations(root, job['plan']):
+                    job['plan']['previous_activations'] = links
             job['seal'] = seal(job['plan'])
             job['steps'] = {row['id']: {'status': 'prepared'} for row in recipients}
             job['status'] = 'prepared'

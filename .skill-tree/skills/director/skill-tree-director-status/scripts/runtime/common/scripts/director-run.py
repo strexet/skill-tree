@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+import json
 import os
 from pathlib import Path
 import re
@@ -572,10 +573,7 @@ class DirectorRun:
         if not module.is_file():
             return None
         update = D.WF.owned_module('director_automatic_update', module)
-        for path in cache.glob('DU-*/request.json'):
-            operation = path.parent.name
-            if native != update.native_id(operation, spec['area']['id']):
-                continue
+        if operation := update.activation_request(self.registry.root, spec['area']['id'], native):
             request = update.load_control(self.registry.root, operation)
             job = update.journal(self.registry.root, operation)
             if (request.get('outcome') == 'completed' and request['phase'] in ('completed', 'releasing')
@@ -587,7 +585,7 @@ class DirectorRun:
     def _area_for_run(self, state, spec, **qualification):
         if not qualification and (operation := self._automatic_operation(state, spec)):
             root = self.check_area(spec, receipt_only=True)
-            qualification['profile_transition'] = self._profile_transition(spec, root, operation)
+            qualification['profile_transition'] = self._profile_transition(spec, root, operation, state=state)
         if 'implement_all' not in state:
             return self.check_area(spec, **qualification)
         return self.check_area(spec, approved_head=lambda root: self._managed_incorporation(state, root)[0], **qualification)
@@ -2111,65 +2109,102 @@ class DirectorRun:
         with self.store.lock(local_delivery={'kind': 'director-run-assignment-complete', 'sha256': D._digest(payload)}):
             return inspect(True)
 
-    def _profile_transition(self, spec, root, operation):
-        """Correlate one Director update with its still-live, native Core activation."""
+    def _profile_transition(self, spec, root, operation, *, state=None):
+        """Prove the live activation, then walk back to the profile in the frozen assignment."""
         D._require(D.WF.valid_id(operation, 'DU'), 'Select the exact applied update_operation_id')
         update = D.WF.owned_module('director_completion_update', Path(__file__).with_name('director-package-update.py'))
         area = spec['area']
         project = area['id']
-        before = area['qualification']['profile_sha256']
+        frozen = area['qualification']['profile_sha256']
         try:
-            job = update.journal(self.registry.root, operation)
-            plan, step = job['plan'], job['steps'][project]
-            record, = (row for row in plan['recipients'] if row['id'] == project)
-            native = plan['native'][project]
-            areas, bindings, _ = self.registry._load()
-            registered = areas['areas'][project]
-            owner = bindings['queues'][area['queue_id']]
-            expected = {'kind':'core', **update.anchors(root), 'owner':owner,
-                        'queue_id':area['queue_id'], 'repository_id':area['repo_id']}
-            D._require(job['status'] == step['status'] == 'applied' and project in plan['projects']
-                       and area['scope'] == '.' and registered['role'] == spec['role'] != 'source-maintenance'
-                       and spec['capability'] in registered['capabilities']
-                       and all(record[key] == value for key, value in expected.items()),
-                       'The applied update does not cover this registered Core area')
-            profile, after = D._read(root, update.PROFILE)
-            D._require(D._sha(before) and D._sha(after) and before != after
-                       and native['before'] == before and native['after'] == after
-                       and profile['project_root'] == str(root) and profile['flavor'] == native['flavor']
-                       and profile['source_version'] == native['version'] == plan['version'],
-                       'The applied update does not link the frozen and current profiles')
-            native_id = update.native_id(operation, project)
-            receipt, receipt_sha = D._read(root, f'.skill-tree/artifacts/setup-operations/{native_id}.json')
-            last, last_sha = D._read(root, update.LAST)
-            D._require(isinstance(receipt, dict) and isinstance(last, dict),
-                       'The native update receipt or activation journal is unavailable')
-            # Reconstruct the native guarded install request from the verified profile's
-            # release inputs. The installed maintenance bundle contains only a subset.
-            scope = {'source':profile['source_digests'], 'flavor':native['flavor'], 'selections':native.get('additions', []),
-                     'bridges':native['bridges'], 'shared_workflow':'preserve-installed-layout',
-                     'development_policy':None, 'recover_pending':True, 'recover_plugins':False,
-                     'guarded_activation_proof':job['seal']}
-            if native.get('hidden_install'):
-                scope['hidden_install'] = native['hidden_install']['after']
-            request = D._digest({'kind':'install', 'scope':scope, 'workflow_layout':receipt['workflow_layout']})
-            D._require(receipt['schema'] == 1 and receipt['kind'] == 'install'
-                       and receipt['status'] == 'completed' and receipt['stage'] == 'complete'
-                       and receipt['operation_id'] == native_id and receipt['request_sha256'] == request
-                       and receipt_sha == step['native_receipt_sha256'] and receipt['before']['profile_sha256'] == before
-                       and receipt['observed']['profile_sha256'] == after and receipt['before']['core_last_sha256'] != last_sha
-                       and last_sha == step['last_sha256'] == receipt['activation_journal_sha256'] == receipt['observed']['core_last_sha256']
-                       and last['schema'] == 1 and last['channel'] == 'core' and last['project_root'] == str(root)
-                       and last['guarded_operation'] == {'id':native_id, 'request_sha256':request}
-                       and [(row['old'], row['next']) for row in last['entries'] if row['dest'] == update.PROFILE]
-                       == [(D._digest({'':before}), D._digest({'':after}))]
-                       and not any(D._safe_path(root, '.skill-tree/installation/' + name).exists()
-                                   for name in ('.journal.json', '.plugin-journal.json', '.install-lock')),
-                       'The exact native profile activation is unavailable or changed')
-            return {'operation_id':operation, 'seal':job['seal'], 'area_id':project, 'before':before, 'after':after,
-                    'native_receipt_sha256':receipt_sha, 'activation_journal_sha256':last_sha}
+            profile = D._read(root, update.PROFILE)
+            last = D._read(root, update.LAST)
+            latest, seen = None, set()
+            while True:
+                D._require(operation not in seen, 'Repeated automatic profile transition')
+                seen.add(operation)
+                job = update.journal(self.registry.root, operation)
+                hop, receipt = self._profile_hop(update, spec, root, job, profile, last)
+                if latest is None:
+                    latest = hop
+                    if hop['before'] == frozen:
+                        return latest
+                # A manual approval suffices only for a single transition. Every link in a
+                # longer sequence requires the same registered run and frozen plan.
+                plan = job['plan']
+                control = update.load_control(self.registry.root, operation)
+                D._require(state and D._sha(state['plan_sha256']) and plan['coordinated']
+                           and plan['director_runs'][state['director_run_id']] == state['plan_sha256']
+                           and control['outcome'] == 'completed' and control['seal'] == job['seal']
+                           and (control['phase'] == 'completed' or len(seen) == 1 and control['phase'] == 'releasing'),
+                           'The automatic activation belongs to another request or plan')
+                if hop['before'] == frozen:
+                    return {**latest, 'before': frozen}
+                link = plan['previous_activations'][project]
+                operation = link['operation_id']
+                profile = json.loads(link['profile']), update.digest(link['profile'].encode())
+                last = json.loads(link['last']), update.digest(link['last'].encode())
+                native = update.native_id(operation, project)
+                path = '.skill-tree/artifacts/setup-operations/'+native+'.json'
+                D._require(profile[1] == hop['before'] and last[1] == receipt['before']['core_last_sha256']
+                           and plan['protected'][project]['files'][path] == D.WF.file_hash(D._safe_path(root, path)),
+                           'A previous native activation or receipt changed')
         except (KeyError, TypeError, AttributeError, OSError, ValueError) as error:
             raise D.DirectorError(f'Cannot verify the applied profile transition for {project}: {error}') from error
+
+    def _profile_hop(self, update, spec, root, job, profile_record, last_record):
+        area = spec['area']
+        project = area['id']
+        operation = job['operation_id']
+        profile, after = profile_record
+        last, last_sha = last_record
+        before = job['plan']['native'][project]['before']
+        plan, step = job['plan'], job['steps'][project]
+        record, = (row for row in plan['recipients'] if row['id'] == project)
+        native = plan['native'][project]
+        areas, bindings, _ = self.registry._load()
+        registered = areas['areas'][project]
+        owner = bindings['queues'][area['queue_id']]
+        expected = {'kind':'core', **update.anchors(root), 'owner':owner,
+                    'queue_id':area['queue_id'], 'repository_id':area['repo_id']}
+        D._require(job['status'] == step['status'] == 'applied' and project in plan['projects']
+                   and area['scope'] == '.' and registered['role'] == spec['role'] != 'source-maintenance'
+                   and spec['capability'] in registered['capabilities']
+                   and all(record[key] == value for key, value in expected.items()),
+                   'The applied update does not cover this registered Core area')
+        D._require(D._sha(before) and D._sha(after) and before != after
+                   and native['after'] == after
+                   and profile['project_root'] == str(root) and profile['flavor'] == native['flavor']
+                   and profile['source_version'] == native['version'] == plan['version'],
+                   'The applied update does not link the frozen and current profiles')
+        native_id = update.native_id(operation, project)
+        receipt, receipt_sha = D._read(root, f'.skill-tree/artifacts/setup-operations/{native_id}.json')
+        D._require(isinstance(receipt, dict) and isinstance(last, dict),
+                   'The native update receipt or activation journal is unavailable')
+        # Reconstruct the native guarded install request from the verified profile's
+        # release inputs. The installed maintenance bundle contains only a subset.
+        scope = {'source':profile['source_digests'], 'flavor':native['flavor'], 'selections':native.get('additions', []),
+                 'bridges':native['bridges'], 'shared_workflow':'preserve-installed-layout',
+                 'development_policy':None, 'recover_pending':True, 'recover_plugins':False,
+                 'guarded_activation_proof':job['seal']}
+        if native.get('hidden_install'):
+            scope['hidden_install'] = native['hidden_install']['after']
+        request = D._digest({'kind':'install', 'scope':scope, 'workflow_layout':receipt['workflow_layout']})
+        D._require(receipt['schema'] == 1 and receipt['kind'] == 'install'
+                   and receipt['status'] == 'completed' and receipt['stage'] == 'complete'
+                   and receipt['operation_id'] == native_id and receipt['request_sha256'] == request
+                   and receipt_sha == step['native_receipt_sha256'] and receipt['before']['profile_sha256'] == before
+                   and receipt['observed']['profile_sha256'] == after and receipt['before']['core_last_sha256'] != last_sha
+                   and last_sha == step['last_sha256'] == receipt['activation_journal_sha256'] == receipt['observed']['core_last_sha256']
+                   and last['schema'] == 1 and last['channel'] == 'core' and last['project_root'] == str(root)
+                   and last['guarded_operation'] == {'id':native_id, 'request_sha256':request}
+                   and [(row['old'], row['next']) for row in last['entries'] if row['dest'] == update.PROFILE]
+                   == [(D._digest({'':before}), D._digest({'':after}))]
+                   and not any(D._safe_path(root, '.skill-tree/installation/' + name).exists()
+                               for name in ('.journal.json', '.plugin-journal.json', '.install-lock')),
+                   'The exact native profile activation is unavailable or changed')
+        return {'operation_id':operation, 'seal':job['seal'], 'area_id':project, 'before':before, 'after':after,
+                'native_receipt_sha256':receipt_sha, 'activation_journal_sha256':last_sha}, receipt
 
     def complete_assignment(self, payload):
         D._object(payload, GUARD | {'assignment_id', 'outcome_id'}, {'publication_id', 'merge_request', 'update_operation_id'})
@@ -2190,7 +2225,7 @@ class DirectorRun:
                      else self._automatic_operation(state, spec))
         if operation is not None or 'update_operation_id' in payload:
             root = self.check_area(spec, receipt_only=True)
-            qualification['profile_transition'] = self._profile_transition(spec, root, operation)
+            qualification['profile_transition'] = self._profile_transition(spec, root, operation, state=state)
         if 'implement_all' in state:
             D._require(not integration_required, 'Managed completion uses the existing checked incorporation frontier')
             root = self._area_for_run(state, spec, **qualification)
@@ -2253,7 +2288,7 @@ class DirectorRun:
             rel, state, sha = self._load(run_id)
             _same_guard(sha, payload['expected_run_sha256'])
             if qualification:
-                D._require(self._profile_transition(spec, root, operation) == qualification['profile_transition'],
+                D._require(self._profile_transition(spec, root, operation, state=state) == qualification['profile_transition'],
                            'The applied profile transition changed during completion')
             if integration_required:
                 self.check_area(spec, approved_head=lambda _: self._integrated_completion(

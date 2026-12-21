@@ -80,3 +80,9 @@ A prior pause, blocked owner question or static exception stays in the original 
 Prefer natural completion. When the owner explicitly authorizes a forced update, inspect `update-activity` twice, confirm stable branches and queues, check live host and validation processes, and verify that no outstanding review, writer or external effect remains. Record independent observations. A candidate alone never proves inactivity.
 
 For a proven idle boundary only, supply `static` as a map from the recipient ID to an object containing the exact `checkpoint` digest, the complete list of still waiting candidate IDs in `participants` and a nonempty `evidence` description. Use `director` for the service and `project` for a standalone owner. Any drift or noncandidate blocks that exception. The coordinator checks the local records and cannot independently observe every external client. The exception grants no authority to terminate a process or to release a manual pause.
+
+## Continue a frozen Director plan across updates
+
+A later coordinated update keeps the preceding profile and activation journal in the sealed plan when a registered run still depends on the earlier release. Keep the original request records, update journals and native setup receipts until all dependent assignments finish. Each link must match the same queue, registered project, approved operation and frozen run plan. Verification starts at the installed profile and follows the original activations back to the assignment. A single verified transition from an earlier release remains valid.
+
+A missing or inconsistent link requires recovery of the original evidence. Never recreate an approval from the installed version alone. An existing pause or unanswered question retains the original continuation rules. Verification grants no permission to dispatch a task.
