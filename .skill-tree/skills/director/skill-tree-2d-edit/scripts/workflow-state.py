@@ -9290,7 +9290,10 @@ def focused_worker_brief(store, state, task, checks):
         brief['before_implemented'] = (
             'In the task checkout, run npm run sync for package changes. For canonical edits, '
             'run python3 -B .skill-tree/common/scripts/workflow-state.py manifest . --apply '
-            'and review the generated diff before implemented.')
+            'and review the generated diff. Run the trusted workflow-state.py source-preview . --names PATH ... '
+            'on exact changed files for names, prose, source digests and whitespace, including new files. '
+            'Separately run each approved test script and python3 -B .skill-tree/scripts/run-tests.py '
+            '--module test-example.py with the actual test filename to verify helper imports before implemented.')
     try:
         profile, profile_path, profile_hash = verified_recipe_profile(store,state,require_pin=True)
     except WorkerProfileAdmissionRequired as error:
@@ -10089,6 +10092,47 @@ def validate_changed_sources(store, paths):
         raise WorkflowError('Cannot verify changed source inputs: '+str(error)) from error
     if errors:
         raise WorkflowError('Source candidate failed validation:\n'+'\n'.join(errors))
+
+
+def source_preview(root, paths):
+    """Check selected working bytes against HEAD without staging or running tests."""
+    store = Store(root, allow_unselected=True, route_queue=False)
+    root = store.source_root
+    if not validates_source_inputs(store) or not (store.base / 'skill-tree.json').is_file():
+        raise WorkflowError('Source preview requires a source checkout and current manifest')
+    if not paths or len(paths) != len(set(paths)):
+        raise WorkflowError('Supply distinct repository-relative file paths with --names')
+    git = workspaces.local_git
+    if Path(workspaces.local_git_text(root, 'rev-parse', '--show-toplevel')).resolve() != root:
+        raise WorkflowError('Select the source checkout root')
+    head = workspaces.local_git_text(root, 'rev-parse', '--verify', 'HEAD')
+    for name in paths:
+        path = Path(name)
+        if (not path.parts or path.as_posix() != name or path.is_absolute() or '..' in path.parts
+                or path.parts[0] == '.git' or (root / path).resolve() != root / path):
+            raise WorkflowError('Expected an exact local source file')
+    validate_changed_sources(store, paths)
+    # Copy raw bytes to keep project filters, text conversion and external diff
+    # helpers out of this preview. The actual candidate index is checked again.
+    with tempfile.TemporaryDirectory() as temporary:
+        old, new = Path(temporary) / 'before', Path(temporary) / 'after'
+        for name in paths:
+            candidate = root / name
+            prior = git(root, 'ls-tree', '-z', head, '--', name).stdout
+            if prior and not prior.startswith((b'100644 blob ', b'100755 blob ')):
+                raise WorkflowError('Expected an ordinary source file: ' + name)
+            if not candidate.is_file():
+                if prior and not candidate.exists():
+                    continue
+                raise WorkflowError('Missing source file: ' + name)
+            oid = prior.split(b'\t', 1)[0].split()[-1].decode() if prior else None
+            old.write_bytes(git(root, 'cat-file', 'blob', oid).stdout if oid else b'')
+            new.write_bytes(candidate.read_bytes())
+            diff = git(Path(temporary), 'diff', '--no-index', '--check', '--no-ext-diff', '--no-textconv',
+                       '--', old.name, new.name, accepted=(0, 1, 2, 3))
+            if diff.returncode > 1:
+                raise WorkflowError('Check whitespace in ' + name)
+    return dict(checked=paths, head=head)
 
 
 def mark_implemented(store,payload):
@@ -14923,7 +14967,7 @@ MANIFEST_ROUTING = (
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'release-run','satisfy-prerequisite','pending-revise','record-external-delivery'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','intake-prose-preview','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'release-run','satisfy-prerequisite','pending-revise','record-external-delivery'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','source-preview','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','intake-prose-preview','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
@@ -15004,6 +15048,11 @@ def dispatch_command(args):
             store = Store(args.root, allow_unselected=True, neutral=True)
             print(dump(force_process_evidence(store, cmd, args.input, args.preview, args.receipt, args.expected_preview_sha256)), end='')
             return 0
+        if cmd == 'source-preview':
+            if args.apply or args.input or args.run_id or args.standalone or args.direct_project or args.id:
+                raise WorkflowError('Source preview accepts the task checkout and --names only')
+            print(dump(source_preview(args.root, args.names)), end='')
+            return 0
         if cmd=='workflow-error-provenance':
             if args.apply or args.input or args.run_id or args.standalone or args.direct_project:
                 raise WorkflowError('Occurrence provenance accepts a read-only exact occurrence ID')
@@ -15061,6 +15110,9 @@ def dispatch_command(args):
             if args.run_id or args.names is not None or args.id or args.apply or not args.input:
                 raise WorkflowError('Pending revision requires queue-only input without a run or other selectors')
             args.standalone=True
+        if args.standalone and cmd == 'orchestration-start':
+            raise WorkflowError('For orchestration-start omit --standalone. Use the original request context '
+                                'before intake or the registered checkout with its exact --run-id for a run.')
         if args.standalone and cmd == 'manifest':
             raise WorkflowError(MANIFEST_ROUTING)
         if args.standalone and cmd in READ_ONLY_RUN_LISTINGS and not args.run_id:

@@ -192,8 +192,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--jobs', type=int, default=min(4, os.cpu_count() or 1))
     parser.add_argument('--worker', nargs=2, metavar=('MODULE', 'RESULT'), help=argparse.SUPPRESS)
+    parser.add_argument('--module', action='append', help='Run one exact discovered filename. Repeat for more modules.')
     options = parser.parse_args()
     files = discover()
+    if options.module:
+        selected = {path.name: path for path in files}
+        if (options.worker or len(set(options.module)) != len(options.module)
+                or any(name not in selected or selected[name].is_symlink() for name in options.module)):
+            parser.error('Select distinct discovered test module filenames')
+        files = [selected[name] for name in options.module]
     if options.worker:
         name, result = options.worker
         paths = {path.name:path for path in files}
@@ -204,8 +211,13 @@ def main():
         parser.error('--jobs requires a positive integer')
     if not files:
         return summarize([], 0)
-    if options.jobs == 1:
-        suite = unittest.TestSuite(load_tests(path) for path in files)
+    if options.jobs == 1 or options.module:
+        suite = unittest.TestSuite()
+        for path in files:
+            module = load_tests(path)
+            if options.module and not module.countTestCases():
+                parser.error('No tests discovered in ' + path.name)
+            suite.addTests(module)
         result = unittest.TextTestRunner(verbosity=2).run(suite)
         return int(not result.testsRun or not result.wasSuccessful())
 

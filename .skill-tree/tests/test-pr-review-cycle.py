@@ -643,7 +643,13 @@ class ReviewCycleTests(IsolatedGitFixture):
     def test_provider_access_loss_is_a_failure_without_a_fake_result(self):
         provider=pr.GitHub('/unused','owner/repo')
         with patch.object(pr.subprocess,'run',return_value=subprocess.CompletedProcess([],1,'','private access error')):
-            with self.assertRaisesRegex(pr.ReviewError,'access or operation failed'):provider.find('feature/example','develop')
+            with self.assertRaisesRegex(pr.ReviewError, 'branch pair lookup failed') as pair:
+                provider.find('feature/example', 'develop')
+            with self.assertRaisesRegex(pr.ReviewError, 'access or operation failed') as other:
+                provider.gh('api', '--method', 'GET', 'repos/owner/repo')
+            for error in (pair, other):
+                self.assertNotIn('private access error', str(error.exception))
+
     def test_provider_creation_rechecks_after_a_lost_response(self):
         provider=pr.GitHub('/unused','owner/repo');prs=[];writes=[]
         def gh(*args):

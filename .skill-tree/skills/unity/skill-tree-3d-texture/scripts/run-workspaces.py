@@ -371,7 +371,8 @@ def project(store, state):
     if rid in registry.get('archived_runs', {}):
         raise RunError('The selected run is partially closed or released; inspect the historical result')
     if rid and rid not in registry['runs']:
-        raise RunError('Unknown run ID')
+        raise RunError('Unknown run ID. Selection is case-sensitive. Copy the exact WR- identity from runs, '
+                       'not the worktree directory name.')
     store.selected_run_id = rid
     state['active_run'] = registry['runs'].get(rid)
     if rid:
@@ -2487,6 +2488,12 @@ def task_commit_candidate(root, baseline, paths, *, recovery_head=None):
         local_git(root, '-c', no_hooks, 'read-tree', parent, index=index)
         before = task_index_selection(root, paths, index)
         local_git(root, '-c', no_hooks, 'add', '-A', '--', *paths, index=index)
+        declaration = root / '.skill-tree/config/repository.json'
+        if declaration.is_file() and json.loads(declaration.read_text()).get('role') == 'source':
+            check = local_git(root, '-c', no_hooks, 'diff', '--cached', '--check', '--no-ext-diff',
+                              '--no-textconv', parent, '--', index=index, accepted=(0, 2))
+            if check.returncode:
+                raise RunError('Fix whitespace in the scoped source candidate. Run source-preview with --names.')
         after = task_index_selection(root, paths, index)
         delta = local_git(root, 'diff', '--cached', '--name-only', '--no-renames', '-z', parent, '--', index=index).stdout
         actual = set(delta.decode().split('\0')[:-1])

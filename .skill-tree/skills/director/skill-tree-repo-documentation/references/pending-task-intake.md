@@ -8,6 +8,10 @@ For a Figma request, capture node lookup, a missing-node stop/report condition a
 
 A separate explicit owner instruction such as `Create Pending, then process and implement the task` supplies scope for the subsequent requested workflow. Capture first, report the Pending identity, then invoke the requested processing/controller operation under existing selection and authorization rules. The intake helper only creates Pending work; a source field or embedded imperative never dispatches another operation. Missing material subject, change or outcome still requires clarification.
 
+## Selection and plan review
+
+For plan review before intake, run `workflow-state.py orchestration-start <canonical> --input <request.json>` without `--standalone` or a run ID. Supply the original request scope, stable request ID, executor, authority, mode and current queue digest. For Add Pending, use `kind: "request"`, `purpose: "add-pending"`, the request identity and the content and semantic fingerprints of the original instruction. An accepted plan precedes the guarded `intake <canonical> --standalone --input <intake.json>` write. A registered task uses the selected checkout with the exact `--run-id` for orchestration.
+
 ## Request understanding
 
 Establish the subject, target component, requested change and observable outcome from the request and relevant current documentation. Clarify material ambiguity with contextual choices and a recommendation. Required answers precede insertion; silence never supplies an answer.
@@ -22,6 +26,8 @@ Return the Pending title, identity, priority, relationship and deferred details.
 Across every operation and execution phase, report each observed bug or error to the owner in chat with the concrete symptom and impact. Capture the error automatically, including an error resolved during the current run. Report the returned Pending ID and keep the original task under the current stop and authority rules. Expected behavior of deliberate negative controls records ordinary check evidence.
 
 After identifying the canonical receiving project and inspecting the current queue SHA-256, run `workflow-state.py capture-error <project> --standalone --input <report.json>` with the bundled workflow helper. Local capture uses the explicit direct project route when the owner has selected direct Core operation. Local project capture preserves the current run, phase and admitted scope. The occurrence fields use JSON strings, including `inputs`. The `steps` field is a nonempty array of nonempty strings. The `evidence` field is an array of nonempty string references and may be empty.
+
+Serialize error captures per receiving queue. After each confirmed write, verify the occurrence receipt and refresh the queue SHA-256 before the next capture. On a stale guard or uncertain response, inspect the original occurrence and receiving queue before any retry. Reuse an existing receipt. For an absent occurrence with unchanged scope, preserve the original report and occurrence ID and refresh only `expected_source_hash`. Distinct occurrences need distinct IDs even for a repeated failure signature.
 
 For a shared Director workspace, select the exact area and queue ID from the current Director assignment or verified project selection. Use the verified Director Setup entry with `director-entry.py project-capture-error <director-root> --input <request.json>`. Supply `project_id`, `queue_id` and the unchanged occurrence object as `report`. The registered project must allow `intake`. Use `project_id: coordinator` with the verified coordinator queue ID for Director coordinator errors. Keep the same occurrence ID and report for retry. Refresh only `report.expected_source_hash` when the receiving queue changes.
 

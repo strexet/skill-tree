@@ -49,11 +49,18 @@ class DeliverySigningTests(unittest.TestCase):
         workspace_fixture.assert_fixture_signing_isolated(self, LocalDeliveryTests)
 
 
+def grouped_source(method):
+    """Include the common file and navigation in the original fixture commit."""
+    method.grouped_source = True
+    return method
+
+
 class LocalDeliveryTests(unittest.TestCase):
     # Reuse real controller intake, check, completion and Git setup without
     # inheriting unrelated unittest methods.
-    def setUp(self):
-        fixture_set_up(self)
+    def setUp(self, *, grouped=False):
+        method = getattr(self, self._testMethodName, None)
+        fixture_set_up(self, grouped=grouped or getattr(method, "grouped_source", False))
         self.git(self.root, 'config', 'merge.verifySignatures', 'false')
 
     call = fixture.call
@@ -1501,6 +1508,7 @@ class LocalDeliveryTests(unittest.TestCase):
         self.assertEqual(own.read_text(),'unstaged target work\n')
         self.assertEqual(self.git(self.remote,'show-ref'),self.remote_before)
 
+    @grouped_source
     def test_policy_implement_all_leaves_reviewed_commits_on_source(self):
         self.start_reviewed_controller('all',deps=True)
         first=self.accept_scoped_source(self.dependency)
