@@ -1674,6 +1674,62 @@ def response(row):
             'resumed': sorted(row['continued']), **({'error': row['error']} if row.get('error') else {})}
 
 
+def inspect_request(root, operation):
+    """Read the last durable step, even while the coordinator owns the writer lock."""
+    row = load_control(root, operation)
+    if row['phase'] not in ('installing', 'reverting'):
+        return response(row)
+    job = journal(root, operation)
+    # A cancellation or final verification can cross the two atomic reads.
+    latest = load_control(root, operation)
+    if latest['digest'] != row['digest']:
+        require(latest['scope'] == row['scope'] and latest['seal'] == row['seal'], 'The update request changed')
+        if latest['phase'] not in ('installing', 'reverting'):
+            return response(latest)
+        row = latest
+    plan, selection = job['plan'], row['selection']
+    keys = [rec['id'] for rec in plan['recipients']]
+    owners = [rec for rec in plan['recipients'] if rec['kind'] != 'worktree']
+    require(plan['coordinated'] and job['seal'] == row['seal'] and job['revision'] == plan['revision']
+            and plan['projects'] == selection['request']['projects']
+            and len(owners) == len(selection['owners']) and len(keys) == len(set(keys))
+            and set(keys) == job['steps'].keys() == plan['native'].keys()
+            and all(all(rec[k] == owner[k] for k in ('id', 'kind', 'root', 'device', 'inode'))
+                    and plan['native'][rec['id']]['before'] == owner['installed']
+                    for rec, owner in zip(owners, selection['owners'])),
+            'The step journal does not match the requested installations')
+
+    # Installation walks forward. Restoration walks backward, including untouched
+    # recipients. At most one step can be in flight, with no later applied steps.
+    order = {'applied': 0, 'applying': 1, 'rolling-back': 1, 'prepared': 2, 'rolled-back': 3}
+    ranks = []
+    for key in keys:
+        step = job['steps'][key]
+        object_fields(step, ('status',), ('last_sha256', 'native_receipt_sha256', 'rollback_generation'))
+        stage = step['status']
+        native_plan = plan['native'][key]
+        require(stage in order and all(v is None or D._sha(v) for k, v in step.items() if k != 'status')
+                and (stage != 'prepared' or len(step) == 1)
+                and (stage != 'applied' or native_plan['before'] == native_plan['after']
+                     or D._sha(step.get('native_receipt_sha256')) and D._sha(step.get('last_sha256')))
+                and (stage != 'rolling-back' or D._sha(step.get('rollback_generation'))),
+                'Invalid recorded installation step')
+        ranks.append(order[stage])
+    status = job['status']
+    restoring = any(step['status'] == 'rolling-back' for step in job['steps'].values())
+    require(ranks and ranks == sorted(ranks) and ranks.count(1) <= 1
+            and (not restoring or 2 not in ranks)
+            and (status == 'prepared' and set(ranks) == {2}
+                 or status == 'applying' and 3 not in ranks and not restoring
+                 or status == 'applied' and set(ranks) == {0}
+                 or row['phase'] == 'reverting' and (status == 'rolling-back'
+                                                    or status == 'rolled-back' and set(ranks) == {3})),
+            'The recorded installation stages are inconsistent')
+    # Only the request can report completion after verification and readmission.
+    result = {**row.get('result', {}), **summary(job), 'activation_status': status}
+    return response({**row, 'result': result})
+
+
 def signal_owners(root, row, *, cancel=False):
     for owner in row['selection']['owners']:
         path = Path(owner['root'])
@@ -1902,7 +1958,7 @@ def automatic(action, directory, request):
     direct = control_file(selected, operation)
     root = selected if request.get('standalone') or direct.exists() else service_root(directory, None if start else operation)
     if action == 'update-inspect':
-        return response(load_control(root, operation))
+        return inspect_request(root, operation)
     path = control_file(root, operation)
     require(start or path.exists(), 'Select an existing request')
     with coordinator(root):

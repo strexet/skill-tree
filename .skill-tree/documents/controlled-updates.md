@@ -69,7 +69,7 @@ An optional caller-generated `operation_id` consists of `DU-` and a lowercase UU
 
 Use the same entry and root with one of the following commands. Supply a JSON object containing the exact `operation_id` via `--input`. The request receipt resides under `.skill-tree/artifacts/director/package-updates/<operation_id>/request.json`. A waiting owner also records the ID in `.skill-tree/.update-request.json`.
 
-- `update-inspect` reads the last saved report without changing the operation.
+- `update-inspect` reads the last saved report without changing the operation. During installation and rollback the command reads the matching sealed journal without acquiring the coordinator lock. The response includes `activation_status` and the last durable step for each project and required worktree. A step marked `applying` can include writes awaiting confirmation. A step marked `applied` still requires final checks. Only the overall `completed` status confirms a successful update. An inconsistent journal requires inspection of the original evidence.
 - `update-resume` continues the original wait or verifies and recovers the original installation. A timeout of zero returns immediately from an outstanding wait. The default wait lasts one hour. A timeout retains the barrier and requires an explicit retry or cancellation.
 - `update-cancel` releases owned pauses before activation. During installation, cancellation first restores and verifies all affected generations. A failed restoration retains the barrier. After successful activation and the start of profile admission, finish admission with `update-resume`.
 
