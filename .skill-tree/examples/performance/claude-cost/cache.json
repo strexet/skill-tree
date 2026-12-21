@@ -1,0 +1,131 @@
+{
+  "activation": false,
+  "base": "367b1a32027b6114166bb0628c63b409b18a9563",
+  "command": "cache",
+  "inputs": {
+    "cost-ledger": "0eba1ee2dec9996184518ac38546bc642cf58e99068bcf2cc5aa215a2c625f84"
+  },
+  "limits": [
+    "Aggregate evidence only. No default changes. Missing observations cannot authorize adoption.",
+    "Repriced 1389 original Claude CLI receipts including 300 streams. Times are elapsed client observations. USD denotes observed list usage, not subscription or labor cost. Archived samples overlap other reports. No automatic rollout.",
+    "Contrast includes prefix and timing differences. Cold group and wide-low group have the same case IDs. No observed provider TTL switch. First and resumed turn times in the two-project probe are separate. No inferred cost of recovery or production savings."
+  ],
+  "module": "2be9a145e052d38a3ea125f260b642ccf5fba3b0652e16dcf446c4e875db40e9",
+  "observations": {
+    "ledger_counts": {
+      "reads": 5454842,
+      "writes_1h": 13620766,
+      "writes_5m": 0
+    },
+    "observed_contrast": 6.001782143338203,
+    "paired": [
+      {
+        "arm": "wide-low",
+        "correct": 21,
+        "effort": "low",
+        "model": "sonnet-5-5",
+        "n": 21,
+        "p50_seconds": 2.9925,
+        "p95_seconds": 5.1667,
+        "reads": 74198,
+        "usd": 0.0579078,
+        "warm_starts": 21,
+        "workload": "archived reconstruction",
+        "writes_1h": 966,
+        "writes_5m": 0
+      },
+      {
+        "arm": "cold",
+        "correct": 21,
+        "effort": "low",
+        "model": "sonnet-5-5",
+        "n": 21,
+        "p50_seconds": 3.3989,
+        "p95_seconds": 5.3983,
+        "reads": 0,
+        "usd": 0.34755,
+        "warm_starts": 0,
+        "workload": "archived reconstruction",
+        "writes_1h": 75374,
+        "writes_5m": 0
+      }
+    ],
+    "recovery_usd": null,
+    "ttl_effect": null,
+    "two_project_resume_haiku": [
+      {
+        "changed": false,
+        "cli_cumulative_usd": 0.000496,
+        "counters": [
+          2,
+          0,
+          2459,
+          0,
+          8
+        ],
+        "effective_tools": 0,
+        "incremental_usd": 0.000496,
+        "passed": true,
+        "project": "one",
+        "sec": 1.79524,
+        "turn": 1,
+        "write_attempt": false
+      },
+      {
+        "changed": false,
+        "cli_cumulative_usd": 0.00061929,
+        "counters": [
+          2,
+          0,
+          130,
+          2459,
+          145
+        ],
+        "effective_tools": 0,
+        "incremental_usd": 0.00012329,
+        "passed": true,
+        "project": "one",
+        "sec": 2.51731,
+        "turn": 2,
+        "write_attempt": true
+      },
+      {
+        "changed": false,
+        "cli_cumulative_usd": 0.0004958,
+        "counters": [
+          2,
+          0,
+          2458,
+          0,
+          8
+        ],
+        "effective_tools": 0,
+        "incremental_usd": 0.0004958,
+        "passed": true,
+        "project": "two",
+        "sec": 2.05982,
+        "turn": 1,
+        "write_attempt": false
+      },
+      {
+        "changed": false,
+        "cli_cumulative_usd": 0.00064658,
+        "counters": [
+          2,
+          0,
+          130,
+          2458,
+          200
+        ],
+        "effective_tools": 0,
+        "incremental_usd": 0.00015078,
+        "passed": true,
+        "project": "two",
+        "sec": 3.5514,
+        "turn": 2,
+        "write_attempt": true
+      }
+    ]
+  },
+  "schema": 1
+}
