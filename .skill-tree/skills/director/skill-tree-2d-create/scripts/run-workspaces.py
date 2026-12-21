@@ -2554,7 +2554,7 @@ def task_review_identity(baseline, candidate, task_content):
 
 
 def create_task_commit(root, baseline, candidate, task_id, title, trailers=(), *, body=''):
-    signing=local_git_policy(root, merge=False, signed=True, scoped_paths=candidate['paths'])
+    signing=local_git_policy(root, merge=False, signed=True, scoped_paths=candidate.get('paths', ()))
     if hidden_install(root) is None:
         trailers = [f'Skill-Tree-Task: {task_id}', *trailers]
     else:

@@ -19,7 +19,7 @@
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/decision-orchestration.py": "382ad333e6ad06cebeed37248d252de1a72caa258b99738127263bd1c6a229a9",
-    "scripts/run-workspaces.py": "c4d711b137809e2d2c3e793f764c20bb94a40d47624f6d4730d7d928da09244a",
+    "scripts/run-workspaces.py": "0e08bf0364ddfce2752b856d1596e0c445acd69ef6570a80b2bfb6738338078f",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/whats-next.py": "a0d071b1aecbaf38cceddfbb700a8fd3400d03f0e7ea8002178f9852966926a6",
     "scripts/workflow-state.py": "d1cef6cb26eb20f64fa9cc5f71cff2fa22092f863541a5196e2d20480995dbe7"

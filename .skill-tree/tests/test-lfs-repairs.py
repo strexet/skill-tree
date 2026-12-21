@@ -45,6 +45,13 @@ class HookTests(unittest.TestCase):
         self.assertEqual(self.hook.read_bytes(), self.stock)
         self.assertFalse((self.root/'unexpected-hook-effect').exists())
 
+    def test_tree_only_commit_does_not_allow_the_lfs_exception(self):
+        proposal = self.candidate()
+        with self.assertRaisesRegex(ws.RunError, 'executable Git hook: post-commit'):
+            self.create({'tree': proposal['tree']})
+        self.assertEqual(self.case.call(self.root, 'rev-parse', 'HEAD'), self.base['head'])
+        self.assertFalse((self.root/'unexpected-hook-effect').exists())
+
     def test_hook_and_attributes_are_rechecked_before_writes(self):
         proposal = self.candidate()
         self.hook.write_bytes(self.stock + b'# custom\n')
