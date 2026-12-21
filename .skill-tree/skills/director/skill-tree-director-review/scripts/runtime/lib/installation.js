@@ -181,9 +181,23 @@ function withdrawnRun(run){
   &&Object.keys(receipts).length>0&&Object.keys(receipts).length===Object.keys(refs).length
   &&Object.entries(receipts).every(([id,sha])=>Object.hasOwn(refs,id)&&/^[a-f0-9]{64}$/.test(sha));
 }
+// Match retired_unmerged_run in run-workspaces.py. A closed PR alone has no durable delivery.
+function retiredPublication(run){
+ const d=run.delivery,cleanup=d.worktree_cleanup,scope=cleanup?.attempt?.scope,archive=scope?.archive;
+ const sha=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
+ const successor=scope?.disposition==='closed'&&d.status==='superseded'
+  &&d.superseded_by!==null&&typeof d.superseded_by==='object'&&!Array.isArray(d.superseded_by);
+ return run.phase==='completed'&&d.implementation==='completed'&&run.workspace_state==='removed'
+  &&cleanup?.status==='removed'&&d.order_completed===false&&d.merge_commit==null&&scope?.merge_commit==null
+  &&sha(archive?.request_sha256)&&(archive.kind==='remote'||archive.kind==='bundle'&&sha(archive.sha256))
+  &&(scope.disposition===d.status||successor);
+}
 function unfinishedRun(run){
  if(!run||withdrawnRun(run))return false;
  const delivery=run.delivery||{},authorization=delivery.authorization||{};
+ if(delivery.implementation==='cancelled'&&run.phase==='cancelled'&&run.cancellation
+    &&typeof run.cancellation==='object'&&!Array.isArray(run.cancellation)&&Object.keys(run.cancellation).length)return false;
+ if(['closed','superseded'].includes(delivery.status))return !retiredPublication(run);
  if(delivery.status==='externally-merged'){
   const tasks=run.completed_ids,records=delivery.external_deliveries;
   return !(run.phase==='completed'&&delivery.implementation==='completed'&&delivery.order_completed===true

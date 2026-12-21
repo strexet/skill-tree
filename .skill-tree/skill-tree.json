@@ -8739,7 +8739,7 @@
     ".skill-tree/lib/director-routing-bridge.js": "763832a17d1beb1447d35e05f8b0c72b54b501ae9c56ca1ddbc56cef4ffd56fd",
     ".skill-tree/lib/director-workspace.js": "6ea9b96155e87c82dcb6d37d8c43b61b772ae6f61bc08e213517a99f8873160d",
     ".skill-tree/lib/execution-bindings.js": "4087f0855eac260dc7ec4008be24015b3645ac7f53e11b3f7f7eccab5434a852",
-    ".skill-tree/lib/installation.js": "f37b71d2e9e3447f6539fc3151f083c3d70a573b49462a643828701c7e88d7fc",
+    ".skill-tree/lib/installation.js": "742d374f7e324a6cc2f81fe0e90d7720d8dd823b2bb6eaa0d15d9da408bec34d",
     ".skill-tree/lib/plugin-acquisition.js": "2958d2d00fbbcd7b0876a790c87374eb91bb072bde34878554b13258b5411aab",
     ".skill-tree/lib/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
     ".skill-tree/lib/plugin-catalog.js": "b1af4b99b6b9b1fa1afe6a78a6d1dc5101307ebff6b2533cb7ce4ac267bb761d",
