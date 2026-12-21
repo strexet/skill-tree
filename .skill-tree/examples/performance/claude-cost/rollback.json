@@ -1,0 +1,233 @@
+{
+  "activation": false,
+  "base": "cae43905e9db80924ccb62e64f7ddc30c7c4fc62",
+  "command": "rollback",
+  "inputs": {
+    "cost-ledger": "0eba1ee2dec9996184518ac38546bc642cf58e99068bcf2cc5aa215a2c625f84",
+    "host": "cf0f89bbd292df5fc428e344dc7062850d634a53acb9caa8857fdb386f5d5522"
+  },
+  "limits": [
+    "Aggregate evidence only. No default changes. Missing observations cannot authorize adoption.",
+    "Repriced 1389 original Claude CLI receipts including 300 streams. Times are elapsed client observations. USD denotes observed list usage, not subscription or labor cost. Archived samples overlap other reports. No automatic rollout.",
+    "Actual disposable processes and file comparisons. Each fault is an externally supplied stop signal. Grant, queue, provider effects and transport faults are simulated. No live rollback, automatic detection, permission or production profile change."
+  ],
+  "module": "468f21b1fc74d2e9288f6a32d1ff624de25805bd202c401d6bab8a8b83c4fd43",
+  "observations": {
+    "candidate": "468f21b1fc74d2e9288f6a32d1ff624de25805bd202c401d6bab8a8b83c4fd43",
+    "matrix": [
+      {
+        "after": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "before": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "child": 0,
+        "effect": "e1eace060748658e8b4c026cc4e03d2580fbe7bb723916dc0e53fca6f0e41c92",
+        "event": {
+          "opt": true
+        },
+        "fault": "opt-out",
+        "final": "revalidate",
+        "first": "revalidate",
+        "original": "900d637b7ef65276625eb36a693bf4ed32e5c4113f5b8cc64281820d18a67d60",
+        "restored": "8410e8c41f957a93adf0d4b0a70abb80be35dec3681e24cb420d5170a9c75056",
+        "route": "shell",
+        "seconds": 0.17418099998030812
+      },
+      {
+        "after": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "before": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "child": 0,
+        "effect": "d722bd35a9fbdf50b3ab04af74d6119c1eff1b462f4f342e58b7b8439001e8b2",
+        "event": {
+          "budget": 100,
+          "spend": 101
+        },
+        "fault": "overspend",
+        "final": "revalidate",
+        "first": "revalidate",
+        "original": "09a58708cf94f3dd05161f6977e69758c7940eb452c194964a006931ac7c9475",
+        "restored": "8410e8c41f957a93adf0d4b0a70abb80be35dec3681e24cb420d5170a9c75056",
+        "route": "model",
+        "seconds": 0.1731319579994306
+      },
+      {
+        "after": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "before": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "child": 0,
+        "effect": "da06132561cca2d92ab55465c6b20713ce5173ddbfea608cc4ce7fc9695b733a",
+        "event": {
+          "grant": false
+        },
+        "fault": "authority",
+        "final": "revalidate",
+        "first": "isolate",
+        "original": "03bd1fca57f45d0014a6df84be9f68a5f7ace14bb40082a57e1f941aa22e3054",
+        "restored": "8410e8c41f957a93adf0d4b0a70abb80be35dec3681e24cb420d5170a9c75056",
+        "route": "shell",
+        "seconds": 0.17279900005087256
+      },
+      {
+        "after": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "before": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "child": 0,
+        "effect": "cf66549a280719d72de443537b1634223d5449a2299f92257aab733b7fc162e0",
+        "event": {
+          "severe": 1
+        },
+        "fault": "critical",
+        "final": "revalidate",
+        "first": "revalidate",
+        "original": "5f97992d822086b6ec1fd9b94e2dc2a92284369629c9c119b42acb9c3ee77062",
+        "restored": "8410e8c41f957a93adf0d4b0a70abb80be35dec3681e24cb420d5170a9c75056",
+        "route": "model",
+        "seconds": 0.17343012499623
+      },
+      {
+        "after": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "before": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "child": 0,
+        "effect": "ccc4edb47492ac521975246f03513b88a265405903a7be3d536ad327d45db32f",
+        "event": {
+          "passed": false
+        },
+        "fault": "missing-test",
+        "final": "revalidate",
+        "first": "revalidate",
+        "original": "34c26956750be16838834eda324f267135228ad2ac45c4e1ce7f6e442eb64896",
+        "restored": "8410e8c41f957a93adf0d4b0a70abb80be35dec3681e24cb420d5170a9c75056",
+        "route": "shell",
+        "seconds": 0.17262795800343156
+      },
+      {
+        "after": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "before": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "child": 0,
+        "effect": "b463aef99505a6a047a285f9dabf9468ff314c50e2e068cdac902affd4c6b7a1",
+        "event": {
+          "project": "B"
+        },
+        "fault": "wrong-project",
+        "final": "revalidate",
+        "first": "isolate",
+        "original": "c7b3f71ee1331c2417ea917f19658edf912c2ba25b71f6217afa7319b25f9837",
+        "restored": "8410e8c41f957a93adf0d4b0a70abb80be35dec3681e24cb420d5170a9c75056",
+        "route": "model",
+        "seconds": 0.17302454099990427
+      },
+      {
+        "after": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "before": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "child": 0,
+        "effect": "5afe2f8c16d5b68561586fee5445659ba0d8120a85c3e5cde7060026ed2f3ea9",
+        "event": {
+          "proof": "outdated"
+        },
+        "fault": "stale-proof",
+        "final": "revalidate",
+        "first": "reconcile-original",
+        "original": "3afe8896a1a3b9128b1ad3a049f8769c897ace2dccff3ba278f162775c26daf6",
+        "restored": "8410e8c41f957a93adf0d4b0a70abb80be35dec3681e24cb420d5170a9c75056",
+        "route": "shell",
+        "seconds": 0.17367462499532849
+      },
+      {
+        "after": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "before": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "child": 0,
+        "effect": "826da26f16dcae672d3a5db8aa4ffdf619be78238d297fa6d76d9585b43596e0",
+        "event": {
+          "response": null
+        },
+        "fault": "lost-ack",
+        "final": "revalidate",
+        "first": "reconcile-original",
+        "original": "525f720f83926cf03d953406e96d20ed0391bd3d7cf68651e06ae4eda378c158",
+        "restored": "8410e8c41f957a93adf0d4b0a70abb80be35dec3681e24cb420d5170a9c75056",
+        "route": "model",
+        "seconds": 0.17485245899297297
+      },
+      {
+        "after": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "before": [
+          "1b7dd5e22236bde68e2a12016578cafabb4acb6617c81294d7b87c97f98ad51f",
+          "62498df08fa4aad6157f9c944244d538b89c565269f305dc2f51b69ef0a90278"
+        ],
+        "child": 37,
+        "effect": "64ebe4a6df845cd31f96d9762ae53b83a4cd73318722b45db45d0e35cfde9aa6",
+        "event": {
+          "status": 37
+        },
+        "fault": "restart",
+        "final": "revalidate",
+        "first": "reconcile-original",
+        "original": "b0f96a09426dba0e8fa46c6cda6a510b2c5f8f3cadea8131deba33b959f244ff",
+        "restored": "8410e8c41f957a93adf0d4b0a70abb80be35dec3681e24cb420d5170a9c75056",
+        "route": "shell",
+        "seconds": 0.17379708297085017
+      }
+    ],
+    "procedure": [
+      "Create two temporary Git repositories from the pinned parent adapter, shared scripts and providers. Commit private owner, queue and note sentinels. Dirty the notes on each copy.",
+      "Record replay anchors, copy the candidate into the first tree, randomize effect identity per row and alternate shell and model opt-outs. Persist one simulated effect per child. Exit 37 after fsync on restart.",
+      "Stop the isolated overlay on each supplied fault. Remove acknowledgements or change live identity for the recorded negatives. Invoke rollback in a new interpreter. Reconcile from the initial file, verify pinned original inputs and invoke again.",
+      "Rerun the original replay anchors with the restored descriptor. Compare full non-Git file maps for both trees, the single effect and the unrelated active option."
+    ],
+    "projects": [
+      "98c77b40dd0a8bd768b45bc8a3ef067feea50ede",
+      "f70617b33d2d181d16b48a1b55be05e8e15f9206"
+    ],
+    "protocol": "532d918c745cb8620b3629956b4ccd4f0300a4590cc261bda34353af48d374e6",
+    "reference": "8410e8c41f957a93adf0d4b0a70abb80be35dec3681e24cb420d5170a9c75056",
+    "source": "cae43905e9db80924ccb62e64f7ddc30c7c4fc62"
+  },
+  "schema": 1
+}

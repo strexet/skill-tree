@@ -1,0 +1,154 @@
+{
+  "activation": false,
+  "base": "cbe04cba31b4fe60cc6578d56a720755e5118ec1",
+  "command": "qualification",
+  "inputs": {
+    "cohort": "f3f71de89381dac67df5a86dcf89b807b9cdd8345c76552e6f4778ae05826da4",
+    "cost-ledger": "0eba1ee2dec9996184518ac38546bc642cf58e99068bcf2cc5aa215a2c625f84",
+    "pilot_receipts": "27fca56d80b4fd1d5e9184e81b380202f9c4099353f8499372282e9a970622ad",
+    "pilot_report": "2a211090b4612a65bf6eb8b27bd10ec02de0842b4ce8a1e3007717326319e20c",
+    "preregistration": "8dddfd59e2e5e2ee8faf3ef44f7fb2b4289f16822287a21600e6881be8c8def2"
+  },
+  "limits": [
+    "Aggregate evidence only. No default changes. Missing observations cannot authorize adoption.",
+    "Repriced 1389 original Claude CLI receipts including 300 streams. Times are elapsed client observations. USD denotes observed list usage, not subscription or labor cost. Archived samples overlap other reports. No automatic rollout.",
+    "No production recommendation. One independent approval of an invalid control response rejected the study. A different verbose verdict failed the exact acceptance rule. All numeric suffixes were correct. The candidate itself has insufficient evidence.",
+    "Six observed assignments, ten stopped. Four original acceptances are immature. No return rate can be inferred. First assignment time includes collector recovery. Report wall and client times separately. Unknown actual subscription, monthly invoice, labor, production speed and production quality.",
+    "Only three pairs from two source clusters. In a paired bootstrap draw with only the failed control tasks the cost per acceptance is undefined. No finite confirming bounds. Independent zero-event examples cannot substitute for cluster power.",
+    "The only long checkpoint generated nearly all observed gross savings. Per-accepted prices are highly sensitive to the control rejection. The earlier mixed projection and this paired subset have different units, windows and eligibility. No pooling or extrapolation.",
+    "The source evidence concerns opt-in measurements only. No production changes, automatic rechecks or future authorizations."
+  ],
+  "module": "3b6b1b77e5533c587e7b0b9ba4a2f43dda0e4637527e172e0371704ce04d3b57",
+  "observations": {
+    "all_observed_due_utc": "2026-12-28T11:06:54.782000+00:00",
+    "cutoff_utc": "2026-12-21T11:07:00.845000+00:00",
+    "earliest_followup_utc": "2026-12-28T11:06:37.423000+00:00",
+    "gross": {
+      "client_median_ms": [
+        6016,
+        4916
+      ],
+      "client_p95_ms": [
+        6606,
+        7023
+      ],
+      "ratio": 1.5975968818972701,
+      "residual_factor_for_100_on_same_subset": 62.594013003607174,
+      "saving_fraction": 0.37405986996392826,
+      "token_ratio": 1.5642289170119834,
+      "tokens_saved": 10076,
+      "usd_saved": "0.0807400"
+    },
+    "inputs_for_replay": {
+      "as_of": 1797851220845,
+      "cache_verified": false,
+      "cohort": "f3f71de89381dac67df5a86dcf89b807b9cdd8345c76552e6f4778ae05826da4",
+      "controls_verified": false,
+      "followup": [],
+      "power_verified": false
+    },
+    "next_evidence": [
+      "Require deterministic schema validation even after independent review. Preflight the collector on malformed responses. Use new untouched paired tasks for a new comparison.",
+      "Test selected complete fields on long observations, preserve exact expansion and isolate both initial cache states. Keep short outputs intact. Measure full independent review overhead separately.",
+      "Retain failed work, actual seven-day returns and repair cost, project clusters and an independent billing reconciliation. No branch or model may skip mandatory validation."
+    ],
+    "prior_scenario": {
+      "baseline": 2926.1283028,
+      "further_factor": 85.04411936549633,
+      "mixed": {
+        "break_even_extra": 437.62825617919634,
+        "pct": 14.955880634503682,
+        "usd": 2488.5000466208035
+      },
+      "target": "29.26"
+    },
+    "result": {
+      "activate": false,
+      "all_due_ms": 1798456014782,
+      "arms": {
+        "focus": {
+          "accepted": 3,
+          "final": 3,
+          "first": 3,
+          "median": 4995,
+          "observed": 3,
+          "p95": 7069,
+          "per_accepted": "0.04503593333333333333333333333",
+          "repairs": "0",
+          "returns": 0,
+          "usd": "0.1351078"
+        },
+        "full": {
+          "accepted": 1,
+          "final": 1,
+          "first": 2,
+          "median": 6060,
+          "observed": 3,
+          "p95": 46819,
+          "per_accepted": "0.2158478",
+          "repairs": "0",
+          "returns": 0,
+          "usd": "0.2158478"
+        }
+      },
+      "as_of": 1797851220845,
+      "assigned": 16,
+      "cohort": "f3f71de89381dac67df5a86dcf89b807b9cdd8345c76552e6f4778ae05826da4",
+      "comparisons": {
+        "focus": {
+          "bounds": null,
+          "decision": "rejected",
+          "evaluated": 1,
+          "point": {
+            "final": -0.6666666666666666,
+            "first": -0.3333333333333333,
+            "median": -0.1757425742574258,
+            "p95": -0.8490142890706764,
+            "saving": 0.791353289987976
+          },
+          "reasons": [
+            "hard failure",
+            "missing assignments",
+            "incomplete follow-up",
+            "too few clusters",
+            "power_verified",
+            "cache_verified",
+            "controls_verified",
+            "unidentified interval"
+          ]
+        }
+      },
+      "decision": "rejected",
+      "earliest_ms": 1798455997423,
+      "final_provisional": true,
+      "illustration": {
+        "eleven": 0.2384041903808527,
+        "minimum": [
+          99,
+          299
+        ]
+      },
+      "incomplete": 4,
+      "intervals": "paired hierarchical percentile, one-sided 95%",
+      "late": [],
+      "pairs": 3,
+      "planned_draws": 4000,
+      "projects": 2,
+      "rollback": "d64c451d7485a07940a5f9c968fd43223603b28cbb9b14a22f2bb14b38d4ec74",
+      "unobserved": 10
+    },
+    "verdicts": {
+      "focus": "insufficient, locked comparison rejected",
+      "full": "format failure accepted by reviewer",
+      "other": {
+        "core, graph, transitions, events and resume": "No established end-to-end effects on current controller and recovery obligations.",
+        "history and review": "New unsafe decisions. No omission of complete independent review.",
+        "mcp and tools": "Insufficient prior coverage, a new unsafe approval, no blanket removal.",
+        "models and correction": "Insufficient independently mature quality estimates for full workload.",
+        "publication": "No reuse of live delivery evidence in a sealed read-only comparison.",
+        "startup and cache": "Different start conditions and no controlled TTL or nested plugin fidelity."
+      }
+    }
+  },
+  "schema": 1
+}
