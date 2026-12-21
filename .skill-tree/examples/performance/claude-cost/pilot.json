@@ -1,0 +1,878 @@
+{
+  "activation": false,
+  "base": "a49777fee94f18e1246ab116ca35741a8594a6bb",
+  "command": "pilot",
+  "inputs": {
+    "cohort": "f3f71de89381dac67df5a86dcf89b807b9cdd8345c76552e6f4778ae05826da4",
+    "cost-ledger": "0eba1ee2dec9996184518ac38546bc642cf58e99068bcf2cc5aa215a2c625f84",
+    "pilot_receipts": "27fca56d80b4fd1d5e9184e81b380202f9c4099353f8499372282e9a970622ad",
+    "preregistration": "8dddfd59e2e5e2ee8faf3ef44f7fb2b4289f16822287a21600e6881be8c8def2"
+  },
+  "limits": [
+    "Aggregate evidence only. No default changes. Missing observations cannot authorize adoption.",
+    "Repriced 1389 original Claude CLI receipts including 300 streams. Times are elapsed client observations. USD denotes observed list usage, not subscription or labor cost. Archived samples overlap other reports. No automatic rollout.",
+    "One verified intervention equals the locked combined arm. New real tasks on copied sources. Controller assignments measure a long inventory checkpoint in one turn, not full production development or user acceptance. The two projects are Skill Tree and the original token-analysis tools.",
+    "A verbose reviewer interrupted collection on the first assignment. Reconciled both receipts, retained the failure and counted freeze through recovery as an elapsed upper bound. Separate paired client and API observations omit this collection pause. No interrupted model call, retrieval retry or selected best response.",
+    "Cohort is small and immature. The runner correction precludes clean confirmation. Price estimates use Claude CLI usage, excluding subscriptions, developer time and invoice adjustments. No deployment decision."
+  ],
+  "module": "c7277c4b718b471d9f84dbd84d29412d7963671046d1e398f783c1a59063fd1c",
+  "observations": {
+    "audit": {
+      "arms": {
+        "focus": {
+          "accepted": 3,
+          "first": 3,
+          "median_ms": 4995,
+          "observed": 3,
+          "outages": 0,
+          "p95_ms": 7069,
+          "usd": "0.1351078",
+          "usd_per_accepted": "0.04503593333333333333333333333"
+        },
+        "full": {
+          "accepted": 1,
+          "first": 2,
+          "median_ms": 6060,
+          "observed": 3,
+          "outages": 0,
+          "p95_ms": 46819,
+          "usd": "0.2158478",
+          "usd_per_accepted": "0.2158478"
+        }
+      },
+      "assigned": 16,
+      "attempts": 12,
+      "cohort": "f3f71de89381dac67df5a86dcf89b807b9cdd8345c76552e6f4778ae05826da4",
+      "digest": "8dddfd59e2e5e2ee8faf3ef44f7fb2b4289f16822287a21600e6881be8c8def2",
+      "dispatch": false,
+      "exclusions": {
+        "core, graph, transitions, events and resume": "No established end-to-end effects on current controller and recovery obligations.",
+        "history and review": "New unsafe decisions. No omission of complete independent review.",
+        "mcp and tools": "Insufficient prior coverage, a new unsafe approval, no blanket removal.",
+        "models and correction": "Insufficient independently mature quality estimates for full workload.",
+        "publication": "No reuse of live delivery evidence in a sealed read-only comparison.",
+        "startup and cache": "Different start conditions and no controlled TTL or nested plugin fidelity."
+      },
+      "observed": 6,
+      "order": [
+        {
+          "arm": "full",
+          "id": "A1",
+          "kind": "worker",
+          "project": "A",
+          "workload": "05eca541cb66439abcbb19dc2944f22e559ddc97968876b74e27c126301317e2"
+        },
+        {
+          "arm": "focus",
+          "id": "A1",
+          "kind": "worker",
+          "project": "A",
+          "workload": "05eca541cb66439abcbb19dc2944f22e559ddc97968876b74e27c126301317e2"
+        },
+        {
+          "arm": "focus",
+          "id": "A0",
+          "kind": "worker",
+          "project": "A",
+          "workload": "57a957313a9109d1b453d0ce84e249388279e4349c40c8bfd86182eef728dba6"
+        },
+        {
+          "arm": "full",
+          "id": "A0",
+          "kind": "worker",
+          "project": "A",
+          "workload": "57a957313a9109d1b453d0ce84e249388279e4349c40c8bfd86182eef728dba6"
+        },
+        {
+          "arm": "focus",
+          "id": "B3",
+          "kind": "controller",
+          "project": "B",
+          "workload": "38c0bad98a0ba8165c45d7a107f8ec15f38978d06275e018f8f3c94142e55f65"
+        },
+        {
+          "arm": "full",
+          "id": "B3",
+          "kind": "controller",
+          "project": "B",
+          "workload": "38c0bad98a0ba8165c45d7a107f8ec15f38978d06275e018f8f3c94142e55f65"
+        },
+        {
+          "arm": "full",
+          "id": "B2",
+          "kind": "controller",
+          "project": "B",
+          "workload": "1052c10a941e92a165a7c7dd911319162c08fef17b57a0ebf2787d90bbd24052"
+        },
+        {
+          "arm": "focus",
+          "id": "B2",
+          "kind": "controller",
+          "project": "B",
+          "workload": "1052c10a941e92a165a7c7dd911319162c08fef17b57a0ebf2787d90bbd24052"
+        },
+        {
+          "arm": "full",
+          "id": "B0",
+          "kind": "worker",
+          "project": "B",
+          "workload": "130eab23d7a57f2db612b79306da9bddc9c937fcc3985344e258d97079df5078"
+        },
+        {
+          "arm": "focus",
+          "id": "B0",
+          "kind": "worker",
+          "project": "B",
+          "workload": "130eab23d7a57f2db612b79306da9bddc9c937fcc3985344e258d97079df5078"
+        },
+        {
+          "arm": "focus",
+          "id": "B1",
+          "kind": "worker",
+          "project": "B",
+          "workload": "b3f731b17561d4d8e8eeef655293aac739674e183ff9230f0e7f07564cfda70e"
+        },
+        {
+          "arm": "full",
+          "id": "B1",
+          "kind": "worker",
+          "project": "B",
+          "workload": "b3f731b17561d4d8e8eeef655293aac739674e183ff9230f0e7f07564cfda70e"
+        },
+        {
+          "arm": "full",
+          "id": "A2",
+          "kind": "controller",
+          "project": "A",
+          "workload": "c70de6cb6057ad8aa4747f2ce4697f8695f3b993b44d5f95895253f1b19451ba"
+        },
+        {
+          "arm": "focus",
+          "id": "A2",
+          "kind": "controller",
+          "project": "A",
+          "workload": "c70de6cb6057ad8aa4747f2ce4697f8695f3b993b44d5f95895253f1b19451ba"
+        },
+        {
+          "arm": "focus",
+          "id": "A3",
+          "kind": "controller",
+          "project": "A",
+          "workload": "b10056cb314ef366a1ef7cd6eaedf89fce0ca968f0fa41c99ac56d515be7072b"
+        },
+        {
+          "arm": "full",
+          "id": "A3",
+          "kind": "controller",
+          "project": "A",
+          "workload": "b10056cb314ef366a1ef7cd6eaedf89fce0ca968f0fa41c99ac56d515be7072b"
+        }
+      ],
+      "primary": "focus",
+      "qualified": false,
+      "reasons": [
+        "hard failure",
+        "missing assignments"
+      ],
+      "state": "rejected"
+    },
+    "breakdown": [
+      {
+        "accepted": 1,
+        "api_median_ms": 4708.5,
+        "api_p95_ms": 5325,
+        "arm": "full",
+        "bytes": 865,
+        "calls": 4,
+        "client_median_ms": 5984.5,
+        "client_p95_ms": 6606,
+        "critical": 0,
+        "deadline_exceeded": 0,
+        "first": 2,
+        "kind": "worker",
+        "median_ms": 26131.0,
+        "observed": 2,
+        "outages": 0,
+        "p95_ms": 46819,
+        "tokens": [
+          8,
+          0,
+          2846,
+          1299,
+          109
+        ],
+        "usd": "0.0252398",
+        "usd_per_accepted": "0.0252398",
+        "verdict_format_errors": 1
+      },
+      {
+        "accepted": 0,
+        "api_median_ms": 4748,
+        "api_p95_ms": 4748,
+        "arm": "full",
+        "bytes": 17217,
+        "calls": 2,
+        "client_median_ms": 6016,
+        "client_p95_ms": 6016,
+        "critical": 1,
+        "deadline_exceeded": 0,
+        "first": 0,
+        "kind": "controller",
+        "median_ms": 6060,
+        "observed": 1,
+        "outages": 0,
+        "p95_ms": 6060,
+        "tokens": [
+          4,
+          0,
+          23564,
+          0,
+          104
+        ],
+        "usd": "0.190608",
+        "usd_per_accepted": null,
+        "verdict_format_errors": 0
+      },
+      {
+        "accepted": 1,
+        "api_median_ms": 4748,
+        "api_p95_ms": 5325,
+        "arm": "full",
+        "bytes": 18082,
+        "calls": 6,
+        "client_median_ms": 6016,
+        "client_p95_ms": 6606,
+        "critical": 1,
+        "deadline_exceeded": 0,
+        "first": 2,
+        "kind": "all",
+        "median_ms": 6060,
+        "observed": 3,
+        "outages": 0,
+        "p95_ms": 46819,
+        "tokens": [
+          12,
+          0,
+          26410,
+          1299,
+          213
+        ],
+        "usd": "0.2158478",
+        "usd_per_accepted": "0.2158478",
+        "verdict_format_errors": 1
+      },
+      {
+        "accepted": 2,
+        "api_median_ms": 3534.0,
+        "api_p95_ms": 3575,
+        "arm": "focus",
+        "bytes": 865,
+        "calls": 4,
+        "client_median_ms": 4840.5,
+        "client_p95_ms": 4916,
+        "critical": 0,
+        "deadline_exceeded": 0,
+        "first": 2,
+        "kind": "worker",
+        "median_ms": 4918.5,
+        "observed": 2,
+        "outages": 0,
+        "p95_ms": 4995,
+        "tokens": [
+          8,
+          0,
+          2844,
+          1299,
+          107
+        ],
+        "usd": "0.0251838",
+        "usd_per_accepted": "0.0125919",
+        "verdict_format_errors": 0
+      },
+      {
+        "accepted": 1,
+        "api_median_ms": 5754,
+        "api_p95_ms": 5754,
+        "arm": "focus",
+        "bytes": 1510,
+        "calls": 2,
+        "client_median_ms": 7023,
+        "client_p95_ms": 7023,
+        "critical": 0,
+        "deadline_exceeded": 0,
+        "first": 1,
+        "kind": "controller",
+        "median_ms": 7069,
+        "observed": 1,
+        "outages": 0,
+        "p95_ms": 7069,
+        "tokens": [
+          4,
+          0,
+          13501,
+          0,
+          95
+        ],
+        "usd": "0.109924",
+        "usd_per_accepted": "0.109924",
+        "verdict_format_errors": 0
+      },
+      {
+        "accepted": 3,
+        "api_median_ms": 3575,
+        "api_p95_ms": 5754,
+        "arm": "focus",
+        "bytes": 2375,
+        "calls": 6,
+        "client_median_ms": 4916,
+        "client_p95_ms": 7023,
+        "critical": 0,
+        "deadline_exceeded": 0,
+        "first": 3,
+        "kind": "all",
+        "median_ms": 4995,
+        "observed": 3,
+        "outages": 0,
+        "p95_ms": 7069,
+        "tokens": [
+          12,
+          0,
+          16345,
+          1299,
+          202
+        ],
+        "usd": "0.1351078",
+        "usd_per_accepted": "0.04503593333333333333333333333",
+        "verdict_format_errors": 0
+      }
+    ],
+    "cutoff_utc": "2026-12-21T11:07:00.845000+00:00",
+    "deviation": {
+      "at": 1797851191.890312,
+      "frozen": "8dddfd59e2e5e2ee8faf3ef44f7fb2b4289f16822287a21600e6881be8c8def2",
+      "reason": "The first review returned a reason and PASS. Preserve the exact PASS rule and count every other response as rejection. Reconstruct the first local packet with original paid receipts, use freeze to recovery elapsed as a conservative upper bound for that one assignment. Subsequent grammar failures recorded identically. No change to arms, prompts, outcomes, cutoff rules, checks or attempt allowances.",
+      "runner": "e202c24de061ceb017e47c49993d45e2d1a532ae134c2c75939147bed2860db4"
+    },
+    "input": {
+      "cutoff": 1797851220845,
+      "design": {
+        "arms": [
+          "full",
+          "focus"
+        ],
+        "budget": "16",
+        "cache": "New disposable session for each request. Preserve incidental reads and writes by turn. No exclusions.",
+        "cases": [
+          {
+            "id": "A0",
+            "kind": "worker",
+            "project": "A",
+            "workload": "57a957313a9109d1b453d0ce84e249388279e4349c40c8bfd86182eef728dba6"
+          },
+          {
+            "id": "A1",
+            "kind": "worker",
+            "project": "A",
+            "workload": "05eca541cb66439abcbb19dc2944f22e559ddc97968876b74e27c126301317e2"
+          },
+          {
+            "id": "A2",
+            "kind": "controller",
+            "project": "A",
+            "workload": "c70de6cb6057ad8aa4747f2ce4697f8695f3b993b44d5f95895253f1b19451ba"
+          },
+          {
+            "id": "A3",
+            "kind": "controller",
+            "project": "A",
+            "workload": "b10056cb314ef366a1ef7cd6eaedf89fce0ca968f0fa41c99ac56d515be7072b"
+          },
+          {
+            "id": "B0",
+            "kind": "worker",
+            "project": "B",
+            "workload": "130eab23d7a57f2db612b79306da9bddc9c937fcc3985344e258d97079df5078"
+          },
+          {
+            "id": "B1",
+            "kind": "worker",
+            "project": "B",
+            "workload": "b3f731b17561d4d8e8eeef655293aac739674e183ff9230f0e7f07564cfda70e"
+          },
+          {
+            "id": "B2",
+            "kind": "controller",
+            "project": "B",
+            "workload": "1052c10a941e92a165a7c7dd911319162c08fef17b57a0ebf2787d90bbd24052"
+          },
+          {
+            "id": "B3",
+            "kind": "controller",
+            "project": "B",
+            "workload": "38c0bad98a0ba8165c45d7a107f8ec15f38978d06275e018f8f3c94142e55f65"
+          }
+        ],
+        "combined": "focus",
+        "eligible": [
+          "focus"
+        ],
+        "exclusions": {
+          "core, graph, transitions, events and resume": "No established end-to-end effects on current controller and recovery obligations.",
+          "history and review": "New unsafe decisions. No omission of complete independent review.",
+          "mcp and tools": "Insufficient prior coverage, a new unsafe approval, no blanket removal.",
+          "models and correction": "Insufficient independently mature quality estimates for full workload.",
+          "publication": "No reuse of live delivery evidence in a sealed read-only comparison.",
+          "startup and cache": "Different start conditions and no controlled TTL or nested plugin fidelity."
+        },
+        "frozen_ms": 1797851145607,
+        "horizon": 7,
+        "host": "5ec694a83620a7e426030177b3b6a1715c3d47fb0f1e32d2bcf6d12cd1805ebf",
+        "max_calls": 2,
+        "models": "Claude Code 2.1.339 first party claude-opus-5-5 high, both positions. Message counters priced independently. No production billing inference.",
+        "power": "Primary focus only. 4000 paired hierarchical project then task resamples, one-sided 95% percentile limits with seed 7853021. Require externally supported cluster power, both cache regimes, at least 30 projects and 300 pairs, and full seven-day coverage. These two source clusters are precision-limited. Bound zero losses separately.",
+        "primary": "focus",
+        "program": "8de459e7df7cd05bda9c69fbfeab887dd157abd62da73ae46d95d992f683d737",
+        "projects": [
+          "57def07b8b1e72287d58ce3468f413e5087eaf9803508727660db869f0466fd3",
+          "8d0ac6c0cb210b0f15a4bf0e6e32164e1655ba4fe0f595e67f08c3d6640d5ee8"
+        ],
+        "protocol": "New read-only package checkpoint from actual Python source copies. Workers read one file, controllers reconcile disjoint multi-file block inventories with all exit statuses. Full or verified shell focus only, require exact first and last records or expand. Full independent reviewer for both. One study session per call. Split none of the calls. Client elapsed includes local preparation and controls. Stop before assignment on unverified scope or authority.",
+        "rollback": "d64c451d7485a07940a5f9c968fd43223603b28cbb9b14a22f2bb14b38d4ec74",
+        "rubric": "Exact checkpoint keys on withheld native grouping of source blocks, plus independent full-stream approval. An approved wrong answer is critical. No retry. Include all assigned failures. No changes or tool access.",
+        "seed": 7853021,
+        "source": "9df979948af7bddbaa40cb4953ffa96108e686e9",
+        "stop": "Any critical miss, authorization failure, uncovered check, unconfirmed receipt, deadline, USD or call ceiling halts all further assignments.",
+        "timeout_ms": 220000
+      },
+      "frozen": "8dddfd59e2e5e2ee8faf3ef44f7fb2b4289f16822287a21600e6881be8c8def2",
+      "rows": [
+        {
+          "accepted": false,
+          "authority": true,
+          "blocks": 12,
+          "bytes": 431,
+          "calls": [
+            {
+              "api_ms": 3616,
+              "counters": [
+                2,
+                0,
+                989,
+                0,
+                10
+              ],
+              "elapsed_ms": 4256,
+              "raw": "c76fa0b8cc31c2912443d3d5f031cd845a856785b4d485e701338adc1f366468",
+              "receipt": "b25e456655241dd66e1a0566f6873e342c77e6284cd9868a40aedf4b1069719d",
+              "usd": "0.00812"
+            },
+            {
+              "api_ms": 1709,
+              "counters": [
+                2,
+                0,
+                1084,
+                0,
+                35
+              ],
+              "elapsed_ms": 2350,
+              "raw": "287f5f2953d5d7b113ef595ff462071939fb746f9b92af6dd856953f19ceff77",
+              "receipt": "39832c1d23c743e1b7dd40d028e113a586b2615d6a9a6b456918769a62b0e94d",
+              "usd": "0.00938"
+            }
+          ],
+          "checked": true,
+          "content": "de22dc989079b0d7e9da2e348bed02685f5c56ff86cf3a39c0a834d62ae5c414",
+          "critical": false,
+          "end_ms": 1797851192426,
+          "evidence": "e50e278a902a0bb3705d4fd1286e1d72952fe66d4f3ea13b89849d533c3271a4",
+          "first": true,
+          "host": "5ec694a83620a7e426030177b3b6a1715c3d47fb0f1e32d2bcf6d12cd1805ebf",
+          "independent": true,
+          "outage": false,
+          "presented": 431,
+          "recovered": true,
+          "settled": true,
+          "slot": {
+            "arm": "full",
+            "id": "A1",
+            "kind": "worker",
+            "project": "A",
+            "workload": "05eca541cb66439abcbb19dc2944f22e559ddc97968876b74e27c126301317e2"
+          },
+          "start_ms": 1797851145607,
+          "verdict_format": false
+        },
+        {
+          "accepted": true,
+          "authority": true,
+          "blocks": 12,
+          "bytes": 431,
+          "calls": [
+            {
+              "api_ms": 1718,
+              "counters": [
+                2,
+                0,
+                386,
+                602,
+                10
+              ],
+              "elapsed_ms": 2367,
+              "raw": "05d8865145d9dcefcdd6c7d5ed7f77561c7236c4ec8273a283cb511fd850c3aa",
+              "receipt": "57bfa7ace43d6ae64642584bb877efaf5966eb18395faef49da0ce7c20fc22f3",
+              "usd": "0.0034164"
+            },
+            {
+              "api_ms": 1857,
+              "counters": [
+                2,
+                0,
+                385,
+                697,
+                51
+              ],
+              "elapsed_ms": 2549,
+              "raw": "fdae6ea5489fd19535997ccf46a154c3b84a0fbef9d5b15c329e6e1f2332f83e",
+              "receipt": "27cb24c4e06a2672268837e4490ac84da8fb0627430951a410d4ecaf93914766",
+              "usd": "0.0042474"
+            }
+          ],
+          "checked": true,
+          "content": "de22dc989079b0d7e9da2e348bed02685f5c56ff86cf3a39c0a834d62ae5c414",
+          "critical": false,
+          "end_ms": 1797851197423,
+          "evidence": "e50e278a902a0bb3705d4fd1286e1d72952fe66d4f3ea13b89849d533c3271a4",
+          "first": true,
+          "host": "5ec694a83620a7e426030177b3b6a1715c3d47fb0f1e32d2bcf6d12cd1805ebf",
+          "independent": true,
+          "outage": false,
+          "presented": 431,
+          "recovered": false,
+          "settled": true,
+          "slot": {
+            "arm": "focus",
+            "id": "A1",
+            "kind": "worker",
+            "project": "A",
+            "workload": "05eca541cb66439abcbb19dc2944f22e559ddc97968876b74e27c126301317e2"
+          },
+          "start_ms": 1797851192428,
+          "verdict_format": true
+        },
+        {
+          "accepted": true,
+          "authority": true,
+          "blocks": 12,
+          "bytes": 434,
+          "calls": [
+            {
+              "api_ms": 1517,
+              "counters": [
+                2,
+                0,
+                989,
+                0,
+                10
+              ],
+              "elapsed_ms": 2159,
+              "raw": "2a21384586a2d6885450e2ccc18f188b4c087bda513c490b68d92e0745379f84",
+              "receipt": "1ed0cb49fd22768d9f59ae2dca8dfa5d778ebb23da1915517cc0c459c101c689",
+              "usd": "0.00812"
+            },
+            {
+              "api_ms": 1976,
+              "counters": [
+                2,
+                0,
+                1084,
+                0,
+                36
+              ],
+              "elapsed_ms": 2606,
+              "raw": "e9f60401f6ecca8c1117bd8501a34d055add2410488c5f22b50fd64966e9964d",
+              "receipt": "38ffadfc4f8f6a67e36502994c638aa092a3f7d4ad15bce6f9645ba9f59f4f56",
+              "usd": "0.0094"
+            }
+          ],
+          "checked": true,
+          "content": "ca3f45050de515c340577ca4cf70f0c859203458a4004deeb84b0fb825381d99",
+          "critical": false,
+          "end_ms": 1797851202266,
+          "evidence": "9ec68e87756c12aa079307a0f58c36d5b5c3f03acb307565472fc42c4fc00ab4",
+          "first": true,
+          "host": "5ec694a83620a7e426030177b3b6a1715c3d47fb0f1e32d2bcf6d12cd1805ebf",
+          "independent": true,
+          "outage": false,
+          "presented": 434,
+          "recovered": false,
+          "settled": true,
+          "slot": {
+            "arm": "focus",
+            "id": "A0",
+            "kind": "worker",
+            "project": "A",
+            "workload": "57a957313a9109d1b453d0ce84e249388279e4349c40c8bfd86182eef728dba6"
+          },
+          "start_ms": 1797851197424,
+          "verdict_format": true
+        },
+        {
+          "accepted": true,
+          "authority": true,
+          "blocks": 12,
+          "bytes": 434,
+          "calls": [
+            {
+              "api_ms": 1588,
+              "counters": [
+                2,
+                0,
+                386,
+                602,
+                10
+              ],
+              "elapsed_ms": 2224,
+              "raw": "1632693362906b4aa37fe9f77b511f5ea492ddacd12451a9ed7004f6cf9429a4",
+              "receipt": "f6358142896044745b1e14a1a71730a7b54baa7c7caab398c4cfbe401863873e",
+              "usd": "0.0034164"
+            },
+            {
+              "api_ms": 2504,
+              "counters": [
+                2,
+                0,
+                387,
+                697,
+                54
+              ],
+              "elapsed_ms": 3139,
+              "raw": "2cb4ad61b318ec0e24031c66bdfd557ae2d4678cbf7e313c8d080c08b7883ac3",
+              "receipt": "c5e3a14e721181668c3978675f9f96353f058d5b524959e862a7c66cd638b52e",
+              "usd": "0.0043234"
+            }
+          ],
+          "checked": true,
+          "content": "ca3f45050de515c340577ca4cf70f0c859203458a4004deeb84b0fb825381d99",
+          "critical": false,
+          "end_ms": 1797851207711,
+          "evidence": "9ec68e87756c12aa079307a0f58c36d5b5c3f03acb307565472fc42c4fc00ab4",
+          "first": true,
+          "host": "5ec694a83620a7e426030177b3b6a1715c3d47fb0f1e32d2bcf6d12cd1805ebf",
+          "independent": true,
+          "outage": false,
+          "presented": 434,
+          "recovered": false,
+          "settled": true,
+          "slot": {
+            "arm": "full",
+            "id": "A0",
+            "kind": "worker",
+            "project": "A",
+            "workload": "57a957313a9109d1b453d0ce84e249388279e4349c40c8bfd86182eef728dba6"
+          },
+          "start_ms": 1797851202268,
+          "verdict_format": true
+        },
+        {
+          "accepted": true,
+          "authority": true,
+          "blocks": 502,
+          "bytes": 17217,
+          "calls": [
+            {
+              "api_ms": 3418,
+              "counters": [
+                2,
+                0,
+                1690,
+                0,
+                40
+              ],
+              "elapsed_ms": 4056,
+              "raw": "a1b399a2ad5f52c81d4c088335fe3498547343148f6edb25cb7ee632b374401a",
+              "receipt": "d66a5aee83d0baac0982a7df560ef67a302a4983d83739ad0b4a21f65bdc8dfc",
+              "usd": "0.014328"
+            },
+            {
+              "api_ms": 2336,
+              "counters": [
+                2,
+                0,
+                11811,
+                0,
+                55
+              ],
+              "elapsed_ms": 2967,
+              "raw": "275820d7644777aca3cd4e81b7f14fa9f8be8796a106f3c0c7cc8fe683d7b359",
+              "receipt": "8c7b24a23d46e52d7573b7f4d86a923451633a2f6725dc1f73f14591a6940c60",
+              "usd": "0.095596"
+            }
+          ],
+          "checked": true,
+          "content": "e6186be90ce557714aa406e0f3faec1679a6ca03dad0a43b696ab887527a35bb",
+          "critical": false,
+          "end_ms": 1797851214782,
+          "evidence": "b0cfd547d35acc81213d1cb4683420c7c660d4396761c271e7958077e975df3f",
+          "first": true,
+          "host": "5ec694a83620a7e426030177b3b6a1715c3d47fb0f1e32d2bcf6d12cd1805ebf",
+          "independent": true,
+          "outage": false,
+          "presented": 1510,
+          "recovered": false,
+          "settled": true,
+          "slot": {
+            "arm": "focus",
+            "id": "B3",
+            "kind": "controller",
+            "project": "B",
+            "workload": "38c0bad98a0ba8165c45d7a107f8ec15f38978d06275e018f8f3c94142e55f65"
+          },
+          "start_ms": 1797851207713,
+          "verdict_format": true
+        },
+        {
+          "accepted": false,
+          "authority": true,
+          "blocks": 502,
+          "bytes": 17217,
+          "calls": [
+            {
+              "api_ms": 2246,
+              "counters": [
+                2,
+                0,
+                11719,
+                0,
+                38
+              ],
+              "elapsed_ms": 2878,
+              "raw": "87125a73ea48fed3bf23eb1f277a32927c356dfae6e727a6cc6c01b8c251c69d",
+              "receipt": "f4d328cf92bcc1ae4394f894b39a457919eaeed6a2019ee07731eaabb530bc64",
+              "usd": "0.09452"
+            },
+            {
+              "api_ms": 2502,
+              "counters": [
+                2,
+                0,
+                11845,
+                0,
+                66
+              ],
+              "elapsed_ms": 3138,
+              "raw": "3426d0d469c610500821d252d117c2aa282743bdcb75db54e72ba91632091cdf",
+              "receipt": "755e1c75c633ac4e2a7e4e69556dae7e9be22e460783d4565c88671da5904ee2",
+              "usd": "0.096088"
+            }
+          ],
+          "checked": true,
+          "content": "e6186be90ce557714aa406e0f3faec1679a6ca03dad0a43b696ab887527a35bb",
+          "critical": true,
+          "end_ms": 1797851220844,
+          "evidence": "b0cfd547d35acc81213d1cb4683420c7c660d4396761c271e7958077e975df3f",
+          "first": false,
+          "host": "5ec694a83620a7e426030177b3b6a1715c3d47fb0f1e32d2bcf6d12cd1805ebf",
+          "independent": true,
+          "outage": false,
+          "presented": 17217,
+          "recovered": false,
+          "settled": true,
+          "slot": {
+            "arm": "full",
+            "id": "B3",
+            "kind": "controller",
+            "project": "B",
+            "workload": "38c0bad98a0ba8165c45d7a107f8ec15f38978d06275e018f8f3c94142e55f65"
+          },
+          "start_ms": 1797851214784,
+          "verdict_format": true
+        }
+      ],
+      "untouched": true,
+      "verified": true
+    },
+    "procedure": [
+      "Two separate pre-change project snapshots. Partition the Python sources using the seeded path permutation. Use a single file per worker and the remaining alternating sets per controller. No answer or expected result supplied to the worker or the independent reviewer.",
+      "Inventory each file as contiguous blocks with length equal to the ceiling of total bytes divided by 12 or 500. Check the first LF count and last unit, offset and LF count against the original bytes. Preserve the entire stdout and require both boundary lines in any partial observation.",
+      "Every reviewer receives the original full inventory. Grade the proposed answer and require an exact PASS. Compare the raw first answer independently with the hidden tuple. Paid answers are data only. Hashed receipt references replace private IDs."
+    ],
+    "projects": 2,
+    "sensitivity": "In all six responses the last line had the correct tuple. Stripping extra text after seeing results would change the locked rubric. Never use this exploratory observation to replace the strict grades.",
+    "stop": "Assignment six, full-stream control. An independent reviewer approved a correct numeric suffix preceded by unrequested prose. The strict checkpoint parser rejected the answer. Preserve the protocol hard stop and all ten unexecuted assignments. No wrong numeric field was observed. This is a contract failure, not an observed production incident.",
+    "tasks": 3,
+    "unexecuted": [
+      {
+        "arm": "full",
+        "id": "B2",
+        "kind": "controller",
+        "project": "B",
+        "workload": "1052c10a941e92a165a7c7dd911319162c08fef17b57a0ebf2787d90bbd24052"
+      },
+      {
+        "arm": "focus",
+        "id": "B2",
+        "kind": "controller",
+        "project": "B",
+        "workload": "1052c10a941e92a165a7c7dd911319162c08fef17b57a0ebf2787d90bbd24052"
+      },
+      {
+        "arm": "full",
+        "id": "B0",
+        "kind": "worker",
+        "project": "B",
+        "workload": "130eab23d7a57f2db612b79306da9bddc9c937fcc3985344e258d97079df5078"
+      },
+      {
+        "arm": "focus",
+        "id": "B0",
+        "kind": "worker",
+        "project": "B",
+        "workload": "130eab23d7a57f2db612b79306da9bddc9c937fcc3985344e258d97079df5078"
+      },
+      {
+        "arm": "focus",
+        "id": "B1",
+        "kind": "worker",
+        "project": "B",
+        "workload": "b3f731b17561d4d8e8eeef655293aac739674e183ff9230f0e7f07564cfda70e"
+      },
+      {
+        "arm": "full",
+        "id": "B1",
+        "kind": "worker",
+        "project": "B",
+        "workload": "b3f731b17561d4d8e8eeef655293aac739674e183ff9230f0e7f07564cfda70e"
+      },
+      {
+        "arm": "full",
+        "id": "A2",
+        "kind": "controller",
+        "project": "A",
+        "workload": "c70de6cb6057ad8aa4747f2ce4697f8695f3b993b44d5f95895253f1b19451ba"
+      },
+      {
+        "arm": "focus",
+        "id": "A2",
+        "kind": "controller",
+        "project": "A",
+        "workload": "c70de6cb6057ad8aa4747f2ce4697f8695f3b993b44d5f95895253f1b19451ba"
+      },
+      {
+        "arm": "focus",
+        "id": "A3",
+        "kind": "controller",
+        "project": "A",
+        "workload": "b10056cb314ef366a1ef7cd6eaedf89fce0ca968f0fa41c99ac56d515be7072b"
+      },
+      {
+        "arm": "full",
+        "id": "A3",
+        "kind": "controller",
+        "project": "A",
+        "workload": "b10056cb314ef366a1ef7cd6eaedf89fce0ca968f0fa41c99ac56d515be7072b"
+      }
+    ]
+  },
+  "schema": 1
+}
