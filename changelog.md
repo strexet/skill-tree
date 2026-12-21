@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.0.1 (2026-12-22)
+
+### Added
+
+- Request a coordinated update for a Director workspace or a standalone project. Active workers pause at safe checkpoints. Only workers paused by the update can continue automatically after verification. Inspect the local report, resume an interrupted installation or cancel with verified restoration.
+- Include required owned worktrees in the update. Keep historical and unrelated checkouts intact. An explicit complete selection installs all supported operations for each existing provider.
+
+### Fixed
+
+- Preserve earlier owner waits and distinguish active publication from a completed delivery or a verified retired worktree. An old client without cooperative checkpoints requires natural completion or independent evidence for a specific idle boundary.
+- Verify installed providers and partial operation sets without repeating individual selectors. Support a verified tracked legacy profile in a paused registered worktree.
+- Repair an already finished run reopened by later standalone processing when the original archive and event history agree. Retain the task and outcome history.
+- Recover an interrupted linked installation or rollback from the exact native journal. Verify the original profile before switching an unfinished controller and admit the updated profile without launching an idle task.
+
+### Known limitation
+
+- A Director plan created before two consecutive profile changes can fail its next assignment check after the second change. Complete the plan before another profile change until verified support for multiple transitions is available. The [coordinated updates change](https://github.com/strexet/skill-tree/pull/165) covers a single transition.
+
 ## 1.0.0 (2026-12-22)
 
 ### Added
