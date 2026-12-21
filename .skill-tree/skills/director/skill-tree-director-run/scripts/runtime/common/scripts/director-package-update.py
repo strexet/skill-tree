@@ -593,12 +593,42 @@ function verifyOld(){
   require(path.join(old,'lib/installation.js')).verify(root,old);
   return p;
 }
+function expansion(p){
+  const matrix=c.readJson(source,'config/providers.json').providers;
+  const names=c.operationNames(source,p.flavor).sort(), providers=new Map(),additions=[];
+  for(const [rel,entry] of Object.entries(p.destinations)){
+    const owners=entry.providers??[entry.provider];
+    need(owners.includes(entry.provider)&&names.includes(entry.name),'Unsupported installed operation or provider');
+    for(const id of owners){
+      const host=matrix.find(row=>row.id===id);
+      need(host,'Unknown installed provider');
+      const base=id==='generic'?'.':host.projectPath;
+      need(path.posix.join(base,entry.name)===rel,'Unexpected installed provider path');
+      providers.set(id,base);
+    }
+  }
+  need(providers.size,'Select at least one installed provider');
+  for(const id of [...providers.keys()].sort())for(const name of names){
+    const rel=path.posix.join(providers.get(id),name), present=p.destinations[rel];
+    c.safe(root,rel);
+    need(!present||present.name===name,'Conflicting operation at provider path');
+    if(!present||!(present.providers??[present.provider]).includes(id))additions.push({name,provider:id,rel});
+  }
+  return additions;
+}
 function describe(plan){
   const before=plan.old, after=plan.profile;
   const destinations=p=>Object.fromEntries(Object.entries(p.destinations).map(([rel,record])=>
     [rel,{name:record.name,provider:record.provider,providers:[...(record.providers||[record.provider])].sort()}]));
-  need(same(destinations(before),destinations(after)),'The update would change installed provider selection');
-  const owned=new Set([core.PROFILE,...Object.keys(before.destinations),...Object.keys(before.bridges||{}),
+  const complete=request.complete||accepted?.complete;
+  const expected=destinations(before),additions=complete?expansion(before):[];
+  for(const {name,provider,rel} of additions){
+    const item=expected[rel]??={name,provider,providers:[]};
+    item.providers.push(provider);
+    item.providers.sort();
+  }
+  need(same(expected,destinations(after)),'The update would change installed provider selection');
+  const owned=new Set([core.PROFILE,...Object.keys(expected),...Object.keys(before.bridges||{}),
     ...Object.keys(after.bridges||{}),...Object.keys(before.bundle_digests),...Object.keys(after.bundle_digests)]);
   guardWorktrees([...owned,...Object.keys(plan.changes)]);
   need(plan.delta.every(name=>owned.has(name)),'Native plan would overwrite protected or unowned data');
@@ -614,14 +644,14 @@ function describe(plan){
     ...(hidden?{hidden_install:{before:before.hidden_install??null,after:hidden,
       ignore_check:ignoreCheck(hidden,after.destinations,bridges)}}:{}),
     from_version:before.source_version,version:after.source_version,
-    bridges,destinations:destinations(before),delta};
+    bridges,destinations:expected,...(complete?{complete:true,additions}:{}),delta};
 }
 function options(plan){
   return {bridges:plan.bridges,operationId:nativeId,guardedActivationProof:proof,recoverPluginPending:false,
     ...(plan.hidden_install?{hiddenInstall:plan.hidden_install.after}:{})};
 }
 function original(plan){
-  return core.guardedInstallOperation(root,source,plan.flavor,[],options(plan));
+  return core.guardedInstallOperation(root,source,plan.flavor,plan.additions??[],options(plan));
 }
 function verifyNew(plan){
   const current=core.verify(root,source);
@@ -651,7 +681,7 @@ function run(){
         }
       });
     }
-    return describe(core.plan(root,source,p.flavor,[],{bridges:Object.keys(p.bridges||{}).sort(),
+    return describe(core.plan(root,source,p.flavor,request.complete?expansion(p):[],{bridges:Object.keys(p.bridges||{}).sort(),
       hiddenInstall:request.hiddenInstall}));
   }
   if(mode==='old') {verifyOld();need(observed(profilePath)===accepted.before,'Original generation changed');return {};}
@@ -682,7 +712,7 @@ function run(){
         || p===null && core.guardedMissingDestination(root,operation,core.PROFILE,accepted.before,accepted.after),
         'The original receiving generation or its guarded transaction changed');
     };
-    core.install(root,source,accepted.flavor,[],{...options(accepted),beforeActivationRecovery:check,
+    core.install(root,source,accepted.flavor,accepted.additions??[],{...options(accepted),beforeActivationRecovery:check,
       verifyActivationReplay:()=>verifyNew(accepted),guardPlan:plan=>{
         check();
         if(observed(profilePath)===accepted.after && accepted.before!==accepted.after) {
@@ -764,12 +794,12 @@ def native_id(operation, recipient):
     return 'OP-' + str(uuid.uuid5(uuid.NAMESPACE_URL, (operation or '') + '/' + recipient))
 
 
-def native(source, mode, rec, observed, plan=None, operation=None, proof=None, last=None, *, hidden_prefix=None):
+def native(source, mode, rec, observed, plan=None, operation=None, proof=None, last=None, *, hidden_prefix=None, complete=False):
     directory = job_dir(Path(observed['coordinator']),operation) if operation and mode in ('apply','rollback') else None
     operation = native_id(operation, rec['id'])
     workspace = D.director_workspace(Path(rec['root'])) if rec['kind'] == 'director' else None
     payload = {'source': str(source), 'root': rec['root'], 'workspace': str(workspace) if workspace else None,
-               'mode': mode, 'nativeId': operation,
+               'mode': mode, 'nativeId': operation, 'complete': complete,
                'observation': observed, 'accepted': plan, 'proof': proof, 'last': last,
                'lockPin':str(D._safe_path(directory,'native-lock-'+rec['id']+'.json')) if directory else None,
                'rollbackPin':str(D._safe_path(directory,'rollback-'+rec['id']+'.json')) if directory else None}
@@ -871,7 +901,7 @@ def summary(job):
             'archive_sha256':plan.get('sha256'), 'evidence': evidence(job),
             'recipients': [{**{k: row[k] for k in ('id','kind','root')},
                             **{k:v for k,v in plan['native'][row['id']].items()
-                               if k in ('flavor','from_version','version','before','after','hidden_install')},
+                               if k in ('flavor','from_version','version','before','after','hidden_install','complete','additions')},
                             'protected_sha256': seal(plan['protected'][row['id']]),
                             'planned_writes': len(plan['native'][row['id']]['delta']),
                             **job['steps'][row['id']]}
@@ -945,7 +975,7 @@ def preview(root, request):
         recipient = name
 
     try:
-        object_fields(request, ('projects',), ('package','sha256','revision','original','hidden_install','fetch_timeout_seconds'))
+        object_fields(request, ('projects',), ('package','sha256','revision','original','hidden_install','fetch_timeout_seconds','complete'))
         trio = {'package','sha256','revision'} & request.keys()
         require(not trio or len(trio) == 3, 'Supply all three approved release archive fields or select the official main')
         job['original'] = sibling('director-update-report').default_original(root)
@@ -962,6 +992,9 @@ def preview(root, request):
         selection = request['projects']
         require(isinstance(selection, list) and all(D._token(s) and len(s)<=100 and s != 'director' for s in selection)
                 and len(set(selection)) == len(selection), 'Select distinct registered receiving project IDs')
+        complete = request.get('complete', [])
+        require(isinstance(complete, list) and all(isinstance(s, str) and s in ['director', *selection] for s in complete)
+                and len(set(complete)) == len(complete), 'Select distinct full update recipients from the requested set')
         hidden = request.get('hidden_install', {})
         require(isinstance(hidden, dict) and set(hidden).issubset(selection)
                 and all(isinstance(prefix, str) and prefix.strip() for prefix in hidden.values()),
@@ -1015,7 +1048,8 @@ def preview(root, request):
             plans = {}
             for row in recipients:
                 recipient = row['id']
-                plan = native(source, 'preview', row, observations[recipient], hidden_prefix=hidden.get(recipient))
+                plan = native(source, 'preview', row, observations[recipient], hidden_prefix=hidden.get(recipient),
+                              **({'complete': True} if recipient in complete else {}))
                 require((plan['flavor'] == 'director') == (recipient == 'director'), 'Unexpected receiving installation flavor')
                 migration(manifest, plan)
                 plans[recipient] = plan

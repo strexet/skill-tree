@@ -6973,6 +6973,11 @@
     },
     {
       "owner": "skill-tree",
+      "path": ".skill-tree/documents/controlled-updates.md",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
       "path": ".skill-tree/documents/dependencies.md",
       "role": "canonical"
     },
@@ -8629,7 +8634,7 @@
     ".skill-tree/common/scripts/director-handoff.py": "73746f063f2c00a94d64ebed9307d736cddcf9d9b232005edb38c680bc6c5bd6",
     ".skill-tree/common/scripts/director-maintenance.py": "90908a3e079fe556c1181df551c64cba874587b5fb974d60dfcedf67b57d5c5e",
     ".skill-tree/common/scripts/director-objectives.py": "18a0e664d1eb9074983a22abf27ecb4076d2bd1b3d24ed6cac5ace41f459f373",
-    ".skill-tree/common/scripts/director-package-update.py": "07892c622fd12615d1196520ce49e609474356ad2a808eed02fcda4fa3673340",
+    ".skill-tree/common/scripts/director-package-update.py": "6f9652c4358a8b10eb27507d6ccef0a418b0f0b58f68eef58a4a81bc7a86aceb",
     ".skill-tree/common/scripts/director-plan-adapters.py": "07350cf8dc3de204477761b46e9aa088fbcbab62776856ce9e989eb2f6f47faf",
     ".skill-tree/common/scripts/director-plans.py": "3e07cfe81d1bb472af4c6e40a4c269e9608df834de0944845eddfbac3b042b18",
     ".skill-tree/common/scripts/director-project-routing.py": "2e2d4fbeaeed1f6921c6061d8199f2b746682149cb9e8cd8bbc8f4e7c11fe8f7",
@@ -8685,6 +8690,7 @@
     ".skill-tree/config/source-delivery-suite.json": "ad75dc9bf07c4f1c867c54764b30ef84c7d646ea240cbb20fe0c71d3788663c0",
     ".skill-tree/documents/agent-compatibility.md": "e7b051efe37f0e528ff82db666e60ee6b05bb214dabbdc73e1eaac85daa8b5d6",
     ".skill-tree/documents/build-and-release.md": "ae0e6a4d858df8b5a204f9d2ef94487e080d2b1d6f7d328699d7d15967791649",
+    ".skill-tree/documents/controlled-updates.md": "d077f09db44224c42d205befb760db9735bd1270c49b61ee5720316ee16db3dc",
     ".skill-tree/documents/dependencies.md": "e524d1d314d8c443e000260860e71fca6db4bd6938e86cb7443379a6fb2db4f3",
     ".skill-tree/documents/director-workflow.md": "872d6202446ecc62bfb68a595e389ae1d7798b4bad85978dba55ac39b34bad53",
     ".skill-tree/documents/early-review-pilot-report.md": "5b97f04b32fd4376894716a6e0fbbac79762a074a86e92e3e8befa2b98db7197",
