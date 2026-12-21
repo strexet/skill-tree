@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "29adbe1b507186658b64cef1766cb29f0de55b482a6e13d929d9ca53a4b1eebf",
+  "identity": "3ec4cf684a8fae047ab37dad74561d8c0f405ac6c652c5f1633160a906d28a4e",
   "operation": "skill-tree-work-through-next",
   "operations": {
     "skill-tree-2d": {
@@ -3856,7 +3856,7 @@
     "references/run-workspaces.md": "cbadb518300817b42b170b57b057419cccf2ba6b7a5a9ab069b45810d15789ed",
     "references/validation-policy.md": "a1a250d4c7b3c8357df5b113a4be41687f1b465db383f3968a8ad11a42e9eede",
     "references/web-development.md": "67bb456b2322e102e84e198ba89468159f59d05d7bed2c996d4eb97db38b1d90",
-    "references/workflow-metadata.md": "992dca24bc3addfa63cbab5c7828d136e4afac9baf806cddb6b71be69ccf4ee0",
+    "references/workflow-metadata.md": "cb7a8cf595b09eddf92baf7ea0c4cf35cae40f949f411fe634d6ef0335d7647b",
     "references/workflow-observations.md": "e998db745838e349264f376be3e556763bcc881835a5c3ef1f9df4b491d6dc27",
     "scripts/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
@@ -3881,7 +3881,7 @@
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/workflow-focus.py": "ddbc5bb3d73c0043e7a0ca3712a57261b2204543db15ec23c889cba0c1100385",
     "scripts/workflow-review.py": "e3415e8bb85a4f07952b1a375551fa6286caf6b89a9c9adbc328f6a8fe2291b5",
-    "scripts/workflow-state.py": "f47fcd229332a226c4703dd8213519832537efab652d42009dc93d60dbfc5a49",
+    "scripts/workflow-state.py": "449c8af5b29f1ee86292b0b96eeb61e7937aa57ebb268a7a803112b12e32e416",
     "scripts/workflow-usage.py": "178895c5a9fb08d2f8bca006dce5c857c416acaf7a9906771dc3f2fca5224611"
   },
   "packages": {},

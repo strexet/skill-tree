@@ -3896,6 +3896,13 @@ READ_ONLY_RUN_LISTINGS=('index','runs','pending')
 START_PREREQUISITE_ACTION='Advance to select the first actionable prerequisite'
 
 
+def outstanding_followups(tasks, run):
+    processed = {pid for receipt in run['processing_results'] for pid in receipt['selected_ids']}
+    return [task['id'] for task in tasks if task['queue'] == 'Pending Queue'
+            and task['id'] in run['pending_ids'] and task['relation'] == 'followup'
+            and task['id'] not in processed]
+
+
 def next_task(store):
     state=store.load();run=state['active_run']
     if not run:raise WorkflowError('No active run')
@@ -3952,7 +3959,11 @@ def next_task(store):
             if gap:
                 stale = stale_completed_checks(store,state)
                 return completed_revalidation_handoff(store,root,gap,state,completed,[item['task_id'] for item in stale])
-            return {'phase':'deferred-processing','pending_ids':[t['id'] for t in tasks if t['queue']=='Pending Queue' and t['id'] in run['pending_ids'] and t['relation']=='followup']}
+            pending = outstanding_followups(tasks, run)
+            return {'phase':'deferred-processing', 'pending_ids':pending,
+                    'next_action':'process' if pending else 'finish',
+                    'guidance':('Process the listed follow-ups once, then run advance.' if pending else
+                                'Run finish on the same controller. Inspect the returned delivery handoff.')}
         # Current priorities decide remaining initial roots; absent entries never count as done.
         for tid in remaining:
             if tid not in by_id:raise WorkflowError('Initial task missing without completion evidence: '+tid)
@@ -7209,8 +7220,8 @@ def _implementation_finish_checks(store, state, run, text):
     if required - completed.keys() - withdrawn.keys():
         raise WorkflowError('Main tasks or required descendants remain incomplete')
     if any(t['id'] in run['pending_ids'] and t['relation'] in {'blocker','subtask'} for t in tasks):raise WorkflowError('Required Pending tasks remain')
-    followups=[t for t in tasks if t['id'] in run['pending_ids'] and t['relation']=='followup']
-    if any(t['id'] not in {p for r in run['processing_results'] for p in r['selected_ids']} for t in followups):raise WorkflowError('Nonblocking findings require one processing pass before finish')
+    if outstanding_followups(tasks, run):
+        raise WorkflowError('Nonblocking findings require one processing pass before finish')
     assert_admission(store,state)
     require_current_completed_sources(store,state,completed)
     return withdrawn
@@ -9864,7 +9875,7 @@ def source_review_claims(tid,sources,results):
               for item in results}
     return {'task_id':tid,'sources':sources,'checks_sha256':digest(dump(receipts).encode())}
 
-def completed_source_gap(store,state,record):
+def completed_source_gap(store,state,record,*,report_unavailable=False):
     """Return the next validation requirement for a completed contract."""
     tid=record['task_id']
     run=state['active_run'] or {}
@@ -9874,7 +9885,11 @@ def completed_source_gap(store,state,record):
     expected=record.get('source_fingerprints',{})
     if not expected:raise WorkflowError('Completed dependency lacks source fingerprints; explicit source integration review is required: '+tid)
     current=fingerprints(store,list(expected))
-    if any(value is None for value in current.values()):raise WorkflowError('Completed dependency source input is unavailable: '+tid)
+    unavailable = sorted(path for path, value in current.items() if value is None)
+    if unavailable:
+        if report_unavailable:
+            return {**gap, 'unavailable_sources':unavailable}
+        raise WorkflowError('Completed dependency source input is unavailable: '+tid)
     stale = stale_completed_checks(store,state,[tid]) if has_completed_check_contract(record) else []
     if stale:
         first = stale[0]
@@ -9987,8 +10002,24 @@ def accept_revalidation(store,payload):
             run.setdefault('revalidated_checks',{})[tid]=results
             run.get('revalidation_source_reviews',{}).pop(tid,None)
             state['task_progress'].pop(tid)
+        record = next(row for row in store.outcomes() if row['task_id'] == tid and row['disposition'] == 'completed')
+        gap = completed_source_gap(store, {**state, 'active_run':run}, record, report_unavailable=True)
+        accepted = [entry['check']['id'] for entry in results]
+        response = {'task_id':tid, 'phase':'revalidated', 'checks':accepted}
         run['next_action']='Select remaining due checks or finish the preserved run'
-        store.save(text,state);return {'task_id':tid,'phase':'revalidated','checks':[entry['check']['id'] for entry in results]}
+        if gap:
+            response = {'task_id':tid, 'phase':'validate', 'completed_contract':True,
+                        'checks':[], 'accepted_check_ids':accepted, 'next_action':'advance',
+                        'guidance':'Run advance to inspect changed check inputs before continuing.'}
+            if 'source_review' in gap:
+                response.update(source_review=gap['source_review'], next_action='accept-revalidation',
+                                guidance='Review uncovered files and submit source_review with the exact claims and evidence.')
+            elif 'unavailable_sources' in gap:
+                response.update(unavailable_sources=gap['unavailable_sources'], next_action='restore-sources',
+                                guidance='Recover the missing sources before running advance. Do not approve missing files.')
+            run['next_action'] = response['next_action']
+        store.save(text,state)
+        return response
 
 def scoped_check_task(store,state,tid,*,reconciling=False):
     progress_owner=state.get('task_progress',{}).get(tid,{}).get('run_id')
