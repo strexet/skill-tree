@@ -579,7 +579,8 @@ def require_neutral(value):
 CHANGE_CATEGORIES = frozenset(json.loads(Path(__file__).with_name('branch-categories.json').read_text()))
 BRANCH_WORDS = 6
 BRANCH_LENGTH = 48
-BRANCH_EXAMPLE = 'Use a change category and a short description, e.g. bugfix/restore-login.'
+BRANCH_EXAMPLE = ('Use a change category and a short description, e.g. bugfix/restore-login. Choose from '
+                  + ', '.join(sorted(CHANGE_CATEGORIES)) + '.')
 GENERIC_WORDS = frozenset("""
     add apply branch bug bugfix change changes chore cycle do feature fix fixes full implement
     issue job misc new pending pr request run stuff task tasks temp test ticket tmp update updates
@@ -598,7 +599,7 @@ def change_branch(root, name):
             or words[0] in {'wr', 't', 'p', 'id', 'uuid'}
             or any(re.fullmatch(r'[a-f]{7,}', word) for word in words)
             or not any(len(word) >= 2 and word not in GENERIC_WORDS for word in words)):
-        raise RunError('Use two to six short words without IDs or placeholders. ' + BRANCH_EXAMPLE)
+        raise RunError('Use two to six short words without IDs or placeholders. Avoid digits except the words 2d and 3d. ' + BRANCH_EXAMPLE)
     return branch(root, name)
 
 
@@ -2324,6 +2325,11 @@ def checked_out_branch(root):
     return {'ref': ref, 'head': head, 'checkout': checkout}
 
 
+def diagnostic_path(name):
+    value = repr(str(name))
+    return value if len(value) <= 512 else value[:509] + '...'
+
+
 def verified_pr_source_worktree(canonical_root, selected, source_branch, head, *, allowed_metadata_path=None,
                                 owned_entries=frozenset(), allow_descendant=False):
     local_git_environment()
@@ -2331,6 +2337,9 @@ def verified_pr_source_worktree(canonical_root, selected, source_branch, head, *
         raise RunError('PR resume requires an exact source checkout path')
     path = Path(selected)
     common = common_dir(canonical_root)
+    if common and path.is_absolute() and path.resolve() != path and path.is_dir() and common_dir(path) == common:
+        raise RunError('Select an exact source worktree in the original Git repository. '
+                       'Inspect the canonical path ' + diagnostic_path(path.resolve()))
     if (not common or not path.is_absolute() or path.resolve() != path or not path.is_dir()
             or common_dir(path) != common):
         raise RunError('Select an exact source worktree in the original Git repository')
@@ -2467,11 +2476,13 @@ def require_committed_check_inputs(root, owned, sources, *, ignored_directories=
             exclusions.append(':(exclude,literal)' + git_spelling(path))
     if exclusions:
         pathspecs = [':(literal)' + path for path in pathspecs] + exclusions
-    dirty.update(local_git_paths(root, 'ls-files', '--others', '--ignored', '--exclude-standard',
-                                 '-z', '--', *pathspecs, literal_pathspecs=not exclusions))
-    for path in sorted(dirty):
+    ignored = local_git_paths(root, 'ls-files', '--others', '--ignored', '--exclude-standard',
+                              '-z', '--', *pathspecs, literal_pathspecs=not exclusions)
+    for path in sorted(dirty | ignored):
         if path not in owned and overlaps(path):
-            raise RunError('The scoped candidate excludes a changed validation input: '+repr(path))
+            hint = (' Git ignores the file. Inspect the rule with git check-ignore -v -- <path>. '
+                    'Keep generated output outside validation sources and rerun affected checks.' if path in ignored else '')
+            raise RunError('The scoped candidate excludes a changed validation input: ' + diagnostic_path(path) + hint)
 
 
 def require_task_checkout(root, baseline, recovery_head=None):
@@ -2509,6 +2520,13 @@ def task_commit_candidate(root, baseline, paths, *, recovery_head=None):
         hooks.mkdir()
         no_hooks=f'core.hooksPath={hooks}'
         local_git(root, '-c', no_hooks, 'read-tree', parent, index=index)
+        absent = [name for name in paths if not os.path.lexists(root / name)]
+        if absent:
+            tracked = local_git_paths(root, 'ls-files', '--cached', '-z', '--', *absent, index=index)
+            for name in absent:
+                if name not in tracked:
+                    raise RunError('No file or tracked deletion matches ' + diagnostic_path(name)
+                                   + '. Read git status --porcelain -z and use the exact name without display quotes.')
         before = task_index_selection(root, paths, index)
         local_git(root, '-c', no_hooks, 'add', '-A', '--', *paths, index=index)
         declaration = root / '.skill-tree/config/repository.json'
