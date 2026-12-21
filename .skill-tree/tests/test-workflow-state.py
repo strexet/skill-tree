@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import runpy
 import unicodedata
 import unittest
 from unittest.mock import patch
@@ -939,7 +940,10 @@ class WorkflowStateTests(unittest.TestCase):
         main=self.main();wf.start(self.store,'next');p=self.pending('Dependency',relation='subtask',root_task_id=main['id'],related_task_id=main['id']);child=self.promote(p,'Dependency task')
         nested=self.pending('Nested work',relation='blocker',root_task_id=main['id'],related_task_id=child['id']);leaf=self.promote(nested,'Leaf task')
         self.assertEqual(wf.advance(self.store)['task_id'],leaf['id']);self.complete(leaf);self.assertEqual(wf.advance(self.store)['task_id'],child['id'])
+    def prepare_group_source(self):
+        runpy.run_path(str(Path(__file__).with_name('test-group-fixtures.py')))['group_source'](self.root, wf)
     def test_implement_all_snapshot_excludes_new_main_and_deduplicates_dependency(self):
+        self.prepare_group_source()
         a=self.main('Initial A',100);b=self.main('Initial B',50);run=wf.start(self.store,'all');late=self.main('Late task',1000)
         text=wf.rewrite_meta(self.store.text(),a['id'],{'depends_on':[b['id']]});self.store.future.write_text(text)
         self.assertEqual(wf.advance(self.store)['task_id'],b['id']);self.complete(b);self.assertEqual(wf.advance(self.store)['task_id'],a['id']);self.complete(a);wf.finish(self.store)

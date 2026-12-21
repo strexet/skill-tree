@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timedelta
 import os
 import re
+import runpy
 from pathlib import Path
 import shutil
 import subprocess
@@ -49,7 +50,7 @@ class FixtureSigningTests(unittest.TestCase):
 
 
 class RunWorkspaceTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self, *, grouped=False):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.base=Path(self.temp.name).resolve();self.root=self.base/'queue';self.root.mkdir()
         self.remote=self.base/'remote.git';self.call(self.base,'init','--bare',self.remote)
         self.call(self.root,'init','-b','main');self.call(self.root,'config','user.name','Fixture');self.call(self.root,'config','user.email','fixture@example.invalid')
@@ -58,6 +59,8 @@ class RunWorkspaceTests(unittest.TestCase):
         docs=self.root/'.skill-tree/documents';docs.mkdir(parents=True)
         (docs/'future.md').write_text('# Future Work\n\n## Pending Task Format\n\nFixed task headers.\n\n## Pending Queue\n\n## Prioritized Next Changes\n\n## Backlog\n')
         config=self.root/'.skill-tree/config';config.mkdir();(config/'repository.json').write_text('{"schema":1,"role":"source"}')
+        if grouped:
+            runpy.run_path(str(Path(__file__).with_name('test-group-fixtures.py')))['group_source'](self.root, wf)
         (self.root/'source.py').write_text('value = 1\n');self.call(self.root,'add','.');self.call(self.root,'commit','-m','Fixture base');self.call(self.root,'branch','develop');self.call(self.root,'branch','release/example');self.call(self.root,'remote','add','origin',self.remote);self.call(self.root,'push','origin','main','develop','release/example');self.call(self.remote,'symbolic-ref','HEAD','refs/heads/main')
         self.store=wf.Store(self.root);ws.setup(self.store,{})
     def call(self,root,*args):

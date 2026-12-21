@@ -170,7 +170,7 @@ class CleanupEvidenceTests(unittest.TestCase):
 class CleanupDeliveryTests(unittest.TestCase):
     def test_delivery_retry_keeps_both_revisions_and_rejects_local_changes(self):
         fixture = delivery.LocalDeliveryTests()
-        fixture.setUp()
+        fixture.setUp(grouped=True)
         self.addCleanup(fixture.doCleanups)
         earlier = fixture.task('Independent evidence producer')
         fixture.start_reviewed_controller('all')

@@ -17,7 +17,7 @@ cli = Path(wf.__file__).resolve()
 class WithdrawnRuns(unittest.TestCase):
     def setUp(self):
         self.repo = fixtures['RunWorkspaceTests']()
-        self.repo.setUp()
+        self.repo.setUp(grouped=True)
         self.addCleanup(self.repo.doCleanups)
         self.root = self.repo.root
 

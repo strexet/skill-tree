@@ -38,6 +38,7 @@ class PullRequestOnlyDeliveryTests(unittest.TestCase):
         self.assertEqual(self.git(self.launch, 'rev-parse', 'HEAD'), self.start_head)
         self.assertEqual(self.git(self.remote, 'show-ref'), self.remote_before)
 
+    @fixtures.grouped_source
     def test_implement_all_finish_leaves_target_unchanged_by_default(self):
         self.start_reviewed_controller('all', deps=True)
         self.accept_scoped_source(self.dependency)
