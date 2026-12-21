@@ -11782,7 +11782,7 @@ def record_check_result(store,state,payload, *, bound_runner=False):
             if (not assertions or not all(isinstance(a,dict) for a in assertions)
                     or not any(a.get('assertion')==check['assertion'] for a in assertions)
                     or any(a.get('result') not in allowed for a in assertions)):
-                raise WorkflowError('Static/visual checks require actual matching assertions. Copy the exact assertion from the prepared check in at least one entry. Use deferred only with deferred_criteria.')
+                raise WorkflowError('Static/visual checks require actual matching assertions. Copy the exact assertion from the prepared check in at least one entry. An unmet assertion is recorded as deferred only with deferred_criteria.')
             if any(a.get('result')=='deferred' for a in assertions) and result!='pass':raise WorkflowError('Deferred assertions belong to a passing record')
             if result=='red':raise WorkflowError('Static/visual observations cannot establish behavioral Red')
     deferred=deferred_check_criteria(store,task,check,payload.get('deferred_criteria'),result)
