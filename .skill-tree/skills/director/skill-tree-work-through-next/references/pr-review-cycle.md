@@ -260,3 +260,11 @@ Use the Core `extend-cycle` preview and confirmation with the exact existing PR 
 For a fresh linked publication, run preflight in the native source checkout. Pass the snapshot and exact source_checkout path to init at the canonical queue. Resume an existing publication with the exact publication identifier. The active GitHub provider must report repository write access and an enabled merge method.
 
 A tracked profile collision permits only the verified project_root overlay. Synchronization retains the root intent, records the observed merged delivery and restores the local root after order completion. Retry observation with the same publication after interruption. Preserve staged or unrelated profile edits.
+
+### Recover a blocked publication
+
+For a registered Full Cycle, initialize from the exact run checkout with `full_cycle_run_id`. Reserve explicit `source_checkout` for standalone linked sources. Keep the publication ID and operation key across retries.
+
+After writer or publication contention, preserve both locks. Wait for the holder to finish. Refresh the exact snapshot and compare the journal, PR, source and target commits, policy, checks and discussions. Retry the same local review or merge gate once only on an unchanged pair. For a merged PR resume `observe` only. Stop on renewed contention or drift. After a snapshot transport failure repeat only the read once. For an unavailable branch-pair lookup inspect all PR states on the exact repositories and branches before resuming the prepared operation. Never repeat a provider write with an unknown outcome.
+
+For a deleted intermediate target with pending local synchronization, supply `successor_target` with `branch` and full `head` to `observe` alongside a fresh merged snapshot and the original publication ID. Require the original repository, PR, source and merge, an absent remote target and matching local and remote successor heads containing the merge. Preserve the PR identity. No branch creation, checkout update or profile maintenance accompanies successor verification.

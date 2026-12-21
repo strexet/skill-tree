@@ -123,3 +123,13 @@ Use satisfy-prerequisite at the original queue with task_id, reference, expected
 ## Process existing Pending selections
 
 Director plans can select pending_items with an ordered list of exact task_id and body_sha256 pairs. Each selected entry must belong to the same canonical queue. Use process as the sole assignment effect. Approve the exact selectors, dispositions and tasks together. The current queue hash accompanies dispatch. Core verifies original intake membership for each batched item. Different intake batches and individual requests can share one selection. Existing partition authority remains mandatory.
+
+### Process an exact selection during concurrent intake
+
+Queue-only intake from the canonical checkout requires no run selection. Preserve explicit run ownership for controller work. Expand displayed prefixes to verified full Pending IDs before submission. Only promoted parents belong in `parent_pending_ids`. Keep resolved and retained entries in the dispositions map.
+
+Use stable policy sources outside the declared Touch paths. Review stale rules and rebind evidence through clarification before implementation. Preview checks policy evidence for selected Ready work and dependencies.
+
+An unrelated Pending addition can preserve an accepted Processing plan. Keep the original proposal bytes and digest. Refresh only the outer command guard after inspection. Verify selected fingerprints, the unchanged sections outside Pending, execution inputs, projected contracts and affected consumers. The writer compares current inputs again and binds one receipt to the accepted scope. Without a matching acceptance retain the original queue hash requirement. On material drift repeat preflight and review. For a checkpoint-only race preflight retries once before stopping.
+
+Before completing a source repository group, synchronize packages and refresh the candidate manifest. Verify tracked common source digests before acceptance.

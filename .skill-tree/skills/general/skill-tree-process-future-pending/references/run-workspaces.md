@@ -239,3 +239,9 @@ Include the actual `run_id` in context for a linked controller and use the regis
 Use release-run with the exact canonical root, run identifier and action preview. Apply requires action apply, expected_preview_sha256, reason and owner_instruction. Only a stopped or blocked workspace without outcomes, publication or live attempts qualifies. The release archives progress and the original binding, retains source and evidence, and leaves Ready tasks available to a fresh controller. Repeat the identical apply request after a missing acknowledgement.
 
 For a directed child use run-release-child with the current Director guard, assignment_id, child_run_id, reason and owner evidence. Pass the inspected digest on apply. An explicit release_assignments list on the original launch permits the Director to release only the named stopped children under the recorded authority. Release grants no task completion or publication.
+
+### Recover retained worktrees
+
+For a complete external delivery without a registered publication, invoke `cleanup-worktree` without an archive. Require all recorded integrations on the pinned remote target and the exact delivered source. Retire closed or superseded publications only with the original archive. After verified target succession, cleanup rechecks the merge on the recorded successor.
+
+Keep ignored evidence at the original path until managed retention verifies the bytes. Restore missing originals from a matching backup before retrying. Never manufacture replacements. Preserve any reported reflog revisions on independent refs and inspect the history. When automatic cleanup remains blocked, only after independent verification and preservation of evidence may the owner remove a clean worktree and record `external_removal`. Never force removal.

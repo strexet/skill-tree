@@ -199,6 +199,10 @@ def git_action(args):
 def run_git_command(command, args, *, accepted=(0,), timeout=45, **options):
     try:
         result = subprocess.run(command, capture_output=True, timeout=timeout, **options)
+        # One read retry for a disconnected transport. Never replay a Git write.
+        if (args[:1] == ('ls-remote',) and result.returncode == 128
+                and re.search(r'Connection (closed|reset) by ', str(result.stderr))):
+            result = subprocess.run(command, capture_output=True, timeout=timeout, **options)
     except subprocess.TimeoutExpired:
         raise GitCommandError(f'Git {git_action(args)} timed out after {timeout} seconds') from None
     code = result.returncode
@@ -1595,9 +1599,11 @@ def cleanup_source_guard(path, source_ref, source_head, retained=None, owned_pro
     for ref in ('ORIG_HEAD', 'AUTO_MERGE', 'MERGE_AUTOSTASH'):
         if (admin/ref).exists():
             recovery_heads.add(local_git_text(path, 'rev-parse', '--verify', ref))
-    if any(local_git(path, 'merge-base', '--is-ancestor', head, source_head, accepted=(0, 1, 128)).returncode
-           for head in recovery_heads - {source_head}):
-        raise RunError('The selected worktree has recovery objects outside the delivered source history')
+    unrelated = [head for head in sorted(recovery_heads - {source_head}) if local_git(
+        path, 'merge-base', '--is-ancestor', head, source_head, accepted=(0, 1, 128)).returncode]
+    if unrelated:
+        raise RunError('The selected worktree has recovery objects outside the delivered source history: '
+                       + ', '.join(unrelated[:5]) + '. Inspect and preserve the revisions on independent refs before reviewed external removal.')
     owned = owned_tracked_profile(path, owned_profile)
     try:
         dirt = local_worktree_dirt(path, allow_staged=True) - owned

@@ -53,10 +53,15 @@ test('generated bridges resolve setup under the Director service root', t => {
   for (const change of plans) {
     const content = change.content.toString('utf8');
     assert.match(content, /Resolve .*setup_entry.*relative to .*\.skill-tree\/\.director/);
-    const old = content.split('\n').filter(line => !line.startsWith('Resolve ')).join('\n');
+    // The previous release already resolved setup but predates the message rule.
+    const old = content.split('\n').filter(line => !line.startsWith('In every update and reply,')).join('\n');
+    assert.notEqual(old, content);
     fs.writeFileSync(change.file, 'Owner text\n\n'+old);
   }
   const upgraded = bridge.plan(root, hosts, hosts);
   assert.equal(upgraded.length, 2);
-  assert.ok(upgraded.every(x => x.content.toString().startsWith('Owner text\n\n')));
+  for (const change of upgraded) {
+    const current = plans.find(plan => plan.file === change.file);
+    assert.equal(change.content.toString(), 'Owner text\n\n' + current.content.toString());
+  }
 });

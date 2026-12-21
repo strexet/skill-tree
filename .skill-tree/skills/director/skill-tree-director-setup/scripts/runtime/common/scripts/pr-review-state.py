@@ -1728,6 +1728,11 @@ def provider_snapshot(root, payload, publication_id):
     try:
         snapshot = provider.snapshot(number, identity(checked), policy, expected_pr=expected,
                                      same_repository_required=same_repository, inspect_current=True)
+    except (subprocess.TimeoutExpired, OSError, ReviewError) as error:
+        if isinstance(error, ReviewError) and not str(error).startswith('GitHub access or operation failed'):
+            raise
+        raise ReviewError('GitHub snapshot read failed. Retry only snapshot once for the exact PR and policy. '
+                          'Compare head, target, base, checks and review evidence before resuming. Stop on drift.') from error
     except (KeyError, TypeError, AttributeError) as error:
         raise ReviewError('GitHub returned an incomplete inspection response') from error
     if snapshot['state'] == 'OPEN' and sorted(snapshot['changed_files']) != sorted(checked['changed_files']):
@@ -3082,6 +3087,9 @@ class GitHub:
         if guarded_merge:
             return github_merge_cli_result(result)
         if result.returncode:
+            if args[:3] == ('api', '--method', 'GET') and len(args) > 3 and args[3].endswith('/pulls'):
+                raise ReviewError('GitHub branch pair lookup failed. Check all PR states on the same repository '
+                                  'and branches before resuming the original creation. Never create on an unknown result.')
             raise ReviewError('GitHub access or operation failed; preserve the publication checkpoint')
         data=json.loads(result.stdout) if result.stdout.strip() else None
         if '--slurp' in args and data and isinstance(data[0],list):return [item for page in data for item in page]
@@ -3962,6 +3970,32 @@ def fast_forward_local_target(root, ref, local_head, tracking, remote_head):
 
 
 
+def verify_successor_target(root, record, successor):
+    """Observe an already integrated successor without creating or moving any ref."""
+    scope = record['identity']
+    target, remote = scope['target_branch'], scope['remote']
+    if (not isinstance(successor, dict) or set(successor) != {'branch', 'head'}
+            or not isinstance(successor['branch'], str) or not isinstance(successor['head'], str)
+            or not re.fullmatch('[a-f0-9]{40}(?:[a-f0-9]{24})?', successor['head'])
+            or successor['branch'] in (target, scope['source_branch'])
+            or record.get('status') != 'merged' or record.get('same_repository') is not True
+            or scope['repo_id'] != ws.repo_id(root) or remote not in ws.local_git_text(root, 'remote').splitlines()
+            or hashlib.sha256(ws.local_git_text(root, 'remote', 'get-url', '--', remote).encode()).hexdigest()
+            != scope['remote_id']):
+        raise ReviewError('Select a distinct successor branch and exact head in the original repository')
+    old = 'refs/heads/' + ws.branch(root, target)
+    new = 'refs/heads/' + ws.branch(root, successor['branch'])
+    head = successor['head']
+    refs = ws.git(root, 'ls-remote', '--refs', '--', remote, old, new)
+    if (refs.splitlines() != [head + '\t' + new]
+            or ws.local_git_text(root, 'rev-parse', '--verify', new + '^{commit}') != head
+            or ws.local_git(root, 'merge-base', '--is-ancestor', record['merge_commit'], head,
+                            accepted=(0, 1, 128)).returncode):
+        raise ReviewError('Require a deleted original target and matching local and remote successor containing the merge')
+    return dict(status='verified-successor', target_branch=successor['branch'], deleted_target=target,
+                remote=remote, merge_commit=record['merge_commit'], local_head=head, remote_head=head)
+
+
 def synchronize_local_target(root, record):
     scope = record['identity']
     target = scope['target_branch']
@@ -4010,6 +4044,8 @@ def synchronize_local_target(root, record):
     except ValueError as error:
         receipt['reason'] = str(error)
         receipt.update(ws.lock_error_details(error, 'local-target-sync'))
+        if 'lock' in receipt:
+            receipt['recovery'] = 'After lock release, refresh the exact merged snapshot and retry observe once. Never repeat the merge.'
     except (OSError, UnicodeError, subprocess.TimeoutExpired):
         receipt['reason'] = 'The local target Git operation was unavailable or timed out'
     return receipt
@@ -4185,9 +4221,19 @@ def restore_delivery_profile(root, store, key, authorization):
         return record
 
 
+def publication_lock_handoff(command, publication_id, snapshot):
+    merged = snapshot.get('state') == 'MERGED'
+    return dict(publication_id=publication_id, command='observe' if merged else command,
+                snapshot_digest=digest(snapshot), next='snapshot',
+                guidance=('Keep the lock and original receipt. After release, refresh the exact PR snapshot. '
+                          'Verify the journal, head, target, base, checks and discussions. '
+                          'Retry only the same local step once for unchanged evidence. '
+                          'Stop on renewed contention or drift. Never repeat provider writes.'))
+
+
 def publication_complete(record):
     if record['status'] == 'merged':
-        return record.get('local_target_sync', {}).get('status') == 'synchronized'
+        return record.get('local_target_sync', {}).get('status') in ('synchronized', 'verified-successor')
     return record['status'] == 'pr-ready' and not record['authorization'].get('merge')
 
 def wait_for_publication_installation(store, wf, command):
@@ -4247,6 +4293,9 @@ def dispatch(args):
             if candidate_action in ('prepare', 'record', 'cancel'):
                 action = candidate_action
         explicit_source = 'source_checkout' in payload
+        if args.command == 'init' and explicit_source and not args.publication_id and payload.get('full_cycle_run_id'):
+            raise ReviewError('Initialize a registered Full Cycle from the exact run checkout with full_cycle_run_id '
+                              'and without source_checkout. Reserve source_checkout for a separate linked PR.')
         fresh_source = explicit_source and args.command=='init' and not args.publication_id
         verify_source = initial_source_checkout if fresh_source else existing_source_checkout
         if explicit_source and not fresh_source and args.command != 'prepare-handoff' and (not args.publication_id
@@ -4512,14 +4561,31 @@ def dispatch(args):
                                 result['operations'][payload['key']]['reviewed_pair'] = record['merge_boundary']
                 observed_integration = (args.command in {'init', 'observe', 'review', 'inspection', 'ready', 'merge-gate'}
                                         and snapshot.get('state') == 'MERGED' and result['status'] == 'merged')
-                if observed_integration:
-                    result['local_target_sync'] = synchronize_local_target(root, result)
+                if 'successor_target' in payload:
+                    if (args.command != 'observe' or not args.publication_id or not observed_integration
+                            or not original or original.get('status') != 'merged'
+                            or original.get('local_target_sync', {}).get('status') not in ('pending', 'verified-successor')
+                            or original.get('pr') != snapshot.get('pr')
+                            or original.get('merge_commit') != result.get('merge_commit')
+                            or original['identity']['head'] != snapshot.get('head')
+                            or original['identity']['target_branch'] != snapshot.get('target_branch')
+                            or not same_publication_source(original['identity'], snapshot)
+                            or 'profile_authorization' in payload):
+                        raise ReviewError('Verify the recorded merged PR before selecting a successor target')
+                    result['local_target_sync'] = verify_successor_target(root, result, payload['successor_target'])
+                elif observed_integration:
+                    prior = (original or {}).get('local_target_sync', {})
+                    if prior.get('status') == 'verified-successor':
+                        result['local_target_sync'] = verify_successor_target(
+                            root, result, dict(branch=prior['target_branch'], head=prior['remote_head']))
+                    else:
+                        result['local_target_sync'] = synchronize_local_target(root, result)
                 if 'local_target_sync' in result:
                     result['order_completed'] = publication_complete(result)
                 grant = payload.get('profile_authorization')
                 retained = result.get('profile_maintenance', {})
                 automatic_profile = (observed_integration and args.command in {'init', 'observe'}
-                                     and result['order_completed']
+                                     and result['order_completed'] and result['local_target_sync']['status'] == 'synchronized'
                                      and (grant is not None or
                                           (retained.get('status') in {'prepared', 'retryable'} and
                                            retained.get('authorization', {}).get('target_head')
@@ -4642,6 +4708,9 @@ def dispatch(args):
         print(json.dumps(exc.result,ensure_ascii=False));return 2
     except (ReviewError,ws.RunError,OSError,ValueError,KeyError,subprocess.TimeoutExpired) as exc:
         details = ws.lock_error_details(exc,args.command,action=action)
+        if (args.command in ('review', 'merge-gate', 'observe') and args.publication_id
+                and details.get('lock', {}).get('kind') in ('queue-writer', 'publication')):
+            details['recovery'] = publication_lock_handoff(args.command, args.publication_id, snapshot)
         if installation_recovery and details.get('lock', {}).get('kind') == 'installation':
             details['installation_recovery'] = installation_recovery
         if publication_id and details.get('lock', {}).get('kind') == 'queue-writer' and not retry:
