@@ -228,6 +228,20 @@ def decision_context(frame,purpose,finding_id=None):
     return context
 
 
+def retry_inspection(command, payload):
+    """Describe the original attempt without copying actor evidence or issuing authority."""
+    frame_id = payload.get('orchestration_id')
+    if not isinstance(frame_id, str) or not re.fullmatch(r'DO-[a-f0-9-]{36}', frame_id):
+        return {}
+    inspection = dict(command='orchestration-read', input=dict(orchestration_id=frame_id))
+    return dict(inspect=inspection, next_action=(
+        'Read the original frame and receipts after release. Check revision, plan, authority, profile and selection. '
+        'For a pending actor compare attempt_id, input_digest and decision hash with orchestration-next. '
+        'Preserve the exact result. Never relaunch an actor or replay an accepted transition. '
+        'Only for unchanged inputs refresh the inspected queue hash and retry '+command+
+        ' once. Stop on drift or renewed contention.'))
+
+
 def guards(frame,payload):
     require(payload.get('expected_orchestration_hash')==frame['orchestration_hash'] and payload.get('expected_orchestration_revision')==frame['revision'],'Orchestration bytes or revision changed; reread before mutation')
 

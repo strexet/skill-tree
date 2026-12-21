@@ -511,7 +511,9 @@ def resolve(tasks, selectors, queue=None):
         matches=[t for t in eligible if t['id']==value]
         if not matches: matches=[t for t in eligible if normalized(t['title'])==normalized(value)]
         if len(matches)!=1:
-            raise WorkflowError('Absent or ambiguous task selection: '+value)
+            matches = [row['id'] for row in tasks if row['id'].startswith(value) and (not queue or row['queue'] == queue)]
+            hint = '. Inspect and supply the full ID ' + matches[0] if len(matches)==1 and len(value)>=10 else ''
+            raise WorkflowError('Absent or ambiguous task selection: '+value+hint)
         if matches[0]['id'] in [t['id'] for t in result]: raise WorkflowError('Repeated task selection: '+value)
         result.append(matches[0])
     return result
@@ -2070,10 +2072,57 @@ def processing_identities(specs, proposal_hash):
     return planned, 'PR-' + str(uuid.uuid5(uuid.NAMESPACE_URL, proposal_hash))
 
 
+def processing_dependencies(text):
+    # Pending intake is independent. Ready contracts and other queue sections
+    # remain pinned, including any consumer which Processing could rewrite.
+    prefix, marker, rows = text.partition('\n## Pending Queue\n')
+    _, boundary, tail = rows.partition('\n## Prioritized Next Changes\n')
+    if not marker or not boundary:
+        return digest(text.encode())
+    return digest((prefix + marker + boundary + tail).encode())
+
+
+def guard_processing_inputs(store, frame):
+    preview = frame['plan']['processing_preflight']
+    text = store.text()
+    current = digest(text.encode())
+    if current != preview['source_hash']:
+        if processing_dependencies(text) != preview.get('dependencies_sha256'):
+            raise StaleWriterInput('Source changed since inspection. Repeat preflight for changed task dependencies.')
+        context = frame['context']
+        if actual_hook_context(store, context) != context:
+            raise StaleWriterInput('Selected Pending fingerprints changed. Repeat preflight and review.')
+    store.guard(current)
+    return current
+
+
+def reviewed_processing_input(store, payload, proposal_hash):
+    # Keep the original proposal, IDs and signed plan. Refresh only the local
+    # writer guard, and only for a live unconsumed accepted scope.
+    if not proposal_hash or payload.get('expected_source_hash') == file_hash(store.future):
+        return payload
+    relative = processing_scope_path(proposal_hash)
+    if not store.owned(relative).exists():
+        return payload
+    scope, _ = processing_proof(store, relative)
+    helper = owned_module('skill_tree_decision_orchestration', Path(__file__).with_name('decision-orchestration.py'))
+    try:
+        frame = helper.read(store, scope.get('orchestration_id'))
+        helper.fresh_plan(store, frame)
+    except helper.OrchestrationError as error:
+        raise WorkflowError(str(error)) from error
+    if (frame['phase'] != 'implement' or scope != accepted_processing_scope(frame)
+            or scope['proposal_sha256'] != proposal_hash or frame['execution_snapshot'] !=
+            orchestration_execution_snapshot(store, frame['context'])):
+        raise WorkflowError('Reconcile the original accepted Processing plan and installation before retrying')
+    return dict(payload, expected_source_hash=guard_processing_inputs(store, frame))
+
+
 def process(store,payload,*,reviewed_proposal=None):
     """Apply researched dispositions and publish optional holds atomically."""
     if reviewed_proposal is not None and digest(dump(payload).encode()) != reviewed_proposal:
         raise WorkflowError('The reviewed Processing proposal changed')
+    payload = reviewed_processing_input(store, payload, reviewed_proposal)
     dispatch,payload=child_dispatch('process',payload)
     if dispatch:
         with store.lock():
@@ -2220,7 +2269,10 @@ def bind_processing_result(store, proposal_hash, receipt, text, extras):
     preview = (frame.get('plan') or {}).get('processing_preflight')
     if (not preview or frame['phase'] != 'implement' or scope != accepted_processing_scope(frame)
             or scope['proposal_sha256'] != proposal_hash or preview['selected_ids'] != receipt['selected_ids']
-            or preview['source_hash'] != file_hash(store.future)
+            or (preview['source_hash'] != file_hash(store.future) and (
+                guard_processing_inputs(store, frame) != file_hash(store.future)
+                or preview.get('outputs_sha256') != processing_outputs(store.text(), text, receipt)))
+            or frame['execution_snapshot'] != orchestration_execution_snapshot(store, frame['context'])
             or scope['pending_sha256'] != digest(dump(receipt['pending_contexts']).encode())):
         raise WorkflowError('The reviewed Processing scope changed before publication')
     receipt.update(scope)
@@ -2235,7 +2287,7 @@ def verified_processing_result(store, frame):
     if scope != expected:
         raise WorkflowError('The Processing receipt belongs to a different plan or orchestration')
     if result is None:
-        store.guard(frame['plan']['processing_preflight']['source_hash'])
+        guard_processing_inputs(store, frame)
         return False
     if not isinstance(result, dict) or not valid_id(result.get('receipt_id'), 'PR'):
         raise WorkflowError('Invalid Processing result identity')
@@ -2422,7 +2474,7 @@ def _processing_proposal(store,payload,text,state,assigned,pr):
         contexts={(t['root_task_id'],t['related_task_id'],t['relation']) for t in sources}
         if len(contexts)!=1: raise WorkflowError('Conflicting task roots/relationships require clarification before merge')
         root,parent,relation=next(iter(contexts));consumed.update(parents)
-        if any(dispositions[p]['status']!='promoted' for p in parents): raise WorkflowError('Produced task conflicts with Pending disposition')
+        if any(dispositions[p]['status']!='promoted' for p in parents): raise WorkflowError('Produced task conflicts with Pending disposition. Set parent_pending_ids only to promoted Pending IDs.')
         if spec.get('reuse_id'):
             reused_task=resolve(parse(text),[spec['reuse_id']],'Prioritized Next Changes')[0]
             if (reused_task['root_task_id'],reused_task['related_task_id'],reused_task['relation'])!=(root or reused_task['id'],parent,relation): raise WorkflowError('Reused task relationship conflicts')
@@ -2591,7 +2643,20 @@ def processing_diagnostics(store, proposal, text):
     return diagnostics
 
 
-def processing_preflight(store, proposal):
+def projection_contracts(text, projected, receipt):
+    selected = set(receipt['created_ids'] + receipt['reused_ids'])
+    previous = {row['id']: row for row in parse(text) if row['queue'] == 'Prioritized Next Changes'}
+    rows = parse(projected)
+    return ([force_process_contract(row) for row in rows if row['id'] in selected],
+            [force_process_contract(row) for row in rows if row['id'] in previous
+             and row['id'] not in selected and row['body'] != previous[row['id']]['body']])
+
+
+def processing_outputs(text, projected, receipt):
+    return digest(dump(projection_contracts(text, projected, receipt)).encode())
+
+
+def processing_preflight(store, proposal, *, retry_state=True):
     if not isinstance(proposal, dict) or 'director_dispatch' in proposal:
         raise WorkflowError('Processing preflight requires an ordinary exact Pending proposal')
     selectors = proposal.get('selectors')
@@ -2601,7 +2666,7 @@ def processing_preflight(store, proposal):
     text = store.text()
     source = digest(text.encode())
     if proposal.get('expected_source_hash') != source:
-        raise WorkflowError('Processing preflight requires the current canonical queue hash')
+        raise StaleWriterInput('Processing preflight requires the current canonical queue hash')
     state_hash = file_hash(store.state)
     diagnostics = processing_diagnostics(store, proposal, text)
     proposal_hash = digest(dump(proposal).encode())
@@ -2622,16 +2687,13 @@ def processing_preflight(store, proposal):
                 projected, _, _ = processing_application_projection(
                     store, application, text, projected, state, receipt, prepared)
                 application.guard_publication(store, proposal, prepared)
-            selected = set(receipt['created_ids'] + receipt['reused_ids'])
-            previous = {row['id']: row for row in parse(text) if row['queue'] == 'Prioritized Next Changes'}
-            rows = parse(projected)
-            result['contracts'] = [force_process_contract(row) for row in rows if row['id'] in selected]
-            result['affected_contracts'] = [force_process_contract(row) for row in rows
-                if row['id'] in previous and row['id'] not in selected and row['body'] != previous[row['id']]['body']]
+            result['contracts'], result['affected_contracts'] = projection_contracts(text, projected, receipt)
     except (WorkflowError, KeyError, TypeError, ValueError) as error:
         diagnostics.append({'field': 'proposal', 'category': 'contract', 'message': str(error)})
     if store.text() != text or file_hash(store.state) != state_hash:
-        raise WorkflowError('Canonical Future changed during Processing preflight')
+        if retry_state and store.text() == text:
+            return processing_preflight(store, proposal, retry_state=False)
+        raise StaleWriterInput('Canonical Future changed during Processing preflight. Reinspect the exact selection before retrying once.')
     return {**result, 'status': 'invalid' if diagnostics else 'ready'}
 
 FORCE_PROCESS_READS = {'force-process-preview', 'force-process-verify'}
@@ -3526,6 +3588,8 @@ def _ready_cycle(store, text, state, task_ids, target, *, own_run=None):
             raise WorkflowError('Full Cycle requires a Ready task or verified completed dependency: '+tid)
         if registry['claims'].get(tid) not in (None, own_run):
             raise WorkflowError('Full Cycle task already claimed by '+registry['claims'][tid]+': '+tid)
+        for invariant in policy_invariants(by_id[tid]):
+            verify_policy_evidence(store, by_id[tid], invariant)
         clarification_admission(store,tid,hook_gate=False)
     single = len(roots) == 1
     view = {'queue_id':registry['queue_id'], 'queue_sha256':digest(text.encode()), 'task_ids':roots,
@@ -7036,8 +7100,29 @@ def finish_cancelled_child(store, state, run, outcome):
     run['delivery'].update(implementation='cancelled', status='cancelled', order_completed=False)
 
 
+def verify_group_manifest(root):
+    # One bounded local pass on source repositories only, outside the queue lock.
+    core = root / '.skill-tree'
+    config = core / 'config/repository.json'
+    if not config.is_file() or json.loads(config.read_text()).get('role') != 'source':
+        return
+    navigation = core / 'skill-tree.json'
+    if not navigation.is_file():
+        raise WorkflowError('Missing source manifest before group acceptance')
+    tracked = json.loads(navigation.read_text()).get('source_digests', {})
+    common = {name:value for name,value in tracked.items() if name.startswith('.skill-tree/common/')}
+    if not common:
+        raise WorkflowError('Missing common source digests before group acceptance')
+    stale = [name for name, value in common.items() if file_hash(binding_path(root, name)) != value]
+    if stale:
+        raise WorkflowError('Stale manifest source digest: '+', '.join(stale)+'. Refresh the candidate manifest and repeat review.')
+
+
 def finish(store,payload=None):
     inspected = store.load().get('active_run')
+    if (inspected and len(inspected.get('snapshot', [])) > 1 and inspected.get('completed_ids')
+            and inspected.get('delivery', {}).get('implementation') not in ('completed', 'withdrawn')):
+        verify_group_manifest(store.source_root)
     if inspected and sole_directed_root(inspected) and inspected.get('completion_refs'):
         if store.run_id != inspected['id']:
             raise WorkflowError('Finishing a cancelled child requires its exact --run-id')
@@ -7853,9 +7938,13 @@ def verify_policy_evidence(store,task,invariant,*,live_pending=None):
     evidence = invariant['evidence']
     if evidence['kind'] == 'source':
         relative = evidence['path']
+        for line in section_body(task['body'], 'Touch').splitlines():
+            names = re.findall(r'`([^`]+)`', line) or [line.lstrip('- ').strip()]
+            if any(name and (relative == name or relative.startswith(name.rstrip('/') + '/')) for name in names):
+                raise WorkflowError('Policy evidence overlaps the task Touch scope. Bind a stable source or reviewed owner decision: '+relative)
         source = binding_path(store.source_root,relative)
         if not source.is_file() or file_hash(source)!=evidence['sha256']:
-            raise WorkflowError('Policy source evidence is missing or changed: '+relative)
+            raise WorkflowError('Policy source evidence is missing or changed: '+relative+'. Review the rule and rebind through clarification before implementation.')
         return
     decisions = decision_helper()
     reference={key:evidence[key] for key in ('decision_id','acceptance_digest')}
@@ -8056,7 +8145,9 @@ def base_profile_preflight(store, admission, commit):
     if conflict:
         raise workspaces.BaseProfileConflict(
             conflict + '. The base commit installation profile selects destinations outside the canonical provider '
-            'scope; update the canonical installation to that provider scope or select another base before start')
+            'scope; update the canonical installation to that provider scope or select another base before start. '
+            'If the local target lags, verify the upstream, ancestry and worktree first. Preserve queue and profiles, '
+            'fast-forward only on a clean verified path, then repeat admission.')
     return None
 
 
@@ -9185,7 +9276,7 @@ def focused_worker_brief(store, state, task, checks):
                       if key!='admitted_groups'}
     if (current['source_hash'] != state['source_hash'] or observed_scope != scope
             or current['task_progress'].get(task['id'], {}) != progress):
-        raise WorkflowError('The exact worker task or checkpoint changed during handoff')
+        raise WorkerBriefChanged()
     baseline = clarification_baselines([task])
     brief = {
         'run_id': run['id'], 'task_id': task['id'], 'checkout': str(store.source_root),
@@ -9810,7 +9901,8 @@ def require_completed_dependencies(store,state,completed,roots):
                 "rerun and review the due checks, then use accept-revalidation before resuming the consumer.")
         if 'source_review' in gap:
             raise WorkflowError('Completed dependency revalidation does not cover recorded source fingerprints: '+gap['task_id'])
-        raise WorkflowError('Completed dependency requires reviewed source integration into the selected worktree: '+gap['task_id'])
+        raise WorkflowError('Completed dependency requires reviewed source integration into the selected worktree: '+gap['task_id']+
+                            '. Run advance on the same controller. Review due prerequisites before the consumer check.')
 
 
 def completed_dependency_integrated(store,state,tid):
@@ -13290,6 +13382,11 @@ def orchestration_action(store,command,payload):
             if context.get('purpose') == 'processing':
                 original = actual_hook_context(store, {**context, 'task_fingerprints': {}})
                 evidence['pending_sha256'] = digest(dump(original['task_fingerprints']).encode())
+                baseline = store.text()
+                if digest(baseline.encode()) != preview['source_hash']:
+                    raise StaleWriterInput('Canonical Future changed during Processing preflight')
+                evidence['dependencies_sha256'] = processing_dependencies(baseline)
+                evidence['outputs_sha256'] = digest(dump((preview['contracts'], preview['affected_contracts'])).encode())
             payload = {**payload, 'processing_preflight': evidence}
         elif 'processing_preflight' in payload:
             raise WorkflowError('Processing plan preflight must be derived from the exact proposal')
@@ -13475,7 +13572,7 @@ def orchestration_action(store,command,payload):
                 self.guard()
                 if (command == 'orchestration-accept-plan' and context.get('kind') == 'pending'
                         and context.get('purpose') == 'processing' and frame['plan'].get('processing_preflight')):
-                    store.guard(frame['plan']['processing_preflight']['source_hash'])
+                    guard_processing_inputs(store, frame)
                     if actual_hook_context(store, context) != context:
                         raise WorkflowError('The selected Pending fingerprints changed before plan acceptance')
                     relative = helper.path(store, frame['id']).relative_to(store.root).as_posix()
@@ -14849,7 +14946,29 @@ def main(argv=None):
         return dispatch_command(args)
 
 
+def guarded_retry(command, run_id, payload):
+    request = payload if isinstance(payload, dict) else {}
+    guidance = {
+        'capture-error':'Keep the occurrence_id and exact report. Check for the existing receipt before resubmission.',
+        'advance':'Read the original run and next selection. Preserve accepted checks and source reviews.',
+        'prepare-worktree-profile':'Check the original reservation, checkout, profile generation and installation receipt.',
+        'process':'Inspect selected Pending fingerprints, dispositions, dependencies and outputs. Preserve the accepted proposal digest.',
+        'worker-handoff':'Inspect worker-handoff status. Compare the same slot, generation, worker, checkpoint and result.',
+        'orchestration-start':'Keep the original request_id, execution snapshot, authority and decision context.',
+    }
+    result = dict(command=command, run_id=run_id, retry_limit=1,
+                  request_sha256=digest(dump(request).encode()),
+                  next_action=guidance.get(command,'Preserve actor results, checks and receipts without relaunch.')+
+                  ' After release, read the original operation and receipt. Confirm queue, authority, profile and selection. '
+                  'Retry once only for unchanged inputs without repeating accepted effects. Stop on drift or renewed contention.')
+    if command.startswith('orchestration-') and request.get('orchestration_id'):
+        helper = owned_module('skill_tree_decision_orchestration', Path(__file__).with_name('decision-orchestration.py'))
+        result.update(helper.retry_inspection(command, request))
+    return result
+
+
 def dispatch_command(args):
+    payload = {}
     try:
         cmd=args.command
         if args.preflight and args.proposal_sha256 is not None:
@@ -14930,6 +15049,8 @@ def dispatch_command(args):
             payload=json.loads(args.input.read_text()) if args.input else {}
             print(dump(completion_prose_preview(payload)),end='')
             return 0
+        if cmd=='intake' and not args.run_id and Path(args.root).resolve()==workspaces.canonical(args.root):
+            args.standalone=True
         if cmd=='process' and not args.run_id and (args.preflight or args.proposal_sha256 is not None):
             args.standalone=True
         if cmd=='satisfy-prerequisite':
@@ -15171,12 +15292,19 @@ def dispatch_command(args):
                     'Retry advance once only for the same controller and current selection. '
                     'Do not replay accepted checks or accept-revalidation. Stop on drift or renewed contention.'),
             }
+        elif isinstance(exc,WorkerBriefChanged):
+            result['recovery'] = dict(command=cmd, run_id=args.run_id, retry_limit=1,
+                next_action='Inspect the same run and current task, checkpoint and profile. Request a fresh brief once. Never dispatch a stale worker.')
+        elif str(exc).startswith(('Select a due check from the current completed-contract handoff',
+                                  'Completed dependency requires reviewed source integration',
+                                  'Completed dependency revalidation does not cover')):
+            result['recovery'] = dict(command='advance', run_id=args.run_id,
+                next_action='Inspect the same controller. Review the current prerequisite selection and accept only due revalidations before the consumer.')
         elif isinstance(exc,StaleWriterInput) or 'lock' in result:
-            result['recovery']={'command':args.command,'run_id':args.run_id,
-                'next_action':'After release, read the original operation and receipt. Confirm queue, authority, profile and selection before retrying the same request. Reconcile prepared actors and checks without relaunch.'}
+            result['recovery']=guarded_retry(cmd,args.run_id,payload)
         elif isinstance(exc,OrchestrationGenerationChanged):
             result['recovery']={'command':cmd,'run_id':args.run_id,'orchestration_id':exc.orchestration_id,
-                'next_action':'Inspect the current installation and original frame. Reconcile original actors, then use '
+                'next_action':'Use orchestration-read to inspect the original frame and installation. Reconcile original actors, then use '
                               'orchestration-resume on the same frame with current guards. Preserve confirmed delivery '
                               'receipts and repeat material review after a change.'}
         elif 'profile admission changed' in str(exc).lower() or 'generation changed' in str(exc).lower():

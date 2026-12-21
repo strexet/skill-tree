@@ -347,3 +347,12 @@ A decision, a recorded implementation and a confirmed provider merge are separat
 ### Full Cycle extensions
 
 The active controller records approved additions in `extensions`. Each receipt includes the extension ID, task identities, prior head, queue scope, branch, reviewed digests and owner evidence. A reopened implementation preserves the original completion under `prior_receipt`. The updated registry and publication commit together through the canonical writer. Publication `scope_extensions` preserve prior review evidence and require a new combined candidate.
+
+### Concurrent decision recovery
+
+Keep the original request, receipt and operation identity. The normal bounded lock wait remains exclusive. On contention preserve the holder, wait for release and inspect the original result. Retry once for identical inputs after checking the queue, selected scope, authority, profile and checkpoint. Stop on renewed contention or drift.
+
+- For orchestration start reuse the original request ID. For research, review and actor results inspect `orchestration-read` and `orchestration-next`. Compare revision, plan, decision, attempt and input digest. Refresh the inspected queue guard only for matching evidence. Never relaunch a prepared actor or replay an accepted result.
+- On generation change inspect the installation first. Reconcile original attempts before explicit `orchestration-resume` and repeat material review. For profile preparation inspect the original checkout and reservation. A lagging checkout requires proof of upstream identity, ancestry and preserved local changes before a fast-forward.
+- For a stale worker brief request a fresh projection for the same controller. Check worker slot, generation, checkpoint, result and selected task before dispatch. For stale check selection run `advance` on the same controller. Revalidate due prerequisites before the consumer. Preserve accepted checks and source reviews.
+- For error capture inspect the original occurrence and reuse the exact report and occurrence ID. A request digest identifies input only and grants no write authority.
