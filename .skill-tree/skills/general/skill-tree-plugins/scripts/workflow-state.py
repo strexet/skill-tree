@@ -4334,10 +4334,11 @@ def commit_trailers(value):
     """Validate caller trailers and reserve the optional Core task trailer."""
     if value is None:
         return []
-    if (not isinstance(value,list) or len(value)>8 or len(set(value))!=len(value)
+    if (not isinstance(value,list) or len(value)>8
             or any(not isinstance(item,str) or not COMMIT_TRAILER.fullmatch(item)
-                   or item.split(':',1)[0].casefold()=='skill-tree-task' for item in value)):
-        raise WorkflowError('Commit trailers require up to eight distinct single-line "Token: value" entries other than Skill-Tree-Task')
+                   or item.split(':',1)[0].casefold()=='skill-tree-task' for item in value)
+            or len(set(value))!=len(value)):
+        raise WorkflowError('Commit trailers require commit_trailers with up to eight distinct single-line "Token: value" entries other than Skill-Tree-Task')
     return list(value)
 
 
@@ -4387,7 +4388,18 @@ def complete_task_commit(store, text, state, task, payload, request_hash, check_
     return deepcopy(attempt)
 
 
+def require_task_request(payload):
+    if not isinstance(payload, dict) or not isinstance(payload.get('task_id'), str):
+        raise WorkflowError('Supply a task_id in a request object')
+
+
 def complete(store,payload):
+    require_task_request(payload)
+    if not isinstance(payload.get('disposition', 'completed'), str):
+        raise WorkflowError('Unsupported terminal disposition')
+    for field in ('limitations', 'evidence'):
+        if not isinstance(payload.get(field, []), list):
+            raise WorkflowError(field + ' must be a list')
     payload=deepcopy(payload)
     request_hash=digest(dump(payload).encode())
     if payload.get('disposition','completed')=='completed':prepare_hook_admission(store,scope=payload.get('task_id'))
@@ -4426,15 +4438,27 @@ def complete(store,payload):
             require_completed_dependencies(store,state,completed,task['depends_on'])
             if any(t['queue']=='Pending Queue' and t['related_task_id']==task['id'] and t['relation'] in {'blocker','subtask'} for t in tasks):raise WorkflowError('Required Pending work remains unprocessed')
             checks=payload.get('acceptance',[])
-            if not checks or any(not c.get('criterion') or not c.get('result') for c in checks):raise WorkflowError('Completion requires individual acceptance results')
+            if (not isinstance(checks, list) or not checks or any(
+                    not isinstance(c, dict) or not isinstance(c.get('criterion'), str) or not c['criterion']
+                    or not isinstance(c.get('result'), str) or not c['result'] for c in checks)):
+                raise WorkflowError('Completion requires individual acceptance results with criterion and result strings')
             if any(c.get('required',True) is not True or c['result'] not in {'pass','deferred'} or not c.get('evidence') for c in checks):raise WorkflowError('Mandatory acceptance requires passing matching evidence')
-            if not payload.get('source_fingerprints'):raise WorkflowError('Completion requires recorded source fingerprints')
-            if any(v is None for v in payload['source_fingerprints'].values()) or fingerprints(store,list(payload['source_fingerprints']))!=payload['source_fingerprints']:raise WorkflowError('Completion source fingerprints do not match current repository')
+            recorded = payload.get('source_fingerprints')
+            if (not isinstance(recorded, dict) or not recorded
+                    or any(not isinstance(name, str) or not name or '\0' in name or not isinstance(value, str)
+                           for name, value in recorded.items())):
+                raise WorkflowError('Completion requires recorded source fingerprints in a source_fingerprints path-to-digest object')
+            if fingerprints(store, list(recorded)) != recorded:
+                raise WorkflowError('Completion source fingerprints do not match current repository (source_fingerprints)')
             expected=acceptance_criteria(task)
             criteria=[c['criterion'] for c in checks]
             if not expected or len(criteria)!=len(set(criteria)) or set(criteria)!=set(expected):raise WorkflowError('Acceptance results must cover exactly the recorded task criteria')
             for check in checks:
                 if not isinstance(check['evidence'],list):raise WorkflowError('Acceptance evidence requires repository-relative file references')
+                if any(not isinstance(ref, str) and not (
+                        isinstance(ref, dict) and isinstance(ref.get('path'), str)
+                        and ('sha256' not in ref or isinstance(ref['sha256'], str))) for ref in check['evidence']):
+                    raise WorkflowError('Each acceptance evidence entry needs a relative path or a path object')
                 check['evidence']=[evidence_pointer(store,ref,required=True) for ref in check['evidence']]
             checks_by_criterion = {check['criterion']: check for check in checks}
             payload['acceptance'] = [checks_by_criterion[criterion] for criterion in expected]
@@ -10136,13 +10160,17 @@ def source_preview(root, paths):
 
 
 def mark_implemented(store,payload):
+    require_task_request(payload)
+    paths = payload.get('changed_files', [])
+    if 'paths' in payload or not isinstance(paths, list) or any(
+            not isinstance(name, str) or not name or '\0' in name for name in paths):
+        raise WorkflowError('Use changed_files as a list of file names. Remove the unsupported paths field.')
     with store.lock():
         text=store.text();state=store.load(text);task=resolve(parse(text),[payload['task_id']],'Prioritized Next Changes')[0]
         if task['status']!='Ready':processing_helper().guard_implementation_progress(store,task)
         entry=state['task_progress'].get(task['id'])
         if not entry or entry['stage']=='blocked':raise WorkflowError('Begin or resume implementation before marking the unit implemented')
         assert_scope(store,state,parse(text),task['id'])
-        paths=payload.get('changed_files',[])
         validate_changed_sources(store,paths)
         result={'task_id':task['id'],'phase':'validate','checks':check_specs(task),**task_scope_guidance(store,task,paths)}
         if state.get('run_registry') and task['depends_on']:
