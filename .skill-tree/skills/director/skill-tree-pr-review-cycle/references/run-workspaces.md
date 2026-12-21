@@ -145,6 +145,8 @@ From the canonical checkout, use `cleanup-worktree` with the exact withdrawn run
 
 ## Post-merge worktree cleanup
 
+Confirmed removal records `workspace_state` as `removed` alongside the cleanup receipt. An exact retry can reconcile a prior removal without deleting another checkout. A replaced directory or changed locator remains untouched. Cleanup of a merged, closed or superseded publication keeps the local source branch and leaves remote refs unchanged. Only the verified empty withdrawal route removes the local source branch. Preserve accepted evidence bytes. Save any later PR review logs separately outside the retiring checkout.
+
 Verified local and controller-linked provider delivery evaluate cleanup after saving the merge result. New controller provisioning records a creation token in the linked Git administrative directory and the run checkpoint. Cleanup requires the matching token, run locator, source branch and head, and current target reachability. Existing or recovered worktrees without qualifying creation evidence are retained.
 
 Cleanup checks each task outcome against the recorded `task_git_commit.commit` or the sole full commit ID in `commits`. The task revision must belong to the delivered history after the recorded base. Contradictory scoped receipts and mismatched blobs defer removal. An outcome without a unique revision requires evidence at the delivered source. Revalidated checks, source reviews and publication checks keep the delivered source as the verification point, even when a task outcome records the same path and digest. Historical queries expose the matching `git_commit` for artifacts after cleanup.

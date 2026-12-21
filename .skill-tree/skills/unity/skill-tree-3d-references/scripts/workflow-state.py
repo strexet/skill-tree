@@ -5718,6 +5718,18 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
     record = delivery.get('worktree_cleanup', {})
     if record.get('status') == 'removed':
         result = replay_worktree_cleanup(record,external_removal,archive)
+        if run.get('workspace_state') == 'ready':
+            attempt = record.get('attempt') or {}
+            registry = state['run_registry']
+            if (not workspaces.confirmed_absent_workspace(store.root, registry, run, attempt)
+                    or run.get('maintenance') or run.get('director_question_hold') or run.get('stop_reason')
+                    or run['id'] in registry['claims'].values()
+                    or any(owner.get('run_id') == run['id'] for owner in registry['resources'].values())
+                    or attempt.get('scope') != cleanup_delivery_scope(store, run, archive)):
+                return result
+            run['workspace_state'] = 'removed'
+            registry['runs'][run['id']] = run
+            store.save(store.text(), state, update_navigation=False)
         workspaces.retire_removed_locator(store.root, run)
         return result
     original = record.get('attempt')
@@ -5737,7 +5749,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
                 result[key] = rows
         if delivery.get('worktree_cleanup') != result:
             delivery['worktree_cleanup'] = result
-            if status=='removed' and archive is not None:
+            if status=='removed':
                 run['workspace_state']='removed'
             state['run_registry']['runs'][run['id']] = run
             store.save(store.text(), state, update_navigation=False)
@@ -5898,10 +5910,13 @@ def cleanup_controller_worktree(store,payload=None):
         raise WorkflowError('Only a closed or superseded publication requires an explicit retirement archive')
     previous = run['delivery'].get('worktree_cleanup', {})
     if previous.get('status') == 'removed':
-        result = replay_worktree_cleanup(previous,external_removal,archive)
         with store.lock():
-            workspaces.retire_removed_locator(store.root, store.load()['active_run'])
-        return result
+            current = store.load()
+            selected = current['active_run']
+            if (not selected or selected['id'] != run['id']
+                    or selected['delivery'].get('worktree_cleanup') != previous):
+                raise WorkflowError('The selected cleanup receipt changed before replay')
+            return cleanup_after_merge(store, current, selected, external_removal=external_removal, archive=archive)
     try:
         scope = cleanup_delivery_scope(store, run, archive)
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired):
@@ -7251,7 +7266,10 @@ def require_current_completed_sources(store,state,completed):
 
 def withdrawal_receipt(store, run):
     original = deepcopy(run)
-    original['delivery'].pop('worktree_cleanup', None)
+    cleanup = original['delivery'].pop('worktree_cleanup', None)
+    if (cleanup or {}).get('status') == 'removed' and original.get('workspace_state') == 'removed':
+        # The immutable receipt describes the checkout at withdrawal, before cleanup.
+        original['workspace_state'] = 'ready'
     if (not workspaces.delivery_finished(original)
             or store.owned(_delivery_receipt_path(run)).read_text() != dump(original)):
         raise WorkflowError('The original withdrawal receipt changed')

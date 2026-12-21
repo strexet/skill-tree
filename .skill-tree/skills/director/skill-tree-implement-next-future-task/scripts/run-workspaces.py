@@ -805,6 +805,25 @@ def activate_worktree_locator(root, data, run_id, path):
     atomic(runtime_file(root),data)
 
 
+def confirmed_absent_workspace(root, registry, run, attempt):
+    """Only reconcile legacy state for a sealed removal with no replacement registration."""
+    owner = run['workspace'].get('cleanup_owner') or {}
+    locator = runtime(root)
+    if (not locator or locator.get('queue_id') != registry['queue_id']
+            or owner.get('run_id') != run['id'] or owner.get('queue_id') != registry['queue_id']
+            or not owner.get('token') or not (attempt.get('staged') or attempt.get('external_removal'))):
+        return False
+    move = verified_move_chain(run, owner)
+    expected = move['to_locator_sha256'] if move else cleanup_origin_sha256(run)
+    location = locator.get('worktrees', {}).get(run['id'])
+    if location is not None:
+        path = Path(location)
+        if not path.is_absolute() or locator_path_sha256(path) != expected or not path_absent(path):
+            return False
+    return (expected is not None and expected == attempt.get('locator_sha256')
+            and all(locator_path_sha256(path) != expected for path in registered_worktrees(root)))
+
+
 def retire_removed_locator(root, run):
     """Drop the live locator of a confirmed removed worktree under the canonical writer.
 
@@ -1546,6 +1565,7 @@ def cleanup_initial_setup(path, run):
 def owned_tracked_profile(path, owned_profile):
     """Name the tracked profile only while the checkout holds the run's admitted bytes and the committed index entry."""
     if (owned_profile and retained_file_matches(Path(path), PROFILE_FILE, {PROFILE_FILE: owned_profile})
+            and local_git(path, 'ls-files', '-z', '--', PROFILE_FILE).stdout == os.fsencode(PROFILE_FILE) + b'\0'
             and not local_git(path, 'diff', '--cached', '--quiet', '--', PROFILE_FILE, accepted=(0, 1)).returncode):
         return {PROFILE_FILE}
     return set()
