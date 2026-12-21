@@ -475,6 +475,7 @@ def preview(D, root, workspace, settings, profile, products, request):
         return {**summary, 'status':'preview', 'execution':'director', 'director':str(root),
                 'entry':package_entry(D, root, settings, profile, 'skill-tree-director-setup'),
                 'command':'update-preview', 'input':{'projects':selected}, 'projects':products,
+                'authorized_automatic_command':'update-request',
                 'source':{'repository':'https://github.com/strexet/skill-tree.git','ref':'refs/heads/main'},
                 'optional_release_inputs':['package', 'sha256', 'revision'], 'optional_project_inputs':['hidden_install']}
     if operation == 'profile-refresh':

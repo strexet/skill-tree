@@ -16,6 +16,8 @@ Skill Tree packages repository workflows as skills for coding agents. Give an ag
 
 [Feature index](.skill-tree/documents/features.md) · [Game design and GDD](.skill-tree/common/references/game-design-gdd.md) · [Source-backed mechanics lookup](.skill-tree/common/references/game-design-mechanics.md) · [Game balance](.skill-tree/common/references/game-design-balance-study.md) · [Narrative](.skill-tree/documents/narrative-workflow.md) · [3D asset workflow](.skill-tree/documents/skill-tree-3d-guide.md) · [Plugins](.skill-tree/documents/plugin-management-contract.md)
 
+[Controlled updates](.skill-tree/documents/controlled-updates.md) cover cooperative checkpoints, related installations, verification and recovery.
+
 ## Specializations
 
 All project profiles share the core task and delivery workflow. The selected profile adds instructions and validation appropriate to the project's confirmed capabilities.

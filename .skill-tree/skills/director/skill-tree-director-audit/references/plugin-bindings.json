@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "6ca4c853b0d8dafb3a628872977da0685442868babbef71f6d3d17dbeebe4fb8",
+  "identity": "0f69f953fec3c6e6afd9788a1b005ea4e13a1f6ca059abde35fe4c927da243d4",
   "operation": "skill-tree-director-audit",
   "operations": {
     "skill-tree-2d": {
@@ -3844,7 +3844,7 @@
     "references/decision-governance.md": "cf8ddd95b8627b1f5096c2ef6d24b5b8dff64bae729d5d84b9d62ddc09606ac2",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/director-capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
-    "references/director-workflow.md": "f1074e8bdbc3b4602731c3c0e9715a27acfb850d376f948f3136fc8f173a30f3",
+    "references/director-workflow.md": "d1e0695e6d02bfb1b61dcd808296de86897182311fddebb007184fbe5757436e",
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
     "references/feedback-investigation.md": "af6b33cbc836a3577d08f90beb25a3654fd2f1d162ffe35de1bd49d13672a2bc",
     "references/future-workflow.md": "826c37ef0ee73394fc0fa9be4863cbf8522f1fcaf55e826d7e407ac2f3f90da5",
@@ -3881,7 +3881,7 @@
     "scripts/runtime/common/scripts/director-plan-adapters.py": "07350cf8dc3de204477761b46e9aa088fbcbab62776856ce9e989eb2f6f47faf",
     "scripts/runtime/common/scripts/director-plans.py": "3e07cfe81d1bb472af4c6e40a4c269e9608df834de0944845eddfbac3b042b18",
     "scripts/runtime/common/scripts/director-questions.py": "f10e8d3fb1830bb5a3289148aa94067574e257676a77fc349eafa9a2f8696b34",
-    "scripts/runtime/common/scripts/director-run.py": "d9344f3aec663fadc24b69c1315a964715db7cd658886000fa6df057b30092d8",
+    "scripts/runtime/common/scripts/director-run.py": "80ab6b5f4629c591f3c5139206ee665f52676592cffcdd6b05ab9edb320c9e88",
     "scripts/runtime/common/scripts/director-source-repair.py": "d9f53a58cd06cd837d7758d118a029cc5db15a36c5574d02bb91bf873b208d35",
     "scripts/runtime/common/scripts/director-state.py": "e6a8accbde6547ba3df1a50c946c02c7bb1ce624a32e05aa841d87112f8c8056",
     "scripts/runtime/common/scripts/director-workspace-audit.py": "cbaf9371117b177dbf18e636054a9539331f6e0e7d182afecce14e3f38d9eecb",

@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 
 
@@ -233,6 +234,7 @@ def related_recipients(rows):
                 require(peer['kind'] == 'required' and git['checkout'] == str(base) and str(path) not in seen,
                         'The required worktree has ambiguous ownership')
                 seen.add(str(path))
+                require(all(row['id'] != 'wt-'+rid.lower() for row in result), 'Ambiguous worktree recipient ID')
                 item = {'id': 'wt-'+rid.lower(), 'kind': 'worktree', 'parent': owner['id'], 'run_id': rid,
                         'canonical': str(base), **anchors(path), 'git': [git]}
                 if rid in legacy:
@@ -260,7 +262,7 @@ def worktree_topology(root, common, locator, ref):
             continue
         name, *fields = record.decode().split('\0')
         path = Path(name.removeprefix('worktree '))
-        require(name == 'worktree ' + str(path) and path not in registered and 'branch ' + ref not in fields,
+        require(name == 'worktree ' + str(path) and path not in registered and (ref is None or 'branch ' + ref not in fields),
                 'Ambiguous Git worktree registration or shared receiving branch')
         registered[path] = fields
 
@@ -371,7 +373,7 @@ def worktree_topology(root, common, locator, ref):
     return {'topology': {'peers': peers, 'linked_sha256': digest(linked), 'files': files, 'directories': directories}}
 
 
-def receiving_git(root):
+def receiving_git(root, *, probing=False, standalone=False):
     probe = D.WS.local_git(root, 'rev-parse', '--show-toplevel', accepted=(0,128))
     if probe.returncode:
         # A present or broken repository cannot be silently treated as a non-Git service.
@@ -382,31 +384,41 @@ def receiving_git(root):
     common = D._checkout_common(root)
     locator = common/'skill-tree-runtime.json'
     before = fingerprint(locator)
-    ref = D.WS.local_git_text(root, 'symbolic-ref', '--quiet', 'HEAD')
-    topology = worktree_topology(root, common, D.WS.read_runtime(locator), ref)
+    if standalone:
+        branch = D.WS.local_git(root, 'symbolic-ref', '--quiet', 'HEAD', accepted=(0, 1))
+        ref = None if branch.returncode else branch.stdout.decode().strip()
+        head = D.WS.local_git(root, 'rev-parse', '--verify', '--quiet', 'HEAD', accepted=(0, 1))
+        head = None if head.returncode else head.stdout.decode().strip()
+        require(head or (ref and ref.startswith('refs/heads/') and
+                        not D.WS.local_git(root, 'for-each-ref', '--count=1').stdout),
+                'Verify the initial repository or detached commit')
+    else:
+        ref = D.WS.local_git_text(root, 'symbolic-ref', '--quiet', 'HEAD')
+        head = D.WS.local_git_text(root, 'rev-parse', '--verify', 'HEAD')
+    topology = {} if probing else worktree_topology(root, common, D.WS.read_runtime(locator), ref)
     require(fingerprint(locator) == before, 'The worktree locator changed during inspection')
     return {**anchors(common), 'checkout': str(root), 'locator_sha256': before, 'ref': ref,
-            'head': D.WS.local_git_text(root, 'rev-parse', '--verify', 'HEAD'), **topology}
+            'head': head, **topology}
 
 
-def director_git(root):
+def director_git(root, *, probing=False):
     # A dedicated coordinator can own a Git checkout inside a product workspace.
     # Check that checkout as well as a genuinely co-located host, including each live queue.
     workspace = D.director_workspace(root)
     places = [root] if workspace is None else [workspace] + ([root] if (root/'.git').exists() else [])
     observations = []
     for path in places:
-        git = receiving_git(path)
+        git = receiving_git(path, probing=probing)
         if git is not None:
             observations.append(git)
-        if path != root and (path/STATE).is_file():
+        if not probing and path != root and (path/STATE).is_file() and not frozen(path):
             assert_idle(json.loads(read(D._safe_path(path, STATE))))
     return observations
 
 
-def checkout_identity(registry, root, selection, *, selecting=None):
+def checkout_identity(registry, root, selection, *, selecting=None, probing=False):
     areas, bindings, hashes = registry._load()
-    result = [{'id': 'director', 'kind': 'director', **anchors(root), 'registry': hashes, 'git': director_git(root)}]
+    result = [{'id': 'director', 'kind': 'director', **anchors(root), 'registry': hashes, 'git': director_git(root, probing=probing)}]
     seen = {root}
     for project in selection:
         if selecting:
@@ -428,7 +440,7 @@ def checkout_identity(registry, root, selection, *, selecting=None):
                 raise UpdateHold(f'Overlapping receiving installation roots {checkout} and {path}')
         seen.add(checkout)
         binding = bindings['queues'][area['queue_id']]
-        git = receiving_git(checkout)
+        git = receiving_git(checkout, probing=probing)
         require(git is not None and git['root'] == binding['git_common_dir'], 'The registered Git owner changed')
         result.append({'id': project, 'kind': 'core', **anchors(checkout), 'owner': binding,
                        'queue_id': area['queue_id'], 'repository_id': area['repo_id'], 'git': [git]})
@@ -551,7 +563,13 @@ def protected(root, *, canonical=None):
             require(verify_snapshot(json.loads(read(canonical/STATE)), json.loads(state)), 'Linked queue changed')
         else:
             # The queue owner checks all task IDs, metadata, source hash and outcome projection.
-            D.WF.Store(root, route_queue=False, neutral=True).load()
+            store = D.WF.Store(root, route_queue=False, neutral=True)
+            index = store.load()
+            if checkpoint:
+                store.verify_future_integrity()
+                recorded = json.loads(state)
+                require(all(index[k] == recorded.get(k) for k in ('tasks', 'source_hash')),
+                        'The receiving task index or source hash is inconsistent')
     nav = read(D._safe_path(root, NAV))
     return {'files': files, 'markdown': markdown.decode() if markdown is not None else None,
             'state': json.loads(state) if state is not None else None,
@@ -708,8 +726,15 @@ function frontier() {
   for(const g of observation.git) {
     const git=(...args)=>cp.execFileSync('git',['-C',g.checkout,...args],{encoding:'utf8'}).trim();
     const [primary,...linked]=git('worktree','list','--porcelain','-z').split('\0\0');
-    need(fs.realpathSync(git('rev-parse','--show-toplevel'))===g.checkout && git('rev-parse','--verify','HEAD')===g.head &&
-         git('symbolic-ref','--quiet','HEAD')===g.ref &&
+    function optional(...args){
+      const result=cp.spawnSync('git',['-C',g.checkout,...args],{encoding:'utf8'});
+      need(!result.error&&[0,1].includes(result.status),'Cannot establish receiving Git identity');
+      return result.status===1?null:result.stdout.trim();
+    }
+    need(fs.realpathSync(git('rev-parse','--show-toplevel'))===g.checkout &&
+         optional('rev-parse','--verify','--quiet','HEAD')===g.head &&
+         (g.head!==null||!git('for-each-ref','--count=1')) &&
+         optional('symbolic-ref','--quiet','HEAD')===g.ref &&
          fs.realpathSync(git('rev-parse','--path-format=absolute','--git-common-dir'))===g.root &&
          primary.startsWith('worktree '+g.checkout+'\0') &&
          c.hash(linked.join('\0\0'))===(g.topology?.linked_sha256??c.hash('')),
@@ -1118,8 +1143,31 @@ def update_fetch_timeout(root, request, release):
     return release.fetch_timeout(request.get('fetch_timeout_seconds',profile.get('fetch_timeout_seconds',120)))
 
 
-def preview(root, request):
-    operation = 'DU-' + str(uuid.uuid4())
+def selected_recipients(root, selection, *, selecting=None, standalone=False, probing=False):
+    if not standalone:
+        return checkout_identity(D.DirectorRegistry(root), root, selection, selecting=selecting, probing=probing)
+    require(not selection and D.WS.canonical(root) == root, 'Select one canonical standalone checkout')
+    require(not any((root/path).exists() for path in ('.skill-tree/.director', '.skill-tree-director')),
+            'Use the shared Director for the registered project')
+    for ancestor in root.parents:
+        for location in ('.skill-tree/.director', '.skill-tree-director'):
+            service = ancestor/location
+            if (service/D.REGISTRY).exists():
+                require(service.resolve() == service, 'Unsafe shared Director path')
+                _, bindings, _ = D.DirectorRegistry(service)._load()
+                require(not any(record['root'] == str(root) for record in (bindings or {}).get('queues', {}).values()),
+                        'Use the shared Director for the registered project')
+    profile = json.loads(read(D._safe_path(root, PROFILE)) or b'{}')
+    require(profile.get('project_root') == str(root) and profile.get('flavor') != 'director',
+            'Use the original standalone installation')
+    git = receiving_git(root, standalone=True, probing=probing)
+    return [dict(id='project', kind='core', **anchors(root), git=[git] if git else [])]
+
+
+def preview(root, request, *, operation=None):
+    existing = operation is not None
+    operation = operation or 'DU-' + str(uuid.uuid4())
+    standalone = bool((CONTROL.get() or {}).get('standalone'))
     directory = job_dir(root, operation)
     job = {'schema': 1, 'operation_id': operation, 'owner': anchors(root), 'status': 'preparing', 'steps': {}}
     recipient = 'director'
@@ -1147,14 +1195,14 @@ def preview(root, request):
         require(isinstance(selection, list) and all(D._token(s) and len(s)<=100 and s != 'director' for s in selection)
                 and len(set(selection)) == len(selection), 'Select distinct registered receiving project IDs')
         complete = request.get('complete', [])
-        require(isinstance(complete, list) and all(isinstance(s, str) and s in ['director', *selection] for s in complete)
+        require(isinstance(complete, list) and all(isinstance(s, str) and s in (['project'] if standalone else ['director', *selection]) for s in complete)
                 and len(set(complete)) == len(complete), 'Select distinct full update recipients from the requested set')
         hidden = request.get('hidden_install', {})
         require(isinstance(hidden, dict) and set(hidden).issubset(selection)
                 and all(isinstance(prefix, str) and prefix.strip() for prefix in hidden.values()),
                 'Map hidden_install from selected project IDs to nonempty branch prefixes')
         # Inspect ordinary holds before allocating a release journal or contacting the provider.
-        recipients = checkout_identity(D.DirectorRegistry(root), root, selection, selecting=selecting)
+        recipients = selected_recipients(root, selection, selecting=selecting, standalone=standalone)
         recipients, excluded = related_recipients(recipients)
         recipient = 'director'
         launchers = descriptor(root)
@@ -1168,7 +1216,11 @@ def preview(root, request):
             snapshots[recipient] = protected(checkout, canonical=Path(row['canonical']) if row.get('canonical') else None)
             observations[recipient] = observation(root, row, snapshots[recipient], launchers)
         recipient = 'director'
-        directory.mkdir(mode=0o700, parents=True)
+        if existing:
+            require(CONTROL.get() and directory.is_dir() and not (directory/'journal.json').exists(),
+                    'The automatic request already prepared a journal')
+        else:
+            directory.mkdir(mode=0o700, parents=True)
         persist(root,job)
         cached = directory / 'package.tar'
         release=sibling('director-release-package')
@@ -1216,7 +1268,15 @@ def preview(root, request):
                            'version': manifest['version'], 'sha256': expected, 'migrations': manifest['migrations'],
                            'native': plans, 'protected': snapshots, 'launchers': launchers}
             if CONTROL.get():
-                job['plan'].update(excluded=excluded, coordinated=True)
+                director_runs = {}
+                if not standalone:
+                    for rel, expected_hash in snapshots['director']['files'].items():
+                        if rel.startswith('.skill-tree/director/runs/') and rel.endswith('.json'):
+                            data, actual_hash = D._read(root, rel)
+                            require(expected_hash == actual_hash, 'Director run changed during preparation')
+                            if data.get('phase') in ('running', 'paused') and D._sha(data.get('plan_sha256')):
+                                director_runs[data['director_run_id']] = data['plan_sha256']
+                job['plan'].update(excluded=excluded, coordinated=True, standalone=standalone, director_runs=director_runs)
             job['seal'] = seal(job['plan'])
             job['steps'] = {row['id']: {'status': 'prepared'} for row in recipients}
             job['status'] = 'prepared'
@@ -1261,7 +1321,7 @@ def advanced(recorded, live):
 
 
 def live_scope(root, plan, *, rollback=False):
-    live = checkout_identity(D.DirectorRegistry(root), root, plan['projects'])
+    live = selected_recipients(root, plan['projects'], standalone=plan.get('standalone', False))
     require(bool(plan.get('coordinated')) == bool(CONTROL.get()), 'Recover the original coordinated operation')
     live, excluded = related_recipients(live)
     require(excluded == plan.get('excluded', []), 'The worktree exclusions changed')
@@ -1444,7 +1504,303 @@ def advance(root, job, *, rollback, offline):
         return fail(root, job, recipient, action, error)
 
 
+def receiving_owners(root, request):
+    projects = request['projects']
+    require(isinstance(projects, list) and all(D._token(v) and v != 'director' and len(v) <= 100 for v in projects)
+            and len(set(projects)) == len(projects), 'Select distinct registered receiving projects')
+    rows = selected_recipients(root, projects, standalone=request.get('standalone', False), probing=True)
+    for row in rows:
+        path = Path(row['root'])
+        data = read(D._safe_path(path, PROFILE))
+        require(data and json.loads(data)['project_root'] == str(path), 'Verify the receiving installation '+row['id'])
+        row['installed'] = digest(data)
+        # Work can still commit before the checkpoint. Bind the repository and
+        # branch now, then pin exact HEAD and the complete topology at the seal.
+        for item in row['git']:
+            if item['ref']:
+                item.pop('head')
+            item.pop('locator_sha256')
+    return rows
+
+
+def control_file(root, operation):
+    return D._safe_path(job_dir(root, operation), 'request.json')
+
+
+def load_control(root, operation):
+    raw = read(control_file(root, operation))
+    require(raw is not None, 'Select an existing automatic request')
+    row = json.loads(raw)
+    require(row['selection']['operation_id'] == operation and row['selection']['owner'] == anchors(root)
+            and row['scope'] == seal(row['selection']) and row['digest'] == seal({k: v for k, v in row.items()
+                                                                                if k != 'digest'}),
+            'The automatic request or receiving root changed')
+    return row
+
+
+def retain(root, row, phase=None):
+    if phase:
+        row['phase'] = phase
+    row.pop('digest', None)
+    row['digest'] = seal(row)
+    save(control_file(root, row['selection']['operation_id']), row)
+
+
+def response(row):
+    summary = row.get('result', {})
+    status = row['phase']
+    checkpoints = row['checkpoints']
+    return {**summary, 'operation_id': row['selection']['operation_id'], 'status': status,
+            'selected': [o['id'] for o in row['selection']['owners']],
+            'ok': status in ('completed', 'cancelled'), 'checkpoints': checkpoints,
+            'paused_before': sorted(key for marker in row['markers'].values() for key in marker['paused']),
+            'resumed': sorted(row['continued']), **({'error': row['error']} if row.get('error') else {})}
+
+
+def signal_owners(root, row, *, cancel=False):
+    for owner in row['selection']['owners']:
+        path = Path(owner['root'])
+        name = str(path)
+        require(all(anchors(path)[k] == owner[k] for k in ('device', 'inode')), 'The receiving root moved')
+        prior = D.WS.update_request(path)
+        if name in row['markers']:
+            UPDATES.owned(path, D.WF, row['markers'][name])
+            continue
+        op = row['selection']['operation_id']
+        if prior and prior['operation_id'] == op and prior['scope'] == row['scope']:
+            marker = prior  # Exclusive creation succeeded just before a crash.
+        elif cancel:
+            continue
+        else:
+            marker = UPDATES.signal(path, D.WF, op, row['scope'])
+        row['markers'][name] = marker
+        retain(root, row)
+
+
+def release_workers(root, row, outcome):
+    if row['phase'] != 'releasing':
+        row['outcome'] = outcome
+        retain(root, row, 'releasing')
+    for name, marker in reversed(list(row['markers'].items())):
+        if name in row['released']:
+            continue
+        path = Path(name)
+        if row.get('releasing') != name:
+            UPDATES.owned(path, D.WF, marker)
+            row['releasing'] = name
+            row['waking'] = [key for key in marker['active'] if D.WS.update_ack_path(path, marker, key).is_file()]
+            retain(root, row)
+        # A crash between unlink and acknowledgement cannot authorize a second release.
+        if D.WS.update_request(path):
+            UPDATES.release(path, D.WF, marker)
+        row['released'].append(name)
+        row['continued'].extend(row.pop('waking'))
+        row.pop('releasing')
+        retain(root, row)
+    if outcome == 'completed':
+        row.pop('error', None)
+    retain(root, row, outcome)
+    return response(row)
+
+
+def wait_for_owners(root, row, timeout):
+    deadline = time.monotonic() + timeout
+    selection = row['selection']
+    proofs = selection['request'].get('static', {})
+    # Signal everyone before waiting for anyone. Never hold a workflow
+    # writer, publication lock or native installation lock while draining.
+    for owner in selection['owners']:
+        name, key = owner['root'], owner['id']
+        status = UPDATES.wait(Path(name), D.WF, row['markers'][name], seconds=max(0, deadline-time.monotonic()),
+                              static=proofs.get(key))
+        row['checkpoints'][key] = status
+        retain(root, row)
+    return all(v['sealed'] for v in row['checkpoints'].values())
+
+
+def admission_view(state, ids):
+    """Compare every field except the authorized admission and its append-only event bookkeeping."""
+    if not state or not ids:
+        return state
+    state = json.loads(json.dumps(state))
+    registry = state.get('run_registry')
+    for rid in ids:
+        run = registry['runs'][rid] if registry else state['active_run']
+        run.pop('admission', None)
+        run.pop('recipe_profile_sha256', None)
+        if registry:
+            registry.setdefault('event_sequences', {}).pop(rid, None)
+    if registry:
+        registry.pop('applied_events', None)
+    return state
+
+
+def readmit(root, row, job):
+    # Re-admit only unfinished Core work that this request actually stopped.
+    # A previous pause, a finished delivery and a static exception do not launch anything.
+    plan = job['plan']
+    for owner in row['selection']['owners']:
+        key, name = owner['id'], owner['root']
+        checkpoint = row['checkpoints'][key]
+        marker = UPDATES.owned(Path(name), D.WF, row['markers'][name])
+        baseline = plan['protected'][key]
+        original = baseline['state'] or {}
+        registry = original.get('run_registry', {})
+        selected = {}
+        for rid in checkpoint['paused_by_update']:
+            if marker['active'][rid] != 'core':
+                continue
+            run = registry.get('runs', {}).get(rid) or original.get('active_run')
+            if not run or run['phase'] in ('completed', 'cancelled'):
+                continue
+            checkout = next((rec for rec in plan['recipients'] if rec.get('run_id') == rid), owner)
+            require(not run.get('workspace') or checkout is not owner, 'Missing the registered run installation')
+            selected[rid] = checkout
+        if not selected:
+            continue
+        def verify():
+            current = json.loads(read(Path(name)/STATE))
+            require(admission_view(original, selected) == admission_view(current, selected)
+                    and read(Path(name)/FUTURE).decode() == baseline['markdown'],
+                    'The workflow changed outside the authorized admission')
+            if registry:
+                new = current['run_registry']
+                prior = registry.get('applied_events', [])
+                events = new.get('applied_events', [])
+                count = sum(new.get('event_sequences', {}).get(r, 0) - registry.get('event_sequences', {}).get(r, 0)
+                            for r in selected)
+                require(events[:len(prior)] == prior and len(events) == len(prior)+count and 0 <= count <= len(selected),
+                        'Unexpected run evidence during admission')
+        verify()
+        permit = D.WF.workspaces.UPDATE_PERMIT
+        token = permit.set((name, marker['token']))
+        try:
+            for rid, destination in selected.items():
+                target = Path(destination['root'])
+                store = D.WF.Store(target, run_id=rid)
+                require(store.root == Path(name) and fingerprint(target/PROFILE) == plan['native'][destination['id']]['after'],
+                        'The installed run target changed')
+                live = store.load()['active_run']
+                require(live['id'] == rid and not live.get('profile_refresh_required'), 'Inspect the original run admission')
+                if live['admission'] != D.WF.admit_profile(store):
+                    D.WF.resume_admission(store)
+                D.WF.assert_admission(store, store.load())
+                verify()
+        finally:
+            permit.reset(token)
+
+
+def drive_request(root, row, *, cancel, timeout):
+    selection = row['selection']
+    operation, request = selection['operation_id'], selection['request']
+    directory = job_dir(root, operation)
+    path = D._safe_path(directory, 'journal.json')
+    if row['phase'] in ('completed', 'failed', 'cancelled'):
+        return response(row)
+    if row['phase'] == 'releasing':
+        return release_workers(root, row, row['outcome'])
+    if row['phase'] == 'waiting':
+        signal_owners(root, row, cancel=cancel)
+        if cancel:
+            return release_workers(root, row, 'cancelled')
+        if not wait_for_owners(root, row, timeout):
+            return response(row)
+        require(receiving_owners(root, request) == selection['owners'], 'The owner or project selection changed')
+        retain(root, row, 'preparing')
+    if row['phase'] == 'preparing' and cancel:
+        return release_workers(root, row, 'cancelled')
+    legacy = request.get('legacy', [])
+    if row['phase'] != 'admitting':
+        with coordinated(row['markers'], legacy=legacy, standalone=request.get('standalone', False)):
+            if not path.exists():
+                require(row['phase'] == 'preparing', 'Recover the original native update journal')
+                inputs = {k: v for k, v in request.items() if k not in ('standalone', 'static', 'legacy')}
+                result = preview(root, inputs, operation=operation)
+                if not result['ok']:
+                    row['result'] = result
+                    return release_workers(root, row, 'failed')
+            job = journal(root, operation)
+            require(job.get('plan') and job['plan'].get('coordinated') and job.get('seal') == row.get('seal', job['seal']),
+                    'The prepared operation is unavailable or changed')
+            row['seal'] = job['seal']
+            rollback = cancel or row['phase'] == 'reverting'
+            if not rollback and row['phase'] == 'preparing':
+                # Revalidate the full participant set after package verification.
+                require(wait_for_owners(root, row, 0), 'A participant lost the acknowledged checkpoint')
+            retain(root, row, 'reverting' if rollback else 'installing')
+            result = advance(root, job, rollback=rollback, offline=True)
+            row['result'] = result
+            if not result['ok']:
+                retain(root, row)
+                return response(row)
+            if rollback:
+                return release_workers(root, row, 'cancelled')
+            require(wait_for_owners(root, row, 0), 'A participant left the verified checkpoint')
+            retain(root, row, 'admitting')
+    require(not cancel, 'Activation verified. Resume the admission and release of waiting workers')
+    job = journal(root, operation)
+    require(job['status'] == 'applied' and job['seal'] == row['seal'], 'Verify the acknowledged update')
+    for rec in job['plan']['recipients']:
+        require(fingerprint(Path(rec['root'])/PROFILE) == job['plan']['native'][rec['id']]['after'],
+                'Installed profile changed before continuation')
+    readmit(root, row, job)
+    return release_workers(root, row, 'completed')
+
+
+def automatic(action, directory, request):
+    start = action == 'update-request'
+    object_fields(request, ('projects',) if start else ('operation_id',),
+                  ('operation_id', 'timeout_seconds', 'revision', 'sha256', 'package', 'fetch_timeout_seconds',
+                   'complete', 'standalone', 'static', 'legacy', 'hidden_install') if start else
+                  ('timeout_seconds',) if action == 'update-resume' else ())
+    timeout = request.get('timeout_seconds', 3600)
+    require(type(timeout) is int and 0 <= timeout <= 86400, 'Select a local checkpoint wait in seconds')
+    operation = request.get('operation_id', D.WF.identity('DU'))
+    selected = D._root(str(Path(directory).absolute()))
+    direct = control_file(selected, operation)
+    root = selected if request.get('standalone') or direct.exists() else service_root(directory, None if start else operation)
+    if action == 'update-inspect':
+        return response(load_control(root, operation))
+    path = control_file(root, operation)
+    require(start or path.exists(), 'Select an existing request')
+    with coordinator(root):
+        body = {k: v for k, v in request.items() if k not in ('operation_id', 'timeout_seconds')}
+        if path.exists():
+            row = load_control(root, operation)
+            require(not start or row['selection']['request'] == body, 'A retry must use the original request')
+        else:
+            require(start and type(body.get('standalone', False)) is bool, 'Select the original update scope')
+            owners = receiving_owners(root, body)
+            proofs, legacy = body.get('static', {}), body.get('legacy', [])
+            require(isinstance(proofs, dict) and set(proofs) <= {r['id'] for r in owners}
+                    and all(isinstance(v, dict) for v in proofs.values()), 'Use evidence for named receiving owners only')
+            for proof in proofs.values():
+                object_fields(proof, ('checkpoint', 'participants', 'evidence'))
+                members = proof['participants']
+                require(isinstance(members, list) and members and all(isinstance(k, str) for k in members)
+                        and len(set(members)) == len(members) and D._sha(proof['checkpoint'])
+                        and isinstance(proof['evidence'], str) and proof['evidence'].strip(),
+                        'Supply a verified checkpoint and evidence for exact static participants')
+            require(isinstance(legacy, list) and all(D.WF.valid_id(r, 'WR') for r in legacy)
+                    and len(set(legacy)) == len(legacy), 'Select exact legacy run IDs')
+            selection = dict(operation_id=operation, request=body, owners=owners, owner=anchors(root))
+            row = dict(selection=selection, scope=seal(selection), markers={}, checkpoints={}, released=[], continued=[])
+            path.parent.mkdir(mode=0o700)
+            retain(root, row, 'waiting')
+        try:
+            row.pop('error', None)
+            return drive_request(root, row, cancel=action == 'update-cancel', timeout=timeout)
+        except Exception as error:
+            row['error'] = str(error) or type(error).__name__
+            if row['phase'] in ('waiting', 'preparing'):
+                return release_workers(root, row, 'failed')
+            retain(root, row)
+            return response(row)
+
+
 def execute(action, directory, request):
+    if action in ('update-request', 'update-resume', 'update-inspect', 'update-cancel'):
+        return automatic(action, directory, request)
     if action == 'update-activity':
         object_fields(request, ())
         return UPDATES.activity(D._root(str(Path(directory).absolute())), D.WF)
@@ -1493,7 +1849,7 @@ def execute(action, directory, request):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['update-'+s for s in ('preview','apply','status','rollback','report','reconcile','activity')])
+    parser.add_argument('action', choices=['update-'+s for s in ('preview','apply','status','rollback','report','reconcile','activity','request','resume','inspect','cancel')])
     parser.add_argument('director_root')
     parser.add_argument('--input', required=True, type=Path)
     args = parser.parse_args(argv)

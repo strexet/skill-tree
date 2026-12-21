@@ -42,3 +42,41 @@ Only the original request can release the pause. A worker waiting before a step 
 An automatic request seals the canonical queue before resolving related installations. A registered live workspace or retained branch for an open review needs a verified owner, Git registration, locator and installed profile. The release plan includes each required worktree and covers all managed changes and rollback receipts. A changed registration, dirty managed file or independent queue blocks activation.
 
 The report lists unrelated external checkouts, historical local or merged results and proven absent terminal copies separately. A verified historical task mirror can retain earlier completed delivery evidence. The canonical queue remains authoritative. An excluded copy keeps all local files, including any outdated execution bindings. Future execution still requires the normal admission checks. No update removes worktrees, clears claims or answers a question.
+
+## Request an automatic update
+
+Use the installed Director Setup entry for a registered workspace. Open the project menu first and route `package-update` to confirm the receiving projects. Keep `update-preview` for inspection and separate approval. Only an explicit instruction to install the selected release authorizes `update-request`. The command runs in the foreground. An authorized agent can submit the same JSON as a user.
+
+```sh
+python3 -B .skill-tree/common/scripts/director-package-update.py update-request /absolute/director --input request.json
+```
+
+```json
+{"projects":["product","pilot"],"complete":["director","product"],"timeout_seconds":3600}
+```
+
+The example chooses the official main release. For a pinned release, supply the absolute archive path in `package`, the Git commit in `revision` and the archive digest in `sha256` together. The coordinator rebuilds the official revision and checks the supplied bytes. Subsequent recovery uses the same verified archive. For a standalone installation, use the command from a trusted Skill Tree source or release checkout with the canonical project root and the following input.
+
+```json
+{"standalone":true,"projects":[]}
+```
+
+Add `"complete":["project"]` for every operation on the existing providers. To migrate a verified inactive tracked legacy copy include the exact run ID in the `legacy` array. Existing branches, detached commits and initial repositories without commits keep the original Git identity. Use the Director route for an installed Director.
+
+## Monitor and recover a request
+
+An optional caller-generated `operation_id` consists of `DU-` and a lowercase UUID. Reuse the identifier and identical scope after a lost response. The coordinator records the operation before signaling. The report includes the selection, prior pauses, waiting participants, holds, verified recipients, excluded checkouts, release digests and workers released to continue. A released worker still has to pass the normal command guards. The report does not promise future completion of a user task.
+
+Use the same entry and root with one of the following commands. Supply a JSON object containing the exact `operation_id` via `--input`. The request receipt resides under `.skill-tree/artifacts/director/package-updates/<operation_id>/request.json`. A waiting owner also records the ID in `.skill-tree/.update-request.json`.
+
+- `update-inspect` reads the last saved report without changing the operation.
+- `update-resume` continues the original wait or verifies and recovers the original installation. A timeout of zero returns immediately from an outstanding wait. The default wait lasts one hour. A timeout retains the barrier and requires an explicit retry or cancellation.
+- `update-cancel` releases owned pauses before activation. During installation, cancellation first restores and verifies all affected generations. A failed restoration retains the barrier. After successful activation and the start of profile admission, finish admission with `update-resume`.
+
+A prior pause, blocked owner question or static exception stays in the original state. Only workers waiting on a matching request can continue automatically. A resumed Core controller receives a checked admission in the original workspace. Admission may append run evidence. An existing Director assignment still needs the original plan, registered area, capability, target and native profile transition. The command returns a JSON report locally without initiating publication.
+
+## Clients without the checkpoint protocol
+
+Prefer natural completion. When the owner explicitly authorizes a forced update, inspect `update-activity` twice, confirm stable branches and queues, check live host and validation processes, and verify that no outstanding review, writer or external effect remains. Record independent observations. A candidate alone never proves inactivity.
+
+For a proven idle boundary only, supply `static` as a map from the recipient ID to an object containing the exact `checkpoint` digest, the complete list of still waiting candidate IDs in `participants` and a nonempty `evidence` description. Use `director` for the service and `project` for a standalone owner. Any drift or noncandidate blocks that exception. The coordinator checks the local records and cannot independently observe every external client. The exception grants no authority to terminate a process or to release a manual pause.
