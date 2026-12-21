@@ -1209,15 +1209,21 @@ def previous_activations(root, plan):
         profile = read(D._safe_path(path, PROFILE))
         receipt = '.skill-tree/artifacts/setup-operations/'+native+'.json'
         row, = (r for r in previous['recipients'] if r['id'] == key)
+        restored = prior['status'] == 'rolled-back'
+        outcome = 'cancelled' if restored else 'completed'
         require(all(previous['director_runs'][run] == plan['director_runs'][run] for run in common)
                 and previous['coordinated'] and control['seal'] == prior['seal']
-                and control['phase'] == control['outcome'] == 'completed'
-                and prior['status'] == step['status'] == 'applied' and key in previous['projects']
+                and control['phase'] == control['outcome'] == outcome and key in previous['projects']
                 and all(row[k] == rec[k] for k in ('kind', 'owner', 'repository_id', 'queue_id', 'root', 'device', 'inode'))
-                and digest(profile) == previous['native'][key]['after'] == plan['native'][key]['before']
-                and digest(last) == step['last_sha256']
+                and digest(profile) == plan['native'][key]['before']
                 and plan['protected'][key]['files'][receipt] == step['native_receipt_sha256'],
                 'Verify the previous automatic activation before replacing the registered profile')
+        if restored:
+            verify_restoration(root, prior, key, path, digest(profile), (json.loads(last), digest(last)))
+        else:
+            require(prior['status'] == step['status'] == 'applied'
+                    and digest(profile) == previous['native'][key]['after'] and digest(last) == step['last_sha256'],
+                    'The previous automatic activation changed')
         links[key] = {'operation_id': operation, 'profile': profile.decode(), 'last': last.decode()}
     return links
 
@@ -1461,7 +1467,10 @@ def other_operations(root, job):
 
 
 def native_generation(root, *, reverse=False):
-    data = json.loads(read(D._safe_path(root,LAST)))
+    return generation_digest(root, json.loads(read(D._safe_path(root,LAST))), reverse=reverse)
+
+
+def generation_digest(root, data, *, reverse=False):
     require(data.get('schema') == 1 and data.get('channel') == 'core' and data.get('project_root') == str(root),
             'The native generation belongs to another installation')
     entries = {}
@@ -1472,6 +1481,31 @@ def native_generation(root, *, reverse=False):
         entries[dest] = pair[::-1] if reverse else pair
     require(PROFILE in entries,'The guarded native generation has no profile receipt')
     return seal(entries)
+
+
+def verify_restoration(root, job, key, checkout, profile_sha, last_record):
+    """Prove the inverse of a native write. A rollback never grants a new approval."""
+    operation = job['operation_id']
+    native = native_id(operation, key)
+    plan, step = job['plan']['native'][key], job['steps'][key]
+    last, last_sha = last_record
+    pin, _ = D._read(job_dir(root, operation), 'rollback-'+key+'.json')
+    receipt, receipt_sha = D._read(checkout, '.skill-tree/artifacts/setup-operations/'+native+'.json')
+    require(job['status'] == step['status'] == 'rolled-back'
+            and pin == dict(root=str(checkout), nativeId=native, proof=job['seal'],
+                            previous=step['last_sha256'], sha256=last_sha)
+            and last['guarded_operation'] == dict(id=native, kind='release-rollback', request_sha256=job['seal'])
+            and generation_digest(checkout, last) == step['rollback_generation']
+            and [(e['old'], e['next']) for e in last['entries'] if e['dest'] == PROFILE]
+            == [(D._digest({'': plan['after']}), D._digest({'': plan['before']}))]
+            and receipt_sha == step['native_receipt_sha256'] and receipt['operation_id'] == native
+            and receipt['schema'] == 1 and receipt['kind'] == 'install'
+            and receipt['status'] == 'completed' and receipt['stage'] == 'complete'
+            and receipt['activation_journal_sha256'] == step['last_sha256'] == receipt['observed']['core_last_sha256']
+            and receipt['before']['profile_sha256'] == plan['before'] == profile_sha
+            and receipt['observed']['profile_sha256'] == plan['after'] != profile_sha,
+            'Verify the exact cancelled activation and original restored profile')
+    return receipt
 
 
 def interrupted_worktree_inputs(root, job):

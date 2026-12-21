@@ -576,7 +576,10 @@ class DirectorRun:
         if operation := update.activation_request(self.registry.root, spec['area']['id'], native):
             request = update.load_control(self.registry.root, operation)
             job = update.journal(self.registry.root, operation)
-            if (request.get('outcome') == 'completed' and request['phase'] in ('completed', 'releasing')
+            # A cancelled request can point back to a prior approval. Qualification
+            # below must still prove the rollback and the successful activation.
+            outcome = 'cancelled' if job['status'] == 'rolled-back' else 'completed'
+            if (request.get('outcome') == outcome and request['phase'] in (outcome, 'releasing')
                     and job['seal'] == request.get('seal') and job['plan'].get('coordinated')
                     and job['plan'].get('director_runs', {}).get(state['director_run_id']) == state['plan_sha256']):
                 return operation
@@ -2119,27 +2122,31 @@ class DirectorRun:
         try:
             profile = D._read(root, update.PROFILE)
             last = D._read(root, update.LAST)
-            latest, seen = None, set()
+            latest, seen, restorations = None, set(), []
             while True:
                 D._require(operation not in seen, 'Repeated automatic profile transition')
                 seen.add(operation)
                 job = update.journal(self.registry.root, operation)
                 hop, receipt = self._profile_hop(update, spec, root, job, profile, last)
-                if latest is None:
+                restored = job['status'] == 'rolled-back'
+                if restored:
+                    restorations.append(hop)
+                elif latest is None:
                     latest = hop
-                    if hop['before'] == frozen:
+                    if len(seen) == 1 and hop['before'] == frozen:
                         return latest
                 # A manual approval suffices only for a single transition. Every link in a
                 # longer sequence requires the same registered run and frozen plan.
                 plan = job['plan']
                 control = update.load_control(self.registry.root, operation)
+                outcome = 'cancelled' if restored else 'completed'
                 D._require(state and D._sha(state['plan_sha256']) and plan['coordinated']
                            and plan['director_runs'][state['director_run_id']] == state['plan_sha256']
-                           and control['outcome'] == 'completed' and control['seal'] == job['seal']
-                           and (control['phase'] == 'completed' or len(seen) == 1 and control['phase'] == 'releasing'),
+                           and control['outcome'] == outcome and control['seal'] == job['seal']
+                           and (control['phase'] == outcome or len(seen) == 1 and control['phase'] == 'releasing'),
                            'The automatic activation belongs to another request or plan')
-                if hop['before'] == frozen:
-                    return {**latest, 'before': frozen}
+                if not restored and hop['before'] == frozen:
+                    return {**latest, 'before': frozen, **({'restorations': restorations} if restorations else {})}
                 link = plan['previous_activations'][project]
                 operation = link['operation_id']
                 profile = json.loads(link['profile']), update.digest(link['profile'].encode())
@@ -2167,11 +2174,15 @@ class DirectorRun:
         owner = bindings['queues'][area['queue_id']]
         expected = {'kind':'core', **update.anchors(root), 'owner':owner,
                     'queue_id':area['queue_id'], 'repository_id':area['repo_id']}
-        D._require(job['status'] == step['status'] == 'applied' and project in plan['projects']
+        D._require(job['status'] == step['status'] in ('applied', 'rolled-back') and project in plan['projects']
                    and area['scope'] == '.' and registered['role'] == spec['role'] != 'source-maintenance'
                    and spec['capability'] in registered['capabilities']
                    and all(record[key] == value for key, value in expected.items()),
                    'The applied update does not cover this registered Core area')
+        if job['status'] == 'rolled-back':
+            receipt = update.verify_restoration(self.registry.root, job, project, root, after, last_record)
+            return {'operation_id': operation, 'seal': job['seal'], 'before': before,
+                    'restored_journal_sha256': last_sha}, receipt
         D._require(D._sha(before) and D._sha(after) and before != after
                    and native['after'] == after
                    and profile['project_root'] == str(root) and profile['flavor'] == native['flavor']

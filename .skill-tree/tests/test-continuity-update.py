@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import runpy
 import unittest
+from unittest.mock import patch
 
 helpers = runpy.run_path(str(Path(__file__).with_name('test-automatic-update.py')))
 fixture, U, wf, ws = (helpers[k] for k in ('fixture', 'U', 'wf', 'ws'))
@@ -21,6 +22,23 @@ class RepeatedUpdates(fixture.UpdateTransactionFixture):
         incoming.rename(original)
         self.addCleanup(original.rename, incoming)
         self.inputs = {**pin, 'projects': ['child']}
+
+    def cancel_after_write(self, proof):
+        prior = self.profile(self.child)
+        native = U.native
+        def stop(source, mode, rec, *args, **kwargs):
+            result = native(source, mode, rec, *args, **kwargs)
+            if mode == 'apply' and rec['id'] == 'child':
+                raise SystemExit('lost coordinator after activation')
+            return result
+        operation = wf.identity('DU')
+        with patch.object(U, 'native', stop), self.assertRaises(SystemExit):
+            self.request(static=proof, complete=['child'], operation_id=operation)
+        result = self.run_update('cancel', dict(operation_id=operation))
+        self.assertEqual(result['status'], 'cancelled', result.get('error'))
+        self.assertEqual(self.profile(self.child), prior)
+        self.assertEqual(result['resumed'], [])
+        return operation
 
     def test_idle_and_paused_plans_cross_releases_with_exact_receipts(self):
         runner = fixture.load(Path(U.__file__).with_name('director-run.py'))
@@ -45,6 +63,24 @@ class RepeatedUpdates(fixture.UpdateTransactionFixture):
         for i in range(3):
             if i:
                 self.next_release('patch'+str(i), '0.'+str(16+i)+'.0')
+            if i == 1:
+                for _ in range(2):
+                    restored = self.cancel_after_write(proof)
+                    self.assertEqual(engine._area_for_run(states[idle], spec), self.child)
+                    lookup = engine._automatic_operation(states[paused], spec)
+                    self.assertIsNotNone(lookup)
+                    proved = engine._profile_transition(spec, self.child, lookup, state=states[paused])
+                    self.assertEqual(proved['operation_id'], chain[-1])
+                    self.assertEqual(proved['restorations'][0]['operation_id'], restored)
+                    pin = U.job_dir(self.service, restored)/'rollback-child.json'
+                    data = pin.read_bytes()
+                    try:
+                        pin.write_text(json.dumps({**json.loads(data), 'previous': '0'*64}))
+                        with self.assertRaises(U.D.DirectorError):
+                            engine._area_for_run(states[idle], spec)
+                    finally:
+                        pin.write_bytes(data)
+                    self.assertEqual({p: p.read_bytes() for p in original}, original)
             result = self.request(static=proof, complete=['child'])
             self.assertEqual(result['status'], 'completed', str(result.get('error'))[:250])
             self.assertIn(paused, result['paused_before'])
@@ -93,6 +129,12 @@ class RepeatedUpdates(fixture.UpdateTransactionFixture):
                 finally:
                     path.write_bytes(raw)
             self.assertEqual(validate(), transition)
+        # A later approval must still prove the intervening inverse operations.
+        pin.unlink()
+        with self.assertRaises(U.D.DirectorError):
+            validate()
+        pin.write_bytes(data)
+        self.assertEqual(validate(), transition)
         latest = self.child/U.PROFILE
         latest.write_bytes(latest.read_bytes()+b' ')
         with self.assertRaises(U.D.DirectorError):

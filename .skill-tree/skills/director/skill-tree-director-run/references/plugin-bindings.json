@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "82eb48f7218adb16f6e2d082cec944d7fa91128941c02454773b899b2b9c598c",
+  "identity": "754f24e86f621760ae5ac0b593c0006891f86a02c7386b55191566fba0e7e33d",
   "operation": "skill-tree-director-run",
   "operations": {
     "skill-tree-2d": {
@@ -3876,11 +3876,11 @@
     "scripts/runtime/common/scripts/director-dispatch.py": "166eaf027f90695004e0f34fdc37bdc4b764f7d90a332da0d5bef3f3411847c9",
     "scripts/runtime/common/scripts/director-handoff.py": "73746f063f2c00a94d64ebed9307d736cddcf9d9b232005edb38c680bc6c5bd6",
     "scripts/runtime/common/scripts/director-objectives.py": "18a0e664d1eb9074983a22abf27ecb4076d2bd1b3d24ed6cac5ace41f459f373",
-    "scripts/runtime/common/scripts/director-package-update.py": "bdcc03b13fb4ef30de0310d814a9d03ec0eb333cae604c7dc347c23a4dd92c8d",
+    "scripts/runtime/common/scripts/director-package-update.py": "47db32079060b2457d88e558bf47c83e62f06df2f8e536e9895137d580d48ca1",
     "scripts/runtime/common/scripts/director-plan-adapters.py": "07350cf8dc3de204477761b46e9aa088fbcbab62776856ce9e989eb2f6f47faf",
     "scripts/runtime/common/scripts/director-plans.py": "3e07cfe81d1bb472af4c6e40a4c269e9608df834de0944845eddfbac3b042b18",
     "scripts/runtime/common/scripts/director-questions.py": "f10e8d3fb1830bb5a3289148aa94067574e257676a77fc349eafa9a2f8696b34",
-    "scripts/runtime/common/scripts/director-run.py": "eea4e6004c8b77463c0af9dc7b13bf8d9d69fdbe4b33d25dbb2a08c681d1f52e",
+    "scripts/runtime/common/scripts/director-run.py": "ba86e49fe21dfafb5b50a3d51a2116f2bb7c03e6bf63eebdbc2d7882c2ebddaf",
     "scripts/runtime/common/scripts/director-state.py": "e6a8accbde6547ba3df1a50c946c02c7bb1ce624a32e05aa841d87112f8c8056",
     "scripts/runtime/common/scripts/narrative-state.py": "ad6618d06fc1b2cac79694a64ff5733bdd03a330e0714851e04e185d108c1388",
     "scripts/runtime/common/scripts/parallel-preview.py": "408e3f2bdfa5881333fa5579c947d78cab641dc8e680c55b9bf706f22efb4b22",
