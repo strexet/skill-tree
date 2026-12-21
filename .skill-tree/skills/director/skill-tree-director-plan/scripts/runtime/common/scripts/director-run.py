@@ -219,6 +219,7 @@ class DirectorRun:
         return digests
 
     def start(self, payload):
+        D._require(not D.WS.update_request(self.store.root), 'A coordinated update is waiting for Director checkpoints')
         D._object(payload, SELECTOR | {'director_run_id', 'plan_sha256', 'assignment_ids', 'owner', 'authority',
                                       'approved_defaults'}, {'release_assignments', 'process_spec_sha256', 'supervision', 'implement_all', 'delivery'})
         owner = _host_owner(payload['owner'])
@@ -553,7 +554,40 @@ class DirectorRun:
         integrated = {name for name in steps.values() if name is not None}
         return current['head'], integrated, child, runs
 
+    def _automatic_operation(self, state, spec):
+        # A registered run may cross its own acknowledged automatic update.
+        # Ordinary previews and unrelated activations confer no such authority.
+        cache = D._safe_path(self.registry.root, '.skill-tree/artifacts/director/package-updates')
+        before = spec.get('area', {}).get('qualification') or {}
+        if not cache.is_dir() or not before.get('profile_sha256') or not D._sha(state.get('plan_sha256')):
+            return None
+        root = self.check_area(spec, receipt_only=True)
+        if D.WF.file_hash(root/'.skill-tree/installation/profile.json') == before['profile_sha256']:
+            return None
+        last, _ = D._read(root, '.skill-tree/installation/.last-transaction.json')
+        native = ((last or {}).get('guarded_operation') or {}).get('id')
+        if not native:
+            return None
+        module = Path(__file__).with_name('director-package-update.py')
+        if not module.is_file():
+            return None
+        update = D.WF.owned_module('director_automatic_update', module)
+        for path in cache.glob('DU-*/request.json'):
+            operation = path.parent.name
+            if native != update.native_id(operation, spec['area']['id']):
+                continue
+            request = update.load_control(self.registry.root, operation)
+            job = update.journal(self.registry.root, operation)
+            if (request.get('outcome') == 'completed' and request['phase'] in ('completed', 'releasing')
+                    and job['seal'] == request.get('seal') and job['plan'].get('coordinated')
+                    and job['plan'].get('director_runs', {}).get(state['director_run_id']) == state['plan_sha256']):
+                return operation
+        return None
+
     def _area_for_run(self, state, spec, **qualification):
+        if not qualification and (operation := self._automatic_operation(state, spec)):
+            root = self.check_area(spec, receipt_only=True)
+            qualification['profile_transition'] = self._profile_transition(spec, root, operation)
         if 'implement_all' not in state:
             return self.check_area(spec, **qualification)
         return self.check_area(spec, approved_head=lambda root: self._managed_incorporation(state, root)[0], **qualification)
@@ -1727,6 +1761,8 @@ class DirectorRun:
         rel, before, sha = self._load(run_id)
         dispatches = before['assignments'].get(name, {}).get('dispatches', {})
         existing = dispatches.get(operation)
+        if not existing:
+            D._require(not D.WS.update_request(self.store.root), 'Defer new child dispatch during a coordinated update')
         original = dispatches.get('intake', {})
         historical = bool(operation in {'intake','process'} and existing and existing['status'] == 'recorded'
                           and original.get('status') == 'recorded'
@@ -2110,10 +2146,12 @@ class DirectorRun:
                        'The native update receipt or activation journal is unavailable')
             # Reconstruct the native guarded install request from the verified profile's
             # release inputs. The installed maintenance bundle contains only a subset.
-            scope = {'source':profile['source_digests'], 'flavor':native['flavor'], 'selections':[],
+            scope = {'source':profile['source_digests'], 'flavor':native['flavor'], 'selections':native.get('additions', []),
                      'bridges':native['bridges'], 'shared_workflow':'preserve-installed-layout',
                      'development_policy':None, 'recover_pending':True, 'recover_plugins':False,
                      'guarded_activation_proof':job['seal']}
+            if native.get('hidden_install'):
+                scope['hidden_install'] = native['hidden_install']['after']
             request = D._digest({'kind':'install', 'scope':scope, 'workflow_layout':receipt['workflow_layout']})
             D._require(receipt['schema'] == 1 and receipt['kind'] == 'install'
                        and receipt['status'] == 'completed' and receipt['stage'] == 'complete'
@@ -2148,9 +2186,11 @@ class DirectorRun:
         D._require(D.WF.valid_id(payload['outcome_id'], 'O'), 'Completion requires an exact child outcome ID')
         integration_required = 'publication_id' in payload
         qualification = {}
-        if 'update_operation_id' in payload:
+        operation = (payload['update_operation_id'] if 'update_operation_id' in payload
+                     else self._automatic_operation(state, spec))
+        if operation is not None or 'update_operation_id' in payload:
             root = self.check_area(spec, receipt_only=True)
-            qualification['profile_transition'] = self._profile_transition(spec, root, payload['update_operation_id'])
+            qualification['profile_transition'] = self._profile_transition(spec, root, operation)
         if 'implement_all' in state:
             D._require(not integration_required, 'Managed completion uses the existing checked incorporation frontier')
             root = self._area_for_run(state, spec, **qualification)
@@ -2213,7 +2253,7 @@ class DirectorRun:
             rel, state, sha = self._load(run_id)
             _same_guard(sha, payload['expected_run_sha256'])
             if qualification:
-                D._require(self._profile_transition(spec, root, payload['update_operation_id']) == qualification['profile_transition'],
+                D._require(self._profile_transition(spec, root, operation) == qualification['profile_transition'],
                            'The applied profile transition changed during completion')
             if integration_required:
                 self.check_area(spec, approved_head=lambda _: self._integrated_completion(

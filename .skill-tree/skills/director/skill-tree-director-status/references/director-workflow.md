@@ -233,6 +233,10 @@ Use `run-supervise` action `usage-scope` to enumerate the coordinator and all as
 
 Open `project-menu` in the dedicated Director service. Route the workspace operation `package-update` through `project-route`. Use the returned Setup entry with `update-preview <director-root> --input <request.json>`. With only the registered project IDs, Director resolves the official main revision and builds the release package. To select a previously approved archive, supply all three release fields together: archive, SHA-256 and full main revision. An empty project list selects the Director alone.
 
+After explicit authorization to install, the same Setup entry accepts `update-request` with `projects` and the optional pinned release fields. Add `complete` with recipient IDs to expand existing providers to every operation. Use `director` for the service. The command signals active workers, waits for safe checkpoints, verifies the release and required registered worktrees, installs and checks all recipients, then releases only the owned pauses. Earlier pauses and unresolved questions remain. Use `update-activity` with an empty object to inspect one checkout. An active old client still needs an independently verified static checkpoint or natural completion.
+
+The caller can supply a fresh `DU-` UUID in `operation_id` before launch. The JSON report records the ID, checkpoints, installation and recovery state. A timeout retains the original request. Use `update-inspect`, `update-resume` or `update-cancel` with the exact `operation_id` on the same entry. Cancellation during installation verifies restoration before release. After admission starts, finish continuation. Never delete an update barrier by hand.
+
 To enable a hidden installation during an update, include a `hidden_install` map in the preview request. The following example changes only the first project.
 
 ```json

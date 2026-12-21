@@ -111,6 +111,8 @@ class InstallationLockBusy(WorkflowError):
 
 
 def check_installation_lock(store):
+    if workspaces.update_writer_blocked(store.root, getattr(store, 'run_id', None)):
+        raise InstallationLockBusy('Installation lock exists for a coordinated update checkpoint')
     path = store.base/'installation/.install-lock'
     if not path.exists():
         return
@@ -3622,6 +3624,8 @@ PR_INTEGRATION_REQUIRED = 'Target integration requires the pull request review a
 
 
 def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directed=False,managed_queue_guard=None,directed_scope=None):
+    if workspaces.update_request(store.root):
+        raise InstallationLockBusy('An update is draining the queue. Defer new work')
     dispatch,options=child_dispatch('start',workspace or {},start_context={'mode':mode,'selector':selector,'limits':limits})
     requested_resume=options.get('resume_run_id')
     if 'resume_run_id' in options:
@@ -8414,6 +8418,75 @@ FINISHED_REPAIR_FIELDS = ('processing_results', 'required_ids', 'deferred_ids', 
                           'completed_ids', 'completion_refs', 'completed_contract_sha256s')
 
 
+def detached_processing_plan(registry, run, history):
+    """Recognize one legacy standalone main promotion between finish and verified merge."""
+    finished = history[0]['checkpoint_after']
+    delivery = run['delivery']
+    refusal = 'The finished run has no verified separate promotion and completed merge'
+    merged = delivery.get('reviewed_merge') or {}
+    local = run.get('reviewed_local_delivery') and backlog_commit_id(merged.get('commit'))
+    published = delivery.get('pr') and backlog_commit_id(delivery.get('merge_commit'))
+    if (delivery.get('order_completed') is not True or delivery.get('status') != 'merged'
+            or not (local or published) or registry.get('claims') or registry.get('resources')
+            or run.get('current_task_id') or run.get('stop_reason') or run.get('maintenance')):
+        raise WorkflowError(refusal)
+    promoted = None
+    for event in history[1:]:
+        before, after = event['checkpoint_before'], event['checkpoint_after']
+        if not after or event.get('outcomes') or event.get('progress_changes'):
+            raise WorkflowError(refusal)
+        changed = {key for key in before.keys() | after.keys() if key not in before or key not in after
+                   or before[key] != after[key]}
+        if changed <= {'delivery'}:
+            continue
+        if (local and changed == {'delivery', 'next_action'} and promoted and after.get('next_action') is None
+                and after['delivery'].get('reviewed_merge') == merged):
+            continue
+        if (promoted or changed != {'phase', 'next_action', 'processing_results', 'deferred_ids'}
+                or before['phase'] != 'completed' or after['phase'] != 'dependencies'
+                or after.get('next_action') != 'Select required task' or before['delivery'].get('order_completed')
+                or len(event.get('changes', [])) != 2):
+            raise WorkflowError(refusal)
+        promoted = event
+    if not promoted:
+        raise WorkflowError(refusal)
+    changes = promoted['changes']
+    pending = next((c for c in changes if c.get('after') is None and c.get('before')), None)
+    ready = next((c for c in changes if c.get('before') is None and c.get('after')), None)
+    if (not pending or not ready or pending['before'].get('queue') != 'Pending Queue'
+            or ready['after'].get('queue') != 'Prioritized Next Changes'):
+        raise WorkflowError(refusal)
+    source, target = pending['before'].get('body'), ready['after'].get('body')
+    if not isinstance(source, str) or not isinstance(target, str):
+        raise WorkflowError(refusal)
+    pair = parse('## Pending Task Format\n## Pending Queue\n' + source + '## Prioritized Next Changes\n'
+                 + target + '## Backlog\n')
+    pid, tid = pending.get('task_id'), ready.get('task_id')
+    if (len(pair) != 2 or [task['id'] for task in pair] != [pid, tid] or pair[0]['body'] != source
+            or pair[1]['body'] != target or any(task['relation'] != 'main' or task['depends_on'] for task in pair)
+            or pair[1]['parent_pending_ids'] != [pid] or pair[1]['root_task_id'] != tid
+            or pair[1]['status'] != 'Ready' or pid in finished['pending_ids']
+            or any(tid in finished[name] for name in ('snapshot', 'required_ids', 'completed_ids',
+                                                      'admitted_task_ids', 'deferred_ids'))
+            or run['deferred_ids'] != finished['deferred_ids'] + [tid]
+            or len(run['processing_results']) != len(finished['processing_results']) + 1
+            or run['processing_results'][:-1] != finished['processing_results']):
+        raise WorkflowError(refusal)
+    record = run['processing_results'][-1]
+    expected = {'content_fingerprint': digest(source.encode()),
+                'semantic_fingerprint': digest(clarification_text_semantics(source).encode())}
+    if (record.get('id') != pair[1]['processing_run_id'] or record.get('pending_contexts') != {pid: expected}
+            or record.get('selected_ids') != [pid] or record.get('created_ids') != [tid]
+            or record.get('reused_ids') != [] or list(record.get('task_keys', {}).values()) != [tid]
+            or list(record.get('dispositions', {})) != [pid] or record['dispositions'][pid].get('status') != 'promoted'):
+        raise WorkflowError(refusal)
+    return {'run_id': run['id'], 'finish_event_id': history[0]['id'], 'contaminating_event_ids': [promoted['id']],
+            'detach_ids': [tid], 'detached_processing': record,
+            'current': {'phase': run['phase'], 'pending_ids': run['pending_ids']},
+            'restored': {'phase': 'completed', 'pending_ids': finished['pending_ids'], 'next_action': None,
+                         'deferred_ids': finished['deferred_ids'], 'processing_results': finished['processing_results']}}
+
+
 def finished_run_repair_plan(registry, rid, events):
     """Verify the whole run event chain and select the Pending IDs appended by post-finish intake."""
     run = registry['runs'].get(rid)
@@ -8440,6 +8513,8 @@ def finished_run_repair_plan(registry, rid, events):
     if finish is None:
         raise WorkflowError('Finished run repair requires a recorded finish event')
     finished = events[finish]['checkpoint_after']
+    if run['phase'] == 'dependencies' and run.get('processing_results') != finished.get('processing_results'):
+        return detached_processing_plan(registry, run, events[finish:])
     contaminating, detached = [], []
     for event in events[finish+1:]:
         before, after = event['checkpoint_before'], event['checkpoint_after']
@@ -8517,13 +8592,32 @@ def repair_finished_run(store, payload, *, apply=False):
         receipt = store.owned(receipt_path)
         if run and receipt.is_file():
             recorded = json.loads(receipt.read_text())
-            if (run['phase'] == recorded['restored']['phase'] and run['pending_ids'] == recorded['restored']['pending_ids']
+            if (recorded.get('run_id') == rid and all(run.get(k) == v for k, v in recorded['restored'].items()
+                                                      if k != 'maintenance_pending_ids')
+                    and (not apply or 'detached_processing' not in recorded
+                         or payload['expected_state_sha256'] == recorded['state_sha256'])
                     and (not apply or payload['expected_detach_ids'] == recorded['detach_ids'])):
                 return {'status': 'replayed', 'receipt': recorded}
             raise WorkflowError('The recorded finished run repair differs from the registry run')
         if not registry or not run:
             raise WorkflowError('Select an exact run of the canonical registry')
-        return finished_run_repair_plan(registry, rid, run_event_history(store, rid))
+        events = run_event_history(store, rid)
+        result = finished_run_repair_plan(registry, rid, events)
+        if 'detached_processing' in result:
+            relative = _delivery_receipt_path(run)
+            archive = store.owned(relative)
+            if archive.is_symlink() or not archive.is_file() or state.get('task_progress'):
+                raise WorkflowError('Detached processing requires an archived finish and no active task progress')
+            raw = archive.read_bytes()
+            if apply:
+                store.expect_unchanged(relative, digest(raw))
+            finished = next(e['checkpoint_after'] for e in events if e['id'] == result['finish_event_id'])
+            original = json.loads(raw)
+            if run.get('reviewed_local_delivery'):
+                original['delivery']['reviewed_run_receipt_sha256'] = digest(raw)
+            if original != finished:
+                raise WorkflowError('The archived finish differs from the original completion event')
+        return result
 
     if not apply:
         result = plan(store.load())
@@ -8547,11 +8641,15 @@ def repair_finished_run(store, payload, *, apply=False):
         restored = result['restored']
         run['phase'] = restored['phase']
         run['pending_ids'] = list(restored['pending_ids'])
+        if 'detached_processing' in result:
+            run.update(restored)
         if 'maintenance_pending_ids' in restored:
             run['maintenance']['pending_ids'] = list(restored['maintenance_pending_ids'])
         validate_run(run)
         receipt = {'schema': 1, 'run_id': rid, 'repaired_at': now(), 'state_sha256': payload['expected_state_sha256'],
                    **{key: result[key] for key in ('finish_event_id', 'contaminating_event_ids', 'detach_ids', 'restored')}}
+        if 'detached_processing' in result:
+            receipt['detached_processing'] = result['detached_processing']
         store.save(text, state, {receipt_path: dump(receipt)})
         return {'status': 'repaired', 'receipt': receipt}
 
@@ -13011,6 +13109,8 @@ def _hook_register(store,writes,ctx,chain_id):
 
 
 def hook_action(store,command,payload,*,private_delivery_provider=None,private_delivery_sink=None):
+    if command in {'hook-start','hook-prepare','hook-invoke'} and workspaces.update_request(store.root):
+        raise InstallationLockBusy('An update is draining the queue. Defer new plugin effects')
     if not isinstance(payload,dict):raise WorkflowError('Hook operations require a structured payload')
     if any(key in payload for key in ['private_delivery_provider','private_delivery_sink']):raise WorkflowError('Private delivery callbacks are trusted in-process callables, never JSON input')
     if any(value is not None and not callable(value) for value in [private_delivery_provider,private_delivery_sink]):raise WorkflowError('Private delivery callbacks require actual in-process callables')
@@ -15066,13 +15166,21 @@ def main(argv=None):
     parser.add_argument('--writer-observation', metavar='REQUEST_ID', help='Emit bounded writer timing JSON on stderr')
     parser.add_argument('--writer-attempt', type=int, default=1, help='Caller attempt number for the same request')
     args=parser.parse_args(argv)
+    def submit():
+        try:
+            return workspaces.update_command(args.root, 'core', args.run_id, args.command,
+                                             lambda: dispatch_command(args), reload_cli=__name__ == '__main__',
+                                             input_path=args.input)
+        except (workspaces.RunError, ValueError, OSError) as exc:
+            print(dump({'ok': False, 'error': str(exc)}), end='')
+            return 2
     if args.writer_observation is None:
-        return dispatch_command(args)
+        return submit()
     if not args.writer_observation or not 1 <= args.writer_attempt <= 2147483647:
         parser.error('Supply a nonempty operation ID and a positive attempt number')
     with workspaces.observe_writer(args.command, args.writer_observation, args.run_id,
                                     args.writer_attempt, lambda row: print(json.dumps(row), file=sys.stderr)):
-        return dispatch_command(args)
+        return submit()
 
 
 def guarded_retry(command, run_id, payload):

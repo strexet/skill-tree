@@ -1,6 +1,7 @@
 """Update an installed Director and selected registered Core generations from one sealed release."""
 import argparse
 import contextlib
+from contextvars import ContextVar
 import hashlib
 import importlib.util
 import json
@@ -12,6 +13,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 
 
@@ -24,6 +26,7 @@ def sibling(name):
 
 
 D = sibling('director-state')
+UPDATES = sibling('update-coordination')
 PROFILE = '.skill-tree/installation/profile.json'
 CACHE = '.skill-tree/artifacts/director/package-updates'
 OUTBOX = '.skill-tree/artifacts/director/package-update-reports'
@@ -146,6 +149,106 @@ def file_map(root, paths, exclusions=()):
     return result
 
 
+# The ordinary preview still requires idle recipients. Only the coordinator can
+# use an acknowledged queue checkpoint and expand its registered worktrees.
+CONTROL = ContextVar('update_control', default=None)
+
+
+@contextlib.contextmanager
+def coordinated(markers, *, legacy=(), standalone=False):
+    for root, marker in markers.items():
+        require(UPDATES.owned(Path(root), D.WF, marker)['phase'] == 'sealed', 'Require every selected checkpoint')
+    token = CONTROL.set(dict(markers=markers, legacy=set(legacy), standalone=standalone))
+    try:
+        yield
+    finally:
+        CONTROL.reset(token)
+
+
+def frozen(root):
+    control = CONTROL.get()
+    marker = (control or {}).get('markers', {}).get(str(root))
+    if not marker:
+        return None
+    row = UPDATES.owned(root, D.WF, marker)
+    require(row['phase'] == 'sealed' and fingerprint(root/STATE) == row['state_sha256'],
+            'The sealed queue or update authority changed')
+    return row
+
+
+def verify_snapshot(state, other):
+    """Old committed task mirrors cannot overrule the matching canonical queue."""
+    main, peer = state['run_registry'], other.get('run_registry') or {}
+    if (peer.get('queue_id') != main['queue_id'] or other.get('active_run') or other.get('task_progress')
+            or peer.get('resources') or not set(peer.get('applied_events', [])) <= set(main.get('applied_events', []))):
+        return False
+    for tid, owner in peer.get('claims', {}).items():
+        if main['claims'].get(tid) != owner:
+            return False
+    for rid, prior in peer.get('runs', {}).items():
+        live = main['runs'].get(rid)
+        if live == prior:
+            continue
+        if (not live or live.get('phase') != 'completed' or not D.WS.delivery_finished(live)
+                or prior.get('phase') != 'completed' or not prior.get('finished_at')
+                or peer.get('event_sequences', {}).get(rid, 0) > main.get('event_sequences', {}).get(rid, 0)
+                or any(prior.get(k) != live.get(k) for k in ('id', 'workspace', 'started_at', 'finished_at', 'snapshot',
+                                                             'completed_ids', 'completion_refs'))):
+            return False
+    return True
+
+
+def absent_legacy(root, run, fields):
+    delivery = run.get('delivery', {})
+    commit = delivery.get('merge_commit')
+    if (not frozen(root) or run['phase'] != 'completed' or delivery.get('status') != 'merged'
+            or not delivery.get('order_completed') or not D.WF.backlog_commit_id(commit)
+            or not run.get('finished_at') or not run.get('completed_ids')):
+        return False
+    archive = D._safe_path(root, '.skill-tree/history/runs/run-'+run['id'].lower()+'.json')
+    raw = read(archive)
+    if not raw:
+        return False
+    original = json.loads(raw)
+    if any(original.get(k) != run.get(k) for k in ('id', 'workspace', 'finished_at', 'phase',
+                                                   'completed_ids', 'completion_refs', 'admitted_task_ids')):
+        return False
+    fields[str(archive)] = digest(raw)
+    return D.WS.local_git(root, 'merge-base', '--is-ancestor', commit, 'HEAD', accepted=(0, 1, 128)).returncode == 0
+
+
+def related_recipients(rows):
+    if not CONTROL.get():
+        return rows, []
+    result, excluded, legacy = list(rows), [], set(CONTROL.get()['legacy'])
+    seen = {row['root'] for row in rows}
+    for owner in rows:
+        base = Path(owner['root'])
+        require(frozen(base), 'The update request omitted a receiving owner')
+        for git in owner['git']:
+            for peer in git.get('topology', {}).get('peers', []):
+                path, rid = Path(peer['path']), peer.get('run_id')
+                if peer['kind'] in ('external', 'stale-terminal', 'historical'):
+                    excluded.append(dict(path=str(path), run_id=rid, reason=peer['kind']))
+                    continue
+                require(peer['kind'] == 'required' and git['checkout'] == str(base) and str(path) not in seen,
+                        'The required worktree has ambiguous ownership')
+                seen.add(str(path))
+                require(all(row['id'] != 'wt-'+rid.lower() for row in result), 'Ambiguous worktree recipient ID')
+                item = {'id': 'wt-'+rid.lower(), 'kind': 'worktree', 'parent': owner['id'], 'run_id': rid,
+                        'canonical': str(base), **anchors(path), 'git': [git]}
+                if rid in legacy:
+                    legacy.remove(rid)
+                    head = D.WS.local_git_text(path, 'rev-parse', '--verify', 'HEAD')
+                    tracked = D.WS.local_git(path, 'show', head+':'+PROFILE).stdout
+                    item['legacy'] = dict(root=str(base), run_id=rid, head=head,
+                                          queue_id=json.loads(read(base/STATE))['run_registry']['queue_id'],
+                                          profile_sha256=digest(tracked), state_sha256=fingerprint(base/STATE))
+                result.append(item)
+    require(not legacy, 'Select only registered required worktrees for legacy relocation')
+    return result, excluded
+
+
 def worktree_topology(root, common, locator, ref):
     # Keep the canonical HEAD separate. Rollback may advance that one branch,
     # but every field of every additional Git registration must stay exact.
@@ -159,7 +262,7 @@ def worktree_topology(root, common, locator, ref):
             continue
         name, *fields = record.decode().split('\0')
         path = Path(name.removeprefix('worktree '))
-        require(name == 'worktree ' + str(path) and path not in registered and 'branch ' + ref not in fields,
+        require(name == 'worktree ' + str(path) and path not in registered and (ref is None or 'branch ' + ref not in fields),
                 'Ambiguous Git worktree registration or shared receiving branch')
         registered[path] = fields
 
@@ -169,7 +272,8 @@ def worktree_topology(root, common, locator, ref):
                 ('pending_worktrees', 'unverified_worktrees', 'archived_worktrees')),
                 'Pending or unverified worktree ownership requires explicit reconciliation')
         state = D._canonical_queue_state(root, locator)
-        assert_idle(state)
+        if not frozen(root):
+            assert_idle(state)
         runs = state['run_registry']['runs']
         for rid, location in locator['worktrees'].items():
             require(rid in runs and D._absolute_checkout_path(location) and Path(location) not in bound,
@@ -203,14 +307,25 @@ def worktree_topology(root, common, locator, ref):
                     run.get('workspace_state', 'ready') == 'ready' and not D.WS.initial_profile_pending(run) and
                     (fields is None or 'branch refs/heads/' + branch in fields),
                     'The retained worktree repository, registration or branch changed')
-            move = D.WS.verified_move_chain(run, owner)
+            settled = (run['phase'] in ('completed', 'cancelled') and D.WS.delivery_finished(run)
+                       and run['delivery']['status'] not in ('pr-ready', 'review-ready'))
+            # A pre-ownership checkout can have a branch-only recovery receipt.
+            # Only exclude it. Never authorize installation or cleanup from that record.
+            history = run.get('workspace_recoveries', [])
+            historical = (settled and fields and frozen(root) and not owner and not D.WS.workspace_owner_token(run)
+                          and not D.WS.cleanup_origin_sha256(run) and history and all(
+                              isinstance(item, dict) and set(item) == {'branch', 'resolution'}
+                              and item['branch'] == branch and isinstance(item['resolution'], str)
+                              and item['resolution'].strip() for item in history))
+            move = None if historical else D.WS.verified_move_chain(run, owner)
             origin = move['to_locator_sha256'] if move else D.WS.cleanup_origin_sha256(run)
             require(origin is None or origin == D.WS.locator_path_sha256(path),
                     'The retained worktree location changed. Reconcile it with recover-workspace')
             peer.update(kind='terminal', run_id=rid, run_sha256=seal(run))
             if fields is None:
                 # Missing paths never authorize deletion, locator edits or claim release.
-                require(D.WS.path_absent(path) and origin is not None,
+                require(not frozen(root) or settled, 'A required worktree is missing '+rid)
+                require(D.WS.path_absent(path) and (origin is not None or not owner and absent_legacy(root, run, files)),
                         'Unproven stale worktree binding. Reconcile the exact queue with recover-locator')
                 if owner is not None:
                     _, _, _, registration = D.WS.cleanup_worktree_owner(root, state['run_registry'], run)
@@ -241,17 +356,26 @@ def worktree_topology(root, common, locator, ref):
         for file in (path/'.git', registration/'gitdir', registration/'commondir'):
             files[str(file)] = fingerprint(file)
         peer_state, files[str(path/STATE)] = D._read(path, STATE)
-        if peer_state is not None:
+        if rid and frozen(root):
+            if peer_state is not None:
+                require(verify_snapshot(state, peer_state), 'An independent linked task queue requires inspection')
+            peer['kind'] = 'historical' if settled else 'required'
+            if not settled:
+                require(verified or rid in CONTROL.get()['legacy'], 'Unverified required worktree ownership '+rid)
+                D.WS.unfinished(path)
+        elif peer_state is not None:
             assert_idle(peer_state)
         for name in ('.skill-tree/.writer-lock', '.skill-tree/.transaction.json',
                      '.skill-tree/installation/.install-lock', '.skill-tree/installation/.journal.json'):
             file = D._safe_path(path, name)
-            require(D.WS.path_absent(file), 'A linked worktree has an active writer or installation')
+            allowed = (CONTROL.get() or {}).get('recovery', {}).get(str(file))
+            require(D.WS.path_absent(file) or (allowed and fingerprint(file) == allowed),
+                    'A linked worktree has an active writer or installation')
             files[str(file)] = None
     return {'topology': {'peers': peers, 'linked_sha256': digest(linked), 'files': files, 'directories': directories}}
 
 
-def receiving_git(root):
+def receiving_git(root, *, probing=False, standalone=False):
     probe = D.WS.local_git(root, 'rev-parse', '--show-toplevel', accepted=(0,128))
     if probe.returncode:
         # A present or broken repository cannot be silently treated as a non-Git service.
@@ -262,31 +386,41 @@ def receiving_git(root):
     common = D._checkout_common(root)
     locator = common/'skill-tree-runtime.json'
     before = fingerprint(locator)
-    ref = D.WS.local_git_text(root, 'symbolic-ref', '--quiet', 'HEAD')
-    topology = worktree_topology(root, common, D.WS.read_runtime(locator), ref)
+    if standalone:
+        branch = D.WS.local_git(root, 'symbolic-ref', '--quiet', 'HEAD', accepted=(0, 1))
+        ref = None if branch.returncode else branch.stdout.decode().strip()
+        head = D.WS.local_git(root, 'rev-parse', '--verify', '--quiet', 'HEAD', accepted=(0, 1))
+        head = None if head.returncode else head.stdout.decode().strip()
+        require(head or (ref and ref.startswith('refs/heads/') and
+                        not D.WS.local_git(root, 'for-each-ref', '--count=1').stdout),
+                'Verify the initial repository or detached commit')
+    else:
+        ref = D.WS.local_git_text(root, 'symbolic-ref', '--quiet', 'HEAD')
+        head = D.WS.local_git_text(root, 'rev-parse', '--verify', 'HEAD')
+    topology = {} if probing else worktree_topology(root, common, D.WS.read_runtime(locator), ref)
     require(fingerprint(locator) == before, 'The worktree locator changed during inspection')
     return {**anchors(common), 'checkout': str(root), 'locator_sha256': before, 'ref': ref,
-            'head': D.WS.local_git_text(root, 'rev-parse', '--verify', 'HEAD'), **topology}
+            'head': head, **topology}
 
 
-def director_git(root):
+def director_git(root, *, probing=False):
     # A dedicated coordinator can own a Git checkout inside a product workspace.
     # Check that checkout as well as a genuinely co-located host, including each live queue.
     workspace = D.director_workspace(root)
     places = [root] if workspace is None else [workspace] + ([root] if (root/'.git').exists() else [])
     observations = []
     for path in places:
-        git = receiving_git(path)
+        git = receiving_git(path, probing=probing)
         if git is not None:
             observations.append(git)
-        if path != root and (path/STATE).is_file():
+        if not probing and path != root and (path/STATE).is_file() and not frozen(path):
             assert_idle(json.loads(read(D._safe_path(path, STATE))))
     return observations
 
 
-def checkout_identity(registry, root, selection, *, selecting=None):
+def checkout_identity(registry, root, selection, *, selecting=None, probing=False):
     areas, bindings, hashes = registry._load()
-    result = [{'id': 'director', 'kind': 'director', **anchors(root), 'registry': hashes, 'git': director_git(root)}]
+    result = [{'id': 'director', 'kind': 'director', **anchors(root), 'registry': hashes, 'git': director_git(root, probing=probing)}]
     seen = {root}
     for project in selection:
         if selecting:
@@ -308,7 +442,7 @@ def checkout_identity(registry, root, selection, *, selecting=None):
                 raise UpdateHold(f'Overlapping receiving installation roots {checkout} and {path}')
         seen.add(checkout)
         binding = bindings['queues'][area['queue_id']]
-        git = receiving_git(checkout)
+        git = receiving_git(checkout, probing=probing)
         require(git is not None and git['root'] == binding['git_common_dir'], 'The registered Git owner changed')
         result.append({'id': project, 'kind': 'core', **anchors(checkout), 'owner': binding,
                        'queue_id': area['queue_id'], 'repository_id': area['repo_id'], 'git': [git]})
@@ -403,7 +537,8 @@ def assert_idle(state):
             raise UpdateHold(f'The recipient has active work in task {tid} (stage=implementing)')
 
 
-def protected(root):
+def protected(root, *, canonical=None):
+    checkpoint = frozen(canonical or root)
     files = file_map(root, ['.skill-tree/documents', '.skill-tree/director', '.skill-tree/artifacts',
                             '.skill-tree/history', '.skill-tree/config', '.skill-tree/decisions',
                             '.skill-tree/clarifications', '.skill-tree/run-evidence',
@@ -412,18 +547,31 @@ def protected(root):
     for relative in ('.skill-tree/.writer-lock', '.skill-tree/.transaction.json'):
         require(not D._safe_path(root, relative).exists(), 'A live workflow writer or transaction needs its checkpoint')
     runs = D._safe_path(root, '.skill-tree/director/runs')
-    if runs.is_dir():
+    if runs.is_dir() and not checkpoint:
         for path in runs.glob('*.json'):
             run = json.loads(read(path))
             if run.get('phase') not in ('completed', 'cancelled') and run.get('status') not in ('completed','cancelled'):
                 raise UpdateHold(f"A Director run is active: {run.get('director_run_id', path.stem)}")
     markdown = read(D._safe_path(root, FUTURE))
     state = read(D._safe_path(root, STATE))
-    require((markdown is None) == (state is None), 'Incomplete task source or state at the receiving root')
+    # A bound checkout may inherit tracked Markdown while the ignored state
+    # lives exclusively at the canonical owner. Preserve this mirror verbatim.
+    require((markdown is None) == (state is None) or (canonical and checkpoint and state is None),
+            'Incomplete task source or state at the receiving root')
     if state is not None:
-        assert_idle(json.loads(state))
-        # The queue owner checks all task IDs, metadata, source hash and outcome projection.
-        D.WF.Store(root, route_queue=False, neutral=True).load()
+        if not checkpoint:
+            assert_idle(json.loads(state))
+        if canonical:
+            require(verify_snapshot(json.loads(read(canonical/STATE)), json.loads(state)), 'Linked queue changed')
+        else:
+            # The queue owner checks all task IDs, metadata, source hash and outcome projection.
+            store = D.WF.Store(root, route_queue=False, neutral=True)
+            index = store.load()
+            if checkpoint:
+                store.verify_future_integrity()
+                recorded = json.loads(state)
+                require(all(index[k] == recorded.get(k) for k in ('tasks', 'source_hash')),
+                        'The receiving task index or source hash is inconsistent')
     nav = read(D._safe_path(root, NAV))
     return {'files': files, 'markdown': markdown.decode() if markdown is not None else None,
             'state': json.loads(state) if state is not None else None,
@@ -481,7 +629,7 @@ const need = (condition, message) => {if (!condition) throw Error(message);};
 const same = (a,b) => c.json(a) === c.json(b);
 const directoryKey = name=>path.resolve(root,name).normalize('NFD').toLowerCase()+path.sep;
 const nested = observation.git.flatMap(g=>g.topology?.peers??[])
-  .map(peer=>directoryKey(peer.path)).filter(name=>name.startsWith(directoryKey(root)));
+  .map(peer=>directoryKey(peer.path)).filter(name=>name!==directoryKey(root)&&name.startsWith(directoryKey(root)));
 function guardWorktrees(names){
   if(!nested.length)return;
   for(const name of names){
@@ -553,7 +701,12 @@ function ignoreCheck(policy, destinations, bridges){
   need(typeof core.verifyHiddenInstall==='function','The selected release lacks hidden installation preview support');
   return core.verifyHiddenInstall(root, policy, Object.keys(destinations).sort(), bridges);
 }
+function pinnedRecovery(file){
+  const hash=observation.recovery?.[file];
+  return observation.update_permit&&hash&&observed(file)===hash;
+}
 function frontier() {
+  if(legacy)inherited.legacyBinding();
   if(accepted?.hidden_install){
     const change=accepted.hidden_install;
     need(same(ignoreCheck(change.after,accepted.destinations,accepted.bridges),change.ignore_check),
@@ -567,7 +720,10 @@ function frontier() {
   for (const [file,expected] of Object.entries(observation.files)) {
     const current = fs.lstatSync(file,{throwIfNoEntry:false});
     need(!current || current.isFile() && !current.isSymbolicLink(),'Invalid protected input: '+file);
-    need(observed(file) === expected,'Protected input changed during activation: '+file);
+    if(expected===null&&current&&pinnedRecovery(file))continue;
+    if(observation.update_permit&&expected===null&&file===c.safe(root,core.INSTALL+'/.install-lock')&&current){
+      need(same(JSON.parse(fs.readFileSync(file)),{pid:process.pid,host}),'Unexpected worktree installation lock');
+    }else need(observed(file) === expected,'Protected input changed during activation: '+file);
   }
   for(const entry of observation.directories){
     const location=fs.statSync(entry.root,{bigint:true});
@@ -577,15 +733,25 @@ function frontier() {
   for(const g of observation.git) {
     const git=(...args)=>cp.execFileSync('git',['-C',g.checkout,...args],{encoding:'utf8'}).trim();
     const [primary,...linked]=git('worktree','list','--porcelain','-z').split('\0\0');
-    need(fs.realpathSync(git('rev-parse','--show-toplevel'))===g.checkout && git('rev-parse','--verify','HEAD')===g.head &&
-         git('symbolic-ref','--quiet','HEAD')===g.ref &&
+    function optional(...args){
+      const result=cp.spawnSync('git',['-C',g.checkout,...args],{encoding:'utf8'});
+      need(!result.error&&[0,1].includes(result.status),'Cannot establish receiving Git identity');
+      return result.status===1?null:result.stdout.trim();
+    }
+    need(fs.realpathSync(git('rev-parse','--show-toplevel'))===g.checkout &&
+         optional('rev-parse','--verify','--quiet','HEAD')===g.head &&
+         (g.head!==null||!git('for-each-ref','--count=1')) &&
+         optional('symbolic-ref','--quiet','HEAD')===g.ref &&
          fs.realpathSync(git('rev-parse','--path-format=absolute','--git-common-dir'))===g.root &&
          primary.startsWith('worktree '+g.checkout+'\0') &&
          c.hash(linked.join('\0\0'))===(g.topology?.linked_sha256??c.hash('')),
          'The registered receiving Git checkout or worktrees changed');
   }
 }
+const legacy=request.legacy;
+const inherited=legacy?core.legacyWorktreeOptions(root,legacy):{};
 function verifyOld(){
+  if(legacy)return inherited.legacyProfile();
   const p=core.receipt(root,true);
   core.verifyOwned(root,p);
   const old=c.safe(root,core.INSTALL+'/source');
@@ -593,12 +759,42 @@ function verifyOld(){
   require(path.join(old,'lib/installation.js')).verify(root,old);
   return p;
 }
+function expansion(p){
+  const matrix=c.readJson(source,'config/providers.json').providers;
+  const names=c.operationNames(source,p.flavor).sort(), providers=new Map(),additions=[];
+  for(const [rel,entry] of Object.entries(p.destinations)){
+    const owners=entry.providers??[entry.provider];
+    need(owners.includes(entry.provider)&&names.includes(entry.name),'Unsupported installed operation or provider');
+    for(const id of owners){
+      const host=matrix.find(row=>row.id===id);
+      need(host,'Unknown installed provider');
+      const base=id==='generic'?'.':host.projectPath;
+      need(path.posix.join(base,entry.name)===rel,'Unexpected installed provider path');
+      providers.set(id,base);
+    }
+  }
+  need(providers.size,'Select at least one installed provider');
+  for(const id of [...providers.keys()].sort())for(const name of names){
+    const rel=path.posix.join(providers.get(id),name), present=p.destinations[rel];
+    c.safe(root,rel);
+    need(!present||present.name===name,'Conflicting operation at provider path');
+    if(!present||!(present.providers??[present.provider]).includes(id))additions.push({name,provider:id,rel});
+  }
+  return additions;
+}
 function describe(plan){
   const before=plan.old, after=plan.profile;
   const destinations=p=>Object.fromEntries(Object.entries(p.destinations).map(([rel,record])=>
     [rel,{name:record.name,provider:record.provider,providers:[...(record.providers||[record.provider])].sort()}]));
-  need(same(destinations(before),destinations(after)),'The update would change installed provider selection');
-  const owned=new Set([core.PROFILE,...Object.keys(before.destinations),...Object.keys(before.bridges||{}),
+  const complete=request.complete||accepted?.complete;
+  const expected=destinations(before),additions=complete?expansion(before):[];
+  for(const {name,provider,rel} of additions){
+    const item=expected[rel]??={name,provider,providers:[]};
+    item.providers.push(provider);
+    item.providers.sort();
+  }
+  need(same(expected,destinations(after)),'The update would change installed provider selection');
+  const owned=new Set([core.PROFILE,...Object.keys(expected),...Object.keys(before.bridges||{}),
     ...Object.keys(after.bridges||{}),...Object.keys(before.bundle_digests),...Object.keys(after.bundle_digests)]);
   guardWorktrees([...owned,...Object.keys(plan.changes)]);
   need(plan.delta.every(name=>owned.has(name)),'Native plan would overwrite protected or unowned data');
@@ -610,18 +806,18 @@ function describe(plan){
   const hidden=request.hiddenInstall??accepted?.hidden_install?.after;
   const bridges=Object.keys(before.bridges||{}).sort();
   if(hidden)need(same(hidden,after.hidden_install),'The selected release did not plan the requested hidden installation');
-  return {before:oldHash,after:newHash,flavor:before.flavor,
+  return {before:oldHash,after:newHash,flavor:before.flavor,...(legacy?{legacy}:{}),
     ...(hidden?{hidden_install:{before:before.hidden_install??null,after:hidden,
       ignore_check:ignoreCheck(hidden,after.destinations,bridges)}}:{}),
     from_version:before.source_version,version:after.source_version,
-    bridges,destinations:destinations(before),delta};
+    bridges,destinations:expected,...(complete?{complete:true,additions}:{}),delta};
 }
 function options(plan){
-  return {bridges:plan.bridges,operationId:nativeId,guardedActivationProof:proof,recoverPluginPending:false,
+  return {...inherited,bridges:plan.bridges,operationId:nativeId,guardedActivationProof:proof,recoverPluginPending:false,
     ...(plan.hidden_install?{hiddenInstall:plan.hidden_install.after}:{})};
 }
 function original(plan){
-  return core.guardedInstallOperation(root,source,plan.flavor,[],options(plan));
+  return core.guardedInstallOperation(root,source,plan.flavor,plan.additions??[],options(plan));
 }
 function verifyNew(plan){
   const current=core.verify(root,source);
@@ -630,11 +826,15 @@ function verifyNew(plan){
     need(original(plan).activated,'The updated generation lacks its original native activation');
   return {profile:current,delta:[],action:'verified approved activation'};
 }
-function run(){
+function activate(){
   frontier();
+  if(legacy||accepted?.legacy){
+    need(mode==='preview'||same(legacy,accepted.legacy),'The approved legacy worktree changed');
+  }
   if(['preview','old','new'].includes(mode)){
     for(const dir of new Set([root,core.queueRoot(root)]))
-      need(!fs.lstatSync(c.safe(dir,core.INSTALL+'/.install-lock'),{throwIfNoEntry:false}),
+      need(!fs.lstatSync(c.safe(dir,core.INSTALL+'/.install-lock'),{throwIfNoEntry:false})||
+           (mode!=='preview'&&pinnedRecovery(c.safe(dir,core.INSTALL+'/.install-lock'))),
            'A native installation lock requires its original owner or verified operation recovery');
   }
   if(mode==='preview'){
@@ -651,7 +851,7 @@ function run(){
         }
       });
     }
-    return describe(core.plan(root,source,p.flavor,[],{bridges:Object.keys(p.bridges||{}).sort(),
+    return describe(core.plan(root,source,p.flavor,request.complete?expansion(p):[],{...inherited,bridges:Object.keys(p.bridges||{}).sort(),
       hiddenInstall:request.hiddenInstall}));
   }
   if(mode==='old') {verifyOld();need(observed(profilePath)===accepted.before,'Original generation changed');return {};}
@@ -682,7 +882,7 @@ function run(){
         || p===null && core.guardedMissingDestination(root,operation,core.PROFILE,accepted.before,accepted.after),
         'The original receiving generation or its guarded transaction changed');
     };
-    core.install(root,source,accepted.flavor,[],{...options(accepted),beforeActivationRecovery:check,
+    core.install(root,source,accepted.flavor,accepted.additions??[],{...options(accepted),beforeActivationRecovery:check,
       verifyActivationReplay:()=>verifyNew(accepted),guardPlan:plan=>{
         check();
         if(observed(profilePath)===accepted.after && accepted.before!==accepted.after) {
@@ -707,7 +907,7 @@ function run(){
         need(pin,'The pending rollback has no original sealed proof');
         core.resumeRollback(root,marker,pin.sha256,()=>{captureLock();frontier();});
       }else{
-        core.rollback(root,{guard:()=>{
+        core.rollback(root,{legacy,guard:()=>{
           captureLock();frontier();verifyNew(accepted);
           need(observed(c.safe(root,core.transactionPaths().last))===request.last,'The retained rollback generation changed');
         },operation:marker,sealJournal:rollbackPin});
@@ -717,6 +917,9 @@ function run(){
     return {};
   }
   throw Error('Unsupported native update action');
+}
+function run(){
+  return observation.update_permit?core.withUpdatePermit(root,observation.update_permit,activate):activate();
 }
 try {process.stdout.write(JSON.stringify(run()));}
 catch(error){process.stderr.write(error.message);process.exitCode=2;}
@@ -747,7 +950,7 @@ def observation(service, recipient, actual, launchers):
         if checkout != root:
             paths.append(checkout)
             state, files[str(checkout/STATE)] = D._read(checkout, STATE)
-            if state is not None:
+            if state is not None and not frozen(checkout):
                 assert_idle(state)
             for key in ('.skill-tree/.writer-lock', '.skill-tree/.transaction.json'):
                 files[str(checkout / key)] = fingerprint(D._safe_path(checkout, key))
@@ -757,22 +960,33 @@ def observation(service, recipient, actual, launchers):
                 'Terminal worktree evidence changed during observation')
     expected = [anchors(path) for path in dict.fromkeys(paths)] + peer_directories
     directories = [{k: str(v) for k,v in row.items()} for row in expected]
-    return {'coordinator':str(service),'files': files, 'directories': directories, 'git': recipient['git']}
+    result = {'coordinator':str(service),'files': files, 'directories': directories, 'git': recipient['git']}
+    canonical = Path(recipient.get('canonical', root))
+    marker = frozen(canonical)
+    if marker:
+        if CONTROL.get().get('recovery'):
+            result['recovery'] = CONTROL.get()['recovery']
+        result['update_permit'] = dict(operation_id=marker['operation_id'], token=marker['token'], scope=marker['scope'],
+                                       checkout=str(root), request_sha256=fingerprint(canonical/D.WS.UPDATE_REQUEST))
+    return result
 
 
 def native_id(operation, recipient):
     return 'OP-' + str(uuid.uuid5(uuid.NAMESPACE_URL, (operation or '') + '/' + recipient))
 
 
-def native(source, mode, rec, observed, plan=None, operation=None, proof=None, last=None, *, hidden_prefix=None):
+def native(source, mode, rec, observed, plan=None, operation=None, proof=None, last=None, *, hidden_prefix=None, complete=False):
     directory = job_dir(Path(observed['coordinator']),operation) if operation and mode in ('apply','rollback') else None
     operation = native_id(operation, rec['id'])
     workspace = D.director_workspace(Path(rec['root'])) if rec['kind'] == 'director' else None
     payload = {'source': str(source), 'root': rec['root'], 'workspace': str(workspace) if workspace else None,
-               'mode': mode, 'nativeId': operation,
+               'mode': mode, 'nativeId': operation, 'complete': complete,
                'observation': observed, 'accepted': plan, 'proof': proof, 'last': last,
                'lockPin':str(D._safe_path(directory,'native-lock-'+rec['id']+'.json')) if directory else None,
                'rollbackPin':str(D._safe_path(directory,'rollback-'+rec['id']+'.json')) if directory else None}
+    if rec.get('legacy') is not None:
+        require(rec['kind'] == 'worktree', 'Legacy authority requires an exact linked worktree')
+        payload['legacy'] = rec['legacy']
     if hidden_prefix is not None:
         payload['hiddenInstall'] = {'branch_prefix': hidden_prefix}
     env = D.WS.local_git_environment()
@@ -791,6 +1005,10 @@ def version(value):
 
 def migration(manifest, plan):
     require(version(plan['from_version']) <= version(manifest['version']), 'A release downgrade needs an explicit migration')
+    # Older than the general migration table. Only the inactive tracked generation was qualified.
+    if (plan['from_version'] == '0.3.0' and plan.get('legacy', {}).get('profile_sha256') == plan['before']
+            and plan['flavor'] == 'web' and plan['version'] == manifest['version'] and plan.get('legacy')):
+        return
     routes = manifest.get('migrations', {})
     require(plan['version'] == manifest['version'] and routes.get('schema') == 1 and
             routes.get('routes', {}).get(plan['from_version']) == ['owned-installer-refresh'],
@@ -869,9 +1087,10 @@ def summary(job):
     return {'ok': True, 'operation_id': job['operation_id'], 'status': job['status'],
             'seal': job.get('seal'), 'revision': job.get('revision'), 'version': plan.get('version'),
             'archive_sha256':plan.get('sha256'), 'evidence': evidence(job),
-            'recipients': [{**{k: row[k] for k in ('id','kind','root')},
+            **({'excluded': plan['excluded']} if 'excluded' in plan else {}),
+            'recipients': [{**{k: row[k] for k in ('id','kind','root','run_id','parent') if k in row},
                             **{k:v for k,v in plan['native'][row['id']].items()
-                               if k in ('flavor','from_version','version','before','after','hidden_install')},
+                               if k in ('flavor','from_version','version','before','after','hidden_install','complete','additions')},
                             'protected_sha256': seal(plan['protected'][row['id']]),
                             'planned_writes': len(plan['native'][row['id']]['delta']),
                             **job['steps'][row['id']]}
@@ -934,8 +1153,31 @@ def update_fetch_timeout(root, request, release):
     return release.fetch_timeout(request.get('fetch_timeout_seconds',profile.get('fetch_timeout_seconds',120)))
 
 
-def preview(root, request):
-    operation = 'DU-' + str(uuid.uuid4())
+def selected_recipients(root, selection, *, selecting=None, standalone=False, probing=False):
+    if not standalone:
+        return checkout_identity(D.DirectorRegistry(root), root, selection, selecting=selecting, probing=probing)
+    require(not selection and D.WS.canonical(root) == root, 'Select one canonical standalone checkout')
+    require(not any((root/path).exists() for path in ('.skill-tree/.director', '.skill-tree-director')),
+            'Use the shared Director for the registered project')
+    for ancestor in root.parents:
+        for location in ('.skill-tree/.director', '.skill-tree-director'):
+            service = ancestor/location
+            if (service/D.REGISTRY).exists():
+                require(service.resolve() == service, 'Unsafe shared Director path')
+                _, bindings, _ = D.DirectorRegistry(service)._load()
+                require(not any(record['root'] == str(root) for record in (bindings or {}).get('queues', {}).values()),
+                        'Use the shared Director for the registered project')
+    profile = json.loads(read(D._safe_path(root, PROFILE)) or b'{}')
+    require(profile.get('project_root') == str(root) and profile.get('flavor') != 'director',
+            'Use the original standalone installation')
+    git = receiving_git(root, standalone=True, probing=probing)
+    return [dict(id='project', kind='core', **anchors(root), git=[git] if git else [])]
+
+
+def preview(root, request, *, operation=None):
+    existing = operation is not None
+    operation = operation or 'DU-' + str(uuid.uuid4())
+    standalone = bool((CONTROL.get() or {}).get('standalone'))
     directory = job_dir(root, operation)
     job = {'schema': 1, 'operation_id': operation, 'owner': anchors(root), 'status': 'preparing', 'steps': {}}
     recipient = 'director'
@@ -945,7 +1187,7 @@ def preview(root, request):
         recipient = name
 
     try:
-        object_fields(request, ('projects',), ('package','sha256','revision','original','hidden_install','fetch_timeout_seconds'))
+        object_fields(request, ('projects',), ('package','sha256','revision','original','hidden_install','fetch_timeout_seconds','complete'))
         trio = {'package','sha256','revision'} & request.keys()
         require(not trio or len(trio) == 3, 'Supply all three approved release archive fields or select the official main')
         job['original'] = sibling('director-update-report').default_original(root)
@@ -962,12 +1204,16 @@ def preview(root, request):
         selection = request['projects']
         require(isinstance(selection, list) and all(D._token(s) and len(s)<=100 and s != 'director' for s in selection)
                 and len(set(selection)) == len(selection), 'Select distinct registered receiving project IDs')
+        complete = request.get('complete', [])
+        require(isinstance(complete, list) and all(isinstance(s, str) and s in (['project'] if standalone else ['director', *selection]) for s in complete)
+                and len(set(complete)) == len(complete), 'Select distinct full update recipients from the requested set')
         hidden = request.get('hidden_install', {})
         require(isinstance(hidden, dict) and set(hidden).issubset(selection)
                 and all(isinstance(prefix, str) and prefix.strip() for prefix in hidden.values()),
                 'Map hidden_install from selected project IDs to nonempty branch prefixes')
         # Inspect ordinary holds before allocating a release journal or contacting the provider.
-        recipients = checkout_identity(D.DirectorRegistry(root), root, selection, selecting=selecting)
+        recipients = selected_recipients(root, selection, selecting=selecting, standalone=standalone)
+        recipients, excluded = related_recipients(recipients)
         recipient = 'director'
         launchers = descriptor(root)
         snapshots, observations = {}, {}
@@ -977,10 +1223,14 @@ def preview(root, request):
             old_profile = read(D._safe_path(checkout, PROFILE))
             job.setdefault('before', {})[recipient] = ({'profile_sha256': digest(old_profile),
                 'installed_version': json.loads(old_profile).get('source_version')} if old_profile else {})
-            snapshots[recipient] = protected(checkout)
+            snapshots[recipient] = protected(checkout, canonical=Path(row['canonical']) if row.get('canonical') else None)
             observations[recipient] = observation(root, row, snapshots[recipient], launchers)
         recipient = 'director'
-        directory.mkdir(mode=0o700, parents=True)
+        if existing:
+            require(CONTROL.get() and directory.is_dir() and not (directory/'journal.json').exists(),
+                    'The automatic request already prepared a journal')
+        else:
+            directory.mkdir(mode=0o700, parents=True)
         persist(root,job)
         cached = directory / 'package.tar'
         release=sibling('director-release-package')
@@ -1015,7 +1265,8 @@ def preview(root, request):
             plans = {}
             for row in recipients:
                 recipient = row['id']
-                plan = native(source, 'preview', row, observations[recipient], hidden_prefix=hidden.get(recipient))
+                plan = native(source, 'preview', row, observations[recipient], hidden_prefix=hidden.get(recipient),
+                              **({'complete': True} if row.get('parent', recipient) in complete else {}))
                 require((plan['flavor'] == 'director') == (recipient == 'director'), 'Unexpected receiving installation flavor')
                 migration(manifest, plan)
                 plans[recipient] = plan
@@ -1026,6 +1277,16 @@ def preview(root, request):
                            'original': job.get('original'), 'revision': revision, 'fetch_timeout_seconds':timeout,
                            'version': manifest['version'], 'sha256': expected, 'migrations': manifest['migrations'],
                            'native': plans, 'protected': snapshots, 'launchers': launchers}
+            if CONTROL.get():
+                director_runs = {}
+                if not standalone:
+                    for rel, expected_hash in snapshots['director']['files'].items():
+                        if rel.startswith('.skill-tree/director/runs/') and rel.endswith('.json'):
+                            data, actual_hash = D._read(root, rel)
+                            require(expected_hash == actual_hash, 'Director run changed during preparation')
+                            if data.get('phase') in ('running', 'paused') and D._sha(data.get('plan_sha256')):
+                                director_runs[data['director_run_id']] = data['plan_sha256']
+                job['plan'].update(excluded=excluded, coordinated=True, standalone=standalone, director_runs=director_runs)
             job['seal'] = seal(job['plan'])
             job['steps'] = {row['id']: {'status': 'prepared'} for row in recipients}
             job['status'] = 'prepared'
@@ -1070,7 +1331,10 @@ def advanced(recorded, live):
 
 
 def live_scope(root, plan, *, rollback=False):
-    live = checkout_identity(D.DirectorRegistry(root), root, plan['projects'])
+    live = selected_recipients(root, plan['projects'], standalone=plan.get('standalone', False))
+    require(bool(plan.get('coordinated')) == bool(CONTROL.get()), 'Recover the original coordinated operation')
+    live, excluded = related_recipients(live)
+    require(excluded == plan.get('excluded', []), 'The worktree exclusions changed')
     expected = advanced(plan['recipients'], live) if rollback else plan['recipients']
     require(live == expected, 'The selected registered recipients, Git owners or task queues changed')
     for filename, approved in plan['launchers'].items():
@@ -1083,7 +1347,7 @@ def live_scope(root, plan, *, rollback=False):
 
 def current_observation(root, plan, rec, step, live=None):
     checkout = Path(rec['root'])
-    current = protected(checkout)
+    current = protected(checkout, canonical=Path(rec['canonical']) if rec.get('canonical') else None)
     native_op = native_id(plan['operation_id'],rec['id'])
     relative = '.skill-tree/artifacts/setup-operations/' + native_op + '.json'
     if relative in current['files']:
@@ -1137,7 +1401,7 @@ def other_operations(root, job):
         try:
             recorded = other['plan']['recipients']
             require(isinstance(recorded, list) and all(isinstance(row, dict) and isinstance(row['root'], str)
-                    and row['kind'] in ('director', 'core') for row in recorded), 'Invalid journal plan')
+                    and row['kind'] in ('director', 'core', 'worktree') for row in recorded), 'Invalid journal plan')
         except (ValueError, TypeError, KeyError) as error:
             raise ValueError('An active update journal without a readable plan blocks this operation: '
                              + path.parent.name) from error
@@ -1160,6 +1424,59 @@ def native_generation(root, *, reverse=False):
     return seal(entries)
 
 
+def interrupted_worktree_inputs(root, job):
+    """Recognize only this interrupted worktree's exact native inputs during the read-only preflight.
+
+    No lock is removed here. The native installer still requires its guarded operation,
+    rechecks the sealed journal and verifies process death before reclaiming a stale lock.
+    """
+    operation = job['operation_id']
+    directory = job_dir(root, operation)
+    recovery = {}
+    for rec in job['plan']['recipients']:
+        key = rec['id']
+        status = job['steps'][key]['status']
+        if rec['kind'] != 'worktree' or status not in ('applying', 'rolling-back'):
+            continue
+        path, owner = Path(rec['root']), Path(rec['canonical'])
+        marker = frozen(owner)
+        require(marker and marker['operation_id'] == operation, 'Select the original sealed worktree operation')
+        native_operation = native_id(operation, key)
+        pending = D._safe_path(path, '.skill-tree/installation/.journal.json')
+        data = read(pending)
+        if data is not None:
+            guard = json.loads(data)['guarded_operation']
+            if status == 'applying':
+                receipt, _ = D._read(path, '.skill-tree/artifacts/setup-operations/'+native_operation+'.json')
+                require(receipt and receipt['operation_id'] == native_operation and receipt['kind'] == 'install'
+                        and receipt['activation_journal_sha256'] == digest(data)
+                        and guard == dict(id=native_operation, request_sha256=receipt['request_sha256']),
+                        'The interrupted worktree activation journal changed')
+            else:
+                pin, _ = D._read(directory, 'rollback-'+key+'.json')
+                require(pin and pin['root'] == str(path) and pin['nativeId'] == native_operation
+                        and pin['proof'] == job['seal'] and pin['sha256'] == digest(data)
+                        and guard == dict(id=native_operation, kind='release-rollback', request_sha256=job['seal']),
+                        'The interrupted worktree rollback journal changed')
+            recovery[str(pending)] = digest(data)
+        locks = {str(D._safe_path(p, '.skill-tree/installation/.install-lock')) for p in (owner, path)}
+        if not any(Path(name).exists() for name in locks):
+            continue
+        pin, _ = D._read(directory, 'native-lock-'+key+'.json')
+        require(pin and pin['root'] == str(path) and pin['nativeId'] == native_operation and pin['proof'] == job['seal']
+                and {entry['file'] for entry in pin['locks']} == locks, 'The worktree lock is not pinned to this update')
+        for entry in pin['locks']:
+            file = Path(entry['file'])
+            raw = read(file)
+            if raw is not None:
+                info = file.stat()
+                require((str(info.st_dev), str(info.st_ino), digest(raw)) == (entry['dev'], entry['ino'], entry['bytes'])
+                        and json.loads(raw) == dict(host=pin['host'], pid=pin['pid']),
+                        'A different installation owns the worktree lock')
+                recovery[str(file)] = digest(raw)
+    return recovery
+
+
 def advance(root, job, *, rollback, offline):
     plan = job['plan']
     claims = job['steps']
@@ -1172,6 +1489,8 @@ def advance(root, job, *, rollback, offline):
         require(rollback or job['status'] not in ('rolling-back','rolled-back'),
                 'The original update has already entered rollback')
         other_operations(root, job)
+        if CONTROL.get():
+            CONTROL.get()['recovery'] = interrupted_worktree_inputs(root, job)
         if not rollback and not offline and job['status'] != 'applied':
             fresh(plan['revision'],plan.get('fetch_timeout_seconds',120))
         with package(job_dir(root, operation), plan['sha256'], plan['revision']) as (source, manifest):
@@ -1238,6 +1557,8 @@ def advance(root, job, *, rollback, offline):
                     current_observation(root, plan, rec, claims[recipient])
                     step.update(result, status='applied')
                 persist(root, job)
+            if CONTROL.get():
+                CONTROL.get().pop('recovery', None)
             scope = live_scope(root, plan, rollback=rollback)
             for rec in plan['recipients']:
                 recipient = rec['id']
@@ -1250,7 +1571,331 @@ def advance(root, job, *, rollback, offline):
         return fail(root, job, recipient, action, error)
 
 
+def receiving_owners(root, request):
+    projects = request['projects']
+    require(isinstance(projects, list) and all(D._token(v) and v != 'director' and len(v) <= 100 for v in projects)
+            and len(set(projects)) == len(projects), 'Select distinct registered receiving projects')
+    rows = selected_recipients(root, projects, standalone=request.get('standalone', False), probing=True)
+    for row in rows:
+        path = Path(row['root'])
+        data = read(D._safe_path(path, PROFILE))
+        require(data and json.loads(data)['project_root'] == str(path), 'Verify the receiving installation '+row['id'])
+        row['installed'] = digest(data)
+        # Work can still commit before the checkpoint. Bind the repository and
+        # branch now, then pin exact HEAD and the complete topology at the seal.
+        for item in row['git']:
+            if item['ref']:
+                item.pop('head')
+            item.pop('locator_sha256')
+    return rows
+
+
+def control_file(root, operation):
+    return D._safe_path(job_dir(root, operation), 'request.json')
+
+
+def load_control(root, operation):
+    raw = read(control_file(root, operation))
+    require(raw is not None, 'Select an existing automatic request')
+    row = json.loads(raw)
+    require(row['selection']['operation_id'] == operation and row['selection']['owner'] == anchors(root)
+            and row['scope'] == seal(row['selection']) and row['digest'] == seal({k: v for k, v in row.items()
+                                                                                if k != 'digest'}),
+            'The automatic request or receiving root changed')
+    return row
+
+
+def retain(root, row, phase=None):
+    if phase:
+        row['phase'] = phase
+    row.pop('digest', None)
+    row['digest'] = seal(row)
+    save(control_file(root, row['selection']['operation_id']), row)
+
+
+def response(row):
+    summary = row.get('result', {})
+    status = row['phase']
+    checkpoints = row['checkpoints']
+    return {**summary, 'operation_id': row['selection']['operation_id'], 'status': status,
+            'selected': [o['id'] for o in row['selection']['owners']],
+            'ok': status in ('completed', 'cancelled'), 'checkpoints': checkpoints,
+            'paused_before': sorted(key for marker in row['markers'].values() for key in marker['paused']),
+            'resumed': sorted(row['continued']), **({'error': row['error']} if row.get('error') else {})}
+
+
+def signal_owners(root, row, *, cancel=False):
+    for owner in row['selection']['owners']:
+        path = Path(owner['root'])
+        name = str(path)
+        require(all(anchors(path)[k] == owner[k] for k in ('device', 'inode')), 'The receiving root moved')
+        prior = D.WS.update_request(path)
+        if name in row['markers']:
+            UPDATES.owned(path, D.WF, row['markers'][name])
+            continue
+        op = row['selection']['operation_id']
+        if prior and prior['operation_id'] == op and prior['scope'] == row['scope']:
+            marker = prior  # Exclusive creation succeeded just before a crash.
+        elif cancel:
+            continue
+        else:
+            marker = UPDATES.signal(path, D.WF, op, row['scope'])
+        row['markers'][name] = marker
+        retain(root, row)
+
+
+def release_workers(root, row, outcome):
+    if row['phase'] != 'releasing':
+        row['outcome'] = outcome
+        retain(root, row, 'releasing')
+    for name, marker in reversed(list(row['markers'].items())):
+        if name in row['released']:
+            continue
+        path = Path(name)
+        if row.get('releasing') != name:
+            UPDATES.owned(path, D.WF, marker)
+            row['releasing'] = name
+            row['waking'] = [key for key in marker['active'] if D.WS.update_ack_path(path, marker, key).is_file()]
+            retain(root, row)
+        # A crash between unlink and acknowledgement cannot authorize a second release.
+        if D.WS.update_request(path):
+            UPDATES.release(path, D.WF, marker)
+        row['released'].append(name)
+        row['continued'].extend(row.pop('waking'))
+        row.pop('releasing')
+        retain(root, row)
+    if outcome == 'completed':
+        row.pop('error', None)
+    retain(root, row, outcome)
+    return response(row)
+
+
+def wait_for_owners(root, row, timeout):
+    deadline = time.monotonic() + timeout
+    selection = row['selection']
+    proofs = selection['request'].get('static', {})
+    # Signal everyone before waiting for anyone. Never hold a workflow
+    # writer, publication lock or native installation lock while draining.
+    for owner in selection['owners']:
+        name, key = owner['root'], owner['id']
+        status = UPDATES.wait(Path(name), D.WF, row['markers'][name], seconds=max(0, deadline-time.monotonic()),
+                              static=proofs.get(key))
+        row['checkpoints'][key] = status
+        retain(root, row)
+    return all(v['sealed'] for v in row['checkpoints'].values())
+
+
+def admission_view(state, ids):
+    """Compare every field except the authorized admission and its append-only event bookkeeping."""
+    if not state or not ids:
+        return state
+    state = json.loads(json.dumps(state))
+    registry = state.get('run_registry')
+    for rid in ids:
+        run = registry['runs'][rid] if registry else state['active_run']
+        run.pop('admission', None)
+        run.pop('recipe_profile_sha256', None)
+        if registry:
+            registry.setdefault('event_sequences', {}).pop(rid, None)
+    if registry:
+        registry.pop('applied_events', None)
+    return state
+
+
+def admitted_checkouts(row, plan):
+    # A worker waiting here will resume. A proven idle legacy controller needs a
+    # valid profile for its next command, but has no worker to release.
+    for owner in row['selection']['owners']:
+        key, name = owner['id'], owner['root']
+        checkpoint = row['checkpoints'][key]
+        marker = UPDATES.owned(Path(name), D.WF, row['markers'][name])
+        baseline = plan['protected'][key]
+        original = baseline['state'] or {}
+        registry = original.get('run_registry', {})
+        selected = {}
+        for rid in checkpoint['paused_by_update'] + checkpoint['static']:
+            require(rid in marker['active'], 'Unexpected update participant')
+            if marker['active'][rid] != 'core' or rid in checkpoint['retained']:
+                continue
+            run = registry.get('runs', {}).get(rid) or original.get('active_run')
+            require(run and run['id'] == rid, 'Missing the original update participant')
+            if run['phase'] in ('completed', 'cancelled'):
+                continue
+            checkout = next((rec for rec in plan['recipients'] if rec.get('run_id') == rid
+                             and rec.get('parent') == key), owner)
+            require(not run.get('workspace') or checkout is not owner, 'Missing the registered run installation')
+            selected[rid] = checkout
+        if selected:
+            yield name, marker, baseline, selected
+
+
+def check_admissions(row, plan):
+    # Never use an installation to authorize an already mismatched controller.
+    for name, _, baseline, selected in admitted_checkouts(row, plan):
+        for rid, destination in selected.items():
+            store = D.WF.Store(Path(destination['root']), run_id=rid)
+            state = store.load()
+            run = state['active_run']
+            require(store.root == Path(name) and run and run['id'] == rid
+                    and not run.get('profile_refresh_required') and not run.get('compatible_profile_refresh')
+                    and fingerprint(Path(name)/STATE) == baseline['state_sha256'],
+                    'Inspect the original run admission')
+            D.WF.assert_admission(store, state)
+            require(run['admission'] == D.WF.admit_profile(store), 'The current run admission changed')
+
+
+def readmit(root, row, job):
+    plan = job['plan']
+    for name, marker, baseline, selected in admitted_checkouts(row, plan):
+        original = baseline['state']
+        registry = original.get('run_registry', {})
+        def verify():
+            current = json.loads(read(Path(name)/STATE))
+            require(admission_view(original, selected) == admission_view(current, selected)
+                    and read(Path(name)/FUTURE).decode() == baseline['markdown'],
+                    'The workflow changed outside the authorized admission')
+            if registry:
+                new = current['run_registry']
+                prior = registry.get('applied_events', [])
+                events = new.get('applied_events', [])
+                count = sum(new.get('event_sequences', {}).get(r, 0) - registry.get('event_sequences', {}).get(r, 0)
+                            for r in selected)
+                require(events[:len(prior)] == prior and len(events) == len(prior)+count and 0 <= count <= len(selected),
+                        'Unexpected run evidence during admission')
+        verify()
+        permit = D.WF.workspaces.UPDATE_PERMIT
+        token = permit.set((name, marker['token']))
+        try:
+            for rid, destination in selected.items():
+                target = Path(destination['root'])
+                store = D.WF.Store(target, run_id=rid)
+                require(store.root == Path(name) and fingerprint(target/PROFILE) == plan['native'][destination['id']]['after'],
+                        'The installed run target changed')
+                live = store.load()['active_run']
+                require(live['id'] == rid and not live.get('profile_refresh_required'), 'Inspect the original run admission')
+                if live['admission'] != D.WF.admit_profile(store):
+                    D.WF.resume_admission(store)
+                D.WF.assert_admission(store, store.load())
+                verify()
+        finally:
+            permit.reset(token)
+
+
+def drive_request(root, row, *, cancel, timeout):
+    selection = row['selection']
+    operation, request = selection['operation_id'], selection['request']
+    directory = job_dir(root, operation)
+    path = D._safe_path(directory, 'journal.json')
+    if row['phase'] in ('completed', 'failed', 'cancelled'):
+        return response(row)
+    if row['phase'] == 'releasing':
+        return release_workers(root, row, row['outcome'])
+    if row['phase'] == 'waiting':
+        signal_owners(root, row, cancel=cancel)
+        if cancel:
+            return release_workers(root, row, 'cancelled')
+        if not wait_for_owners(root, row, timeout):
+            return response(row)
+        require(receiving_owners(root, request) == selection['owners'], 'The owner or project selection changed')
+        retain(root, row, 'preparing')
+    if row['phase'] == 'preparing' and cancel:
+        return release_workers(root, row, 'cancelled')
+    legacy = request.get('legacy', [])
+    if row['phase'] != 'admitting':
+        with coordinated(row['markers'], legacy=legacy, standalone=request.get('standalone', False)):
+            if not path.exists():
+                require(row['phase'] == 'preparing', 'Recover the original native update journal')
+                inputs = {k: v for k, v in request.items() if k not in ('standalone', 'static', 'legacy')}
+                result = preview(root, inputs, operation=operation)
+                if not result['ok']:
+                    row['result'] = result
+                    return release_workers(root, row, 'failed')
+            job = journal(root, operation)
+            require(job.get('plan') and job['plan'].get('coordinated') and job.get('seal') == row.get('seal', job['seal']),
+                    'The prepared operation is unavailable or changed')
+            row['seal'] = job['seal']
+            rollback = cancel or row['phase'] == 'reverting'
+            if not rollback and row['phase'] == 'preparing':
+                # Revalidate the full participant set after package verification.
+                require(wait_for_owners(root, row, 0), 'A participant lost the acknowledged checkpoint')
+                check_admissions(row, job['plan'])
+            retain(root, row, 'reverting' if rollback else 'installing')
+            result = advance(root, job, rollback=rollback, offline=True)
+            row['result'] = result
+            if not result['ok']:
+                retain(root, row)
+                return response(row)
+            if rollback:
+                return release_workers(root, row, 'cancelled')
+            require(wait_for_owners(root, row, 0), 'A participant left the verified checkpoint')
+            retain(root, row, 'admitting')
+    require(not cancel, 'Activation verified. Resume the admission and release of waiting workers')
+    job = journal(root, operation)
+    require(job['status'] == 'applied' and job['seal'] == row['seal'], 'Verify the acknowledged update')
+    for rec in job['plan']['recipients']:
+        require(fingerprint(Path(rec['root'])/PROFILE) == job['plan']['native'][rec['id']]['after'],
+                'Installed profile changed before continuation')
+    readmit(root, row, job)
+    return release_workers(root, row, 'completed')
+
+
+def automatic(action, directory, request):
+    start = action == 'update-request'
+    object_fields(request, ('projects',) if start else ('operation_id',),
+                  ('operation_id', 'timeout_seconds', 'revision', 'sha256', 'package', 'fetch_timeout_seconds',
+                   'complete', 'standalone', 'static', 'legacy', 'hidden_install') if start else
+                  ('timeout_seconds',) if action == 'update-resume' else ())
+    timeout = request.get('timeout_seconds', 3600)
+    require(type(timeout) is int and 0 <= timeout <= 86400, 'Select a local checkpoint wait in seconds')
+    operation = request.get('operation_id', D.WF.identity('DU'))
+    selected = D._root(str(Path(directory).absolute()))
+    direct = control_file(selected, operation)
+    root = selected if request.get('standalone') or direct.exists() else service_root(directory, None if start else operation)
+    if action == 'update-inspect':
+        return response(load_control(root, operation))
+    path = control_file(root, operation)
+    require(start or path.exists(), 'Select an existing request')
+    with coordinator(root):
+        body = {k: v for k, v in request.items() if k not in ('operation_id', 'timeout_seconds')}
+        if path.exists():
+            row = load_control(root, operation)
+            require(not start or row['selection']['request'] == body, 'A retry must use the original request')
+        else:
+            require(start and type(body.get('standalone', False)) is bool, 'Select the original update scope')
+            owners = receiving_owners(root, body)
+            proofs, legacy = body.get('static', {}), body.get('legacy', [])
+            require(isinstance(proofs, dict) and set(proofs) <= {r['id'] for r in owners}
+                    and all(isinstance(v, dict) for v in proofs.values()), 'Use evidence for named receiving owners only')
+            for proof in proofs.values():
+                object_fields(proof, ('checkpoint', 'participants', 'evidence'))
+                members = proof['participants']
+                require(isinstance(members, list) and members and all(isinstance(k, str) for k in members)
+                        and len(set(members)) == len(members) and D._sha(proof['checkpoint'])
+                        and isinstance(proof['evidence'], str) and proof['evidence'].strip(),
+                        'Supply a verified checkpoint and evidence for exact static participants')
+            require(isinstance(legacy, list) and all(D.WF.valid_id(r, 'WR') for r in legacy)
+                    and len(set(legacy)) == len(legacy), 'Select exact legacy run IDs')
+            selection = dict(operation_id=operation, request=body, owners=owners, owner=anchors(root))
+            row = dict(selection=selection, scope=seal(selection), markers={}, checkpoints={}, released=[], continued=[])
+            path.parent.mkdir(mode=0o700)
+            retain(root, row, 'waiting')
+        try:
+            row.pop('error', None)
+            return drive_request(root, row, cancel=action == 'update-cancel', timeout=timeout)
+        except Exception as error:
+            row['error'] = str(error) or type(error).__name__
+            if row['phase'] in ('waiting', 'preparing'):
+                return release_workers(root, row, 'failed')
+            retain(root, row)
+            return response(row)
+
+
 def execute(action, directory, request):
+    if action in ('update-request', 'update-resume', 'update-inspect', 'update-cancel'):
+        return automatic(action, directory, request)
+    if action == 'update-activity':
+        object_fields(request, ())
+        return UPDATES.activity(D._root(str(Path(directory).absolute())), D.WF)
     root = service_root(directory, request.get('operation_id') if isinstance(request,dict) and action != 'update-preview' else None)
     if action == 'update-reconcile':
         object_fields(request, ('director_run_id',), ('expected_run_sha256',))
@@ -1296,7 +1941,7 @@ def execute(action, directory, request):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['update-'+s for s in ('preview','apply','status','rollback','report','reconcile')])
+    parser.add_argument('action', choices=['update-'+s for s in ('preview','apply','status','rollback','report','reconcile','activity','request','resume','inspect','cancel')])
     parser.add_argument('director_root')
     parser.add_argument('--input', required=True, type=Path)
     args = parser.parse_args(argv)

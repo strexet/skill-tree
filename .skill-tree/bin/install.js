@@ -332,6 +332,25 @@ function terminalPrompt() {
   };
 }
 
+function installedSelections(profile, matrix) {
+  const groups = new Map();
+  for (const [rel, entry] of Object.entries(profile.destinations)) {
+    const owners = entry.providers ?? [entry.provider];
+    if (!Array.isArray(owners) || !owners.includes(entry.provider) || new Set(owners).size !== owners.length) {
+      throw Error("Invalid installed provider list at " + rel);
+    }
+    for (const id of owners) {
+      const provider = matrix.providers.find(p => p.id === id);
+      if (!provider) throw Error("Unknown installed provider at " + rel);
+      const base = provider.id === "generic" ? "." : provider.projectPath;
+      if (path.posix.join(base, entry.name) !== rel) throw Error("Unexpected installed path at " + rel);
+      if (!groups.has(provider)) groups.set(provider, []);
+      groups.get(provider).push({name: entry.name, provider: id, rel});
+    }
+  }
+  return groups;
+}
+
 function verifiedCore(manager, target, source, flavor, selections) {
   const profile = manager.verify(target, source);
   if (profile.flavor !== flavor) throw new Error("Flavor differs from receipt");
@@ -585,14 +604,16 @@ async function main(argv = process.argv.slice(2), {promptFactory} = {}) {
     if (!flavors.includes(flavor)) {
       throw Error("Fresh noninteractive installation requires --flavor " + flavors.join("|") + "; --yes never selects a flavor");
     }
-    const providers = selectedProviders(args, matrix);
+    const installed = args.verify && prior && !args.only.length && !args.all && !args.skills.length
+      ? installedSelections(prior, matrix) : null;
+    const providers = installed ? [...installed.keys()] : selectedProviders(args, matrix);
     if (!providers.length) throw Error("No providers selected; use --only or --all");
-    const skills = selectedSkills(args, source, flavor);
+    const skills = installed ? [] : selectedSkills(args, source, flavor);
     const selections = [], rows = [];
     for (const provider of providers) {
       try {
-        const base = installBase(provider, args);
-        const selected = skills.map(name => ({name, provider: provider.id,
+        const base = installed ? target : installBase(provider, args);
+        const selected = installed?.get(provider) ?? skills.map(name => ({name, provider: provider.id,
           rel: path.relative(target, path.join(base, name)).split(path.sep).join("/")}));
         selections.push(...selected);
         for (const item of selected) composer.safe(target, item.rel);

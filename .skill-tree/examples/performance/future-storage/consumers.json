@@ -147,6 +147,11 @@
       "access": "direct"
     },
     {
+      "path": "common/scripts/update-coordination.py",
+      "case": "updater",
+      "access": "direct"
+    },
+    {
       "path": "common/scripts/validate-document-rules.py",
       "case": "validation",
       "access": "direct"

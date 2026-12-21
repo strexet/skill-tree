@@ -2091,6 +2091,19 @@ def main(argv=None):
     parser.add_argument('--compact-receipts', type=Path, metavar='DIR',
                         help='Return compact run status and retain the complete status output in DIR.')
     args = parser.parse_args(argv)
+    if args.command in RUN_COMMANDS:
+        try:
+            data = json.loads(args.input.read_bytes()) if args.input else {}
+            return WS.update_command(args.root, 'director', data.get('director_run_id') if isinstance(data, dict) else None,
+                                     args.command, lambda: dispatch_cli(args), reload_cli=__name__ == '__main__',
+                                     input_path=args.input)
+        except (ValueError, OSError) as exc:
+            print(WF.dump({'ok': False, 'error': str(exc)}), end='')
+            return 2
+    return dispatch_cli(args)
+
+
+def dispatch_cli(args):
     if args.compact_receipts is not None and args.command != 'run-status':
         print(WF.dump({'ok': False, 'error': 'Only run-status accepts --compact-receipts'}), end='')
         return 2

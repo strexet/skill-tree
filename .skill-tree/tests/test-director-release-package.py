@@ -28,6 +28,10 @@ HOST = hermetic.Hermetic.temporary(prefix='release-package-git-')
 
 
 def run(argv, cwd, env=None, **options):
+    # A fixture commit or fetch must finish before the next clone or cleanup.
+    # A background repack can move loose objects during these operations.
+    if argv[:1] == ['git'] and hermetic.git_subcommand(argv) in ('commit', 'fetch', 'push'):
+        argv = ['git', '-c', 'maintenance.auto=false', *argv[1:]]
     return hermetic.run(argv,cwd=cwd,env=HOST.env if env is None else env,timeout=60,**options).stdout
 
 

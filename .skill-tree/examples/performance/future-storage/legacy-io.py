@@ -234,7 +234,7 @@ def inventory():
                 continue
             case = ('research' if part=='scripts' else 'director' if p.name.startswith('director-')
                 else 'plugins' if p.name.startswith('plugin-') else 'publication' if p.name.startswith('pr-')
-                else 'updater' if p.stem in ('install','installation') else 'worktrees' if p.stem=='run-workspaces'
+                else 'updater' if p.stem in ('install','installation','update-coordination') else 'worktrees' if p.stem=='run-workspaces'
                 else 'validation' if p.stem.startswith(('validate-','select-')) else 'core')
             consumers.append(dict(path=p.relative_to(CORE).as_posix(),case=case,
                 access='direct' if any(re.search('future[.]|FUTURE_|store[.](state|future)',v,re.I) for v in hits) else 'adapter'))
