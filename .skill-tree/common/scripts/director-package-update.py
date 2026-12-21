@@ -1174,6 +1174,60 @@ def selected_recipients(root, selection, *, selecting=None, standalone=False, pr
     return [dict(id='project', kind='core', **anchors(root), git=[git] if git else [])]
 
 
+def activation_request(root, project, native):
+    """Match the native guard to its automatic coordinator without relying on timestamps."""
+    if not native:
+        return None
+    cache = D._safe_path(root, CACHE)
+    matches = [path.parent.name for path in cache.glob('DU-*/request.json')
+               if native_id(path.parent.name, project) == native]
+    require(len(matches) <= 1, 'Ambiguous automatic activation')
+    return matches[0] if matches else None
+
+
+def previous_activations(root, plan):
+    """Seal only the previous generation. Older links remain in their own journals."""
+    links = {}
+    if not plan['director_runs']:
+        return links
+    for rec in plan['recipients']:
+        key, path = rec['id'], Path(rec['root'])
+        if rec['kind'] != 'core' or key not in plan['projects']:
+            continue
+        last = read(D._safe_path(path, LAST))
+        native = ((json.loads(last) if last else {}).get('guarded_operation') or {}).get('id')
+        operation = activation_request(root, key, native)
+        if not operation:
+            continue
+        prior = journal(root, operation)
+        previous = prior['plan']
+        common = plan['director_runs'].keys() & previous.get('director_runs', {}).keys()
+        if not common:
+            continue
+        control = load_control(root, operation)
+        step = prior['steps'][key]
+        profile = read(D._safe_path(path, PROFILE))
+        receipt = '.skill-tree/artifacts/setup-operations/'+native+'.json'
+        row, = (r for r in previous['recipients'] if r['id'] == key)
+        restored = prior['status'] == 'rolled-back'
+        outcome = 'cancelled' if restored else 'completed'
+        require(all(previous['director_runs'][run] == plan['director_runs'][run] for run in common)
+                and previous['coordinated'] and control['seal'] == prior['seal']
+                and control['phase'] == control['outcome'] == outcome and key in previous['projects']
+                and all(row[k] == rec[k] for k in ('kind', 'owner', 'repository_id', 'queue_id', 'root', 'device', 'inode'))
+                and digest(profile) == plan['native'][key]['before']
+                and plan['protected'][key]['files'][receipt] == step['native_receipt_sha256'],
+                'Verify the previous automatic activation before replacing the registered profile')
+        if restored:
+            verify_restoration(root, prior, key, path, digest(profile), (json.loads(last), digest(last)))
+        else:
+            require(prior['status'] == step['status'] == 'applied'
+                    and digest(profile) == previous['native'][key]['after'] and digest(last) == step['last_sha256'],
+                    'The previous automatic activation changed')
+        links[key] = {'operation_id': operation, 'profile': profile.decode(), 'last': last.decode()}
+    return links
+
+
 def preview(root, request, *, operation=None):
     existing = operation is not None
     operation = operation or 'DU-' + str(uuid.uuid4())
@@ -1287,6 +1341,8 @@ def preview(root, request, *, operation=None):
                             if data.get('phase') in ('running', 'paused') and D._sha(data.get('plan_sha256')):
                                 director_runs[data['director_run_id']] = data['plan_sha256']
                 job['plan'].update(excluded=excluded, coordinated=True, standalone=standalone, director_runs=director_runs)
+                if links := previous_activations(root, job['plan']):
+                    job['plan']['previous_activations'] = links
             job['seal'] = seal(job['plan'])
             job['steps'] = {row['id']: {'status': 'prepared'} for row in recipients}
             job['status'] = 'prepared'
@@ -1411,7 +1467,10 @@ def other_operations(root, job):
 
 
 def native_generation(root, *, reverse=False):
-    data = json.loads(read(D._safe_path(root,LAST)))
+    return generation_digest(root, json.loads(read(D._safe_path(root,LAST))), reverse=reverse)
+
+
+def generation_digest(root, data, *, reverse=False):
     require(data.get('schema') == 1 and data.get('channel') == 'core' and data.get('project_root') == str(root),
             'The native generation belongs to another installation')
     entries = {}
@@ -1422,6 +1481,31 @@ def native_generation(root, *, reverse=False):
         entries[dest] = pair[::-1] if reverse else pair
     require(PROFILE in entries,'The guarded native generation has no profile receipt')
     return seal(entries)
+
+
+def verify_restoration(root, job, key, checkout, profile_sha, last_record):
+    """Prove the inverse of a native write. A rollback never grants a new approval."""
+    operation = job['operation_id']
+    native = native_id(operation, key)
+    plan, step = job['plan']['native'][key], job['steps'][key]
+    last, last_sha = last_record
+    pin, _ = D._read(job_dir(root, operation), 'rollback-'+key+'.json')
+    receipt, receipt_sha = D._read(checkout, '.skill-tree/artifacts/setup-operations/'+native+'.json')
+    require(job['status'] == step['status'] == 'rolled-back'
+            and pin == dict(root=str(checkout), nativeId=native, proof=job['seal'],
+                            previous=step['last_sha256'], sha256=last_sha)
+            and last['guarded_operation'] == dict(id=native, kind='release-rollback', request_sha256=job['seal'])
+            and generation_digest(checkout, last) == step['rollback_generation']
+            and [(e['old'], e['next']) for e in last['entries'] if e['dest'] == PROFILE]
+            == [(D._digest({'': plan['after']}), D._digest({'': plan['before']}))]
+            and receipt_sha == step['native_receipt_sha256'] and receipt['operation_id'] == native
+            and receipt['schema'] == 1 and receipt['kind'] == 'install'
+            and receipt['status'] == 'completed' and receipt['stage'] == 'complete'
+            and receipt['activation_journal_sha256'] == step['last_sha256'] == receipt['observed']['core_last_sha256']
+            and receipt['before']['profile_sha256'] == plan['before'] == profile_sha
+            and receipt['observed']['profile_sha256'] == plan['after'] != profile_sha,
+            'Verify the exact cancelled activation and original restored profile')
+    return receipt
 
 
 def interrupted_worktree_inputs(root, job):
@@ -1622,6 +1706,62 @@ def response(row):
             'ok': status in ('completed', 'cancelled'), 'checkpoints': checkpoints,
             'paused_before': sorted(key for marker in row['markers'].values() for key in marker['paused']),
             'resumed': sorted(row['continued']), **({'error': row['error']} if row.get('error') else {})}
+
+
+def inspect_request(root, operation):
+    """Read the last durable step, even while the coordinator owns the writer lock."""
+    row = load_control(root, operation)
+    if row['phase'] not in ('installing', 'reverting'):
+        return response(row)
+    job = journal(root, operation)
+    # A cancellation or final verification can cross the two atomic reads.
+    latest = load_control(root, operation)
+    if latest['digest'] != row['digest']:
+        require(latest['scope'] == row['scope'] and latest['seal'] == row['seal'], 'The update request changed')
+        if latest['phase'] not in ('installing', 'reverting'):
+            return response(latest)
+        row = latest
+    plan, selection = job['plan'], row['selection']
+    keys = [rec['id'] for rec in plan['recipients']]
+    owners = [rec for rec in plan['recipients'] if rec['kind'] != 'worktree']
+    require(plan['coordinated'] and job['seal'] == row['seal'] and job['revision'] == plan['revision']
+            and plan['projects'] == selection['request']['projects']
+            and len(owners) == len(selection['owners']) and len(keys) == len(set(keys))
+            and set(keys) == job['steps'].keys() == plan['native'].keys()
+            and all(all(rec[k] == owner[k] for k in ('id', 'kind', 'root', 'device', 'inode'))
+                    and plan['native'][rec['id']]['before'] == owner['installed']
+                    for rec, owner in zip(owners, selection['owners'])),
+            'The step journal does not match the requested installations')
+
+    # Installation walks forward. Restoration walks backward, including untouched
+    # recipients. At most one step can be in flight, with no later applied steps.
+    order = {'applied': 0, 'applying': 1, 'rolling-back': 1, 'prepared': 2, 'rolled-back': 3}
+    ranks = []
+    for key in keys:
+        step = job['steps'][key]
+        object_fields(step, ('status',), ('last_sha256', 'native_receipt_sha256', 'rollback_generation'))
+        stage = step['status']
+        native_plan = plan['native'][key]
+        require(stage in order and all(v is None or D._sha(v) for k, v in step.items() if k != 'status')
+                and (stage != 'prepared' or len(step) == 1)
+                and (stage != 'applied' or native_plan['before'] == native_plan['after']
+                     or D._sha(step.get('native_receipt_sha256')) and D._sha(step.get('last_sha256')))
+                and (stage != 'rolling-back' or D._sha(step.get('rollback_generation'))),
+                'Invalid recorded installation step')
+        ranks.append(order[stage])
+    status = job['status']
+    restoring = any(step['status'] == 'rolling-back' for step in job['steps'].values())
+    require(ranks and ranks == sorted(ranks) and ranks.count(1) <= 1
+            and (not restoring or 2 not in ranks)
+            and (status == 'prepared' and set(ranks) == {2}
+                 or status == 'applying' and 3 not in ranks and not restoring
+                 or status == 'applied' and set(ranks) == {0}
+                 or row['phase'] == 'reverting' and (status == 'rolling-back'
+                                                    or status == 'rolled-back' and set(ranks) == {3})),
+            'The recorded installation stages are inconsistent')
+    # Only the request can report completion after verification and readmission.
+    result = {**row.get('result', {}), **summary(job), 'activation_status': status}
+    return response({**row, 'result': result})
 
 
 def signal_owners(root, row, *, cancel=False):
@@ -1852,7 +1992,7 @@ def automatic(action, directory, request):
     direct = control_file(selected, operation)
     root = selected if request.get('standalone') or direct.exists() else service_root(directory, None if start else operation)
     if action == 'update-inspect':
-        return response(load_control(root, operation))
+        return inspect_request(root, operation)
     path = control_file(root, operation)
     require(start or path.exists(), 'Select an existing request')
     with coordinator(root):

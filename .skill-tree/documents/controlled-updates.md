@@ -69,7 +69,7 @@ An optional caller-generated `operation_id` consists of `DU-` and a lowercase UU
 
 Use the same entry and root with one of the following commands. Supply a JSON object containing the exact `operation_id` via `--input`. The request receipt resides under `.skill-tree/artifacts/director/package-updates/<operation_id>/request.json`. A waiting owner also records the ID in `.skill-tree/.update-request.json`.
 
-- `update-inspect` reads the last saved report without changing the operation.
+- `update-inspect` reads the last saved report without changing the operation. During installation and rollback the command reads the matching sealed journal without acquiring the coordinator lock. The response includes `activation_status` and the last durable step for each project and required worktree. A step marked `applying` can include writes awaiting confirmation. A step marked `applied` still requires final checks. Only the overall `completed` status confirms a successful update. An inconsistent journal requires inspection of the original evidence.
 - `update-resume` continues the original wait or verifies and recovers the original installation. A timeout of zero returns immediately from an outstanding wait. The default wait lasts one hour. A timeout retains the barrier and requires an explicit retry or cancellation.
 - `update-cancel` releases owned pauses before activation. During installation, cancellation first restores and verifies all affected generations. A failed restoration retains the barrier. After successful activation and the start of profile admission, finish admission with `update-resume`.
 
@@ -80,3 +80,9 @@ A prior pause, blocked owner question or static exception stays in the original 
 Prefer natural completion. When the owner explicitly authorizes a forced update, inspect `update-activity` twice, confirm stable branches and queues, check live host and validation processes, and verify that no outstanding review, writer or external effect remains. Record independent observations. A candidate alone never proves inactivity.
 
 For a proven idle boundary only, supply `static` as a map from the recipient ID to an object containing the exact `checkpoint` digest, the complete list of still waiting candidate IDs in `participants` and a nonempty `evidence` description. Use `director` for the service and `project` for a standalone owner. Any drift or noncandidate blocks that exception. The coordinator checks the local records and cannot independently observe every external client. The exception grants no authority to terminate a process or to release a manual pause.
+
+## Continue a frozen Director plan across updates
+
+A later coordinated update keeps the preceding profile and activation journal in the sealed plan when a registered run still depends on the earlier release. Keep the original request records, update journals and native setup receipts until all dependent assignments finish. Each link must match the same queue, registered project, approved operation and frozen run plan. Verification starts at the installed profile and follows the original activations back to the assignment. A single verified transition from an earlier release remains valid.
+
+If a later update was cancelled after a write, keep the rollback records as well. A verified restoration points to the preceding approval and grants no new authority. A missing or inconsistent link requires recovery of the original evidence. Never recreate an approval from the installed version alone. An existing pause or unanswered question retains the original continuation rules. Verification grants no permission to dispatch a task.
