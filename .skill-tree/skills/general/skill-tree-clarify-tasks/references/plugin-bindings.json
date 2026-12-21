@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "f20c09a9f4a9d904bea68a5b61b966855e375f90a2c89c22996fa7373a76b980",
+  "identity": "c1e52a16639d33033f17c686c808cf3764d3b53c2b69ed7a78fac55fe1ce8ffe",
   "operation": "skill-tree-clarify-tasks",
   "operations": {
     "skill-tree-2d": {
@@ -3851,8 +3851,8 @@
     "references/pending-task-intake.md": "27690de0cad782bb71ba1a42d8d4e470cfa5644de545ccda82fc605e2870fd17",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "9ed196a28f462cd08eaa5c9611e0d39d866558d699de2b8715764abd8fa511a0",
-    "references/run-workspaces.md": "cbadb518300817b42b170b57b057419cccf2ba6b7a5a9ab069b45810d15789ed",
-    "references/validation-policy.md": "a1a250d4c7b3c8357df5b113a4be41687f1b465db383f3968a8ad11a42e9eede",
+    "references/run-workspaces.md": "f110f99dc6aacc30d14064e7f3fc045647ddc73ec84787fae3657e6988e35228",
+    "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",
     "references/workflow-metadata.md": "cb7a8cf595b09eddf92baf7ea0c4cf35cae40f949f411fe634d6ef0335d7647b",
     "scripts/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
@@ -3875,7 +3875,7 @@
     "scripts/select-prioritized-task.py": "93f12ac5a333fb072bf8d9d849d08e3b422af856d582d492902647efe35c896f",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
-    "scripts/workflow-state.py": "449c8af5b29f1ee86292b0b96eeb61e7937aa57ebb268a7a803112b12e32e416"
+    "scripts/workflow-state.py": "315d96859d8ee38910d31e38399703d21bec4af130dba735ea3f2badb5ef8967"
   },
   "packages": {},
   "parameter_defaults": {},

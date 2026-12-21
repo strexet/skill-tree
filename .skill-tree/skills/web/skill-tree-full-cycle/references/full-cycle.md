@@ -48,6 +48,20 @@ A completed `noop` needs no follow-up. For a recorded chain, supply the returned
 python3 scripts/workflow-state.py hook-next "$canonical" --input next.json
 ```
 
+For a linked controller use the installed helper even when the worktree lacks a local skills directory. From the canonical Full Cycle package directory save the absolute helper path before changing directories. Pass the registered checkout as the project argument to both controller hooks. Use the same checkout for any matching `hook-next` calls.
+
+```sh
+helper="$PWD/scripts/workflow-state.py"
+python3 "$helper" hook-start "$worktree" --run-id "$run_id" --input during.json
+# After finish, before retiring the checkout
+python3 "$helper" hook-start "$worktree" --run-id "$run_id" --input after.json
+```
+
+Derive each input from the authorized before event. Give each request and event a new ID, refresh the queue hash and set the matching anchor to `during` or `after`. Replace the context with `{"kind":"controller","id":"WR-…","run_id":"WR-…","task_ids":["T-…"]}` using the exact controller and task IDs. Bind the authority context to the same controller. Keep the original scope. A completed no-op requires no follow-up. For exclusive resources see [concurrency and publication](run-workspaces.md#concurrency-and-publication).
+
+Use `task-status` with either one `--id` or a request file supplied via `--input`. Omit `--standalone` for `clarify-start`. After source corrections reconcile pending attempts, use `implemented` for the current candidate and resume the existing decision with `orchestration-resume` and the new identity. Follow the returned checks and review phase. Preserve prior evidence and repeat any invalidated checks.
+
+
 For a new group, use `--standalone` for intake, processing and initial launch. Inspect the preflight result and obtain plan acceptance before applying the same proposal with the reviewed digest. The group launch requires the approved snapshot and delivery authorization. Reuse existing receipts on resume.
 
 ```sh

@@ -72,6 +72,9 @@ A passing `record-check` receipt includes a separate `build_result` pin. The obs
 
 ## Progress and groups
 
+For a static or visual check, at least one entry in `assertions` must reproduce the prepared `assertion` exactly, including punctuation. Store additional observations separately. An executed control with `result` set to `fail` requires a stable, nonempty `failure_signature`. The field `failure_category` is optional for an ordinary failure. A counted behavioral `red` requires `failure_category` set to `expected-behavior`, actual failed tests and no skipped tests. Preserve every recorded attempt. After repairing a failure, prepare a new attempt on the current inputs and use a separate evidence file.
+
+
 `future.json.task_progress` owns standalone and controller implementation/check progress. Stages are implementing, awaiting-validation and blocked; absence means not-started. Only matching passing required results permit terminal completion. Awaiting-validation preserves the specification and prevents repeated implementation. Refresh preserves progress. Terminal receipts precede queue/progress removal through recoverable writes.
 
 Controllers freeze admitted in-scope group members. Work Through Next admits only the selected root and required descendants; Implement All admits only the frozen initial roots and required descendants. Another root can join an unresolved batch only as an eligible declared member of the same group. Standalone implementation never executes another member. Shared check reuse requires identical recipe, parameters, relevant source/tests and environment while preserving criterion coverage. Missing out-of-scope prerequisites block the exact check; artificial subgroups cannot weaken acceptance.

@@ -11756,7 +11756,7 @@ def record_check_result(store,state,payload, *, bound_runner=False):
             if (not assertions or not all(isinstance(a,dict) for a in assertions)
                     or not any(a.get('assertion')==check['assertion'] for a in assertions)
                     or any(a.get('result') not in allowed for a in assertions)):
-                raise WorkflowError('Static/visual checks require actual matching assertions; an assertion that is not met is recorded as deferred only with deferred_criteria')
+                raise WorkflowError('Static/visual checks require actual matching assertions. Copy the exact assertion from the prepared check in at least one entry. Use deferred only with deferred_criteria.')
             if any(a.get('result')=='deferred' for a in assertions) and result!='pass':raise WorkflowError('Deferred assertions belong to a passing record')
             if result=='red':raise WorkflowError('Static/visual observations cannot establish behavioral Red')
     deferred=deferred_check_criteria(store,task,check,payload.get('deferred_criteria'),result)
@@ -11776,7 +11776,7 @@ def record_check_result(store,state,payload, *, bound_runner=False):
     record['payload_hash']=digest(dump(payload).encode());slot.setdefault('receipts',{})[attempt['attempt_id']]=record
     if result=='fail' and classification=='executed-control':
         signature=payload.get('failure_signature')
-        if not isinstance(signature,str) or not signature.strip():raise WorkflowError('Executed failure requires a stable failure signature')
+        if not isinstance(signature,str) or not signature.strip():raise WorkflowError('Executed failure requires a stable failure signature in failure_signature')
         observed=digest(dump({'failure':signature,'sources':attempt['sources'],'check':check['id'],'new_evidence':payload.get('new_evidence')}).encode())
         prior=entry.get('unchanged_failure',{});count=prior.get('count',0)+1 if prior.get('signature')==observed else 1
         entry['unchanged_failure']={'signature':observed,'count':count}
@@ -13042,7 +13042,7 @@ def _hook_action(store,command,payload,*,private_delivery_provider=None,private_
     run_locator=None
     if ctx.get('run_id'):
         selected=Store(execution_root,ctx['run_id']);selected.load()
-        if selected.source_root!=execution_root:raise WorkflowError('Hook execution must use the actual linked controller worktree')
+        if selected.source_root!=execution_root:raise WorkflowError('Hook execution must use the actual linked controller worktree. Run the installed helper with the registered worktree path and --run-id.')
         run_locator=workspaces.runtime_file(effective.root)
     configuration=frame['configuration'] if frame else None
     request={'runtime_action':'freeze-chain' if frame is None else 'readiness-plan' if cmd=='next' and frame['state']=='complete' else 'occurrence-plan','project_root':str(execution_root),'event':ev,'context':ctx,'capabilities':deepcopy(payload.get('capabilities',(locator or {}).get('capabilities',[]))),'adapter':deepcopy(payload.get('adapter',(locator or {}).get('adapter',{'provider':'codex','mechanism':'source-backed-context'})))}
@@ -15131,7 +15131,7 @@ def dispatch_command(args):
             return 0
         if cmd=='task-status':
             if args.apply or args.run_id or args.names is not None or (args.id and args.input) or args.expected_source_hash:
-                raise WorkflowError('Task status requires a read-only ID or snapshot request')
+                raise WorkflowError('Task status requires a read-only ID or snapshot request. Choose --id or --input, never both.')
             request = {'selectors': [args.id]} if args.id else json.loads(args.input.read_text()) if args.input else {}
             print(dump(task_status(Store(args.root, allow_unselected=True, neutral=True), request)), end='')
             return 0
@@ -15172,6 +15172,8 @@ def dispatch_command(args):
         if args.standalone and cmd == 'orchestration-start':
             raise WorkflowError('For orchestration-start omit --standalone. Use the original request context '
                                 'before intake or the registered checkout with its exact --run-id for a run.')
+        if args.standalone and cmd == 'clarify-start':
+            raise WorkflowError('For clarify-start omit --standalone and supply the exact clarification selection.')
         if args.standalone and cmd == 'manifest':
             raise WorkflowError(MANIFEST_ROUTING)
         if args.standalone and cmd in READ_ONLY_RUN_LISTINGS and not args.run_id:
