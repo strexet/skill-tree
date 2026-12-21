@@ -579,7 +579,8 @@ def require_neutral(value):
 CHANGE_CATEGORIES = frozenset(json.loads(Path(__file__).with_name('branch-categories.json').read_text()))
 BRANCH_WORDS = 6
 BRANCH_LENGTH = 48
-BRANCH_EXAMPLE = 'Use a change category and a short description, e.g. bugfix/restore-login.'
+BRANCH_EXAMPLE = ('Use a change category and a short description, e.g. bugfix/restore-login. Choose from '
+                  + ', '.join(sorted(CHANGE_CATEGORIES)) + '.')
 GENERIC_WORDS = frozenset("""
     add apply branch bug bugfix change changes chore cycle do feature fix fixes full implement
     issue job misc new pending pr request run stuff task tasks temp test ticket tmp update updates
@@ -598,7 +599,7 @@ def change_branch(root, name):
             or words[0] in {'wr', 't', 'p', 'id', 'uuid'}
             or any(re.fullmatch(r'[a-f]{7,}', word) for word in words)
             or not any(len(word) >= 2 and word not in GENERIC_WORDS for word in words)):
-        raise RunError('Use two to six short words without IDs or placeholders. ' + BRANCH_EXAMPLE)
+        raise RunError('Use two to six short words without IDs or placeholders. Avoid digits except the words 2d and 3d. ' + BRANCH_EXAMPLE)
     return branch(root, name)
 
 
@@ -803,6 +804,25 @@ def activate_worktree_locator(root, data, run_id, path):
     if not pending:
         data.pop('pending_worktrees',None)
     atomic(runtime_file(root),data)
+
+
+def confirmed_absent_workspace(root, registry, run, attempt):
+    """Only reconcile legacy state for a sealed removal with no replacement registration."""
+    owner = run['workspace'].get('cleanup_owner') or {}
+    locator = runtime(root)
+    if (not locator or locator.get('queue_id') != registry['queue_id']
+            or owner.get('run_id') != run['id'] or owner.get('queue_id') != registry['queue_id']
+            or not owner.get('token') or not (attempt.get('staged') or attempt.get('external_removal'))):
+        return False
+    move = verified_move_chain(run, owner)
+    expected = move['to_locator_sha256'] if move else cleanup_origin_sha256(run)
+    location = locator.get('worktrees', {}).get(run['id'])
+    if location is not None:
+        path = Path(location)
+        if not path.is_absolute() or locator_path_sha256(path) != expected or not path_absent(path):
+            return False
+    return (expected is not None and expected == attempt.get('locator_sha256')
+            and all(locator_path_sha256(path) != expected for path in registered_worktrees(root)))
 
 
 def retire_removed_locator(root, run):
@@ -1546,6 +1566,7 @@ def cleanup_initial_setup(path, run):
 def owned_tracked_profile(path, owned_profile):
     """Name the tracked profile only while the checkout holds the run's admitted bytes and the committed index entry."""
     if (owned_profile and retained_file_matches(Path(path), PROFILE_FILE, {PROFILE_FILE: owned_profile})
+            and local_git(path, 'ls-files', '-z', '--', PROFILE_FILE).stdout == os.fsencode(PROFILE_FILE) + b'\0'
             and not local_git(path, 'diff', '--cached', '--quiet', '--', PROFILE_FILE, accepted=(0, 1)).returncode):
         return {PROFILE_FILE}
     return set()
@@ -1620,8 +1641,11 @@ def cleanup_source_guard(path, source_ref, source_head, retained=None, owned_pro
     with tempfile.TemporaryDirectory(prefix='skill-tree-cleanup-index-') as temporary:
         index = Path(temporary)/'index'
         local_git(path, 'read-tree', source_head, index=index)
+        # Rehashing and clean filters can exceed the normal Git budget on large trees.
+        count = local_git(path, 'ls-files', '--cached', '-z', index=index).stdout.count(b'\0')
+        budget = min(240, 45 + count // 1000)
         status = local_git(path, '-c', 'core.filemode=true', 'status', '--porcelain', '-z',
-                '--ignore-submodules=none', '--untracked-files=all', '--ignored=matching', index=index).stdout
+                '--ignore-submodules=none', '--untracked-files=all', '--ignored=matching', index=index, timeout=budget).stdout
         directories = {parent.as_posix() for relative in retained for parent in Path(relative).parents}
         accepted = {b' M '+os.fsencode(relative) for relative in owned}
         offending = [status_entry_path(entry) for entry in status.split(b'\0')
@@ -2105,7 +2129,7 @@ def local_git_args(root, *args, literal_pathspecs=True):
             '-c', 'core.fsmonitor=false', '-c', 'diff.autoRefreshIndex=false', *map(str, args)]
 
 
-def local_git(root, *args, accepted=(0,), index=None, literal_pathspecs=True, git_options=()):
+def local_git(root, *args, accepted=(0,), index=None, literal_pathspecs=True, git_options=(), timeout=45):
     environment = local_git_environment()
     if index is not None:
         environment['GIT_INDEX_FILE'] = str(index)
@@ -2113,7 +2137,7 @@ def local_git(root, *args, accepted=(0,), index=None, literal_pathspecs=True, gi
         for name in ('LITERAL', 'GLOB', 'NOGLOB', 'ICASE'):
             environment.pop('GIT_' + name + '_PATHSPECS', None)
     command = local_git_args(root, *git_options, *args, literal_pathspecs=literal_pathspecs)
-    return run_git_command(command, args, env=environment, accepted=accepted)
+    return run_git_command(command, args, env=environment, accepted=accepted, timeout=timeout)
 
 
 def local_git_text(root, *args):
@@ -2301,6 +2325,11 @@ def checked_out_branch(root):
     return {'ref': ref, 'head': head, 'checkout': checkout}
 
 
+def diagnostic_path(name):
+    value = repr(str(name))
+    return value if len(value) <= 512 else value[:509] + '...'
+
+
 def verified_pr_source_worktree(canonical_root, selected, source_branch, head, *, allowed_metadata_path=None,
                                 owned_entries=frozenset(), allow_descendant=False):
     local_git_environment()
@@ -2308,6 +2337,9 @@ def verified_pr_source_worktree(canonical_root, selected, source_branch, head, *
         raise RunError('PR resume requires an exact source checkout path')
     path = Path(selected)
     common = common_dir(canonical_root)
+    if common and path.is_absolute() and path.resolve() != path and path.is_dir() and common_dir(path) == common:
+        raise RunError('Select an exact source worktree in the original Git repository. '
+                       'Inspect the canonical path ' + diagnostic_path(path.resolve()))
     if (not common or not path.is_absolute() or path.resolve() != path or not path.is_dir()
             or common_dir(path) != common):
         raise RunError('Select an exact source worktree in the original Git repository')
@@ -2444,11 +2476,13 @@ def require_committed_check_inputs(root, owned, sources, *, ignored_directories=
             exclusions.append(':(exclude,literal)' + git_spelling(path))
     if exclusions:
         pathspecs = [':(literal)' + path for path in pathspecs] + exclusions
-    dirty.update(local_git_paths(root, 'ls-files', '--others', '--ignored', '--exclude-standard',
-                                 '-z', '--', *pathspecs, literal_pathspecs=not exclusions))
-    for path in sorted(dirty):
+    ignored = local_git_paths(root, 'ls-files', '--others', '--ignored', '--exclude-standard',
+                              '-z', '--', *pathspecs, literal_pathspecs=not exclusions)
+    for path in sorted(dirty | ignored):
         if path not in owned and overlaps(path):
-            raise RunError('The scoped candidate excludes a changed validation input: '+repr(path))
+            hint = (' Git ignores the file. Inspect the rule with git check-ignore -v -- <path>. '
+                    'Keep generated output outside validation sources and rerun affected checks.' if path in ignored else '')
+            raise RunError('The scoped candidate excludes a changed validation input: ' + diagnostic_path(path) + hint)
 
 
 def require_task_checkout(root, baseline, recovery_head=None):
@@ -2479,13 +2513,20 @@ def task_commit_candidate(root, baseline, paths, *, recovery_head=None):
         raise RunError('Scoped task files must be visible in the checked-out Git index')
     paths = sorted(paths)
     parent = baseline['head']
-    local_git_policy(root, merge=False, signed=True)
+    local_git_policy(root, merge=False, signed=True, scoped_paths=paths)
     with tempfile.TemporaryDirectory(prefix='skill-tree-task-index-', dir=task_index_path(root).parent) as temporary:
         index = Path(temporary) / 'index'
         hooks=Path(temporary)/'hooks'
         hooks.mkdir()
         no_hooks=f'core.hooksPath={hooks}'
         local_git(root, '-c', no_hooks, 'read-tree', parent, index=index)
+        absent = [name for name in paths if not os.path.lexists(root / name)]
+        if absent:
+            tracked = local_git_paths(root, 'ls-files', '--cached', '-z', '--', *absent, index=index)
+            for name in absent:
+                if name not in tracked:
+                    raise RunError('No file or tracked deletion matches ' + diagnostic_path(name)
+                                   + '. Read git status --porcelain -z and use the exact name without display quotes.')
         before = task_index_selection(root, paths, index)
         local_git(root, '-c', no_hooks, 'add', '-A', '--', *paths, index=index)
         declaration = root / '.skill-tree/config/repository.json'
@@ -2513,7 +2554,7 @@ def task_review_identity(baseline, candidate, task_content):
 
 
 def create_task_commit(root, baseline, candidate, task_id, title, trailers=(), *, body=''):
-    signing=local_git_policy(root, merge=False, signed=True)
+    signing=local_git_policy(root, merge=False, signed=True, scoped_paths=candidate.get('paths', ()))
     if hidden_install(root) is None:
         trailers = [f'Skill-Tree-Task: {task_id}', *trailers]
     else:
@@ -2551,7 +2592,7 @@ def prepare_ref_update(root, source_head, commit, hooks):
 def apply_task_commit(root, baseline, candidate, commit):
     index_path = task_index_path(root)
     with local_git_lock(index_path.with_name(index_path.name + '.lock')):
-        signing=local_git_policy(root, merge=False, signed=True)
+        signing=local_git_policy(root, merge=False, signed=True, scoped_paths=candidate['paths'])
         observed = task_commit_candidate(root, baseline, candidate['paths'], recovery_head=commit)
         if observed != candidate:
             raise RunError('The task source changed after scoped review')
@@ -2830,7 +2871,51 @@ def local_git_bool(root, key):
     return result.returncode==0 and result.stdout.strip()==b'true'
 
 
-def local_git_policy(root, *, merge=True, signed=False, fast_forward=False):
+# SHA-256 of the LF-terminated post-commit installed by git-lfs 3.6.1.
+STOCK_LFS_POST_COMMIT_SHA256 = 'f3eb4d1f62924c09d481a0563a84b158c66eb2feb3431cfdb3e6760aab4d661d'
+
+
+def supported_lfs_client(root):
+    path = shutil.which('git-lfs')
+    if not path or not Path(path).is_absolute() or Path(path).resolve().is_relative_to(root.resolve()):
+        return False
+    result = subprocess.run([path, 'version'], cwd=root, env=local_git_environment(),
+                            timeout=5, capture_output=True)
+    return result.returncode == 0 and result.stdout.startswith(b'git-lfs/3.6.1 ')
+
+
+def inactive_lfs_hook(root, hook, paths):
+    """Prove the stock hook would have no lockable patterns. Never invoke the hook."""
+    try:
+        common = common_dir(root)
+        if (not common or hook != common/'hooks/post-commit' or hook.resolve() != hook
+                or hook.stat().st_nlink != 1 or hook.stat().st_size > 4096
+                or hashlib.sha256(hook.read_bytes()).hexdigest() != STOCK_LFS_POST_COMMIT_SHA256
+                or local_git(root, 'config', '--get', 'alias.lfs', accepted=(0, 1)).returncode != 1
+                or not supported_lfs_client(root)):
+            return False
+        # The LFS pattern reader includes nested attributes and info/attributes.
+        # Check ignored files too and refuse ambiguous rules, including macros.
+        git_dir = Path(local_git_text(root, 'rev-parse', '--absolute-git-dir'))
+        files = {root / name for name in local_git_paths(
+            root, 'ls-files', '--cached', '--others', '-z', '--', ':(icase,glob)**/.gitattributes',
+            literal_pathspecs=False)}
+        for path in (common/'info/attributes', git_dir/'info/attributes'):
+            if not path_absent(path):
+                files.add(path)
+        for path in files:
+            if (path.resolve() != path or not path.is_file() or path.stat().st_size > 1024 * 1024
+                    or b'lockable' in path.read_bytes().lower()):
+                return False
+        # Also respect effective attributes from global and system configuration.
+        result = local_git(root, 'check-attr', '-z', 'lockable', '--', *paths)
+        expected = b''.join(os.fsencode(path) + b'\0lockable\0unspecified\0' for path in paths)
+        return not result.stderr and result.stdout == expected
+    except (RunError, OSError, RuntimeError, subprocess.TimeoutExpired):
+        return False
+
+
+def local_git_policy(root, *, merge=True, signed=False, fast_forward=False, scoped_paths=()):
     sign_commit=local_git_bool(root,'commit.gpgSign')
     if sign_commit and not signed:
         raise RunError('Local Git delivery requires handling of the enabled signing policy: commit.gpgSign')
@@ -2845,11 +2930,14 @@ def local_git_policy(root, *, merge=True, signed=False, fast_forward=False):
     if not fast_forward:
         names = ('prepare-commit-msg', 'commit-msg', 'post-commit') + names
         names += ('pre-merge-commit', 'post-merge') if merge else ('pre-commit',)
-    require_local_git_hooks(root, names)
+    if scoped_paths and not merge and signed and not fast_forward:
+        require_local_git_hooks(root, names, scoped_paths=scoped_paths)
+    else:
+        require_local_git_hooks(root, names)
     return '-S' if sign_commit else '--no-gpg-sign'
 
 
-def require_local_git_hooks(root, names):
+def require_local_git_hooks(root, names, *, scoped_paths=()):
     configured = local_git(root, 'config', '--path', '--get', 'core.hooksPath', accepted=(0, 1))
     if configured.returncode == 0:
         value = configured.stdout.decode('utf-8').rstrip('\n')
@@ -2861,6 +2949,9 @@ def require_local_git_hooks(root, names):
     for name in names:
         location = hooks / name
         if location.is_file() and os.access(location, os.X_OK):
+            if (name == 'post-commit' and scoped_paths and configured.returncode == 1
+                    and inactive_lfs_hook(root, location, scoped_paths)):
+                continue
             raise RunError('Local Git delivery is blocked by an executable Git hook: ' + name)
 
 

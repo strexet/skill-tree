@@ -631,6 +631,34 @@ def unresolved_findings(record, snapshot, store=None, enabled=None):
 PR_METADATA_SURFACES=frozenset({'pr-title','pr-description'})
 
 
+def review_location(store, snapshot, finding):
+    surface = finding.get('surface')
+    fields = {'path', 'line', 'commit'} & finding.keys()
+    if surface == 'whole-file':
+        if (fields != {'path'} or not isinstance(finding['path'], str)
+                or finding['path'] not in snapshot['changed_files']):
+            raise ReviewError('A whole-file finding requires exactly one current changed path and no line')
+    elif surface == 'commit-message':
+        oid, base, head = finding.get('commit'), snapshot['base_oid'], snapshot['head']
+        if (store is None or fields != {'commit'}
+                or not all(isinstance(v, str) and re.fullmatch('[a-f0-9]{40}|[a-f0-9]{64}', v)
+                           for v in (oid, base, head)) or len(oid) != len(base) or len(oid) != len(head)):
+            raise ReviewError('A commit-message finding requires one full commit ID and a verified checkout')
+        root = store.source_root
+        if (ws.local_git(root, 'rev-parse', '--is-shallow-repository').stdout.strip() != b'false'
+                or ws.local_git(root, 'cat-file', '-t', oid, accepted=(0, 128)).stdout != b'commit\n'
+                or ws.local_git(root, 'merge-base', '--is-ancestor', oid, head, accepted=(0, 1, 128)).returncode
+                or ws.local_git(root, 'merge-base', '--is-ancestor', oid, base, accepted=(0, 1, 128)).returncode != 1):
+            raise ReviewError('Verify the commit message in the current base-to-head range with complete history')
+    elif 'surface' in finding:
+        if not isinstance(surface, str) or surface not in PR_METADATA_SURFACES or fields:
+            raise ReviewError('A PR metadata finding names exactly one surface: ' + ', '.join(sorted(PR_METADATA_SURFACES))
+                              + ', without a file or commit location')
+    elif (fields != {'path', 'line'} or finding['path'] not in snapshot['changed_files']
+          or type(finding['line']) is not int or finding['line'] < 1):
+        raise ReviewError('Actionable finding requires a current changed-file location or a PR metadata surface')
+
+
 def reviewed(record,snapshot,payload,*,store=None):
     record=inspected(record,snapshot,payload)
     if record['status']=='merged':return record
@@ -654,13 +682,8 @@ def reviewed(record,snapshot,payload,*,store=None):
             if not finding_policy(previous) or finding.get('status') not in {'verified-fixed', 'dismissed'} or finding['id'] in observed:
                 raise ReviewError('A previous policy finding requires current-head resolution evidence')
             finding.update({key: previous[key] for key in ('development_policy', 'path', 'line', 'source_line', 'observed_head')})
-        elif 'surface' in finding:
-            if finding['surface'] not in PR_METADATA_SURFACES or 'path' in finding or 'line' in finding:
-                raise ReviewError('A PR metadata finding names exactly one surface: ' + ', '.join(sorted(PR_METADATA_SURFACES))
-                                  + ', without a file location')
-        elif (finding.get('path') not in snapshot['changed_files'] or
-              type(finding.get('line')) is not int or finding['line'] < 1):
-            raise ReviewError('Actionable finding requires a current changed-file location or a PR metadata surface')
+        else:
+            review_location(store, snapshot, finding)
         if any(not finding.get(key) for key in ['id','cause','consequence','severity']):
             raise ReviewError('Actionable finding requires location, cause, consequence and severity')
         if finding.get('status') in {'verified-fixed','dismissed'} and (finding.get('verified_head')!=snapshot['head'] or not finding.get('verification_evidence')):
@@ -1030,6 +1053,24 @@ def bind_full_cycle_qualification(record, run, snapshot, payload, params=None):
         if state:
             state.pop('code_review',None)
             state['phase']='code-review'
+
+
+def require_task_history(wf, store, run, head):
+    """Check only this run's scoped receipts, including a proposed push ahead of the provider."""
+    base = run['workspace'].get('base_commit')
+    for row in store.outcomes():
+        if row.get('run_id') != run['id'] or 'task_git_commit' not in row:
+            continue
+        receipt = row['task_git_commit']
+        revision = receipt.get('commit') if isinstance(receipt, dict) else None
+        if (not all(wf.backlog_commit_id(oid) for oid in (head, base, revision))
+                or revision == base or row.get('commits') != [revision]):
+            raise ReviewError('Verify the recorded task commit and the proposed Full Cycle head')
+        # Cleanup can return immediately for the head. Publication must also prove the base.
+        if revision == head and ws.local_git(store.root, 'merge-base', '--is-ancestor', base, head,
+                                             accepted=(0, 1, 128)).returncode:
+            raise ReviewError('The recorded task commit must descend from the admitted base')
+        wf.cleanup_outcome_revision(store, run, row, head)
 
 
 def focused_feedback(root, payload):
@@ -4614,6 +4655,15 @@ def dispatch(args):
                     if result['status'] not in {'blocked','merged','closed','superseded'} and 'final_qualification' in result:
                         bind_full_cycle_qualification(result,run,snapshot or result['identity'],
                             payload if args.command=='init' else {},params if args.command=='init' else None)
+                        preparing = args.command == 'operation' and payload.get('result') is None
+                        qualifying = (args.command == 'final-validation'
+                                      and payload['final_validation']['action'] == 'prepare')
+                        if (preparing or qualifying
+                                or args.command in {'init', 'review', 'inspection', 'ready', 'merge-gate'}):
+                            head = snapshot.get('head', result['identity']['head'])
+                            if preparing and isinstance(request, dict) and request.get('action') == 'push':
+                                head = request.get('head', request.get('expected_head'))
+                            require_task_history(wf, store, run, head)
                     if args.command=='final-validation' and payload['final_validation']['action']=='cancel':
                         attempt_id=payload['final_validation']['attempt_id']
                         previous=record['final_validation']['attempts'][attempt_id]

@@ -1253,7 +1253,11 @@ raise SystemExit(entry['main'](sys.argv[3:]))
             director, self.parent, {'project': project}, {'task_ids': pending_ids}, 'process', 'director',
         )
         self.assertEqual(route['task_ids'],pending_ids)
-        self.assertIn('director-batch-processing-requires-frozen-intake-receipt',route['limitations'])
+        self.assertIn('director-process-requires-frozen-assignment', route['limitations'])
+        selection = route['process_selection']
+        self.assertEqual(selection['selectors'], pending_ids)
+        self.assertEqual(selection['effects'], ['process'])
+        self.assertEqual([pin['task_id'] for pin in selection['child']['pending_items']], pending_ids)
         self.assertEqual(route['tasks'][1]['pending_depends_on'],[pending_ids[2]])
         before = snapshot(queue_path,state_path)
         replay = self.director('run-dispatch', request)
