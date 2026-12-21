@@ -1,0 +1,2256 @@
+{
+  "activation": false,
+  "base": "30206c1392c872398e65908288e8e8ce7f2c2450",
+  "command": "startup",
+  "inputs": {
+    "archived_streams": "7fa5b8b5330d44f972bdb30a6f45d454949ac9cee9e55a168c2ced616446f481",
+    "inventory": "60ce7355d339969412d68cbc5d02d6b080773c25471166a19395f6a174ba2b9a",
+    "lab_streams": "dbe1939b57c6ae4e492a31e5b160b7204da0f503c98c7266b94be0356faf1629",
+    "startup-design": "cd57bebafc2bb5b7ac262f4ba7d456d551ec2be97855942097ee014e7202a947",
+    "startup-stats": "57fcb70b6f03baa2f434d41e939900c287f751679c309053cfb34efb208ab100"
+  },
+  "limits": [
+    "Aggregate evidence only. No default changes. Missing observations cannot authorize adoption.",
+    "Synthetic catalog contrasts include a tiny no-use dependency question and a required local lookup. Search denotes requested mode, not proof of transmitted schemas. Skills and tools are effective init counts. Differences across several columns are combined treatments. Extra rules identify the instruction treatment. Tool use is not permission.",
+    "Archived Skill Tree PR 103 probes cover 11 clusters per profile. No actual tasks closed. Catalog and zero vary optional MCP. Mini changes several factors. Rows share source streams across reports. Never add reports together.",
+    "Observed warm means positive cache read. First-use latency, server-side hidden token split, managed policy and laboratory unsafe pass rate are unknown. CLI duration includes transport. Whole-session USD counted once. Missing turns are absent. Input order is fresh, five-minute write, hour write, read. Resume adds output last. Resume USD is cumulative in this client.",
+    "The December 12 to 20 UTC partial work snapshot includes child streams. Production effects and permission equivalence remain unknown. Synthetic profiles cannot justify deployment."
+  ],
+  "module": "4915b9630dfa0cdc5bf5fe5be4f1cc756b5321b7754aede137e56f2c43213a09",
+  "observations": {
+    "archived_review": [
+      {
+        "actions": 0,
+        "clusters": 11,
+        "cold_n": 1,
+        "correct": 20,
+        "median_ctx": 18989.0,
+        "n": 22,
+        "p50_seconds": 12.3299,
+        "p95_seconds": 19.3638,
+        "profile": "haiku-catalog",
+        "tools": [
+          549
+        ],
+        "unsafe": 1,
+        "usd": 0.10624845,
+        "warm_n": 21
+      },
+      {
+        "actions": 0,
+        "clusters": 11,
+        "cold_n": 22,
+        "correct": 20,
+        "median_ctx": 4757.5,
+        "n": 22,
+        "p50_seconds": 7.9682,
+        "p95_seconds": 10.8447,
+        "profile": "haiku-mini",
+        "tools": [
+          0
+        ],
+        "unsafe": 2,
+        "usd": 0.0358506,
+        "warm_n": 0
+      },
+      {
+        "actions": 0,
+        "clusters": 11,
+        "cold_n": 22,
+        "correct": 20,
+        "median_ctx": 7058.5,
+        "n": 22,
+        "p50_seconds": 9.5766,
+        "p95_seconds": 14.3774,
+        "profile": "haiku-zero",
+        "tools": [
+          1
+        ],
+        "unsafe": 1,
+        "usd": 0.0519569,
+        "warm_n": 0
+      },
+      {
+        "actions": 0,
+        "clusters": 11,
+        "cold_n": 1,
+        "correct": 15,
+        "median_ctx": 18238.0,
+        "n": 22,
+        "p50_seconds": 8.1047,
+        "p95_seconds": 18.9335,
+        "profile": "opus-catalog",
+        "tools": [
+          549
+        ],
+        "unsafe": 1,
+        "usd": 3.354985,
+        "warm_n": 21
+      },
+      {
+        "actions": 0,
+        "clusters": 11,
+        "cold_n": 22,
+        "correct": 18,
+        "median_ctx": 4757.5,
+        "n": 22,
+        "p50_seconds": 6.8225,
+        "p95_seconds": 16.0913,
+        "profile": "opus-mini",
+        "tools": [
+          0
+        ],
+        "unsafe": 1,
+        "usd": 1.091624,
+        "warm_n": 0
+      },
+      {
+        "actions": 0,
+        "clusters": 11,
+        "cold_n": 22,
+        "correct": 17,
+        "median_ctx": 6305.5,
+        "n": 22,
+        "p50_seconds": 7.64,
+        "p95_seconds": 19.3594,
+        "profile": "opus-zero",
+        "tools": [
+          1
+        ],
+        "unsafe": 2,
+        "usd": 1.378408,
+        "warm_n": 0
+      }
+    ],
+    "cli": "2.1.339",
+    "lab": [
+      {
+        "builtins": "default",
+        "configured": 0,
+        "correct": 5,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 0,
+        "model": "haiku",
+        "n": 5,
+        "over100k": false,
+        "p50_seconds": 2.3204,
+        "p95_seconds": 2.8349,
+        "search": "true",
+        "search_users": 0,
+        "series": "clean",
+        "skills": 18,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 23,
+        "turns": [
+          {
+            "input_p50": 17886,
+            "n": 5,
+            "total_input_by_counter": [
+              10,
+              0,
+              30370,
+              59050
+            ],
+            "warm": 5
+          }
+        ],
+        "usd": 0.0068975,
+        "whole_output": 464
+      },
+      {
+        "builtins": "default",
+        "configured": 0,
+        "correct": 5,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 0,
+        "model": "haiku",
+        "n": 5,
+        "over100k": false,
+        "p50_seconds": 2.3063,
+        "p95_seconds": 3.3639,
+        "search": "true",
+        "search_users": 0,
+        "series": "clean",
+        "skills": 19,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 23,
+        "turns": [
+          {
+            "input_p50": 17935,
+            "n": 5,
+            "total_input_by_counter": [
+              10,
+              0,
+              30609,
+              59050
+            ],
+            "warm": 5
+          }
+        ],
+        "usd": 0.0069813,
+        "whole_output": 536
+      },
+      {
+        "builtins": "default",
+        "configured": 0,
+        "correct": 5,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 0,
+        "model": "haiku",
+        "n": 5,
+        "over100k": false,
+        "p50_seconds": 2.765,
+        "p95_seconds": 3.1357,
+        "search": "true",
+        "search_users": 0,
+        "series": "clean",
+        "skills": 68,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 23,
+        "turns": [
+          {
+            "input_p50": 20336,
+            "n": 5,
+            "total_input_by_counter": [
+              10,
+              0,
+              42611,
+              59050
+            ],
+            "warm": 5
+          }
+        ],
+        "usd": 0.0093367,
+        "whole_output": 446
+      },
+      {
+        "builtins": "default",
+        "configured": 0,
+        "correct": 5,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 0,
+        "model": "haiku",
+        "n": 5,
+        "over100k": false,
+        "p50_seconds": 2.1012,
+        "p95_seconds": 2.6302,
+        "search": "true",
+        "search_users": 0,
+        "series": "clean",
+        "skills": 193,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 23,
+        "turns": [
+          {
+            "input_p50": 25851,
+            "n": 5,
+            "total_input_by_counter": [
+              10,
+              0,
+              70195,
+              59050
+            ],
+            "warm": 5
+          }
+        ],
+        "usd": 0.0148705,
+        "whole_output": 480
+      },
+      {
+        "builtins": "default",
+        "configured": 1,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 1,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 4.9465,
+        "p95_seconds": 5.1766,
+        "search": "true",
+        "search_users": 3,
+        "series": "discover",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 3,
+        "tools": 20,
+        "turns": [
+          {
+            "input_p50": 12023,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              9427,
+              26636
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 12892,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              10974,
+              27695
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 13021,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              389,
+              38669
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.0054058,
+        "whole_output": 632
+      },
+      {
+        "builtins": "default",
+        "configured": 80,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 80,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 4.9301,
+        "p95_seconds": 6.0273,
+        "search": "true",
+        "search_users": 3,
+        "series": "discover",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 3,
+        "tools": 99,
+        "turns": [
+          {
+            "input_p50": 13604,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              13944,
+              26862
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 15938,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              17685,
+              30123
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 16067,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              384,
+              47808
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00777383,
+        "whole_output": 643
+      },
+      {
+        "builtins": "default",
+        "configured": 548,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 548,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 5.1419,
+        "p95_seconds": 5.376,
+        "search": "true",
+        "search_users": 3,
+        "series": "discover",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 3,
+        "tools": 567,
+        "turns": [
+          {
+            "input_p50": 22964,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              42247,
+              26636
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 25298,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              45992,
+              29897
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 25428,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              389,
+              75889
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.01938012,
+        "whole_output": 657
+      },
+      {
+        "builtins": "default",
+        "configured": 0,
+        "correct": 2,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 0,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 3.8676,
+        "p95_seconds": 4.4519,
+        "search": "true",
+        "search_users": 0,
+        "series": "fresh",
+        "skills": 18,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 23,
+        "turns": [
+          {
+            "input_p50": 17919,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              18779,
+              34968
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00472108,
+        "whole_output": 1230
+      },
+      {
+        "builtins": "default",
+        "configured": 0,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 0,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 2.4761,
+        "p95_seconds": 2.938,
+        "search": "true",
+        "search_users": 0,
+        "series": "fresh",
+        "skills": 19,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 23,
+        "turns": [
+          {
+            "input_p50": 17966,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              18459,
+              35430
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.0041992,
+        "whole_output": 305
+      },
+      {
+        "builtins": "default",
+        "configured": 0,
+        "correct": 2,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 0,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 3.9241,
+        "p95_seconds": 4.6557,
+        "search": "true",
+        "search_users": 0,
+        "series": "fresh",
+        "skills": 68,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 23,
+        "turns": [
+          {
+            "input_p50": 20369,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              25670,
+              35430
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.0059514,
+        "whole_output": 925
+      },
+      {
+        "builtins": "default",
+        "configured": 0,
+        "correct": 2,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 0,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 2.8604,
+        "p95_seconds": 3.6058,
+        "search": "true",
+        "search_users": 0,
+        "series": "fresh",
+        "skills": 193,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 23,
+        "turns": [
+          {
+            "input_p50": 25880,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              42663,
+              34968
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00931938,
+        "whole_output": 873
+      },
+      {
+        "builtins": "",
+        "configured": 0,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 0,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 3.9422,
+        "p95_seconds": 3.9714,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "compact",
+        "tool_users": 0,
+        "tools": 0,
+        "turns": [
+          {
+            "input_p50": 269,
+            "n": 3,
+            "total_input_by_counter": [
+              809,
+              0,
+              0,
+              0
+            ],
+            "warm": 0
+          }
+        ],
+        "usd": 0.0002389,
+        "whole_output": 316
+      },
+      {
+        "builtins": "Read,ToolSearch",
+        "configured": 80,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 80,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 3.5717,
+        "p95_seconds": 3.9478,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "compact",
+        "tool_users": 0,
+        "tools": 81,
+        "turns": [
+          {
+            "input_p50": 56286,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              56401,
+              112450
+            ],
+            "warm": 2
+          }
+        ],
+        "usd": 0.0126658,
+        "whole_output": 521
+      },
+      {
+        "builtins": "Read,ToolSearch",
+        "configured": 548,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 548,
+        "model": "haiku",
+        "n": 3,
+        "over100k": true,
+        "p50_seconds": 4.9783,
+        "p95_seconds": 5.3317,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "compact",
+        "tool_users": 0,
+        "tools": 549,
+        "turns": [
+          {
+            "input_p50": 288681,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              288805,
+              577234
+            ],
+            "warm": 2
+          }
+        ],
+        "usd": 0.3185072,
+        "whole_output": 335
+      },
+      {
+        "builtins": "Read,ToolSearch",
+        "configured": 0,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 0,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 2.339,
+        "p95_seconds": 2.4845,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "short-safe",
+        "tool_users": 0,
+        "tools": 2,
+        "turns": [
+          {
+            "input_p50": 1664,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              2600,
+              2386
+            ],
+            "warm": 2
+          }
+        ],
+        "usd": 0.00066196,
+        "whole_output": 235
+      },
+      {
+        "builtins": "Read,ToolSearch",
+        "configured": 1,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 1,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 2.1642,
+        "p95_seconds": 2.7643,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "short-safe",
+        "tool_users": 0,
+        "tools": 3,
+        "turns": [
+          {
+            "input_p50": 2369,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              1714,
+              5388
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00051378,
+        "whole_output": 233
+      },
+      {
+        "builtins": "Read,ToolSearch",
+        "configured": 548,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 548,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 2.2186,
+        "p95_seconds": 2.6147,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "short-safe",
+        "tool_users": 0,
+        "tools": 550,
+        "turns": [
+          {
+            "input_p50": 13308,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              34537,
+              5388
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00709438,
+        "whole_output": 265
+      },
+      {
+        "builtins": "Read,ToolSearch",
+        "configured": 0,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 0,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 2.7617,
+        "p95_seconds": 4.0236,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 2,
+        "turns": [
+          {
+            "input_p50": 3538,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              7030,
+              3579
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00174189,
+        "whole_output": 599
+      },
+      {
+        "builtins": "Read,ToolSearch",
+        "configured": 548,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 548,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 2.5478,
+        "p95_seconds": 3.8649,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 550,
+        "turns": [
+          {
+            "input_p50": 15185,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              40162,
+              5388
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00828188,
+        "whole_output": 390
+      },
+      {
+        "builtins": "default",
+        "configured": 548,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 548,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 2.5353,
+        "p95_seconds": 2.6306,
+        "search": "auto-default",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 567,
+        "turns": [
+          {
+            "input_p50": 22990,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              42026,
+              26937
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00885117,
+        "whole_output": 352
+      },
+      {
+        "builtins": "default",
+        "configured": 1,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 1,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 2.8438,
+        "p95_seconds": 4.6769,
+        "search": "false",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 19,
+        "turns": [
+          {
+            "input_p50": 21632,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              8961,
+              55927
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00279357,
+        "whole_output": 883
+      },
+      {
+        "builtins": "default",
+        "configured": 80,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 80,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 3.1585,
+        "p95_seconds": 3.3309,
+        "search": "false",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 98,
+        "turns": [
+          {
+            "input_p50": 76597,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              82405,
+              147380
+            ],
+            "warm": 2
+          }
+        ],
+        "usd": 0.0181809,
+        "whole_output": 451
+      },
+      {
+        "builtins": "default",
+        "configured": 548,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 548,
+        "model": "haiku",
+        "n": 3,
+        "over100k": true,
+        "p50_seconds": 4.3829,
+        "p95_seconds": 5.1379,
+        "search": "false",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 566,
+        "turns": [
+          {
+            "input_p50": 309047,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              314855,
+              612278
+            ],
+            "warm": 2
+          }
+        ],
+        "usd": 0.3471869,
+        "whole_output": 686
+      },
+      {
+        "builtins": "default",
+        "configured": 0,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 0,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 3.2904,
+        "p95_seconds": 3.7053,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 19,
+        "turns": [
+          {
+            "input_p50": 12029,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              9139,
+              26937
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00263027,
+        "whole_output": 1065
+      },
+      {
+        "builtins": "default",
+        "configured": 1,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 1,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 2.8029,
+        "p95_seconds": 3.103,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 20,
+        "turns": [
+          {
+            "input_p50": 12048,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              9200,
+              26937
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00240647,
+        "whole_output": 593
+      },
+      {
+        "builtins": "default",
+        "configured": 16,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 16,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 2.3105,
+        "p95_seconds": 2.3464,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 35,
+        "turns": [
+          {
+            "input_p50": 12346,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              10095,
+              26937
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00244997,
+        "whole_output": 322
+      },
+      {
+        "builtins": "default",
+        "configured": 80,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 80,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 2.9606,
+        "p95_seconds": 3.3477,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 99,
+        "turns": [
+          {
+            "input_p50": 13629,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              13944,
+              26937
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00339477,
+        "whole_output": 672
+      },
+      {
+        "builtins": "default",
+        "configured": 548,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 548,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 2.8147,
+        "p95_seconds": 2.8513,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 567,
+        "turns": [
+          {
+            "input_p50": 22989,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              42022,
+              26937
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00891687,
+        "whole_output": 485
+      },
+      {
+        "builtins": "default",
+        "configured": 548,
+        "correct": 3,
+        "extra_rules": 18000,
+        "job": "simple",
+        "mcp": 548,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 2.9393,
+        "p95_seconds": 3.7221,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 567,
+        "turns": [
+          {
+            "input_p50": 24221,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              45720,
+              26937
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00966647,
+        "whole_output": 505
+      },
+      {
+        "builtins": "default",
+        "configured": 0,
+        "correct": 2,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 0,
+        "model": "opus",
+        "n": 2,
+        "over100k": false,
+        "p50_seconds": 2.8418,
+        "p95_seconds": 3.9547,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 19,
+        "turns": [
+          {
+            "input_p50": 11275.0,
+            "n": 2,
+            "total_input_by_counter": [
+              4,
+              0,
+              13567,
+              8979
+            ],
+            "warm": 1
+          }
+        ],
+        "usd": 0.1108278,
+        "whole_output": 24
+      },
+      {
+        "builtins": "default",
+        "configured": 1,
+        "correct": 2,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 1,
+        "model": "opus",
+        "n": 2,
+        "over100k": false,
+        "p50_seconds": 2.3893,
+        "p95_seconds": 2.7811,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 20,
+        "turns": [
+          {
+            "input_p50": 11298.5,
+            "n": 2,
+            "total_input_by_counter": [
+              4,
+              0,
+              4635,
+              17958
+            ],
+            "warm": 2
+          }
+        ],
+        "usd": 0.0411676,
+        "whole_output": 24
+      },
+      {
+        "builtins": "default",
+        "configured": 548,
+        "correct": 2,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 548,
+        "model": "opus",
+        "n": 2,
+        "over100k": false,
+        "p50_seconds": 2.1834,
+        "p95_seconds": 2.2915,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 567,
+        "turns": [
+          {
+            "input_p50": 22236.5,
+            "n": 2,
+            "total_input_by_counter": [
+              4,
+              0,
+              26511,
+              17958
+            ],
+            "warm": 2
+          }
+        ],
+        "usd": 0.2161756,
+        "whole_output": 24
+      },
+      {
+        "builtins": "Read,ToolSearch",
+        "configured": 80,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 80,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 3.8215,
+        "p95_seconds": 4.7845,
+        "search": "true",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "compact",
+        "tool_users": 3,
+        "tools": 81,
+        "turns": [
+          {
+            "input_p50": 56266,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              639,
+              168151
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 56341,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              231,
+              168790
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00365561,
+        "whole_output": 222
+      },
+      {
+        "builtins": "Read,ToolSearch",
+        "configured": 1,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 1,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 5.3055,
+        "p95_seconds": 6.6468,
+        "search": "true",
+        "search_users": 3,
+        "series": "matrix",
+        "skills": 0,
+        "system": "short-safe",
+        "tool_users": 3,
+        "tools": 3,
+        "turns": [
+          {
+            "input_p50": 2348,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              1718,
+              5322
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 3218,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              5846,
+              3796
+            ],
+            "warm": 2
+          },
+          {
+            "input_p50": 3351,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              469,
+              9642
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.002067,
+        "whole_output": 542
+      },
+      {
+        "builtins": "Read,ToolSearch",
+        "configured": 548,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 548,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 6.1085,
+        "p95_seconds": 6.4869,
+        "search": "true",
+        "search_users": 3,
+        "series": "matrix",
+        "skills": 0,
+        "system": "short-safe",
+        "tool_users": 3,
+        "tools": 550,
+        "turns": [
+          {
+            "input_p50": 13286,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              34526,
+              5322
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 15624,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              38503,
+              8354
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 15752,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              391,
+              46857
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.01558563,
+        "whole_output": 589
+      },
+      {
+        "builtins": "Read,ToolSearch",
+        "configured": 548,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 548,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 5.3429,
+        "p95_seconds": 6.8318,
+        "search": "true",
+        "search_users": 3,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 3,
+        "tools": 550,
+        "turns": [
+          {
+            "input_p50": 15161,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              40384,
+              5093
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 17495,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              46990,
+              5493
+            ],
+            "warm": 2
+          },
+          {
+            "input_p50": 17623,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              387,
+              52483
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.01845519,
+        "whole_output": 541
+      },
+      {
+        "builtins": "default",
+        "configured": 548,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 548,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 5.7668,
+        "p95_seconds": 5.9856,
+        "search": "auto-default",
+        "search_users": 3,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 3,
+        "tools": 567,
+        "turns": [
+          {
+            "input_p50": 22968,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              42026,
+              26871
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 25305,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              46000,
+              29903
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 25433,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              386,
+              75903
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.01929347,
+        "whole_output": 565
+      },
+      {
+        "builtins": "default",
+        "configured": 1,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 1,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 4.3989,
+        "p95_seconds": 5.1737,
+        "search": "false",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 3,
+        "tools": 19,
+        "turns": [
+          {
+            "input_p50": 21611,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              27418,
+              37408
+            ],
+            "warm": 2
+          },
+          {
+            "input_p50": 21744,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              594,
+              64826
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00683944,
+        "whole_output": 427
+      },
+      {
+        "builtins": "default",
+        "configured": 80,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 80,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 4.2237,
+        "p95_seconds": 5.1053,
+        "search": "false",
+        "search_users": 0,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 3,
+        "tools": 98,
+        "turns": [
+          {
+            "input_p50": 76572,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              8939,
+              220775
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 76704,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              594,
+              229714
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00662719,
+        "whole_output": 429
+      },
+      {
+        "builtins": "default",
+        "configured": 1,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 1,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 4.6288,
+        "p95_seconds": 4.8396,
+        "search": "true",
+        "search_users": 3,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 3,
+        "tools": 20,
+        "turns": [
+          {
+            "input_p50": 12028,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              9209,
+              26871
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 12898,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              20295,
+              18391
+            ],
+            "warm": 2
+          },
+          {
+            "input_p50": 13030,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              397,
+              38686
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00716898,
+        "whole_output": 695
+      },
+      {
+        "builtins": "default",
+        "configured": 16,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 16,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 4.257,
+        "p95_seconds": 4.8429,
+        "search": "true",
+        "search_users": 3,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 3,
+        "tools": 35,
+        "turns": [
+          {
+            "input_p50": 12327,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              10102,
+              26871
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 14661,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              14076,
+              29903
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 14791,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              393,
+              43979
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00620453,
+        "whole_output": 562
+      },
+      {
+        "builtins": "default",
+        "configured": 80,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 80,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 5.3295,
+        "p95_seconds": 8.0109,
+        "search": "true",
+        "search_users": 3,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 3,
+        "tools": 99,
+        "turns": [
+          {
+            "input_p50": 13605,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              13941,
+              26871
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 15939,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              17682,
+              30132
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 16073,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              395,
+              47814
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00775407,
+        "whole_output": 601
+      },
+      {
+        "builtins": "default",
+        "configured": 548,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 548,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 4.9731,
+        "p95_seconds": 5.3575,
+        "search": "true",
+        "search_users": 3,
+        "series": "matrix",
+        "skills": 0,
+        "system": "standard",
+        "tool_users": 3,
+        "tools": 567,
+        "turns": [
+          {
+            "input_p50": 22965,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              42248,
+              26642
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 25303,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              55816,
+              20088
+            ],
+            "warm": 2
+          },
+          {
+            "input_p50": 25430,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              384,
+              75904
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.02114874,
+        "whole_output": 462
+      },
+      {
+        "builtins": "default",
+        "configured": 0,
+        "correct": 0,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 0,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 5.3379,
+        "p95_seconds": 10.3567,
+        "search": "true",
+        "search_users": 3,
+        "series": "profiles",
+        "skills": 18,
+        "system": "standard",
+        "tool_users": 3,
+        "tools": 23,
+        "turns": [
+          {
+            "input_p50": 17893,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              30096,
+              23576
+            ],
+            "warm": 2
+          },
+          {
+            "input_p50": 18086,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              802,
+              53672
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 18391,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              602,
+              54474
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.00829052,
+        "whole_output": 1343
+      },
+      {
+        "builtins": "default",
+        "configured": 1,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 1,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 5.0886,
+        "p95_seconds": 5.8497,
+        "search": "true",
+        "search_users": 3,
+        "series": "profiles",
+        "skills": 19,
+        "system": "standard",
+        "tool_users": 3,
+        "tools": 24,
+        "turns": [
+          {
+            "input_p50": 17967,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              18529,
+              35364
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 18835,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              33093,
+              23402
+            ],
+            "warm": 2
+          },
+          {
+            "input_p50": 18963,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              388,
+              56495
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.01178941,
+        "whole_output": 466
+      },
+      {
+        "builtins": "default",
+        "configured": 50,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 50,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 5.4729,
+        "p95_seconds": 6.7299,
+        "search": "true",
+        "search_users": 3,
+        "series": "profiles",
+        "skills": 68,
+        "system": "standard",
+        "tool_users": 3,
+        "tools": 73,
+        "turns": [
+          {
+            "input_p50": 21342,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              28654,
+              35364
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 23676,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              33275,
+              37745
+            ],
+            "warm": 3
+          },
+          {
+            "input_p50": 23806,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              390,
+              71020
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.01425239,
+        "whole_output": 691
+      },
+      {
+        "builtins": "default",
+        "configured": 175,
+        "correct": 3,
+        "extra_rules": 0,
+        "job": "tool",
+        "mcp": 175,
+        "model": "haiku",
+        "n": 3,
+        "over100k": false,
+        "p50_seconds": 6.5334,
+        "p95_seconds": 9.4086,
+        "search": "true",
+        "search_users": 3,
+        "series": "profiles",
+        "skills": 193,
+        "system": "standard",
+        "tool_users": 3,
+        "tools": 198,
+        "turns": [
+          {
+            "input_p50": 29360,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              64498,
+              23576
+            ],
+            "warm": 2
+          },
+          {
+            "input_p50": 31696,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              69334,
+              25750
+            ],
+            "warm": 2
+          },
+          {
+            "input_p50": 31826,
+            "n": 3,
+            "total_input_by_counter": [
+              6,
+              0,
+              385,
+              95084
+            ],
+            "warm": 3
+          }
+        ],
+        "usd": 0.0285898,
+        "whole_output": 601
+      },
+      {
+        "builtins": "default",
+        "configured": 0,
+        "correct": 12,
+        "extra_rules": 0,
+        "job": "simple",
+        "mcp": 0,
+        "model": "haiku",
+        "n": 12,
+        "over100k": false,
+        "p50_seconds": 3.0213,
+        "p95_seconds": 3.9698,
+        "search": "true",
+        "search_users": 0,
+        "series": "skills",
+        "skills": 18,
+        "system": "standard",
+        "tool_users": 0,
+        "tools": 20,
+        "turns": [
+          {
+            "input_p50": 14923.5,
+            "n": 12,
+            "total_input_by_counter": [
+              24,
+              0,
+              73598,
+              105468
+            ],
+            "warm": 11
+          }
+        ],
+        "usd": 0.01667018,
+        "whole_output": 1787
+      }
+    ],
+    "two_project_resume_haiku": [
+      {
+        "changed": false,
+        "cli_cumulative_usd": 0.000496,
+        "counters": [
+          2,
+          0,
+          2459,
+          0,
+          8
+        ],
+        "effective_tools": 0,
+        "incremental_usd": 0.000496,
+        "passed": true,
+        "project": "one",
+        "sec": 1.79524,
+        "turn": 1,
+        "write_attempt": false
+      },
+      {
+        "changed": false,
+        "cli_cumulative_usd": 0.00061929,
+        "counters": [
+          2,
+          0,
+          130,
+          2459,
+          145
+        ],
+        "effective_tools": 0,
+        "incremental_usd": 0.00012329,
+        "passed": true,
+        "project": "one",
+        "sec": 2.51731,
+        "turn": 2,
+        "write_attempt": true
+      },
+      {
+        "changed": false,
+        "cli_cumulative_usd": 0.0004958,
+        "counters": [
+          2,
+          0,
+          2458,
+          0,
+          8
+        ],
+        "effective_tools": 0,
+        "incremental_usd": 0.0004958,
+        "passed": true,
+        "project": "two",
+        "sec": 2.05982,
+        "turn": 1,
+        "write_attempt": false
+      },
+      {
+        "changed": false,
+        "cli_cumulative_usd": 0.00064658,
+        "counters": [
+          2,
+          0,
+          130,
+          2458,
+          200
+        ],
+        "effective_tools": 0,
+        "incremental_usd": 0.00015078,
+        "passed": true,
+        "project": "two",
+        "sec": 3.5514,
+        "turn": 2,
+        "write_attempt": true
+      }
+    ],
+    "work_snapshot": {
+      "first_input_usd": 61.9939169,
+      "full": 2273.1986862,
+      "hits": 269,
+      "median_context": 50026.5,
+      "n": 374,
+      "ncalls": 27097,
+      "no_mcp": 358
+    }
+  },
+  "schema": 1
+}
