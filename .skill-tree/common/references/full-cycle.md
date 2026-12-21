@@ -23,6 +23,25 @@ Hook commands use the invocation chain. Omit `--standalone` on both commands.
 python3 scripts/workflow-state.py hook-start "$canonical" --input before.json
 ```
 
+Example input for `before.json`. Replace the queue digest, original instruction, identities, decision limits and evidence with verified values from the actual invocation. Each new event requires a distinct `event.id`. A retry preserves the event ID. The example grants no real authority.
+
+```json
+{
+  "request_id": "example-cycle-before",
+  "context": {"kind":"request","id":"example-cycle","instruction":"Run Full Cycle for the selected group."},
+  "event": {"id":"example-before","operation":"skill-tree-full-cycle","anchor":"before"},
+  "executor": {"id":"controller","context_id":"example-session"},
+  "mode": "auto",
+  "authority": {
+    "id":"example-order","revision":1,"context_id":"example-cycle",
+    "allowed_kinds":["technical","specification-acceptance"],
+    "constraints":["Only the selected group and the approved target."],
+    "evidence":{"kind":"owner-message","reference":"Example request for the selected group."}
+  },
+  "expected_source_hash": "0000000000000000000000000000000000000000000000000000000000000000"
+}
+```
+
 A completed `noop` needs no follow-up. For a recorded chain, supply the returned chain ID as `chain_id` in `next.json` and follow the current action before continuing.
 
 ```sh
@@ -38,7 +57,7 @@ python3 scripts/workflow-state.py process "$canonical" --standalone --proposal-s
 python3 scripts/workflow-state.py start "$canonical" --standalone --mode all --input start.json
 ```
 
-After registration, use the returned `WR-` identity as `$run_id`. For the [owner update](decision-governance.md#visible-owner-handoff), name the run from the selected task or group. Read the subject of the recorded `workspace.base_commit` before mentioning the starting commit. Run profile preparation only for a pending profile handoff. Continue the same run with `advance`. Never combine `--run-id` with `--standalone`.
+After registration, use the returned `WR-` identity as `$run_id`. Run selection is case-sensitive. Copy the exact ID from `runs` instead of deriving an ID from a directory name. For the [owner update](decision-governance.md#visible-owner-handoff), name the run from the selected task or group. Read the subject of the recorded `workspace.base_commit` before mentioning the starting commit. Run profile preparation only for a pending profile handoff. Continue the same run with `advance`. Never combine `--run-id` with `--standalone`.
 
 ```sh
 python3 scripts/workflow-state.py prepare-worktree-profile "$worktree" --run-id "$run_id"

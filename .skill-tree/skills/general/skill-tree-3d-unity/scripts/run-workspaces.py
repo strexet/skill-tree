@@ -371,7 +371,8 @@ def project(store, state):
     if rid in registry.get('archived_runs', {}):
         raise RunError('The selected run is partially closed or released; inspect the historical result')
     if rid and rid not in registry['runs']:
-        raise RunError('Unknown run ID')
+        raise RunError('Unknown run ID. Selection is case-sensitive. Copy the exact WR- identity from runs, '
+                       'not the worktree directory name.')
     store.selected_run_id = rid
     state['active_run'] = registry['runs'].get(rid)
     if rid:

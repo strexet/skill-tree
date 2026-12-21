@@ -15110,6 +15110,9 @@ def dispatch_command(args):
             if args.run_id or args.names is not None or args.id or args.apply or not args.input:
                 raise WorkflowError('Pending revision requires queue-only input without a run or other selectors')
             args.standalone=True
+        if args.standalone and cmd == 'orchestration-start':
+            raise WorkflowError('For orchestration-start omit --standalone. Use the original request context '
+                                'before intake or the registered checkout with its exact --run-id for a run.')
         if args.standalone and cmd == 'manifest':
             raise WorkflowError(MANIFEST_ROUTING)
         if args.standalone and cmd in READ_ONLY_RUN_LISTINGS and not args.run_id:
