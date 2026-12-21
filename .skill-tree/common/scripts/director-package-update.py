@@ -217,7 +217,91 @@ def absent_legacy(root, run, fields):
     return D.WS.local_git(root, 'merge-base', '--is-ancestor', commit, 'HEAD', accepted=(0, 1, 128)).returncode == 0
 
 
-def related_recipients(rows):
+def migration_receipt(root, rec, operation, *, current=None):
+    """Check a completed native activation or a proven inverse at this exact checkout."""
+    key, path = rec['id'], Path(rec['root'])
+    prior, control = journal(root, operation), load_control(root, operation)
+    plan, step = prior['plan'], prior['steps'][key]
+    native = plan['native'][key]
+    row, = (r for r in plan['recipients'] if r['id'] == key)
+    restored = prior['status'] == 'rolled-back'
+    outcome = 'cancelled' if restored else 'completed'
+    require(plan['coordinated'] and control['seal'] == prior['seal']
+            and control['phase'] == control['outcome'] == outcome
+            and all(row[k] == rec[k] for k in ('kind', 'run_id', 'parent', 'canonical', 'root', 'device', 'inode')),
+            'The previous worktree activation belongs to another request or checkout')
+    op = native_id(operation, key)
+    if restored:
+        require(current and not row.get('legacy'), 'A reversed migration grants no maintenance authority')
+        verify_restoration(root, prior, key, path, fingerprint(path/PROFILE), current)
+    else:
+        receipt, sha = D._read(path, '.skill-tree/artifacts/setup-operations/'+op+'.json')
+        require(prior['status'] == step['status'] == 'applied' and receipt
+                and sha == step['native_receipt_sha256'] and receipt['operation_id'] == op
+                and receipt['schema'] == 1 and receipt['kind'] == 'install'
+                and receipt['status'] == 'completed' and receipt['stage'] == 'complete'
+                and receipt['activation_journal_sha256'] == step['last_sha256'] == receipt['observed']['core_last_sha256']
+                and receipt['before']['profile_sha256'] == native['before']
+                and receipt['observed']['profile_sha256'] == native['after'] != native['before'],
+                'The previous worktree installation receipt changed')
+        if current:
+            last, last_sha = current
+            require(last_sha == step['last_sha256'] and fingerprint(path/PROFILE) == native['after']
+                    and last['guarded_operation'] == dict(id=op, request_sha256=receipt['request_sha256']),
+                    'The current worktree generation changed')
+    if not row.get('legacy'):
+        ref = row['migration']
+        origin = native_id(ref['operation_id'], key)
+        require(current and plan['protected'][key]['files']['.skill-tree/artifacts/setup-operations/'+origin+'.json']
+                == ref['receipt_sha256'], 'Recover the original approved worktree migration')
+        return ref, None
+    require(rec['run_id'] in control['selection']['request']['legacy'] and row['legacy'] == native['legacy']
+            and native['before'] == row['legacy']['profile_sha256'], 'Missing original migration approval')
+    return dict(operation_id=operation, seal=prior['seal'], approval=control['digest'],
+                receipt_sha256=step['native_receipt_sha256']), (row, plan['protected'][rec['parent']])
+
+
+def migrated_worktree(root, rec, approved):
+    """A retained migration allows maintenance only, never worktree cleanup or execution."""
+    key, rid = rec['id'], rec['run_id']
+    base, path = Path(rec['canonical']), Path(rec['root'])
+    origin = None
+    if approved is None:
+        current = D._read(path, LAST)
+        guard = (current[0] or {}).get('guarded_operation') or {}
+        operation = activation_request(root, key, guard.get('id'))
+        require(operation, 'Unverified required worktree ownership '+rid)
+        ref, origin = migration_receipt(root, rec, operation, current=current)
+    else:
+        # The mutable native journal may already belong to this operation, including during recovery.
+        row, = (r for r in approved['recipients'] if r['id'] == key)
+        ref = row['migration']
+    if origin is None:
+        actual, origin = migration_receipt(root, rec, ref['operation_id'])
+        require(actual == ref, 'The sealed original migration proof changed')
+    original, snapshot = origin
+    legacy = original['legacy']
+    old_git, git = original['git'][0], rec['git'][0]
+    old, live = old_git['topology'], git['topology']
+    registration = D.WS.linked_registration(base, path)
+    files = (path/'.git', registration/'gitdir', registration/'commondir', registration/'skill-tree-owner.json', path/STATE)
+    require(all(old_git[k] == git[k] for k in ('root', 'device', 'inode', 'checkout', 'ref'))
+            and all(anchors(p) in old['directories'] for p in (registration, path))
+            and all(old['files'][str(f)] == live['files'][str(f)] for f in files)
+            and D.WS.local_git_text(path, 'rev-parse', '--verify', 'HEAD') == legacy['head']
+            and digest(D.WS.local_git(path, 'show', legacy['head']+':'+PROFILE).stdout) == legacy['profile_sha256'],
+            'The original migration registration or tracked checkout changed')
+    before = snapshot['state']['run_registry']
+    now = json.loads(read(D._safe_path(base, STATE)))['run_registry']
+    def claims(registry):
+        return {tid for tid, owner in registry['claims'].items() if owner == rid}
+    require(legacy['root'] == str(base) and legacy['run_id'] == rid and legacy['state_sha256'] == snapshot['state_sha256']
+            and before['queue_id'] == now['queue_id'] == legacy['queue_id'] and before['runs'][rid] == now['runs'][rid]
+            and claims(before) == claims(now) and claims(now), 'The original paused checkpoint or reservations changed')
+    return ref
+
+
+def related_recipients(rows, *, approved=None):
     if not CONTROL.get():
         return rows, []
     result, excluded, legacy = list(rows), [], set(CONTROL.get()['legacy'])
@@ -244,6 +328,8 @@ def related_recipients(rows):
                     item['legacy'] = dict(root=str(base), run_id=rid, head=head,
                                           queue_id=json.loads(read(base/STATE))['run_registry']['queue_id'],
                                           profile_sha256=digest(tracked), state_sha256=fingerprint(base/STATE))
+                elif peer.get('requires_migration_proof'):
+                    item['migration'] = migrated_worktree(Path(rows[0]['root']), item, approved)
                 result.append(item)
     require(not legacy, 'Select only registered required worktrees for legacy relocation')
     return result, excluded
@@ -361,7 +447,14 @@ def worktree_topology(root, common, locator, ref):
                 require(verify_snapshot(state, peer_state), 'An independent linked task queue requires inspection')
             peer['kind'] = 'historical' if settled else 'required'
             if not settled:
-                require(verified or rid in CONTROL.get()['legacy'], 'Unverified required worktree ownership '+rid)
+                if not verified and rid not in CONTROL.get()['legacy']:
+                    mirror = (peer_state or {}).get('run_registry', {})
+                    require(run['phase'] == 'blocked' and run.get('stop_reason') and not run.get('current_task_id')
+                            and not state.get('task_progress') and not state['run_registry'].get('resources')
+                            and mirror.get('runs', {}).get(rid) == run
+                            and all(mirror['claims'].get(t) == rid for t, r in state['run_registry']['claims'].items()
+                                    if r == rid), 'Unverified required worktree ownership '+rid)
+                    peer['requires_migration_proof'] = True
                 D.WS.unfinished(path)
         elif peer_state is not None:
             assert_idle(peer_state)
@@ -1389,7 +1482,7 @@ def advanced(recorded, live):
 def live_scope(root, plan, *, rollback=False):
     live = selected_recipients(root, plan['projects'], standalone=plan.get('standalone', False))
     require(bool(plan.get('coordinated')) == bool(CONTROL.get()), 'Recover the original coordinated operation')
-    live, excluded = related_recipients(live)
+    live, excluded = related_recipients(live, approved=plan)
     require(excluded == plan.get('excluded', []), 'The worktree exclusions changed')
     expected = advanced(plan['recipients'], live) if rollback else plan['recipients']
     require(live == expected, 'The selected registered recipients, Git owners or task queues changed')
