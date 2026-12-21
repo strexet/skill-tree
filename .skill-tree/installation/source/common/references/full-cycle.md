@@ -23,11 +23,44 @@ Hook commands use the invocation chain. Omit `--standalone` on both commands.
 python3 scripts/workflow-state.py hook-start "$canonical" --input before.json
 ```
 
+Example input for `before.json`. Replace the queue digest, original instruction, identities, decision limits and evidence with verified values from the actual invocation. Each new event requires a distinct `event.id`. A retry preserves the event ID. The example grants no real authority.
+
+```json
+{
+  "request_id": "example-cycle-before",
+  "context": {"kind":"request","id":"example-cycle","instruction":"Run Full Cycle for the selected group."},
+  "event": {"id":"example-before","operation":"skill-tree-full-cycle","anchor":"before"},
+  "executor": {"id":"controller","context_id":"example-session"},
+  "mode": "auto",
+  "authority": {
+    "id":"example-order","revision":1,"context_id":"example-cycle",
+    "allowed_kinds":["technical","specification-acceptance"],
+    "constraints":["Only the selected group and the approved target."],
+    "evidence":{"kind":"owner-message","reference":"Example request for the selected group."}
+  },
+  "expected_source_hash": "0000000000000000000000000000000000000000000000000000000000000000"
+}
+```
+
 A completed `noop` needs no follow-up. For a recorded chain, supply the returned chain ID as `chain_id` in `next.json` and follow the current action before continuing.
 
 ```sh
 python3 scripts/workflow-state.py hook-next "$canonical" --input next.json
 ```
+
+For a linked controller use the installed helper even when the worktree lacks a local skills directory. From the canonical Full Cycle package directory save the absolute helper path before changing directories. Pass the registered checkout as the project argument to both controller hooks. Use the same checkout for any matching `hook-next` calls.
+
+```sh
+helper="$PWD/scripts/workflow-state.py"
+python3 "$helper" hook-start "$worktree" --run-id "$run_id" --input during.json
+# After finish, before retiring the checkout
+python3 "$helper" hook-start "$worktree" --run-id "$run_id" --input after.json
+```
+
+Derive each input from the authorized before event. Give each request and event a new ID, refresh the queue hash and set the matching anchor to `during` or `after`. Replace the context with `{"kind":"controller","id":"WR-…","run_id":"WR-…","task_ids":["T-…"]}` using the exact controller and task IDs. Bind the authority context to the same controller. Keep the original scope. A completed no-op requires no follow-up. For exclusive resources see [concurrency and publication](run-workspaces.md#concurrency-and-publication).
+
+Use `task-status` with either one `--id` or a request file supplied via `--input`. Omit `--standalone` for `clarify-start`. After source corrections reconcile pending attempts, use `implemented` for the current candidate and resume the existing decision with `orchestration-resume` and the new identity. Follow the returned checks and review phase. Preserve prior evidence and repeat any invalidated checks.
+
 
 For a new group, use `--standalone` for intake, processing and initial launch. Inspect the preflight result and obtain plan acceptance before applying the same proposal with the reviewed digest. The group launch requires the approved snapshot and delivery authorization. Reuse existing receipts on resume.
 
@@ -38,7 +71,7 @@ python3 scripts/workflow-state.py process "$canonical" --standalone --proposal-s
 python3 scripts/workflow-state.py start "$canonical" --standalone --mode all --input start.json
 ```
 
-After registration, use the returned `WR-` identity as `$run_id`. For the [owner update](decision-governance.md#visible-owner-handoff), name the run from the selected task or group. Read the subject of the recorded `workspace.base_commit` before mentioning the starting commit. Run profile preparation only for a pending profile handoff. Continue the same run with `advance`. Never combine `--run-id` with `--standalone`.
+After registration, use the returned `WR-` identity as `$run_id`. Run selection is case-sensitive. Copy the exact ID from `runs` instead of deriving an ID from a directory name. For the [owner update](decision-governance.md#visible-owner-handoff), name the run from the selected task or group. Read the subject of the recorded `workspace.base_commit` before mentioning the starting commit. Run profile preparation only for a pending profile handoff. Continue the same run with `advance`. Never combine `--run-id` with `--standalone`.
 
 ```sh
 python3 scripts/workflow-state.py prepare-worktree-profile "$worktree" --run-id "$run_id"
@@ -107,6 +140,8 @@ python3 scripts/workflow-state.py complete "$worktree" --run-id "$run_id" --inpu
 python3 scripts/workflow-state.py read "$worktree" --run-id "$run_id"
 python3 scripts/workflow-state.py finish "$worktree" --run-id "$run_id"
 ```
+
+After a conflicting or interrupted `finish`, read the exact registered run first. Compare the original grant, target, admitted scope and completed checkpoint with `.skill-tree/history/runs/run-<lowercase-run-id>.json`. Verify one matching outcome per terminal task and released claims. Before publication, `finish` with the original `--run-id` can return the unchanged completed receipt after current checks. No replacement history or new publication authority follows. Stop on missing or conflicting evidence. Reconcile an existing publication by the original publication ID.
 
 All roots and required descendants need terminal outcomes. A withdrawn prerequisite cannot satisfy a dependency for completion. In a mixed run, continue the ordinary implementation, source checks, acceptance and delivery for completed work. Follow the [check reconciliation steps](workflow-metadata.md#reconcile-an-interrupted-check) for a reported attempt. Recover a prepared task commit with the original `complete` request before withdrawal.
 

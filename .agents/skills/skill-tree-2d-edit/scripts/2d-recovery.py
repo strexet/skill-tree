@@ -78,7 +78,7 @@ def sequence(root, request, router, load, sources):
     try:
         if request["action"] in ("select", "rollback"):
             return select_revision(root, request, router, load, sources)
-        sources.require(request["action"] == "repair", "Unknown sequence recovery action")
+        sources.require(request["action"] in ("repair", "plan-repair"), "Unknown sequence recovery action")
         return repair(root, request, router, load, sources)
     except (TypeError, KeyError, AttributeError, IndexError, OverflowError) as error:
         raise ValueError(f"Malformed sequence recovery request: {error}") from error
@@ -129,6 +129,10 @@ def repair(root, request, router, load, sources):
     require(isinstance(edits, list) and edits, "Select a localized repair")
     spec = dict(views=request["views"], edits=edits, attempt=count, history=history, budget=budget)
     revision = fingerprint(spec, sources)
+    planning = request["action"] == "plan-repair"
+    # Freeze placement before dispatch. The final revision above still includes all returned evidence.
+    placements = [{k: v for k, v in row.items() if k not in ("candidate", "provider", "observations")} for row in edits]
+    intent = fingerprint(dict(spec, edits=placements), sources)
     changed, intervals = {}, []
     for task in edits:
         view, index, track = task["view"], task["frame"], task["track"]
@@ -145,14 +149,19 @@ def repair(root, request, router, load, sources):
             if any(k.get("origin") == "rendered" for k in session["session"]["timeline"]["keys"]):
                 return dict(status="upstream", producer="3d", view=view)
             require(slots.count(slots[index]) == 1, "Repair the source drawing for a held exposure")
-        edit_id = "repair-" + fingerprint([revision, view, index], sources)
-        result = load("2d-edit-candidate").repair_drawing(root, task, frames[index], view, edit_id, load, sources)
+        edit_id = "repair-" + fingerprint([intent, view, index], sources)
+        result = load("2d-edit-candidate").repair_drawing(root, task, frames[index], view, edit_id, load, sources, planning=planning)
         changed[view, index] = result
+        if planning:
+            intervals.append(dict(view=view, frame=index, plan=result["file"]))
+            continue
         frames[index] = dict(frames[index], image=result["candidate"], origin="edited", revision=edit_id)
         if "observations" in task:
             frames[index]["observations"] = task["observations"]
         neighbors = [j % len(frames) for j in (index-1, index+1) if seq["loop"] or 0 <= j < len(frames)]
         intervals.append(dict(view=view, frame=index, neighbors=neighbors, finding=fault, edit=result))
+    if planning:
+        return dict(status="planned", plans=intervals, history=history, remaining=budget-count+1)
     save(root, folder / "budget.json", dict(sources=source_ids, budget=budget), sources)
     attempt = save(root, directory / "attempt.json", spec, sources)
     reviewed, candidates = {}, {}
@@ -190,7 +199,8 @@ def reopen_decision(root, pin, router, load, sources):
     sources.require(decision["status"] == "accepted", "Require an accepted sequence")
     spec = findings.json_record(root, decision["attempt"], "repair attempt", sources)
     visual = {v: report["visual"]["evidence"] for v, report in decision["reports"].items()}
-    replay = repair(root, dict(spec, cause="drawing", visual=visual, approval=decision["approval"]),
+    # An attempt stores the evidence, not the command. Replay never plans a new edit.
+    replay = repair(root, dict(spec, action="repair", cause="drawing", visual=visual, approval=decision["approval"]),
                     router, load, sources)
     sources.require(replay.get("decision") == pin and replay["status"] == "accepted",
                     "Repair no longer matches the complete playback and approval")

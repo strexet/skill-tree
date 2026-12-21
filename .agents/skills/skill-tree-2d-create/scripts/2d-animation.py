@@ -189,7 +189,7 @@ def pose_brief(root, session, time, guide, request, router, load, modules, sourc
     scope = dict(allowed=["pose"], protected=["appearance", "anatomical sides", "camera"],
                  criterion="Match the timed pose, visible chains and planned support")
     brief = load("2d-brief").build(root, dict(intent=stage, revision=revision, references=refs, direction=direction,
-                                              scope=scope), operation, router, load("2d-canon").resolve, sources)
+                                              scope=scope), operation, router, load("2d-canon").resolve, sources, load)
     sources.require(brief["ready"], "Resolve the pose brief before dispatch")
     return brief
 

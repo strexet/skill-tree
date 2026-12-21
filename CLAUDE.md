@@ -18,6 +18,8 @@ When no owner action is required and useful eligible work follows, offer one rec
 In a registered shared folder with `.skill-tree/.director`, open the `skill-tree-director` workspace menu before selecting a project operation. Preview the receiving project, queue and task scope before queue effects. Use direct Core routing when the owner explicitly selects the direct project operation.
 Flavor: general. Profile: `.skill-tree/installation/profile.json`.
 
+For Claude role assignments, consult `.skill-tree/installation/source/src/claude/guide.md`. Preview each child with `python3 -I -B .skill-tree/installation/source/src/claude/agents.py preview`. Bind direct owner choices separately from task content. Apply standing choices only on explicit request. Preserve mandatory independent handoffs, permissions and checks. Missing policy grants no dispatch.
+
 ## Project Development Policies
 
 - `direct-replacement` Replace the active implementation, migrate affected consumers, and retire the superseded path. Preserve compatibility for explicit owner requirements or matching API locks. During planning and review, verify the entry point and report a blocking finding only for a concrete violation evidenced by the active path. Identify the affected consumer and retirement condition for any authorized transition. Treat variant names as prompts to inspect source.

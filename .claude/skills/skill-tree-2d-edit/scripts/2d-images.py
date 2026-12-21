@@ -1,6 +1,8 @@
 """Decode and validate pinned still images and the evidence used to compare them."""
 
 from bisect import bisect_right
+from collections import OrderedDict
+from copy import deepcopy
 import json
 import re
 import struct
@@ -281,11 +283,42 @@ def pinned_bytes(root, spec, label, sources):
     return raw, sha
 
 
+class DecodeCache:
+    """One operation, bounded by retained payload bytes and entry count."""
+
+    def __init__(self, budget=64 * 1024 * 1024):
+        self.budget = budget
+        self.entries = OrderedDict()
+        self.retained = 0
+
+    def read(self, raw, sha, label):
+        # The file digest includes orientation, color chunks and embedded profiles.
+        # All consumers use native PNG or RGB(A), one frame, no autorotation.
+        key = (sha, "native-or-rgb", "normal-orientation", "preserve-profile", 1)
+        if key in self.entries:
+            self.entries.move_to_end(key)
+            return deepcopy(self.entries[key][0])
+        decoded = decode(raw, label)
+        size = len(decoded["pixels"]) + len(decoded["embedded_profile"] or b"")
+        size += sum(map(len, decoded["color_chunks"].values()))
+        if size <= self.budget:
+            while self.retained + size > self.budget or len(self.entries) >= 64:
+                self.retained -= self.entries.popitem(last=False)[1][1]
+            # bytes are immutable and shared. Lists and metadata need private copies.
+            self.entries[key] = (deepcopy(decoded), size)
+            self.retained += size
+        return decoded
+
+
+# The router creates a private module for an operation. Standalone calls stay uncached.
+operation_cache = None
+
+
 def image(root, spec, label, sources):
     require(isinstance(spec, dict) and spec.keys() <= {"path", "sha256", "size", "alpha", "native_png", "pixel_format", "color_sha256", "regions"},
             f"{label} has unknown image constraints")
     raw, sha = pinned_bytes(root, spec, label, sources)
-    decoded = decode(raw, label)
+    decoded = operation_cache.read(raw, sha, label) if operation_cache is not None else decode(raw, label)
     color_pins = {name.decode("ascii"): sources.digest(data) for name, data in decoded["color_chunks"].items()}
     color_inputs = {"decoded": decoded["color"], "png": color_pins}
     profile = decoded["embedded_profile"]
@@ -425,3 +458,50 @@ def validate(root, request, sources):
     require(isinstance(evidence, list), "Evidence targets must be an array")
     return {"schema": 1, "kind": "2d-image-validation", "images": images,
             "evidence": [evidence_anchor(root, item, sources) for item in evidence]}
+
+
+def mask_bounds(mask, canvas):
+    width, height = canvas
+    left, top, right, bottom = width, height, 0, 0
+    for y in range(height):
+        row = mask[y * width:(y + 1) * width]
+        first = row.find(255)
+        if first >= 0:
+            left, top = min(left, first), min(top, y)
+            right, bottom = max(right, row.rfind(255) + 1), y + 1
+    return [left, top, right - left, bottom - top]
+
+
+def candidate_placement(candidate, scope, fragment):
+    cw, ch = candidate["size"]
+    ow, oh = scope["canvas"]
+    if fragment is None:
+        require(candidate["size"] == scope["canvas"],
+                "Candidate requires the exact output dimensions or an explicit equal-size fragment placement")
+        return (0, 0, cw, ch, 0, 0)
+    require(isinstance(fragment, dict) and set(fragment) == {"source_origin", "size", "destination"}
+            and pair(fragment["source_origin"]) and pair(fragment["size"], 1)
+            and pair(fragment["destination"]), "A fragment requires integer origins and native size")
+    sx, sy = fragment["source_origin"]
+    width, height = fragment["size"]
+    dx, dy = fragment["destination"]
+    require(sx + width <= cw and sy + height <= ch and dx + width <= ow and dy + height <= oh,
+            "Candidate fragment is outside the source or output canvas")
+    return (sx, sy, width, height, dx, dy)
+
+
+def repair_placement(plan, crop, fragment, size):
+    """Map a verified native input crop into the protected output canvas."""
+    scope = plan["protection"]
+    origin = crop["origin"] if crop else [0, 0]
+    expected = crop["size"] if crop else scope["canvas"]
+    require(size == expected, "Repair output dimensions differ from the input grid")
+    sx, sy, width, height, dx, dy = candidate_placement({"size": size}, scope, fragment)
+    explicit = plan.get("repair_crop")
+    if explicit is not None:
+        require(explicit == {"crop": crop, "fragment": fragment}, "Repair differs from the planned transform")
+    else:
+        require([dx - sx, dy - sy] == origin, "Repair placement differs from the verified crop origin")
+    left, top, w, h = plan["repair_bounds"]
+    require(dx <= left and dy <= top and left + w <= dx + width and top + h <= dy + height,
+            "Repair fragment does not cover the editable mask")

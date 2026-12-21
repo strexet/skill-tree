@@ -72,6 +72,9 @@ A passing `record-check` receipt includes a separate `build_result` pin. The obs
 
 ## Progress and groups
 
+For a static or visual check, at least one entry in `assertions` must reproduce the prepared `assertion` exactly, including punctuation. Store additional observations separately. An executed control with `result` set to `fail` requires a stable, nonempty `failure_signature`. The field `failure_category` is optional for an ordinary failure. A counted behavioral `red` requires `failure_category` set to `expected-behavior`, actual failed tests and no skipped tests. Preserve every recorded attempt. After repairing a failure, prepare a new attempt on the current inputs and use a separate evidence file.
+
+
 `future.json.task_progress` owns standalone and controller implementation/check progress. Stages are implementing, awaiting-validation and blocked; absence means not-started. Only matching passing required results permit terminal completion. Awaiting-validation preserves the specification and prevents repeated implementation. Refresh preserves progress. Terminal receipts precede queue/progress removal through recoverable writes.
 
 Controllers freeze admitted in-scope group members. Work Through Next admits only the selected root and required descendants; Implement All admits only the frozen initial roots and required descendants. Another root can join an unresolved batch only as an eligible declared member of the same group. Standalone implementation never executes another member. Shared check reuse requires identical recipe, parameters, relevant source/tests and environment while preserving criterion coverage. Missing out-of-scope prerequisites block the exact check; artificial subgroups cannot weaken acceptance.
@@ -104,7 +107,11 @@ An added test can change a runtime input directory even when the completed depen
 
 ## Validation evidence preflight
 
-Read the current evidence contract with `validation-preflight` before preparing a selected check. Product lanes describe the owned execution-session identity, deadline and cleanup reserve. Browser passes carry actual counts with nonzero discovery. Server passes carry matching executed assertions. A task boundary prerequisite must be resolved before preparing an affected attempt.
+For a current prioritized task, read the evidence contract with `validation-preflight` before preparing a selected check. Product lanes describe the owned execution-session identity, deadline and cleanup reserve. Browser passes carry actual counts with nonzero discovery. Server passes carry matching executed assertions. A task boundary prerequisite must be resolved before preparing an affected attempt.
+
+For a completed task, skip `validation-preflight`. Use `advance` to identify due checks. When `completed_contract` is true and `inspection` is present, run `run-check` in the admitted checkout with `--run-id` from `inspection.run_id` and pass `inspection.input` as the request. The first request uses `action: inspect`. For another due check, substitute only the corresponding `check_id`. Reconcile a pending attempt before any retry. Follow explicit execution requirements for bound checks. After all due checks pass, use `accept-revalidation` and supply source review evidence only when requested.
+
+If installation blocks `advance` after revalidation, leave the installer lock intact. After release, run `read` with the original checkout and `--run-id`. Verify the original authorization, profile and accepted task evidence in `revalidated_checks` or `revalidation_source_reviews`. Use `next` with the same run to inspect current work without advancing. For matching evidence and scope, retry only `advance` once. Never repeat an accepted check or `accept-revalidation` to clear a lock. Changed inputs require current validation. Stop on conflicting evidence or another refusal.
 
 ## Comparable observations
 

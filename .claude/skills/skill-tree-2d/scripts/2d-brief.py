@@ -4,7 +4,7 @@ import json
 
 
 DIRECTION_FIELDS = ("subject", "scene", "composition", "camera", "size", "priorities")
-SOURCE_ROLES = {"base", "master", "material", "style", "composition", "donor", "annotation"}
+SOURCE_ROLES = {"subject", "base", "master", "material", "style", "composition", "donor", "annotation"}
 
 
 def list_of_text(value, label, sources):
@@ -21,7 +21,7 @@ def reference_record(root, intent, route, item, sources):
     if "note" in item:
         sources.require(sources.identifier(item["note"]), f"{role} note requires descriptive text")
     if item.get("missing") is not None:
-        sources.require(set(item) <= {"role", "missing", "note"} and role not in {"base", "master", "donor"}
+        sources.require(set(item) <= {"role", "missing", "note"} and role not in {"subject", "base", "master", "donor"}
                         and sources.identifier(item["missing"]), f"Invalid unavailable {role} reference")
         return item
     if role == "base":
@@ -62,6 +62,9 @@ def previous_record(root, path, current, sources):
                     and sources.identifier(previous.get("revision")) and previous["revision"] != current["revision"],
                     "Previous brief must name an earlier revision of the same asset, operation and target use")
     sources.require(sources.file_pin(root, path, "previous brief") == pin, "Previous brief bytes changed")
+    if "subject_profile" in previous:
+        sources.require(previous["subject_profile"] == current.get("subject_profile"),
+                        "A revised brief must retain the original inspected subject")
     return pin | {"revision": previous["revision"]}
 
 
@@ -99,8 +102,8 @@ def prompt_for(intent, direction, references, scope, canon):
     return "\n".join(prompt)
 
 
-def build(root, request, focused, router, canon_resolver, sources):
-    sources.require(request.keys() <= {"intent", "revision", "direction", "references", "scope", "canon", "previous"}
+def build(root, request, focused, router, canon_resolver, sources, load):
+    sources.require(request.keys() <= {"intent", "revision", "direction", "references", "scope", "canon", "previous", "likeness"}
                     and isinstance(request.get("intent"), dict) and sources.identifier(request.get("revision"))
                     and isinstance(request.get("direction"), dict),
                     "A brief requires a revision, intent and direction")
@@ -155,6 +158,26 @@ def build(root, request, focused, router, canon_resolver, sources):
         status = None
     facts = status["properties"] if status else []
     questions = [item["question"] for item in facts if item.get("question")]
+    profile = None
+    if "likeness" in request or any(ref["role"] == "subject" for ref in references):
+        subject = load("2d-subject")
+        profile = subject.build(root, request.get("likeness"), references, facts, load("2d-images"), sources)
+        if profile:
+            questions.extend(profile["questions"])
+    if intent["operation"] == "edit":
+        base = next(ref for ref in references if ref["role"] == "base")
+        origin = load("2d-provider").managed_origin(root, base, sources)
+        if origin:
+            original = load("2d-findings").json_record(root, origin, "original subject brief", sources)
+            sources.require(profile and original.get("subject_profile") == profile,
+                            "Preserve the original subject views and traits on scene edits")
+        if profile:
+            changes = {key.strip().casefold() for key in scope["allowed"]}
+            if scope["property"]:
+                changes.add(scope["property"].strip().casefold())
+            fixed = {"identity", "camera", "pose"} | {row["trait"].casefold() for row in profile["traits"]
+                                                        if row["required"]}
+            sources.require(not changes & fixed, "Protect identity in scene edits. Route a new pose through creation")
     if intent["operation"] == "edit" and route["next_input"] == "change_request":
         questions.append("What change should the edit make?")
     if not scope["criterion"]:
@@ -175,15 +198,19 @@ def build(root, request, focused, router, canon_resolver, sources):
         "draft_prompt": prompt_for(intent, direction, references, scope, facts),
         "request": request | {"intent": intent},
     }
+    if profile:
+        response["subject_profile"] = profile
+        response["subject_guidance"] = subject.guidance(profile)
+        response["draft_prompt"] += "\n" + response["subject_guidance"]
     response["previous"] = previous_record(root, request.get("previous"), response, sources)
     return response
 
 
-def open_brief(root, request, saved, focused, router, canon_resolver, sources):
+def open_brief(root, request, saved, focused, router, canon_resolver, sources, load):
     if saved is None:
-        return build(root, request, focused, router, canon_resolver, sources)
+        return build(root, request, focused, router, canon_resolver, sources, load)
     sources.require(not request and saved.get("kind") == "2d-art-brief" and isinstance(saved.get("request"), dict),
                     "Reopen a saved brief with an empty request")
-    current = build(root, saved["request"], focused, router, canon_resolver, sources)
+    current = build(root, saved["request"], focused, router, canon_resolver, sources, load)
     sources.require(saved == current, "Saved brief inputs or evidence changed")
     return current

@@ -149,3 +149,71 @@ def evaluate(root, request, images, sources, *, offset="auto"):
                 if row["finding"]["severity"] == "blocking" and row["verdict"] in ("fail", "unverified")]
     return {"schema": 1, "kind": "2d-art-findings", "scope": scope, "brief": brief, "candidate": candidate,
             "prior": prior_pin, "findings": results, "blocking": blocking}
+
+
+def trait_finding(scope, trait, detail, candidate, critical, views):
+    source = next(v for v in trait["observations"] if v["visibility"] == "visible"
+                  and v["confidence"] != "low" and v["side"] == trait["side"]
+                  and (v["orientation"] == "normal" or v["side"] == "none"))
+    return dict(id="trait:" + trait["trait"], asset=scope["asset"], view=scope["view"], brief=scope["brief"],
+                region=str(detail["region"]), severity="blocking" if critical else "advisory",
+                before=candidate, after=dict(path=next(v["path"] for v in views if v["sha256"] == source["image_sha256"]), sha256=source["image_sha256"]),
+                check=dict(kind="visual", criterion=f"{trait['trait']} {trait['side']} {trait['value']}"))
+
+
+def repair_record(root, pin, label, sources):
+    import json
+
+    def unique(pairs):
+        record = {}
+        for key, value in pairs:
+            sources.require(key not in record, f"Duplicate field in {label}: {key}")
+            record[key] = value
+        return record
+
+    raw = pinned(root, pin, label, sources).read_bytes()
+    sources.require(sources.digest(raw) == pin["sha256"], f"Changed bytes for {label}")
+    record = json.loads(raw, object_pairs_hook=unique)
+    sources.require(isinstance(record, dict), f"{label} must be a JSON object")
+    return record
+
+
+def repair_records(root, proposal, scope, sources):
+    sources.require(isinstance(proposal, dict), "Describe the repair extent")
+    finding = repair_record(root, proposal.get("finding"), "localized reviewer finding", sources)
+    grant = repair_record(root, proposal.get("authority"), "repair authority", sources)
+    sources.require(set(finding) == {"kind", "scope", "id", "side", "criterion", "current", "intended"}
+                    and finding["kind"] == "repair-finding" and finding["scope"] == scope
+                    and sources.identifier(finding["id"]) and sources.identifier(finding["criterion"])
+                    and finding["side"] in ("left", "right", "none"), "Locate a current finding in the native frame")
+    sources.require(set(grant) == {"kind", "scope", "id", "side", "allowed", "limit", "locks", "movable", "constraints"}
+                    and grant["kind"] == "repair-authority" and grant["scope"] == scope
+                    and grant["id"] == finding["id"] and grant["side"] == finding["side"]
+                    and isinstance(grant["constraints"], list) and all(map(sources.identifier, grant["constraints"])),
+                    "Bind original permission to the same defect, side, base revision, brief and canvas")
+    return finding, grant
+
+
+def clearance(root, pin, record, sources, confirmation=None):
+    """Revalidate the selected plan, its immutable exchange and current placement at use time."""
+    plan = record["plan"]
+    directory = sources.local_path(root, ".skill-tree/art-2d/edits/" + sources.identity_key(record["edit"], "edit"),
+                                   "repair workspace")
+    path = directory / "clearance.json"
+    sources.require(path.is_file(), "Repair needs reviewer clearance and owner placement confirmation")
+    proof = sources.file_pin(root, path.relative_to(root).as_posix(), "clearance")
+    ready = repair_record(root, proof, "repair clearance", sources)
+    exchange = repair_record(root, ready["exchange"], "approved exchange", sources)
+    sources.require(ready["plan"] == pin == exchange["selected"] and exchange["status"] == "ready"
+                    and (confirmation is None or confirmation == ready["confirmation"])
+                    and exchange["decision"] == repair_record(root, ready["confirmation"], "placement", sources)
+                    and exchange["decision"] == dict(kind="owner-placement-confirmation", edit=record["edit"],
+                        plan_sha256=pin["sha256"], mask_sha256=plan["protection"]["mask"]["sha256"]),
+                    "Use a reviewed plan and its exact placement confirmation")
+    for item in exchange["history"] + exchange["evidence"] + [exchange["original"]]:
+        pinned(root, item, "exchange input", sources)
+    baseline = plan["base"]
+    opened = sources.reopen(root, baseline["selection"])
+    sources.require(opened["reproducible"] and opened["record_sha256"] == baseline["record_sha256"],
+                    "Original repair base changed")
+    return proof
