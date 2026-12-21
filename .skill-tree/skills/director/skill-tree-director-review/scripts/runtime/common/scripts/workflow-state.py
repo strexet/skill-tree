@@ -5153,6 +5153,12 @@ def record_external_delivery(store, rid, payload):
 
 
 
+def external_cleanup(delivery):
+    return (delivery.get('status') == 'externally-merged'
+            and delivery.get('publication') == 'not-requested'
+            and 'original_disposition' not in delivery)
+
+
 def cleanup_delivery_scope(store, run, archive=None):
     delivery = run['delivery']
     workspace = run['workspace']
@@ -5174,7 +5180,8 @@ def cleanup_delivery_scope(store, run, archive=None):
     if retirement:
         if not delivery.get('publication') or delivery['publication']=='not-requested' or delivery.get('merge_commit'):
             raise WorkflowError('Retirement requires the original closed or superseded publication')
-    elif (archive is not None or delivery['status'] != 'merged' or delivery.get('order_completed') is not True
+    elif (archive is not None or (delivery['status'] != 'merged' and not external_cleanup(delivery))
+            or delivery.get('order_completed') is not True
             or not workspaces.delivery_finished(run)):
         raise WorkflowError('Worktree cleanup requires confirmed completed merge delivery')
     if workspace['repo_id'] != workspaces.repo_id(store.root):
@@ -5205,6 +5212,24 @@ def cleanup_delivery_scope(store, run, archive=None):
         target_ref = 'refs/heads/'+workspaces.branch(store.root, scope['target_branch'])
         remote = {'remote':scope['remote'], 'remote_id':scope['remote_id'], 'publication':publication,
                   'pr_id':record['pr']['id']}
+        sync = record.get('local_target_sync', {})
+        if sync.get('status') == 'verified-successor':
+            if (sync != delivery.get('local_target_sync') or sync.get('merge_commit') != merge_commit
+                    or sync.get('deleted_target') != scope['target_branch']):
+                raise WorkflowError('The verified successor delivery changed before cleanup')
+            target_ref = 'refs/heads/' + workspaces.branch(store.root, sync['target_branch'])
+    elif external_cleanup(delivery):
+        records = list(delivery['external_deliveries'].values())
+        target = delivery.get('authorization', {}).get('target_branch') or workspace['base_branch']
+        target_ref = 'refs/heads/' + workspaces.branch(store.root, target)
+        source_head = records[0]['source_head']
+        if (not workspace.get('remote') or not workspace.get('remote_id')
+                or any(row.get('source_head') != source_head or row.get('target_branch') != target
+                       for row in records)):
+            raise WorkflowError('External delivery requires the original source and one pinned target')
+        merges = sorted({row['merge_commit'] for row in records})
+        merge_commit = merges[0]
+        remote = dict(remote=workspace['remote'], remote_id=workspace['remote_id'], external_merges=merges)
     elif 'reviewed_merge' in delivery:
         source = delivery['reviewed_source']
         target_ref = run['reviewed_local_delivery']['launch']['ref']
@@ -5265,7 +5290,7 @@ def retain_ignored_evidence(store, run, checkout, relative, expected):
     if retained is not None:
         raise WorkflowError('The retained copy of ignored evidence differs from the recorded digest: '+relative)
     if not present:
-        raise WorkflowError('Ignored evidence is missing from the worktree and has no retained copy: '+relative)
+        raise WorkflowError('Ignored evidence is missing from the worktree and has no retained copy: '+relative+'. Restore matching original bytes before cleanup.')
     destination = retained_evidence_path(run['id'], expected, relative)
     target = store.owned(destination)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -5542,9 +5567,10 @@ def cleanup_target_guard(store, scope, archive=None):
             raise WorkflowError('The original published source branch no longer points to the exact archived head')
         return
     tip = workspaces.cleanup_target_head(store.root, scope['target_ref'], scope.get('remote'), scope.get('remote_id'))
-    if tip != scope['merge_commit'] and workspaces.local_git(
-            store.root, 'merge-base', '--is-ancestor', scope['merge_commit'], tip, accepted=(0, 1, 128)).returncode:
-        raise WorkflowError('The current target does not verifiably contain the recorded merge commit')
+    for commit in scope.get('external_merges', [scope['merge_commit']]):
+        if tip != commit and workspaces.local_git(
+                store.root, 'merge-base', '--is-ancestor', commit, tip, accepted=(0, 1, 128)).returncode:
+            raise WorkflowError('The current target does not verifiably contain the recorded merge commit')
 
 
 def cleanup_hook_guard(store, run, scope):
@@ -5769,7 +5795,7 @@ def cleanup_controller_worktree(store,payload=None):
         raise WorkflowError('Select a controller with confirmed merge delivery, withdrawal or a closed or superseded publication')
     if run['delivery']['status']=='withdrawn' and external_removal is not None:
         raise WorkflowError('Withdrawal requires the original registered checkout for removal')
-    if (run['delivery']['status'] not in {'merged','withdrawn'})!=(archive is not None):
+    if (run['delivery']['status'] not in {'merged','withdrawn'} and not external_cleanup(run['delivery'])) != (archive is not None):
         raise WorkflowError('Only a closed or superseded publication requires an explicit retirement archive')
     previous = run['delivery'].get('worktree_cleanup', {})
     if previous.get('status') == 'removed':
