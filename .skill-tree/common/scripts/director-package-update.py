@@ -368,7 +368,9 @@ def worktree_topology(root, common, locator, ref):
         for name in ('.skill-tree/.writer-lock', '.skill-tree/.transaction.json',
                      '.skill-tree/installation/.install-lock', '.skill-tree/installation/.journal.json'):
             file = D._safe_path(path, name)
-            require(D.WS.path_absent(file), 'A linked worktree has an active writer or installation')
+            allowed = (CONTROL.get() or {}).get('recovery', {}).get(str(file))
+            require(D.WS.path_absent(file) or (allowed and fingerprint(file) == allowed),
+                    'A linked worktree has an active writer or installation')
             files[str(file)] = None
     return {'topology': {'peers': peers, 'linked_sha256': digest(linked), 'files': files, 'directories': directories}}
 
@@ -699,6 +701,10 @@ function ignoreCheck(policy, destinations, bridges){
   need(typeof core.verifyHiddenInstall==='function','The selected release lacks hidden installation preview support');
   return core.verifyHiddenInstall(root, policy, Object.keys(destinations).sort(), bridges);
 }
+function pinnedRecovery(file){
+  const hash=observation.recovery?.[file];
+  return observation.update_permit&&hash&&observed(file)===hash;
+}
 function frontier() {
   if(legacy)inherited.legacyBinding();
   if(accepted?.hidden_install){
@@ -714,6 +720,7 @@ function frontier() {
   for (const [file,expected] of Object.entries(observation.files)) {
     const current = fs.lstatSync(file,{throwIfNoEntry:false});
     need(!current || current.isFile() && !current.isSymbolicLink(),'Invalid protected input: '+file);
+    if(expected===null&&current&&pinnedRecovery(file))continue;
     if(observation.update_permit&&expected===null&&file===c.safe(root,core.INSTALL+'/.install-lock')&&current){
       need(same(JSON.parse(fs.readFileSync(file)),{pid:process.pid,host}),'Unexpected worktree installation lock');
     }else need(observed(file) === expected,'Protected input changed during activation: '+file);
@@ -819,14 +826,15 @@ function verifyNew(plan){
     need(original(plan).activated,'The updated generation lacks its original native activation');
   return {profile:current,delta:[],action:'verified approved activation'};
 }
-function run(){
+function activate(){
   frontier();
   if(legacy||accepted?.legacy){
     need(mode==='preview'||same(legacy,accepted.legacy),'The approved legacy worktree changed');
   }
   if(['preview','old','new'].includes(mode)){
     for(const dir of new Set([root,core.queueRoot(root)]))
-      need(!fs.lstatSync(c.safe(dir,core.INSTALL+'/.install-lock'),{throwIfNoEntry:false}),
+      need(!fs.lstatSync(c.safe(dir,core.INSTALL+'/.install-lock'),{throwIfNoEntry:false})||
+           (mode!=='preview'&&pinnedRecovery(c.safe(dir,core.INSTALL+'/.install-lock'))),
            'A native installation lock requires its original owner or verified operation recovery');
   }
   if(mode==='preview'){
@@ -910,10 +918,10 @@ function run(){
   }
   throw Error('Unsupported native update action');
 }
-try {
-  const result=observation.update_permit?core.withUpdatePermit(root,observation.update_permit,run):run();
-  process.stdout.write(JSON.stringify(result));
+function run(){
+  return observation.update_permit?core.withUpdatePermit(root,observation.update_permit,activate):activate();
 }
+try {process.stdout.write(JSON.stringify(run()));}
 catch(error){process.stderr.write(error.message);process.exitCode=2;}
 """
 
@@ -956,6 +964,8 @@ def observation(service, recipient, actual, launchers):
     canonical = Path(recipient.get('canonical', root))
     marker = frozen(canonical)
     if marker:
+        if CONTROL.get().get('recovery'):
+            result['recovery'] = CONTROL.get()['recovery']
         result['update_permit'] = dict(operation_id=marker['operation_id'], token=marker['token'], scope=marker['scope'],
                                        checkout=str(root), request_sha256=fingerprint(canonical/D.WS.UPDATE_REQUEST))
     return result
@@ -1414,6 +1424,59 @@ def native_generation(root, *, reverse=False):
     return seal(entries)
 
 
+def interrupted_worktree_inputs(root, job):
+    """Recognize only this interrupted worktree's exact native inputs during the read-only preflight.
+
+    No lock is removed here. The native installer still requires its guarded operation,
+    rechecks the sealed journal and verifies process death before reclaiming a stale lock.
+    """
+    operation = job['operation_id']
+    directory = job_dir(root, operation)
+    recovery = {}
+    for rec in job['plan']['recipients']:
+        key = rec['id']
+        status = job['steps'][key]['status']
+        if rec['kind'] != 'worktree' or status not in ('applying', 'rolling-back'):
+            continue
+        path, owner = Path(rec['root']), Path(rec['canonical'])
+        marker = frozen(owner)
+        require(marker and marker['operation_id'] == operation, 'Select the original sealed worktree operation')
+        native_operation = native_id(operation, key)
+        pending = D._safe_path(path, '.skill-tree/installation/.journal.json')
+        data = read(pending)
+        if data is not None:
+            guard = json.loads(data)['guarded_operation']
+            if status == 'applying':
+                receipt, _ = D._read(path, '.skill-tree/artifacts/setup-operations/'+native_operation+'.json')
+                require(receipt and receipt['operation_id'] == native_operation and receipt['kind'] == 'install'
+                        and receipt['activation_journal_sha256'] == digest(data)
+                        and guard == dict(id=native_operation, request_sha256=receipt['request_sha256']),
+                        'The interrupted worktree activation journal changed')
+            else:
+                pin, _ = D._read(directory, 'rollback-'+key+'.json')
+                require(pin and pin['root'] == str(path) and pin['nativeId'] == native_operation
+                        and pin['proof'] == job['seal'] and pin['sha256'] == digest(data)
+                        and guard == dict(id=native_operation, kind='release-rollback', request_sha256=job['seal']),
+                        'The interrupted worktree rollback journal changed')
+            recovery[str(pending)] = digest(data)
+        locks = {str(D._safe_path(p, '.skill-tree/installation/.install-lock')) for p in (owner, path)}
+        if not any(Path(name).exists() for name in locks):
+            continue
+        pin, _ = D._read(directory, 'native-lock-'+key+'.json')
+        require(pin and pin['root'] == str(path) and pin['nativeId'] == native_operation and pin['proof'] == job['seal']
+                and {entry['file'] for entry in pin['locks']} == locks, 'The worktree lock is not pinned to this update')
+        for entry in pin['locks']:
+            file = Path(entry['file'])
+            raw = read(file)
+            if raw is not None:
+                info = file.stat()
+                require((str(info.st_dev), str(info.st_ino), digest(raw)) == (entry['dev'], entry['ino'], entry['bytes'])
+                        and json.loads(raw) == dict(host=pin['host'], pid=pin['pid']),
+                        'A different installation owns the worktree lock')
+                recovery[str(file)] = digest(raw)
+    return recovery
+
+
 def advance(root, job, *, rollback, offline):
     plan = job['plan']
     claims = job['steps']
@@ -1426,6 +1489,8 @@ def advance(root, job, *, rollback, offline):
         require(rollback or job['status'] not in ('rolling-back','rolled-back'),
                 'The original update has already entered rollback')
         other_operations(root, job)
+        if CONTROL.get():
+            CONTROL.get()['recovery'] = interrupted_worktree_inputs(root, job)
         if not rollback and not offline and job['status'] != 'applied':
             fresh(plan['revision'],plan.get('fetch_timeout_seconds',120))
         with package(job_dir(root, operation), plan['sha256'], plan['revision']) as (source, manifest):
@@ -1492,6 +1557,8 @@ def advance(root, job, *, rollback, offline):
                     current_observation(root, plan, rec, claims[recipient])
                     step.update(result, status='applied')
                 persist(root, job)
+            if CONTROL.get():
+                CONTROL.get().pop('recovery', None)
             scope = live_scope(root, plan, rollback=rollback)
             for rec in plan['recipients']:
                 recipient = rec['id']

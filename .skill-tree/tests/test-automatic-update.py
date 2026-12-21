@@ -90,6 +90,42 @@ ws['update_command'](root,kind,key,cmd,lambda:print('continued', flush=True))
         self.assertEqual(self.run_update('resume', order), result)
         self.assertFalse(any(ws.update_request(p) for p in (self.child, self.service)))
 
+    def test_killed_linked_activation_rejects_foreign_data_then_recovers(self):
+        _, peer = helpers['RelatedInstallations'].eligible(self)
+        seam = """const rename=fs.renameSync;
+        fs.renameSync=function(from,to){
+          const result=rename.apply(this,arguments);
+          if(mode==='apply'&&root===PEER&&from===profilePath)process.kill(process.pid,'SIGKILL');
+          return result;
+        };
+        """.replace('PEER', json.dumps(str(peer)))
+        start = 'const profilePath = c.safe(root,core.PROFILE);'
+        self.assertEqual(U.NATIVE.count(start), 1)
+        with patch.object(U, 'NATIVE', U.NATIVE.replace(start, start+seam)):
+            interrupted = self.request()
+        self.assertFalse(interrupted['ok'])
+        self.assertFalse((peer/U.PROFILE).exists())
+        order = {'operation_id': interrupted['operation_id']}
+        journal = peer/'.skill-tree/installation/.journal.json'
+        lock = peer/'.skill-tree/installation/.install-lock'
+        authoritative, original_lock = journal.read_bytes(), lock.read_bytes()
+        for target in (journal, lock):
+            data = target.read_bytes()
+            target.write_bytes(data+b' ')
+            held = self.run_update('resume', order)
+            self.assertFalse(held['ok'])
+            self.assertEqual(target.read_bytes(), data+b' ')
+            self.assertFalse((peer/U.PROFILE).exists())
+            target.write_bytes(data)
+        self.assertEqual(lock.read_bytes(), original_lock)
+        self.assertEqual(journal.read_bytes(), authoritative)
+        self.assertEqual(ws.update_request(self.child)['phase'], 'sealed')
+        result = self.run_update('resume', order)
+        self.assertEqual(result['status'], 'completed', result)
+        self.assertEqual(json.loads(self.profile(peer))['project_root'], str(peer))
+        self.assertEqual(U.fingerprint(peer/U.PROFILE), result['recipients'][-1]['after'])
+        self.assertFalse(lock.exists() or journal.exists() or ws.update_request(self.child))
+
     def test_lost_acknowledgement_and_verified_retry(self):
         operation = wf.identity('DU')
         actual = U.native
