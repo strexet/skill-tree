@@ -15,3 +15,7 @@ The example keeps the pilot selection. The preview and status show each proposed
 A registered legacy worktree can contain a committed profile for a former location. An explicit migration binds the receiving branch, HEAD, run, queue and profile digests. The old location must be absent. The canonical registration and local checkpoint must agree on the paused owner and reservations. The updater verifies all managed bytes against the original Git tree, index and tracked composer before staging. A changed input, active process or different registration blocks the transition.
 
 Rollback restores the exact former inactive receipt for the paused worktree. The inherited receipt grants no authority to resume. Normal updates and standalone relocation keep the usual ownership checks.
+
+## Verify installed providers
+
+Run `node .skill-tree/bin/install.js --verify --target <path>` without provider or skill selectors to verify the operations recorded for each provider in the installed profile. A shared package is checked for every registered owner. Explicit selectors still require the requested resources. Verification leaves files unchanged. Use `--project` for direct verification of a raw Director profile.
