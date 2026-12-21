@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.2 (2026-12-22)
+
+### Fixed
+
+- A Director assignment can now verify successive coordinated updates against its original frozen plan. Every transition requires the original project, matching activation receipts and the same approved run. Existing pauses stay in place. After a cancellation, the original approval is checked through the verified rollback.
+- `update-inspect` now shows the last recorded step for each project and required worktree during installation and rollback. Only the overall `completed` state confirms a successful update.
+
+### Upgrading from 1.0.1
+
+- Use the coordinator from the verified 1.0.2 release when updating a workspace with an existing Director plan. Keep the original request records, update journals and native setup receipts until the assignments finish. If an earlier tool already discarded a required transition, recover the original evidence before continuing.
+
 ## 1.0.1 (2026-12-22)
 
 ### Added
