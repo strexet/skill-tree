@@ -1032,6 +1032,24 @@ def bind_full_cycle_qualification(record, run, snapshot, payload, params=None):
             state['phase']='code-review'
 
 
+def require_task_history(wf, store, run, head):
+    """Check only this run's scoped receipts, including a proposed push ahead of the provider."""
+    base = run['workspace'].get('base_commit')
+    for row in store.outcomes():
+        if row.get('run_id') != run['id'] or 'task_git_commit' not in row:
+            continue
+        receipt = row['task_git_commit']
+        revision = receipt.get('commit') if isinstance(receipt, dict) else None
+        if (not all(wf.backlog_commit_id(oid) for oid in (head, base, revision))
+                or revision == base or row.get('commits') != [revision]):
+            raise ReviewError('Verify the recorded task commit and the proposed Full Cycle head')
+        # Cleanup can return immediately for the head. Publication must also prove the base.
+        if revision == head and ws.local_git(store.root, 'merge-base', '--is-ancestor', base, head,
+                                             accepted=(0, 1, 128)).returncode:
+            raise ReviewError('The recorded task commit must descend from the admitted base')
+        wf.cleanup_outcome_revision(store, run, row, head)
+
+
 def focused_feedback(root, payload):
     """Run repository-declared early checks. Only the ordinary final phase can attest publication."""
     fields = {'base_oid', 'head', 'assertions', 'execute'}
@@ -4614,6 +4632,15 @@ def dispatch(args):
                     if result['status'] not in {'blocked','merged','closed','superseded'} and 'final_qualification' in result:
                         bind_full_cycle_qualification(result,run,snapshot or result['identity'],
                             payload if args.command=='init' else {},params if args.command=='init' else None)
+                        preparing = args.command == 'operation' and payload.get('result') is None
+                        qualifying = (args.command == 'final-validation'
+                                      and payload['final_validation']['action'] == 'prepare')
+                        if (preparing or qualifying
+                                or args.command in {'init', 'review', 'inspection', 'ready', 'merge-gate'}):
+                            head = snapshot.get('head', result['identity']['head'])
+                            if preparing and isinstance(request, dict) and request.get('action') == 'push':
+                                head = request.get('head', request.get('expected_head'))
+                            require_task_history(wf, store, run, head)
                     if args.command=='final-validation' and payload['final_validation']['action']=='cancel':
                         attempt_id=payload['final_validation']['attempt_id']
                         previous=record['final_validation']['attempts'][attempt_id]

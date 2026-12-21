@@ -253,6 +253,10 @@ Provider fallback references: [GitHub pull requests](https://docs.github.com/en/
 
 ### Full Cycle completion and additions
 
+Before starting a run that requires neutral commit messages, verify the explicit `hidden_install` profile. The installer option `--hidden-install bugfix/` selects a hidden installation with a neutral branch prefix. Ignoring tooling files alone leaves the default task trailer enabled. Change an installation only with owner authorization.
+
+Keep every recorded scoped task commit in the history of the proposed publication. A message edit creates a different commit even with an identical tree and parent. Add fixes as descendants. If a revision disappears, stop before a new push and reconcile the original history with the owner. Preserve the journal and record the results of any provider operations already sent.
+
 An exact Full Cycle publication initialized before implementation completion stays bound to the original run. Integration requires completed implementation. At `finish` reconcile the existing publication and retained provider evidence. A missing source proof or conflicting publication requires reconciliation before proceeding.
 
 Use the Core `extend-cycle` preview and confirmation with the exact existing PR identity and current provider policy for approved additions. Review the complete expanded diff at the new head. Prior rounds and validation attempts remain available as history. Recheck the target base, provider discussions, required checks and merge consent before readiness.
