@@ -8418,6 +8418,11 @@
     },
     {
       "owner": "skill-tree",
+      "path": ".skill-tree/src/claude/profiles.py",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
       "path": ".skill-tree/src/init-rules/skill-tree-skills.md",
       "role": "canonical"
     }
@@ -8734,6 +8739,7 @@
     ".skill-tree/scripts/sync-skill-references.py": "eafdc147fd80e69bbf7dfa3ecb3cb0004890dc02ebd5af07286228017298a9f4",
     ".skill-tree/scripts/validate-skill-repository.py": "67cb9673d2785d2f7317d92e14660094a20aedb33d279152fa9d8fd059ca2ba2",
     ".skill-tree/scripts/verify-queue-consolidation.py": "9e8daf0f21f097152ab748fceac011b1448024d9e578215364007e0318bc1fa2",
+    ".skill-tree/src/claude/profiles.py": "24c30f609c7a1ca7dea7d381f65e26e80003ccbd5426d561eac4bde49a07ceb2",
     ".skill-tree/src/init-rules/skill-tree-skills.md": "a9d5520e710e1d2333925a9405c747a2876e75ee7616474334ee1fe5ffda5d19",
     ".skill-tree/templates/invariants.json": "adce5fbb5586a0ae252d8288920ccf81797d2b1302e0dcaf85118a4a68b313cd",
     ".skill-tree/templates/operations.json": "80a8be21019db0c04f4d1e916ed0f727f5eefee9b3ae421495df3823caa0795c"
