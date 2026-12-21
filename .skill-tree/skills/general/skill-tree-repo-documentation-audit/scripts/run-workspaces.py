@@ -2513,7 +2513,7 @@ def task_commit_candidate(root, baseline, paths, *, recovery_head=None):
         raise RunError('Scoped task files must be visible in the checked-out Git index')
     paths = sorted(paths)
     parent = baseline['head']
-    local_git_policy(root, merge=False, signed=True)
+    local_git_policy(root, merge=False, signed=True, scoped_paths=paths)
     with tempfile.TemporaryDirectory(prefix='skill-tree-task-index-', dir=task_index_path(root).parent) as temporary:
         index = Path(temporary) / 'index'
         hooks=Path(temporary)/'hooks'
@@ -2554,7 +2554,7 @@ def task_review_identity(baseline, candidate, task_content):
 
 
 def create_task_commit(root, baseline, candidate, task_id, title, trailers=(), *, body=''):
-    signing=local_git_policy(root, merge=False, signed=True)
+    signing=local_git_policy(root, merge=False, signed=True, scoped_paths=candidate['paths'])
     if hidden_install(root) is None:
         trailers = [f'Skill-Tree-Task: {task_id}', *trailers]
     else:
@@ -2592,7 +2592,7 @@ def prepare_ref_update(root, source_head, commit, hooks):
 def apply_task_commit(root, baseline, candidate, commit):
     index_path = task_index_path(root)
     with local_git_lock(index_path.with_name(index_path.name + '.lock')):
-        signing=local_git_policy(root, merge=False, signed=True)
+        signing=local_git_policy(root, merge=False, signed=True, scoped_paths=candidate['paths'])
         observed = task_commit_candidate(root, baseline, candidate['paths'], recovery_head=commit)
         if observed != candidate:
             raise RunError('The task source changed after scoped review')
@@ -2871,7 +2871,51 @@ def local_git_bool(root, key):
     return result.returncode==0 and result.stdout.strip()==b'true'
 
 
-def local_git_policy(root, *, merge=True, signed=False, fast_forward=False):
+# SHA-256 of the LF-terminated post-commit installed by git-lfs 3.6.1.
+STOCK_LFS_POST_COMMIT_SHA256 = 'f3eb4d1f62924c09d481a0563a84b158c66eb2feb3431cfdb3e6760aab4d661d'
+
+
+def supported_lfs_client(root):
+    path = shutil.which('git-lfs')
+    if not path or not Path(path).is_absolute() or Path(path).resolve().is_relative_to(root.resolve()):
+        return False
+    result = subprocess.run([path, 'version'], cwd=root, env=local_git_environment(),
+                            timeout=5, capture_output=True)
+    return result.returncode == 0 and result.stdout.startswith(b'git-lfs/3.6.1 ')
+
+
+def inactive_lfs_hook(root, hook, paths):
+    """Prove the stock hook would have no lockable patterns. Never invoke the hook."""
+    try:
+        common = common_dir(root)
+        if (not common or hook != common/'hooks/post-commit' or hook.resolve() != hook
+                or hook.stat().st_nlink != 1 or hook.stat().st_size > 4096
+                or hashlib.sha256(hook.read_bytes()).hexdigest() != STOCK_LFS_POST_COMMIT_SHA256
+                or local_git(root, 'config', '--get', 'alias.lfs', accepted=(0, 1)).returncode != 1
+                or not supported_lfs_client(root)):
+            return False
+        # The LFS pattern reader includes nested attributes and info/attributes.
+        # Check ignored files too and refuse ambiguous rules, including macros.
+        git_dir = Path(local_git_text(root, 'rev-parse', '--absolute-git-dir'))
+        files = {root / name for name in local_git_paths(
+            root, 'ls-files', '--cached', '--others', '-z', '--', ':(icase,glob)**/.gitattributes',
+            literal_pathspecs=False)}
+        for path in (common/'info/attributes', git_dir/'info/attributes'):
+            if not path_absent(path):
+                files.add(path)
+        for path in files:
+            if (path.resolve() != path or not path.is_file() or path.stat().st_size > 1024 * 1024
+                    or b'lockable' in path.read_bytes().lower()):
+                return False
+        # Also respect effective attributes from global and system configuration.
+        result = local_git(root, 'check-attr', '-z', 'lockable', '--', *paths)
+        expected = b''.join(os.fsencode(path) + b'\0lockable\0unspecified\0' for path in paths)
+        return not result.stderr and result.stdout == expected
+    except (RunError, OSError, RuntimeError, subprocess.TimeoutExpired):
+        return False
+
+
+def local_git_policy(root, *, merge=True, signed=False, fast_forward=False, scoped_paths=()):
     sign_commit=local_git_bool(root,'commit.gpgSign')
     if sign_commit and not signed:
         raise RunError('Local Git delivery requires handling of the enabled signing policy: commit.gpgSign')
@@ -2886,11 +2930,14 @@ def local_git_policy(root, *, merge=True, signed=False, fast_forward=False):
     if not fast_forward:
         names = ('prepare-commit-msg', 'commit-msg', 'post-commit') + names
         names += ('pre-merge-commit', 'post-merge') if merge else ('pre-commit',)
-    require_local_git_hooks(root, names)
+    if scoped_paths and not merge and signed and not fast_forward:
+        require_local_git_hooks(root, names, scoped_paths=scoped_paths)
+    else:
+        require_local_git_hooks(root, names)
     return '-S' if sign_commit else '--no-gpg-sign'
 
 
-def require_local_git_hooks(root, names):
+def require_local_git_hooks(root, names, *, scoped_paths=()):
     configured = local_git(root, 'config', '--path', '--get', 'core.hooksPath', accepted=(0, 1))
     if configured.returncode == 0:
         value = configured.stdout.decode('utf-8').rstrip('\n')
@@ -2902,6 +2949,9 @@ def require_local_git_hooks(root, names):
     for name in names:
         location = hooks / name
         if location.is_file() and os.access(location, os.X_OK):
+            if (name == 'post-commit' and scoped_paths and configured.returncode == 1
+                    and inactive_lfs_hook(root, location, scoped_paths)):
+                continue
             raise RunError('Local Git delivery is blocked by an executable Git hook: ' + name)
 
 
