@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.0 (2026-12-22)
+
+### Added
+
+- Choose a Claude agent profile for one assignment, save a personal role preference or reset the preference. The trusted launcher accepts a bounded selection of approved tools and MCP servers. Planning, arbitration and final review keep the required model. [PR #163](https://github.com/strexet/skill-tree/pull/163)
+- Measure Claude usage with separate cache write and read counters. The local comparison tools retain rejected attempts and evaluate cost, latency and quality before a rollout decision. [PR #162](https://github.com/strexet/skill-tree/pull/162)
+- Review a recognizable subject across 2D edits, plan repair masks and verify protected pixels in the final export. [PR #160](https://github.com/strexet/skill-tree/pull/160)
+
+### Fixed
+
+- Resume controller steps and reconcile publication after an interrupted installation or a busy queue writer. [PR #155](https://github.com/strexet/skill-tree/pull/155), [PR #156](https://github.com/strexet/skill-tree/pull/156), [PR #157](https://github.com/strexet/skill-tree/pull/157), [PR #158](https://github.com/strexet/skill-tree/pull/158) and [PR #159](https://github.com/strexet/skill-tree/pull/159)
+- Preserve task decisions, check the exact accepted commits before publication and report reviews that still require evidence. Review a whole changed file or a commit message without a fabricated line number. [PR #161](https://github.com/strexet/skill-tree/pull/161) and [PR #164](https://github.com/strexet/skill-tree/pull/164)
+- Reconcile verified worktree removals and allow more time for large Git status checks during cleanup. Recognize an inactive stock Git LFS 3.6.1 hook under scoped checks. Preview existing Pending selections across intake batches in Director. [PR #164](https://github.com/strexet/skill-tree/pull/164)
+
 ## 0.22.0 (2026-12-20)
 
 ### Added
