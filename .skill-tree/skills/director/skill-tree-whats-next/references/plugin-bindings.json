@@ -13,7 +13,7 @@
     "references/run-workspaces.md": "552e0c31729dae6858ab5ea39c2dcd77b4009992fa47dd1bc08ead84ada21d9b",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",
     "references/whats-next.md": "28f34d267d08fdecf08ccd4d182af4a17e8307c84165010eb65250a2b18921bb",
-    "references/workflow-metadata.md": "cb7a8cf595b09eddf92baf7ea0c4cf35cae40f949f411fe634d6ef0335d7647b",
+    "references/workflow-metadata.md": "fde169f4442613a11e001ea1f8a069fb20ee25973a32ca3f16c699c74f9369f6",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
@@ -21,7 +21,7 @@
     "scripts/run-workspaces.py": "c4d711b137809e2d2c3e793f764c20bb94a40d47624f6d4730d7d928da09244a",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/whats-next.py": "a0d071b1aecbaf38cceddfbb700a8fd3400d03f0e7ea8002178f9852966926a6",
-    "scripts/workflow-state.py": "6e964e3c1d9cb0ee720603f66a4836e1fbd3adcddc16e3195d8c0a3a1babdac6"
+    "scripts/workflow-state.py": "f57f545022bc264b99d532ecb650fc701240791e85dc785dca77081aaf708c55"
   },
   "schema": 1
 }

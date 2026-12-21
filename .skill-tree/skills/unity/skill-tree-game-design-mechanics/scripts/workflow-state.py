@@ -4404,6 +4404,16 @@ def require_task_request(payload):
         raise WorkflowError('Supply a task_id in a request object')
 
 
+def require_completion_evidence(references, field):
+    for ref in references:
+        if isinstance(ref, str):
+            continue
+        if not isinstance(ref, dict) or not isinstance(ref.get('path'), str):
+            raise WorkflowError(field + ' needs a relative path or a path object per entry')
+        if 'sha256' in ref and (not isinstance(ref['sha256'], str) or not re.fullmatch('[a-f0-9]{64}', ref['sha256'])):
+            raise WorkflowError(field + ' requires an exact SHA-256 when a digest is supplied')
+
+
 def complete(store,payload):
     require_task_request(payload)
     if not isinstance(payload.get('disposition', 'completed'), str):
@@ -4411,6 +4421,7 @@ def complete(store,payload):
     for field in ('limitations', 'evidence'):
         if not isinstance(payload.get(field, []), list):
             raise WorkflowError(field + ' must be a list')
+    require_completion_evidence(payload.get('evidence', []), 'Completion evidence')
     payload=deepcopy(payload)
     request_hash=digest(dump(payload).encode())
     if payload.get('disposition','completed')=='completed':prepare_hook_admission(store,scope=payload.get('task_id'))
@@ -4466,10 +4477,7 @@ def complete(store,payload):
             if not expected or len(criteria)!=len(set(criteria)) or set(criteria)!=set(expected):raise WorkflowError('Acceptance results must cover exactly the recorded task criteria')
             for check in checks:
                 if not isinstance(check['evidence'],list):raise WorkflowError('Acceptance evidence requires repository-relative file references')
-                if any(not isinstance(ref, str) and not (
-                        isinstance(ref, dict) and isinstance(ref.get('path'), str)
-                        and ('sha256' not in ref or isinstance(ref['sha256'], str))) for ref in check['evidence']):
-                    raise WorkflowError('Each acceptance evidence entry needs a relative path or a path object')
+                require_completion_evidence(check['evidence'], 'Each acceptance evidence list')
                 check['evidence']=[evidence_pointer(store,ref,required=True) for ref in check['evidence']]
             checks_by_criterion = {check['criterion']: check for check in checks}
             payload['acceptance'] = [checks_by_criterion[criterion] for criterion in expected]

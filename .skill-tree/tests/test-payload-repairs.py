@@ -38,6 +38,27 @@ class PayloadTests(unittest.TestCase):
                 self.assertEqual(self.state(), before)
         self.assertEqual(wf.mark_implemented(self.store, dict(task_id=self.tid))['phase'], 'validate')
 
+    def test_explicit_evidence_digest_must_be_complete(self):
+        wf.mark_implemented(self.store, dict(task_id=self.tid, changed_files=['source.py']))
+        self.case.passed(self.tid)
+        good = dict(criterion='Preserve the value.', result='pass', evidence=['report.json'])
+        valid = dict(task_id=self.tid, acceptance=[good], outcome='Preserved the observable value.',
+                     source_fingerprints=wf.fingerprints(self.store, ['source.py']))
+        before = self.state()
+        for bad in ('', None, False, [], '0' * 63, 'g' * 64):
+            ref = dict(path='report.json', sha256=bad)
+            for request in (dict(valid, acceptance=[dict(good, evidence=[ref])]), dict(valid, evidence=[ref])):
+                with self.subTest(digest=bad, required='evidence' not in request):
+                    with self.assertRaisesRegex(wf.WorkflowError, 'evidence.*SHA-256'):
+                        wf.complete(self.store, request)
+                    self.assertEqual(self.state(), before)
+        digest = wf.fingerprints(self.store, ['report.json'])['report.json']
+        actual = dict(path='report.json', sha256=digest)
+        result = wf.complete(self.store, dict(valid, acceptance=[dict(good, evidence=[actual])],
+                                              evidence=[dict(path='report.json')]))
+        self.assertEqual(result['evidence'][0]['sha256'], digest)
+        self.assertEqual(result['acceptance'][0]['evidence'][0]['sha256'], digest)
+
     def test_correct_in_place_after_refusals(self):
         wf.mark_implemented(self.store, dict(task_id=self.tid, changed_files=['source.py']))
         self.case.passed(self.tid)
