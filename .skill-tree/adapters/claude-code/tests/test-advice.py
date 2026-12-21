@@ -19,6 +19,17 @@ class Advice(Case):
                    token_ratio=2)
         return dict(now=1, configured='strong',pinned=False,variants=[arm])
 
+    def test_bad_profile_preserves_configured_model(self):
+        d = self.sample()
+        result = self.call(dict(d, variants=[None, {'key': None}]))
+        self.assertEqual(result['configured'], 'strong')
+        self.assertIsNone(result['advisory'])
+        self.assertFalse(result['dispatch'])
+        self.assertEqual(len(result['audit']), 2)
+        self.assertTrue(all(entry['reasons'] for entry in result['audit']))
+        result = self.call(dict(d, variants=[{'key': None}, *d['variants']]))
+        self.assertEqual(result['advisory'], 1)
+
     def test_exact(self):
         d = self.sample()
         a = self.call(d)

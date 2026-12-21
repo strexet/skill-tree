@@ -22,6 +22,11 @@ class Rates(Case):
                     provider='anthropic', region='global', endpoint='messages', service='standard',
                     batch=False, effort='high', client='2.1.339', currency='USD', fees_complete=True)
 
+    def test_malformed_records(self):
+        for row in (None, 42, 'private', [], {}):
+            self.call(self.inputs(row), error=True)
+        self.call(dict(self.inputs(None), purpose='current', quote=None), error=True)
+
     def test_examples(self):
         rows = [turn(O, 2, 2000, 0, 1000, 20), turn(O, 2, 0, 2000, 1000, 20),
                 turn(H, 2, 0, 99998, 0, 4), turn(H, 2, 0, 99999, 0, 4),

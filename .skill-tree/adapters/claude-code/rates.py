@@ -64,6 +64,7 @@ def run(data):
     require(data['batch'] is False and data['fees_complete'] is True)
     require(all(isinstance(data[k], str) and data[k] for k in ('effort', 'client')))
     require(data['purpose'] in ('replay', 'current') and data['requests'])
+    require(isinstance(data['requests'], list) and all(isinstance(r, dict) for r in data['requests']))
     current = data['purpose'] == 'current'
     if current:
         q = data['quote']
@@ -93,4 +94,3 @@ def run(data):
                     profile=profile, current=current, basis='API-equivalent',
                     residual_usd=None if residual is None else dollars(residual),
                     **{k: separate(data, k) for k in ('invoice', 'subscription', 'labor')})
-

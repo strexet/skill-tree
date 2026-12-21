@@ -117,4 +117,3 @@ def run(data):
                 cli_aggregates=kinds['result'], intervals=sorted(intervals, key=repr),
                 window_rule='Request starts only. File start filters can omit later requests.',
                 reconciled=bool(confirmed) and not gaps and not estimates and vector(host) and host == counts)
-

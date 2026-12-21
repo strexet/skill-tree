@@ -164,4 +164,3 @@ def run(data):
                 assigned=out['assigned'],unobserved=out['assigned']-len(p['rows']),late=late,
                 projects=len(projects),pairs=len(complete),illustration=illustration,
                 intervals='paired hierarchical percentile, one-sided 95%',planned_draws=DRAWS)
-

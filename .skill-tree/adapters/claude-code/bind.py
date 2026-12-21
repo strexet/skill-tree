@@ -90,4 +90,3 @@ def run(data):
                 stage_usd={k: dollars(v) for k, v in stages.items()}, shared=dollars(shared),
                 unassigned=dollars(unassigned), counted=dollars(total), residual=dollars(unresolved),
                 gaps=gaps, comparable=bool(responses and allowed) and not gaps)
-

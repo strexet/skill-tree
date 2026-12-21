@@ -24,6 +24,7 @@ def number(v):
 
 
 def inspect(row, data):
+    require(isinstance(row, dict) and isinstance(row.get('key'), dict))
     k = row['key']
     reasons = []
     if not (all(k.get(v) for v in IDENTITY) and k==row['live']

@@ -66,7 +66,8 @@ def main(args):
         result = plugin.run(obj['data'])
         print(encode(dict(version=1, command=args[0], result=result)))
         return 0
-    except (ValueError, KeyError, TypeError, IndexError, OSError, ArithmeticError, RecursionError):
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError, OSError,
+            ArithmeticError, RecursionError):
         print('{"version":1,"error":"invalid or unavailable input"}')
         return 2
 

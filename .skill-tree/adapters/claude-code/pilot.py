@@ -98,4 +98,3 @@ def run(data):
     return dict(out, arms=arms, cohort=fingerprint([frozen,rows,data['cutoff']]),
                 state='rejected' if hard else 'insufficient' if gaps else 'observed',
                 reasons=hard+gaps, observed=len(rows), attempts=len(seen))
-
