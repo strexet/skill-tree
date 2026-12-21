@@ -24,6 +24,7 @@ def sibling(name):
 
 
 D = sibling('director-state')
+UPDATES = sibling('update-coordination')
 PROFILE = '.skill-tree/installation/profile.json'
 CACHE = '.skill-tree/artifacts/director/package-updates'
 OUTBOX = '.skill-tree/artifacts/director/package-update-reports'
@@ -1295,6 +1296,9 @@ def advance(root, job, *, rollback, offline):
 
 
 def execute(action, directory, request):
+    if action == 'update-activity':
+        object_fields(request, ())
+        return UPDATES.activity(D._root(str(Path(directory).absolute())), D.WF)
     root = service_root(directory, request.get('operation_id') if isinstance(request,dict) and action != 'update-preview' else None)
     if action == 'update-reconcile':
         object_fields(request, ('director_run_id',), ('expected_run_sha256',))
@@ -1340,7 +1344,7 @@ def execute(action, directory, request):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['update-'+s for s in ('preview','apply','status','rollback','report','reconcile')])
+    parser.add_argument('action', choices=['update-'+s for s in ('preview','apply','status','rollback','report','reconcile','activity')])
     parser.add_argument('director_root')
     parser.add_argument('--input', required=True, type=Path)
     args = parser.parse_args(argv)

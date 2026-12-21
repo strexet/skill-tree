@@ -19,3 +19,12 @@ Rollback restores the exact former inactive receipt for the paused worktree. The
 ## Verify installed providers
 
 Run `node .skill-tree/bin/install.js --verify --target <path>` without provider or skill selectors to verify the operations recorded for each provider in the installed profile. A shared package is checked for every registered owner. Explicit selectors still require the requested resources. Verification leaves files unchanged. Use `--project` for direct verification of a raw Director profile.
+
+## Inspect activity
+
+Use `director-package-update.py update-activity <checkout> --input <empty-object.json>` with an empty JSON object. The read-only response separates active Core, Director and review participants from earlier pauses, completed work and holds. The checkpoint digest identifies the inspected records. The activity response grants no installation or publication permission.
+
+- Ready tasks without claims can remain queued. A blocked run waiting for a mandatory answer keeps the unresolved task and reservations. Explicit Director pauses stay paused.
+- Completed deliveries require consistent terminal evidence. A retained current task reference is harmless only with a completion reference, recorded finish and no live queue entry, progress or claim. Confirmed historical merges with old preparation records remain visible without repeating external effects.
+- A reviewed pull request waiting for the owner can stay open. Active review, pending validation, unknown hooks, incomplete dispatch, exclusive resources, queue writers and contradictory evidence block activation.
+- A checkpoint candidate still needs a handshake or exact independent evidence. Elapsed time, a stop string and an empty claim list grant no exception.
