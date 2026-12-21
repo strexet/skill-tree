@@ -110,7 +110,17 @@ class Selection(repair["Project"]):
 
     def test_rollback(self):
         first = self.approve(1)
+        with self.assertRaisesRegex(ValueError, "Unknown sequence recovery action"):
+            self.select(action="unexpected", decision=first)
+        owner = (self.root / "owner1.json").read_bytes()
+        self.pin("owner1.json", b"changed")
+        with self.assertRaises(ValueError):
+            self.select(decision=first)
+        self.pin("owner1.json", owner)
         initial = self.select(decision=first)
+        after = {p.relative_to(self.root): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        self.assertEqual(self.select(decision=first), initial)
+        self.assertEqual(after, {p.relative_to(self.root): p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
         second = self.approve(2)
         original = (self.root / "proof2.json").read_bytes()
         self.pin("proof2.json", b"stale")

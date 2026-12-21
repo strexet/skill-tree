@@ -199,7 +199,8 @@ def reopen_decision(root, pin, router, load, sources):
     sources.require(decision["status"] == "accepted", "Require an accepted sequence")
     spec = findings.json_record(root, decision["attempt"], "repair attempt", sources)
     visual = {v: report["visual"]["evidence"] for v, report in decision["reports"].items()}
-    replay = repair(root, dict(spec, cause="drawing", visual=visual, approval=decision["approval"]),
+    # An attempt stores the evidence, not the command. Replay never plans a new edit.
+    replay = repair(root, dict(spec, action="repair", cause="drawing", visual=visual, approval=decision["approval"]),
                     router, load, sources)
     sources.require(replay.get("decision") == pin and replay["status"] == "accepted",
                     "Repair no longer matches the complete playback and approval")
