@@ -9,3 +9,9 @@ By default, `director-package-update.py update-preview` preserves the installed 
 ```
 
 The example keeps the pilot selection. The preview and status show each proposed addition by provider, operation name and path. The approved operation ID and seal cover the full selection, including additions. Activation verifies the original approved selection during recovery. Rollback restores the previous owned installation. An unknown provider, unexpected path or unowned destination stops expansion. The selection grants no new provider, bridge, plugin or hidden installation.
+
+## Inherited installation on a paused legacy worktree
+
+A registered legacy worktree can contain a committed profile for a former location. An explicit migration binds the receiving branch, HEAD, run, queue and profile digests. The old location must be absent. The canonical registration and local checkpoint must agree on the paused owner and reservations. The updater verifies all managed bytes against the original Git tree, index and tracked composer before staging. A changed input, active process or different registration blocks the transition.
+
+Rollback restores the exact former inactive receipt for the paused worktree. The inherited receipt grants no authority to resume. Normal updates and standalone relocation keep the usual ownership checks.

@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "9e8a50fe60606ac6a65bc948558f33d2e79b87fa4afe21b2dbb7979822a4c928",
+  "identity": "13824db99a8d907e7b6b3844bba2b30076a3b54f08b9ab36ee1e227e3a3a534a",
   "operation": "skill-tree-director-setup",
   "operations": {
     "skill-tree-2d": {
@@ -3879,7 +3879,7 @@
     "scripts/runtime/common/scripts/director-handoff.py": "73746f063f2c00a94d64ebed9307d736cddcf9d9b232005edb38c680bc6c5bd6",
     "scripts/runtime/common/scripts/director-maintenance.py": "90908a3e079fe556c1181df551c64cba874587b5fb974d60dfcedf67b57d5c5e",
     "scripts/runtime/common/scripts/director-objectives.py": "18a0e664d1eb9074983a22abf27ecb4076d2bd1b3d24ed6cac5ace41f459f373",
-    "scripts/runtime/common/scripts/director-package-update.py": "6f9652c4358a8b10eb27507d6ccef0a418b0f0b58f68eef58a4a81bc7a86aceb",
+    "scripts/runtime/common/scripts/director-package-update.py": "df35cd21a0e3a7e199f1e90181f2d2992057554d1ab51190da31d51a7fd35bb3",
     "scripts/runtime/common/scripts/director-plan-adapters.py": "07350cf8dc3de204477761b46e9aa088fbcbab62776856ce9e989eb2f6f47faf",
     "scripts/runtime/common/scripts/director-plans.py": "3e07cfe81d1bb472af4c6e40a4c269e9608df834de0944845eddfbac3b042b18",
     "scripts/runtime/common/scripts/director-project-routing.py": "2e2d4fbeaeed1f6921c6061d8199f2b746682149cb9e8cd8bbc8f4e7c11fe8f7",
@@ -3910,7 +3910,7 @@
     "scripts/runtime/lib/composer.js": "6b19d06ac77ebbbfcf1c5ed6bdc557d2e98c363a98dd25b9e53ae84c7bb27ee9",
     "scripts/runtime/lib/development-policies.js": "9d3036e0dd2b2aaf070f3ec92f9e1d6d6830fe35cd8ebb1a78135c3ad792a2fd",
     "scripts/runtime/lib/execution-bindings.js": "4087f0855eac260dc7ec4008be24015b3645ac7f53e11b3f7f7eccab5434a852",
-    "scripts/runtime/lib/installation.js": "742d374f7e324a6cc2f81fe0e90d7720d8dd823b2bb6eaa0d15d9da408bec34d",
+    "scripts/runtime/lib/installation.js": "e2f5cbb2afffa3a56e994096edc0969f4955d422b47d9c01ddabfa9acb261be4",
     "scripts/runtime/lib/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
     "scripts/runtime/lib/plugin-composition.js": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835",
     "scripts/runtime/lib/plugin-parameters.js": "8567e45a1fa6dd764579ac5b2abf23f88154a985907c001c3670d8b11f826915",

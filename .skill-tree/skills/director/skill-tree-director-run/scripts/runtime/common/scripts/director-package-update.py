@@ -554,6 +554,7 @@ function ignoreCheck(policy, destinations, bridges){
   return core.verifyHiddenInstall(root, policy, Object.keys(destinations).sort(), bridges);
 }
 function frontier() {
+  if(legacy)inherited.legacyBinding();
   if(accepted?.hidden_install){
     const change=accepted.hidden_install;
     need(same(ignoreCheck(change.after,accepted.destinations,accepted.bridges),change.ignore_check),
@@ -585,7 +586,10 @@ function frontier() {
          'The registered receiving Git checkout or worktrees changed');
   }
 }
+const legacy=request.legacy;
+const inherited=legacy?core.legacyWorktreeOptions(root,legacy):{};
 function verifyOld(){
+  if(legacy)return inherited.legacyProfile();
   const p=core.receipt(root,true);
   core.verifyOwned(root,p);
   const old=c.safe(root,core.INSTALL+'/source');
@@ -640,14 +644,14 @@ function describe(plan){
   const hidden=request.hiddenInstall??accepted?.hidden_install?.after;
   const bridges=Object.keys(before.bridges||{}).sort();
   if(hidden)need(same(hidden,after.hidden_install),'The selected release did not plan the requested hidden installation');
-  return {before:oldHash,after:newHash,flavor:before.flavor,
+  return {before:oldHash,after:newHash,flavor:before.flavor,...(legacy?{legacy}:{}),
     ...(hidden?{hidden_install:{before:before.hidden_install??null,after:hidden,
       ignore_check:ignoreCheck(hidden,after.destinations,bridges)}}:{}),
     from_version:before.source_version,version:after.source_version,
     bridges,destinations:expected,...(complete?{complete:true,additions}:{}),delta};
 }
 function options(plan){
-  return {bridges:plan.bridges,operationId:nativeId,guardedActivationProof:proof,recoverPluginPending:false,
+  return {...inherited,bridges:plan.bridges,operationId:nativeId,guardedActivationProof:proof,recoverPluginPending:false,
     ...(plan.hidden_install?{hiddenInstall:plan.hidden_install.after}:{})};
 }
 function original(plan){
@@ -662,6 +666,9 @@ function verifyNew(plan){
 }
 function run(){
   frontier();
+  if(legacy||accepted?.legacy){
+    need(mode==='preview'||same(legacy,accepted.legacy),'The approved legacy worktree changed');
+  }
   if(['preview','old','new'].includes(mode)){
     for(const dir of new Set([root,core.queueRoot(root)]))
       need(!fs.lstatSync(c.safe(dir,core.INSTALL+'/.install-lock'),{throwIfNoEntry:false}),
@@ -681,7 +688,7 @@ function run(){
         }
       });
     }
-    return describe(core.plan(root,source,p.flavor,request.complete?expansion(p):[],{bridges:Object.keys(p.bridges||{}).sort(),
+    return describe(core.plan(root,source,p.flavor,request.complete?expansion(p):[],{...inherited,bridges:Object.keys(p.bridges||{}).sort(),
       hiddenInstall:request.hiddenInstall}));
   }
   if(mode==='old') {verifyOld();need(observed(profilePath)===accepted.before,'Original generation changed');return {};}
@@ -737,7 +744,7 @@ function run(){
         need(pin,'The pending rollback has no original sealed proof');
         core.resumeRollback(root,marker,pin.sha256,()=>{captureLock();frontier();});
       }else{
-        core.rollback(root,{guard:()=>{
+        core.rollback(root,{legacy,guard:()=>{
           captureLock();frontier();verifyNew(accepted);
           need(observed(c.safe(root,core.transactionPaths().last))===request.last,'The retained rollback generation changed');
         },operation:marker,sealJournal:rollbackPin});
@@ -803,6 +810,9 @@ def native(source, mode, rec, observed, plan=None, operation=None, proof=None, l
                'observation': observed, 'accepted': plan, 'proof': proof, 'last': last,
                'lockPin':str(D._safe_path(directory,'native-lock-'+rec['id']+'.json')) if directory else None,
                'rollbackPin':str(D._safe_path(directory,'rollback-'+rec['id']+'.json')) if directory else None}
+    if rec.get('legacy') is not None:
+        require(rec['kind'] == 'worktree', 'Legacy authority requires an exact linked worktree')
+        payload['legacy'] = rec['legacy']
     if hidden_prefix is not None:
         payload['hiddenInstall'] = {'branch_prefix': hidden_prefix}
     env = D.WS.local_git_environment()
