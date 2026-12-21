@@ -1702,10 +1702,9 @@ def admission_view(state, ids):
     return state
 
 
-def readmit(root, row, job):
-    # Re-admit only unfinished Core work that this request actually stopped.
-    # A previous pause, a finished delivery and a static exception do not launch anything.
-    plan = job['plan']
+def admitted_checkouts(row, plan):
+    # A worker waiting here will resume. A proven idle legacy controller needs a
+    # valid profile for its next command, but has no worker to release.
     for owner in row['selection']['owners']:
         key, name = owner['id'], owner['root']
         checkpoint = row['checkpoints'][key]
@@ -1714,17 +1713,42 @@ def readmit(root, row, job):
         original = baseline['state'] or {}
         registry = original.get('run_registry', {})
         selected = {}
-        for rid in checkpoint['paused_by_update']:
-            if marker['active'][rid] != 'core':
+        for rid in checkpoint['paused_by_update'] + checkpoint['static']:
+            require(rid in marker['active'], 'Unexpected update participant')
+            if marker['active'][rid] != 'core' or rid in checkpoint['retained']:
                 continue
             run = registry.get('runs', {}).get(rid) or original.get('active_run')
-            if not run or run['phase'] in ('completed', 'cancelled'):
+            require(run and run['id'] == rid, 'Missing the original update participant')
+            if run['phase'] in ('completed', 'cancelled'):
                 continue
-            checkout = next((rec for rec in plan['recipients'] if rec.get('run_id') == rid), owner)
+            checkout = next((rec for rec in plan['recipients'] if rec.get('run_id') == rid
+                             and rec.get('parent') == key), owner)
             require(not run.get('workspace') or checkout is not owner, 'Missing the registered run installation')
             selected[rid] = checkout
-        if not selected:
-            continue
+        if selected:
+            yield name, marker, baseline, selected
+
+
+def check_admissions(row, plan):
+    # Never use an installation to authorize an already mismatched controller.
+    for name, _, baseline, selected in admitted_checkouts(row, plan):
+        for rid, destination in selected.items():
+            store = D.WF.Store(Path(destination['root']), run_id=rid)
+            state = store.load()
+            run = state['active_run']
+            require(store.root == Path(name) and run and run['id'] == rid
+                    and not run.get('profile_refresh_required') and not run.get('compatible_profile_refresh')
+                    and fingerprint(Path(name)/STATE) == baseline['state_sha256'],
+                    'Inspect the original run admission')
+            D.WF.assert_admission(store, state)
+            require(run['admission'] == D.WF.admit_profile(store), 'The current run admission changed')
+
+
+def readmit(root, row, job):
+    plan = job['plan']
+    for name, marker, baseline, selected in admitted_checkouts(row, plan):
+        original = baseline['state']
+        registry = original.get('run_registry', {})
         def verify():
             current = json.loads(read(Path(name)/STATE))
             require(admission_view(original, selected) == admission_view(current, selected)
@@ -1794,6 +1818,7 @@ def drive_request(root, row, *, cancel, timeout):
             if not rollback and row['phase'] == 'preparing':
                 # Revalidate the full participant set after package verification.
                 require(wait_for_owners(root, row, 0), 'A participant lost the acknowledged checkpoint')
+                check_admissions(row, job['plan'])
             retain(root, row, 'reverting' if rollback else 'installing')
             result = advance(root, job, rollback=rollback, offline=True)
             row['result'] = result

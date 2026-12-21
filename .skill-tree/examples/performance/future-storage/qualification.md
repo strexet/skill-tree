@@ -54,7 +54,7 @@ For one accepted seven-member discovery with two complete expansions of the sele
 
 ## Compatibility and recovery
 
-The 45 entries in [the inventory](consumers.json) map to the case outcomes below. The inventory check imports every source entry or verifies generated packages and fails on unmatched access. Module loading establishes packaging only. Checks exercise the shared boundary listed for each case. Each unqualified specialized operation is an adoption blocker. No native SQLite support is inferred from reading a recovered file.
+The entries in [the inventory](consumers.json) map to the case outcomes below. The inventory check imports every source entry or verifies generated packages and fails on unmatched access. Module loading establishes packaging only. Checks exercise the shared boundary listed for each case. Each unqualified specialized operation is an adoption blocker. No native SQLite support is inferred from reading a recovered file.
 
 | Case | File and recovery observation | Active database blocker |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ The 45 entries in [the inventory](consumers.json) map to the case outcomes below
 | director | The canonical queue reader accepts matching schema 3 and locator IDs after recovery. | The same reader rejects the sentinel. Specialized planning, repair and remote operations cannot be qualified beyond the common prerequisite. |
 | plugins | The processing attachment check preserves unchanged requirements. Separate processing tests exercise ordinary dispatch and holds. | Hooks have no transaction spanning the file watch and the SQL commit. No live plugin effect was requested. |
 | publication | The PR profile reader obtains identical navigation bytes. Separate offline tests check target refresh and lost responses. | Publication and local navigation still require file-backed guards. No provider effect is included in the laboratory. |
-| updater | A real prior package upgraded and rolled back after a new write. The upgrade test identifies whether the pinned object or synthetic fallback was available. | The migration is a rehearsal. No installed backend switch is registered. |
+| updater | A real prior package upgraded and rolled back after a new write. The upgrade test identifies whether the pinned object or synthetic fallback was available. | The migration is a rehearsal. Coordinated checkpoints still read the original queue file. No installed backend switch is registered. |
 | installed | General, web, Unity and Director, each standalone and shared, returned the same task status before and after export. | All eight current packages reject the sentinel. Old package intake also fails through the linked checkout. |
 | research | Existing paired-latency and isolated-fixture tests pass on files. The pilot produces the raw records below. | Historical file analysis still needs an export. No adoption credit for unexecuted external agent evaluations. |
 

@@ -90,6 +90,69 @@ ws['update_command'](root,kind,key,cmd,lambda:print('continued', flush=True))
         self.assertEqual(self.run_update('resume', order), result)
         self.assertFalse(any(ws.update_request(p) for p in (self.child, self.service)))
 
+    def test_idle_validation_keeps_the_candidate_and_next_admission_without_launching(self):
+        pending = self.add_pending('Preserve an idle validator')
+        assertion = 'Preserve the active standalone operation.'
+        check = {'recipe_id': 'static-inspection', 'id': 'ownership', 'criteria': [assertion], 'sources': ['story/source.txt'],
+                 'parameters': {}, 'assertion': assertion, 'timing': 'immediate'}
+        body = ('Goal:\n- '+assertion+'\n\nTouch:\n- story/source.txt\n\nValidation:\n```json\n'+
+                json.dumps({'checks': [check]})+'\n```\n\nAcceptance:\n- '+assertion+'\n')
+        promotion = {'status': 'promoted', 'reason': 'Receiving changes have defined scope.'}
+        task = {'title': 'Implement a registered project task', 'body': body, 'parent_pending_ids': [pending['id']]}
+        request = {'selectors': [pending['id']], 'dispositions': {pending['id']: promotion}, 'tasks': [task]}
+        selected, = wf.process(wf.Store(self.child, route_queue=False, neutral=True), request)['created_ids']
+        rid, peer, _ = self.terminal('candidate')
+        fixture.native_install(self.old, peer, 'general', [('codex', 'skill-tree-add-pending-task')])
+        state = json.loads((self.child/U.STATE).read_bytes())
+        core = state['run_registry']['runs'][rid]
+        store = wf.Store(peer, run_id=rid)
+        remote = self.child.as_uri()
+        self.fixture.git(self.child, 'remote', 'add', 'fixture', remote)
+        core['workspace'].update(remote='fixture', remote_url=remote)
+        core.update(phase='implement', admission=wf.admit_profile(store), current_task_id=selected,
+                    snapshot=[selected], admitted_task_ids=[selected], required_ids=[selected],
+                    delivery=dict(status='implementation-in-progress', implementation='pending'))
+        state['run_registry']['claims'][selected] = rid
+        f = peer/'story/source.txt'
+        f.write_text('The candidate remains in the same directory')
+        self.fixture.git(peer, 'add', 'story/source.txt')
+        tree = self.fixture.git(peer, 'write-tree')
+        state['task_progress'][selected] = dict(stage='awaiting-validation', checks={}, run_id=rid,
+                                                task_git_candidate=dict(tree=tree, paths=['story/source.txt']))
+        (self.child/U.STATE).write_text(wf.dump(state))
+        wf.assert_scope(store, store.load(), wf.parse(store.text()), selected)
+        view = U.execute('update-activity', self.child, {})
+        self.assertIn(rid, view['candidates'])
+        proof = dict(checkpoint=view['checkpoint'], participants=[rid],
+                     evidence='Standalone fixture, no worker process or validation invocation')
+        # A stale preexisting profile must fail before changing either checkout.
+        original = core['admission']
+        core['admission'] = dict(original, identity='0'*64)
+        ws.atomic(self.child/U.STATE, state)
+        mismatched = U.execute('update-activity', self.child, {})
+        profiles = [self.profile(p) for p in (self.child, peer)]
+        failed = self.request(static={'child': dict(proof, checkpoint=mismatched['checkpoint'])})
+        self.assertEqual(failed['status'], 'failed')
+        self.assertIn('admission', failed['error'])
+        self.assertEqual([self.profile(p) for p in (self.child, peer)], profiles)
+        core['admission'] = original
+        (self.child/U.STATE).write_text(wf.dump(state))
+        result = self.request(static={'child': proof})
+        self.assertEqual(result['status'], 'completed', str(result.get('error'))[:240])
+        self.assertEqual(result['resumed'], [])
+        self.assertEqual(tree, self.fixture.git(peer, 'write-tree'))
+        now = store.load()
+        self.assertEqual(now['task_progress'], state['task_progress'])
+        self.assertEqual(now['run_registry']['claims'], state['run_registry']['claims'])
+        self.assertEqual(now['active_run']['phase'], 'implement')
+        self.assertNotEqual(now['active_run']['admission'], original)
+        self.assertEqual(result['checkpoints']['child']['static'], [rid])
+        wf.assert_admission(store, now)
+        wf.assert_scope(store, now, wf.parse(store.text()), selected)
+        saved = (self.child/U.STATE).read_bytes()
+        self.assertEqual(self.run_update('resume', dict(operation_id=result['operation_id'])), result)
+        self.assertEqual(saved, (self.child/U.STATE).read_bytes())
+
     def test_killed_linked_activation_rejects_foreign_data_then_recovers(self):
         _, peer = helpers['RelatedInstallations'].eligible(self)
         seam = """const rename=fs.renameSync;
