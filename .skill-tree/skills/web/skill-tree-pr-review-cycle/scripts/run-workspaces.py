@@ -1640,8 +1640,11 @@ def cleanup_source_guard(path, source_ref, source_head, retained=None, owned_pro
     with tempfile.TemporaryDirectory(prefix='skill-tree-cleanup-index-') as temporary:
         index = Path(temporary)/'index'
         local_git(path, 'read-tree', source_head, index=index)
+        # Rehashing and clean filters can exceed the normal Git budget on large trees.
+        count = local_git(path, 'ls-files', '--cached', '-z', index=index).stdout.count(b'\0')
+        budget = min(240, 45 + count // 1000)
         status = local_git(path, '-c', 'core.filemode=true', 'status', '--porcelain', '-z',
-                '--ignore-submodules=none', '--untracked-files=all', '--ignored=matching', index=index).stdout
+                '--ignore-submodules=none', '--untracked-files=all', '--ignored=matching', index=index, timeout=budget).stdout
         directories = {parent.as_posix() for relative in retained for parent in Path(relative).parents}
         accepted = {b' M '+os.fsencode(relative) for relative in owned}
         offending = [status_entry_path(entry) for entry in status.split(b'\0')
@@ -2125,7 +2128,7 @@ def local_git_args(root, *args, literal_pathspecs=True):
             '-c', 'core.fsmonitor=false', '-c', 'diff.autoRefreshIndex=false', *map(str, args)]
 
 
-def local_git(root, *args, accepted=(0,), index=None, literal_pathspecs=True, git_options=()):
+def local_git(root, *args, accepted=(0,), index=None, literal_pathspecs=True, git_options=(), timeout=45):
     environment = local_git_environment()
     if index is not None:
         environment['GIT_INDEX_FILE'] = str(index)
@@ -2133,7 +2136,7 @@ def local_git(root, *args, accepted=(0,), index=None, literal_pathspecs=True, gi
         for name in ('LITERAL', 'GLOB', 'NOGLOB', 'ICASE'):
             environment.pop('GIT_' + name + '_PATHSPECS', None)
     command = local_git_args(root, *git_options, *args, literal_pathspecs=literal_pathspecs)
-    return run_git_command(command, args, env=environment, accepted=accepted)
+    return run_git_command(command, args, env=environment, accepted=accepted, timeout=timeout)
 
 
 def local_git_text(root, *args):

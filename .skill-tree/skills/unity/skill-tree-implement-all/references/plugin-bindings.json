@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "9e0b08520d334bd0ccfb55c280283b9b0349ad22f4079f9f582b180c49044a5e",
+  "identity": "77b24486d74fb8d77fbddcf1e91173c25756d024dd678098f0fc61370824e933",
   "operation": "skill-tree-implement-all",
   "operations": {
     "skill-tree-2d": {
@@ -3854,7 +3854,7 @@
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/pr-review-cycle.md": "ae5ffd25d8c881cc8a44b1d31272d5b6b8681c6e9525fe8d618cb82c3ae38e92",
     "references/project-profile.md": "963fa693a44ac788ff62afd1229ba9b90a56cd03c88fcc54923e3305abd91fff",
-    "references/run-workspaces.md": "cdd7db6aed22b3b08324acb26ae202b51fa6fee979fb40075b7cb690b8573912",
+    "references/run-workspaces.md": "552b3c4fec3c236d4979e7abe4728fa10aa8d11d915eadd469a21ae3de586afc",
     "references/ugui-testing.md": "873c236f793ff3c9ece8f0d0346c5c48513e8220406fce216751571c58b79073",
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
@@ -3881,7 +3881,7 @@
     "scripts/plugin-runtime.js": "62caaa416cb4f375fef45edb71c1cbe3b2f9c0acb734a95e0b9099470cf6c8a5",
     "scripts/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
     "scripts/pr-review-state.py": "9278e07cde59f481a39a6c02307a883d9dc8da2ddd6c9ea5994a24a186ef03e0",
-    "scripts/run-workspaces.py": "4b21c2679935c964d8f772b15295c6e957e73ea891e860ed1fffde290cfbcc37",
+    "scripts/run-workspaces.py": "a1ec878d326cbb07816e07367cd7901dab8e6f23a333aa4edfd714ac4684233e",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/workflow-focus.py": "ddbc5bb3d73c0043e7a0ca3712a57261b2204543db15ec23c889cba0c1100385",

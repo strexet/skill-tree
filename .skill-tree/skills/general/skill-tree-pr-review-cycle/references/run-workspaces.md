@@ -145,6 +145,8 @@ From the canonical checkout, use `cleanup-worktree` with the exact withdrawn run
 
 ## Post-merge worktree cleanup
 
+Each private-index status scan during cleanup has a 45-second allowance plus one second per full thousand tracked entries, capped at 240 seconds. The extra time covers rehashing and clean filters. A timeout still defers cleanup. Inspect the worktree and filter latency before retrying. Other Git commands keep the normal limits.
+
 Confirmed removal records `workspace_state` as `removed` alongside the cleanup receipt. An exact retry can reconcile a prior removal without deleting another checkout. A replaced directory or changed locator remains untouched. Cleanup of a merged, closed or superseded publication keeps the local source branch and leaves remote refs unchanged. Only the verified empty withdrawal route removes the local source branch. Preserve accepted evidence bytes. Save any later PR review logs separately outside the retiring checkout.
 
 Verified local and controller-linked provider delivery evaluate cleanup after saving the merge result. New controller provisioning records a creation token in the linked Git administrative directory and the run checkpoint. Cleanup requires the matching token, run locator, source branch and head, and current target reachability. Existing or recovered worktrees without qualifying creation evidence are retained.
