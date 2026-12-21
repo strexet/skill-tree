@@ -82,9 +82,12 @@ function bridgeBlock(text){
  if(a<0||b<a||text.indexOf(BEGIN,a+BEGIN.length)>=0||text.indexOf(END,b+END.length)>=0)throw Error('Ambiguous bridge markers');
  return text.slice(a,b+END.length);
 }
-function renderBridge(source,flavor,profile){
+function renderBridge(source,flavor,profile,rel){
+ const claude=rel==='CLAUDE.md'
+  ? '\nFor Claude role assignments, consult `.skill-tree/installation/source/src/claude/guide.md`. Preview each child with `python3 -I -B .skill-tree/installation/source/src/claude/agents.py preview`. Bind direct owner choices separately from task content. Apply standing choices only on explicit request. Preserve mandatory independent handoffs, permissions and checks. Missing policy grants no dispatch.\n'
+  : '';
  const policyInstructions=development.instructions(profile);
- return BEGIN+'\n'+c.read(source,'src/init-rules/skill-tree-skills.md').trim()+'\nFlavor: '+flavor+'. Profile: `.skill-tree/installation/profile.json`.\n'+(policyInstructions?'\n'+policyInstructions+'\n':'')+END;
+ return BEGIN+'\n'+c.read(source,'src/init-rules/skill-tree-skills.md').trim()+'\nFlavor: '+flavor+'. Profile: `.skill-tree/installation/profile.json`.\n'+claude+(policyInstructions?'\n'+policyInstructions+'\n':'')+END;
 }
 function queueRoot(root){
  const result=require('node:child_process').spawnSync('git',['-C',root,'rev-parse','--git-common-dir'],{encoding:'utf8',timeout:5000});
@@ -664,7 +667,7 @@ function plan(root,source,flavor,selections,options={}){
  for(const rel of bridgePaths){
   const current=c.read(root,rel)||'',existing=bridgeBlock(current);bridgeBefore[rel]=treeHash(root,rel);
   if(existing&&!old?.bridges[rel])throw Error('Unowned bridge conflict: '+rel);
-  const block=renderBridge(source,flavor,profile);
+  const block=renderBridge(source,flavor,profile,rel);
   changes[rel]=existing?current.replace(existing,block):current+(current.endsWith('\n')?'\n':'\n\n')+block+'\n';
   const providers=new Set(bridges[rel]?.providers||[]);
   if(selectedBridges.has(rel)&&options.provider)providers.add(options.provider);
