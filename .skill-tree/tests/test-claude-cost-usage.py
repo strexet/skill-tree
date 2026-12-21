@@ -1,5 +1,8 @@
+from pathlib import Path
+import runpy
 import unittest
-from claudecases import Case, ROOT
+ROOT = Path(__file__).resolve().parents[1]
+Case = runpy.run_path(str(ROOT / 'tests/claudecases.py'))['Case']
 
 def event(name='A', **kw):
     row = dict(kind='response', provider='P', endpoint='E', session='S', attempt=name,
