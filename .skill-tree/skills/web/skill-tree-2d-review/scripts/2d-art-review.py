@@ -518,3 +518,59 @@ def verify_placement(root, request, load, objects):
 
 
 OBJECT_OPERATIONS = {'verify': verify_placement}
+
+
+def benchmark_pair(root, request, load, objects):
+    """Keep unknown measurements distinct from zero observed errors."""
+    sources, pixels, images = (load('2d-'+k) for k in ('sources', 'pixels', 'images'))
+    require = sources.require
+    require(request.get('action') in ('move', 'copy', 'delete', 'replace', 'rearrange'), 'Name one action')
+    require(request.get('method') in ('layers', 'flat', 'local', 'whole'), 'Select a comparison method')
+    require(type(request.get('attempts')) is int and request['attempts'] > 0, 'Count real attempts')
+    for key in ('source', 'output', 'allow', 'restored', 'core'):
+        if key in request:
+            objects.pinned(root, request[key], key)
+    original, result = [images.image(root, request[k], k, sources)[1] for k in ('source', 'output')]
+    size = original['size']
+    issues = [v for k, v in [('inferred', 'estimated'), ('hidden', 'hidden'), ('perspective', 'perspective')]
+              if request.get(k)]
+    report = dict(inputs=request, size=size, output_size=result['size'], issues=issues,
+                  outside=None, core=None, lost=None, recovered=None, visual='independent review required')
+    if 'restored' in request:
+        report['recovered'] = request['restored']['sha256'] == request['source']['sha256']
+        if not report['recovered']:
+            issues.append('recovery')
+    if result['size'] != size or result['pixel_format'] != original['pixel_format']:
+        issues.append('dimensions' if result['size'] != size else 'format')
+        return report
+    allow = pixels.read_mask(root, request['allow'], 'allowed union', size, images, sources)[1]
+    n = images.PIXEL_CHANNELS[result['pixel_format']]
+
+    def differs(i, j):
+        return original['pixels'][n*i:n*i+n] != result['pixels'][n*j:n*j+n]
+
+    report['outside'] = sum(not a and differs(i, i) for i,a in enumerate(allow))
+    if report['outside']:
+        issues.append('collateral')
+    if 'core' in request:
+        core = pixels.read_mask(root, request['core'], 'visible core', size, images, sources)[1]
+        dx, dy = objects.vector(request.get('offset'), 2, 'translation', True)
+        w, h = size
+        lost = clipped = 0
+        for i, a in enumerate(core):
+            if a != 255:
+                continue
+            x, y = i%w+dx, i//w+dy
+            if 0 <= x < w and 0 <= y < h:
+                lost += differs(i, y*w+x)
+            else:
+                clipped += 1
+        report.update(core=core.count(255), lost=lost, clipped=clipped)
+        if clipped:
+            issues.append('clipping')
+        if lost:
+            issues.append('identity')
+    return report
+
+
+OBJECT_OPERATIONS['benchmark'] = benchmark_pair
