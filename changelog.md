@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.6 (2026-12-22)
+
+### Fixed
+
+- A commit on an unrelated branch no longer interrupts a coordinated update of the project and registered review worktrees. The update verifies Git ancestry and compares the complete registration list against the sealed plan. Branch changes, rewinds, missing evidence and changes to receiving worktrees still stop activation.
+
+### Recovery
+
+Use the verified 1.0.6 coordinator and the original operation ID to resume or cancel an interrupted 1.0.5 update. The coordinator can recover a single external branch advance when one of the previous 16 first parents exactly reconstructs the recorded Git registrations. The original archive, task checkpoints, earlier pauses and installation receipts remain in force.
+
 ## 1.0.5 (2026-12-22)
 
 ### Fixed
