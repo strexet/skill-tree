@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "6047f99cb9abfa2b4d50ff792ea1bd5714c1bb1815fcd1b662fe1f0ba0bbf396",
+  "identity": "db69eb318c43a9435ad31dd4e8e40b61d2e6fa0f7c6894b6dff5f1dc7ac3780d",
   "operation": "skill-tree-3d-unity",
   "operations": {
     "skill-tree-2d": {
@@ -3870,7 +3870,7 @@
     "scripts/3d-stages.py": "9f6a037ffb09eab5b141c3cc495317571d001be9b3fabca6267c17f9fbc68fd7",
     "scripts/3d-texture-snapshot.py": "8d2e0ec890ffb405ab082d7d019aba8e6ebe175f5019f1cfcf842839be236ee6",
     "scripts/3d-unity-editor.cs": "19a57abe182e69f4b08b72f9bcea28f31aa80cbbb9c009b46f9d984e63639c4d",
-    "scripts/3d-validation-rules.py": "f4717cc9eb74d22eefeb2966d198f85e59657568ad05785476d97864af0aad9e",
+    "scripts/3d-validation-rules.py": "cf5f7890608a890033c7b2ca5e6ce8aa566661d2cb63acb7e0ec0a2c0b7b9c28",
     "scripts/3d-workshop.py": "cbb5dda1dc15552f03c45e9ee7b0cda77d01ef3d9dcfe439302a0c307d2f20d8",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",

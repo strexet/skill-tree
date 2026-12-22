@@ -337,3 +337,94 @@ if __name__ == '__main__':
     import sys
     folder, *args = sys.argv[sys.argv.index('--')+1:]
     offset_motion(Path(folder).resolve(strict=True), *args)
+
+
+def object_properties(root, request, objects, workshop):
+    require = workshop.require
+    intent = request.get('intent')
+    require(isinstance(intent, dict) and intent.get('step', 'plan') == 'plan', 'Supply the original intent')
+    plan = objects.operate(root, intent, scene=True)
+    require(all(edit['exact'] for edit in plan['edits']), 'Review creative changes separately')
+    units = request.get('units_per_meter')
+    require(type(units) in (float, int) and 0 < units < 1e6, 'Declare host units per meter')
+    epsilon = 1e-5*units
+    required = {'vertices', 'topology', 'uv', 'materials', 'textures', 'children', 'references', 'rig',
+                'clips', 'motion', 'scale', 'basis', 'position', 'colliders', 'attachments'}
+
+    def read(key):
+        data = workshop.read_record(objects.pinned(root, request.get(key)), 'saved scene observations')
+        objects.pinned(root, data.get('scene'), 'saved scene')
+        rows = data.get('instances')
+        require(isinstance(rows, dict) and all(objects.text(k) and isinstance(v, dict) and required <= v.keys()
+                and all(v[name] is not None for name in required) for k,v in rows.items()), 'Incomplete inventory')
+        return data
+
+    before, after = read('before'), read('after')
+    require(before['scene'] == plan['source'] and after['scene']['path'] != before['scene']['path'],
+            'Match the pinned source and separate result')
+    native = request.get('native') is True
+    if native:
+        signatures = []
+        for record in (before, after):
+            host = record.get('origin')
+            require(host in ('blender', 'unity') and objects.text(record.get('version'))
+                    and record['scene']['path'].endswith('.blend' if host == 'blender' else '.unity'),
+                    'Require native saved scene evidence')
+            capture = objects.pinned(root, record.get('capture'), 'matched view')
+            header = capture.read_bytes()[:24]
+            require(header.startswith(b'\x89PNG\r\n\x1a\n') and len(header) == 24 and objects.text(record.get('camera')),
+                    'Capture the native view')
+            signatures.append((host, record['version'], record['camera'], header[16:24]))
+        require(signatures[0] == signatures[1], 'Use matched host and camera settings')
+    expected = deepcopy(before['instances'])
+    created = request.get('created', {})
+    need = {e['id'] for e in plan['edits'] if e['action'] in ('copy', 'replace')}
+    require(isinstance(created, dict) and created.keys() == need
+            and not objects.names(list(created.values())).intersection(expected), 'Identify each new occurrence')
+    for edit in plan['edits']:
+        key, action = edit['id'], edit['action']
+        require(key in expected and before['instances'][key]['position'] == edit['origin'], 'Refresh stale origin')
+        if action in ('delete', 'replace'):
+            del expected[key]
+        if action != 'delete':
+            donor = edit['with'] if action == 'replace' else key
+            row = deepcopy(before['instances'][donor])
+            row['position'] = edit['target']
+            expected[created.get(key, key)] = row
+    for remap in request.get('remap', []):
+        key = remap['consumer']
+        require(any(e['action'] in ('replace', 'delete') and e['id'] == remap['from'] for e in plan['edits'])
+                and key in expected and remap['from'] in expected[key]['references'], 'Resolve reference scope')
+        links = expected[key]['references']
+        expected[key]['references'] = [created.get(v) if v == remap['from'] else v for v in links
+                                       if v != remap['from'] or v in created]
+    differences, rounding = {}, {}
+    observed = after['instances']
+    for key in expected.keys() | observed.keys():
+        if key not in expected or key not in observed:
+            differences[key] = ['inventory']
+            continue
+        left, right = expected[key], observed[key]
+        changed = []
+        for field in sorted(left.keys() | right.keys()):
+            if field in ('position', 'basis'):
+                x, y = (objects.vector(r[field], 3 if field == 'position' else 9, field) for r in (left, right))
+                error = max(abs(a-b) for a,b in zip(x,y))
+                if error > (epsilon if field == 'position' else 1e-5):
+                    changed.append(field)
+                elif error:
+                    rounding.setdefault(key, {})[field] = error
+            elif field not in left or field not in right or workshop.digest(left[field]) != workshop.digest(right[field]):
+                changed.append(field)
+        if changed:
+            differences[key] = changed
+    visual = False
+    if native and 'visual' in request:
+        review = workshop.read_record(objects.pinned(root, request['visual']), 'scene review')
+        visual = (review.get('before') == request['before'] and review.get('after') == request['after']
+                  and all(review.get(k) == 'pass' for k in ('lighting', 'contacts', 'visibility', 'neighbors')))
+    return dict(matches=not differences, differences=differences, rounding=rounding, tolerance=epsilon,
+                native=native, accepted=not differences and visual, promoted=False)
+
+
+OBJECT_OPERATIONS['properties'] = object_properties
