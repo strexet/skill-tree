@@ -48,14 +48,21 @@ test('discovery rejects symlinked solution evidence', t => {
 
 test('generated bridges resolve setup under the Director service root', t => {
   const root = fixture(t);
-  const hosts = ['AGENTS.md','CLAUDE.md'].map(bridgePath => ({bridgePath}));
+  const matrix = composer.readJson(source, 'config/providers.json').providers;
+  const hosts = ['codex', 'claude-code'].map(id => matrix.find(host => host.id === id));
   const plans = bridge.plan(root, [], hosts);
+  assert.equal(plans.length, hosts.length);
+  // Before the message rule both hosts used the same Codex example.
+  const prior = plans.find(plan => path.basename(plan.file) === 'AGENTS.md').content.toString('utf8');
+  const old = prior.split('\n').filter(line => !line.startsWith('In every update and reply,')).join('\n');
+  assert.notEqual(old, prior);
   for (const change of plans) {
     const content = change.content.toString('utf8');
     assert.match(content, /Resolve .*setup_entry.*relative to .*\.skill-tree\/\.director/);
-    // The previous release already resolved setup but predates the message rule.
-    const old = content.split('\n').filter(line => !line.startsWith('In every update and reply,')).join('\n');
-    assert.notEqual(old, content);
+    const host = hosts.find(item => item.bridgePath === path.basename(change.file));
+    const entry = '.skill-tree/.director/' + host.projectPath + '/skill-tree-director-setup/scripts/director-entry.py';
+    assert.ok(content.includes(entry + ' project-menu'));
+    assert.ok(content.includes(entry + ' project-route'));
     fs.writeFileSync(change.file, 'Owner text\n\n'+old);
   }
   const upgraded = bridge.plan(root, hosts, hosts);

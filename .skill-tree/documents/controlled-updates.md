@@ -8,7 +8,7 @@ The preview includes a `workspace` result with `planned_writes`. The update chec
 
 Keep the sealed journal until verification. A changed owner file, conflicting launcher or setup in progress blocks installation. Inspect the reported path before resuming the original request. A failed workspace verification restores the planned parent edits when the files still match. Cancellation during installation reverses the workspace changes before rolling back the installations. The legacy `.skill-tree-director` location retains the separate storage migration procedure.
 
-From the workspace root, verify a Claude installation with `node <release>/.skill-tree/bin/install.js --target . --flavor director --only claude-code --verify`. Check the workspace result, the service profile and each registered recipient.
+From the workspace root, verify a Claude installation with `node <release>/.skill-tree/bin/install.js --target . --flavor director --only claude-code --verify`. Check the workspace result, the service profile and each registered recipient. The standalone command checks the full catalog. When an update preserves an older selection, the coordinator verifies every approved package and the Setup entry for each host. Request `complete` for `director` to install newly available operations.
 
 ## Installed operations
 

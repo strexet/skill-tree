@@ -957,7 +957,9 @@ function activate(){
   if(mode==='workspace-preview'||mode==='workspace-verify'){
     const api=require(path.join(source,'lib/director-workspace.js'));
     if(mode==='workspace-preview')return api.workspaceFiles(request.workspace,source,request.overlays);
-    api.installDirector(request.workspace,source,[],{verify:true});
+    need(accepted?.after && observed(profilePath)===accepted.after,'Missing or changed Director approval');
+    api.installDirector(request.workspace,source,[],{verify:true,
+      approvedProfile:accepted.complete?undefined:accepted.after});
     return {};
   }
   if(mode==='old') {verifyOld();need(observed(profilePath)===accepted.before,'Original generation changed');return {};}
@@ -1822,7 +1824,8 @@ def advance(root, job, *, rollback, offline):
             if job['status'] == ('rolled-back' if rollback else 'applied'):
                 if not rollback and 'workspace_files' in plan:
                     native(source, 'workspace-verify', plan['recipients'][0],
-                           current_observation(root, plan, plan['recipients'][0], claims['director']))
+                           current_observation(root, plan, plan['recipients'][0], claims['director']),
+                           plan['native']['director'])
                 return summary(job)
             job['status'] = 'rolling-back' if rollback else 'applying'
             persist(root, job)
@@ -1881,7 +1884,8 @@ def advance(root, job, *, rollback, offline):
                     plan = write_workspace(root, job, reverse=False)
                     live_scope(root, plan)
                     director = plan['recipients'][0]
-                    native(source, 'workspace-verify', director, current_observation(root, plan, director, claims['director']))
+                    native(source, 'workspace-verify', director, current_observation(root, plan, director, claims['director']),
+                           plan['native']['director'])
                     workspace_view(root, job)
                 except Exception:
                     write_workspace(root, job, reverse=True)

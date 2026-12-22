@@ -284,7 +284,7 @@ function workspaceFiles(workspace, source, overlays) {
   });
 }
 
-function installDirector(workspace, source, providers, {dryRun = false, verify = false, verifyLegacy} = {}) {
+function installDirector(workspace, source, providers, {dryRun = false, verify = false, verifyLegacy, approvedProfile} = {}) {
   const {canonical, home, current, previous, moving, selected, previousHosts, selections, setup, descriptor, entries} =
     layoutPlan(workspace, source, providers, {verify});
   const message = `Director ${dryRun ? "preview" : "ready"} at ${home}\nOpen ${canonical} in ${selected.map(item => item.label).join(", ")} and invoke skill-tree-director.\nConnect an existing project, create a new project, or continue later.`;
@@ -296,8 +296,16 @@ function installDirector(workspace, source, providers, {dryRun = false, verify =
   }
   if (verify) {
     const receipt = manager.verify(home, path.join(home, ".skill-tree/installation/source"));
+    // A package update can preserve a smaller approved catalog. The manager
+    // verifies every destination. Bind that exact receipt and require Setup
+    // for every host. Full installs still require the complete catalog.
+    if (approvedProfile !== undefined && composer.hash(composer.json(receipt)) !== approvedProfile) {
+      throw Error("The verified Director profile differs from the approved update");
+    }
+    const required = approvedProfile === undefined ? selections :
+      selections.filter(item => item.name === "skill-tree-director-setup");
     if (receipt.flavor !== "director" || previous.setup_entry !== setup ||
-        !selections.every(({name, provider, rel}) => {
+        !required.every(({name, provider, rel}) => {
           const item = receipt.destinations[rel];
           return item?.name === name && (item.providers || [item.provider]).includes(provider);
         })) throw Error("Dedicated Director receipt does not match its workspace descriptor");

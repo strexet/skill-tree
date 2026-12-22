@@ -433,7 +433,11 @@ class DirectorUpgradeQualification(unittest.TestCase):
             self.assertEqual(self.business(root),original[root])
         rejected = self.deny('apply',{**order,'seal':'0'*64,'offline':True},'(?i)seal|preview|approved')
         self.assertFalse(rejected['ok'])
-        self.assertEqual(self.update('apply',{**order,'offline':True})['status'],'applied')
+        applied = self.update('apply',{**order,'offline':True})
+        self.assertEqual(applied['status'],'applied')
+        self.assertTrue(applied['workspace']['verified'])
+        self.assertEqual(set(read(self.director/PROFILE)['destinations']),
+                         set(json.loads(old[self.director])['destinations']))
         for root in (self.director,self.child):
             self.verify_install(root,self.version)
             self.assertEqual(self.business(root),original[root])

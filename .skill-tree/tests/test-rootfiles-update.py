@@ -108,6 +108,13 @@ replace(Path(sys.argv[2]), json.loads(sys.argv[3]), False)
         self.assertEqual(self.snapshot(), self.latest)
         self.assertEqual(self.profile(self.service), before)
         self.install('--verify')
+        check = '''const [s,r]=process.argv.slice(1);
+const api=require(s+'/lib/director-workspace.js');
+api.installDirector(r,s,[],{verify:true,approvedProfile:'0'.repeat(64)});'''
+        rejected = subprocess.run(['node', '-e', check, self.candidate, self.workspace],
+                                  text=True, capture_output=True, timeout=120)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn('profile differs from the approved update', rejected.stderr)
         self.assertEqual(fixed['workspace']['planned_writes'], 2)
         self.assertTrue(fixed['workspace']['verified'])
         times = [file.stat().st_mtime_ns for file in self.files[:2]]
