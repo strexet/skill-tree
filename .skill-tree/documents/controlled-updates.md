@@ -49,7 +49,14 @@ An update places an exclusive request at the canonical queue. New launches, plug
 
 For registered Core runs, the coordinator also recognizes the transition from a recorded task outcome to the next task (`resume-parent`), a required processing step (`process-required`) and the final follow-up or finish decision (`deferred-processing`). The run must have no current task. Outcomes, reservations and the next action must agree with the queue. A separate task can retain a saved candidate. A pending check, prepared commit or conflicting reservation prevents activation.
 
-All three transitions require a live acknowledgement even when no task is running. Use the verified coordinator from the new release for workers on 1.0.3 and 1.0.4. The worker can pause after recording a result or before the next selection. A quiet queue alone cannot authorize a forced update.
+All three transitions wait for a live acknowledgement by default. A worker can pause after recording a result or before the next selection. A quiet queue alone cannot authorize a forced update.
+
+Two boundaries can also accept independent evidence through the existing static checkpoint request.
+
+- At the final `resume-parent` handoff, every admitted task has a recorded outcome and no claim, partial work, pending selection or deferred step remains. The update refreshes the admission for the next command without finishing or restarting the run.
+- A publication can enter `pr-review-in-progress` as soon as the pull request opens. An initial confirmed push and matching creation receipt, no merge authority and zero review rounds allow inspection. An actual review in progress still requires a worker acknowledgement. Treat the completed Core run and an independent publication as separate participants.
+
+Inspect the exact queue, linked worktrees, Git status and locks, running clients and agents, open provider operations, pull request head and review activity. Repeat the inspection and compare the checkpoint. When the evidence independently establishes inactivity and the owner permits the exception, supply the current checkpoint, all waiting participant IDs and the evidence under the receiving project in `static`. The coordinator validates local eligibility and the checkpoint. The caller verifies live activity outside the queue. With missing, conflicting or changing evidence, keep the cooperative request or cancel the wait. A timeout never supplies evidence.
 
 The coordinator checks the participant, command, host, operation token and checkpoint contents. The coordinator freezes the queue only after every active participant reaches a safe boundary or finishes. A second read under the freeze rejects a racing writer, changed acknowledgement or lost participant. Waiting uses local files. A timeout reports outstanding participants and confers no authority to install.
 
