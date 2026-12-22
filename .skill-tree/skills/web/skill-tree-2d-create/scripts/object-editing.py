@@ -3,6 +3,7 @@ from hashlib import sha256
 import json
 from math import isfinite
 from pathlib import Path
+from tempfile import TemporaryDirectory, mkdtemp
 
 
 def require(condition, message):
@@ -146,6 +147,77 @@ def plan(root, request, scene):
 
 def operate(root, request, scene=False):
     require(isinstance(request, dict), 'Provide an object edit request')
+    if request.get("step") in ("preview", "apply", "cancel", "rollback"):
+        return revision(root, request, scene)
     require(request.get('step', 'plan') == 'plan', 'Unknown object editing step')
     require(set(request) <= {'schema', 'step', 'source', 'revision', 'frame', 'objects', 'edits'}, 'Unknown request field')
     return plan(root, request, scene)
+
+
+def preview(root, request, scene):
+    intent = request.get('intent')
+    require(isinstance(intent, dict) and intent.get('step', 'plan') == 'plan', 'Supply a selection plan')
+    record = operate(root, intent, scene)
+    order = request.get('order')
+    objects = {o['id']: o for o in record['objects']}
+    require(names(order) == objects.keys(), 'Review back-to-front order for every occurrence')
+    edits = {e['id']: e for e in record['edits']}
+    bounds = []
+    for key in order:
+        obj = objects[key]
+        edit = edits.get(key, {})
+        donor = objects[edit['with']] if edit.get('action') == 'replace' else obj
+        target = edit.get('target', obj['anchor']) if edit.get('action') != 'delete' else None
+        bounds.append(dict(id=key, origin=obj['anchor'], target=target, size=donor['size'], scale=1,
+                           regions=edit.get('regions', {})))
+    uncertain = request.get('uncertain', [])
+    names(uncertain)
+    links, outputs = request.get('links', []), request.get('outputs')
+    require(isinstance(links, list) and isinstance(outputs, list) and outputs, 'Pin the proposed files and references')
+    for pin in links + outputs:
+        pinned(root, pin, 'reference or candidate')
+    names([Path(p['path']).name.casefold() for p in outputs] + ['review.json'])
+    report = dict(plan=record, bounds=bounds, order=order, uncertain=uncertain, links=links,
+                  outputs=outputs, promoted=False)
+    return dict(report, digest=digest(report))
+
+
+def revision(root, request, scene):
+    require(set(request) <= {'step', 'intent', 'order', 'uncertain', 'links', 'outputs', 'reviewed', 'schema'},
+            'Unknown review field')
+    report = preview(root, request, scene)
+    step = request['step']
+    if step == 'preview':
+        return report
+    if step == 'cancel':
+        return dict(cancelled=True, promoted=False)
+    require(request.get('reviewed') == report['digest'], 'Repeat review for the current plan')
+    folder = root / ('revision-' + report['digest'])
+    require(not folder.is_symlink(), 'Candidate path changed')
+    expected = {Path(p['path']).name: p['sha256'] for p in report['outputs']}
+    metadata = json.dumps(report, sort_keys=True).encode()
+    expected['review.json'] = sha256(metadata).hexdigest()
+    if step == 'rollback':
+        if folder.exists():
+            require(folder.is_dir() and {p.name for p in folder.iterdir()} == expected.keys(),
+                    'Candidate inventory changed')
+            for name, fingerprint in expected.items():
+                pinned(folder, dict(path=name, sha256=fingerprint), 'candidate')
+            # Keep even late concurrent writes recoverable without exposing a partial revision.
+            retired = Path(mkdtemp(dir=root, prefix='.retired-'))
+            folder.rename(retired / folder.name)
+            return dict(restored=report['plan']['source'], archive=retired.name, promoted=False)
+        return dict(restored=report['plan']['source'], promoted=False)
+    require(not folder.exists(), 'Candidate already exists')
+    with TemporaryDirectory(dir=root, prefix='.staging-') as draft:
+        stage = Path(draft) / 'complete'
+        stage.mkdir()
+        for pin in report['outputs']:
+            data = pinned(root, pin).read_bytes()
+            require(sha256(data).hexdigest() == pin['sha256'], 'Candidate changed while copying')
+            (stage / Path(pin['path']).name).write_bytes(data)
+        (stage / 'review.json').write_bytes(metadata)
+        require(report == preview(root, request, scene), 'Repeat review after a change')
+        require(not folder.exists() and not folder.is_symlink(), 'Candidate already exists')
+        stage.rename(folder)
+    return dict(candidate=folder.name, review=report, promoted=False)

@@ -8715,7 +8715,7 @@
     ".skill-tree/common/scripts/inspect-unity-repository.py": "794230aca0f338a9d5a6ce7dd62df2016c9d13fb9622174429f9188225fb78e9",
     ".skill-tree/common/scripts/narrative-route-check.py": "88bdd66fbaa9829a7b69843f8004516de28bbb30340c380bc5a3be64c0faa01d",
     ".skill-tree/common/scripts/narrative-state.py": "ad6618d06fc1b2cac79694a64ff5733bdd03a330e0714851e04e185d108c1388",
-    ".skill-tree/common/scripts/object-editing.py": "8d8d18a632336f48486fbcbbe9a3a7a2e35c4cc9aa01f212d19d477a66e6e361",
+    ".skill-tree/common/scripts/object-editing.py": "d176d1a51975d82111d37fe1a3c4b5bb67e5d0050cfae39bd98d7e98e068acef",
     ".skill-tree/common/scripts/parallel-preview.py": "408e3f2bdfa5881333fa5579c947d78cab641dc8e680c55b9bf706f22efb4b22",
     ".skill-tree/common/scripts/plugin-hooks.js": "dee31bf6df4e69991883baa5a36c2de3d57348d2e6493effc481d20858fee550",
     ".skill-tree/common/scripts/plugin-invocation.py": "b857d8b2ebfdf1ea7d3fe693a5b92af47f0486dcf34b9d63e7c431353a410ada",

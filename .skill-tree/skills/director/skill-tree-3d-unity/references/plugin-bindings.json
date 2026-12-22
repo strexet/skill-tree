@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "73169a3e16bff54904651f8f97cf207bf41520a47a43a07affc82197d636f578",
+  "identity": "f71c64910a8709c8ab0ede1b4c1f1e17210c363b547d61a53c744c1e3dd8607b",
   "operation": "skill-tree-3d-unity",
   "operations": {
     "skill-tree-2d": {
@@ -3874,7 +3874,7 @@
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/decision-orchestration.py": "382ad333e6ad06cebeed37248d252de1a72caa258b99738127263bd1c6a229a9",
-    "scripts/object-editing.py": "8d8d18a632336f48486fbcbbe9a3a7a2e35c4cc9aa01f212d19d477a66e6e361",
+    "scripts/object-editing.py": "d176d1a51975d82111d37fe1a3c4b5bb67e5d0050cfae39bd98d7e98e068acef",
     "scripts/package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
     "scripts/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
     "scripts/plugin-composition.js": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835",
