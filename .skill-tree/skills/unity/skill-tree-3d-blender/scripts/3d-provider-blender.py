@@ -265,18 +265,46 @@ def edit_candidate(root, request_path, reviewed, destination, receipt):
     objects = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(objects)
     request = workshop.read_record(workshop.rooted(root, request_path), 'Blender request')
-    require(request.get('step') == 'blender', 'Select a Blender edit')
-    job = workshop.blender_job(root, request, objects, workshop)
+    layout = request.get('step') == 'layout'
+    if layout:
+        import runpy
+        check = runpy.run_path(str(Path(__file__).with_name('3d-stage-checks.py')))['layout']
+        job = check(root, request, objects, workshop)
+        require(job['host'] == 'blender' and destination == job['destination'], 'Select reviewed layout')
+        source = objects.pinned(root, job['pins'][0])
+    else:
+        require(request.get('step') == 'blender', 'Select a Blender edit')
+        job = workshop.blender_job(root, request, objects, workshop)
+        source = objects.pinned(root, job['plan']['source'])
     require(reviewed == job['digest'], 'Repeat Blender review')
-    source = objects.pinned(root, job['plan']['source'])
+    original = pin(workshop, root, source)
     path = output_path(workshop, root, destination, '.blend')
     report = output_path(workshop, root, receipt, '.json')
     bpy.ops.wm.open_mainfile(filepath=str(source), load_ui=False, use_scripts=False)
     before = inspect_objects()
-    copies = apply_edit(job, require)
+    if layout:
+        nodes = {occurrence(o): o for o in bpy.context.scene.objects}
+        require(len(nodes) == len(bpy.context.scene.objects), 'Resolve ambiguous IDs')
+        selected = {nodes[p['occurrence']] for p in job['placements']}
+        for p in job['placements']:
+            o = nodes[p['occurrence']]
+            require(not o.library and not o.override_library and not o.animation_data
+                    and not selected.intersection(o.children_recursive)
+                    and (o.matrix_world.translation - Vector(p['origin'])).length < 1e-5,
+                    'Select independent editable hierarchies at the reviewed positions')
+        for p in job['placements']:
+            o = nodes[p['occurrence']]
+            transform = o.matrix_world.copy()
+            transform.translation = p['target']
+            o.matrix_world = transform
+            bpy.context.view_layer.update()
+            require((o.matrix_world.translation - Vector(p['target'])).length < 1e-5, 'Constrained placement')
+        copies = {}
+    else:
+        copies = apply_edit(job, require)
     after = inspect_objects()
     require(len(after) == len(bpy.context.scene.objects), 'Resolve copy identity collision')
-    objects.pinned(root, job['plan']['source'])
+    objects.pinned(root, original)
     path.parent.mkdir(parents=True, exist_ok=True)
     report.parent.mkdir(parents=True, exist_ok=True)
     import tempfile
@@ -287,7 +315,7 @@ def edit_candidate(root, request_path, reviewed, destination, receipt):
         bpy.context.preferences.filepaths.save_version = 0
         require('FINISHED' in bpy.ops.wm.save_as_mainfile(filepath=str(draft), copy=True,
                                                           relative_remap=True), 'Save failed')
-        objects.pinned(root, job['plan']['source'])
+        objects.pinned(root, original)
         os.link(draft, path)
     finally:
         draft.unlink(missing_ok=True)

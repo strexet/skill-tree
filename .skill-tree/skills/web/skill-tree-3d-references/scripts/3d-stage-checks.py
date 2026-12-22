@@ -898,3 +898,66 @@ def unity_job(root, request, objects, workshop):
 
 
 OBJECT_OPERATIONS = {'unity': unity_job}
+
+
+def layout(root, request, objects, workshop):
+    require = workshop.require
+    host = request.get('host')
+    require(host in ('blender', 'unity'), 'Choose an authoring host')
+    intent = request.get('intent')
+    require(isinstance(intent, dict) and intent.get('step', 'plan') == 'plan', 'Supply a placement intent')
+    plan = objects.operate(root, intent, scene=True)
+    edits = plan['edits']
+    require(all(e['action'] == 'rearrange' and e['exact'] for e in edits)
+            and {e['id'] for e in edits} == {e['with'] for e in edits}, 'Resolve missing participants')
+    units = request.get('units_per_meter')
+    require(type(units) in (float, int) and 0 < units < 1e9, 'Declare host units per meter')
+    anchors = {item['id']: item['anchor'] for item in plan['objects']}
+    placements = []
+    for edit in sorted(edits, key=lambda e: e['id']):
+        placements.append(dict(occurrence=edit['id'], origin=edit['origin'], target=edit['target']))
+        anchors[edit['id']] = edit['target']
+    require(len({tuple(point) for point in anchors.values()}) == len(anchors), 'Conflicting final occupancy')
+    suffix = '.blend' if host == 'blender' else '.unity'
+    destination = request['destination']
+    path = workshop.rooted(root, destination)
+    require(plan['source']['path'].endswith(suffix) and destination.endswith(suffix)
+            and destination.startswith('workshop-local/' if host == 'blender' else 'Assets/'),
+            'Select an isolated host destination')
+    pins = [plan['source']]
+    editor = None
+    if host == 'unity':
+        for name in ('ProjectSettings/ProjectVersion.txt', 'Packages/manifest.json'):
+            pins.append(dict(path=name, sha256=workshop.file_hash(workshop.rooted(root, name))))
+        editor = (root/pins[1]['path']).read_text().splitlines()[0].split()[1]
+        require(request.get('dependencies'), 'Pin scene dependencies')
+        for pin in request['dependencies']:
+            objects.pinned(root, pin)
+            pins.append(pin)
+    data = dict(action='layout', host=host, up='Z' if host == 'blender' else 'Y', units=units,
+                editor=editor, pins=pins, placements=placements, destination=destination, revision=plan['revision'])
+    payload = json.dumps(data, sort_keys=True, separators=(',', ':'))
+    fingerprint = workshop.sha256(payload.encode()).hexdigest()
+    require(request.get('reviewed', fingerprint) == fingerprint, 'Review stale layout')
+    issues = []
+    if 'observations' in request:
+        obs = request['observations']
+        objects.pinned(root, request.get('candidate'), 'saved candidate')
+        if request['candidate']['path'] != destination or request.get('reviewed') != fingerprint:
+            issues.append('review')
+        for key in ('support', 'clearance', 'navigation', 'visibility', 'shadows', 'reflections'):
+            if obs.get(key) is not True:
+                issues.append(key)
+        if obs.get('baked') not in ('current', 'dynamic'):
+            issues.append('rebake')
+        if obs.get('method') not in ('simulation', 'surface-probes'):
+            issues.append('physical inspection')
+        if type(obs.get('penetration')) not in (int, float) or obs['penetration'] != 0:
+            issues.append('penetration')
+    else:
+        require(not path.exists(), 'Choose a new layout scene')
+        issues.append('inspect saved layout')
+    return dict(data, digest=fingerprint, payload=payload, ready=not issues, issues=issues, promoted=False)
+
+
+OBJECT_OPERATIONS['layout'] = layout

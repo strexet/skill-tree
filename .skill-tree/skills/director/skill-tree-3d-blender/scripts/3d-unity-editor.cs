@@ -14,11 +14,13 @@ using Object = UnityEngine.Object;
 public static class SkillTreeSceneEdit
 {
     [Serializable] class Pin { public string path, sha256; }
+    [Serializable] class Placement { public string occurrence; public float[] origin, target; }
     [Serializable] class Job
     {
         public string action, occurrence, donor, destination, editor;
         public float[] origin, target;
         public Pin[] pins;
+        public Placement[] placements;
         public string[] resolve;
     }
 
@@ -112,6 +114,28 @@ public static class SkillTreeSceneEdit
         var roots = scene.GetRootGameObjects();
         try
         {
+            if (job.action == "layout")
+            {
+                var all = roots.SelectMany(root => root.GetComponentsInChildren<Transform>(true))
+                               .ToDictionary(t => Id(t.gameObject));
+                var selected = job.placements.Select(p => all[p.occurrence]).ToHashSet();
+                foreach (var t in selected)
+                    for (var parent = t.parent; parent; parent = parent.parent)
+                        Require(!selected.Contains(parent), "Select independent hierarchies");
+                foreach (var p in job.placements)
+                    Require(Vector3.Distance(all[p.occurrence].position, Point(p.origin)) < .00001f, "Stale placement");
+                foreach (var p in job.placements)
+                {
+                    var t = all[p.occurrence];
+                    t.position = Point(p.target);
+                    if (PrefabUtility.IsPartOfPrefabInstance(t))
+                        PrefabUtility.RecordPrefabInstancePropertyModifications(t);
+                    Require(Vector3.Distance(t.position, Point(p.target)) < .00001f, "Unresolved parent transform");
+                }
+                Check(job);
+                Require(EditorSceneManager.SaveScene(scene, job.destination, true), "Cannot save layout");
+                return;
+            }
             var source = roots.Single(o => Id(o) == job.occurrence);
             Require(Vector3.Distance(source.transform.position, Point(job.origin)) < .00001f, "Stale placement");
             GameObject target = null;
