@@ -13,7 +13,7 @@ Flavor: general. Static compatibility only; execution remains unqualified.
     "ui": []
   },
   "gaps": [],
-  "instruction_profile_id": "a6c0536e2fc9a6e9631b58eba826a5b4c530ac6476bebafe46c79447097dee38",
+  "instruction_profile_id": "f01d3aa80d4fd0fe10d23a2f1a6207d7e32498a122d7776680579e71d345a733",
   "recipes": {
     "creature-catalog-closeout-package": {
       "argv": [
@@ -164,6 +164,19 @@ Flavor: general. Static compatibility only; execution remains unqualified.
       "lane": "unit",
       "qualification": "owner-declared static recipe; runner unqualified"
     },
+    "script-test-feedback": {
+      "argv": [
+        "npm",
+        "run",
+        "test:feedback"
+      ],
+      "command_digest": "d8a83ef6d2a6408106bf37d46a413b88bbfff126f37bad39202a896c872b652d",
+      "input_paths": [
+        "package.json"
+      ],
+      "lane": "unit",
+      "qualification": "static-recipe; runner unqualified"
+    },
     "script-test-node": {
       "argv": [
         "npm",
@@ -196,7 +209,7 @@ Flavor: general. Static compatibility only; execution remains unqualified.
       "lane": "static"
     }
   },
-  "source_version": "1.0.4",
+  "source_version": "1.0.5",
   "worktree_environment": {
     "exclusive_resources": [],
     "isolated_directories": [],

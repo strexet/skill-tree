@@ -180,12 +180,21 @@ def insert_object(root, plan, directory, images, pixels, sources):
         left, right = min(left, len(row) - len(row.lstrip(b"\x00"))), max(right, len(row.rstrip(b"\x00")))
     top = rows[0]
     width, height = right - left, rows[-1] - top + 1
+    base_channels = images.PIXEL_CHANNELS[base["pixel_format"]]
+    result = bytearray(base["pixels"])
+    stamp(result, base_channels, canvas, source, channels, alpha, (left, top, width, height),
+          placement, permitted, occlusion, sources)
+    return image_file(root, directory, "donor-composite", pixels.encode_png(base, canvas, result, base_channels, images), sources)
+
+
+def stamp(result, base_channels, canvas, source, channels, alpha, crop, placement, permitted, occlusion, sources):
+    left, top, width, height = crop
+    source_w = source['size'][0]
     rotation = placement["rotation"]
     rw, rh = (height, width) if rotation in (90, 270) else (width, height)
     x0, y0 = placement["origin"]
     out_w, out_h = placement["size"]
-    base_channels = images.PIXEL_CHANNELS[base["pixel_format"]]
-    result = bytearray(base["pixels"])
+    sources.require(0 <= x0 <= canvas[0]-out_w and 0 <= y0 <= canvas[1]-out_h, 'Placement would clip')
     visible = 0
     for y in range(out_h):
         for x in range(out_w):
@@ -195,7 +204,7 @@ def insert_object(root, plan, directory, images, pixels, sources):
             j = (y0 + y) * canvas[0] + x0 + x
             if not weight or (occlusion is not None and occlusion[j]):
                 continue
-            sources.require(permitted[j], "Visible donor pixels spill outside the approved destination")
+            sources.require(permitted[j], "Visible donor pixels spill outside the approved destination scope")
             visible += 1
             offset = j * base_channels
             original = result[offset:offset + base_channels]
@@ -208,7 +217,7 @@ def insert_object(root, plan, directory, images, pixels, sources):
             if base_channels == 4:
                 result[offset + 3] = (denominator + 127) // 255
     sources.require(visible, "The placed donor is fully transparent or occluded")
-    return image_file(root, directory, "donor-composite", pixels.encode_png(base, canvas, result, base_channels, images), sources)
+
 
 
 def repair_input(root, path, plan, attempt, provider, sources):
@@ -762,3 +771,217 @@ def repair_drawing(root, task, frame, view, revision, load, sources, *, planning
     result = operate(root, dict(action="compose", edit=revision, plan=planned["file"], **inputs), modules, sources)
     require(result["protection"]["preserved"], "Protected samples changed")
     return result
+
+
+def object_repair(root, request, load, objects):
+    """Assemble a clean site and destination effects without changing the registered revision."""
+    sources, pixels, images = (load('2d-'+k) for k in ('sources', 'pixels', 'images'))
+    require = sources.require
+    require(set(request) <= {'step', 'source', 'old', 'plate', 'reconstruction', 'new', 'effect', 'allow',
+                             'foreground', 'lock', 'conflicts', 'shared', 'reviewed', 'reference', 'probes'},
+            'Unknown repair option')
+    conflicts = request.get('conflicts', [])
+    objects.names(conflicts)
+    require(not conflicts, 'Resolve placement conflicts before repair: ' + ', '.join(conflicts))
+    shared = objects.names(request.get('shared', []))
+    require(shared == objects.names(request.get('reviewed', [])), 'Review all shared lighting dependencies')
+    objects.pinned(root, request.get('source'))
+    facts, base = pixels.exact_input(root, request['source'], 'source', images, sources)
+    require(base['pixel_format'] == 'rgba', 'Use native RGBA for a repair')
+    size = base['size']
+    n = size[0]*size[1]
+
+    def read(key):
+        objects.pinned(root, request.get(key), key)
+        meta, image = pixels.exact_input(root, request[key], key, images, sources)
+        pixels.check_representation(facts, meta, key, sources)
+        require(image['size'] == size, 'Match the native frame')
+        return image
+
+    def mask(key):
+        if key not in request:
+            return bytes(n)
+        objects.pinned(root, request[key], key)
+        return pixels.read_mask(root, request[key], key, size, images, sources)[1]
+
+    old, new, allowed, locked, foreground = map(mask, ('old', 'new', 'allow', 'lock', 'foreground'))
+    require(any(old) or any(new), 'Supply repair coverage')
+    for i, (a, b) in enumerate(zip(old, new)):
+        if a or b:
+            require(allowed[i], 'Review and expand the permission mask before repair')
+            require(not (locked[i] or foreground[i]), 'Coverage intersects protected pixels')
+    scope = dict(canvas=size, base_offset=[0, 0])
+    patch = 'plate' if 'plate' in request else 'reconstruction'
+    current = base
+    for coverage, key in [(old, patch), (new, 'effect')]:
+        if any(coverage):
+            data = pixels.composite(current, read(key), scope, coverage, None, [0, 0, *size, 0, 0], 4)
+            current = dict(base, pixels=data)
+    result = current['pixels']
+
+    def differs(data, i):
+        return result[4*i:4*i+4] != data[4*i:4*i+4]
+
+    probes = request.get('probes', {})
+    require(isinstance(probes, dict) and (not probes or 'reference' in request), 'Pin an expected comparison')
+    if 'reference' in request:
+        reference = read('reference')['pixels']
+        for key, indices in probes.items():
+            require(key in ('contact', 'reflection', 'seam', 'lighting') and isinstance(indices, list) and indices
+                    and all(type(i) == int and 0 <= i < n for i in indices), 'Select native probe indices')
+            require(not any(differs(reference, i) for i in indices), 'Review remaining ' + key + ' mismatch')
+        require(result == reference, 'Review residual differences with the expected frame')
+    outside = sum(differs(base['pixels'], i) for i in range(n) if not (old[i] or new[i]))
+    require(not outside, 'Unexpected changes outside the repair')
+    return dict(request=request, outside=outside, promoted=False, method=patch if any(old) else 'effect',
+                review='reference matched' if 'reference' in request else 'inspect lighting and seams',
+                output=pixels.object_export(root, load, base, result, 'repair'))
+
+
+OBJECT_OPERATIONS = {'repair': object_repair}
+
+
+def edit_objects(root, request, load, objects):
+    """Assemble from immutable donors before offering an isolated revision for review."""
+    sources, pixels, images = (load('2d-'+k) for k in ('sources', 'pixels', 'images'))
+    require = sources.require
+    require(set(request) <= {'step', 'intent', 'manifest', 'plate', 'donors', 'order', 'approved',
+                             'allow', 'lock', 'foreground', 'shared'}, 'Use a separate transform or redraw preview')
+    intent = request.get('intent')
+    require(isinstance(intent, dict) and intent.get('step', 'plan') == 'plan', 'Supply a placement intent')
+    plan = objects.operate(root, intent)
+    edits = plan['edits']
+    grouped = len(edits) > 1 or edits[0]['action'] == 'rearrange'
+    require(not objects.names(request.get('shared', [])), 'Resolve shared shadows in a joint repair')
+    if grouped:
+        require(all(e['action'] == 'rearrange' for e in edits)
+                and {e['id'] for e in edits} == {e['with'] for e in edits},
+                'Select a complete swap or cycle of distinct occurrences')
+        require(not any(e['effects'] for e in edits), 'Resolve shared effects before the group placement')
+    require(all(e['exact'] for e in edits), 'Review resampling or redraw separately')
+    inventory = {o['id']: o for o in plan['objects']}
+    order = request.get('order')
+    require(objects.names(order) == inventory.keys(), 'Review a complete depth order')
+    links = []
+
+    def linked(pin):
+        objects.pinned(root, pin, 'object input')
+        file = {k: pin[k] for k in ('path', 'sha256')}
+        if file not in links:
+            links.append(file)
+        return file
+
+    facts, base = pixels.exact_input(root, plan['source'], 'source', images, sources)
+    require(facts['pixel_format'] == 'rgba', 'Use a native RGBA frame')
+    width, height = size = base['size']
+    n = width*height
+
+    def image(pin, label):
+        meta, data = pixels.exact_input(root, linked(pin), label, images, sources)
+        pixels.check_representation(facts, meta, label, sources)
+        return data
+
+    def mask(pin, canvas=size):
+        return pixels.read_mask(root, linked(pin), 'object mask', canvas, images, sources)[1]
+
+    allow = mask(request.get('allow'))
+    foreground = mask(request['foreground']) if 'foreground' in request else bytes(n)
+    locks = mask(request['lock']) if 'lock' in request else bytes(n)
+    require(set(foreground) <= {0, 255}, 'Use an opaque foreground mask')
+    permitted = bytes(a if not lock else 0 for a, lock in zip(allow, locks))
+    if 'manifest' in request:
+        require(not {'donors', 'plate'}.intersection(request), 'Select one source for layers')
+        saved = sources.layers(root, dict(step='layers', manifest=linked(request['manifest'])), load, objects)
+        require(saved['exact'] and saved['source']['sha256'] == facts['sha256']
+                and saved['revision'] == plan['revision'], 'Select the original verified composition')
+        rows, plate = saved['layers'], saved['plate']
+        require(saved['order'] == order, 'Resolve shared effects or changed layer order before editing')
+    else:
+        rows, plate = request.get('donors'), request.get('plate')
+    require(isinstance(rows, list) and all(isinstance(row, dict) for row in rows), 'Select pinned donors')
+    require(objects.names([row.get('id') for row in rows]) == inventory.keys(), 'Match donors to occurrences')
+    donors = {}
+    for row in rows:
+        key = row['id']
+        asset = image(row.get('image'), 'donor')
+        w, h = asset['size']
+        x, y = objects.vector(row.get('at'), 2, 'donor origin', True)
+        ax, ay = objects.vector(row.get('anchor'), 2, 'donor anchor', True)
+        require([x+ax, y+ay] == inventory[key]['anchor'] and [w, h] == inventory[key]['size']
+                and 0 <= x <= width-w and 0 <= y <= height-h and 0 <= ax < w and 0 <= ay < h,
+                'Match source anchor and donor bounds')
+        alpha = asset['pixels'][3::4]
+        if 'mask' in row:
+            alpha = bytes((a*b+127)//255 for a, b in zip(alpha, mask(row['mask'], [w, h])))
+        require(any(alpha), 'Select a visible donor')
+        if 'manifest' not in request:
+            require(set(alpha) <= {0, 255}, 'Separate mixed edge reconstruction from an exact move')
+            for i, a in enumerate(alpha):
+                j = (y+i//w)*width+x+i%w
+                if a and not foreground[j]:
+                    require(asset['pixels'][4*i:4*i+4] == base['pixels'][4*j:4*j+4], 'Donor differs from source')
+        donors[key] = (asset, alpha, ax, ay)
+    cleanup = bytearray(n)
+    placements = []
+    for edit in edits:
+        key = edit['id']
+        original, alpha, ax, ay = donors[key]
+        w, h = original['size']
+        if edit['action'] != 'copy':
+            x, y = edit['origin']
+            for i, a in enumerate(alpha):
+                j = (y-ay+i//w)*width+x-ax+i%w
+                if a and not foreground[j]:
+                    require(permitted[j], 'Cleanup outside scope')
+                    cleanup[j] = 255
+        if edit['action'] == 'delete':
+            continue
+        donor = key
+        if edit['action'] == 'replace':
+            donor = edit['with']
+            pin = next(r['image'] for r in rows if r['id'] == donor)
+            require(pin['sha256'] in objects.names(request.get('approved', [])), 'Replacement needs donor approval')
+        asset, alpha, ax, ay = donors[donor]
+        x, y = edit['target']
+        placements.append((order.index(key), donor, [x-ax, y-ay]))
+    if grouped:
+        moving = {key for _, key, _ in placements}
+        # Restore the union once. Rebuild untouched layers only where the union intersects them.
+        for _, key, (x, y) in placements:
+            asset, alpha, _, _ = donors[key]
+            w, h = asset['size']
+            require(0 <= x <= width-w and 0 <= y <= height-h, 'Placement would clip')
+            for i, a in enumerate(alpha):
+                j = (y+i//w)*width+x+i%w
+                if a and not foreground[j]:
+                    require(permitted[j], 'Placement outside scope')
+                    cleanup[j] = 255
+        for key in inventory.keys() - moving:
+            asset, alpha, ax, ay = donors[key]
+            x, y = inventory[key]['anchor']
+            w = asset['size'][0]
+            cut = bytes(a if cleanup[(y-ay+i//w)*width+x-ax+i%w] else 0 for i, a in enumerate(alpha))
+            if any(cut):
+                donors[key] = (asset, cut, ax, ay)
+                placements.append((order.index(key), key, [x-ax, y-ay]))
+    if any(cleanup):
+        background = image(plate, 'clean plate')
+        require(background['size'] == size, 'Match the original plate')
+        result = pixels.composite(base, background, dict(canvas=size, base_offset=[0, 0]),
+                                  cleanup, None, [0, 0, width, height, 0, 0], 4)
+    else:
+        result = bytearray(base['pixels'])
+    for _, key, origin in sorted(placements):
+        asset, alpha, _, _ = donors[key]
+        stamp(result, 4, size, asset, 4, alpha, (0, 0, *asset['size']),
+              dict(origin=origin, size=asset['size'], rotation=0), permitted, foreground, sources)
+    output = pixels.object_export(root, load, base, result, 'placement')
+    record = sources.local_path(root, sources.INDEX + '/objects/' + objects.digest(request) + '.json', 'provenance')
+    sources.publish_record(record, request)
+    preview = dict(step='preview', intent=intent, order=order, links=links,
+                   outputs=[output, sources.file_pin(root, record.relative_to(root).as_posix(), 'provenance')])
+    review = objects.operate(root, preview)
+    return dict(preview=preview, digest=review['digest'], output=output, promoted=False, bounds=review['bounds'])
+
+
+OBJECT_OPERATIONS['edit'] = edit_objects

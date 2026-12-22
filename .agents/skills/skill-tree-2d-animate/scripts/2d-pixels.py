@@ -331,3 +331,85 @@ def mask_overlay(samples, canvas, images, color=(255, 64, 32)):
     for channel, intensity in enumerate((*color, 176)):
         layer[channel::4] = samples.translate(bytes.maketrans(b"\xff", bytes([intensity])))
     return encode_png({"pixel_format": "rgba", "color_chunks": {}}, canvas, layer, 4, images)
+
+
+def object_export(root, load, base, data, name, gray=False):
+    """Write a content-addressed PNG and verify decoded native samples before returning a pin."""
+    sources, images = load('2d-sources'), load('2d-images')
+    folder = sources.local_path(root, sources.INDEX + '/objects', 'object candidates')
+    fmt = dict(base, pixel_format='gray', color_chunks={}) if gray else base
+    encoded = encode_png(fmt, base['size'], data, 1 if gray else 4, images)
+    saved = load('2d-edit-candidate').image_file(root, folder, name, encoded, sources)
+    _, reopened = exact_input(root, saved, name, images, sources)
+    sources.require(reopened['pixels'] == data and reopened['size'] == base['size'], 'Native samples changed')
+    return saved
+
+
+def extract(root, request, load, objects):
+    sources, images = load('2d-sources'), load('2d-images')
+    require = sources.require
+    require(set(request) <= {'step', 'source', 'shapes', 'mask', 'reference', 'scope', 'add', 'erase',
+                             'foreground', 'shadow', 'exact', 'hidden', 'refinement'}, 'Unknown extraction option')
+    objects.pinned(root, request.get('source'))
+    _, base = exact_input(root, request['source'], 'source', images, sources)
+    require(base['pixel_format'] in ('rgb24', 'rgba'), 'Use an RGB or RGBA still')
+    size = base['size']
+    n = size[0]*size[1]
+
+    def matte(key):
+        objects.pinned(root, request[key], key)
+        return read_mask(root, request[key], key, size, images, sources)[1]
+
+    def shapes(key):
+        return raster_regions(request.get(key, []), size, sources).to_bytes(n, 'little')
+
+    require(('mask' in request) != ('shapes' in request), 'Propose one native matte or region')
+    mask = bytearray(matte('mask') if 'mask' in request else shapes('shapes'))
+    scope = matte('scope') if 'scope' in request else bytes([255])*n
+    if 'refinement' in request:
+        require('scope' in request, 'Limit refinement to an approved scope')
+        refined = matte('refinement')
+        for i, allowed in enumerate(scope):
+            if allowed:
+                mask[i] = refined[i]
+    add, erase = shapes('add'), shapes('erase')
+    hidden = matte('foreground') if 'foreground' in request else bytes(n)
+    shadow = matte('shadow') if 'shadow' in request else bytes(n)
+    occluded = effects = 0
+    for i in range(n):
+        if add[i] or erase[i]:
+            require(scope[i] and not (add[i] and erase[i]), 'Resolve conflicting or unauthorized correction')
+            mask[i] = add[i]
+        if mask[i] and (hidden[i] or shadow[i]):
+            occluded += int(bool(hidden[i]))
+            effects += int(bool(shadow[i]))
+            mask[i] = 0
+    ref = matte('reference') if 'reference' in request else None
+    missed = sum(a == 255 and b != 255 for a, b in zip(ref, mask)) if ref is not None else None
+    excess = sum(a == 0 and b > 0 for a, b in zip(ref, mask)) if ref is not None else None
+    mixed = sum(0 < a < 255 for a in mask)
+    exact = bool(mask == ref and any(mask) and not mixed and not occluded and not request.get('hidden'))
+    remedy = 'Use contour correction, another view or scoped reconstruction'
+    require(not request.get('exact') or exact, remedy)
+    cutout = bytearray(4*n)
+    dark, light = bytearray(b'\0\0\0\xff'*n), bytearray(b'\xff'*4*n)
+    channels = images.PIXEL_CHANNELS[base['pixel_format']]
+    for i, alpha in enumerate(mask):
+        if not alpha:
+            continue
+        j = i*channels
+        color = base['pixels'][j:j+channels]
+        require(channels == 3 or color[3] == 255, 'Use original layers for translucent source pixels')
+        rgba = color[:3]+bytes([alpha])
+        cutout[i*4:i*4+4] = rgba
+        for canvas in (dark, light):
+            sources.over_rgba(canvas, i*4, rgba)
+    result = dict(source=request['source'], selection=request, exact=exact, missed=missed, excess=excess,
+                  core=mask.count(255), inferred=mixed, hidden=occluded, shadow=effects,
+                  hidden_unknown=bool(request.get('hidden')), next_action=None if exact else remedy)
+    for name, data in [('cutout', cutout), ('light', light), ('dark', dark), ('mask', mask)]:
+        result[name] = object_export(root, load, dict(base, pixel_format='rgba'), data, name, name == 'mask')
+    return result
+
+
+OBJECT_OPERATIONS = {'extract': extract}

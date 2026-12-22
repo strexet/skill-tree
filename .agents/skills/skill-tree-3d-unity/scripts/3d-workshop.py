@@ -687,3 +687,100 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def scene_inventory(root, request, objects, workshop):
+    """Read an immutable export. Keep the host occurrence key distinct from its display name."""
+    def read(pin):
+        record = read_record(objects.pinned(root, pin, 'inventory'), 'scene inventory')
+        require(record.get('host') in ('blender', 'unity'), 'Open the editable scene in Blender or Unity')
+        objects.pinned(root, record.get('source'), 'scene source')
+        return record, objects.inventory(record.get('objects'), 3)
+
+    objects.pinned(root, request.get('source'))
+    record, rows = read(request.get('inventory'))
+    require(objects.text(request.get('revision')) and record.get('revision') == request['revision']
+            and record['source'] == request['source'], 'Refresh stale scene inventory')
+    selected = objects.select(rows, request.get('select'), 3)
+    owners, contents = {}, {}
+    children = {key: [] for key in rows}
+    for key, row in rows.items():
+        require(objects.text(row.get('asset')), 'Identify the original asset')
+        objects.vector(row.get('rotation'), 4, 'rotation quaternion')
+        objects.vector(row.get('scale'), 3, 'scale')
+        for field in ('attachments', 'consumers'):
+            objects.names(row.get(field, []))
+        parent = row.get('parent')
+        if parent is not None:
+            require(parent in rows, 'Reopen the missing parent')
+            children[parent].append(key)
+        seen = {key}
+        while parent is not None:
+            require(parent in rows and parent not in seen, 'Resolve the parent hierarchy')
+            seen.add(parent)
+            parent = rows[parent].get('parent')
+        resources = row.get('resources')
+        require(isinstance(resources, dict), 'Identify resource ownership')
+        for kind, resource in resources.items():
+            require(objects.text(kind) and isinstance(resource, dict) and objects.text(resource.get('id'))
+                    and objects.text(resource.get('content')), 'Supply resource identity and content')
+            identity = resource['id']
+            require(contents.setdefault((kind, identity), resource['content']) == resource['content'],
+                    'Refresh conflicting shared resource data')
+            owners.setdefault(kind, {}).setdefault(identity, []).append(key)
+    subtree = [selected['id']]
+    incoming = set()
+    for key in subtree:
+        require(not rows[key].get('joined'), 'Open the source with separate geometry')
+        require(not rows[key].get('unsupported'), 'Choose an editable occurrence or open the source asset')
+        subtree.extend(sorted(children[key]))
+        incoming.update(rows[key].get('consumers', []))
+    changes, uncertain = {}, []
+    if 'previous' in request:
+        previous, before = read(request['previous'])
+        require(previous['host'] == record['host'], 'Compare exports from the same authoring host')
+        uncertain = sorted(rows.keys() ^ before.keys())
+        fields = {'name': ('label',), 'transform': ('anchor', 'parent', 'rotation', 'scale'),
+                  'resources': ('asset', 'resources'), 'relationships': ('attachments', 'consumers')}
+        for key in rows.keys() & before.keys():
+            old, new = before[key], rows[key]
+            changed = [kind for kind, names in fields.items() if any(old.get(k) != new.get(k) for k in names)]
+            if old['asset'] != new['asset']:
+                uncertain.append(key)
+            if changed:
+                changes[key] = changed
+    return dict(inventory=request['inventory'], source=request['source'], revision=request['revision'],
+                host=record['host'], occurrence=selected['id'], objects=list(rows.values()), children=children,
+                subtree=subtree, incoming=sorted(incoming), owners=owners, changes=changes, uncertain=sorted(uncertain))
+
+
+OBJECT_OPERATIONS = {'inventory': scene_inventory}
+
+
+def blender_job(root, request, objects, workshop):
+    require(set(request) <= {'step', 'schema', 'intent', 'space', 'ownership', 'incoming', 'remap', 'reviewed'},
+            'Unknown Blender option')
+    intent = request.get('intent')
+    require(isinstance(intent, dict) and intent.get('step', 'plan') == 'plan', 'Supply scene intent')
+    plan = objects.operate(root, intent, scene=True)
+    require(plan['source']['path'].endswith('.blend'), 'Open the editable Blender source')
+    require(len(plan['edits']) == 1 and plan['edits'][0]['action'] != 'rearrange'
+            and plan['edits'][0]['exact'], 'Use one exact scene operation')
+    space = request.get('space')
+    require(space in ('world', 'parent'), 'Specify world or parent space')
+    ownership = request.get('ownership')
+    require(isinstance(ownership, dict) and ownership.keys() == {'mesh', 'material', 'animation'}
+            and all(v in ('linked', 'independent') for v in ownership.values()), 'Specify resource ownership')
+    remap = request.get('remap', {})
+    incoming = objects.names(request.get('incoming', []))
+    action = plan['edits'][0]['action']
+    require(isinstance(remap, dict) and set(remap) == incoming
+            and all((v is None and action == 'delete') or (objects.text(v) and action == 'replace')
+                    for v in remap.values()), 'Resolve every incoming consumer')
+    job = dict(plan=plan, space=space, ownership=ownership, remap=remap, promoted=False)
+    fingerprint = digest(job)
+    require(request.get('reviewed', fingerprint) == fingerprint, 'Repeat Blender review')
+    return dict(job, digest=fingerprint)
+
+
+OBJECT_OPERATIONS['blender'] = blender_job

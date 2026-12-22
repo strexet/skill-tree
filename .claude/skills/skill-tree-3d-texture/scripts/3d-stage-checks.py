@@ -861,3 +861,140 @@ def evaluate_managed(root, packet, candidate, report, workshop):
                                              observations, tolerance))
         outcome["result"] = "pass" if passed else "fail"
     return outcomes, pins
+
+
+def unity_job(root, request, objects, workshop):
+    require = workshop.require
+    require(set(request) == {'schema', 'step', 'intent', 'version', 'packages', 'dependencies',
+                             'destination', 'incoming', 'resolve'}, 'Provide a complete Unity edit')
+    intent = request['intent']
+    require(isinstance(intent, dict) and intent.get('step', 'plan') == 'plan', 'Supply Unity placement intent')
+    plan = objects.operate(root, intent, scene=True)
+    require(len(plan['edits']) == 1, 'Select one Unity edit')
+    edit = plan['edits'][0]
+    require(edit['exact'] and edit['action'] != 'rearrange', 'Select one exact Unity action')
+    source = plan['source']['path']
+    destination = request['destination']
+    require(all(objects.text(p) and p.startswith('Assets/') and p.endswith('.unity')
+                and workshop.rooted(root, p).is_relative_to(root/'Assets') for p in (source, destination))
+            and not (root/destination).exists() and not (root/(destination+'.meta')).exists(),
+            'Choose a new isolated scene destination')
+    require(isinstance(request['dependencies'], list) and request['dependencies'], 'Pin prefab dependencies')
+    require(request['version']['path'] == 'ProjectSettings/ProjectVersion.txt'
+            and request['packages']['path'] == 'Packages/manifest.json', 'Identify the receiving Unity project')
+    pins = [plan['source'], request['version'], request['packages'], *request['dependencies']]
+    for pin in pins:
+        objects.pinned(root, pin, 'project dependency')
+    editor = (root/pins[1]['path']).read_text().splitlines()[0]
+    require(editor.startswith('m_EditorVersion: '), 'Pin an exact Unity editor')
+    incoming = objects.names(request['incoming'])
+    require(incoming == objects.names(request['resolve']) and (not incoming or edit['action'] in ('delete', 'replace')),
+            'Resolve all consumers before removal')
+    job = dict(action=edit['action'], occurrence=edit['id'], donor=edit.get('with'), destination=destination,
+               pins=pins, editor=editor.split()[1], origin=edit['origin'], target=edit.get('target'),
+               resolve=sorted(incoming), plan=plan['digest'])
+    payload = json.dumps(job, sort_keys=True, separators=(',', ':'))
+    return dict(job, payload=payload, digest=workshop.sha256(payload.encode()).hexdigest())
+
+
+OBJECT_OPERATIONS = {'unity': unity_job}
+
+
+def layout(root, request, objects, workshop):
+    require = workshop.require
+    host = request.get('host')
+    require(host in ('blender', 'unity'), 'Choose an authoring host')
+    intent = request.get('intent')
+    require(isinstance(intent, dict) and intent.get('step', 'plan') == 'plan', 'Supply a placement intent')
+    plan = objects.operate(root, intent, scene=True)
+    edits = plan['edits']
+    require(all(e['action'] == 'rearrange' and e['exact'] for e in edits)
+            and {e['id'] for e in edits} == {e['with'] for e in edits}, 'Resolve missing participants')
+    units = request.get('units_per_meter')
+    require(type(units) in (float, int) and 0 < units < 1e9, 'Declare host units per meter')
+    anchors = {item['id']: item['anchor'] for item in plan['objects']}
+    placements = []
+    for edit in sorted(edits, key=lambda e: e['id']):
+        placements.append(dict(occurrence=edit['id'], origin=edit['origin'], target=edit['target']))
+        anchors[edit['id']] = edit['target']
+    require(len({tuple(point) for point in anchors.values()}) == len(anchors), 'Conflicting final occupancy')
+    suffix = '.blend' if host == 'blender' else '.unity'
+    destination = request['destination']
+    path = workshop.rooted(root, destination)
+    require(plan['source']['path'].endswith(suffix) and destination.endswith(suffix)
+            and destination.startswith('workshop-local/' if host == 'blender' else 'Assets/'),
+            'Select an isolated host destination')
+    pins = [plan['source']]
+    editor = None
+    if host == 'unity':
+        for name in ('ProjectSettings/ProjectVersion.txt', 'Packages/manifest.json'):
+            pins.append(dict(path=name, sha256=workshop.file_hash(workshop.rooted(root, name))))
+        editor = (root/pins[1]['path']).read_text().splitlines()[0].split()[1]
+        require(request.get('dependencies'), 'Pin scene dependencies')
+        for pin in request['dependencies']:
+            objects.pinned(root, pin)
+            pins.append(pin)
+    data = dict(action='layout', host=host, up='Z' if host == 'blender' else 'Y', units=units,
+                editor=editor, pins=pins, placements=placements, destination=destination, revision=plan['revision'])
+    payload = json.dumps(data, sort_keys=True, separators=(',', ':'))
+    fingerprint = workshop.sha256(payload.encode()).hexdigest()
+    require(request.get('reviewed', fingerprint) == fingerprint, 'Review stale layout')
+    issues = []
+    if 'observations' in request:
+        obs = request['observations']
+        objects.pinned(root, request.get('candidate'), 'saved candidate')
+        if request['candidate']['path'] != destination or request.get('reviewed') != fingerprint:
+            issues.append('review')
+        for key in ('support', 'clearance', 'navigation', 'visibility', 'shadows', 'reflections'):
+            if obs.get(key) is not True:
+                issues.append(key)
+        if obs.get('baked') not in ('current', 'dynamic'):
+            issues.append('rebake')
+        if obs.get('method') not in ('simulation', 'surface-probes'):
+            issues.append('physical inspection')
+        if type(obs.get('penetration')) not in (int, float) or obs['penetration'] != 0:
+            issues.append('penetration')
+    else:
+        require(not path.exists(), 'Choose a new layout scene')
+        issues.append('inspect saved layout')
+    return dict(data, digest=fingerprint, payload=payload, ready=not issues, issues=issues, promoted=False)
+
+
+OBJECT_OPERATIONS['layout'] = layout
+
+
+def scene_study(root, request, objects, workshop):
+    """Check study coverage and artifact identity without granting native approval."""
+    require = workshop.require
+    cases = request.get('cases')
+    required = {(host, action) for host in ('blender', 'unity')
+                for action in ('move', 'copy', 'delete', 'replace', 'rearrange')}
+    require(isinstance(cases, list) and all(isinstance(row, dict) for row in cases)
+            and required <= {(row.get('host'), row.get('action')) for row in cases}, 'Missing host or action coverage')
+    for row in cases:
+        require(objects.text(row.get('version')), 'Record the actual host version')
+        for field in ('source', 'candidate', 'restored', 'original_view', 'result_view', 'restored_view', 'evidence'):
+            objects.pinned(root, row.get(field), field)
+        require(row['source']['path'] != row['candidate']['path']
+                and row['source']['sha256'] == row['restored']['sha256'], 'Source recovery failed')
+        if row.get('origin') != 'fixture':
+            suffix = '.blend' if row['host'] == 'blender' else '.unity'
+            require(row.get('origin') == row['host'] and all(row[name]['path'].endswith(suffix)
+                    for name in ('source', 'candidate')), 'Bind native artifacts to the matching host')
+            for name in ('original_view', 'result_view', 'restored_view'):
+                require((root/row[name]['path']).read_bytes().startswith(b'\x89PNG\r\n\x1a\n'), 'Supply PNG views')
+    controls = request.get('controls')
+    require(isinstance(controls, dict) and controls.keys() == {'attachment', 'consumer', 'shared', 'collision',
+            'bake', 'interruption'}, 'Retain six negative controls')
+    for key, pin in controls.items():
+        objects.pinned(root, pin, key)
+    for field in ('playback', 'play_mode', 'stale_view', 'rebaked_view'):
+        objects.pinned(root, request.get(field), field)
+    require(all(type(request.get(k)) is int and request[k] > 0 for k in ('simulation_steps', 'contacts')),
+            'Observe physics after simulation')
+    require(request['stale_view']['sha256'] != request['rebaked_view']['sha256'], 'Inspect lighting after rebake')
+    return dict(cases=len(cases), coverage=True, native=False, required='Independent host observation',
+                device_performance=None, digest=workshop.digest(request))
+
+
+OBJECT_OPERATIONS['study'] = scene_study

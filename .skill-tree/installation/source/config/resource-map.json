@@ -6,7 +6,8 @@
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
       "pending-task-intake.md": "common/references/pending-task-intake.md",
-      "validation-policy.md": "common/references/validation-policy.md"
+      "validation-policy.md": "common/references/validation-policy.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "2d-workflow.py": "common/scripts/2d-workflow.py",
@@ -48,7 +49,8 @@
       "2d-animation.py": "common/scripts/2d-animation.py",
       "2d-tracks.py": "common/scripts/2d-tracks.py",
       "2d-continuity.py": "common/scripts/2d-continuity.py",
-      "2d-playback.py": "common/scripts/2d-playback.py"
+      "2d-playback.py": "common/scripts/2d-playback.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-2d-animate": {
@@ -58,7 +60,8 @@
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
       "pending-task-intake.md": "common/references/pending-task-intake.md",
-      "validation-policy.md": "common/references/validation-policy.md"
+      "validation-policy.md": "common/references/validation-policy.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "2d-workflow.py": "common/scripts/2d-workflow.py",
@@ -100,7 +103,8 @@
       "2d-animation.py": "common/scripts/2d-animation.py",
       "2d-tracks.py": "common/scripts/2d-tracks.py",
       "2d-continuity.py": "common/scripts/2d-continuity.py",
-      "2d-playback.py": "common/scripts/2d-playback.py"
+      "2d-playback.py": "common/scripts/2d-playback.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-2d-create": {
@@ -110,7 +114,8 @@
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
       "pending-task-intake.md": "common/references/pending-task-intake.md",
-      "validation-policy.md": "common/references/validation-policy.md"
+      "validation-policy.md": "common/references/validation-policy.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "2d-workflow.py": "common/scripts/2d-workflow.py",
@@ -152,7 +157,8 @@
       "2d-animation.py": "common/scripts/2d-animation.py",
       "2d-tracks.py": "common/scripts/2d-tracks.py",
       "2d-continuity.py": "common/scripts/2d-continuity.py",
-      "2d-playback.py": "common/scripts/2d-playback.py"
+      "2d-playback.py": "common/scripts/2d-playback.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-2d-edit": {
@@ -162,7 +168,8 @@
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
       "pending-task-intake.md": "common/references/pending-task-intake.md",
-      "validation-policy.md": "common/references/validation-policy.md"
+      "validation-policy.md": "common/references/validation-policy.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "2d-workflow.py": "common/scripts/2d-workflow.py",
@@ -204,7 +211,8 @@
       "2d-animation.py": "common/scripts/2d-animation.py",
       "2d-tracks.py": "common/scripts/2d-tracks.py",
       "2d-continuity.py": "common/scripts/2d-continuity.py",
-      "2d-playback.py": "common/scripts/2d-playback.py"
+      "2d-playback.py": "common/scripts/2d-playback.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-2d-review": {
@@ -214,7 +222,8 @@
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
       "pending-task-intake.md": "common/references/pending-task-intake.md",
-      "validation-policy.md": "common/references/validation-policy.md"
+      "validation-policy.md": "common/references/validation-policy.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "2d-workflow.py": "common/scripts/2d-workflow.py",
@@ -256,7 +265,8 @@
       "2d-animation.py": "common/scripts/2d-animation.py",
       "2d-tracks.py": "common/scripts/2d-tracks.py",
       "2d-continuity.py": "common/scripts/2d-continuity.py",
-      "2d-playback.py": "common/scripts/2d-playback.py"
+      "2d-playback.py": "common/scripts/2d-playback.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-2d-stylize": {
@@ -266,7 +276,8 @@
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
       "pending-task-intake.md": "common/references/pending-task-intake.md",
-      "validation-policy.md": "common/references/validation-policy.md"
+      "validation-policy.md": "common/references/validation-policy.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "2d-workflow.py": "common/scripts/2d-workflow.py",
@@ -308,7 +319,8 @@
       "2d-animation.py": "common/scripts/2d-animation.py",
       "2d-tracks.py": "common/scripts/2d-tracks.py",
       "2d-continuity.py": "common/scripts/2d-continuity.py",
-      "2d-playback.py": "common/scripts/2d-playback.py"
+      "2d-playback.py": "common/scripts/2d-playback.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-3d": {
@@ -327,7 +339,8 @@
       "run-workspaces.md": "common/references/run-workspaces.md",
       "validation-policy.md": "common/references/validation-policy.md",
       "workflow-metadata.md": "common/references/workflow-metadata.md",
-      "3d-stages.md": "common/references/3d-stages.md"
+      "3d-stages.md": "common/references/3d-stages.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "package.json": "common/scripts/commonjs-package.json",
@@ -350,6 +363,7 @@
       "3d-stages.py": "common/scripts/3d-stages.py",
       "3d-model-providers.py": "common/scripts/3d-model-providers.py",
       "3d-provider-blender.py": "common/scripts/3d-provider-blender.py",
+      "3d-unity-editor.cs": "common/scripts/3d-unity-editor.cs",
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
@@ -361,7 +375,8 @@
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
       "3d-texture-snapshot.py": "common/scripts/3d-texture-snapshot.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
-      "3d-neutral-symmetry.py": "common/scripts/3d-neutral-symmetry.py"
+      "3d-neutral-symmetry.py": "common/scripts/3d-neutral-symmetry.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-3d-blender": {
@@ -380,7 +395,8 @@
       "run-workspaces.md": "common/references/run-workspaces.md",
       "validation-policy.md": "common/references/validation-policy.md",
       "workflow-metadata.md": "common/references/workflow-metadata.md",
-      "3d-stages.md": "common/references/3d-stages.md"
+      "3d-stages.md": "common/references/3d-stages.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "package.json": "common/scripts/commonjs-package.json",
@@ -403,6 +419,7 @@
       "3d-stages.py": "common/scripts/3d-stages.py",
       "3d-model-providers.py": "common/scripts/3d-model-providers.py",
       "3d-provider-blender.py": "common/scripts/3d-provider-blender.py",
+      "3d-unity-editor.cs": "common/scripts/3d-unity-editor.cs",
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
@@ -414,7 +431,8 @@
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
       "3d-texture-snapshot.py": "common/scripts/3d-texture-snapshot.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
-      "3d-neutral-symmetry.py": "common/scripts/3d-neutral-symmetry.py"
+      "3d-neutral-symmetry.py": "common/scripts/3d-neutral-symmetry.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-3d-motion": {
@@ -433,7 +451,8 @@
       "run-workspaces.md": "common/references/run-workspaces.md",
       "validation-policy.md": "common/references/validation-policy.md",
       "workflow-metadata.md": "common/references/workflow-metadata.md",
-      "3d-stages.md": "common/references/3d-stages.md"
+      "3d-stages.md": "common/references/3d-stages.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "package.json": "common/scripts/commonjs-package.json",
@@ -456,6 +475,7 @@
       "3d-stages.py": "common/scripts/3d-stages.py",
       "3d-model-providers.py": "common/scripts/3d-model-providers.py",
       "3d-provider-blender.py": "common/scripts/3d-provider-blender.py",
+      "3d-unity-editor.cs": "common/scripts/3d-unity-editor.cs",
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
@@ -466,7 +486,8 @@
       "3d-review/visual.py": "common/scripts/3d-review/visual.py",
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
       "3d-texture-snapshot.py": "common/scripts/3d-texture-snapshot.py",
-      "task-grouping-migration.py": "common/scripts/task-grouping-migration.py"
+      "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-3d-references": {
@@ -485,7 +506,8 @@
       "run-workspaces.md": "common/references/run-workspaces.md",
       "validation-policy.md": "common/references/validation-policy.md",
       "workflow-metadata.md": "common/references/workflow-metadata.md",
-      "3d-stages.md": "common/references/3d-stages.md"
+      "3d-stages.md": "common/references/3d-stages.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "package.json": "common/scripts/commonjs-package.json",
@@ -508,6 +530,7 @@
       "3d-stages.py": "common/scripts/3d-stages.py",
       "3d-model-providers.py": "common/scripts/3d-model-providers.py",
       "3d-provider-blender.py": "common/scripts/3d-provider-blender.py",
+      "3d-unity-editor.cs": "common/scripts/3d-unity-editor.cs",
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
@@ -518,7 +541,8 @@
       "3d-review/visual.py": "common/scripts/3d-review/visual.py",
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
       "3d-texture-snapshot.py": "common/scripts/3d-texture-snapshot.py",
-      "task-grouping-migration.py": "common/scripts/task-grouping-migration.py"
+      "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-3d-texture": {
@@ -537,7 +561,8 @@
       "run-workspaces.md": "common/references/run-workspaces.md",
       "validation-policy.md": "common/references/validation-policy.md",
       "workflow-metadata.md": "common/references/workflow-metadata.md",
-      "3d-stages.md": "common/references/3d-stages.md"
+      "3d-stages.md": "common/references/3d-stages.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "package.json": "common/scripts/commonjs-package.json",
@@ -560,6 +585,7 @@
       "3d-stages.py": "common/scripts/3d-stages.py",
       "3d-model-providers.py": "common/scripts/3d-model-providers.py",
       "3d-provider-blender.py": "common/scripts/3d-provider-blender.py",
+      "3d-unity-editor.cs": "common/scripts/3d-unity-editor.cs",
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
@@ -570,7 +596,8 @@
       "3d-review/visual.py": "common/scripts/3d-review/visual.py",
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
       "3d-texture-snapshot.py": "common/scripts/3d-texture-snapshot.py",
-      "task-grouping-migration.py": "common/scripts/task-grouping-migration.py"
+      "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-3d-unity": {
@@ -589,7 +616,8 @@
       "run-workspaces.md": "common/references/run-workspaces.md",
       "validation-policy.md": "common/references/validation-policy.md",
       "workflow-metadata.md": "common/references/workflow-metadata.md",
-      "3d-stages.md": "common/references/3d-stages.md"
+      "3d-stages.md": "common/references/3d-stages.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "package.json": "common/scripts/commonjs-package.json",
@@ -612,6 +640,7 @@
       "3d-stages.py": "common/scripts/3d-stages.py",
       "3d-model-providers.py": "common/scripts/3d-model-providers.py",
       "3d-provider-blender.py": "common/scripts/3d-provider-blender.py",
+      "3d-unity-editor.cs": "common/scripts/3d-unity-editor.cs",
       "3d-stage-checks.py": "common/scripts/3d-stage-checks.py",
       "3d-validation-rules.py": "common/scripts/3d-validation-rules.py",
       "3d-workshop.py": "common/scripts/3d-workshop.py",
@@ -622,7 +651,8 @@
       "3d-review/visual.py": "common/scripts/3d-review/visual.py",
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
       "3d-texture-snapshot.py": "common/scripts/3d-texture-snapshot.py",
-      "task-grouping-migration.py": "common/scripts/task-grouping-migration.py"
+      "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-add-pending-task": {
