@@ -944,8 +944,23 @@ function activate(){
         }
       });
     }
-    return describe(core.plan(root,source,p.flavor,request.complete?expansion(p):[],{...inherited,bridges:Object.keys(p.bridges||{}).sort(),
-      hiddenInstall:request.hiddenInstall}));
+    const planned=core.plan(root,source,p.flavor,request.complete?expansion(p):[],{...inherited,bridges:Object.keys(p.bridges||{}).sort(),
+      hiddenInstall:request.hiddenInstall});
+    const result=describe(planned);
+    if(path.join(root,'.skill-tree','.director')===observation.coordinator){
+      // A co-located Core may refresh its own block in the same file first.
+      result.overlays=Object.fromEntries(planned.delta.filter(name=>Object.hasOwn(planned.profile.bridges,name))
+        .map(name=>[name,planned.changes[name]]));
+    }
+    return result;
+  }
+  if(mode==='workspace-preview'||mode==='workspace-verify'){
+    const api=require(path.join(source,'lib/director-workspace.js'));
+    if(mode==='workspace-preview')return api.workspaceFiles(request.workspace,source,request.overlays);
+    need(accepted?.after && observed(profilePath)===accepted.after,'Missing or changed Director approval');
+    api.installDirector(request.workspace,source,[],{verify:true,
+      approvedProfile:accepted.complete?undefined:accepted.after});
+    return {};
   }
   if(mode==='old') {verifyOld();need(observed(profilePath)===accepted.before,'Original generation changed');return {};}
   if(mode==='apply'||mode==='rollback'){
@@ -1068,11 +1083,11 @@ def native_id(operation, recipient):
     return 'OP-' + str(uuid.uuid5(uuid.NAMESPACE_URL, (operation or '') + '/' + recipient))
 
 
-def native(source, mode, rec, observed, plan=None, operation=None, proof=None, last=None, *, hidden_prefix=None, complete=False):
+def native(source, mode, rec, observed, plan=None, operation=None, proof=None, last=None, *, hidden_prefix=None, complete=False, overlays=None):
     directory = job_dir(Path(observed['coordinator']),operation) if operation and mode in ('apply','rollback') else None
     operation = native_id(operation, rec['id'])
     workspace = D.director_workspace(Path(rec['root'])) if rec['kind'] == 'director' else None
-    payload = {'source': str(source), 'root': rec['root'], 'workspace': str(workspace) if workspace else None,
+    payload = {'source': str(source), 'root': rec['root'], 'workspace': str(workspace) if workspace else None, 'overlays': overlays,
                'mode': mode, 'nativeId': operation, 'complete': complete,
                'observation': observed, 'accepted': plan, 'proof': proof, 'last': last,
                'lockPin':str(D._safe_path(directory,'native-lock-'+rec['id']+'.json')) if directory else None,
@@ -1180,6 +1195,9 @@ def summary(job):
     return {'ok': True, 'operation_id': job['operation_id'], 'status': job['status'],
             'seal': job.get('seal'), 'revision': job.get('revision'), 'version': plan.get('version'),
             'archive_sha256':plan.get('sha256'), 'evidence': evidence(job),
+            **({'workspace': {'planned_writes': sum(item['before'] != item['after'] for item in plan['workspace_files']),
+                              'verified': job['status'] == 'applied' and job.get('workspace_step') == 'applied'}}
+               if 'workspace_files' in plan else {}),
             **({'excluded': plan['excluded']} if 'excluded' in plan else {}),
             'recipients': [{**{k: row[k] for k in ('id','kind','root','run_id','parent') if k in row},
                             **{k:v for k,v in plan['native'][row['id']].items()
@@ -1409,14 +1427,21 @@ def preview(root, request, *, operation=None):
             expected = release.build_package(revision,cached,fetch_timeout_seconds=timeout)['sha256']
         with package(directory, expected, revision) as (source, manifest):
             job['attempted_version'] = manifest['version']
-            plans = {}
+            plans, overlays = {}, {}
             for row in recipients:
                 recipient = row['id']
                 plan = native(source, 'preview', row, observations[recipient], hidden_prefix=hidden.get(recipient),
                               **({'complete': True} if row.get('parent', recipient) in complete else {}))
                 require((plan['flavor'] == 'director') == (recipient == 'director'), 'Unexpected receiving installation flavor')
                 migration(manifest, plan)
+                overlays.update(plan.pop('overlays', {}))
                 plans[recipient] = plan
+            workspace_files = None
+            if root.name == '.director' and launchers:
+                recipient = 'director'
+                workspace_files = native(source, 'workspace-preview', recipients[0], observations[recipient], overlays=overlays)
+                require(workspace_files and len({row['path'] for row in workspace_files}) == len(workspace_files),
+                        'Duplicate or missing Director workspace files')
             if request.get('original') is not None and not job.get('original_hold'):
                 actual = sibling('director-update-report').configure_original(root, **request['original'])
                 require(actual == job['original'], 'The original binding changed during preparation')
@@ -1424,6 +1449,9 @@ def preview(root, request, *, operation=None):
                            'original': job.get('original'), 'revision': revision, 'fetch_timeout_seconds':timeout,
                            'version': manifest['version'], 'sha256': expected, 'migrations': manifest['migrations'],
                            'native': plans, 'protected': snapshots, 'launchers': launchers}
+            if workspace_files:
+                job['plan']['workspace_files'] = workspace_files
+                workspace_view(root, job)
             if CONTROL.get():
                 director_runs = {}
                 if not standalone:
@@ -1488,7 +1516,7 @@ def live_scope(root, plan, *, rollback=False):
     require(live == expected, 'The selected registered recipients, Git owners or task queues changed')
     for filename, approved in plan['launchers'].items():
         target = Path(filename)
-        require(target.resolve(strict=True) == target and fingerprint(target) == approved,
+        require(target.resolve() == target and fingerprint(target) == approved,
                 'The dedicated Director launcher or descriptor changed')
     # Only rollback hands the verified live Git identity to the native frontier.
     return {row['id']: row for row in live}
@@ -1654,6 +1682,108 @@ def interrupted_worktree_inputs(root, job):
     return recovery
 
 
+def workspace_view(root, job):
+    """Keep the original seal. The native read guard observes only the expected side of each edit."""
+    plan = job['plan']
+    if 'workspace_files' not in plan:
+        return plan
+    workspace = D.director_workspace(root)
+    guards = dict(plan['launchers'])
+    phase = job.get('workspace_step', 'original')
+    require(phase in ('original', 'writing', 'applied', 'restoring')
+            and (job['status'] != 'applied' or phase == 'applied'), 'Invalid workspace update step')
+    require(not (root / '.setup-lock').exists(), 'Director workspace setup is active')
+    for row in plan['workspace_files']:
+        # The co-located installer guards an overlapping Core write up to its activation
+        # and after the workspace inverse. Its projected bytes are the input to this edit.
+        if row['shared'] and phase == 'original':
+            continue
+        path = D._safe_path(workspace, row['path'])
+        actual = fingerprint(path)
+        allowed = {row['before'], row['after']} if phase in ('writing', 'restoring') else {
+            row['after'] if phase == 'applied' else row['before']}
+        require(actual in allowed and (actual is None or stat.S_IMODE(path.stat().st_mode) == row['mode']),
+                'Director workspace input changed: ' + row['path'])
+        guards[str(path)] = actual
+    if phase == 'applied':
+        # Resuming admission can skip live_scope after a verified activation.
+        require(descriptor(root) == {name: guards[name] for name in plan['launchers']},
+                'The dedicated Director launcher or descriptor changed')
+    return {**plan, 'launchers': guards}
+
+
+def replace_workspace_file(workspace, row, reverse):
+    path = D._safe_path(workspace, row['path'])
+    before, after = (row['after'], row['before']) if reverse else (row['before'], row['after'])
+    data = read(path)
+    actual = digest(data) if data is not None else None
+    if actual == after:
+        return
+    require(actual == before, 'Director workspace ownership changed: ' + row['path'])
+    removed, inserted = (bytes.fromhex(row[k]) for k in (('insert', 'remove') if reverse else ('remove', 'insert')))
+    start = row['start']
+    old = data or b''
+    result = old[:start] + inserted + old[start + len(removed):]
+    require(old[start:start + len(removed)] == removed and
+            (digest(result) == after if after else result == b''), 'Invalid sealed workspace edit')
+
+    def check():
+        require(D._safe_path(workspace, row['path']) == path and read(path) == data
+                and (data is None or stat.S_IMODE(path.stat().st_mode) == row['mode']),
+                'Director workspace changed during activation: ' + row['path'])
+
+    if after is None:
+        check()
+        path.unlink()
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # A launcher must contain only SKILL.md, even after a hard process exit.
+        stage_parent = path.parent
+        if path.name == 'SKILL.md':
+            cache = D._safe_path(workspace, (D.DIRECTOR_HOME / CACHE).as_posix())
+            stage_parent = cache if cache.stat().st_dev == path.parent.stat().st_dev else path.parent.parent
+        with tempfile.TemporaryDirectory(prefix='.director-stage-', dir=stage_parent) as stage:
+            staged = Path(stage) / 'content'
+            with staged.open('xb') as stream:
+                stream.write(result)
+                os.chmod(staged, row['mode'])
+                stream.flush()
+                os.fsync(stream.fileno())
+            check()
+            if data is None:
+                os.link(staged, path)
+            else:
+                os.replace(staged, path)
+    if os.name != 'nt':
+        fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def write_workspace(root, job, *, reverse):
+    plan = job['plan']
+    if 'workspace_files' not in plan or reverse and job.get('workspace_step', 'original') == 'original':
+        return plan
+    phase = job.get('workspace_step', 'original')
+    workspace = D.director_workspace(root)
+    workspace_view(root, job)
+    if phase == 'original':
+        for row in plan['workspace_files']:
+            path = D._safe_path(workspace, row['path'])
+            require(fingerprint(path) == row['before'], 'The expected workspace input changed: ' + row['path'])
+    job['workspace_step'] = 'restoring' if reverse else 'writing'
+    persist(root, job)
+    rows = plan['workspace_files']
+    for row in reversed(rows) if reverse else rows:
+        replace_workspace_file(workspace, row, reverse)
+    job['workspace_step'] = 'original' if reverse else 'applied'
+    current = workspace_view(root, job)
+    persist(root, job)
+    return current
+
+
 def advance(root, job, *, rollback, offline):
     plan = job['plan']
     claims = job['steps']
@@ -1673,6 +1803,7 @@ def advance(root, job, *, rollback, offline):
         with package(job_dir(root, operation), plan['sha256'], plan['revision']) as (source, manifest):
             require(manifest['migrations'] == plan['migrations'] and manifest['version'] == plan['version'],
                     'The approved package migration plan changed')
+            plan = workspace_view(root, job)
             scope = live_scope(root, plan, rollback=rollback)
             # Check every recipient before the first effect. A change at a later boundary retains the earlier receipts.
             for rec in plan['recipients']:
@@ -1691,9 +1822,15 @@ def advance(root, job, *, rollback, offline):
                     require(got['last_sha256'] == claims[recipient]['last_sha256'],
                             'The retained native generation changed')
             if job['status'] == ('rolled-back' if rollback else 'applied'):
+                if not rollback and 'workspace_files' in plan:
+                    native(source, 'workspace-verify', plan['recipients'][0],
+                           current_observation(root, plan, plan['recipients'][0], claims['director']),
+                           plan['native']['director'])
                 return summary(job)
             job['status'] = 'rolling-back' if rollback else 'applying'
             persist(root, job)
+            if rollback:
+                plan = write_workspace(root, job, reverse=True)
             for rec in reversed(plan['recipients']) if rollback else plan['recipients']:
                 recipient = rec['id']
                 step = claims[recipient]
@@ -1741,6 +1878,18 @@ def advance(root, job, *, rollback, offline):
                 recipient = rec['id']
                 seen = current_observation(root, plan, rec, claims[recipient], scope[recipient] if rollback else None)
                 native(source, 'old' if rollback else 'new', rec, seen, plan['native'][recipient], operation, job['seal'])
+            if not rollback and 'workspace_files' in plan:
+                recipient = 'director'
+                try:
+                    plan = write_workspace(root, job, reverse=False)
+                    live_scope(root, plan)
+                    director = plan['recipients'][0]
+                    native(source, 'workspace-verify', director, current_observation(root, plan, director, claims['director']),
+                           plan['native']['director'])
+                    workspace_view(root, job)
+                except Exception:
+                    write_workspace(root, job, reverse=True)
+                    raise
             job['status'] = 'rolled-back' if rollback else 'applied'
             persist(root, job)
             return summary(job)
@@ -2065,6 +2214,7 @@ def drive_request(root, row, *, cancel, timeout):
     require(not cancel, 'Activation verified. Resume the admission and release of waiting workers')
     job = journal(root, operation)
     require(job['status'] == 'applied' and job['seal'] == row['seal'], 'Verify the acknowledged update')
+    workspace_view(root, job)
     for rec in job['plan']['recipients']:
         require(fingerprint(Path(rec['root'])/PROFILE) == job['plan']['native'][rec['id']]['after'],
                 'Installed profile changed before continuation')

@@ -2093,17 +2093,19 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command in RUN_COMMANDS:
         try:
-            data = json.loads(args.input.read_bytes()) if args.input else {}
+            # Admission and dispatch must describe the same request, including a one-shot pipe.
+            raw = args.input.read_bytes() if args.input else None
+            data = json.loads(raw) if raw is not None else None
             return WS.update_command(args.root, 'director', data.get('director_run_id') if isinstance(data, dict) else None,
-                                     args.command, lambda: dispatch_cli(args), reload_cli=__name__ == '__main__',
-                                     input_path=args.input)
+                                     args.command, lambda: dispatch_cli(args, data), reload_cli=__name__ == '__main__',
+                                     input_path=args.input, input_bytes=raw)
         except (ValueError, OSError) as exc:
             print(WF.dump({'ok': False, 'error': str(exc)}), end='')
             return 2
     return dispatch_cli(args)
 
 
-def dispatch_cli(args):
+def dispatch_cli(args, payload=None):
     if args.compact_receipts is not None and args.command != 'run-status':
         print(WF.dump({'ok': False, 'error': 'Only run-status accepts --compact-receipts'}), end='')
         return 2
@@ -2115,7 +2117,8 @@ def dispatch_cli(args):
             print(WF.dump(_claude_guard_settings(args.root, args.project_id)), end='')
             return 0
         _require(args.project_id is None and args.guard_binding is None, 'Use project-id and guard-binding only for the Claude Code guard')
-        payload = json.loads(args.input.read_text()) if args.input else None
+        if args.command not in RUN_COMMANDS:
+            payload = json.loads(args.input.read_text()) if args.input else None
         if args.command == 'receipt-read':
             _require(isinstance(payload, dict) and 'receipt' in payload, 'Select the original compact result')
             print(WF.read_output_receipt(payload['receipt']), end='')
