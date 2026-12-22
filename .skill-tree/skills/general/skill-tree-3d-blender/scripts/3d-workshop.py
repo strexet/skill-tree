@@ -755,3 +755,32 @@ def scene_inventory(root, request, objects, workshop):
 
 
 OBJECT_OPERATIONS = {'inventory': scene_inventory}
+
+
+def blender_job(root, request, objects, workshop):
+    require(set(request) <= {'step', 'schema', 'intent', 'space', 'ownership', 'incoming', 'remap', 'reviewed'},
+            'Unknown Blender option')
+    intent = request.get('intent')
+    require(isinstance(intent, dict) and intent.get('step', 'plan') == 'plan', 'Supply scene intent')
+    plan = objects.operate(root, intent, scene=True)
+    require(plan['source']['path'].endswith('.blend'), 'Open the editable Blender source')
+    require(len(plan['edits']) == 1 and plan['edits'][0]['action'] != 'rearrange'
+            and plan['edits'][0]['exact'], 'Use one exact scene operation')
+    space = request.get('space')
+    require(space in ('world', 'parent'), 'Specify world or parent space')
+    ownership = request.get('ownership')
+    require(isinstance(ownership, dict) and ownership.keys() == {'mesh', 'material', 'animation'}
+            and all(v in ('linked', 'independent') for v in ownership.values()), 'Specify resource ownership')
+    remap = request.get('remap', {})
+    incoming = objects.names(request.get('incoming', []))
+    action = plan['edits'][0]['action']
+    require(isinstance(remap, dict) and set(remap) == incoming
+            and all((v is None and action == 'delete') or (objects.text(v) and action == 'replace')
+                    for v in remap.values()), 'Resolve every incoming consumer')
+    job = dict(plan=plan, space=space, ownership=ownership, remap=remap, promoted=False)
+    fingerprint = digest(job)
+    require(request.get('reviewed', fingerprint) == fingerprint, 'Repeat Blender review')
+    return dict(job, digest=fingerprint)
+
+
+OBJECT_OPERATIONS['blender'] = blender_job

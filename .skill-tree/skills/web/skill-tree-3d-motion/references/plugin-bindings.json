@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "ec39f1dbdf691ec2085be8c8b860a0b1c821c96b86e8a383e4592bfa90f3f439",
+  "identity": "84e3bed5f7709ea131c82baa818ed2772c5654d9ace6616e3842d05ad60fdc9d",
   "operation": "skill-tree-3d-motion",
   "operations": {
     "skill-tree-2d": {
@@ -3862,7 +3862,7 @@
     "scripts/3d-library/inventory.py": "d4de867378916ad7124700bebdd6462af71325cdee492eb13371c3fb818cc6be",
     "scripts/3d-library/library.py": "4cec82b31b7d3be7c159a85a0d7091fa5273f4cf6a1728cc3ad7d224c8a349c3",
     "scripts/3d-model-providers.py": "abcefbf96fb74849888a3688a5f3d3d8bff396e25fc22849f365267e10b634cf",
-    "scripts/3d-provider-blender.py": "ae91c24ef30695b5c24d65b6861318edb50b3e6690876289628f26e99e6fd538",
+    "scripts/3d-provider-blender.py": "6d16f94f11ddf198ad9c4107ccd197cc59e0bc12796dcc0bbdaeada58474cd81",
     "scripts/3d-review/evidence.py": "5ac272ec3fc1b80efb6ad033b51247c2281271ed4689b9ac1df493f855f988d9",
     "scripts/3d-review/review.py": "1038e615a9671a368387dc37462d44fee96207ca3d80f3f73807ea77102114e8",
     "scripts/3d-review/visual.py": "03495e7240539b83ad853f6bf1d971b7352ef4c7ba5994df0206f989cdc6d3c7",
@@ -3870,7 +3870,7 @@
     "scripts/3d-stages.py": "9f6a037ffb09eab5b141c3cc495317571d001be9b3fabca6267c17f9fbc68fd7",
     "scripts/3d-texture-snapshot.py": "8d2e0ec890ffb405ab082d7d019aba8e6ebe175f5019f1cfcf842839be236ee6",
     "scripts/3d-validation-rules.py": "6211e365273cc57cf67da9fd3cc113b728bf581ed00b1a3456eb095db8867228",
-    "scripts/3d-workshop.py": "879a205673146c1edf90b4f20fc0f077e5856f77881046a50b6fc71da114462b",
+    "scripts/3d-workshop.py": "cbb5dda1dc15552f03c45e9ee7b0cda77d01ef3d9dcfe439302a0c307d2f20d8",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
