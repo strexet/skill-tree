@@ -193,3 +193,147 @@ def motion_exceptions(root, requirements, asset, workshop, load_pins):
                          "Overlapping bone length exception scope")
         allowed.update(pairs)
     return sorted(allowed)
+
+
+def trajectory(root, request, objects, workshop):
+    require = workshop.require
+    objects.pinned(root, request.get('source'))
+    frames, keys = request.get('frames'), request.get('keys')
+    require(all(isinstance(group, list) and all(type(i) == int for i in group)
+                and sorted(set(group)) == group for group in (frames, keys))
+            and len(keys) >= 2 and set(keys) <= set(frames)
+            and all(b-a == 1 or any(a < i < b for i in frames) for a,b in zip(keys, keys[1:])),
+            'Include key and intermediate frames')
+    moved = objects.names(request.get('moved'))
+    contacts = objects.names(request.get('contacts'))
+    require(moved and contacts <= moved, 'Declare moving parts and contact markers')
+    delta = objects.vector(request.get('offset'), 3, 'world offset')
+    if request.get('step') == 'motion':
+        require(set(request) == {'schema', 'step', 'source', 'roots', 'frames', 'keys', 'offset', 'moved', 'contacts'}
+                and objects.names(request['roots']) <= moved and request['roots'], 'Select complete motion roots')
+        return dict(review=workshop.digest(request), request=request, promoted=False)
+    objects.pinned(root, request.get('candidate'), 'saved motion')
+    before, after = request['before'], request['after']
+    require(before['clips'] and before['clips'] == after['clips'], 'Shared clip or timing changed')
+    expected = {str(f) for f in frames}
+    require(expected == before['frames'].keys() == after['frames'].keys(), 'Missing playback samples')
+    tolerance = 0.00001
+    errors = {}
+    identities = before['frames'][str(frames[0])].keys()
+    for f in sorted(expected):
+        left, right = before['frames'][f], after['frames'][f]
+        require(moved <= left.keys() == right.keys() == identities, 'Missing pose or limb identity')
+        for key in left:
+            a, b = left[key], right[key]
+            if key in contacts:
+                require(type(a.get('contact')) is bool and a['contact'] is b.get('contact'),
+                        'Unverified contact: '+key)
+            displacement = delta if key in moved else (0, 0, 0)
+            for field, n, offset in [('position', 3, displacement), ('basis', 9, [0]*9)]:
+                x, y = (objects.vector(sample.get(field), n, key) for sample in (a, b))
+                drift = max(abs(q-p-d) for p,q,d in zip(x,y,offset))
+                require(drift <= tolerance, f'Playback mismatch at {f}: {key} {field}')
+                errors[key] = max(drift, errors.get(key, 0))
+    return dict(verified=True, max_errors=errors, tolerance=tolerance, frames=frames, promoted=False)
+
+
+OBJECT_OPERATIONS = {'trajectory': trajectory, 'motion': trajectory}
+
+
+def sample_motion(request, adapter):
+    import bpy
+    scene = bpy.context.scene
+    result = dict(clips={}, frames={})
+    for obj in scene.objects:
+        action = obj.animation_data.action if obj.animation_data else None
+        if action:
+            curves = [curve for layer in action.layers for strip in layer.strips
+                      for bag in strip.channelbags for curve in bag.fcurves]
+            result['clips'][adapter['occurrence'](obj)] = dict(action=action.name, interval=list(action.frame_range),
+                curves=[[c.data_path, c.array_index, [[list(p.co), p.interpolation, list(p.handle_left),
+                        list(p.handle_right)] for p in c.keyframe_points]] for c in curves])
+    for frame in request['frames']:
+        scene.frame_set(frame)
+        graph = bpy.context.evaluated_depsgraph_get()
+        observations = {}
+        def observe(key, matrix):
+            if key in observations:
+                raise ValueError('Ambiguous motion identity')
+            observations[key] = dict(position=list(matrix.translation),
+                basis=[v for row in matrix.to_3x3() for v in row], contact=abs(matrix.translation.z) < 1e-5)
+        for obj in scene.objects:
+            if obj.get('object_edit_offset'):
+                continue
+            key = adapter['occurrence'](obj)
+            evaluated = obj.evaluated_get(graph)
+            observe(key, evaluated.matrix_world)
+            if evaluated.pose:
+                for bone in evaluated.pose.bones:
+                    observe(key+'/'+bone.name, evaluated.matrix_world @ bone.matrix)
+        result['frames'][str(frame)] = observations
+    return result
+
+
+def offset_motion(root, job, reviewed, output, receipt):
+    import bpy
+    import runpy
+    import os
+    import tempfile
+    from types import SimpleNamespace
+    adapter = runpy.run_path(str(Path(__file__).with_name('3d-provider-blender.py')))
+    workshop = adapter['sibling_workshop']()
+    objects = SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name('object-editing.py'))))
+    req = workshop.read_record(workshop.rooted(root, job), 'motion request')
+    workshop.require(req.get('step') == 'motion' and reviewed == trajectory(root, req, objects, workshop)['review'],
+                     'Refresh motion review')
+    destination = adapter['output_path'](workshop, root, output, '.blend')
+    report = adapter['output_path'](workshop, root, receipt, '.json')
+    source = objects.pinned(root, req['source'])
+    def reopen(path):
+        bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False, use_scripts=False)
+    reopen(source)
+    scene = bpy.context.scene
+    old_frame = scene.frame_current
+    roots = [o for o in scene.objects if adapter['occurrence'](o) in req['roots']]
+    workshop.require(len(roots) == len(req['roots']) and all(not o.parent and not o.library for o in roots),
+                     'Select the editable top parent and all affected attachments')
+    members = {o for parent in roots for o in [parent, *parent.children_recursive]}
+    for obj in members:
+        constraints = list(obj.constraints)
+        if obj.pose:
+            constraints.extend(c for bone in obj.pose.bones for c in bone.constraints)
+        workshop.require(all(getattr(c, 'target', None) in members for c in constraints),
+                         'Resolve world constraints or external targets')
+    before = sample_motion(req, adapter)
+    scene.frame_set(old_frame)
+    control = bpy.data.objects.new('Placement Offset', None)
+    scene.collection.objects.link(control)
+    control['object_edit_offset'] = True
+    for parent in roots:
+        parent.parent = control
+        parent.matrix_parent_inverse.identity()
+    control.location = req['offset']
+    checked = dict(req, step='trajectory', before=before, after=sample_motion(req, adapter), candidate=req['source'])
+    trajectory(root, checked, objects, workshop)
+    scene.frame_set(old_frame)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    report.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=destination.parent, suffix='.blend', delete=False) as f:
+        draft = Path(f.name)
+    try:
+        bpy.context.preferences.filepaths.save_version = 0
+        workshop.require('FINISHED' in bpy.ops.wm.save_as_mainfile(filepath=str(draft), copy=True), 'Save failed')
+        reopen(draft)
+        checked.update(after=sample_motion(req, adapter), candidate=adapter['pin'](workshop, root, draft))
+        result = trajectory(root, checked, objects, workshop)
+        os.link(draft, destination)
+        checked['candidate'] = adapter['pin'](workshop, root, destination)
+        workshop.atomic_record(report, dict(schema=1, observations=checked, review=result, version=bpy.app.version_string))
+    finally:
+        draft.unlink(missing_ok=True)
+
+
+if __name__ == '__main__':
+    import sys
+    folder, *args = sys.argv[sys.argv.index('--')+1:]
+    offset_motion(Path(folder).resolve(strict=True), *args)
