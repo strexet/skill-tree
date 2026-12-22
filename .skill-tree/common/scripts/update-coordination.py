@@ -10,6 +10,50 @@ def digest(value):
                                      separators=(',', ':'), allow_nan=False).encode()).hexdigest()
 
 
+def core_handoff(run, wf, state, tasks, claims, mine):
+    """Recognize only the idle continuations written by complete() and advance()."""
+    def ids(values, prefix='T'):
+        return (isinstance(values, list) and all(wf.valid_id(v, prefix) for v in values)
+                and len(values) == len(set(values)))
+
+    progress = state.get('task_progress', {})
+    admitted = run.get('admitted_task_ids')
+    completed = run.get('completed_ids')
+    refs = run.get('completion_refs', {})
+    delivery = run.get('delivery') or {}
+    if (not wf.valid_id(run['id'], 'WR') or run.get('current_task_id', False) is not None
+            or run.get('stop_reason') or run.get('finished_at') or run.get('director_question_hold')
+            or delivery.get('status') != 'implementation-in-progress'
+            or delivery.get('implementation') != 'in-progress' or delivery.get('order_completed')
+            or not admitted or not ids(admitted) or not ids(completed) or not isinstance(refs, dict)
+            or not all(wf.valid_id(v, 'O') for v in refs.values()) or len(set(refs.values())) != len(refs)
+            or (refs and state.get('outcome_history_recorded') is not True)
+            or not set(completed) <= refs.keys() <= set(admitted) or set(completed).intersection(claims)
+            or refs.keys() & (tasks.keys() | progress.keys())
+            or set(admitted).intersection(tasks) != mine - refs.keys()):
+        return False
+    # Another task may already have a durable candidate waiting for validation.
+    for tid, row in progress.items():
+        if tid in mine or row.get('run_id') == run['id']:
+            if tid not in mine or row.get('run_id') != run['id']:
+                return False
+
+    action, root = run.get('next_action'), run.get('root_task_id')
+    if run['phase'] == 'resume-parent':
+        return bool(refs) and action == 'Select required task or finish root'
+    if run['phase'] == 'process-required':
+        return (action == 'process-required' and root in mine and any(
+            t.get('queue') == 'Pending Queue' and t.get('root_task_id') == root
+            and t.get('relation') in ('blocker', 'subtask') for t in tasks.values()))
+    snapshot = run.get('snapshot')
+    results = run.get('processing_results')
+    if (not snapshot or not ids(snapshot) or not set(snapshot) <= refs.keys() or mine - refs.keys()
+            or not ids(run.get('pending_ids'), 'P') or not isinstance(results, list)
+            or not all(isinstance(r, dict) and ids(r.get('selected_ids'), 'P') for r in results)):
+        return False
+    return action == ('process' if wf.outstanding_followups(tasks.values(), run) else 'finish')
+
+
 def classify(state, wf, *, directors=(), publications=(), hooks=()):
     active, paused, finished, historical, holds, candidates = {}, {}, [], [], [], []
     registry = state.get('run_registry') or {}
@@ -26,11 +70,15 @@ def classify(state, wf, *, directors=(), publications=(), hooks=()):
     tasks = {item['id']: item for item in state.get('tasks', [])}
     claims = registry.get('claims', {})
     for tid, owner in claims.items():
-        if not isinstance(owner, str) or owner not in runs or tid not in runs[owner].get('admitted_task_ids', []):
+        if (not isinstance(owner, str) or owner not in runs
+                or not isinstance(runs[owner].get('admitted_task_ids'), list)
+                or tid not in runs[owner]['admitted_task_ids']):
             holds.append('Unproven reservation '+tid)
     if registry.get('resources'):
         holds.append('Exclusive resources remain reserved')
     for tid, row in progress.items():
+        if row.get('task_git_attempt'):
+            holds.append('Unsettled task commit '+tid)
         if any((slot.get('attempt') and (not slot['attempt'].get('attempt_id') or wf.pending_check_attempt(slot)))
                for slot in row.get('checks', {}).values()):
             holds.append('Outstanding validation '+tid)
@@ -114,6 +162,12 @@ def classify(state, wf, *, directors=(), publications=(), hooks=()):
                 paused[rid] = 'owner' if owner_wait else phase
             else:
                 holds.append('Unproven stop '+rid)
+        elif phase in ('resume-parent', 'process-required', 'deferred-processing'):
+            if registry and core_handoff(run, wf, state, tasks, claims, mine):
+                # An idle handoff still needs a live acknowledgement. Never grant a static exception.
+                active[rid] = 'core'
+            else:
+                holds.append('Unproven run state '+rid)
         elif (phase in ('implement', 'validate', 'awaiting-validation', 'dependencies', 'review', 'capture-findings',
                         'controller-review', 'process', 'planning', 'finish') and not run.get('finished_at')
               and not run.get('stop_reason') and delivery.get('status') not in ('merged', 'closed', 'withdrawn')):
