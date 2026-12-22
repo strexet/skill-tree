@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.4 (2026-12-22)
+
+### Fixed
+
+- A Director update now includes the parent instructions and root skill for every installed host. The update verifies the workspace even when the service is already current. Recovery preserves user notes, permissions, queue contents and existing pauses.
+- Claude Code examples open the installed Setup script and request workspace status. A Claude-only project can run both examples without Codex.
+- Director run commands accept a JSON request over a pipe or from a file. The update checkpoint uses the same request as the command.
+
+### Upgrading
+
+Use the coordinator from the verified 1.0.4 package for this upgrade. Older coordinators can report successful service updates while leaving the workspace files unchanged. Check the workspace result in the update report and run the Director verification from the parent folder. Keep the original operation journal for recovery.
+
 ## 1.0.3 (2026-12-22)
 
 ### Fixed
