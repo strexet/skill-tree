@@ -762,3 +762,71 @@ def repair_drawing(root, task, frame, view, revision, load, sources, *, planning
     result = operate(root, dict(action="compose", edit=revision, plan=planned["file"], **inputs), modules, sources)
     require(result["protection"]["preserved"], "Protected samples changed")
     return result
+
+
+def object_repair(root, request, load, objects):
+    """Assemble a clean site and destination effects without changing the registered revision."""
+    sources, pixels, images = (load('2d-'+k) for k in ('sources', 'pixels', 'images'))
+    require = sources.require
+    require(set(request) <= {'step', 'source', 'old', 'plate', 'reconstruction', 'new', 'effect', 'allow',
+                             'foreground', 'lock', 'conflicts', 'shared', 'reviewed', 'reference', 'probes'},
+            'Unknown repair option')
+    conflicts = request.get('conflicts', [])
+    objects.names(conflicts)
+    require(not conflicts, 'Resolve placement conflicts before repair: ' + ', '.join(conflicts))
+    shared = objects.names(request.get('shared', []))
+    require(shared == objects.names(request.get('reviewed', [])), 'Review all shared lighting dependencies')
+    objects.pinned(root, request.get('source'))
+    facts, base = pixels.exact_input(root, request['source'], 'source', images, sources)
+    require(base['pixel_format'] == 'rgba', 'Use native RGBA for a repair')
+    size = base['size']
+    n = size[0]*size[1]
+
+    def read(key):
+        objects.pinned(root, request.get(key), key)
+        meta, image = pixels.exact_input(root, request[key], key, images, sources)
+        pixels.check_representation(facts, meta, key, sources)
+        require(image['size'] == size, 'Match the native frame')
+        return image
+
+    def mask(key):
+        if key not in request:
+            return bytes(n)
+        objects.pinned(root, request[key], key)
+        return pixels.read_mask(root, request[key], key, size, images, sources)[1]
+
+    old, new, allowed, locked, foreground = map(mask, ('old', 'new', 'allow', 'lock', 'foreground'))
+    require(any(old) or any(new), 'Supply repair coverage')
+    for i, (a, b) in enumerate(zip(old, new)):
+        if a or b:
+            require(allowed[i], 'Review and expand the permission mask before repair')
+            require(not (locked[i] or foreground[i]), 'Coverage intersects protected pixels')
+    scope = dict(canvas=size, base_offset=[0, 0])
+    patch = 'plate' if 'plate' in request else 'reconstruction'
+    current = base
+    for coverage, key in [(old, patch), (new, 'effect')]:
+        if any(coverage):
+            data = pixels.composite(current, read(key), scope, coverage, None, [0, 0, *size, 0, 0], 4)
+            current = dict(base, pixels=data)
+    result = current['pixels']
+
+    def differs(data, i):
+        return result[4*i:4*i+4] != data[4*i:4*i+4]
+
+    probes = request.get('probes', {})
+    require(isinstance(probes, dict) and (not probes or 'reference' in request), 'Pin an expected comparison')
+    if 'reference' in request:
+        reference = read('reference')['pixels']
+        for key, indices in probes.items():
+            require(key in ('contact', 'reflection', 'seam', 'lighting') and isinstance(indices, list) and indices
+                    and all(type(i) == int and 0 <= i < n for i in indices), 'Select native probe indices')
+            require(not any(differs(reference, i) for i in indices), 'Review remaining ' + key + ' mismatch')
+        require(result == reference, 'Review residual differences with the expected frame')
+    outside = sum(differs(base['pixels'], i) for i in range(n) if not (old[i] or new[i]))
+    require(not outside, 'Unexpected changes outside the repair')
+    return dict(request=request, outside=outside, promoted=False, method=patch if any(old) else 'effect',
+                review='reference matched' if 'reference' in request else 'inspect lighting and seams',
+                output=pixels.object_export(root, load, base, result, 'repair'))
+
+
+OBJECT_OPERATIONS = {'repair': object_repair}
