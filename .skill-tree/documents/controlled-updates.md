@@ -16,6 +16,10 @@ A registered legacy worktree can contain a committed profile for a former locati
 
 Rollback restores the exact former inactive receipt for the paused worktree. The inherited receipt grants no authority to resume. Normal updates and standalone relocation keep the usual ownership checks.
 
+After a successful coordinated migration, omit `legacy` on later requests. Keep the original request, sealed plan, setup receipt and current native journal. The coordinator verifies the same linked registration, tracked commit, locator binding, queue, blocked checkpoint and reservations. The regular installer checks the current managed files. The migration permits maintenance of the registered worktree only. The updater acquires no cleanup rights and leaves the original pause and admission requirements in place.
+
+Use the latest operation ID to resume or reverse a later update. A restored installation needs the recorded inverse and the original migration evidence. Reversing the initial migration removes eligibility. Missing receipts or a changed checkpoint require inspection before another update. Retain the original evidence and resolve the original binding.
+
 ## Verify installed providers
 
 Run `node .skill-tree/bin/install.js --verify --target <path>` without provider or skill selectors to verify the operations recorded for each provider in the installed profile. A shared package is checked for every registered owner. Explicit selectors still require the requested resources. Verification leaves files unchanged. Use `--project` for direct verification of a raw Director profile.
