@@ -146,7 +146,10 @@ def classify(state, wf, *, directors=(), publications=(), hooks=()):
     reviews = {}
     for key, record in publications:
         status = record.get('status')
-        ops = record.get('operations') or {}
+        ops = record.get('operations', {})
+        if not isinstance(ops, dict) or not all(isinstance(op, dict) for op in ops.values()):
+            holds.append('Unverifiable publication operations '+key)
+            continue
         checks = (record.get('final_validation') or {}).get('attempts', {})
         if record.get('publication_id', key) != key or not re.fullmatch('[a-f0-9]{32}', key):
             holds.append('Publication identity changed '+key)

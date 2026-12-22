@@ -126,7 +126,9 @@ class IdleBoundaries(unittest.TestCase):
         self.assertTrue(updates.classify({}, wf, publications=[(self.pub, record)])['holds'])
 
     def test_mismatched_publication_receipts_are_not_evidence(self):
-        for keys, value in [(('schema',), True), (('pr_creation', 'head'), 'f'*40), (('identity', 'target_branch'), 'main'),
+        for keys, value in [(('schema',), True), (('pr_creation', 'head'), 'f'*40),
+                            (('operations',), None), (('operations',), ['x']), (('operations', 'push-first'), None),
+                            (('identity', 'target_branch'), 'main'),
                             (('pr', 'number'), 20), (('pr', 'number'), True),
                             (('authorization', 'merge'), True), (('authorization', 'pr'), False),
                             (('operations', 'create-first', 'request_digest'), ''),
