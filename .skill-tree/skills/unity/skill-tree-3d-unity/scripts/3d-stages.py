@@ -779,6 +779,10 @@ def execute(root, run, action, request):
         spec = importlib.util.spec_from_file_location("object_editing", source.with_name("object-editing.py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        for resource in (workshop, stage_checks, validation_rules, providers):
+            handler = getattr(resource, "OBJECT_OPERATIONS", {}).get(request.get("step"))
+            if handler:
+                return handler(root, request, module, workshop)
         return module.operate(root, request, scene=True)
     if action == "style":
         return project_style(root, request)
