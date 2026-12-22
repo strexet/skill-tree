@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.5 (2026-12-22)
+
+### Fixed
+
+- A coordinated update can now proceed when a registered worker pauses after recording a task result or before selecting the next task. The coordinator recognizes the matching processing and finish steps, preserves earlier pauses and requires a live acknowledgement. Unsettled commits and checks block installation.
+- Source tests isolate temporary Git indexes from inherited optional lock settings. On macOS, the runner uses the selected Apple Git directly after matching the executable version and tool directory.
+
+### Source testing
+
+Use `npm run test:feedback -- --plan` to preview a focused selection. Use `--module` for named tests or `--full` for the whole Python and Node inventory. Both languages share a bounded queue. Selected timing tests advance a controlled clock while independent timeout tests still wait for real processes. Partial runs cannot qualify a release.
+
+### Upgrading
+
+Run the coordinator from the verified 1.0.5 package when upgrading 1.0.3 or 1.0.4. Keep the operation journal until verification. A pause requested by an update ends after activation and admission checks. An existing pause remains in place.
+
 ## 1.0.4 (2026-12-22)
 
 ### Fixed
