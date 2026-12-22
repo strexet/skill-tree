@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "4a9f53e160cdf23fce522aa18fb01ad305761ed020db43c3527b0f45c7319d35",
+  "identity": "42b78f76e66d5bb792a540b787218f72dd26e7b49673aee95ecfd53e8c13448c",
   "operation": "skill-tree-director-review",
   "operations": {
     "skill-tree-2d": {
@@ -3844,7 +3844,7 @@
     "references/decision-governance.md": "cf8ddd95b8627b1f5096c2ef6d24b5b8dff64bae729d5d84b9d62ddc09606ac2",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/director-capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
-    "references/director-workflow.md": "d1e0695e6d02bfb1b61dcd808296de86897182311fddebb007184fbe5757436e",
+    "references/director-workflow.md": "d706bfb3f6d60404abe7daaeda9016625e7e82014b6fa7ede38ad4a622464b41",
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
     "references/future-workflow.md": "826c37ef0ee73394fc0fa9be4863cbf8522f1fcaf55e826d7e407ac2f3f90da5",
     "references/history-retention.md": "e1d3c3f0a876441b6fbfecaf4394ae6216cf735905205ee5549a0846fb72aedb",

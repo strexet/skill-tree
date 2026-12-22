@@ -241,10 +241,10 @@ function installDirector(workspace, source, providers, {dryRun = false, verify =
   routing.plan(canonical, previousHosts, selected, {verify});
   const names = composer.operationNames(source, "director");
   const selections = selected.flatMap(host => names.map(name => ({name, provider: host.id, rel: relativePackage(host, name)})));
-  const setup = relativePackage(selected[0], "skill-tree-director-setup") + "/scripts/director-entry.py";
+  const setup = routing.setupEntry(selected[0]);
   const descriptor = {schema: 1, kind: "director-workspace", providers: selected.map(host => host.id), setup_entry: setup};
   const entries = selected.map(host => {
-    const entry = relativePackage(host, "skill-tree-director-setup") + "/scripts/director-entry.py";
+    const entry = routing.setupEntry(host);
     const location = path.posix.join(directorFolder, entry);
     const content = launcherText(location);
     const legacy = previousLaunchers.has(relativePackage(host, launcher)) ? [
@@ -344,8 +344,7 @@ function removeDirector(workspace, source, providers, {dryRun = false} = {}) {
   const remaining = installed.filter(host => !requested.has(host.id));
   const shared = new Set(remaining.map(host => relativePackage(host, launcher)));
   const bridgeChanges = routing.plan(canonical, installed, remaining);
-  const setupEntry = host => relativePackage(host, "skill-tree-director-setup") + "/scripts/director-entry.py";
-  const descriptor = {...previous, providers:remaining.map(host => host.id), setup_entry:remaining.length ? setupEntry(remaining[0]) : null};
+  const descriptor = {...previous, providers:remaining.map(host => host.id), setup_entry:remaining.length ? routing.setupEntry(remaining[0]) : null};
   const execute = () => {
     const receipt = manager.receipt(home, true);
     if (receipt.flavor !== "director") throw Error("Director workspace has a different profile");
@@ -357,7 +356,7 @@ function removeDirector(workspace, source, providers, {dryRun = false} = {}) {
     }
     const launchers = new Set(removed.filter(host => !shared.has(relativePackage(host, launcher))).map(host => {
       const layout = home === ownedPath(canonical, legacyFolder) ? legacyFolder : directorFolder;
-      const location = path.posix.join(layout, setupEntry(host));
+      const location = path.posix.join(layout, routing.setupEntry(host));
       const expected = layout === legacyFolder ? previousLauncherText(location, layout) : launcherText(location);
       const legacy = layout === legacyFolder ? legacyLaunchers(location) : priorLaunchers(location);
       return checkLauncher(canonical, host, expected, legacy, true);

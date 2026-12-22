@@ -58,6 +58,8 @@ The controller verifies the target's first-parent history from the recorded laun
 
 ## Shared workspace entry
 
+Run the examples from the workspace root. The Claude Code examples use the installed Setup script under `.skill-tree/.director/.claude/skills`. The workspace descriptor names the default Setup entry relative to the service directory. On mixed installations another installed host may provide the default. Use the exact entry returned by the route for subsequent operations.
+
 Run the local `skill-tree-director` launcher. The menu offers project registration before setup and objective intake, status, audit, setup and `package-update` once projects are registered. The `package-update` choice uses the returned `package_update` route. The service directory is excluded from ordinary product Git staging through a local Git rule. Existing product rules retain priority.
 
 For an exact registered project read, pass `{"operation":"project-read","project_id":"site","include_menu":true}` to `project-route`. The response contains the ordinary `menu` and `route` objects. A single coordinator inspection and project discovery serve the request. The route retains all permission prerequisites. The combined form requires one exact available project and accepts only the three fields shown.
