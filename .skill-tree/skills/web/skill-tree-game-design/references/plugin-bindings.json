@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "7de8cb5168d7a33a1f4d42ebafef1f59ea483f5210acbcfc550489d276f78819",
+  "identity": "f188ad8cd79f2e7ded4a09b03f411d7244bb52789680e54f51f2d854d37c6e5f",
   "operation": "skill-tree-game-design",
   "operations": {
     "skill-tree-2d": {
@@ -3851,7 +3851,7 @@
     "references/narrative-human-playtest.md": "f6894df614f45fbdc059147ab2100d9abed8cbb9dcd37ddbc5d02f0fd4b31238",
     "references/pending-task-intake.md": "27690de0cad782bb71ba1a42d8d4e470cfa5644de545ccda82fc605e2870fd17",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    "references/project-profile.md": "cc854692f5e9f21b6de5a94f1007f0b1e845ea62547ef945d1798eac046074b0",
+    "references/project-profile.md": "1090a6bef65006679aeffc1baa1ac593156ed5d638e997dad54f2c2d6687b439",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",
     "references/web-development.md": "67bb456b2322e102e84e198ba89468159f59d05d7bed2c996d4eb97db38b1d90",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
