@@ -61,6 +61,10 @@ An automatic request seals the canonical queue before resolving related installa
 
 The report lists unrelated external checkouts, historical local or merged results and proven absent terminal copies separately. A verified historical task mirror can retain earlier completed delivery evidence. The canonical queue remains authoritative. An excluded copy keeps all local files, including any outdated execution bindings. Future execution still requires the normal admission checks. No update removes worktrees, clears claims or answers a question.
 
+An unrelated checkout can advance on the same local branch during a coordinated update. The exception applies only to excluded external worktrees without a Skill Tree owner, profile or task state. The coordinator and native installer check ancestry and reconstruct the original Git registration list. Every other byte must match the sealed digest. Existing checks still apply to receiving and historical worktrees. A branch switch, rewind, lock, missing commit or change of ownership stops the update.
+
+For an interrupted update from 1.0.5, use the original operation ID with `update-resume` or `update-cancel` from a verified 1.0.6 or later coordinator. The older seal can prove a single external advance when exactly one of the previous 16 first parents restores the recorded list. If the evidence is incomplete, retain the journal and inspect the checkouts. Never reset a third party branch to satisfy a seal.
+
 ## Request an automatic update
 
 Use the installed Director Setup entry for a registered workspace. Open the project menu first and route `package-update` to confirm the receiving projects. Keep `update-preview` for inspection and separate approval. Only an explicit instruction to install the selected release authorizes `update-request`. The command runs in the foreground. An authorized agent can submit the same JSON as a user.
