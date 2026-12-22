@@ -379,3 +379,142 @@ def prepare_observations(root, request, images, pixels, findings, sources):
                 (full["planned_calls"], full["total_bytes"]) else "full",
                 independent=sorted(independent), evidence=evidence, promotable=False,
                 fresh_checks=["target", "seam", "neighbors", "full-frame", "thumbnail", "regressions", "pixels", "owner"])
+
+
+def verify_placement(root, request, load, objects):
+    """Measure reopened samples independently of the compositor and its internal mapping."""
+    images, sources, pixels = (load('2d-'+k) for k in ('images', 'sources', 'pixels'))
+    require = sources.require
+    intent = request.get('intent')
+    require(isinstance(intent, dict) and intent.get('step', 'plan') == 'plan', 'Supply original intent')
+    plan = objects.operate(root, intent)
+    inventory = {o['id']: o for o in plan['objects']}
+    order = request.get('order')
+    require(objects.names(order) == inventory.keys(), 'Review the full depth order')
+    donors = request.get('donors')
+    require(isinstance(donors, dict) and donors.keys() == inventory.keys(), 'Supply original donor mappings')
+    issues = set()
+    reports = {key: dict(opaque=0, mixed=0, unknown=0, occluded=0, changed=0, issues=[]) for key in inventory}
+
+    def flag(issue, keys):
+        issues.add(issue)
+        for key in keys:
+            if issue not in reports[key]['issues']:
+                reports[key]['issues'].append(issue)
+
+    def image(pin):
+        objects.pinned(root, pin)
+        facts, raster = pixels.exact_input(root, pin, 'review input', images, sources)
+        require(facts['pixel_format'] == 'rgba', 'Verify native RGBA inputs')
+        return facts, raster['pixels']
+
+    def sample(data, i):
+        return data[4*i:4*i+4]
+
+    original, base = image(plan['source'])
+    observed, output = image(request.get('output'))
+    reference, expected = image(request.get('expected'))
+    require(observed['path'] != reference['path'], 'Use an independently prepared reference')
+    if request.get('actual_order') != order:
+        flag('order', order)
+    for facts in (reference, observed):
+        if facts['size'] != original['size']:
+            flag('dimensions', order)
+        if facts['color_sha256'] != original['color_sha256']:
+            flag('color', order)
+    if 'dimensions' in issues:
+        return dict(objects=reports, exact=False, issues=sorted(issues), accepted=False)
+    width, height = original['size']
+
+    def mask(name):
+        objects.pinned(root, request.get(name), name)
+        return pixels.read_mask(root, request[name], name, original['size'], images, sources)[1]
+
+    allow = mask('allow')
+    foreground = mask('foreground') if 'foreground' in request else bytes(width*height)
+    outside = different = 0
+    for i, permitted in enumerate(allow):
+        actual = sample(output, i)
+        outside += int((not permitted or foreground[i]) and actual != sample(base, i))
+        different += int(actual != sample(expected, i))
+    if outside:
+        flag('protected', order)
+    if different:
+        issues.add('reference')
+    edits = {e['id']: e for e in plan['edits']}
+    # Traverse front to back so only the topmost fully visible samples require byte identity.
+    covered = bytearray(width*height)
+    for key in reversed(order):
+        edit = edits.get(key, {})
+        action = edit.get('action')
+        if not edit.get('exact', True):
+            flag('redraw', [key])
+        placements = []
+        if action in (None, 'copy'):
+            placements.append((key, inventory[key]['anchor']))
+        if action and action != 'delete':
+            placements.append((edit['with'] if action == 'replace' else key, edit['target']))
+        if action in ('move', 'delete', 'replace', 'rearrange'):
+            x, y = map(int, inventory[key]['anchor'])
+            i = y*width+x
+            if (0 <= x < width and 0 <= y < height and sample(output, i) == sample(base, i)
+                    and sample(output, i) != sample(expected, i)):
+                flag('duplicate', [key])
+        report = reports[key]
+        for donor, target in reversed(placements):
+            row = donors[donor]
+            require(isinstance(row, dict), 'Identify the donor and local anchor')
+            meta, data = image(row.get('image'))
+            w, h = meta['size']
+            require([w, h] == inventory[donor]['size'], 'Match the native donor dimensions')
+            ax, ay = objects.vector(row.get('anchor'), 2, 'donor anchor', True)
+            x, y = int(target[0])-ax, int(target[1])-ay
+            alpha_verified = False
+            if 'reference_alpha' in row:
+                objects.pinned(root, row['reference_alpha'], 'alpha reference')
+                alpha_verified = pixels.read_mask(root, row['reference_alpha'], 'alpha', [w, h],
+                                                  images, sources)[1] == data[3::4]
+                if not alpha_verified:
+                    flag('alpha', [key])
+            if not (0 <= ax < w and 0 <= ay < h and 0 <= x <= width-w and 0 <= y <= height-h):
+                flag('clipping', [key])
+                continue
+            visible = 0
+            for i, alpha in enumerate(data[3::4]):
+                if not alpha:
+                    continue
+                j = (y+i//w)*width+x+i%w
+                if foreground[j] or covered[j] == 255:
+                    report['occluded'] += 1
+                    continue
+                visible += 1
+                actual = sample(output, j)
+                if alpha == 255 and not covered[j]:
+                    report['opaque'] += 1
+                    wanted = sample(data, i)
+                else:
+                    report['mixed'] += 1
+                    wanted = sample(expected, j)
+                    if alpha < 255 and not alpha_verified:
+                        report['unknown'] += 1
+                        flag('unknown-edge', [key])
+                if actual != wanted:
+                    report['changed'] += 1
+                    flag('missing' if actual == sample(base, j) else 'identity', [key])
+                covered[j] = max(covered[j], alpha)
+            if not visible:
+                flag('incomplete', [key])
+    visual = {}
+    if 'visual' in request:
+        visual = sources.object_record(objects.pinned(root, request['visual']).read_bytes(), 'visual review')
+        require(visual.get('image_sha256') == observed['sha256'], 'Refresh stale visual review')
+    inspected = all(visual.get(k) == 'pass' for k in
+                    ('seams', 'contacts', 'neighbors', 'prior_fixes', 'full_frame', 'display_size'))
+    decision = owner_decision(root, request, dict(candidate_sha256=observed['sha256'], revision=plan['revision']),
+                              load('2d-findings'), sources)
+    return dict(objects=reports, outside=outside, different=different, issues=sorted(issues),
+                output=request['output'], exact=not issues, visual_review=inspected, approval=decision,
+                accepted=not issues and inspected and decision['status'] == 'whole-image')
+
+
+OBJECT_OPERATIONS = {'verify': verify_placement}

@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "f9692d58477c36d8e975890bac36cafc1e32f8b4c92c43f9ff8b0e7b002eb145",
+  "identity": "8cc99a22e0312bd4d21c60e06486333a42c92ecf6387b86eceaffb116d17d526",
   "operation": "skill-tree-2d-review",
   "operations": {
     "skill-tree-2d": {
@@ -3852,7 +3852,7 @@
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",
     "scripts/2d-animation.py": "1a15c87ccfe7935cb3b3042877b77fe581f5bab218e97f56c3f9755fd300e72e",
-    "scripts/2d-art-review.py": "cb0f93b17afb974510c79644f10dd84fbb34c55af0b6c21c28aa15d19a53b422",
+    "scripts/2d-art-review.py": "02559806aa05f32508835910dc78a17c8f5ad5f6ae31b45f30f9e42cbcd26160",
     "scripts/2d-brief.py": "96f5f22c63311594e4ce9e83ad70f6861470ca2d487f05536cb8a3b7170fb3be",
     "scripts/2d-canon.py": "3e6f19f9adc5fe1b89152bbcb5e119dc7d35370a0b585a9585f3ed5d5c6b3d36",
     "scripts/2d-concepts.py": "693041f54f17f64e1f220e0f7c88d19253c5543ff2dc24941940d96020e37d40",
