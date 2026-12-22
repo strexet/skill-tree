@@ -78,6 +78,9 @@
     ],
     "1.0.4": [
       "owned-installer-refresh"
+    ],
+    "1.0.5": [
+      "owned-installer-refresh"
     ]
   }
 }
