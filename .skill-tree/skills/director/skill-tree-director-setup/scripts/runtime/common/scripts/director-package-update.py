@@ -1703,6 +1703,10 @@ def workspace_view(root, job):
         require(actual in allowed and (actual is None or stat.S_IMODE(path.stat().st_mode) == row['mode']),
                 'Director workspace input changed: ' + row['path'])
         guards[str(path)] = actual
+    if phase == 'applied':
+        # Resuming admission can skip live_scope after a verified activation.
+        require(descriptor(root) == {name: guards[name] for name in plan['launchers']},
+                'The dedicated Director launcher or descriptor changed')
     return {**plan, 'launchers': guards}
 
 
@@ -1731,7 +1735,12 @@ def replace_workspace_file(workspace, row, reverse):
         path.unlink()
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix='.director-stage-', dir=path.parent) as stage:
+        # A launcher must contain only SKILL.md, even after a hard process exit.
+        stage_parent = path.parent
+        if path.name == 'SKILL.md':
+            cache = D._safe_path(workspace, (D.DIRECTOR_HOME / CACHE).as_posix())
+            stage_parent = cache if cache.stat().st_dev == path.parent.stat().st_dev else path.parent.parent
+        with tempfile.TemporaryDirectory(prefix='.director-stage-', dir=stage_parent) as stage:
             staged = Path(stage) / 'content'
             with staged.open('xb') as stream:
                 stream.write(result)

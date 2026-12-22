@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import runpy
 import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -52,6 +53,52 @@ process.stdout.write(api.plan(r,[],[host])[0].content);"""
                             '--flavor', 'director', '--only', 'claude-code', *args],
                            capture_output=True, text=True, timeout=180)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+    def test_workspace_descriptor_is_rechecked_when_resuming_admission(self):
+        descriptor = self.service / 'workspace.json'
+        original = descriptor.read_bytes()
+        with patch.object(U, 'readmit', side_effect=ValueError('Interrupted before admission')):
+            failed = self.run_update('request', {**self.inputs, 'timeout_seconds': 0})
+        self.assertEqual(failed['status'], 'admitting', failed)
+        args = {'operation_id': failed['operation_id']}
+        descriptor.write_bytes(b'{}\n')
+        held = self.run_update('resume', args)
+        self.assertEqual(held['status'], 'admitting', held)
+        self.assertEqual(descriptor.read_bytes(), b'{}\n')
+        descriptor.write_bytes(original)
+        self.assertEqual(self.run_update('resume', args)['status'], 'completed')
+
+    def test_recover_after_process_death_installing_the_launcher(self):
+        approval = self.prepare()
+        args = {**approval, 'offline': True}
+        # Exit between atomic rename and cleanup. No Python finally blocks run.
+        with self.assertRaises(SystemExit):
+            real = U.replace_workspace_file
+
+            def interrupt(workspace, row, reverse):
+                if row['path'].endswith('/SKILL.md'):
+                    script = """import json, os, runpy, sys
+from pathlib import Path
+replace = runpy.run_path(sys.argv[1])['replace_workspace_file']
+move = os.replace
+def stop(*args, **kwargs):
+    move(*args, **kwargs)
+    os._exit(42)
+os.replace = stop
+replace(Path(sys.argv[2]), json.loads(sys.argv[3]), False)
+"""
+                    result = subprocess.run([sys.executable, '-B', '-c', script, U.__file__,
+                                             workspace, json.dumps(row)], timeout=30)
+                    self.assertEqual(result.returncode, 42)
+                    raise SystemExit('Lost launcher acknowledgement')
+                real(workspace, row, reverse)
+
+            with patch.object(U, 'replace_workspace_file', side_effect=interrupt):
+                self.run_update('apply', args)
+        self.assertEqual(self.snapshot(), self.latest)
+        resumed = self.run_update('apply', args)
+        self.assertTrue(resumed['ok'], resumed.get('error'))
+        self.install('--verify')
 
     def test_repair_unchanged_service_and_registered_parent(self):
         before = self.profile(self.service)
