@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.3 (2026-12-22)
+
+### Fixed
+
+- A paused worktree migrated from an older location can receive later coordinated updates. The coordinator verifies the original approved migration and the current installation against the same registration, Git commit, blocked run and task reservations. A later update can be resumed or reversed after an interruption. The original pause stays in place. The update grants no cleanup rights.
+
+### Upgrading from 1.0.1 or 1.0.2
+
+- Use the coordinator from the verified 1.0.3 release. After a successful migration, omit `legacy` on later requests. Keep the original request, update journal and setup receipts. A missing proof or a changed binding stops the update for inspection.
+
 ## 1.0.2 (2026-12-22)
 
 ### Fixed
