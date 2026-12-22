@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.7 (2026-12-23)
+
+### Fixed
+
+- A coordinated update can now use an independently verified idle checkpoint after the last recorded task outcome or between confirmed pull request creation and the first review round. The updater still waits by default. A named exception requires current evidence for every waiting participant. Started reviews, unresolved writes, active tasks and prior pauses keep their existing protections.
+
 ## 1.0.6 (2026-12-22)
 
 ### Fixed
