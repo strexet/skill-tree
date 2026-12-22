@@ -258,7 +258,15 @@ def run_operation(argv=None):
 
         if args.objects:
             require(not (args.operation or args.resume or args.save), "Use a separate object request")
-            response = load_resource("object-editing").operate(root, request)
+            objects = load_resource("object-editing")
+            step = request.get("step", "plan")
+            require(isinstance(step, str), "Select an object operation")
+            handler = None
+            for name in ("2d-sources", "2d-pixels", "2d-edit-candidate", "2d-art-review"):
+                handler = getattr(load_resource(name), "OBJECT_OPERATIONS", {}).get(step)
+                if handler:
+                    break
+            response = handler(root, request, load_resource, objects) if handler else objects.operate(root, request)
         elif production == "series" and "action" in request:
             require(not (args.operation or args.resume), "Use a separate comparison request")
             response = load_resource("2d-series").compare(
@@ -342,6 +350,16 @@ def run_operation(argv=None):
         elif args.sources:
             require(not (args.operation or args.resume or args.save), "Select a source operation separately from a stage handoff")
             action = sources.register if args.sources == "register" else sources.reopen
+            if args.sources == "register" and "composition" in request:
+                composition = request.pop("composition")
+                require(isinstance(composition, dict) and "manifest" not in composition,
+                        "Supply creation layers for the registered frame")
+                require(isinstance(request.get("inputs", []), list) and "image" in request and "revision" in request,
+                        "Supply creation image, revision and ordered inputs")
+                pin = sources.file_pin(root, request["image"], "created frame")
+                layers = sources.layers(root, dict(composition, source=pin, revision=request["revision"]),
+                                        load_resource, load_resource("object-editing"))
+                request.setdefault("inputs", []).append({"role": "composition", "path": layers["manifest"]["path"]})
             response = action(root, request)
         else:
             saved = None

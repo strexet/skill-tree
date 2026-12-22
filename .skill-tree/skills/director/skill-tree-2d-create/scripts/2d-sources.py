@@ -319,3 +319,88 @@ def reopen(root, request):
         if "mask" in item:
             verify_pin(root, item["mask"], f"mask for {label}", artifact_digest, issues)
     return {"record": record, "record_sha256": fingerprint, "reproducible": not issues, "issues": issues}
+
+
+def over_rgba(canvas, offset, rgba, coverage=255):
+    alpha = (rgba[3]*coverage + 127)//255
+    if not alpha:
+        return
+    under = canvas[offset+3]*(255-alpha)
+    total = 255*alpha + under
+    for channel in range(3):
+        value = rgba[channel]*255*alpha + canvas[offset+channel]*under
+        canvas[offset+channel] = (value + total//2)//total
+    canvas[offset+3] = (total+127)//255
+
+
+def layers(root, request, load, objects):
+    """Retain the creation inputs by content and measure a fresh source-over assembly."""
+    images = load('2d-images')
+    opening = 'manifest' in request
+    if opening:
+        require(set(request) == {'step', 'manifest'}, 'Reopen a single pinned composition')
+        original = object_record(objects.pinned(root, request['manifest']).read_bytes(), 'composition')
+        request = original
+    require(identifier(request.get('revision')), 'Select a creation revision')
+
+    def retain(pin, gray=False):
+        objects.pinned(root, pin, 'layer')
+        archived = file_pin(root, pin['path'], 'layer', retain=not opening)
+        require(archived['sha256'] == pin['sha256'], 'Layer changed while archiving')
+        archived.pop('original_path', None)
+        facts, raster = images.image(root, archived, 'layer', load('2d-sources'))
+        require(facts['native_png'] and facts['pixel_format'] == ('gray' if gray else 'rgba'),
+                'Use native straight RGBA and grayscale mask PNGs')
+        archived.update({k: facts[k] for k in ('color_sha256', 'size', 'pixel_format')})
+        archived['samples'] = digest(raster['pixels'])
+        return archived, raster['pixels']
+
+    source, frame = retain(request.get('source'))
+    rows = request.get('layers', [])
+    require(isinstance(rows, list) and all(isinstance(row, dict) for row in rows), 'Supply ordered layers')
+    order = [row.get('id') for row in rows]
+    objects.names(order)
+    require(order == request.get('order', []), 'Confirm the original layer order')
+    result = dict(revision=request['revision'], source=source, order=order, layers=[], exact=False,
+                  different=None, unavailable=['layers', 'hidden background'])
+    if rows:
+        require(request.get('alpha') == 'straight', 'Use straight alpha')
+        plate, samples = retain(request.get('plate'))
+        require(all(plate[k] == source[k] for k in ('size', 'color_sha256')), 'Plate representation differs')
+        result.update(plate=plate, alpha='straight', unavailable=[])
+        width, height = source['size']
+        canvas = bytearray(samples)
+        ids = {row['id'] for row in rows if row.get('kind') == 'object'}
+        for row in rows:
+            require(row.get('provenance') in ('original', 'separate', 'inferred'), 'Identify layer provenance')
+            if row.get('kind') != 'object':
+                require(row.get('kind') in ('shadow', 'reflection', 'contact', 'foreground')
+                        and row.get('owners') and objects.names(row['owners']) <= ids, 'Identify effect owners')
+            image, data = retain(row.get('image'))
+            require(image['color_sha256'] == source['color_sha256'], 'Layer color metadata differs')
+            item = dict(row, image=image)
+            w, h = image['size']
+            x, y = objects.vector(row.get('at'), 2, 'placement', True)
+            ax, ay = objects.vector(row.get('anchor'), 2, 'anchor', True)
+            require(0 <= ax < w and 0 <= ay < h and 0 <= x <= width-w and 0 <= y <= height-h,
+                    'Layer or anchor out of bounds')
+            mask = None
+            if 'mask' in row:
+                item['mask'], mask = retain(row['mask'], True)
+                require(item['mask']['size'] == image['size'], 'Match mask dimensions')
+            for i in range(w*h):
+                offset = 4*((y+i//w)*width+x+i%w)
+                over_rgba(canvas, offset, data[4*i:4*i+4], mask[i] if mask else 255)
+            result['layers'].append(item)
+            if row['provenance'] == 'inferred':
+                result['unavailable'].append(row['id'])
+        result['different'] = sum(frame[i:i+4] != canvas[i:i+4] for i in range(0, len(frame), 4))
+        result['exact'] = not result['different'] and not result['unavailable']
+    if opening:
+        require(result == original, 'Composition metadata changed')
+    path = local_path(root, f"{INDEX}/compositions/{digest(record_content(result))}.json", 'composition')
+    publish_record(path, result)
+    return dict(result, manifest=file_pin(root, path.relative_to(root).as_posix(), 'composition'))
+
+
+OBJECT_OPERATIONS = {'layers': layers}
