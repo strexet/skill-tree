@@ -291,6 +291,26 @@ class ValidationProgressTests(unittest.TestCase):
             deadline_utc=(datetime.now(timezone.utc)+timedelta(seconds=FIXTURE_DEADLINE)).isoformat())
         return tid,request
 
+    def expired_attempt(self, request):
+        # Reconciliation needs a real departed supervisor and its original
+        # diagnostic, but need not spend 23 seconds sleeping in every case.
+        # Simulate the coordinator binding before a long scheduling pause.
+        # The separate supervisor sees real time, so execution has expired
+        # at startup. Keep the output, wait and cancellation tests on live time.
+        now = datetime.now(timezone.utc)
+        class CoordinatorClock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime.now(tz) - timedelta(seconds=FIXTURE_DEADLINE)
+        delayed = {**request, 'deadline_utc': (now + timedelta(seconds=FIXTURE_DEADLINE)).isoformat(),
+                   'cleanup_seconds': FIXTURE_DEADLINE + 1}
+        with patch.object(wf, 'datetime', CoordinatorClock):
+            result = wf.run_check(self.store, delayed)
+        diagnostic, _ = self.read_fixture_deadline(result)
+        self.assertEqual(diagnostic['output'], '')
+        self.assertLess(datetime.fromisoformat(diagnostic['execution_deadline_utc']), now)
+        return result
+
     def test_coordinator_wait_timeout_keeps_the_delivered_deadline_diagnostic(self):
         tid,request=self.sleeping_deadline_fixture()
         original=subprocess.Popen.communicate
@@ -316,8 +336,7 @@ class ValidationProgressTests(unittest.TestCase):
 
     def test_timed_out_attempt_cannot_recover_a_retained_result(self):
         tid,request=self.sleeping_deadline_fixture()
-        result=wf.run_check(self.store,request)
-        self.read_fixture_deadline(result)
+        result=self.expired_attempt(request)
         identity={'task_id':tid,'check_id':'behavior','attempt_id':result['attempt_id']}
         observation=result['observation']
         with self.assertRaisesRegex(wf.WorkflowError,'timed-out original attempt cannot recover'):
@@ -338,8 +357,7 @@ class ValidationProgressTests(unittest.TestCase):
 
     def test_deadline_guidance_names_the_only_accepted_fresh_attempt(self):
         tid,request=self.sleeping_deadline_fixture()
-        result=wf.run_check(self.store,request)
-        self.read_fixture_deadline(result)
+        result=self.expired_attempt(request)
         inspected=wf.run_check(self.store,{'task_id':tid,'check_id':'behavior','action':'inspect'})
         self.assertTrue(inspected['deadline_expired'])
         self.assertIn('execution deadline',inspected['next_action'])
@@ -385,8 +403,7 @@ class ValidationProgressTests(unittest.TestCase):
 
     def test_deadline_cancel_proceeds_despite_a_runner_result_error(self):
         tid,request=self.sleeping_deadline_fixture()
-        result=wf.run_check(self.store,request)
-        self.read_fixture_deadline(result)
+        result=self.expired_attempt(request)
         original=wf.reconcile_check
         def broken_result(store,payload):
             observed=original(store,payload)
@@ -399,8 +416,7 @@ class ValidationProgressTests(unittest.TestCase):
 
     def test_deadline_expiry_survives_a_missing_diagnostic(self):
         tid,request=self.sleeping_deadline_fixture()
-        result=wf.run_check(self.store,request)
-        self.read_fixture_deadline(result)
+        result=self.expired_attempt(request)
         original=wf.reconcile_check
         def without_diagnostic(store,payload):
             observed=original(store,payload)
@@ -419,8 +435,7 @@ class ValidationProgressTests(unittest.TestCase):
 
     def test_runner_result_error_without_a_deadline_diagnostic_still_refuses_cancel(self):
         tid,request=self.sleeping_deadline_fixture()
-        result=wf.run_check(self.store,request)
-        self.read_fixture_deadline(result)
+        result=self.expired_attempt(request)
         original=wf.reconcile_check
         def broken_without_diagnostic(store,payload):
             observed=original(store,payload)
@@ -448,11 +463,9 @@ class ValidationProgressTests(unittest.TestCase):
 
     def test_replayed_cancel_guides_to_a_newer_pending_attempt(self):
         tid,request=self.sleeping_deadline_fixture()
-        first=wf.run_check(self.store,request)
-        self.read_fixture_deadline(first)
+        first=self.expired_attempt(request)
         reconcile,_=self.reconcile_fixture_deadline(tid,first)
-        second=wf.run_check(self.store,{**request,'deadline_utc':(datetime.now(timezone.utc)+timedelta(seconds=8)).isoformat()})
-        self.read_fixture_deadline(second)
+        second=self.expired_attempt(request)
         self.assertNotEqual(second['attempt_id'],first['attempt_id'])
         inspect = {'task_id': tid, 'check_id': 'behavior', 'action': 'inspect'}
         self.assertEqual(wf.run_check(self.store, inspect)['wait']['action'], 'reconcile')
@@ -583,8 +596,7 @@ class ValidationProgressTests(unittest.TestCase):
     def test_drift_cancel_of_a_deadline_attempt_keeps_the_expiry_on_replay(self):
         import time
         tid,request=self.sleeping_deadline_fixture()
-        result=wf.run_check(self.store,request)
-        self.read_fixture_deadline(result)
+        result=self.expired_attempt(request)
         (self.store.source_root/'verify-runner.py').write_text('raise SystemExit(0)\n')
         reconcile={'task_id':tid,'check_id':'behavior','action':'reconcile','attempt_id':result['attempt_id']}
         expires=time.monotonic()+4
@@ -606,7 +618,7 @@ class ValidationProgressTests(unittest.TestCase):
 
     def test_group_helper_cannot_retain_a_result_after_the_execution_deadline(self):
         tid,request=self.sleeping_deadline_fixture()
-        result=wf.run_check(self.store,request)
+        result=self.expired_attempt(request)
         observation=result['observation']
         binding=observation['runner_binding']
         group=binding['process_group']

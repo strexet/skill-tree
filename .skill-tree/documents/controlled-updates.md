@@ -2,7 +2,7 @@
 
 ## Parent folders of Director workspaces
 
-For a dedicated service in `.skill-tree/.director`, update the workspace with the service. Run the coordinator from the verified 1.0.4 release when upgrading from an earlier version. Older coordinators can verify individual installations while leaving the parent files unchanged.
+For a dedicated service in `.skill-tree/.director`, update the workspace with the service. Run the coordinator from the verified 1.0.5 release or later when upgrading from an earlier version. Older coordinators can verify individual installations while leaving the parent files unchanged.
 
 The preview includes a `workspace` result with `planned_writes`. The update checks the registered hosts, refreshes the owned routing block in each instruction file and the matching root launcher, then verifies the whole workspace. This step also runs for a current service and a selection with no child projects. A registered Core at the parent can receive the package in the same request. The Core queue, registration and authorization remain separate from Director.
 
@@ -46,6 +46,10 @@ Use `director-package-update.py update-activity <checkout> --input <empty-object
 ## Cooperative checkpoints
 
 An update places an exclusive request at the canonical queue. New launches, plugin invocations and competing installations must wait. A running command can settle the current effect. Core, review and Director helpers acknowledge a named participant at a durable boundary outside queue and publication writers. A prepared validation or provider operation must receive the original result first.
+
+For registered Core runs, the coordinator also recognizes the transition from a recorded task outcome to the next task (`resume-parent`), a required processing step (`process-required`) and the final follow-up or finish decision (`deferred-processing`). The run must have no current task. Outcomes, reservations and the next action must agree with the queue. A separate task can retain a saved candidate. A pending check, prepared commit or conflicting reservation prevents activation.
+
+All three transitions require a live acknowledgement even when no task is running. Use the verified coordinator from the new release for workers on 1.0.3 and 1.0.4. The worker can pause after recording a result or before the next selection. A quiet queue alone cannot authorize a forced update.
 
 The coordinator checks the participant, command, host, operation token and checkpoint contents. The coordinator freezes the queue only after every active participant reaches a safe boundary or finishes. A second read under the freeze rejects a racing writer, changed acknowledgement or lost participant. Waiting uses local files. A timeout reports outstanding participants and confers no authority to install.
 

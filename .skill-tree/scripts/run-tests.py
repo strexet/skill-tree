@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -35,6 +36,36 @@ class ModuleResult:
 class TestLog(io.StringIO):
     def writeln(self, line=''):
         self.write(f'{line}\n')
+
+
+def test_environment(scratch):
+    """Use the selected Apple Git without dispatching through xcrun for every command."""
+    env = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}
+    # Temporary test checkouts need normal index refresh even when the caller
+    # uses read-only Git probes in a separate live repository.
+    env.pop('GIT_OPTIONAL_LOCKS', None)
+    if sys.platform != 'darwin' or shutil.which('git') != '/usr/bin/git':
+        return env
+
+    def query(*args):
+        return subprocess.check_output(args, stderr=subprocess.DEVNULL, timeout=5).strip()
+
+    try:
+        selected = Path(os.fsdecode(query('/usr/bin/xcrun', '--find', 'git')))
+        if (not selected.is_absolute() or selected.name != 'git' or not selected.is_file()
+                or selected.samefile('/usr/bin/git') or os.pathsep in str(scratch)):
+            return env
+        tools = Path(scratch) / 'bin'
+        tools.mkdir()
+        alias = tools / 'git'
+        alias.symlink_to(selected)
+        for option in ('--version', '--exec-path'):
+            if query(alias, option) != query('/usr/bin/git', option):
+                return env
+        env['PATH'] = str(tools) + os.pathsep + env.get('PATH', os.defpath)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass  # The normal PATH remains the portable reference.
+    return env
 
 
 def discover():
@@ -211,6 +242,14 @@ def main():
         parser.error('--jobs requires a positive integer')
     if not files:
         return summarize([], 0)
+    with tempfile.TemporaryDirectory(prefix='skill-tree-test-tools-') as scratch:
+        environment = test_environment(scratch)
+        os.environ.pop('GIT_OPTIONAL_LOCKS', None)
+        os.environ.update(environment)
+        return run_selected(files, options)
+
+
+def run_selected(files, options):
     if options.jobs == 1 or options.module:
         suite = unittest.TestSuite()
         for path in files:
