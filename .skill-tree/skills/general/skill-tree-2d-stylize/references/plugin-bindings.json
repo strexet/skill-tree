@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "163759d0f35709281c31e28c6b4ef29129840563e19070cc6074fbced31ba22a",
+  "identity": "0a754a3679e7f3ce4e38a417bc542c0093a8b8205c9de6c9c03e15075a850b67",
   "operation": "skill-tree-2d-stylize",
   "operations": {
     "skill-tree-2d": {
@@ -3868,12 +3868,13 @@
     "scripts/2d-style.py": "7360e35f3f032eb539f5f7535daa2517ad36c1e0045be4c40f201e2690ed495c",
     "scripts/2d-subject.py": "26893f9dcf4f5bb8bb6b2215815e8cb0fe5d7b3ff520743b0bda394e62037298",
     "scripts/2d-tracks.py": "0cb8c7a8665cb972d3e826a698fd6b4d0cd2639ce821f3f658b03cb71f52e981",
-    "scripts/2d-workflow.py": "9c42431af4b36110dbf1b92acd389d27b6af14722bc7984c00883f8ee27a06a0",
+    "scripts/2d-workflow.py": "126493e0be5af22afbcc43b91402883dcf8f083b8ba30a33dc0a0ab50e753709",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/decision-orchestration.py": "382ad333e6ad06cebeed37248d252de1a72caa258b99738127263bd1c6a229a9",
     "scripts/director-dispatch.py": "166eaf027f90695004e0f34fdc37bdc4b764f7d90a332da0d5bef3f3411847c9",
+    "scripts/object-editing.py": "8d8d18a632336f48486fbcbbe9a3a7a2e35c4cc9aa01f212d19d477a66e6e361",
     "scripts/package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
     "scripts/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
     "scripts/plugin-composition.js": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835",

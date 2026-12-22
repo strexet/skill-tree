@@ -242,6 +242,7 @@ def run_operation(argv=None):
     modes.add_argument("--animate", action="store_true")
     modes.add_argument("--series", action="store_true")
     modes.add_argument("--concepts", action="store_true")
+    modes.add_argument("--objects", action="store_true")
     modes.add_argument("--edit-candidate", action="store_true")
     parser.add_argument("--resume")
     parser.add_argument("--save")
@@ -255,7 +256,10 @@ def run_operation(argv=None):
             return load_resource("2d-brief").open_brief(
                 root, {}, saved, None, route, load_resource("2d-canon").resolve, sources, load_resource)
 
-        if production == "series" and "action" in request:
+        if args.objects:
+            require(not (args.operation or args.resume or args.save), "Use a separate object request")
+            response = load_resource("object-editing").operate(root, request)
+        elif production == "series" and "action" in request:
             require(not (args.operation or args.resume), "Use a separate comparison request")
             response = load_resource("2d-series").compare(
                 root, request, load_resource("2d-provider"), load_resource("2d-images"),

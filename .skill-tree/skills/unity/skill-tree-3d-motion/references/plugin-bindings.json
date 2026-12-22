@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "f159e28cf1bdc9af8a95863f43738908f5f104f42ac4e43106b8ef5d93b5fc45",
+  "identity": "fc87a6beb67cd4cb5636484ec693470c282a77e00b977bde2cc5f4bd05b4d533",
   "operation": "skill-tree-3d-motion",
   "operations": {
     "skill-tree-2d": {
@@ -3869,7 +3869,7 @@
     "scripts/3d-review/review.py": "1038e615a9671a368387dc37462d44fee96207ca3d80f3f73807ea77102114e8",
     "scripts/3d-review/visual.py": "03495e7240539b83ad853f6bf1d971b7352ef4c7ba5994df0206f989cdc6d3c7",
     "scripts/3d-stage-checks.py": "92fe0d794e0affcc50f1651092514552df38edac43a509c7acb6ea862e74af80",
-    "scripts/3d-stages.py": "ef2f23f081262b55de8400155010cfd108ca6c00ffbb2dd23c5c6e2d862dda88",
+    "scripts/3d-stages.py": "d2527300db8745ade77ef4de5ac7091d28a4793e087d931879c3de412a408c3d",
     "scripts/3d-texture-snapshot.py": "8d2e0ec890ffb405ab082d7d019aba8e6ebe175f5019f1cfcf842839be236ee6",
     "scripts/3d-validation-rules.py": "6211e365273cc57cf67da9fd3cc113b728bf581ed00b1a3456eb095db8867228",
     "scripts/3d-workshop.py": "7396b7d18f0460c3a32ff771cf0a1a2c55c41aa8ac3b5470e6b07207b1c20b7e",
@@ -3878,6 +3878,7 @@
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/decision-orchestration.py": "382ad333e6ad06cebeed37248d252de1a72caa258b99738127263bd1c6a229a9",
     "scripts/inspect-unity-repository.py": "794230aca0f338a9d5a6ce7dd62df2016c9d13fb9622174429f9188225fb78e9",
+    "scripts/object-editing.py": "8d8d18a632336f48486fbcbbe9a3a7a2e35c4cc9aa01f212d19d477a66e6e361",
     "scripts/package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
     "scripts/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
     "scripts/plugin-composition.js": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835",

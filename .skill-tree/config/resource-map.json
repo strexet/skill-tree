@@ -48,7 +48,8 @@
       "2d-animation.py": "common/scripts/2d-animation.py",
       "2d-tracks.py": "common/scripts/2d-tracks.py",
       "2d-continuity.py": "common/scripts/2d-continuity.py",
-      "2d-playback.py": "common/scripts/2d-playback.py"
+      "2d-playback.py": "common/scripts/2d-playback.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-2d-animate": {
@@ -100,7 +101,8 @@
       "2d-animation.py": "common/scripts/2d-animation.py",
       "2d-tracks.py": "common/scripts/2d-tracks.py",
       "2d-continuity.py": "common/scripts/2d-continuity.py",
-      "2d-playback.py": "common/scripts/2d-playback.py"
+      "2d-playback.py": "common/scripts/2d-playback.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-2d-create": {
@@ -152,7 +154,8 @@
       "2d-animation.py": "common/scripts/2d-animation.py",
       "2d-tracks.py": "common/scripts/2d-tracks.py",
       "2d-continuity.py": "common/scripts/2d-continuity.py",
-      "2d-playback.py": "common/scripts/2d-playback.py"
+      "2d-playback.py": "common/scripts/2d-playback.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-2d-edit": {
@@ -204,7 +207,8 @@
       "2d-animation.py": "common/scripts/2d-animation.py",
       "2d-tracks.py": "common/scripts/2d-tracks.py",
       "2d-continuity.py": "common/scripts/2d-continuity.py",
-      "2d-playback.py": "common/scripts/2d-playback.py"
+      "2d-playback.py": "common/scripts/2d-playback.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-2d-review": {
@@ -256,7 +260,8 @@
       "2d-animation.py": "common/scripts/2d-animation.py",
       "2d-tracks.py": "common/scripts/2d-tracks.py",
       "2d-continuity.py": "common/scripts/2d-continuity.py",
-      "2d-playback.py": "common/scripts/2d-playback.py"
+      "2d-playback.py": "common/scripts/2d-playback.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-2d-stylize": {
@@ -308,7 +313,8 @@
       "2d-animation.py": "common/scripts/2d-animation.py",
       "2d-tracks.py": "common/scripts/2d-tracks.py",
       "2d-continuity.py": "common/scripts/2d-continuity.py",
-      "2d-playback.py": "common/scripts/2d-playback.py"
+      "2d-playback.py": "common/scripts/2d-playback.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-3d": {
@@ -361,7 +367,8 @@
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
       "3d-texture-snapshot.py": "common/scripts/3d-texture-snapshot.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
-      "3d-neutral-symmetry.py": "common/scripts/3d-neutral-symmetry.py"
+      "3d-neutral-symmetry.py": "common/scripts/3d-neutral-symmetry.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-3d-blender": {
@@ -414,7 +421,8 @@
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
       "3d-texture-snapshot.py": "common/scripts/3d-texture-snapshot.py",
       "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
-      "3d-neutral-symmetry.py": "common/scripts/3d-neutral-symmetry.py"
+      "3d-neutral-symmetry.py": "common/scripts/3d-neutral-symmetry.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-3d-motion": {
@@ -466,7 +474,8 @@
       "3d-review/visual.py": "common/scripts/3d-review/visual.py",
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
       "3d-texture-snapshot.py": "common/scripts/3d-texture-snapshot.py",
-      "task-grouping-migration.py": "common/scripts/task-grouping-migration.py"
+      "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-3d-references": {
@@ -518,7 +527,8 @@
       "3d-review/visual.py": "common/scripts/3d-review/visual.py",
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
       "3d-texture-snapshot.py": "common/scripts/3d-texture-snapshot.py",
-      "task-grouping-migration.py": "common/scripts/task-grouping-migration.py"
+      "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-3d-texture": {
@@ -570,7 +580,8 @@
       "3d-review/visual.py": "common/scripts/3d-review/visual.py",
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
       "3d-texture-snapshot.py": "common/scripts/3d-texture-snapshot.py",
-      "task-grouping-migration.py": "common/scripts/task-grouping-migration.py"
+      "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-3d-unity": {
@@ -622,7 +633,8 @@
       "3d-review/visual.py": "common/scripts/3d-review/visual.py",
       "3d-review/evidence.py": "common/scripts/3d-review/evidence.py",
       "3d-texture-snapshot.py": "common/scripts/3d-texture-snapshot.py",
-      "task-grouping-migration.py": "common/scripts/task-grouping-migration.py"
+      "task-grouping-migration.py": "common/scripts/task-grouping-migration.py",
+      "object-editing.py": "common/scripts/object-editing.py"
     }
   },
   "skill-tree-add-pending-task": {

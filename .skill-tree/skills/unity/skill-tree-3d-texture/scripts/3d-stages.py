@@ -53,7 +53,7 @@ SURFACE_REVIEW = {"blockout", "detail", "motion"}
 VIEW_NAMES = ("front", "side", "top")
 SYMMETRY_STAGES = {"references", "clay", "blockout", "detail"}
 NEUTRAL_POSES = {"humanoid-t", "humanoid-arms-down", "quadruped-square", "species-neutral", "object-neutral"}
-COMMANDS = ("init", "inspect", "next", "begin", "submit", "review", "approve",
+COMMANDS = ("objects", "init", "inspect", "next", "begin", "submit", "review", "approve",
             "repair", "reconcile", "revise", "rules", "style", "provider-handoff", *sorted(providers.ACTIONS))
 
 
@@ -775,6 +775,11 @@ def patch(root, path, state, action, request):
 
 def execute(root, run, action, request):
     require(require_id(run), "Run requires an exact stable ID")
+    if action == "objects":
+        spec = importlib.util.spec_from_file_location("object_editing", source.with_name("object-editing.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.operate(root, request, scene=True)
     if action == "style":
         return project_style(root, request)
     path = workshop.rooted(root, f"{workshop.LOCAL}/stages/{run}.json")
