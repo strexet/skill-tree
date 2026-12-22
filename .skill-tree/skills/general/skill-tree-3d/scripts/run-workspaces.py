@@ -399,7 +399,7 @@ def update_can_pause(root, kind, participant):
     return True
 
 
-def update_command(checkout, kind, participant, command, action, *, reload_cli=False, input_path=None):
+def update_command(checkout, kind, participant, command, action, *, reload_cli=False, input_path=None, input_bytes=None):
     """Run a step once. Only a command that has not started can reload the installed runtime."""
     root = Path(checkout).resolve()
     if (root/'.git').is_file():
@@ -410,13 +410,25 @@ def update_command(checkout, kind, participant, command, action, *, reload_cli=F
     if request:
         named = participant and request['active'].get(participant) == kind
         if before and named and update_can_pause(root, kind, participant):
-            original = hashlib.sha256(input_path.read_bytes()).digest() if input_path else None
+            stream = input_bytes is not None and input_path in (Path('/dev/stdin'), Path('/dev/fd/0'))
+            if input_path and not stream:
+                original = hashlib.sha256(input_path.read_bytes() if input_bytes is None else input_bytes).digest()
             update_pause(root, request, kind, participant, command, after=False)
-            if input_path and hashlib.sha256(input_path.read_bytes()).digest() != original:
+            if input_path and not stream and hashlib.sha256(input_path.read_bytes()).digest() != original:
                 raise RunError('The command input changed during the update pause')
             if reload_cli:
                 import sys
-                os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
+                argv = [sys.executable, *sys.orig_argv[1:]]
+                if stream:
+                    # Only a pre-dispatch reload needs the consumed pipe. Hand its exact bytes
+                    # to the new process on fd 0 without exposing JSON in argv or a named file.
+                    with tempfile.TemporaryFile() as replay:
+                        replay.write(input_bytes)
+                        replay.seek(0)
+                        os.dup2(replay.fileno(), 0, inheritable=True)
+                        os.execv(sys.executable, argv)
+                else:
+                    os.execv(sys.executable, argv)
         elif command in {'start', 'run-start', 'run-resume', 'init', 'worker-handoff', 'hook-start', 'hook-prepare',
                          'hook-invoke', 'prepare-check'}:
             raise RunError('An update request is waiting for checkpoints. Defer new work')
