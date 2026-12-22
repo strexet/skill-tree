@@ -221,7 +221,7 @@ function setupLock(home, previous, operation) {
   }
 }
 
-function installDirector(workspace, source, providers, {dryRun = false, verify = false, verifyLegacy} = {}) {
+function layoutPlan(workspace, source, providers, {verify = false, snapshot = false, overlays} = {}) {
   const {canonical, home, current} = workspaceLocations(workspace);
   const previous = readDescriptor(current);
   const moving = current !== home || fs.existsSync(path.join(home, relocationJournal));
@@ -238,7 +238,7 @@ function installDirector(workspace, source, providers, {dryRun = false, verify =
   });
   const previousHosts = (previous?.providers || []).map(id => selected.find(host => host.id === id));
   const previousLaunchers = new Set(previousHosts.map(host => relativePackage(host, launcher)));
-  routing.plan(canonical, previousHosts, selected, {verify});
+  const routes = routing.plan(canonical, previousHosts, selected, {verify, snapshot, overlays});
   const names = composer.operationNames(source, "director");
   const selections = selected.flatMap(host => names.map(name => ({name, provider: host.id, rel: relativePackage(host, name)})));
   const setup = routing.setupEntry(selected[0]);
@@ -253,6 +253,40 @@ function installDirector(workspace, source, providers, {dryRun = false, verify =
     ] : [];
     return {file: checkLauncher(canonical, host, content, legacy), content, legacy, host};
   });
+  return {canonical, home, current, previous, moving, selected, previousHosts, selections, setup, descriptor, entries, routes};
+}
+
+// A package update keeps the descriptor and hosts. Seal only the owned edit and
+// hashes of its surroundings. User text must not be copied to the update journal.
+function workspaceFiles(workspace, source, overlays) {
+  const {canonical, home, moving, previous, setup, entries, routes} =
+    layoutPlan(workspace, source, [], {snapshot:true, overlays});
+  if (moving || previous.setup_entry !== setup || fs.existsSync(path.join(home, ".setup-lock"))) {
+    throw Error("Resolve the Director setup or migration before updating the workspace");
+  }
+  const changes = new Map(routes.map(item => [item.file, item]));
+  for (const {file, content} of entries) {
+    changes.set(file, {before:fs.readFileSync(file), content:Buffer.from(content)});
+  }
+  return [...changes].map(([file, {before, content}]) => {
+    const relative = path.relative(canonical, file).split(path.sep).join("/");
+    const original = before ?? Buffer.alloc(0);
+    const mode = fs.lstatSync(file, {throwIfNoEntry:false})?.mode;
+    let start = 0, end = 0;
+    const size = Math.min(original.length, content.length);
+    while (start < size && original[start] === content[start]) start++;
+    while (end < size - start && original[original.length - 1 - end] === content[content.length - 1 - end]) end++;
+    return {path:relative, mode:mode === undefined ? 0o600 : mode & 0o7777,
+      shared:Object.hasOwn(overlays, relative), before:before === null ? null : composer.hash(before),
+      after:composer.hash(content), start,
+      remove:original.subarray(start, original.length - end).toString("hex"),
+      insert:content.subarray(start, content.length - end).toString("hex")};
+  });
+}
+
+function installDirector(workspace, source, providers, {dryRun = false, verify = false, verifyLegacy} = {}) {
+  const {canonical, home, current, previous, moving, selected, previousHosts, selections, setup, descriptor, entries} =
+    layoutPlan(workspace, source, providers, {verify});
   const message = `Director ${dryRun ? "preview" : "ready"} at ${home}\nOpen ${canonical} in ${selected.map(item => item.label).join(", ")} and invoke skill-tree-director.\nConnect an existing project, create a new project, or continue later.`;
   function storage(mode) {
     const result = spawnSync(process.env.PYTHON || "python3",
@@ -378,4 +412,4 @@ function removeDirector(workspace, source, providers, {dryRun = false} = {}) {
   return `Director host removal${dryRun ? " preview" : " complete"} at ${home}. Remaining hosts: ${hosts}.`;
 }
 
-module.exports = {installDirector, removeDirector, servicePath, workspaceDescriptor, directFlavor};
+module.exports = {workspaceFiles, installDirector, removeDirector, servicePath, workspaceDescriptor, directFlavor};

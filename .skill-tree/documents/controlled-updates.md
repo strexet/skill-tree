@@ -1,5 +1,15 @@
 # Controlled updates
 
+## Parent folders of Director workspaces
+
+For a dedicated service in `.skill-tree/.director`, update the workspace with the service. Run the coordinator from the verified 1.0.4 release when upgrading from an earlier version. Older coordinators can verify individual installations while leaving the parent files unchanged.
+
+The preview includes a `workspace` result with `planned_writes`. The update checks the registered hosts, refreshes the owned routing block in each instruction file and the matching root launcher, then verifies the whole workspace. This step also runs for a current service and a selection with no child projects. A registered Core at the parent can receive the package in the same request. The Core queue, registration and authorization remain separate from Director.
+
+Keep the sealed journal until verification. A changed owner file, conflicting launcher or setup in progress blocks installation. Inspect the reported path before resuming the original request. A failed workspace verification restores the planned parent edits when the files still match. Cancellation during installation reverses the workspace changes before rolling back the installations. The legacy `.skill-tree-director` location retains the separate storage migration procedure.
+
+From the workspace root, verify a Claude installation with `node <release>/.skill-tree/bin/install.js --target . --flavor director --only claude-code --verify`. Check the workspace result, the service profile and each registered recipient.
+
 ## Installed operations
 
 By default, `director-package-update.py update-preview` preserves the installed operations on every provider. To include every operation supported by the selected release and flavor, explicitly name each receiving project in `complete`. Use `director` for the Director service. A request can cover a subset of the projects in the release plan.
