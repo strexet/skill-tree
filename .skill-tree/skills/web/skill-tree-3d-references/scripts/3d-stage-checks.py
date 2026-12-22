@@ -861,3 +861,40 @@ def evaluate_managed(root, packet, candidate, report, workshop):
                                              observations, tolerance))
         outcome["result"] = "pass" if passed else "fail"
     return outcomes, pins
+
+
+def unity_job(root, request, objects, workshop):
+    require = workshop.require
+    require(set(request) == {'schema', 'step', 'intent', 'version', 'packages', 'dependencies',
+                             'destination', 'incoming', 'resolve'}, 'Provide a complete Unity edit')
+    intent = request['intent']
+    require(isinstance(intent, dict) and intent.get('step', 'plan') == 'plan', 'Supply Unity placement intent')
+    plan = objects.operate(root, intent, scene=True)
+    require(len(plan['edits']) == 1, 'Select one Unity edit')
+    edit = plan['edits'][0]
+    require(edit['exact'] and edit['action'] != 'rearrange', 'Select one exact Unity action')
+    source = plan['source']['path']
+    destination = request['destination']
+    require(all(objects.text(p) and p.startswith('Assets/') and p.endswith('.unity')
+                and workshop.rooted(root, p).is_relative_to(root/'Assets') for p in (source, destination))
+            and not (root/destination).exists() and not (root/(destination+'.meta')).exists(),
+            'Choose a new isolated scene destination')
+    require(isinstance(request['dependencies'], list) and request['dependencies'], 'Pin prefab dependencies')
+    require(request['version']['path'] == 'ProjectSettings/ProjectVersion.txt'
+            and request['packages']['path'] == 'Packages/manifest.json', 'Identify the receiving Unity project')
+    pins = [plan['source'], request['version'], request['packages'], *request['dependencies']]
+    for pin in pins:
+        objects.pinned(root, pin, 'project dependency')
+    editor = (root/pins[1]['path']).read_text().splitlines()[0]
+    require(editor.startswith('m_EditorVersion: '), 'Pin an exact Unity editor')
+    incoming = objects.names(request['incoming'])
+    require(incoming == objects.names(request['resolve']) and (not incoming or edit['action'] in ('delete', 'replace')),
+            'Resolve all consumers before removal')
+    job = dict(action=edit['action'], occurrence=edit['id'], donor=edit.get('with'), destination=destination,
+               pins=pins, editor=editor.split()[1], origin=edit['origin'], target=edit.get('target'),
+               resolve=sorted(incoming), plan=plan['digest'])
+    payload = json.dumps(job, sort_keys=True, separators=(',', ':'))
+    return dict(job, payload=payload, digest=workshop.sha256(payload.encode()).hexdigest())
+
+
+OBJECT_OPERATIONS = {'unity': unity_job}
