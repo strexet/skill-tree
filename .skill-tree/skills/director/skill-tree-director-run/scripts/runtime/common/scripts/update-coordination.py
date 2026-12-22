@@ -54,6 +54,57 @@ def core_handoff(run, wf, state, tasks, claims, mine):
     return action == ('process' if wf.outstanding_followups(tasks.values(), run) else 'finish')
 
 
+def final_handoff(run, mine):
+    """Narrow a validated Core handoff to the boundary after all recorded outcomes."""
+    if (run['phase'] != 'resume-parent' or mine or run['delivery'].get('publication') != 'not-requested'
+            or any(run.get(key) != [] for key in ('pending_ids', 'deferred_ids', 'partial_work'))):
+        return False
+    done = set(run['completed_ids'])
+    if done != set(run['admitted_task_ids']) or done != run['completion_refs'].keys():
+        return False
+    for name in ('snapshot', 'required_ids'):
+        ids = run.get(name)
+        if not isinstance(ids, list) or not all(isinstance(t, str) and t in done for t in ids) or len(ids) != len(set(ids)):
+            return False
+    root = run.get('root_task_id')
+    return bool(run['snapshot']) and (root is None or (isinstance(root, str) and root in done))
+
+
+def initial_review(record):
+    """Recognize only a confirmed initial push and PR creation before any round."""
+    fields = {'schema', 'publication_id', 'status', 'identity', 'authorization', 'rounds', 'operations',
+              'pr', 'pr_creation', 'snapshot_key', 'hook_key'}
+    if (set(record) != fields or type(record['schema']) is not int or record['schema'] != 1 or record['rounds'] != []
+            or not all(isinstance(record[k], dict) for k in ('pr', 'pr_creation', 'identity', 'authorization'))):
+        return False
+    identity, auth = record['identity'], record['authorization']
+    head, branch, target = (identity.get(k) for k in ('head', 'source_branch', 'target_branch'))
+    if (not all(isinstance(s, str) and s.strip() for s in (branch, target, identity.get('remote')))
+            or branch == target or auth.get('target_branch') != target
+            or auth.get('pr') is not True or auth.get('merge') is not False):
+        return False
+    pr, creation, ops = record['pr'], record['pr_creation'], record['operations']
+    if (len(ops) != 2 or any(set(op) != {'state', 'request_digest', 'result'} for op in ops.values())
+            or set(creation) != {'head', 'target_branch', 'operation_key'}):
+        return False
+    key = creation.get('operation_key')
+    if (not isinstance(key, str) or not key or key not in ops
+            or creation.get('head') != head or creation.get('target_branch') != target
+            or type(pr.get('number')) is not int or pr['number'] <= 0
+            or not all(isinstance(pr.get(k), str) and pr[k].strip() for k in ('id', 'url'))
+            or ops[key]['result'] != pr or type(ops[key]['result']['number']) is not int):
+        return False
+    hashes = [record['snapshot_key'], record['hook_key'], auth.get('instruction_digest'),
+              identity.get('repo_id'), identity.get('remote_id'), *(op.get('request_digest') for op in ops.values())]
+    if (not all(isinstance(s, str) and re.fullmatch('[a-f0-9]{64}', s) for s in hashes)
+            or not all(isinstance(s, str) and re.fullmatch('[a-f0-9]{40}|[a-f0-9]{64}', s)
+                       for s in (head, identity.get('base_oid')))):
+        return False
+    push = next(op['result'] for name, op in ops.items() if name != key)
+    return (isinstance(push, dict) and push.get('pushed') is True and push.get('head') == head
+            and push.get('remote_ref') == 'refs/heads/'+branch)
+
+
 def classify(state, wf, *, directors=(), publications=(), hooks=()):
     active, paused, finished, historical, holds, candidates = {}, {}, [], [], [], []
     registry = state.get('run_registry') or {}
@@ -120,6 +171,8 @@ def classify(state, wf, *, directors=(), publications=(), hooks=()):
                 candidates.append(key)
         elif status in ('pr-review-in-progress', 'implementation-completed'):
             reviews[key] = active[key] = 'review'
+            if status == 'pr-review-in-progress' and initial_review(record):
+                candidates.append(key)
         else:
             holds.append('Unproven publication state '+key)
     for rid, run in runs.items():
@@ -164,8 +217,9 @@ def classify(state, wf, *, directors=(), publications=(), hooks=()):
                 holds.append('Unproven stop '+rid)
         elif phase in ('resume-parent', 'process-required', 'deferred-processing'):
             if registry and core_handoff(run, wf, state, tasks, claims, mine):
-                # An idle handoff still needs a live acknowledgement. Never grant a static exception.
                 active[rid] = 'core'
+                if final_handoff(run, mine):
+                    candidates.append(rid)
             else:
                 holds.append('Unproven run state '+rid)
         elif (phase in ('implement', 'validate', 'awaiting-validation', 'dependencies', 'review', 'capture-findings',
