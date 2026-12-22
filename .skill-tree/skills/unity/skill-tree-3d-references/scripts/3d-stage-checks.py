@@ -961,3 +961,40 @@ def layout(root, request, objects, workshop):
 
 
 OBJECT_OPERATIONS['layout'] = layout
+
+
+def scene_study(root, request, objects, workshop):
+    """Check study coverage and artifact identity without granting native approval."""
+    require = workshop.require
+    cases = request.get('cases')
+    required = {(host, action) for host in ('blender', 'unity')
+                for action in ('move', 'copy', 'delete', 'replace', 'rearrange')}
+    require(isinstance(cases, list) and all(isinstance(row, dict) for row in cases)
+            and required <= {(row.get('host'), row.get('action')) for row in cases}, 'Missing host or action coverage')
+    for row in cases:
+        require(objects.text(row.get('version')), 'Record the actual host version')
+        for field in ('source', 'candidate', 'restored', 'original_view', 'result_view', 'restored_view', 'evidence'):
+            objects.pinned(root, row.get(field), field)
+        require(row['source']['path'] != row['candidate']['path']
+                and row['source']['sha256'] == row['restored']['sha256'], 'Source recovery failed')
+        if row.get('origin') != 'fixture':
+            suffix = '.blend' if row['host'] == 'blender' else '.unity'
+            require(row.get('origin') == row['host'] and all(row[name]['path'].endswith(suffix)
+                    for name in ('source', 'candidate')), 'Bind native artifacts to the matching host')
+            for name in ('original_view', 'result_view', 'restored_view'):
+                require((root/row[name]['path']).read_bytes().startswith(b'\x89PNG\r\n\x1a\n'), 'Supply PNG views')
+    controls = request.get('controls')
+    require(isinstance(controls, dict) and controls.keys() == {'attachment', 'consumer', 'shared', 'collision',
+            'bake', 'interruption'}, 'Retain six negative controls')
+    for key, pin in controls.items():
+        objects.pinned(root, pin, key)
+    for field in ('playback', 'play_mode', 'stale_view', 'rebaked_view'):
+        objects.pinned(root, request.get(field), field)
+    require(all(type(request.get(k)) is int and request[k] > 0 for k in ('simulation_steps', 'contacts')),
+            'Observe physics after simulation')
+    require(request['stale_view']['sha256'] != request['rebaked_view']['sha256'], 'Inspect lighting after rebake')
+    return dict(cases=len(cases), coverage=True, native=False, required='Independent host observation',
+                device_performance=None, digest=workshop.digest(request))
+
+
+OBJECT_OPERATIONS['study'] = scene_study
