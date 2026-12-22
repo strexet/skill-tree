@@ -15,6 +15,7 @@
     "sync": "python3 .skill-tree/scripts/sync-skill-references.py",
     "sync:check": "python3 .skill-tree/scripts/sync-skill-references.py --check",
     "validate": "python3 .skill-tree/scripts/validate-skill-repository.py --strict",
+    "test:feedback": "python3 .skill-tree/scripts/test-feedback.py",
     "test:py": "python3 .skill-tree/scripts/run-tests.py",
     "test:node": "node .skill-tree/scripts/run-node-tests.js"
   }

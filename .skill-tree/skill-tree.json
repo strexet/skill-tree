@@ -8300,6 +8300,11 @@
     },
     {
       "owner": "skill-tree",
+      "path": ".skill-tree/scripts/test-feedback.py",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
       "path": ".skill-tree/scripts/validate-skill-repository.py",
       "role": "canonical"
     },
@@ -8866,7 +8871,7 @@
     ".skill-tree/documents/skill-tree-3d-guide.md": "91f8281e68da786fdaaea4bccc235283eda5ed300b70144ead13b7d0f134748b",
     ".skill-tree/documents/task-clarification-contract.md": "ceab4175e4e293fb9bba5b54c713ee769702c2b18e912ad784a1a7e99cf5e3dc",
     ".skill-tree/documents/technical.md": "b2ffc458051ab045b10414c951db184292c4ea3de9ca3cc000ca1cead47d82b0",
-    ".skill-tree/documents/testing.md": "a532e914ee91e1e17b6f79fd0bd1143bc0aada8b7107740b4ad042e63a71e67b",
+    ".skill-tree/documents/testing.md": "a99503c1e64a3ad014e4db2b21210b0202bf56072c4afccdae099baa3b2905b5",
     ".skill-tree/documents/workflow-redesign-conformance.md": "a97b9c8cd39ce29ef7f81264563575917e3fb1dd4a92fd197053e6f9ff841873",
     ".skill-tree/documents/workflow-redesign-rnd-plan.md": "abc1b0870fb062f4a0a2c4799e1de000181601b679e02ad49c1bcb77d9ec21fb",
     ".skill-tree/documents/workflow-storage.md": "ebfa175109f503bb280cf826c79926ffb4011218733983497b5bc280e8590e87",
@@ -8907,8 +8912,9 @@
     ".skill-tree/scripts/measure-group-latency.py": "6ce5dffefbd04414824df226c70229323bdca099864c81c4af6d9ff2b4cf0820",
     ".skill-tree/scripts/measure-writer.py": "fa41ec7921f030d57510e697b5ce52af708b95eb03d74327919d8281278c8c77",
     ".skill-tree/scripts/run-node-tests.js": "d23debc93ad03bcdfe5871dd298bef3d75732df80fcc6147b58586b2da1e3e08",
-    ".skill-tree/scripts/run-tests.py": "175f5451d5c79ffc00d7cb6c8f8617085bea7221ec3958fc991179e2a4e25d40",
+    ".skill-tree/scripts/run-tests.py": "ac5c17b548d5a51fb55a168d3861745d0dab42dc77c25e807af8762fe19a6462",
     ".skill-tree/scripts/sync-skill-references.py": "eafdc147fd80e69bbf7dfa3ecb3cb0004890dc02ebd5af07286228017298a9f4",
+    ".skill-tree/scripts/test-feedback.py": "144b34e3af5dd1cab8dbedf6df1b1aaed73bbd0024291a82fe316c8b71f4fe52",
     ".skill-tree/scripts/validate-skill-repository.py": "67cb9673d2785d2f7317d92e14660094a20aedb33d279152fa9d8fd059ca2ba2",
     ".skill-tree/scripts/verify-queue-consolidation.py": "9e8daf0f21f097152ab748fceac011b1448024d9e578215364007e0318bc1fa2",
     ".skill-tree/src/claude/agents.py": "9bb36694471789c056d044f11a2d1e5ddc46465b38ec19fc31f31c39db73fb6f",

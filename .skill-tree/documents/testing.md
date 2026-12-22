@@ -8,6 +8,18 @@ Python fixtures cover parsing, intake, selection, scoped controllers, state reco
 
 2D route fixtures exercise all four image stages, exact session reopen and whole-image and region approval boundaries. The composer suite checks the shared route in each flavor.
 
+## Short source checks
+
+Use `npm run test:feedback -- --plan` to see the order without executing any tests. Run `npm run test:feedback` for a partial check of working changes against HEAD. Supply `--base develop` to include branch changes. Changed test modules run first. A literal filename in a test supplies a hint for changed Python and JavaScript sources. The search includes new files outside the ignore rules. A filename match cannot prove transitive coverage. If a change has no match, includes generated package copies, metadata or deletions, select the affected modules explicitly or run the full suite.
+
+For example, run `npm run test:feedback -- --module test-solution-discovery.js --module test-python-suite-runner.py`. After a fix, repeat only the affected module with the same option. Each selected file starts in an independent process. The report covers the current invocation. A passing subset leaves earlier failures unresolved for full qualification.
+
+Use `npm run test:feedback -- --full` for the whole Python and Node inventory with one shared worker budget. Changed tests and long integration files get an early slot. The default allows up to four concurrent modules. Set `--jobs 2` to reserve capacity for other work. The Node concurrency setting can lower the Node share. Modules may launch child processes. The limit controls concurrent modules, not the number of CPU cores. The Python and coordinated runners use the selected Apple Git directly when the standard launcher and resolved executable agree on version and helper paths. Temporary test repositories use normal Git index refresh.
+
+The runner prints the selected files, completion times, failure details and test and skip counts. Node TODO cases contribute to the skipped count. A nonzero exit, missing result, empty module, changed selected file or interruption prevents success. The optional `--timeout 600` sets a per-module limit in seconds. Interruptions stop dispatch and terminate active workers. Run the required scope again after an interruption. Source checks never replace strict validation, the required release checks or product qualification.
+
+## Reference suites
+
 On Node 22 and newer, the Node suite schedules long integration files first. The suite defaults to at most four workers where the native runner supports concurrency controls. Set `SKILL_TREE_NODE_TEST_CONCURRENCY` to a positive integer to override the Node worker budget. The Python suite defaults to at most four independent module workers. Run `npm run test:py -- --jobs 1` for the serial reference.
 
 Strict source validation checks canonical structure, generated resources, prose and navigation. The source delivery suite runs strict validation once. The standalone `npm run sync:check` command remains available for focused generation checks. Installed maintenance snapshots and transaction backups use separate receipt verification. The installed repository-documentation validator additionally requires the complete current-document set.
