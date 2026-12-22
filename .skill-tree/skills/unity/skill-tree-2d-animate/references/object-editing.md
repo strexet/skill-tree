@@ -1,0 +1,155 @@
+# Object editing
+
+Use the installed operation in the selected package directory. Preserve the source revision and work on separate candidates. Ask which occurrence to edit when a label or mark matches several. Confirm the destination, protected properties and scope for backgrounds, shared resources and consumers before writes.
+
+| Source | Entry point |
+| --- | --- |
+| Artwork or a flattened render | `python3 scripts/2d-workflow.py ROOT --objects --input ROOT/job.json` |
+| Saved editable scene | `python3 scripts/3d-stages.py --root ROOT --run sample objects --input job.json` |
+
+Use the corresponding installed package. A flattened render has no editable scene hierarchy. If only a render is available, request the scene for a spatial change or confirm an image edit. For a missing host, stop before native writes and give the required Blender executable or matching Unity Editor version. A job description establishes no native result.
+
+## Selection and permissions
+
+Use project-relative files pinned by `path` and the SHA-256 of the file bytes in `sha256`. Supply `source`, `revision`, `frame`, `objects` and `edits` as one plan. Include `schema` equal to 1 on every scene request. Each occurrence needs a stable `id`, `size` and `anchor`. Supply `center` for bounds offset from the anchor. Select by id, unique label, point or a mark consisting of minimum coordinates followed by extents. Keep 2D coordinates in whole native pixels from the upper left, X right and Y down. Use world coordinates in scene units for 3D. Check Z up in Blender and Y up in Unity.
+
+| Action | Required input and protection |
+| --- | --- |
+| `move` | Choose one absolute `target`, signed `offset` or `relative` offset in object extents. Preserve identity, scale and orientation. Check the vacated site. |
+| `copy` | Choose a destination as for move. Retain the original and all existing consumers. Decide which resources the new instance may share. |
+| `delete` | Omit destination. Review the exposed site and authorize each cleared dependency. |
+| `replace` | Set `with` to an approved donor id. Keep the donor and destination anchor. Confirm compatible links and check changed extents. |
+| `rearrange` | Give every participant a distinct `with` from the same complete permutation. Resolve shared effects and overlaps before committing any placement. |
+
+Name protected fields in `lock`, surrounding permissions in `effects` and bounded areas in `regions`. Exact placement is the default. Separate any redraw, resampling, recovered hidden parts or new appearance into a separate approved scope. A consent string must correspond to an actual owner decision. Check permissions against the masks and host instructions independently.
+
+## Artwork
+
+1. Reopen a pinned composition with `step=layers` and `manifest`. Keep object layers, alpha, provenance, effect ownership, plate and depth order from creation. For absent layers, recover the original or use `extract` with a confirmed silhouette mask or shapes. Keep uncertain mixed edges and hidden material separate. Request missing pixels or reconstruction consent before filling gaps.
+2. Use `repair` for old shadows, exposed background and new contacts. Pin old and new masks, a clean plate or authorized reconstruction and the permitted mask. Protect foreground occluders and review shared effects. Examine seams and residual silhouettes.
+3. Use `edit` with the original plan in `intent`, complete back-to-front `order`, a pinned allow mask and either a verified composition or donors and a plate. Supply approved donor hashes for replacement. Split shared shadow layers from independently movable object layers. For flat exact edits use matching opaque donor samples. Protect the rest of the frame with the lock mask. Use `verify` to compare source, result, protected samples, occupancy and reviewed boundaries. Use `benchmark` for controlled comparisons. Inspect actual views at delivery size and at the edge before accepting.
+
+## Editable scenes
+
+1. Save an inventory export from the actual host. With `step=inventory`, inspect hierarchy, resources and all incoming references. Use the exact Blender name in the pinned file or saved Unity GlobalObjectId. Pin all dependencies. Stop for unresolved linked data, constraints, unsupported prefab overrides or unsaved changes.
+2. For Blender use `step=blender` with the plan under `intent`, `space`, incoming consumers, remap and linked or independent ownership of mesh, material and animation. Review the job digest. In an isolated host use `blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P scripts/3d-provider-blender.py -- objects ROOT job.json DIGEST workshop-local/new.blend workshop-local/report.json`. Use the separate `motion` and `trajectory` checks for animated hierarchies. Inspect named left and right attachments, contacts, clips and evaluated frames.
+3. For Unity use `step=unity` with `intent`, pinned version and packages, dependencies, approved incoming and resolve lists and a fresh destination below Assets. Copy `scripts/3d-unity-editor.cs` into an authorized isolated project's Editor folder. Call `SkillTreeSceneEdit.Apply(payload, digest)` from an Editor batch method with the returned strings unchanged. Use connected outer prefab roots for copies. Reopen the saved candidate, compare overrides and links, then verify Play Mode separately.
+4. For simultaneous edits use `step=layout` with host, units_per_meter, destination and intent, then use that host's adapter. Inspect the complete final arrangement. Compare saved inventories via `properties`. Check visibility, shadows, reflections, navigation, support and clearance after simulation. Repeat stale lighting bakes. Use `study` to check evidence coverage. Record exact hosts, samples, failed attempts, recovery and untested device behavior.
+
+## Review and recovery
+
+Set `step=preview` on a request containing the intent, depth order, pinned output files, relevant links and uncertainties. Compare bounds and actual views. The 2D edit returns the review request in `preview`. For scenes attach the saved candidate, manifests and observations. Keep basenames distinct. Recheck all dependencies and repeat review on drift.
+
+Cancel with `step=cancel` to leave the staged inputs alone. After scoped review, send the same request with `step=apply` and the digest in `reviewed`. The apply step creates a separate revision folder with a review record. Original project files remain authoritative. Use `step=rollback` on that request to archive the unchanged folder. Reopen the original scene or composition, verify links, compare views and retain evidence. If any pin changed, preserve both revisions and reconcile before retrying. Promotion and publication require separate authority.
+
+## Local routing example
+
+Save the Python block below outside the package as `example.py`. From the matching package run `python3 -B /path/to/example.py 2d` or substitute `3d`. Append an action to limit the run. The temporary example calls each public command's main function. The example edits a tiny image or stages a simulated scene plan. The example never launches a host or approves production artwork.
+
+```python
+import contextlib, hashlib, io, json, os, runpy, shutil, struct, sys, tempfile, zlib
+from pathlib import Path
+
+scene = sys.argv[1] == "3d"
+actions = sys.argv[2:] or ["move", "copy", "delete", "replace", "rearrange"]
+
+def pin(name, data):
+    (root/name).write_bytes(data)
+    return dict(path=name, sha256=hashlib.sha256(data).hexdigest())
+
+def png(name, samples, gray=False):
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag+data))
+    width = len(samples) if gray else len(samples)//4
+    head = struct.pack(">IIBBBBB", width, 1, 8, 0 if gray else 6, 0, 0, 0)
+    return pin(name+".png", b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head)
+               + chunk(b"IDAT", zlib.compress(bytes([0]+samples))) + chunk(b"IEND", b""))
+
+entry = "scripts/3d-stages.py" if scene else "scripts/2d-workflow.py"
+main = runpy.run_path(entry)["main"]
+
+def call(request, error=None, ordinary=False):
+    path = root/"job.json"
+    if scene:
+        request = dict(request, schema=1)
+        args = [entry, "--root", root, "--run", "sample", "objects", "--input", path.name]
+    else:
+        args = [entry, root, "--input", path]
+        if not ordinary:
+            args.append("--objects")
+    path.write_text(json.dumps(request))
+    log = io.StringIO()
+    original = sys.argv
+    try:
+        sys.argv = list(map(str, args))
+        with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+            status = main()
+    finally:
+        sys.argv = original
+    if error:
+        assert status == 2 and error in log.getvalue(), log.getvalue()
+        return
+    assert status == 0, log.getvalue()
+    return json.loads(log.getvalue())
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp).resolve()
+    zeros = [0, 0] if scene else [0]
+    rows = [dict(id=k, label="box", size=[1]*(1+len(zeros)), anchor=[x]+zeros)
+            for k, x in [("a", 0), ("b", 2)]]
+    missing = dict(path="absent", sha256="0"*64)
+    if scene:
+        source = pin("mock.blend", b"Routing fixture")
+        if not shutil.which(os.getenv("OBJECT_HOST", "blender")):
+            print("Missing editor. Supply the approved Blender executable before native work.")
+    else:
+        red, blue, white = [255,0,0,255], [0,0,255,255], [255]*4
+        source = png("frame", red+white+blue)
+        donors = [dict(id=row["id"], at=row["anchor"], anchor=[0,0], image=png(row["id"], samples))
+                  for row, samples in zip(rows, [red, blue])]
+        call(dict(step="layers", manifest=missing), "missing")
+        print("Recover layers or confirm extraction and the clean plate.")
+        for operation in ["create", "review"]:
+            ordinary = dict(asset="box", target_use="sample", operation=operation, source_image="frame.png")
+            assert call(ordinary, ordinary=True)["session"]["operation"] == operation
+    for action in actions:
+        edit = dict(action=action, select=dict(id="a"))
+        edits = [edit]
+        if action in ("move", "copy"):
+            edit["target"] = [1]+zeros
+        if action in ("replace", "rearrange"):
+            edit["with"] = "b"
+        if action == "rearrange":
+            edits.append({"action":action, "select":{"id":"b"}, "with":"a"})
+        intent = dict(source=source, frame="world" if scene else "pixels", revision="one",
+                      objects=rows, edits=edits)
+        call(dict(intent, source=missing), "missing")
+        call(dict(intent, edits=[dict(edit, select=dict(label="box"))]), "ambiguous")
+        assert call(intent)["edits"][0]["id"] == "a"
+        if scene:
+            if action == "rearrange":
+                job = call(dict(step="layout", intent=intent, host="blender", units_per_meter=1,
+                                destination="workshop-local/new.blend"))
+                assert not job["ready"]
+            else:
+                job = call(dict(step="blender", intent=intent, space="world", remap={},
+                                ownership=dict(mesh="linked", material="linked", animation="linked")))
+                assert not job["promoted"]
+            draft = dict(step="preview", intent=intent, order=["a","b"],
+                         outputs=[pin("plan.json", json.dumps(job).encode())])
+        else:
+            draft = call(dict(step="edit", intent=intent, order=["a","b"], donors=donors,
+                              plate=png("plate",white*3), allow=png("allow",[255]*3,True),
+                              approved=[donors[1]["image"]["sha256"]]))["preview"]
+        review = call(draft)
+        assert not review["promoted"] and review["outputs"] == draft["outputs"]
+        assert call(dict(draft, step="cancel"))["cancelled"]
+        apply = dict(draft, step="apply", reviewed=review["digest"])
+        call(dict(apply, order=["b","a"]), "review")
+        assert not list(root.glob("revision-*"))
+        folder = root/call(apply)["candidate"]
+        assert json.loads((folder/"review.json").read_bytes()) == review
+        assert call(dict(apply, step="rollback"))["restored"] == source and not folder.exists()
+        assert hashlib.sha256((root/source["path"]).read_bytes()).hexdigest() == source["sha256"]
+        print(action, "restored")
+```

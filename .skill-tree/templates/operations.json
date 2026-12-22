@@ -459,11 +459,11 @@
   },
   "skill-tree-2d": {
     "title": "Skill Tree 2D",
-    "description": "Coordinate animation, creation, stylization, editing and review of project images.",
+    "description": "Coordinate animation, creation, stylization, editing and review of project images. Handle object placement and preservation.",
     "sections": [
       {
         "id": "operation",
-        "text": "Read the [shared 2D workflow](references/2d-workflow.md) and [production guide](references/2d-production.md). Resolve the selected project, asset and target use. Select `animate`, `create`, `stylize`, `edit` or `review` as the requested operation. Route the exact request with scripts/2d-workflow.py. Present prerequisites or the selected stage handoff. Reopen an exact saved session when requested. Preserve working, master and donor roles and bind artistic acceptance to an actual owner decision on the reviewed revision and scope."
+        "text": "Read the [shared 2D workflow](references/2d-workflow.md) and [production guide](references/2d-production.md). Resolve the selected project, asset and target use. Select `animate`, `create`, `stylize`, `edit` or `review` as the requested operation. Route the exact request with scripts/2d-workflow.py. Present prerequisites or the selected stage handoff. Reopen an exact saved session when requested. Preserve working, master and donor roles and bind artistic acceptance to an actual owner decision on the reviewed revision and scope. For move, copy, delete, replace or rearrange requests follow [object editing](references/object-editing.md) for selection, scoped preview, verification and recovery."
       }
     ]
   },
@@ -489,21 +489,21 @@
   },
   "skill-tree-2d-edit": {
     "title": "Skill Tree 2D Edit",
-    "description": "Route a scoped change to an exact 2D working image.",
+    "description": "Route a scoped change to an exact 2D working image. Handle object placement and preservation.",
     "sections": [
       {
         "id": "operation",
-        "text": "Read the [shared 2D workflow](references/2d-workflow.md) and [production guide](references/2d-production.md). Resolve the selected project, asset and target use. Use `--operation edit` to select the focused stage. Route the exact request with scripts/2d-workflow.py. Present prerequisites or the selected stage handoff. Reopen an exact saved session when requested. Preserve working, master and donor roles and bind artistic acceptance to an actual owner decision on the reviewed revision and scope."
+        "text": "Read the [shared 2D workflow](references/2d-workflow.md) and [production guide](references/2d-production.md). Resolve the selected project, asset and target use. Use `--operation edit` to select the focused stage. Route the exact request with scripts/2d-workflow.py. Present prerequisites or the selected stage handoff. Reopen an exact saved session when requested. Preserve working, master and donor roles and bind artistic acceptance to an actual owner decision on the reviewed revision and scope. For move, copy, delete, replace or rearrange requests follow [object editing](references/object-editing.md) for selection, scoped preview, verification and recovery."
       }
     ]
   },
   "skill-tree-2d-review": {
     "title": "Skill Tree 2D Review",
-    "description": "Route a selected image or revision to a scoped review.",
+    "description": "Route a selected image or revision to a scoped review. Handle object placement and preservation.",
     "sections": [
       {
         "id": "operation",
-        "text": "Read the [shared 2D workflow](references/2d-workflow.md) and [production guide](references/2d-production.md). Resolve the selected project, asset and target use. Use `--operation review` to select the focused stage. Route the exact request with scripts/2d-workflow.py. Present prerequisites or the selected stage handoff. Reopen an exact saved session when requested. Preserve working, master and donor roles and bind artistic acceptance to an actual owner decision on the reviewed revision and scope."
+        "text": "Read the [shared 2D workflow](references/2d-workflow.md) and [production guide](references/2d-production.md). Resolve the selected project, asset and target use. Use `--operation review` to select the focused stage. Route the exact request with scripts/2d-workflow.py. Present prerequisites or the selected stage handoff. Reopen an exact saved session when requested. Preserve working, master and donor roles and bind artistic acceptance to an actual owner decision on the reviewed revision and scope. For move, copy, delete, replace or rearrange requests follow [object editing](references/object-editing.md) for selection, scoped preview, verification and recovery."
       }
     ]
   },
@@ -519,11 +519,11 @@
   },
   "skill-tree-3d": {
     "title": "Skill Tree 3D",
-    "description": "Create, review and integrate Unity 3D assets through focused owner questions, reversible drafts, Blender and Unity evidence, and scoped asset delivery.",
+    "description": "Create, review and integrate Unity 3D assets through focused owner questions, reversible drafts, Blender and Unity evidence, and scoped asset delivery. Handle object placement and preservation.",
     "sections": [
       {
         "id": "operation",
-        "text": "Resolve the exact workshop, asset and authorized write scope. Use the [3D workflow](references/3d-workflow.md) to discover the project, select the applicable role and review stage, and gather the smallest sufficient evidence. Route new viewable characters, props and decor through the [neutral orthographic reference approval](references/3d-workflow.md#neutral-orthographic-reference-approval). Resolve intended neutral symmetry before any modeling reference handoff. Use scripts/3d-neutral-symmetry.py in Blender to verify mirrored neutral geometry. Open only the focused reference named for the selected work. For read-only review, inspect current evidence and report findings and recommendations. Draft changes remain inside authorized project roots. Use the [ArtWorkshop stage controller](references/3d-stages.md) to run the requested workflow through the current stage. Use the focused reference selected by the stage packet."
+        "text": "Resolve the exact workshop, asset and authorized write scope. Use the [3D workflow](references/3d-workflow.md) to discover the project, select the applicable role and review stage, and gather the smallest sufficient evidence. Route new viewable characters, props and decor through the [neutral orthographic reference approval](references/3d-workflow.md#neutral-orthographic-reference-approval). Resolve intended neutral symmetry before any modeling reference handoff. Use scripts/3d-neutral-symmetry.py in Blender to verify mirrored neutral geometry. Open only the focused reference named for the selected work. For read-only review, inspect current evidence and report findings and recommendations. Draft changes remain inside authorized project roots. Use the [ArtWorkshop stage controller](references/3d-stages.md) to run the requested workflow through the current stage. Use the focused reference selected by the stage packet. For move, copy, delete, replace or rearrange requests follow [object editing](references/object-editing.md) for selection, scoped preview, verification and recovery."
       },
       {
         "id": "decision-scope",
@@ -543,11 +543,11 @@
   },
   "skill-tree-3d-blender": {
     "title": "Skill Tree 3D Blender Geometry",
-    "description": "Build or revise a neutral Blender blockout or detailed 3D model from approved clay references.",
+    "description": "Build or revise a neutral Blender blockout or detailed 3D model from approved clay references. Handle object placement and preservation.",
     "sections": [
       {
         "id": "operation",
-        "text": "Select blockout or detail as the requested result. Use approved clay-only inputs and exact camera evidence. For mirrored assets, verify the exact blend with scripts/3d-neutral-symmetry.py across all declared planes in bind and evaluated neutral geometry. Route visual geometry defects back to the author before an owner review. Follow the [shared stage controller](references/3d-stages.md) and activate only the selected operation and current prerequisites."
+        "text": "Select blockout or detail as the requested result. Use approved clay-only inputs and exact camera evidence. For mirrored assets, verify the exact blend with scripts/3d-neutral-symmetry.py across all declared planes in bind and evaluated neutral geometry. Route visual geometry defects back to the author before an owner review. Follow the [shared stage controller](references/3d-stages.md) and activate only the selected operation and current prerequisites. For move, copy, delete, replace or rearrange requests follow [object editing](references/object-editing.md) for selection, scoped preview, verification and recovery."
       },
       {
         "id": "decision-scope",
@@ -567,11 +567,11 @@
   },
   "skill-tree-3d-motion": {
     "title": "Skill Tree 3D Motion",
-    "description": "Author and validate rigged 3D motion, skin deformation and clip playback for Unity asset production.",
+    "description": "Author and validate rigged 3D motion, skin deformation and clip playback for Unity asset production. Handle object placement and preservation.",
     "sections": [
       {
         "id": "operation",
-        "text": "Select motion as the requested result. Use the agreed phases and inspect evaluated skin between keys and over the complete cycle. Preserve approved clips and report authoring solver and baked playback evidence. Follow the [shared stage controller](references/3d-stages.md) and activate only the selected operation and current prerequisites."
+        "text": "Select motion as the requested result. Use the agreed phases and inspect evaluated skin between keys and over the complete cycle. Preserve approved clips and report authoring solver and baked playback evidence. Follow the [shared stage controller](references/3d-stages.md) and activate only the selected operation and current prerequisites. For move, copy, delete, replace or rearrange requests follow [object editing](references/object-editing.md) for selection, scoped preview, verification and recovery."
       },
       {
         "id": "decision-scope",
@@ -639,11 +639,11 @@
   },
   "skill-tree-3d-unity": {
     "title": "Skill Tree 3D Unity Integration",
-    "description": "Import, inspect or deliver an approved 3D asset in an authorized Unity project.",
+    "description": "Import, inspect or deliver an approved 3D asset in an authorized Unity project. Handle object placement and preservation.",
     "sections": [
       {
         "id": "operation",
-        "text": "Select export, Unity or delivery as the requested result. Verify the exact round-trip export, current saved scene and receiver. Apply [Unity motion acceptance](references/3d-stages.md#unity-motion-acceptance) to animated candidates before owner review or delivery. Apply repeat import and rollback checks where applicable. Follow the [shared stage controller](references/3d-stages.md) and activate only the selected operation and current prerequisites."
+        "text": "Select export, Unity or delivery as the requested result. Verify the exact round-trip export, current saved scene and receiver. Apply [Unity motion acceptance](references/3d-stages.md#unity-motion-acceptance) to animated candidates before owner review or delivery. Apply repeat import and rollback checks where applicable. Follow the [shared stage controller](references/3d-stages.md) and activate only the selected operation and current prerequisites. For move, copy, delete, replace or rearrange requests follow [object editing](references/object-editing.md) for selection, scoped preview, verification and recovery."
       },
       {
         "id": "decision-scope",

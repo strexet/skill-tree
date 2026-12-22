@@ -138,7 +138,196 @@ def import_candidate(root, handoff_path, destination_rel, receipt_rel, previous_
     print(json.dumps({"blend": data["blend"], "provider-import": pin(workshop, root, receipt)}))
 
 
+def occurrence(obj):
+    return obj.get('occurrence_id') or obj.name_full
+
+
+def inspect_objects():
+    return {occurrence(o): dict(name=o.name, world=[list(row) for row in o.matrix_world],
+                                parent=occurrence(o.parent) if o.parent else None,
+                                data=o.data.name if o.data else None,
+                                materials=[slot.material.name if slot.material else None for slot in o.material_slots],
+                                action=o.animation_data.action.name if o.animation_data and o.animation_data.action else None,
+                                targets={c.name: occurrence(c.target) if c.target else None
+                                         for c in o.constraints if hasattr(c, 'target')})
+            for o in bpy.context.scene.objects}
+
+
+def duplicate_tree(source, ownership, require):
+    members = [source, *source.children_recursive]
+    clones, meshes, materials, actions = {}, {}, {}, {}
+    for original in members:
+        require(not original.library and not original.override_library, 'Open the local editable source')
+        clone = original.copy()
+        for collection in original.users_collection:
+            collection.objects.link(clone)
+        clone['occurrence_id'] = clone.name_full
+        clones[original] = clone
+        if original.data and ownership['mesh'] == 'independent':
+            if original.data not in meshes:
+                meshes[original.data] = original.data.copy()
+            clone.data = meshes[original.data]
+        if ownership['material'] == 'independent':
+            for slot in clone.material_slots:
+                material = slot.material
+                if material:
+                    if material not in materials:
+                        materials[material] = material.copy()
+                    slot.link = 'OBJECT'
+                    slot.material = materials[material]
+        if clone.animation_data and ownership['animation'] == 'independent':
+            animation = clone.animation_data
+            require(not animation.nla_tracks and not animation.drivers, 'Review animation dependencies')
+            if animation.action:
+                if animation.action not in actions:
+                    actions[animation.action] = animation.action.copy()
+                animation.action = actions[animation.action]
+    for original, clone in clones.items():
+        if original.parent in clones:
+            clone.parent = clones[original.parent]
+        for c in clone.constraints:
+            if getattr(c, 'target', None) in clones:
+                c.target = clones[c.target]
+        for mod in clone.modifiers:
+            if getattr(mod, 'object', None) in clones:
+                mod.object = clones[mod.object]
+    return clones
+
+
+def apply_edit(job, require):
+    plan = job['plan']
+    edit, = plan['edits']
+    action = edit['action']
+    scene = list(bpy.context.scene.objects)
+    by_id = {occurrence(o): o for o in scene}
+    require(len(by_id) == len(scene), 'Resolve duplicate occurrence IDs')
+    require(edit['id'] in by_id, 'Refresh the occurrence inventory')
+    obj = by_id[edit['id']]
+    members = {obj, *obj.children_recursive}
+    require(not any(o.library or o.override_library or o.instance_collection for o in members),
+            'Resolve linked or instanced data in the authoring source')
+    matrix = obj.matrix_world.copy()
+    require((matrix.translation - Vector(edit['origin'])).length < 1e-5, 'Refresh stale object origin')
+    links = {}
+    if action in ('delete', 'replace'):
+        for node in scene:
+            if node in members:
+                continue
+            for constraint in node.constraints:
+                if getattr(constraint, 'target', None) in members:
+                    links[occurrence(node)+'.'+constraint.name] = constraint
+        require(set(links) == set(job['remap']), 'Resolve incoming consumer links')
+        # Other dependency types need a host-specific remapping policy before removal.
+        for member, users in bpy.data.user_map(subset=members).items():
+            for user in users:
+                if user in members or isinstance(user, bpy.types.Collection):
+                    continue
+                if (user == bpy.context.scene and member.name in user.collection.objects
+                        and user.camera != member and user.user_of_id(member) == 2):
+                    continue
+                require(isinstance(user, bpy.types.Object) and user in scene
+                        and any(c.target == member for c in links.values() if c.id_data == user)
+                        and not any(getattr(m, 'object', None) == member for m in user.modifiers),
+                        'Resolve unsupported incoming consumer type')
+    clones = {}
+    target = obj
+    if action in ('copy', 'replace'):
+        donor = obj if action == 'copy' else by_id.get(edit['with'])
+        require(donor is not None and (action == 'copy' or not members.intersection({donor, *donor.children_recursive})),
+                'Choose a separate donor hierarchy')
+        clones = duplicate_tree(donor, job['ownership'], require)
+        target = clones[donor]
+    if action != 'delete':
+        destination = Vector(edit['target'])
+        if job['space'] == 'parent' and obj.parent:
+            destination = matrix.translation + obj.parent.matrix_world.to_3x3() @ (destination-matrix.translation)
+        expected = target.matrix_world.copy()
+        expected.translation = destination
+        target.matrix_world = expected
+        bpy.context.view_layer.update()
+        require(all(abs(a-b) < 1e-5 for x,y in zip(expected,target.matrix_world) for a,b in zip(x,y)),
+                'Constraint or animation changed the target transform')
+    for key, link in links.items():
+        replacement = job['remap'][key]
+        require(replacement is None or by_id.get(replacement) in clones, 'Map to a donor part')
+        link.target = clones[by_id[replacement]] if replacement else None
+    if action in ('delete', 'replace'):
+        for member in members:
+            bpy.data.objects.remove(member, do_unlink=True)
+    bpy.context.view_layer.update()
+    return {occurrence(old): occurrence(new) for old, new in clones.items()}
+
+
+def edit_candidate(root, request_path, reviewed, destination, receipt):
+    workshop = sibling_workshop()
+    require = workshop.require
+    spec = importlib.util.spec_from_file_location('object_editing', Path(__file__).with_name('object-editing.py'))
+    objects = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(objects)
+    request = workshop.read_record(workshop.rooted(root, request_path), 'Blender request')
+    layout = request.get('step') == 'layout'
+    if layout:
+        import runpy
+        check = runpy.run_path(str(Path(__file__).with_name('3d-stage-checks.py')))['layout']
+        job = check(root, request, objects, workshop)
+        require(job['host'] == 'blender' and destination == job['destination'], 'Select reviewed layout')
+        source = objects.pinned(root, job['pins'][0])
+    else:
+        require(request.get('step') == 'blender', 'Select a Blender edit')
+        job = workshop.blender_job(root, request, objects, workshop)
+        source = objects.pinned(root, job['plan']['source'])
+    require(reviewed == job['digest'], 'Repeat Blender review')
+    original = pin(workshop, root, source)
+    path = output_path(workshop, root, destination, '.blend')
+    report = output_path(workshop, root, receipt, '.json')
+    bpy.ops.wm.open_mainfile(filepath=str(source), load_ui=False, use_scripts=False)
+    before = inspect_objects()
+    if layout:
+        nodes = {occurrence(o): o for o in bpy.context.scene.objects}
+        require(len(nodes) == len(bpy.context.scene.objects), 'Resolve ambiguous IDs')
+        selected = {nodes[p['occurrence']] for p in job['placements']}
+        for p in job['placements']:
+            o = nodes[p['occurrence']]
+            require(not o.library and not o.override_library and not o.animation_data
+                    and not selected.intersection(o.children_recursive)
+                    and (o.matrix_world.translation - Vector(p['origin'])).length < 1e-5,
+                    'Select independent editable hierarchies at the reviewed positions')
+        for p in job['placements']:
+            o = nodes[p['occurrence']]
+            transform = o.matrix_world.copy()
+            transform.translation = p['target']
+            o.matrix_world = transform
+            bpy.context.view_layer.update()
+            require((o.matrix_world.translation - Vector(p['target'])).length < 1e-5, 'Constrained placement')
+        copies = {}
+    else:
+        copies = apply_edit(job, require)
+    after = inspect_objects()
+    require(len(after) == len(bpy.context.scene.objects), 'Resolve copy identity collision')
+    objects.pinned(root, original)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    report.parent.mkdir(parents=True, exist_ok=True)
+    import tempfile
+    import os
+    with tempfile.NamedTemporaryFile(dir=path.parent, suffix='.blend', delete=False) as temp:
+        draft = Path(temp.name)
+    try:
+        bpy.context.preferences.filepaths.save_version = 0
+        require('FINISHED' in bpy.ops.wm.save_as_mainfile(filepath=str(draft), copy=True,
+                                                          relative_remap=True), 'Save failed')
+        objects.pinned(root, original)
+        os.link(draft, path)
+    finally:
+        draft.unlink(missing_ok=True)
+    workshop.atomic_record(report, dict(schema=1, job=job, before=before, after=after, copies=copies,
+                                       candidate=pin(workshop, root, path), version=bpy.app.version_string))
+
+
 if __name__ == "__main__":
     marker = sys.argv.index("--")
-    root, handoff, destination, output, *original = sys.argv[marker + 1:]
-    import_candidate(Path(root).resolve(strict=True), handoff, destination, output, *original)
+    args = sys.argv[marker+1:]
+    if args[0] == 'objects':
+        edit_candidate(Path(args[1]).resolve(strict=True), *args[2:])
+    else:
+        root, handoff, destination, output, *original = args
+        import_candidate(Path(root).resolve(strict=True), handoff, destination, output, *original)
