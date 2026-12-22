@@ -6,7 +6,8 @@
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
       "pending-task-intake.md": "common/references/pending-task-intake.md",
-      "validation-policy.md": "common/references/validation-policy.md"
+      "validation-policy.md": "common/references/validation-policy.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "2d-workflow.py": "common/scripts/2d-workflow.py",
@@ -59,7 +60,8 @@
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
       "pending-task-intake.md": "common/references/pending-task-intake.md",
-      "validation-policy.md": "common/references/validation-policy.md"
+      "validation-policy.md": "common/references/validation-policy.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "2d-workflow.py": "common/scripts/2d-workflow.py",
@@ -112,7 +114,8 @@
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
       "pending-task-intake.md": "common/references/pending-task-intake.md",
-      "validation-policy.md": "common/references/validation-policy.md"
+      "validation-policy.md": "common/references/validation-policy.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "2d-workflow.py": "common/scripts/2d-workflow.py",
@@ -165,7 +168,8 @@
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
       "pending-task-intake.md": "common/references/pending-task-intake.md",
-      "validation-policy.md": "common/references/validation-policy.md"
+      "validation-policy.md": "common/references/validation-policy.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "2d-workflow.py": "common/scripts/2d-workflow.py",
@@ -218,7 +222,8 @@
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
       "pending-task-intake.md": "common/references/pending-task-intake.md",
-      "validation-policy.md": "common/references/validation-policy.md"
+      "validation-policy.md": "common/references/validation-policy.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "2d-workflow.py": "common/scripts/2d-workflow.py",
@@ -271,7 +276,8 @@
       "decision-governance.md": "common/references/decision-governance.md",
       "installation-profile.md": "common/references/installation-profile.md",
       "pending-task-intake.md": "common/references/pending-task-intake.md",
-      "validation-policy.md": "common/references/validation-policy.md"
+      "validation-policy.md": "common/references/validation-policy.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "2d-workflow.py": "common/scripts/2d-workflow.py",
@@ -333,7 +339,8 @@
       "run-workspaces.md": "common/references/run-workspaces.md",
       "validation-policy.md": "common/references/validation-policy.md",
       "workflow-metadata.md": "common/references/workflow-metadata.md",
-      "3d-stages.md": "common/references/3d-stages.md"
+      "3d-stages.md": "common/references/3d-stages.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "package.json": "common/scripts/commonjs-package.json",
@@ -388,7 +395,8 @@
       "run-workspaces.md": "common/references/run-workspaces.md",
       "validation-policy.md": "common/references/validation-policy.md",
       "workflow-metadata.md": "common/references/workflow-metadata.md",
-      "3d-stages.md": "common/references/3d-stages.md"
+      "3d-stages.md": "common/references/3d-stages.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "package.json": "common/scripts/commonjs-package.json",
@@ -443,7 +451,8 @@
       "run-workspaces.md": "common/references/run-workspaces.md",
       "validation-policy.md": "common/references/validation-policy.md",
       "workflow-metadata.md": "common/references/workflow-metadata.md",
-      "3d-stages.md": "common/references/3d-stages.md"
+      "3d-stages.md": "common/references/3d-stages.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "package.json": "common/scripts/commonjs-package.json",
@@ -497,7 +506,8 @@
       "run-workspaces.md": "common/references/run-workspaces.md",
       "validation-policy.md": "common/references/validation-policy.md",
       "workflow-metadata.md": "common/references/workflow-metadata.md",
-      "3d-stages.md": "common/references/3d-stages.md"
+      "3d-stages.md": "common/references/3d-stages.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "package.json": "common/scripts/commonjs-package.json",
@@ -551,7 +561,8 @@
       "run-workspaces.md": "common/references/run-workspaces.md",
       "validation-policy.md": "common/references/validation-policy.md",
       "workflow-metadata.md": "common/references/workflow-metadata.md",
-      "3d-stages.md": "common/references/3d-stages.md"
+      "3d-stages.md": "common/references/3d-stages.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "package.json": "common/scripts/commonjs-package.json",
@@ -605,7 +616,8 @@
       "run-workspaces.md": "common/references/run-workspaces.md",
       "validation-policy.md": "common/references/validation-policy.md",
       "workflow-metadata.md": "common/references/workflow-metadata.md",
-      "3d-stages.md": "common/references/3d-stages.md"
+      "3d-stages.md": "common/references/3d-stages.md",
+      "object-editing.md": "common/references/object-editing.md"
     },
     "scripts": {
       "package.json": "common/scripts/commonjs-package.json",

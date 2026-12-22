@@ -45,12 +45,12 @@ def inventory(rows, n):
     for item in rows:
         require(isinstance(item, dict) and text(item.get('id')) and item['id'] not in result,
                 'Each occurrence requires a unique id')
-        vector(item.get('anchor'), n, 'anchor', n == 2)
+        anchor = vector(item.get('anchor'), n, 'anchor', n == 2)
         size = vector(item.get('size'), n, 'size', n == 2)
         require(min(size) > 0, 'Object bounds require positive extents')
         if 'center' in item:
             vector(item['center'], n, 'bounds center')
-        result[item['id']] = item
+        result[item['id']] = dict(item, anchor=anchor, size=size)
     return result
 
 

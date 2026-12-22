@@ -2,6 +2,8 @@
 
 Skill Tree 3D guides the creation, review and delivery of Unity assets. The [shared workflow](../common/references/3d-workflow.md) defines role handoffs and evidence requirements. The selected project profile identifies candidate recipes. Each native Blender or Unity claim requires execution evidence for the selected environment, recipe and output.
 
+Use [object editing](../common/references/object-editing.md) for placement in saved Blender and Unity scenes. A rendered still can enter the image workflow. Scene changes require the editable project and a matching host.
+
 ## Start a project run
 
 Install the operation into the intended Unity project and verify the owned package.

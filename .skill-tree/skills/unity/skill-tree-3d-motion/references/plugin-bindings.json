@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "2305daae3e8134d67bfb40f0880beeedb39a4d9470200cb511bc5694c7b34a3d",
+  "identity": "55b77731a3f8487cb3ea2c987530358bbeddc882cee92eb4e61c7704d4b5a06b",
   "operation": "skill-tree-3d-motion",
   "operations": {
     "skill-tree-2d": {
@@ -3839,7 +3839,7 @@
     }
   },
   "owned_resources": {
-    "SKILL.md": "0416ad5593920a6cd5bbe2455e0fe66da85647e74a5bddea5965e3454bc62dbb",
+    "SKILL.md": "ae97613bb812579a01d4cc61a81f9eaf8e5a2fc06d672e836d0718f217cf312b",
     "agents/openai.yaml": "7565fb58fc8f851498ef6a8d49008da58c181b520785590430203df77ef6dd9b",
     "references/3d-authoring-roles.md": "0aac08b921775d50751ba1515e4b65953a371361d066564799f1dd8796c99749",
     "references/3d-stages.md": "26ef560317ef1a86d6a6c554e636ca1a7528570cff891823b64615086b825ab8",
@@ -3850,6 +3850,7 @@
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
     "references/future-workflow.md": "826c37ef0ee73394fc0fa9be4863cbf8522f1fcaf55e826d7e407ac2f3f90da5",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
+    "references/object-editing.md": "4ea2d6926377b1b1b41131e98d12b9384a321a0dcd6d58f4428a86496ae1a244",
     "references/pending-task-format.md": "4c0c1ff62c07fbbd3c2e85320e5f74ef73ced158a0ff347c3cef22d1cd67cfa9",
     "references/pending-task-intake.md": "27690de0cad782bb71ba1a42d8d4e470cfa5644de545ccda82fc605e2870fd17",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
@@ -3879,7 +3880,7 @@
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/decision-orchestration.py": "382ad333e6ad06cebeed37248d252de1a72caa258b99738127263bd1c6a229a9",
     "scripts/inspect-unity-repository.py": "794230aca0f338a9d5a6ce7dd62df2016c9d13fb9622174429f9188225fb78e9",
-    "scripts/object-editing.py": "d176d1a51975d82111d37fe1a3c4b5bb67e5d0050cfae39bd98d7e98e068acef",
+    "scripts/object-editing.py": "998a5108c730673a688da97aef2bb8562a8c12640baf679505cf6b189f92c930",
     "scripts/package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
     "scripts/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
     "scripts/plugin-composition.js": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835",

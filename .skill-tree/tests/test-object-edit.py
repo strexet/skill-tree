@@ -37,6 +37,17 @@ class Check(unittest.TestCase):
                     order=['a', 'b'], approved=[donors[1]['image']['sha256']],
                     allow=self.png('allow', [255]*405, 405, True))
 
+    def test_numeric_coordinates(self):
+        for action in ('move', 'replace'):
+            req = self.draft(action)
+            req['intent']['objects'][0]['anchor'] = [0.0, 0.0]
+            req['intent']['objects'][0]['size'] = [2.0, 1.0]
+            preview = self.call(req)['preview']
+            bounds = self.call(preview)['bounds'][0]
+            self.assertTrue(all(type(v) is int for v in bounds['origin'] + bounds['target']))
+            req['intent']['objects'][0]['anchor'] = [0.25, 0]
+            self.call(req, problem='integer pixel')
+
     def test_actions(self):
         for action in ('move', 'copy', 'delete', 'replace'):
             req = self.draft(action)
