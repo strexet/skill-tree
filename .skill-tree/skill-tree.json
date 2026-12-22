@@ -8650,7 +8650,7 @@
     ".skill-tree/common/scripts/2d-canon.py": "3e6f19f9adc5fe1b89152bbcb5e119dc7d35370a0b585a9585f3ed5d5c6b3d36",
     ".skill-tree/common/scripts/2d-concepts.py": "693041f54f17f64e1f220e0f7c88d19253c5543ff2dc24941940d96020e37d40",
     ".skill-tree/common/scripts/2d-continuity.py": "f02b70f2ff9c1d19b5606106e30ffb36ba6adfd55eddc885603964960891af4b",
-    ".skill-tree/common/scripts/2d-edit-candidate.py": "146f09a7a0d0c2e3fd7617b2022965cf39ccffc3556e6ac5d4cc4271e5f390a1",
+    ".skill-tree/common/scripts/2d-edit-candidate.py": "b197f7a218a1e151033d79f5f1a186472fb5cd86d0fb0697abd8d270d15c847b",
     ".skill-tree/common/scripts/2d-findings.py": "8e64554ccd2783e170d064ce40547115cf6d831f8dc982c0519da23cdeef0ab3",
     ".skill-tree/common/scripts/2d-images.py": "e601f35561a2681e22c238bfeb601667893d70be51843cf0d88afc973e4d0fe4",
     ".skill-tree/common/scripts/2d-outpaint.py": "941bae9ef4870619b46506a7172e2469c8007bd832d5e9caa36b154148b68b28",

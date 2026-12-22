@@ -846,12 +846,18 @@ def edit_objects(root, request, load, objects):
     sources, pixels, images = (load('2d-'+k) for k in ('sources', 'pixels', 'images'))
     require = sources.require
     require(set(request) <= {'step', 'intent', 'manifest', 'plate', 'donors', 'order', 'approved',
-                             'allow', 'lock', 'foreground'}, 'Use a separate transform or redraw preview')
+                             'allow', 'lock', 'foreground', 'shared'}, 'Use a separate transform or redraw preview')
     intent = request.get('intent')
     require(isinstance(intent, dict) and intent.get('step', 'plan') == 'plan', 'Supply a placement intent')
     plan = objects.operate(root, intent)
     edits = plan['edits']
-    require(len(edits) == 1 and edits[0]['action'] != 'rearrange', 'Use a group placement')
+    grouped = len(edits) > 1 or edits[0]['action'] == 'rearrange'
+    require(not objects.names(request.get('shared', [])), 'Resolve shared shadows in a joint repair')
+    if grouped:
+        require(all(e['action'] == 'rearrange' for e in edits)
+                and {e['id'] for e in edits} == {e['with'] for e in edits},
+                'Select a complete swap or cycle of distinct occurrences')
+        require(not any(e['effects'] for e in edits), 'Resolve shared effects before the group placement')
     require(all(e['exact'] for e in edits), 'Review resampling or redraw separately')
     inventory = {o['id']: o for o in plan['objects']}
     order = request.get('order')
@@ -938,6 +944,26 @@ def edit_objects(root, request, load, objects):
         asset, alpha, ax, ay = donors[donor]
         x, y = edit['target']
         placements.append((order.index(key), donor, [x-ax, y-ay]))
+    if grouped:
+        moving = {key for _, key, _ in placements}
+        # Restore the union once. Rebuild untouched layers only where the union intersects them.
+        for _, key, (x, y) in placements:
+            asset, alpha, _, _ = donors[key]
+            w, h = asset['size']
+            require(0 <= x <= width-w and 0 <= y <= height-h, 'Placement would clip')
+            for i, a in enumerate(alpha):
+                j = (y+i//w)*width+x+i%w
+                if a and not foreground[j]:
+                    require(permitted[j], 'Placement outside scope')
+                    cleanup[j] = 255
+        for key in inventory.keys() - moving:
+            asset, alpha, ax, ay = donors[key]
+            x, y = inventory[key]['anchor']
+            w = asset['size'][0]
+            cut = bytes(a if cleanup[(y-ay+i//w)*width+x-ax+i%w] else 0 for i, a in enumerate(alpha))
+            if any(cut):
+                donors[key] = (asset, cut, ax, ay)
+                placements.append((order.index(key), key, [x-ax, y-ay]))
     if any(cleanup):
         background = image(plate, 'clean plate')
         require(background['size'] == size, 'Match the original plate')
