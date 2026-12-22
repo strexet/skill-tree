@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "6751200947a450d2aec4c0025ea99e83e5a010aa21dff30c7520200e0e2a1a72",
+  "identity": "eb70259659aa3691db6eb57b3b89b42bc07efbf92c0a3a4f2556b11e9670b8a2",
   "operation": "skill-tree-2d-review",
   "operations": {
     "skill-tree-2d": {
@@ -3861,7 +3861,7 @@
     "scripts/2d-findings.py": "8e64554ccd2783e170d064ce40547115cf6d831f8dc982c0519da23cdeef0ab3",
     "scripts/2d-images.py": "e601f35561a2681e22c238bfeb601667893d70be51843cf0d88afc973e4d0fe4",
     "scripts/2d-outpaint.py": "941bae9ef4870619b46506a7172e2469c8007bd832d5e9caa36b154148b68b28",
-    "scripts/2d-pixels.py": "2d52560e97a2fcc315083ee0c7f8d66179d86b38b5236b043d538dc6a24f27cf",
+    "scripts/2d-pixels.py": "f315e927eadd5c00aa0753568436c0891687f10d5b8d62b337563ceadac5b14c",
     "scripts/2d-playback.py": "cc77804421c259272422aced2b14141794627e57e799650fa1b3727ca0476b64",
     "scripts/2d-provider.py": "b6935a6b4bdec9ab2e2df6c3f16838a8d57f14f6ea2e03ec9fb5f205e99c3e52",
     "scripts/2d-recovery.py": "f4d29421aa56a732cfbc7244f9c9a9c6bbfaf821a04832498c2439e027e9be83",
