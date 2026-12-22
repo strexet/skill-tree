@@ -337,7 +337,7 @@ def related_recipients(rows, *, approved=None):
 
 def worktree_topology(root, common, locator, ref):
     # Keep the canonical HEAD separate. Rollback may advance that one branch,
-    # but every field of every additional Git registration must stay exact.
+    # while an excluded branch may progress during a coordinated installation.
     raw = D.WS.local_git(root, 'worktree', 'list', '--porcelain', '-z').stdout
     primary, _, linked = raw.partition(b'\0\0')
     require(primary.startswith(b'worktree ' + os.fsencode(root) + b'\0'),
@@ -368,7 +368,7 @@ def worktree_topology(root, common, locator, ref):
     if not registered and not bound:
         return {}  # Preserve earlier sealed single-checkout update journals.
 
-    files, directories, peers = {}, [], []
+    files, directories, peers, external = {}, [], [], {}
     repo_id = D.WS.repo_id(root) if bound else None
     branches = {(run.get('workspace') or {}).get('branch') for run in runs.values()}
     for path in sorted(registered.keys() | bound.keys()):
@@ -442,6 +442,10 @@ def worktree_topology(root, common, locator, ref):
         for file in (path/'.git', registration/'gitdir', registration/'commondir'):
             files[str(file)] = fingerprint(file)
         peer_state, files[str(path/STATE)] = D._read(path, STATE)
+        if (CONTROL.get() and not rid and peer_state is None and len(fields) == 2
+                and re.fullmatch(r'HEAD (?:[0-9a-f]{40}|[0-9a-f]{64})', fields[0])
+                and fields[1].startswith('branch refs/heads/') and D.WS.path_absent(path/PROFILE)):
+            external[str(path)] = fields[0].removeprefix('HEAD ')
         if rid and frozen(root):
             if peer_state is not None:
                 require(verify_snapshot(state, peer_state), 'An independent linked task queue requires inspection')
@@ -465,7 +469,10 @@ def worktree_topology(root, common, locator, ref):
             require(D.WS.path_absent(file) or (allowed and fingerprint(file) == allowed),
                     'A linked worktree has an active writer or installation')
             files[str(file)] = None
-    return {'topology': {'peers': peers, 'linked_sha256': digest(linked), 'files': files, 'directories': directories}}
+    topology = dict(peers=peers, linked_sha256=digest(linked), files=files, directories=directories)
+    if CONTROL.get():
+        topology['external_heads'] = external
+    return {'topology': topology}
 
 
 def receiving_git(root, *, probing=False, standalone=False):
@@ -709,7 +716,76 @@ def unchanged_or_pending(old, current):
 # Execute the release's own planner, installer and retained-generation rollback.
 # Python re-observes the business data after each native effect. The installer
 # also checks the same read frontier while it holds its ordinary writer lock.
-NATIVE = r"""
+# Use one checker at both boundaries. Only a mismatch invokes ancestry checks.
+# Reconstruct the sealed byte stream, never a filtered list of registrations.
+LINKED = r"""
+function linkedMatches(topology, linked, coordinated, git, hash) {
+  const raw=linked.join('\0\0'), expected=topology?.linked_sha256??hash('');
+  if(hash(raw)===expected)return true;
+  if(!coordinated || !topology)return false;
+  const heads=topology.external_heads, restored=linked.slice();
+  const external=new Set(topology.peers.filter(p=>p.kind==='external').map(p=>p.path));
+  let proofs=0;
+  for(const [index,record] of linked.entries()){
+    const fields=record.split('\0'), dir=fields[0].slice('worktree '.length);
+    if(!external.has(dir) || fields.length!==3 || !fields[2].startsWith('branch refs/heads/') ||
+       !/^HEAD (?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(fields[1]))continue;
+    const current=fields[1].slice(5);
+    if(heads && (!Object.hasOwn(heads,dir) || heads[dir]===current))continue;
+    if(['.skill-tree/installation/profile.json','.skill-tree/documents/future.json'].some(
+        rel=>fs.lstatSync(path.join(dir,rel),{throwIfNoEntry:false})))continue;
+    const restore=head=>[fields[0],'HEAD '+head,fields[2]].join('\0');
+    if(heads){
+      git('--no-replace-objects','merge-base','--is-ancestor',heads[dir],current);
+      restored[index]=restore(heads[dir]);
+    }else{
+      // Older seals have only the aggregate. Prove one advance from the last
+      // 16 first parents. Never guess combinations or trust a branch name alone.
+      const history=git('--no-replace-objects','rev-list','--first-parent','--max-count=17',current);
+      for(const parent of history.split('\n').slice(1)){
+        restored[index]=restore(parent);
+        if(hash(restored.join('\0\0'))===expected)proofs++;
+      }
+      restored[index]=record;
+    }
+  }
+  return heads ? hash(restored.join('\0\0'))===expected : proofs===1;
+}
+"""
+
+
+def verify_external(git, original):
+    """Compare the live registration bytes before projecting proven changes back onto the seal."""
+    now = git.get('topology')
+    if not now or not original or now == original:
+        return
+    if 'external_heads' not in original:
+        now.pop('external_heads', None)
+    if now == original:
+        return
+    require(now.keys() == original.keys() and all(now[k] == original[k] for k in now
+            if k not in ('external_heads', 'linked_sha256')) and
+            now.get('external_heads', {}).keys() == original.get('external_heads', {}).keys(),
+            'The linked worktree ownership or registration changed')
+    root = Path(git['checkout'])
+    raw = D.WS.local_git(root, 'worktree', 'list', '--porcelain', '-z').stdout.partition(b'\0\0')[2]
+    require(digest(raw) == now['linked_sha256'], 'The linked checkouts changed during inspection')
+    probe = r"""
+const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
+const {args,topology,raw}=JSON.parse(fs.readFileSync(0,'utf8'));
+const git=(...cmd)=>cp.execFileSync(args[0],[...args.slice(1),...cmd],{encoding:'utf8'}).trim();
+const hash=value=>require('node:crypto').createHash('sha256').update(value).digest('hex');
+if(!linkedMatches(topology,raw.split('\0\0'),true,git,hash))process.exitCode=1;
+"""
+    env = D.WS.local_git_environment()
+    data = dict(args=D.WS.local_git_args(root), topology=original, raw=raw.decode())
+    result = subprocess.run(['node', '-e', LINKED+probe], input=json.dumps(data), text=True, capture_output=True,
+                            timeout=45, env={k: v for k, v in env.items() if k not in ('NODE_PATH', 'NODE_OPTIONS')})
+    require(result.returncode == 0, 'The registered receiving Git checkout or worktrees changed')
+    git['topology'] = original
+
+
+NATIVE = LINKED + r"""
 const fs = require('node:fs'), path = require('node:path');
 const cp = require('node:child_process');
 const request = JSON.parse(fs.readFileSync(0,'utf8'));
@@ -837,7 +913,7 @@ function frontier() {
          optional('symbolic-ref','--quiet','HEAD')===g.ref &&
          fs.realpathSync(git('rev-parse','--path-format=absolute','--git-common-dir'))===g.root &&
          primary.startsWith('worktree '+g.checkout+'\0') &&
-         c.hash(linked.join('\0\0'))===(g.topology?.linked_sha256??c.hash('')),
+         linkedMatches(g.topology,linked,observation.update_permit,git,c.hash),
          'The registered receiving Git checkout or worktrees changed');
   }
 }
@@ -1510,6 +1586,12 @@ def advanced(recorded, live):
 def live_scope(root, plan, *, rollback=False):
     live = selected_recipients(root, plan['projects'], standalone=plan.get('standalone', False))
     require(bool(plan.get('coordinated')) == bool(CONTROL.get()), 'Recover the original coordinated operation')
+    if CONTROL.get():
+        sealed = {g['checkout']: g.get('topology') for row in plan['recipients']
+                  if row['kind'] != 'worktree' for g in row['git']}
+        for row in live:
+            for git in row['git']:
+                verify_external(git, sealed.get(git['checkout']))
     live, excluded = related_recipients(live, approved=plan)
     require(excluded == plan.get('excluded', []), 'The worktree exclusions changed')
     expected = advanced(plan['recipients'], live) if rollback else plan['recipients']
