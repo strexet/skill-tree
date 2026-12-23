@@ -153,7 +153,16 @@ the role and independent context. Use the actual creation evidence in
 `orchestration-prepare-actor`. Verify the original decision, sealed input
 and attempt with the controller. Only after preparation, echo the waiting
 response on one line with `pid` removed and `state` set to `prepared`.
-The child receives no task bytes before the matching acknowledgement.
+The child waits for one newline-delimited user message in stream mode.
+The launcher sends the complete reviewed task only after the matching
+acknowledgement. Ordinary dispatch uses plain text input.
+
+If the client exits before delivery, preserve the dispatch claim and
+verify the original attempt and process exit. Use
+`orchestration-reconcile-actor` with the original attempt ID, decision
+hash, failed status and observed exit evidence. For an uncertain delivery,
+inspect the original attempt and provider evidence before reconciliation.
+A fresh authorized attempt needs a new dispatch ID and reviewed packet.
 Read the final response and record verified evidence through
 `orchestration-record-actor`. A process result never grants an approval,
 review, publication, paid call or retry. A manual decision remains manual.
