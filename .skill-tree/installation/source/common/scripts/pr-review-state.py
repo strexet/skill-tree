@@ -178,7 +178,28 @@ def checkout_delivery(root, current_branch):
     return run
 
 
-def parameters(current_branch, payload, *, root=None):
+def later_merge_consent(run, prior, payload):
+    """Only init on the exact retained ready publication can amend a completed PR-only order."""
+    if not prior or not prior.get('final_qualification') or payload.get('instruction_origin') != 'owner' or 'source_checkout' in payload:
+        return False
+    delivery = run['delivery']
+    grant = delivery['authorization']
+    snapshot = payload['snapshot']
+    pr = prior.get('pr')
+    return (delivery.get('implementation') == 'completed'
+            and delivery.get('publication') == f".skill-tree/history/publications/pub-{prior['publication_id']}.json"
+            and delivery.get('status') == prior['status'] == 'pr-ready'
+            and delivery.get('final_qualification') == prior.get('final_qualification')
+            and grant == prior['authorization'] and grant.get('origin') == 'owner'
+            and grant.get('pr') is True and grant.get('merge') is False
+            and ('directed_authorization' not in delivery or delivery['directed_authorization'].get('merge') is True)
+            and snapshot.get('state') == 'OPEN' and bool(pr)
+            and delivery.get('pr') == pr == snapshot.get('pr')
+            and prior['identity'] == identity(snapshot)
+            and prior['snapshot_key'] == review_key(snapshot))
+
+
+def parameters(current_branch, payload, *, root=None, prior=None):
     raw=instruction_lines(payload.get('instruction','')) if payload.get('instruction_origin','owner')=='owner' else ''
     text=instructions(raw)
     original=current_pr_instruction(raw,text)
@@ -241,7 +262,7 @@ def parameters(current_branch, payload, *, root=None):
     if delivery.get('final_qualification') or delivery.get('directed_authorization'):
         limit = delivery.get('directed_authorization',grant)
         if (result['target_branch'] != bound_delivery_target(run) or
-                result['merge'] and limit.get('merge') is not True):
+                result['merge'] and limit.get('merge') is not True and not later_merge_consent(run, prior, payload)):
             raise ReviewError('The delivery target and merge consent must match the original grant')
     result['authorization']={'pr':payload.get('instruction_origin','owner')=='owner','merge':bool(positive),'origin':payload.get('instruction_origin','owner'),'instruction_digest':digest(text),'target_branch':result['target_branch']}
     return result
@@ -1007,7 +1028,7 @@ def matching_publication_run(registry, canonical, caller, record, relative, *, a
     return matches[0] if matches else None
 
 
-def bind_full_cycle_qualification(record, run, snapshot, payload, params=None):
+def bind_full_cycle_qualification(record, run, snapshot, payload, params=None, *, prior=None):
     selected=payload.get('full_cycle_run_id')
     if 'full_cycle_run_id' in payload and (not isinstance(selected,str)
             or not re.fullmatch('WR-[a-f0-9-]{36}',selected)):
@@ -1027,7 +1048,8 @@ def bind_full_cycle_qualification(record, run, snapshot, payload, params=None):
     grant=run['delivery'].get('authorization',{})
     if policy is not None and (grant.get('target_branch') != policy.get('target_branch')
             or workspace.get('base_branch') != policy.get('target_branch')
-            or (params or {}).get('authorization',{}).get('merge') and grant.get('merge') is not True):
+            or (params or {}).get('authorization',{}).get('merge') and grant.get('merge') is not True
+               and not later_merge_consent(run, prior, payload)):
         raise ReviewError('The Full Cycle target and merge consent must match the original grant')
     if policy is None:
         instruction=payload.get('instruction','')
@@ -3399,6 +3421,39 @@ def push_preparation_pending(record, payload):
     return not any(slot.get('request_digest') == signature for slot in record['operations'].values())
 
 
+def push_preparation_handoff(publication_id, carrier_hash, payload):
+    return {
+        'publication_id': publication_id,
+        'writer_retry': writer_retry_digest(publication_id, carrier_hash, payload),
+        'guidance': ('After release, inspect the original journal and remote refs. Retry local operation '
+                     'once with the original input, publication ID and writer_retry. Stop on contention '
+                     'or drift. Never repeat a push from a lock refusal.'),
+    }
+
+
+def blocked_push_handoff(store, publication_id, payload):
+    """Advisory only. The retry verifies the same bytes and live refs under the publication lock."""
+    try:
+        path = _review_path(store.owned, publication_id)
+        raw = _regular_input(path, 'Publication receipts', 16 * 1024 * 1024)
+        if not raw:
+            return None
+        record = json.loads(raw)
+        snapshot = payload['snapshot']
+        require_init_snapshot(snapshot)
+        scope = record['identity']
+        if (record['publication_id'] != publication_id or record['status'] == 'merged'
+                or not same_publication_source(scope, snapshot)
+                or scope['target_branch'] != snapshot['target_branch']
+                or not isinstance(record['operations'], dict)
+                or not push_preparation_pending(record, payload)):
+            return None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        # A partial or inaccessible receipt must not obscure the original lock refusal.
+        return None
+    return push_preparation_handoff(publication_id, hashlib.sha256(raw).hexdigest(), payload)
+
+
 def verify_push_preparation(store, root, record, payload):
     if not push_preparation_pending(record, payload):
         raise ReviewError('Reconcile the existing push operation before preparing another one')
@@ -4513,7 +4568,9 @@ def dispatch(args):
                         verify_creation_repository(canonical, record, snapshot['pr'])
                     if args.command=='init':
                         invocation = {'target_branch': snapshot['target_branch'], **payload} if explicit_source else payload
-                        params=parameters(snapshot['source_branch'],invocation,root=store.source_root if fresh_source else root)
+                        prior = record if args.publication_id and record and record.get('publication_id') == key else None
+                        params=parameters(snapshot['source_branch'],invocation,root=store.source_root if fresh_source else root,
+                                          prior=prior)
                         if params['source_branch']!=snapshot['source_branch'] or params['target_branch']!=snapshot['target_branch']:raise ReviewError('Publication parameter/snapshot identity conflict')
                         if explicit_source and not fresh_source:
                             grant = record['authorization']
@@ -4528,8 +4585,9 @@ def dispatch(args):
                         state=store.load() if store.state.exists() else None
                         registry=(state or {}).get('run_registry') or {}
                         run=matching_publication_run(registry,canonical,root,result,relative,attach=not explicit_source)
-                        if snapshot.get('state') not in {'CLOSED','MERGED'}:
-                            bind_full_cycle_qualification(result,run,snapshot,payload,params)
+                        if (snapshot.get('state') not in {'CLOSED','MERGED'}
+                                or record and params['merge'] and not record['authorization'].get('merge')):
+                            bind_full_cycle_qualification(result,run,snapshot,payload,params,prior=prior)
                             if run and requires_director_merge_commit(run):
                                 result['required_merge_method']='merge'
                         if params.get('require_exact_pair'):
@@ -4668,7 +4726,8 @@ def dispatch(args):
                                                    attach=args.command == 'init' and not explicit_source)
                     if result['status'] not in {'blocked','merged','closed','superseded'} and 'final_qualification' in result:
                         bind_full_cycle_qualification(result,run,snapshot or result['identity'],
-                            payload if args.command=='init' else {},params if args.command=='init' else None)
+                            payload if args.command=='init' else {},params if args.command=='init' else None,
+                            prior=prior if args.command=='init' else None)
                         preparing = args.command == 'operation' and payload.get('result') is None
                         qualifying = (args.command == 'final-validation'
                                       and payload['final_validation']['action'] == 'prepare')
@@ -4777,15 +4836,14 @@ def dispatch(args):
             details['recovery'] = publication_lock_handoff(args.command, args.publication_id, snapshot)
         if installation_recovery and details.get('lock', {}).get('kind') == 'installation':
             details['installation_recovery'] = installation_recovery
-        if publication_id and details.get('lock', {}).get('kind') == 'queue-writer' and not retry:
+        lock_kind = details.get('lock', {}).get('kind')
+        if (lock_kind == 'publication' and action == 'push' and args.publication_id
+                and not retry and payload.get('result') is None):
+            if handoff := blocked_push_handoff(store, args.publication_id, payload):
+                details['push_preparation'] = handoff
+        if publication_id and lock_kind == 'queue-writer' and not retry:
             if action == 'push' and push_preparation_pending(original, payload):
-                details['push_preparation'] = {
-                    'publication_id': publication_id,
-                    'writer_retry': writer_retry_digest(publication_id, carrier_hash, payload),
-                    'guidance': ('After release, inspect the original journal and remote refs. Retry local operation '
-                                 'once with the original input, publication ID and writer_retry. Stop on contention '
-                                 'or drift. Never repeat a push from a lock refusal.'),
-                }
+                details['push_preparation'] = push_preparation_handoff(publication_id, carrier_hash, payload)
             elif action == 'merge' and (handoff := merge_confirmation_handoff(publication_id, payload)):
                 handoff['writer_retry'] = writer_retry_digest(publication_id, carrier_hash, payload)
                 details['merge_confirmation'] = handoff
