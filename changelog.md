@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.9 (2026-12-23)
+
+- Coordinated updates renew valid profile admissions for paused Core runs without restarting work. The update report identifies runs that still require admission.
+- Concurrent publication can recover interrupted push preparation. Recording orchestration checks holds the writer lock for less time.
+- The owner can approve a merge later for the same Full Cycle pull request. Intake previews check classification reasons and workflow scope checks recognize described paths.
+
 ## 1.0.8 (2026-12-23)
 
 ### Fixed
