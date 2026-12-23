@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "a5d81f0362feb0f069735687624e941a3db01210d27f3467c41e0a5a08f802eb",
+  "identity": "3a73655f707ff315845b7646a6272322a46175f7022858c912ed039358153e87",
   "operation": "skill-tree-plugins",
   "operations": {
     "skill-tree-2d": {
@@ -3845,7 +3845,7 @@
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "27690de0cad782bb71ba1a42d8d4e470cfa5644de545ccda82fc605e2870fd17",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    "references/project-profile.md": "5e23d69c5ef9ef35e52b4177f50e68ad3dd657822cdbd41a7d7524f516e82831",
+    "references/project-profile.md": "be9a82010995c2efc46de724dd763cbc11ce687a084d42121a0d6546bf4e6c99",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",

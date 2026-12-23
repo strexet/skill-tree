@@ -53,7 +53,7 @@ Flavor: director. Static compatibility only; execution remains unqualified.
       "lane": "static"
     }
   },
-  "source_version": "1.0.7",
+  "source_version": "1.0.8",
   "worktree_environment": {
     "exclusive_resources": [],
     "isolated_directories": [],
