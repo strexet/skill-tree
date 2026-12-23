@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "c907e086c061dc506d8aa739896e905e1052b3cf746bcc9ce8bba48b0bd3e880",
+  "identity": "ced4e169d64312f29b5ff121c5fc94049e643ea3fe21b4d3f97de6ed2c767ccb",
   "operation": "skill-tree-game-design-mechanics",
   "operations": {
     "skill-tree-2d": {
@@ -3851,7 +3851,7 @@
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/pending-task-intake.md": "27690de0cad782bb71ba1a42d8d4e470cfa5644de545ccda82fc605e2870fd17",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    "references/project-profile.md": "218e1a473a5e1fb678ecb2ea700d7b92868b28d33a9bf0fe7ecfb50e2359a2a6",
+    "references/project-profile.md": "49177e393e53fa32727a7a44e2452782ceaf6023abfcbd2cfe79bb4278f44623",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",

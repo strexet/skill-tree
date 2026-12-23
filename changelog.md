@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.8 (2026-12-23)
+
+### Fixed
+
+- A controller adopted from a committed pre-registry checkpoint can recover its original completion references and request fresh review of historical dependencies after verified source moves. The workflow preserves existing validation plans, open owner decisions, task reservations and the original outcome ledger. Ambiguous history and conflicting files still stop continuation.
+- Local synchronization preserves overlapping edits, policy conflicts surface during task clarification, and Claude critic launches check their input.
+
 ## 1.0.7 (2026-12-23)
 
 ### Fixed
