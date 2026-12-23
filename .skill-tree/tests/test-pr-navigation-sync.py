@@ -1,4 +1,5 @@
 import io
+import os
 import json
 from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
@@ -19,6 +20,7 @@ NAVIGATION = WF['NAVIGATION']
 
 class CanonicalNavigationSyncTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"))
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         base = Path(temporary.name).resolve()
@@ -91,7 +93,7 @@ class CanonicalNavigationSyncTests(unittest.TestCase):
         self.assertEqual(code, 0, result)
         return result
 
-    def profile_update(self):
+    def profile_update(self, *, combined=False):
         profile=self.root/PR['PROFILE_PATH']
         profile.parent.mkdir(exist_ok=True)
         self.old={'schema':1,'format':'skill-tree-profile','project_root':'/build','version':'1'}
@@ -102,6 +104,11 @@ class CanonicalNavigationSyncTests(unittest.TestCase):
         self.git(self.root,'switch','-c','feature/profile')
         self.new={**self.old,'version':'2'}
         profile.write_text(json.dumps(self.new))
+        if combined:
+            navigation = json.loads(self.navigation.read_bytes())
+            navigation['retention']['runs'] = 27
+            self.navigation.write_text(WF['dump'](navigation))
+            (self.root/'product.txt').write_text('Incoming product.\n')
         self.git(self.root,'commit','-am','Update the tracked profile')
         head=self.git(self.root,'rev-parse','HEAD')
         self.git(self.root,'push','--force','origin','HEAD:refs/heads/develop')
@@ -109,6 +116,33 @@ class CanonicalNavigationSyncTests(unittest.TestCase):
         self.snapshot.update(head=head,merge_commit=head,source_branch='feature/profile',changed_files=[PR['PROFILE_PATH']])
         profile.write_text(json.dumps({**self.old,'project_root':str(self.root)}))
         return profile
+
+    def test_combined_rollback_reports_product_conflict_then_retries(self):
+        profile = self.profile_update(combined=True)
+        self.snapshot['changed_files'].extend([NAVIGATION, 'product.txt'])
+        self.enqueue('Local queue changes before target update')
+        product = self.root/'product.txt'
+        original = product.read_bytes()
+        product.write_text('Uncommitted work.\n')
+        paths = [self.store.future, self.store.state, self.navigation, profile, product]
+        before = [p.read_bytes() for p in paths]
+        sync = self.observe_merge()['local_target_sync']
+        self.assertEqual(sync['status'], 'pending')
+        self.assertIn('product.txt', sync['reason'])
+        self.assertEqual(self.git(self.root, 'rev-parse', 'HEAD'), self.snapshot['base_oid'])
+        self.assertEqual([p.read_bytes() for p in paths], before)
+        intent = self.root/PR['overlay_receipt'](self.snapshot['head'])
+        self.assertFalse(intent.exists())
+
+        product.write_bytes(original)
+        self.assertTrue(self.observe_merge()['order_completed'])
+        self.assertEqual(product.read_text(), 'Incoming product.\n')
+        self.assertEqual([p.read_bytes() for p in paths[:2]], before[:2])
+        self.assertEqual(json.loads(profile.read_bytes()), {**self.new, 'project_root': str(self.root)})
+        navigation = json.loads(self.navigation.read_bytes())
+        self.assertEqual(navigation['retention']['runs'], 27)
+        self.assertEqual(navigation, WF['manifest'](self.store))
+        self.assertFalse(intent.exists())
 
     def test_profile_overlay_restoration_follows_observed_order(self):
         profile=self.profile_update()

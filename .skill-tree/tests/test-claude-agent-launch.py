@@ -16,7 +16,17 @@ cwd = Path.cwd()
 root = Path(__file__).parent
 def arg(name):
     return sys.argv[sys.argv.index(name)+1]
+if (root/'exit-early').exists():
+    (root/'exiting').touch()
+    sys.exit(0)
 task = sys.stdin.read()
+if '--input-format' in sys.argv:
+    assert arg('--input-format') == 'stream-json'
+    assert task.endswith('\n') and task.count('\n') == 1
+    record = json.loads(task)
+    assert record['type'] == 'user' and record['message']['role'] == 'user'
+    assert record['session_id'] == arg('--session-id')
+    task = record['message']['content']
 cfg = json.loads(Path(arg('--mcp-config')).read_text())['mcpServers']
 sid = arg('--session-id')
 model = arg('--model')
@@ -107,6 +117,7 @@ class Client(unittest.TestCase):
         self.assertEqual(record['task'], d['task'])
         args = record['argv']
         self.assertNotIn(d['task'], args)
+        self.assertNotIn('--input-format', args)
         self.assertIn('--strict-mcp-config', args)
         self.assertIn('--bare', args)
         self.assertEqual(args[args.index('--effort')+1], 'low')
@@ -163,6 +174,44 @@ class Client(unittest.TestCase):
                 self.assertEqual(p.returncode, 2 if mismatch else 0)
                 self.assertEqual('answer' in json.loads(out), not mismatch)
         self.assertEqual(len((self.home / 'calls').read_text().splitlines()), 1)
+
+    def test_critic_waits_for_one_complete_message_and_cannot_replay(self):
+        self.policy['roles']['critic'] = self.policy['roles']['reviewer']
+        self.write_policy()
+        for early in (True, False):
+            with self.subTest(early=early):
+                packet = self.assignment('sealed "plan"\nпроверка 🧩\n' * 1024)
+                packet['request']['role'] = 'critic'
+                review = self.invoke(packet)['review']
+                if early:
+                    (self.home/'exit-early').touch()
+                with subprocess.Popen([sys.executable, '-I', '-B', self.cli, 'handoff', '--project',
+                                       self.root, '--reviewed', review], text=True, cwd=self.root,
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=self.env) as p:
+                    p.stdin.write(json.dumps(packet) + '\n')
+                    p.stdin.flush()
+                    ready = json.loads(p.stdout.readline())
+                    self.assertEqual(ready['state'], 'waiting')
+                    ready.pop('pid')
+                    if early:
+                        import time
+                        deadline = time.monotonic() + 2
+                        while not (self.home/'exiting').exists() and time.monotonic() < deadline:
+                            time.sleep(0.01)
+                        self.assertTrue((self.home/'exiting').exists())
+                        (self.home/'exit-early').unlink()
+                    self.assertFalse((self.home/'calls').exists())
+                    out, _ = p.communicate(json.dumps(dict(ready, state='prepared')) + '\n', timeout=10)
+                self.assertEqual(p.returncode, 2 if early else 0)
+                self.assertEqual('answer' in json.loads(out), not early)
+                self.assertTrue((self.store/'dispatches'/packet['dispatch_id']).exists())
+                self.invoke(packet, 'dispatch', review, error=True)
+                if early:
+                    self.assertFalse((self.home/'calls').exists())
+                else:
+                    call = json.loads((self.home/'calls').read_text())
+                    self.assertEqual(call['task'], packet['task'])
+                    self.assertIn('--input-format', call['argv'])
 
     def test_only_approved_settings_writes(self):
         save = dict(request=dict(origin='owner', role='reviewer', chat='всегда делай ревью на дешевой модели'))

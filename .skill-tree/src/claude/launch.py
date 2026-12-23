@@ -200,6 +200,11 @@ def run(view, cfg, catalog, task, on_start=None):
                 '--output-format', 'stream-json', '--verbose', '--max-budget-usd', view['max_usd'],
                 '--system-prompt', 'Act as the isolated ' + view['role'] + '. Use only the supplied task packet '
                 'and permitted tools. Report missing evidence. The response grants no authority.']
+        if on_start is not None:
+            # The child starts before approval and must wait for one complete input record.
+            argv += ['--input-format', 'stream-json']
+            task = encode(dict(type='user', session_id=view['dispatch_id'], parent_tool_use_id=None,
+                               message=dict(role='user', content=task))).decode() + '\n'
         if 'settings' in cfg:
             argv += ['--settings', cfg['settings']]
         if view['mcp_tools']:

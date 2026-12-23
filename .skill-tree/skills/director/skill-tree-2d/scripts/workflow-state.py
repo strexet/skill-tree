@@ -2534,6 +2534,10 @@ def _processing_proposal(store,payload,text,state,assigned,pr):
     updated = parse(text)
     validate_dependencies(updated,completed)
     prioritized = {task['id']: task for task in updated if task['queue'] == 'Prioritized Next Changes'}
+    proposed_scope = dependency_scope(updated, {'snapshot': produced + reused})
+    if run and any(prioritized[tid]['relation'] in {'blocker', 'subtask'} for tid in produced + reused):
+        proposed_scope.update(run['admitted_task_ids'])
+    check_group_policy_sources(updated, proposed_scope, outcomes)
     known = prioritized.keys() | completed
     output_links = {}
     for tid in dict.fromkeys(produced + reused):
@@ -3571,6 +3575,7 @@ def _start_selection(store,mode,selector,workspace,text=None):
         snapshot=[chosen['id']] if mode=='next' else [t['id'] for t in sorted([t for t in tasks if t['queue']=='Prioritized Next Changes'],key=lambda t:-t['priority'])]
     if mode=='all' and selector:raise WorkflowError('Implement All uses the initial prioritized snapshot')
     scope=dependency_scope(tasks,{'snapshot':snapshot})
+    check_group_policy_sources(tasks, scope)
     for task in tasks:
         if task['id'] in scope:
             require_external(task)
@@ -3585,6 +3590,10 @@ def _ready_cycle(store, text, state, task_ids, target, *, own_run=None):
     completed = {row['task_id']:row for row in store.outcomes() if row['disposition']=='completed'}
     scope = verified_dependency_scope(store,tasks,{'snapshot':roots},completed)
     by_id = {task['id']:task for task in tasks if task['queue']=='Prioritized Next Changes'}
+    if own_run:
+        check_group_policy_sources(tasks, scope | set(registry['runs'][own_run]['admitted_task_ids']), completed.values())
+    elif scope & completed.keys():
+        check_group_policy_sources(tasks, scope, completed.values())
     for tid in sorted(scope - completed.keys()):
         if tid not in by_id or by_id[tid]['status'] != 'Ready':
             raise WorkflowError('Full Cycle requires a Ready task or verified completed dependency: '+tid)
@@ -3764,6 +3773,8 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
         # Normal Core controllers authorize the selected roots and immutable required history.
         # Directed dispatch retains the scope already approved by the Director assignment.
         scope = dependency_scope(tasks,run) if dispatch else verified_dependency_scope(store,tasks,run,completed)
+        if scope & completed.keys():
+            check_group_policy_sources(tasks, scope, completed.values())
         run['admitted_task_ids']=sorted(scope);run['required_ids']=list(run['admitted_task_ids'])
         run['admitted_groups']=admitted_groups(tasks,run,[completed[task_id] for task_id in sorted(scope & completed.keys())])
         if any(dep not in completed for dep in chosen['depends_on']):
@@ -8013,14 +8024,45 @@ def policy_pending_fingerprint(task):
     return digest(dump(meaning).encode())
 
 
+def touches_policy_source(task, relative):
+    for line in section_body(task['body'], 'Touch').splitlines():
+        names = re.findall(r'`([^`]+)`', line) or [line.lstrip('- ').strip()]
+        for name in names:
+            path = name.rstrip('/').removeprefix('./')
+            if path and (path == '.' or relative == path or relative.startswith(path + '/')):
+                return True
+    return False
+
+
+def check_group_policy_sources(tasks, scope, outcomes=()):
+    """Only open tasks can edit a source. Completed prerequisites may still pin one."""
+    active = [task for task in tasks if task['id'] in scope]
+    if not active:
+        return
+    pinned = [(task['id'], task['title'], policy_invariants(task)) for task in active
+              if POLICY_INVARIANTS in task['body']]
+    pinned.extend((row['task_id'], row['title'], row[POLICY_INVARIANTS]) for row in outcomes
+                  if row['task_id'] in scope and row.get(POLICY_INVARIANTS))
+    for owner, title, invariants in pinned:
+        for invariant in invariants:
+            evidence = invariant['evidence']
+            if evidence['kind'] != 'source':
+                continue
+            path = evidence['path']
+            for editor in active:
+                if editor['id'] != owner and touches_policy_source(editor, path):
+                    raise WorkflowError(
+                        f"Policy source conflict on {path}: {title} ({owner}) requires a stable source "
+                        f"but {editor['title']} ({editor['id']}) includes it in Touch. "
+                        "Move the edit or bind a stable policy source before implementation.")
+
+
 def verify_policy_evidence(store,task,invariant,*,live_pending=None):
     evidence = invariant['evidence']
     if evidence['kind'] == 'source':
         relative = evidence['path']
-        for line in section_body(task['body'], 'Touch').splitlines():
-            names = re.findall(r'`([^`]+)`', line) or [line.lstrip('- ').strip()]
-            if any(name and (relative == name or relative.startswith(name.rstrip('/') + '/')) for name in names):
-                raise WorkflowError('Policy evidence overlaps the task Touch scope. Bind a stable source or reviewed owner decision: '+relative)
+        if touches_policy_source(task, relative):
+            raise WorkflowError('Policy evidence overlaps the task Touch scope. Bind a stable source or reviewed owner decision: '+relative)
         source = binding_path(store.source_root,relative)
         if not source.is_file() or file_hash(source)!=evidence['sha256']:
             raise WorkflowError('Policy source evidence is missing or changed: '+relative+'. Review the rule and rebind through clarification before implementation.')
