@@ -2029,6 +2029,8 @@ def response(row):
             'selected': [o['id'] for o in row['selection']['owners']],
             'ok': status in ('completed', 'cancelled'), 'checkpoints': checkpoints,
             'paused_before': sorted(key for marker in row['markers'].values() for key in marker['paused']),
+            **({'admission_required': row['admission_required']}
+               if status == 'completed' and 'admission_required' in row else {}),
             'resumed': sorted(row['continued']), **({'error': row['error']} if row.get('error') else {})}
 
 
@@ -2166,9 +2168,31 @@ def admission_view(state, ids):
     return state
 
 
-def admitted_checkouts(row, plan):
-    # A worker waiting here will resume. A proven idle legacy controller needs a
-    # valid profile for its next command, but has no worker to release.
+def renewable_pause(name, rid, destination, run, plan):
+    # A relocation receipt only permits maintenance. Never convert an earlier
+    # hold, nested operation or unverified recipe binding into a new admission.
+    if (destination.get('legacy') or destination.get('migration') or run.get('maintenance')
+            or run.get('profile_refresh_required') or run.get('compatible_profile_refresh')
+            or D.WS.initial_profile_pending(run) or not run.get('admission')):
+        return False
+    target = Path(destination['root'])
+    require(fingerprint(target/PROFILE) == plan['native'][destination['id']]['before'],
+            'The original paused installation changed')
+    store = D.WF.Store(target, run_id=rid)
+    state = store.load()
+    require(store.root == Path(name) and store.source_root == target and state['active_run'] == run,
+            'The original paused controller changed')
+    try:
+        D.WF.assert_admission(store, state)
+        D.WF.verified_recipe_profile(store, state, require_pin=True)
+    except D.WF.WorkflowError:
+        return False
+    return run['admission'] == D.WF.admit_profile(store)
+
+
+def admitted_checkouts(row, plan, *, preparing=False):
+    # Persist the pre-activation decision under the request digest. Older
+    # interrupted requests have no proof for previously paused controllers.
     for owner in row['selection']['owners']:
         key, name = owner['id'], owner['root']
         checkpoint = row['checkpoints'][key]
@@ -2177,26 +2201,43 @@ def admitted_checkouts(row, plan):
         original = baseline['state'] or {}
         registry = original.get('run_registry', {})
         selected = {}
-        for rid in checkpoint['paused_by_update'] + checkpoint['static']:
-            require(rid in marker['active'], 'Unexpected update participant')
-            if marker['active'][rid] != 'core' or rid in checkpoint['retained']:
-                continue
+        participants = checkpoint['paused_by_update'] + checkpoint['static']
+        for rid in sorted(set(participants) | set(checkpoint['retained'])):
+            paused = rid in checkpoint['retained']
+            if not paused:
+                require(rid in marker['active'], 'Unexpected update participant')
+                if marker['active'][rid] != 'core':
+                    continue
             run = registry.get('runs', {}).get(rid) or original.get('active_run')
+            if paused and (not run or run['id'] != rid):
+                continue  # Director or publication pause
             require(run and run['id'] == rid, 'Missing the original update participant')
             if run['phase'] in ('completed', 'cancelled'):
                 continue
             checkout = next((rec for rec in plan['recipients'] if rec.get('run_id') == rid
                              and rec.get('parent') == key), owner)
             require(not run.get('workspace') or checkout is not owner, 'Missing the registered run installation')
+            if paused and not preparing and rid not in row.get('paused_admissions', {}).get(key, []):
+                continue
             selected[rid] = checkout
         if selected:
-            yield name, marker, baseline, selected
+            yield key, name, marker, baseline, selected
 
 
 def check_admissions(row, plan):
     # Never use an installation to authorize an already mismatched controller.
-    for name, _, baseline, selected in admitted_checkouts(row, plan):
+    row['paused_admissions'] = {}
+    row['admission_required'] = {}
+    for key, name, _, baseline, selected in admitted_checkouts(row, plan, preparing=True):
+        require(fingerprint(Path(name)/STATE) == baseline['state_sha256'], 'The original checkpoint changed')
         for rid, destination in selected.items():
+            if rid in row['checkpoints'][key]['retained']:
+                original = baseline['state']
+                run = original.get('run_registry', {}).get('runs', {}).get(rid) or original['active_run']
+                eligible = renewable_pause(name, rid, destination, run, plan)
+                bucket = 'paused_admissions' if eligible else 'admission_required'
+                row[bucket].setdefault(key, []).append(rid)
+                continue
             store = D.WF.Store(Path(destination['root']), run_id=rid)
             state = store.load()
             run = state['active_run']
@@ -2210,7 +2251,7 @@ def check_admissions(row, plan):
 
 def readmit(root, row, job):
     plan = job['plan']
-    for name, marker, baseline, selected in admitted_checkouts(row, plan):
+    for key, name, marker, baseline, selected in admitted_checkouts(row, plan):
         original = baseline['state']
         registry = original.get('run_registry', {})
         def verify():
@@ -2239,7 +2280,10 @@ def readmit(root, row, job):
                 require(live['id'] == rid and not live.get('profile_refresh_required'), 'Inspect the original run admission')
                 if live['admission'] != D.WF.admit_profile(store):
                     D.WF.resume_admission(store)
-                D.WF.assert_admission(store, store.load())
+                admitted = store.load()
+                D.WF.assert_admission(store, admitted)
+                if rid in row['checkpoints'][key]['retained']:
+                    D.WF.verified_recipe_profile(store, admitted, require_pin=True)
                 verify()
         finally:
             permit.reset(token)
