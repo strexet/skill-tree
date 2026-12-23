@@ -85,6 +85,41 @@ class RunGuidance(unittest.TestCase):
                     'observed', 'cleanup', tid, 'behavior', attempt['attempt_id']):
             self.assertIn(key, str(error.exception))
 
+    def test_described_touch_keeps_source_text_and_scopes_the_declared_file(self):
+        title = 'Check a described source'
+        pending = wf.intake(self.store, dict(title=title, description='Check the selected path.',
+                                             expected_behavior='Preserve the value.'))['id']
+        check = dict(id='behavior', recipe_id='static-inspection', criteria=['Preserve the value.'],
+                     sources=['source.py'], parameters={}, assertion='The value remains observable.',
+                     timing='immediate')
+        line = '- `source.py`: entry point referencing `other.py`'
+        body = ('Goal:\n- Preserve the value.\n\nTouch:\n' + line + '\n\nValidation:\n```json\n'
+                + json.dumps(dict(checks=[check])) + '\n```\n\nAcceptance:\n- Preserve the value.\n')
+        proposal = dict(selectors=[pending], expected_source_hash=wf.file_hash(self.store.future),
+                        dispositions={pending: dict(status='promoted', reason='Verify the declared path.')},
+                        tasks=[dict(title=title, body=body, parent_pending_ids=[pending])])
+        self.assertEqual(wf.processing_preflight(self.store, proposal)['status'], 'ready')
+        tid, = wf.process(self.store, proposal)['created_ids']
+        task = wf.resolve(wf.parse(self.store.text()), [tid], 'Prioritized Next Changes')[0]
+        self.assertIn(line, task['body'])
+        self.assertEqual(wf.declared_task_paths(task), ['source.py'])
+        self.assertTrue(wf.touches_policy_source(task, 'source.py'))
+        self.assertFalse(wf.touches_policy_source(task, 'other.py'))
+        parallel = runpy.run_path(str(here.parent/'common/scripts/parallel-preview.py'))
+        self.assertEqual(parallel['touch_paths'](self.root.resolve(), task), ['source.py'])
+        wf.begin_task(self.store, dict(task_id=tid))
+        sealed = wf.mark_implemented(self.store, dict(task_id=tid, changed_files=['source.py', 'other.py']))
+        for result in (sealed, self.complete(tid)):
+            self.assertEqual(result['outside_touch'], ['other.py'])
+
+    def test_described_touch_retains_directory_and_path_boundaries(self):
+        task = dict(body='Touch:\n- bare.py\n- `src/`: directory\n- `../escape`: invalid\n- `a b.py`: script\n')
+        paths = ['bare.py', 'src/nested.py', 'src-old/file.py', 'a b.py', '../escape', 'other.py']
+        self.assertEqual(wf.task_scope_guidance(self.store, task, paths)['outside_touch'],
+                         ['../escape', 'other.py', 'src-old/file.py'])
+        self.assertNotIn('../escape', wf.declared_task_paths(task))
+        self.assertNotIn('partial', wf.declared_task_paths(dict(body='Touch:\n- `partial` suffix\n')))
+
     def test_acceptance_and_scope_name_exact_paths(self):
         tid = self.task()
         self.store.future.write_text(self.store.text().replace('- source.py\n', '- source.py\n- '+chr(96)+'src/'+chr(96)+'\n'))
