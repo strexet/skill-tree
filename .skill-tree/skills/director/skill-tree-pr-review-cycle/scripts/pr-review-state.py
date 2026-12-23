@@ -3881,7 +3881,7 @@ def protected_overlays(store, workflow, preparation):
     from contextlib import ExitStack
     root=store.root
     before,after=preparation['target_head'],preparation['source_head']
-    with ExitStack() as stack:
+    with ExitStack() as cleanup, ExitStack() as stack:
         if NAVIGATION_PATH in preparation['incoming']:
             stack.enter_context(navigation_checkout_overlay(store,workflow,preparation))
         if PROFILE_PATH not in preparation['incoming']:
@@ -3909,8 +3909,15 @@ def protected_overlays(store, workflow, preparation):
             observed=ws.local_git_text(root,'rev-parse','--verify',preparation['target_ref'])
             present=_profile_input(root,PROFILE_PATH)
             if observed==before and present==old[0]:
-                store.replace(path,current.decode())
-                receipt.unlink()
+                # Navigation rollback still checks the profile and intent read guards.
+                store.commit({PROFILE_PATH: current.decode()})
+
+                def retire_intent():
+                    if receipt.read_bytes() != workflow.dump(proof).encode():
+                        raise ReviewError('Profile overlay receipt changed during rollback')
+                    receipt.unlink()
+
+                cleanup.callback(retire_intent)
             elif observed!=after or present!=new[0]:
                 raise ReviewError('The tracked profile changed during synchronization. Inspect the retained overlay receipt.')
 
