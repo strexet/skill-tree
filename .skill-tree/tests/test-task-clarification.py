@@ -37,7 +37,7 @@ class TaskClarificationTests(unittest.TestCase):
         pending = wf.intake(self.store, {'title': title, 'description': 'Preserve bounded behavior.', 'expected_behavior': 'The selected behavior remains explicit.', 'priority': priority})
         return wf.process(self.store, {'selectors': [pending['id']], 'dispositions': {pending['id']: {'status': 'promoted', 'reason': 'Source research identifies bounded behavior.'}}, 'tasks': [{'title': title, 'body': self.body(), 'parent_pending_ids': [pending['id']]}]})['created_ids'][0]
 
-    def policy_body(self, rule='Only course administrators may remove or restore a membership.'):
+    def policy_body(self, rule='Only course administrators may remove or restore a membership.', source='policy.md'):
         allowed = 'An administrator can apply the transition.'
         forbidden = 'A regular member cannot apply the transition.'
         mapped = {
@@ -52,8 +52,8 @@ class TaskClarificationTests(unittest.TestCase):
         policy = {
             'id': 'membership-control', 'rule': rule,
             'transitions': {'remove': mapped, 'restore': mapped},
-            'evidence': {'kind': 'source', 'path': 'policy.md',
-                         'sha256': wf.file_hash(self.root / 'policy.md')},
+            'evidence': {'kind': 'source', 'path': source,
+                         'sha256': wf.file_hash(self.root / source)},
         }
         body = self.body().split('Validation:', 1)[0]
         plan = {'checks': [check], 'policy_invariants': [policy]}
@@ -71,6 +71,49 @@ class TaskClarificationTests(unittest.TestCase):
             'dispositions': {pending: {'status': disposition, 'reason': 'Determine the exact policy.',
                                        'required_policy_invariants': ['membership-control']}},
             'tasks': [task] if disposition == 'promoted' else []})
+
+    def test_policy_overlap_blocks_processing_before_any_write(self):
+        (self.root/'policy.md').write_text('Admin only')
+        pending = self.policy_pending()
+        tasks = [{'title': title, 'body': body, 'parent_pending_ids': [pending]}
+                 for title, body in [('Apply membership rules', self.policy_body()),
+                                     ('Revise guide', self.body().replace('- source.py', '- `policy.md`'))]]
+        request = {'selectors': [pending], 'expected_source_hash': self.source_hash(),
+                   'dispositions': {pending: {'status': 'promoted', 'reason': 'Check both transitions.'}},
+                   'tasks': tasks}
+        before = self.snapshot()
+        preview = wf.processing_preflight(self.store, request)
+        self.assertEqual(preview['status'], 'invalid')
+        for label in ('policy.md', 'Apply membership rules', 'Revise guide'):
+            self.assertIn(label, str(preview['diagnostics']))
+        tasks.reverse()
+        with self.assertRaisesRegex(wf.WorkflowError, 'policy.md'):
+            wf.process(self.store, request)
+        self.assertEqual(self.snapshot(), before)
+        tasks[0]['body'] = self.body()
+        self.assertEqual(wf.processing_preflight(self.store, request)['status'], 'ready')
+
+    def test_policy_overlap_in_separately_processed_dependency(self):
+        (self.root/'rules').mkdir()
+        (self.root/'rules/policy.md').write_text('Admin only')
+        body = self.policy_body(source='rules/policy.md')
+        pinned = self.policy_process(self.policy_pending(), body=body)['created_ids'][0]
+        pending = self.policy_pending('Update reference files')
+        writer = wf.process(self.store, {'selectors': [pending], 'dispositions': {
+            pending: {'status': 'promoted', 'reason': 'Update the reference files.'}},
+            'tasks': [{'title': 'Edit guides', 'parent_pending_ids': [pending],
+                       'body': self.body().replace('- source.py', '- `rules/`')}]})['created_ids'][0]
+        before = self.snapshot()
+        with self.assertRaisesRegex(wf.WorkflowError, 'rules/policy.md') as rejected:
+            wf.start(self.store, 'all', workspace={'snapshot_ids': [writer, pinned]})
+        for tid in (writer, pinned):
+            self.assertIn(tid, str(rejected.exception))
+        self.assertEqual(self.snapshot(), before)
+        text = wf.rewrite_meta(self.store.text(), writer, {'depends_on': [pinned]})
+        with self.assertRaisesRegex(wf.WorkflowError, 'rules/policy.md'):
+            wf._start_selection(self.store, 'next', writer, {}, text)
+        self.assertEqual(wf.start(self.store, 'all', workspace={'snapshot_ids': [pinned, self.a]})['snapshot'],
+                         [pinned, self.a])
 
     def test_explicit_policy_requirement_survives_unresolved_processing_and_reuse(self):
         pending = self.policy_pending()
@@ -124,6 +167,10 @@ class TaskClarificationTests(unittest.TestCase):
             'source_fingerprints': before['sources']})
         self.assertIn('policy.md', before['sources'])
         self.assertEqual(outcome['policy_invariants'], wf.policy_invariants(wf.validation_task(self.store, tid)))
+        editor = {**wf.validation_task(self.store, self.a), 'body': self.body().replace('- source.py', '- policy.md')}
+        wf.check_group_policy_sources([editor], {self.a}, [outcome])
+        with self.assertRaisesRegex(wf.WorkflowError, 'policy.md'):
+            wf.check_group_policy_sources([editor], {self.a, tid}, [outcome])
         tampered = {**outcome, 'policy_invariants': []}
         self.assertNotEqual(wf.completed_contract_sha256(tampered), wf.completed_contract_sha256(outcome))
         source.write_text('The old source rule was replaced.\n')
