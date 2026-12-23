@@ -52,8 +52,8 @@ class OrchestrationTests(unittest.TestCase):
         return self.change(frame,'record-actor',attempt_id=attempt['id'],expected_decision_hash=decision['decision_hash'],input_digest=action['input_digest'],result={'status':status,'answer':answer,'rationale':'Synthetic bounded decision rationale.'},evidence=evidence)
     def decision(self,frame,purpose='decision',question=None,finding_id=None,answer='accept'):
         frame=self.change(frame,'question',question=question or self.question(),purpose=purpose,finding_id=finding_id);frame=self.prepare(frame);frame=self.answer(frame,answer=answer);return self.change(frame,'accept-decision')
-    def plan_ready(self):
-        frame=self.start();frame=self.change(frame,'research',reference='Synthetic researched fixture.');frame=self.change(frame,'plan',plan_digest=sha('plan-one'),required_checks=['unit'],reference='Synthetic plan-one.');frame=self.decision(frame,'plan',self.question(kind='specification-acceptance'));frame=self.change(frame,'accept-plan',decision_receipt=frame['acceptance']);self.assertEqual(frame['phase'],'implement');return frame
+    def plan_ready(self, **options):
+        frame=self.start(**options);frame=self.change(frame,'research',reference='Synthetic researched fixture.');frame=self.change(frame,'plan',plan_digest=sha('plan-one'),required_checks=['unit'],reference='Synthetic plan-one.');frame=self.decision(frame,'plan',self.question(kind='specification-acceptance'));frame=self.change(frame,'accept-plan',decision_receipt=frame['acceptance']);self.assertEqual(frame['phase'],'implement');return frame
     def identity(self,n=1):return {'head':str(n)*40,'base_oid':'b'*40,'source_digest':sha('source-'+str(n))}
     def reviewed(self,findings):
         frame=self.plan_ready();frame=self.change(frame,'implement',identity=self.identity(),reference='Synthetic implementation.');frame=self.change(frame,'checks',identity=self.identity(),results=[{'id':'unit','status':'passed','reference':'Synthetic test evidence.'}]);frame=self.change(frame,'review',identity=self.identity(),review_id='review-one',findings=findings,reference='Synthetic full review.');return frame
@@ -817,6 +817,75 @@ class OrchestrationTests(unittest.TestCase):
         frame=self.start()
         for n in range(3):frame=self.change(frame,'observe-failure',code='same-prerequisite',reference='Synthetic failed observation '+str(n),actor_count=n+1)
         self.assertIsNotNone(frame['owner_question']);question=copy.deepcopy(frame['owner_question']);self.assertEqual(self.action(frame)['action'],'owner-question');frame=self.change(frame,'observe-failure',code='same-prerequisite',reference='Another unchanged observation.',actor_count=99);self.assertEqual(frame['owner_question'],question);self.assertEqual(frame['mode'],'auto')
+
+    def pending_checks(self):
+        snapshot = wf.orchestration_execution_snapshot(self.store, self.context())
+        plan = self.plan_ready(execution_snapshot=snapshot)
+        frame = self.change(plan, 'implement', identity=self.identity(), reference='Synthetic change.')
+        request = dict(orchestration_id=frame['id'], expected_orchestration_revision=frame['revision'],
+                       expected_orchestration_hash=frame['orchestration_hash'], identity=self.identity(),
+                       results=[dict(id='unit', status='passed', reference='Current check.')])
+        return frame, request
+
+    @contextmanager
+    def busy_writer(self, release=None):
+        lock = self.store.base / '.writer-lock'
+        lock.write_text('other writer')
+        elapsed = [0.0]
+
+        def advance(delay):
+            elapsed[0] += delay
+            self.assertEqual(lock.read_text(), 'other writer')
+            if release and elapsed[0] > wf.workspaces.METADATA_LOCK_WAIT_SECONDS:
+                lock.unlink()
+                release()
+
+        with patch.object(wf.workspaces, 'monotonic', lambda: elapsed[0]), patch.object(wf.workspaces, 'sleep', advance):
+            yield elapsed
+        if not release:
+            self.assertEqual(lock.read_text(), 'other writer')
+            lock.unlink()
+
+    def test_checks_wait_for_writer_then_commit_once(self):
+        frame, request = self.pending_checks()
+        with self.busy_writer(lambda: None), patch.object(self.store, 'commit', wraps=self.store.commit) as commit:
+            try:
+                result = wf.orchestration_action(self.store, 'orchestration-checks', request)
+            except wf.WriterLockBusy:
+                self.fail('Checks stopped before the transient writer released the lock')
+            commit.assert_called_once()
+        self.assertEqual(result['phase'], 'review')
+        self.assertEqual(result['revision'], frame['revision'] + 1)
+        self.assertEqual(result['checks']['results'], request['results'])
+
+    def test_checks_preserve_evidence_recorded_during_wait(self):
+        frame, request = self.pending_checks()
+
+        def competing_check():
+            self.change(frame, 'checks', identity=self.identity(),
+                        results=[dict(id='unit', status='passed', reference='Other writer.')])
+
+        with self.busy_writer(competing_check), self.assertRaisesRegex(wf.WorkflowError, 'revision changed'):
+            wf.orchestration_action(self.store, 'orchestration-checks', request)
+        current = flow.read(self.store, frame['id'])
+        self.assertEqual(current['checks']['results'][0]['reference'], 'Other writer.')
+        self.assertEqual(current['revision'], frame['revision'] + 1)
+
+    def test_only_checks_extend_writer_wait_and_never_installation_wait(self):
+        frame, request = self.pending_checks()
+        budget = wf.workspaces.METADATA_LOCK_WAIT_SECONDS
+        for command, limit in [('orchestration-review', budget), ('orchestration-checks', 2 * budget)]:
+            with self.busy_writer() as elapsed, self.assertRaises(wf.WriterLockBusy):
+                wf.orchestration_action(self.store, command, request)
+            self.assertAlmostEqual(elapsed[0], limit)
+        installer = self.store.base / 'installation/.install-lock'
+        installer.parent.mkdir(exist_ok=True)
+        installer.write_text('installer')
+        with self.busy_writer() as elapsed, self.assertRaises(wf.InstallationLockBusy):
+            wf.orchestration_action(self.store, 'orchestration-checks', request)
+        self.assertAlmostEqual(elapsed[0], budget)
+        self.assertEqual(installer.read_text(), 'installer')
+        self.assertEqual(flow.read(self.store, frame['id']), frame)
 
     def test_guards_locks_and_existing_queue_bytes_are_preserved(self):
         frame=self.start();before=self.snapshot()

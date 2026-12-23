@@ -1,5 +1,6 @@
 """Reconcile push preparation with real local refs and contended metadata."""
 from pathlib import Path
+import json
 import runpy
 import unittest
 from unittest.mock import patch
@@ -32,6 +33,55 @@ class PushWriterTests(fixtures['IsolatedGitFixture']):
         self.lock.unlink()
         self.assertEqual(self.receipt.read_bytes(), original)
         return failed
+
+    def publication_refusal(self, payload):
+        c = self.case
+        before = self.receipt.read_bytes()
+        with pr.ws.publication_lock(c.source, 'origin', 'develop'), patch.object(pr.ws, 'METADATA_LOCK_WAIT_SECONDS', 0):
+            lock, = (c.source / '.git').glob('skill-tree-publication-*.lock')
+            owner = lock.read_bytes()
+            result = c.invoke('operation', status=2, **payload)
+            self.assertEqual(result.get('lock'), dict(kind='publication', command='operation', action='push'))
+            self.assertEqual(lock.read_bytes(), owner)
+            self.assertEqual(self.receipt.read_bytes(), before)
+            return result
+
+    def test_publication_lock_hands_off_local_preparation_only_once(self):
+        c = self.case
+        blocked = self.publication_refusal(self.original)
+        self.assertIn('push_preparation', blocked)
+        handoff = blocked['push_preparation']
+        self.assertEqual(handoff['publication_id'], c.publication)
+        retry = dict(self.original, writer_retry=handoff['writer_retry'])
+        self.assertNotIn('push_preparation', self.publication_refusal(retry))
+        self.assertNotIn('push_preparation', self.publication_refusal(dict(self.original, result=dict(head=self.head))))
+        changed = dict(retry, key='different')
+        self.assertIn('unchanged publication', c.invoke('operation', status=2, **changed)['error'])
+        prepared = c.invoke('operation', **retry)
+        self.assertEqual(prepared['operations']['sync']['state'], 'prepared')
+        self.assertNotIn('push_preparation', self.publication_refusal(self.original))
+        self.assertNotIn('push_preparation', self.publication_refusal(dict(self.original, key='another')))
+        self.assertIn('unchanged publication', c.invoke('operation', status=2, **retry)['error'])
+        self.assertEqual(c.git(c.remote, 'rev-parse', 'feature'), c.initial_head)
+
+    def test_publication_retry_requires_current_journal_and_refs(self):
+        blocked = self.publication_refusal(self.original)
+        self.assertIn('push_preparation', blocked)
+        retry = dict(self.original, writer_retry=blocked['push_preparation']['writer_retry'])
+        self.case.advance_target('advanced.txt', 'new base')
+        self.assertIn('Remote refs changed', self.case.invoke('operation', status=2, **retry)['error'])
+        changed = self.receipt.read_bytes() + b' '
+        self.receipt.write_bytes(changed)
+        self.assertIn('unchanged publication', self.case.invoke('operation', status=2, **retry)['error'])
+        self.assertEqual(self.receipt.read_bytes(), changed)
+
+    def test_publication_refusal_requires_readable_matching_evidence(self):
+        record = json.loads(self.receipt.read_bytes())
+        for data in ('{', 'null', json.dumps(dict(record, publication_id='a' * 32)),
+                     json.dumps(dict(record, operations={'invalid': None})),
+                     json.dumps(dict(record, identity=dict(record['identity'], source_branch='different')))):
+            self.receipt.write_text(data)
+            self.assertNotIn('push_preparation', self.publication_refusal(self.original))
 
     def retry(self):
         handoff = self.refused(self.original)['push_preparation']

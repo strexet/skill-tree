@@ -3399,6 +3399,39 @@ def push_preparation_pending(record, payload):
     return not any(slot.get('request_digest') == signature for slot in record['operations'].values())
 
 
+def push_preparation_handoff(publication_id, carrier_hash, payload):
+    return {
+        'publication_id': publication_id,
+        'writer_retry': writer_retry_digest(publication_id, carrier_hash, payload),
+        'guidance': ('After release, inspect the original journal and remote refs. Retry local operation '
+                     'once with the original input, publication ID and writer_retry. Stop on contention '
+                     'or drift. Never repeat a push from a lock refusal.'),
+    }
+
+
+def blocked_push_handoff(store, publication_id, payload):
+    """Advisory only. The retry verifies the same bytes and live refs under the publication lock."""
+    try:
+        path = _review_path(store.owned, publication_id)
+        raw = _regular_input(path, 'Publication receipts', 16 * 1024 * 1024)
+        if not raw:
+            return None
+        record = json.loads(raw)
+        snapshot = payload['snapshot']
+        require_init_snapshot(snapshot)
+        scope = record['identity']
+        if (record['publication_id'] != publication_id or record['status'] == 'merged'
+                or not same_publication_source(scope, snapshot)
+                or scope['target_branch'] != snapshot['target_branch']
+                or not isinstance(record['operations'], dict)
+                or not push_preparation_pending(record, payload)):
+            return None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        # A partial or inaccessible receipt must not obscure the original lock refusal.
+        return None
+    return push_preparation_handoff(publication_id, hashlib.sha256(raw).hexdigest(), payload)
+
+
 def verify_push_preparation(store, root, record, payload):
     if not push_preparation_pending(record, payload):
         raise ReviewError('Reconcile the existing push operation before preparing another one')
@@ -4777,15 +4810,14 @@ def dispatch(args):
             details['recovery'] = publication_lock_handoff(args.command, args.publication_id, snapshot)
         if installation_recovery and details.get('lock', {}).get('kind') == 'installation':
             details['installation_recovery'] = installation_recovery
-        if publication_id and details.get('lock', {}).get('kind') == 'queue-writer' and not retry:
+        lock_kind = details.get('lock', {}).get('kind')
+        if (lock_kind == 'publication' and action == 'push' and args.publication_id
+                and not retry and payload.get('result') is None):
+            if handoff := blocked_push_handoff(store, args.publication_id, payload):
+                details['push_preparation'] = handoff
+        if publication_id and lock_kind == 'queue-writer' and not retry:
             if action == 'push' and push_preparation_pending(original, payload):
-                details['push_preparation'] = {
-                    'publication_id': publication_id,
-                    'writer_retry': writer_retry_digest(publication_id, carrier_hash, payload),
-                    'guidance': ('After release, inspect the original journal and remote refs. Retry local operation '
-                                 'once with the original input, publication ID and writer_retry. Stop on contention '
-                                 'or drift. Never repeat a push from a lock refusal.'),
-                }
+                details['push_preparation'] = push_preparation_handoff(publication_id, carrier_hash, payload)
             elif action == 'merge' and (handoff := merge_confirmation_handoff(publication_id, payload)):
                 handoff['writer_retry'] = writer_retry_digest(publication_id, carrier_hash, payload)
                 details['merge_confirmation'] = handoff
