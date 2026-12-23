@@ -176,7 +176,13 @@ def frozen(root):
     return row
 
 
-def verify_snapshot(state, other):
+def recovered_run(run, admission):
+    result = dict(run, admission=admission)
+    result.pop('profile_refresh_required', None)
+    return result
+
+
+def verify_snapshot(state, other, *, migrated=None):
     """Old committed task mirrors cannot overrule the matching canonical queue."""
     main, peer = state['run_registry'], other.get('run_registry') or {}
     if (peer.get('queue_id') != main['queue_id'] or other.get('active_run') or other.get('task_progress')
@@ -187,7 +193,9 @@ def verify_snapshot(state, other):
             return False
     for rid, prior in peer.get('runs', {}).items():
         live = main['runs'].get(rid)
-        if live == prior:
+        # Only a structural prefilter. migrated_worktree independently requires
+        # the original approved checkout and the exact durable admission event.
+        if live == prior or (rid == migrated and live and live == recovered_run(prior, live.get('admission'))):
             continue
         if (not live or live.get('phase') != 'completed' or not D.WS.delivery_finished(live)
                 or prior.get('phase') != 'completed' or not prior.get('finished_at')
@@ -217,7 +225,7 @@ def absent_legacy(root, run, fields):
     return D.WS.local_git(root, 'merge-base', '--is-ancestor', commit, 'HEAD', accepted=(0, 1, 128)).returncode == 0
 
 
-def migration_receipt(root, rec, operation, *, current=None):
+def activation_receipt(root, rec, operation, *, current=None):
     """Check a completed native activation or a proven inverse at this exact checkout."""
     key, path = rec['id'], Path(rec['root'])
     prior, control = journal(root, operation), load_control(root, operation)
@@ -249,16 +257,24 @@ def migration_receipt(root, rec, operation, *, current=None):
             require(last_sha == step['last_sha256'] and fingerprint(path/PROFILE) == native['after']
                     and last['guarded_operation'] == dict(id=op, request_sha256=receipt['request_sha256']),
                     'The current worktree generation changed')
+    return prior, control, row
+
+
+def migration_receipt(root, rec, operation, *, current=None):
+    key = rec['id']
+    prior, control, row = activation_receipt(root, rec, operation, current=current)
+    plan, step = prior['plan'], prior['steps'][key]
+    native = plan['native'][key]
     if not row.get('legacy'):
         ref = row['migration']
         origin = native_id(ref['operation_id'], key)
         require(current and plan['protected'][key]['files']['.skill-tree/artifacts/setup-operations/'+origin+'.json']
                 == ref['receipt_sha256'], 'Recover the original approved worktree migration')
-        return ref, None
+        return ref, None, control.get('recovery_events', {}).get(key, row.get('recovery_event'))
     require(rec['run_id'] in control['selection']['request']['legacy'] and row['legacy'] == native['legacy']
             and native['before'] == row['legacy']['profile_sha256'], 'Missing original migration approval')
     return dict(operation_id=operation, seal=prior['seal'], approval=control['digest'],
-                receipt_sha256=step['native_receipt_sha256']), (row, plan['protected'][rec['parent']])
+                receipt_sha256=step['native_receipt_sha256']), (row, plan['protected'][rec['parent']]), None
 
 
 def migrated_worktree(root, rec, approved):
@@ -271,13 +287,13 @@ def migrated_worktree(root, rec, approved):
         guard = (current[0] or {}).get('guarded_operation') or {}
         operation = activation_request(root, key, guard.get('id'))
         require(operation, 'Unverified required worktree ownership '+rid)
-        ref, origin = migration_receipt(root, rec, operation, current=current)
+        ref, origin, event = migration_receipt(root, rec, operation, current=current)
     else:
         # The mutable native journal may already belong to this operation, including during recovery.
         row, = (r for r in approved['recipients'] if r['id'] == key)
-        ref = row['migration']
+        ref, event = row['migration'], row.get('recovery_event')
     if origin is None:
-        actual, origin = migration_receipt(root, rec, ref['operation_id'])
+        actual, origin, _ = migration_receipt(root, rec, ref['operation_id'])
         require(actual == ref, 'The sealed original migration proof changed')
     original, snapshot = origin
     legacy = original['legacy']
@@ -295,8 +311,16 @@ def migrated_worktree(root, rec, approved):
     now = json.loads(read(D._safe_path(base, STATE)))['run_registry']
     def claims(registry):
         return {tid for tid, owner in registry['claims'].items() if owner == rid}
+    expected = before['runs'][rid]
+    if event:
+        sequence, change = admission_event(base, now, rid, event['id'])
+        expected = recovered_run(expected, change['checkpoint_after']['admission'])
+        require(sequence == now['event_sequences'][rid] and seal(change) == event['digest']
+                and change['checkpoint_after'] == expected,
+                'The original admission evidence changed')
+        rec['recovery_event'] = event
     require(legacy['root'] == str(base) and legacy['run_id'] == rid and legacy['state_sha256'] == snapshot['state_sha256']
-            and before['queue_id'] == now['queue_id'] == legacy['queue_id'] and before['runs'][rid] == now['runs'][rid]
+            and before['queue_id'] == now['queue_id'] == legacy['queue_id'] and expected == now['runs'][rid]
             and claims(before) == claims(now) and claims(now), 'The original paused checkpoint or reservations changed')
     return ref
 
@@ -448,14 +472,15 @@ def worktree_topology(root, common, locator, ref):
             external[str(path)] = fields[0].removeprefix('HEAD ')
         if rid and frozen(root):
             if peer_state is not None:
-                require(verify_snapshot(state, peer_state), 'An independent linked task queue requires inspection')
+                migrated = rid if not settled and not verified and rid not in CONTROL.get()['legacy'] else None
+                require(verify_snapshot(state, peer_state, migrated=migrated), 'An independent linked task queue requires inspection')
             peer['kind'] = 'historical' if settled else 'required'
             if not settled:
                 if not verified and rid not in CONTROL.get()['legacy']:
                     mirror = (peer_state or {}).get('run_registry', {})
                     require(run['phase'] == 'blocked' and run.get('stop_reason') and not run.get('current_task_id')
                             and not state.get('task_progress') and not state['run_registry'].get('resources')
-                            and mirror.get('runs', {}).get(rid) == run
+                            and rid in mirror.get('runs', {})
                             and all(mirror['claims'].get(t) == rid for t, r in state['run_registry']['claims'].items()
                                     if r == rid), 'Unverified required worktree ownership '+rid)
                     peer['requires_migration_proof'] = True
@@ -637,7 +662,7 @@ def assert_idle(state):
             raise UpdateHold(f'The recipient has active work in task {tid} (stage=implementing)')
 
 
-def protected(root, *, canonical=None):
+def protected(root, *, canonical=None, migrated=None):
     checkpoint = frozen(canonical or root)
     files = file_map(root, ['.skill-tree/documents', '.skill-tree/director', '.skill-tree/artifacts',
                             '.skill-tree/history', '.skill-tree/config', '.skill-tree/decisions',
@@ -662,7 +687,7 @@ def protected(root, *, canonical=None):
         if not checkpoint:
             assert_idle(json.loads(state))
         if canonical:
-            require(verify_snapshot(json.loads(read(canonical/STATE)), json.loads(state)), 'Linked queue changed')
+            require(verify_snapshot(json.loads(read(canonical/STATE)), json.loads(state), migrated=migrated), 'Linked queue changed')
         else:
             # The queue owner checks all task IDs, metadata, source hash and outcome projection.
             store = D.WF.Store(root, route_queue=False, neutral=True)
@@ -975,7 +1000,12 @@ function describe(plan){
   const hidden=request.hiddenInstall??accepted?.hidden_install?.after;
   const bridges=Object.keys(before.bridges||{}).sort();
   if(hidden)need(same(hidden,after.hidden_install),'The selected release did not plan the requested hidden installation');
+  const binding=({identity,environment_id,flavor})=>({identity,environment_id,flavor});
+  const compatible=(!accepted||accepted.bindings) && !legacy && before.environment_id===after.environment_id &&
+    before.flavor===after.flavor && !additions.length && same(bridges,Object.keys(after.bridges||{}).sort()) &&
+    !Object.keys(after.plugins?.packages||{}).length;
   return {before:oldHash,after:newHash,flavor:before.flavor,...(legacy?{legacy}:{}),
+    ...(compatible?{bindings:{before:binding(before),after:binding(after)}}:{}),
     ...(hidden?{hidden_install:{before:before.hidden_install??null,after:hidden,
       ignore_check:ignoreCheck(hidden,after.destinations,bridges)}}:{}),
     from_version:before.source_version,version:after.source_version,
@@ -1464,7 +1494,8 @@ def preview(root, request, *, operation=None):
             old_profile = read(D._safe_path(checkout, PROFILE))
             job.setdefault('before', {})[recipient] = ({'profile_sha256': digest(old_profile),
                 'installed_version': json.loads(old_profile).get('source_version')} if old_profile else {})
-            snapshots[recipient] = protected(checkout, canonical=Path(row['canonical']) if row.get('canonical') else None)
+            snapshots[recipient] = protected(checkout, canonical=Path(row['canonical']) if row.get('canonical') else None,
+                migrated=row['run_id'] if row.get('recovery_event') else None)
             observations[recipient] = observation(root, row, snapshots[recipient], launchers)
         recipient = 'director'
         if existing:
@@ -1606,7 +1637,8 @@ def live_scope(root, plan, *, rollback=False):
 
 def current_observation(root, plan, rec, step, live=None):
     checkout = Path(rec['root'])
-    current = protected(checkout, canonical=Path(rec['canonical']) if rec.get('canonical') else None)
+    current = protected(checkout, canonical=Path(rec['canonical']) if rec.get('canonical') else None,
+                migrated=rec['run_id'] if rec.get('recovery_event') else None)
     native_op = native_id(plan['operation_id'],rec['id'])
     relative = '.skill-tree/artifacts/setup-operations/' + native_op + '.json'
     if relative in current['files']:
@@ -2031,6 +2063,8 @@ def response(row):
             'paused_before': sorted(key for marker in row['markers'].values() for key in marker['paused']),
             **({'admission_required': row['admission_required']}
                if status == 'completed' and 'admission_required' in row else {}),
+            **({'recovered_admissions': row['recovered_admissions']}
+               if status == 'completed' and row.get('recovered_admissions') else {}),
             'resumed': sorted(row['continued']), **({'error': row['error']} if row.get('error') else {})}
 
 
@@ -2171,7 +2205,12 @@ def admission_view(state, ids):
 def renewable_pause(name, rid, destination, run, plan):
     # A relocation receipt only permits maintenance. Never convert an earlier
     # hold, nested operation or unverified recipe binding into a new admission.
-    if (destination.get('legacy') or destination.get('migration') or run.get('maintenance')
+    if destination.get('migration'):
+        # A no-op refresh may retain the previously proven binding without a new event.
+        pair = plan['native'][destination['id']].get('bindings')
+        if not destination.get('recovery_event') or not pair or pair['before'] != pair['after']:
+            return False
+    if (destination.get('legacy') or run.get('maintenance')
             or run.get('profile_refresh_required') or run.get('compatible_profile_refresh')
             or D.WS.initial_profile_pending(run) or not run.get('admission')):
         return False
@@ -2224,8 +2263,79 @@ def admitted_checkouts(row, plan, *, preparing=False):
             yield key, name, marker, baseline, selected
 
 
+def admission_event(base, registry, rid, eid):
+    require(D.WF.valid_id(eid, 'E') and eid in registry['applied_events'], 'Missing admission event')
+    path = base/'.skill-tree/history/run-events'/rid.lower()/(eid.lower()+'.json')
+    store = D.WF.Store(base, route_queue=False, neutral=True)
+    _, event = D.WF.read_run_event(store, path)
+    require(event['queue_id'] == registry['queue_id'] and event['run_id'] == rid and event['id'] == eid
+            and not event['changes'] and not event['progress_changes'] and not event['outcomes'],
+            'Unexpected task effects during admission')
+    return event['sequence'], event
+
+
+def tracked_mirror(path):
+    tracked = D.WS.local_git(path, 'show', 'HEAD:'+STATE, accepted=(0, 128))
+    return not tracked.returncode and digest(tracked.stdout) == fingerprint(path/STATE)
+
+
+def owner_blocked(state, run):
+    rid, registry = run['id'], state['run_registry']
+    return (run.get('workspace') and run['phase'] == 'blocked' and run.get('stop_reason')
+            and run['stop_reason'] != 'Installation profile changed; re-admit before continuation'
+            and not any(run.get(k) for k in ('current_task_id', 'maintenance', 'compatible_profile_refresh',
+                        'recipe_profile_sha256', 'compatible_profile_readmissions', 'initial_profile'))
+            and not state.get('task_progress') and not registry.get('resources') and run.get('next_action')
+            and run.get('delivery') == dict(authorization={}, implementation='in-progress',
+                                           publication='not-requested', status='implementation-in-progress')
+            and any(task['status'] == 'Blocked pending answers' and task['id'] in run.get('required_ids', [])
+                    and registry['claims'].get(task['id']) == rid for task in state['tasks']))
+
+
+def recoverable_pause(destination, run, state, plan):
+    key, rid, parent = destination['id'], run['id'], destination['parent']
+    native = plan['native'][key]
+    bindings, old = native.get('bindings'), run.get('admission') or {}
+    if (not bindings or native['before'] == native['after'] or not owner_blocked(state, run)
+            or not isinstance(old, dict) or not HEX64.fullmatch(str(bindings['after'].get('environment_id')))
+            or old.get('flavor') != native['flavor'] or set(old) - {'identity', 'environment_id', 'flavor', 'project_root'}
+            or not all(HEX64.fullmatch(str(old.get(k))) for k in ('identity', 'environment_id'))):
+        return False
+    root, path = Path(plan['owner']['root']), Path(destination['root'])
+    last = D._read(path, LAST)
+    operation = activation_request(root, key, ((last[0] or {}).get('guarded_operation') or {}).get('id'))
+    if not operation:
+        return False
+    prior, control, _ = activation_receipt(root, destination, operation, current=last)
+    previous = prior['plan']
+    protected_state = previous['protected'][parent]['state']
+    if (prior['status'] != 'applied' or control['checkpoints'][parent]['retained'].get(rid) != 'owner'
+            or rid in control['continued'] or state['source_hash'] != protected_state['source_hash']
+            or any(state['run_registry'][k] != protected_state['run_registry'][k] for k in ('claims', 'queue_id'))):
+        return False
+    original = protected_state['run_registry']['runs'].get(rid)
+    if destination.get('migration'):
+        # The pre-migration run is independently preserved in the tracked tree.
+        # A fresh relocation or an arbitrary edited mirror supplies no authority.
+        if not tracked_mirror(path):
+            return False
+        if destination.get('recovery_event'):
+            if old != bindings['before'] or run != recovered_run(original, old):
+                return False
+        elif run != original or run.get('profile_refresh_required') is not True:
+            return False
+    elif (run != original or 'profile_refresh_required' in run
+          or old != previous['native'][key].get('bindings', {}).get('before')
+          or old['environment_id'] != bindings['before']['environment_id']):
+        return False
+    store = D.WF.Store(path, run_id=rid)
+    return (store.root == Path(destination['canonical']) and store.source_root == path
+            and store.load()['active_run'] == run and fingerprint(path/PROFILE) == native['before']
+            and D.WF.admit_profile(store) == bindings['before'] and (old != bindings['after'] or run.get('profile_refresh_required') is True))
+
+
 def check_admissions(row, plan):
-    # Never use an installation to authorize an already mismatched controller.
+    row['recovered_admissions'] = {}
     row['paused_admissions'] = {}
     row['admission_required'] = {}
     for key, name, _, baseline, selected in admitted_checkouts(row, plan, preparing=True):
@@ -2235,6 +2345,11 @@ def check_admissions(row, plan):
                 original = baseline['state']
                 run = original.get('run_registry', {}).get('runs', {}).get(rid) or original['active_run']
                 eligible = renewable_pause(name, rid, destination, run, plan)
+                if (not eligible and destination.get('run_id') == rid and not destination.get('legacy')
+                        and row['checkpoints'][key]['retained'][rid] == 'owner'
+                        and recoverable_pause(destination, run, original, plan)):
+                    row['recovered_admissions'].setdefault(key, []).append(rid)
+                    eligible = True
                 bucket = 'paused_admissions' if eligible else 'admission_required'
                 row[bucket].setdefault(key, []).append(rid)
                 continue
@@ -2254,8 +2369,39 @@ def readmit(root, row, job):
     for key, name, marker, baseline, selected in admitted_checkouts(row, plan):
         original = baseline['state']
         registry = original.get('run_registry', {})
+        recovering = row.get('recovered_admissions', {}).get(key, [])
         def verify():
             current = json.loads(read(Path(name)/STATE))
+            if recovering:
+                # Replay accepts only the untouched checkpoint or its exact recorded successor.
+                new = current['run_registry']
+                appended = new.get('applied_events', [])[len(registry.get('applied_events', [])):]
+                require(all(D.WF.valid_id(eid, 'E') for eid in appended), 'Unexpected admission event ID')
+                # A first modern Store.save records that a legacy ledger already exists.
+                ledger = D.WF.OUTCOME_LEDGER
+                if appended and 'outcome_history_recorded' not in original and baseline['files'].get(ledger):
+                    raw = read(D._safe_path(Path(name), ledger))
+                    require(raw is not None and digest(raw) == baseline['files'][ledger], 'The outcome ledger changed')
+                    if raw.strip():
+                        require(current.pop('outcome_history_recorded', None) is True, 'Missing history marker')
+                for rid in recovering:
+                    checkout = selected[rid]['id']
+                    expected = plan['native'][checkout]['bindings']['after']
+                    before, live = registry['runs'][rid], new['runs'][rid]
+                    sequence = registry.get('event_sequences', {}).get(rid, 0)
+                    if before == live:
+                        require(new.get('event_sequences', {}).get(rid, 0) == sequence, 'Unexpected recovery event')
+                        continue
+                    require(live == recovered_run(before, expected) and new['event_sequences'][rid] == sequence+1,
+                            'The retained owner checkpoint changed')
+                    matches = [eid for eid in appended if (Path(name)/'.skill-tree/history/run-events'/
+                               rid.lower()/(eid.lower()+'.json')).is_file()]
+                    require(len(matches) == 1, 'Expected one admission event')
+                    seq, event = admission_event(Path(name), new, rid, matches[0])
+                    require(seq == sequence+1 and event['checkpoint_before'] == before and event['checkpoint_after'] == live,
+                            'The admission event differs from the original owner checkpoint')
+                    row.setdefault('recovery_events', {})[checkout] = dict(id=event['id'], digest=seal(event))
+                    new['runs'][rid] = before
             require(admission_view(original, selected) == admission_view(current, selected)
                     and read(Path(name)/FUTURE).decode() == baseline['markdown'],
                     'The workflow changed outside the authorized admission')
@@ -2277,8 +2423,16 @@ def readmit(root, row, job):
                 require(store.root == Path(name) and fingerprint(target/PROFILE) == plan['native'][destination['id']]['after'],
                         'The installed run target changed')
                 live = store.load()['active_run']
-                require(live['id'] == rid and not live.get('profile_refresh_required'), 'Inspect the original run admission')
-                if live['admission'] != D.WF.admit_profile(store):
+                require(live['id'] == rid and (rid in recovering or not live.get('profile_refresh_required')),
+                        'Inspect the original run admission')
+                binding = D.WF.admit_profile(store)
+                if rid in recovering:
+                    require(store.source_root == target and binding == plan['native'][destination['id']]['bindings']['after'],
+                            'The compatible admission target changed')
+                    if destination.get('migration'):
+                        require(tracked_mirror(target) and fingerprint(target/STATE) ==
+                                plan['protected'][destination['id']]['state_sha256'], 'The historical mirror changed')
+                if live['admission'] != binding or (rid in recovering and live.get('profile_refresh_required')):
                     D.WF.resume_admission(store)
                 admitted = store.load()
                 D.WF.assert_admission(store, admitted)
