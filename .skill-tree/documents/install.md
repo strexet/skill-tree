@@ -215,3 +215,13 @@ Run `update-status` with `{"outbox":true}` to list recorded update failures with
 ## Select an integration branch
 
 Create `.skill-tree/integration.json` at the canonical project root with `{"integration_branch":"main"}` or another named branch. The file belongs to the project, outside generated packages. An absent setting selects `develop`. Use `target_branch` for a single run without changing the setting. The separate Director service setting selects the maintenance clone branch at creation. Verify the pinned maintenance branch before changing a service configuration.
+
+## Continue a controller adopted from an older queue
+
+An update preserves the decisions and state of a stopped run. Use the original registered checkout and controller after the recorded stop has been resolved. Re-admit the run profile if required. Never clear a pending question as a side effect of installation.
+
+For a controller adopted from schema 2, keep the full local Git history of the adoption and source moves. The reader checks the original checkpoint, the precise outcome and the registered completion reference. Existing validation plans still require the recorded checks. An ambiguous adoption, conflicting path, unsupported move or unavailable evidence requires investigation. Restore the relevant history before retrying. Do not edit the outcome ledger.
+
+For an earlier completion without an executable plan, an advance can return a historical review under a previously admitted task. Inspect every criterion and the current sources. The review does not grant account, device or publication access. Keep unmet conditions open. If every criterion passes, save a repository-relative JSON report containing the exact returned source_review fields plus result set to pass and an observations list in criterion order. Each observation contains the exact criterion, result set to pass and a nonempty observation describing the current evidence.
+
+Submit accept-revalidation with the selected task_id, historical_review set to true and source_review containing sources and evidence. Use the returned sources and the report path and sha256. Advance again to select the next obligation. Changed sources or evidence require fresh review. The original task scope and historical outcomes stay intact.

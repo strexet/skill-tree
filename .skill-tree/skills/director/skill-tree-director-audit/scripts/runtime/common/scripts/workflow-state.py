@@ -4184,6 +4184,11 @@ def prepare_completed_revalidation(store,state,run,task,record):
 
 
 def completed_revalidation_handoff(store,root,gap,state,completed,candidates):
+    if 'historical_title' in gap:
+        return dict(phase='validate',task_id=gap['task_id'],root_task_id=root,completed_contract=True,
+                    title=gap['historical_title'],checks=[],source_review=gap['source_review'],
+                    next_action='accept-revalidation',historical_review=True,
+                    guidance='Review each historical criterion on current inputs. Supply the exact claims, result pass and observations with criterion, result pass and observation in the evidence report. Use historical_review:true with the selected task and source_review. No owner or publication permissions are implied.')
     task = validation_task(store,gap['task_id'])
     task_id = task['id']
     handoff = {'phase':'validate','task_id':task_id,'root_task_id':root,'completed_contract':True,
@@ -5627,12 +5632,19 @@ def cleanup_source_evidence(store, run, source_head, checkout=None, publication=
     verified in the canonical checkout. An ignored worktree copy is verified
     and retained in the canonical checkout. Without a worktree, a matching retained
     copy is used; otherwise only the recorded digest remains."""
-    outcomes = [row for row in store.outcomes() if row.get('run_id') == run['id']]
+    outcomes = []
+    for row in store.outcomes():
+        if row.get('run_id') == run['id']:
+            outcomes.append(row)
+        elif 'run_id' not in row and run.get('completion_refs',{}).get(row['task_id']) == row['id']:
+            archived_completion(store,run,row,owned=True)
+            outcomes.append(row)
     if {row['task_id']:row['id'] for row in outcomes} != run.get('completion_refs', {}):
         raise WorkflowError('The controller completion evidence ledger is unavailable or changed')
     ignored = []
     evidence = list(cleanup_evidence_records([run.get('revalidated_checks', {}),
-                                              run.get('revalidation_source_reviews', {})]))
+                                              run.get('revalidation_source_reviews', {}),
+                                              run.get('historical_reviews', {})]))
     for row in outcomes:
         evidence.extend(cleanup_outcome_evidence(store, run, row, source_head, checkout, ignored))
     evidence.extend(cleanup_publication_evidence(store, run, publication))
@@ -7422,6 +7434,8 @@ def record_cycle(store):
         cycle={'tasks':task_state,'outcomes':[o['task_id'] for o in store.outcomes()],'revalidated':{tid:[entry['result']['key'] for entry in checks] for tid,checks in run.get('revalidated_checks',{}).items()},'progress':{tid:{'stage':entry['stage'],'diagnostics':{cid:slot.get('result',{}).get('diagnostic_key') for cid,slot in entry['checks'].items() if slot.get('result',{}).get('diagnostic_key')},'checks':{cid:slot.get('result',{}).get('key') if slot.get('result',{}).get('result')=='pass' else None for cid,slot in entry['checks'].items() if slot.get('result',{}).get('result')=='pass'}} for tid,entry in state['task_progress'].items()}}
         if run.get('revalidation_source_reviews'):
             cycle['revalidation_source_reviews']={tid:review['sources'] for tid,review in run['revalidation_source_reviews'].items()}
+        if run.get('historical_reviews'):
+            cycle['historical_reviews']={tid:review['claims'] for tid,review in run['historical_reviews'].items()}
         signature=digest(dump(cycle).encode())
         if run.get('cycle_signature')==signature:
             run['phase']='blocked';run['stop_reason']='Completed cycle without task/dependency progress';run['next_action']='Resolve recorded blocker before resumption'
@@ -9952,6 +9966,186 @@ def completed_contract_sha256(record):
     return digest(dump(identity).encode())
 
 
+def history_git(root, *args):
+    try:
+        return workspaces.local_git_text(root,*args)
+    except (OSError, UnicodeError, workspaces.RunError) as exc:
+        raise WorkflowError('Cannot verify historical evidence in local Git history') from exc
+
+
+@lru_cache(maxsize=4)
+def adoption_snapshot(root, head, rid):
+    """Use the actual parent of registry introduction, including on merged branches."""
+    changes = history_git(root, 'log', '--full-history', '--no-merges', '-S"run_registry"',
+                          '--format=%H', head, '--', FUTURE_STATE).splitlines()
+    matches = []
+    for change in changes:
+        try:
+            state = json.loads(history_git(root, 'show', change+':'+FUTURE_STATE))
+            registered = (state.get('run_registry') or {}).get('runs', {}).get(rid)
+            if state.get('schema') != 3 or not registered:
+                continue
+            parent = history_git(root, 'rev-parse', change+'^1').strip()
+            old = json.loads(history_git(root, 'show', parent+':'+FUTURE_STATE))
+            previous = old.get('active_run') or {}
+            if old.get('schema') != 2 or 'run_registry' in old or previous.get('id') != rid:
+                continue
+            if any(previous.get(k) != registered.get(k) for k in ('id', 'started_at', 'completion_refs')):
+                raise WorkflowError('Historical controller changed during adoption')
+            ledger = history_git(root, 'show', parent+':'+OUTCOME_LEDGER)
+            rows = [json.loads(line) for line in ledger.splitlines() if line.strip()]
+            matches.append((parent, previous, rows))
+        except (ValueError, AttributeError, TypeError) as exc:
+            raise WorkflowError('Invalid historical adoption evidence') from exc
+    if len(matches) != 1:
+        raise WorkflowError('A unique committed pre-registry checkpoint is required')
+    return matches[0]
+
+
+def archived_completion(store, run, record, *, owned=False):
+    rid, tid = run['id'], record['task_id']
+    if ('run_id' in record or not valid_id(rid,'WR') or not valid_id(record.get('id'),'O')
+            or record.get('disposition') != 'completed' or tid in run.get('completed_contract_sha256s', {})):
+        raise WorkflowError('Ineligible historical completion: '+tid)
+    head = history_git(store.root, 'rev-parse', 'HEAD').strip()
+    parent, previous, rows = adoption_snapshot(store.root,head,rid)
+    def unique(items):
+        return [v for v in items if v.get('id') == record['id'] or
+                (v.get('task_id') == tid and v.get('disposition') == 'completed')] == [record]
+    if (not previous.get('started_at') or previous['started_at'] != run.get('started_at')
+            or not unique(rows) or not unique(store.outcome_projection()[2])):
+        raise WorkflowError('Historical completion differs from the original checkpoint: '+tid)
+    for controller in (previous,run):
+        if owned:
+            if (controller.get('completion_refs',{}).get(tid) != record['id']
+                    or tid not in controller.get('completed_ids',[]) or tid not in controller.get('admitted_task_ids',[])):
+                raise WorkflowError('Historical completion lacks matching ownership: '+tid)
+        elif tid in controller.get('completion_refs',{}):
+            raise WorkflowError('Historical ownership mismatch: '+tid)
+    return parent, previous, rows
+
+
+@lru_cache(maxsize=4)
+def archived_deletions(root,revision):
+    paths = history_git(root,'log','--format=','--no-renames','--diff-filter=D','--name-only',
+                        revision,'--','src/')
+    return frozenset(paths.splitlines())
+
+
+@lru_cache(maxsize=256)
+def archived_rename(root, revision, path):
+    removed = history_git(root,'log','--no-renames','--diff-filter=D','--format=%H',
+                          revision,'--',path).splitlines()
+    if len(removed) != 1:
+        raise WorkflowError('Completed dependency source input is unavailable: '+path)
+    change, = removed
+    diff = history_git(root,'diff','--no-ext-diff','--no-textconv','--name-status',
+                       '-M80%',change+'^1',change)
+    names = [parts[2] for line in diff.splitlines() if len(parts:=line.split('\t')) == 3
+             and parts[0].startswith('R') and parts[1] == path]
+    if len(names) != 1 or Path(names[0]).name != Path(path).name:
+        raise WorkflowError('Missing unique historical source relocation: '+path)
+    target = names[0]
+    if not ((path.startswith(('skill-tree/documents/','skill-tree/history/validation/')) and target == '.'+path)
+            or (path.startswith('src/') and target.startswith('src/'))):
+        raise WorkflowError('Unsupported historical source relocation: '+path)
+    return target
+
+
+def historical_review_gap(store,state,record):
+    """Review legacy evidence under the admitted consumer. Never claim an ancestor."""
+    run = state['active_run']
+    tid = record['task_id']
+    revision, previous, rows = archived_completion(
+        store,run,record,owned=tid in run.get('completion_refs',{}))
+    original = {v['task_id']:v for v in rows if v.get('disposition')=='completed'}
+    current = {v['task_id']:v for v in store.outcome_projection()[2] if v.get('disposition')=='completed'}
+    # Tie shared ancestors to one stable, originally admitted consumer, even at finish.
+    eligible = set(original)
+    for controller in (previous,run):
+        eligible.intersection_update(controller.get('required_ids',[]),controller.get('admitted_task_ids',[]))
+    def contains(key,seen):
+        if key in seen or key not in original or original[key] != current.get(key):
+            return False
+        seen.add(key)
+        return key == tid or any(contains(child,seen) for child in original[key].get('depends_on',[]))
+    if tid in eligible:
+        anchor = tid
+    else:
+        anchor = next((key for key in sorted(eligible) if contains(key,set())),None)
+    if not anchor or anchor not in current:
+        raise WorkflowError('Historical review outside the original admitted scope')
+    paths = {}
+    for path in record['source_fingerprints']:
+        source = binding_path(store.source_root,path)
+        target = path
+        if (not source.exists() or path.startswith('skill-tree/')
+                or path.startswith('src/') and path in archived_deletions(store.root,revision)):
+            target = archived_rename(store.root,revision,path)
+            if not binding_path(store.source_root,target).is_file():
+                raise WorkflowError('Historical source unavailable: '+target)
+            if source.exists():
+                raise WorkflowError('Conflicting historical source paths: '+path)
+        if target in paths.values():
+            raise WorkflowError('Ambiguous historical source relocation')
+        paths[path] = target
+    current_sources = fingerprints(store,paths.values())
+    if current_sources == record['source_fingerprints']:
+        return None
+    acceptance = record.get('acceptance') or []
+    criteria = [a.get('criterion') for a in acceptance if isinstance(a,dict) and a.get('result')=='pass']
+    if (not criteria or len(criteria)!=len(acceptance) or None in current_sources.values()
+            or any(not isinstance(c,str) or not c.strip() for c in criteria)):
+        raise WorkflowError('Incomplete historical acceptance evidence')
+    claims = dict(task_id=anchor,historical_task_id=tid,run_id=run['id'],sources=current_sources,
+                  original_paths=paths,criteria=criteria,outcome_sha256=digest(dump(record).encode()),
+                  checkpoint=revision)
+    review = run.get('historical_reviews',{}).get(tid,{})
+    if review.get('claims')==claims:
+        try:
+            verified_historical_report(store,review.get('evidence'),claims)
+        except WorkflowError:
+            pass  # Lost or stale evidence reopens the same review.
+        else:
+            return None
+    return dict(task_id=anchor,source_review=claims,historical_title=record['title'])
+
+
+def verified_historical_report(store,reference,claims):
+    evidence = read_source_review(store,reference,claims)
+    try:
+        report = binding_path(store.source_root,evidence['path']).read_bytes()
+        result = json.loads(report)
+    except (OSError,ValueError) as exc:
+        raise WorkflowError('Historical evidence changed during review') from exc
+    observations = result.get('observations') if isinstance(result,dict) else None
+    if (digest(report) != evidence['sha256'] or not isinstance(observations,list)
+            or result.get('result') != 'pass' or len(observations)!=len(claims['criteria'])
+            or not all(isinstance(item,dict) and item.get('criterion')==criterion
+                       and item.get('result')=='pass' and isinstance(item.get('observation'),str)
+                       and item['observation'].strip() for item,criterion in zip(observations,claims['criteria']))):
+        raise WorkflowError('Historical review requires current passing observations for every acceptance criterion')
+    return evidence
+
+
+def accept_historical_review(store,state,payload,run):
+    workspaces.ensure_workspace(store,state['active_run'])
+    enforce_limits(run)
+    tid = payload['task_id']
+    assert_admission(store,state,tid)
+    # Use the same traversal order as advance, even with multiple shared ancestors.
+    selection = next_task(store)
+    claims = selection.get('source_review',{}) if selection.get('historical_review') else {}
+    review = payload.get('source_review')
+    if (not isinstance(review,dict) or 'historical_task_id' not in claims or tid != claims['task_id'] or run.get('current_task_id') != tid
+            or run.get('phase') != 'validate' or review.get('sources') != claims['sources']):
+        raise WorkflowError('Select the current historical review with advance')
+    evidence = verified_historical_report(store,review.get('evidence'),claims)
+    run.setdefault('historical_reviews',{})[claims['historical_task_id']] = dict(claims=claims,evidence=evidence)
+    run['next_action']='Advance to the next current dependency or task'
+    return dict(phase='revalidated',task_id=tid,historical_task_id=claims['historical_task_id'],next_action='advance')
+
+
 def verify_completed_contract(store,record,runs=None):
     if runs is None:
         runs = historical_runs(store.load().get('run_registry') or {})
@@ -9961,6 +10155,11 @@ def verify_completed_contract(store,record,runs=None):
     if not owners and owner_id not in runs:
         return None
     error = 'Completed contract differs from the registered completion proof: '+task_id
+    if len(owners)==1 and 'run_id' not in record:
+        if runs[owners[0]].get('id') != owners[0]:
+            raise WorkflowError(error)
+        archived_completion(store,runs[owners[0]],record,owned=True)
+        return None
     if owners != [owner_id] or runs[owner_id]['completion_refs'][task_id] != record['id']:
         raise WorkflowError(error)
     hashes = runs[owner_id].get('completed_contract_sha256s',{})
@@ -10041,7 +10240,7 @@ def source_review_claims(tid,sources,results):
               for item in results}
     return {'task_id':tid,'sources':sources,'checks_sha256':digest(dump(receipts).encode())}
 
-def completed_source_gap(store,state,record,*,report_unavailable=False):
+def completed_source_gap(store,state,record,*,report_unavailable=False,historical=False):
     """Return the next validation requirement for a completed contract."""
     tid=record['task_id']
     run=state['active_run'] or {}
@@ -10051,6 +10250,10 @@ def completed_source_gap(store,state,record,*,report_unavailable=False):
     expected=record.get('source_fingerprints',{})
     if not expected:raise WorkflowError('Completed dependency lacks source fingerprints; explicit source integration review is required: '+tid)
     current=fingerprints(store,list(expected))
+    if (historical and 'run_id' not in record and not has_completed_check_contract(record)
+            and run.get('workspace') and state.get('run_registry')
+            and (current!=expected or any(p.startswith(('skill-tree/','src/')) for p in expected))):
+        return historical_review_gap(store,state,record)
     unavailable = sorted(path for path, value in current.items() if value is None)
     if unavailable:
         if report_unavailable:
@@ -10090,7 +10293,7 @@ def completed_source_gap(store,state,record,*,report_unavailable=False):
 
 def required_completed_gap(store,state,completed,roots):
     for task_id in completed_dependency_order(store,completed,roots):
-        gap = completed_source_gap(store,state,completed[task_id])
+        gap = completed_source_gap(store,state,completed[task_id],historical=True)
         if gap:
             return gap
     return None
@@ -10143,7 +10346,12 @@ def read_source_review(store,reference,claims):
 
 def accept_revalidation(store,payload):
     with store.lock():
-        text=store.text();state=store.load(text);tid=payload['task_id'];task=validation_task(store,tid)
+        text=store.text();state=store.load(text);tid=payload['task_id']
+        if payload.get('historical_review') is True and state['active_run']:
+            response=accept_historical_review(store,state,payload,execution_run(state['active_run']))
+            store.save(text,state)
+            return response
+        task=validation_task(store,tid)
         if not task.get('completed_contract') or not state['active_run']:raise WorkflowError('No completed-contract revalidation is prepared')
         run=execution_run(state['active_run'])
         if 'source_review' in payload:
