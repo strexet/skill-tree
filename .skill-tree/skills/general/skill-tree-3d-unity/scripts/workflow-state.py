@@ -14046,7 +14046,15 @@ def orchestration_action(store,command,payload):
                     guard_reused_review_checks(store, frame, verify_candidate=defer)
             @contextmanager
             def lock(self):
-                with store.lock():self.guard();yield
+                options = {}
+                if command == 'orchestration-checks':
+                    # Give a concurrent writer one extra window before acquisition. Keep the
+                    # installer deadline and validate the original evidence without replay.
+                    remaining = store.wait_for_installation()
+                    options['wait_seconds'] = remaining + workspaces.METADATA_LOCK_WAIT_SECONDS
+                with store.lock(**options):
+                    self.guard()
+                    yield
             def commit(self,writes):
                 self.guard()
                 if (command == 'orchestration-accept-plan' and context.get('kind') == 'pending'
