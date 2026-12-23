@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.10 (2026-12-23)
+
+- Coordinated updates can restore stale profile admissions for blocked runs when the previous installation, paused checkpoint and compatible environment are verified. The report lists recovered runs in `recovered_admissions`.
+- Recovery preserves unanswered owner questions, task reservations and publication restrictions. Repeated updates verify the recorded admission event against the original migrated worktree.
+
 ## 1.0.9 (2026-12-23)
 
 - Coordinated updates renew valid profile admissions for paused Core runs without restarting work. The update report identifies runs that still require admission.
