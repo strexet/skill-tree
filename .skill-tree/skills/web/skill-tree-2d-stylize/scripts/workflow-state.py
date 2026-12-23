@@ -1356,8 +1356,11 @@ INTAKE_PROSE_FIELDS=('title','description','expected_behavior','context','source
 def intake_prose_errors(payload):
     """Locate document-rule errors by intake field so a caller can repair every field in one pass."""
     rows=[]
-    for field in INTAKE_PROSE_FIELDS:
-        value=payload.get(field)
+    fields = {field: payload.get(field) for field in INTAKE_PROSE_FIELDS}
+    classification = payload.get('classification')
+    if isinstance(classification, dict):
+        fields['classification.reason'] = classification.get('reason')
+    for field, value in fields.items():
         if not isinstance(value,str) or not value.strip():continue
         for item in prose_diagnostics(value):
             if item['severity']=='error':

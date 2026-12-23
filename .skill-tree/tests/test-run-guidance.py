@@ -50,6 +50,30 @@ class RunGuidance(unittest.TestCase):
         self.assertEqual(report['errors'], [dict(item_index=0,**e) for e in wf.intake_prose_errors(draft)])
         self.assertEqual(self.store.future.read_bytes(),old)
 
+    def test_intake_preview_locates_nested_reasons_without_writing(self):
+        def preview(payload):
+            path = self.root/'preview.json'
+            path.write_text(json.dumps(payload))
+            return json.loads(subprocess.check_output(
+                [sys.executable, wf.__file__, 'intake-prose-preview', self.root, '--input', path]))
+
+        plain = dict(title='Review the input', description='Check the text.',
+                     expected_behavior='Preserve the value.')
+        valid = dict(plain, classification=dict(kind='defect', reason='Check the source.'))
+        invalid = dict(plain, classification=dict(kind='defect', reason='Check the source.\nCheck it again.'))
+        before = self.store.future.read_bytes()
+        self.assertEqual(preview(valid), dict(valid=True, errors=[]))
+        error = dict(field='classification.reason', line=2, message='Explicit entity required: it', excerpt='it')
+        self.assertEqual(preview(invalid), dict(valid=False, errors=[dict(error, item_index=0)]))
+        batch = preview(dict(items=[plain, dict(invalid, description='Check it again.'), valid]))
+        self.assertFalse(batch['valid'])
+        self.assertEqual(batch['errors'], [dict(error, item_index=1, field='description', line=1),
+                                           dict(error, item_index=1)])
+        with self.assertRaisesRegex(wf.WorkflowError, r'classification\.reason line 2'):
+            wf.intake(self.store, invalid)
+        self.assertEqual(self.store.future.read_bytes(), before)
+        self.assertIn('id', wf.intake(self.store, valid))
+
     def test_changed_inputs_preserve_prepared_attempt(self):
         tid = self.task()
         self.progress(tid)
