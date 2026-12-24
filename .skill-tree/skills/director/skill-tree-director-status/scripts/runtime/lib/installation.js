@@ -24,9 +24,27 @@ function filesAt(root,rel,includeCaches=false){
 }
 const owners=record=>record.providers||[record.provider];
 function compositionIdentity(profile){
+ // Role agents derive from source_digests and the provider set; verify checks them separately.
  const outputs=Object.fromEntries(Object.values(profile.destinations).map(record=>[record.name,record.files]));
  return c.hash(c.json({flavor:profile.flavor,environment_id:profile.environment_id,source_digests:profile.source_digests,output_digests:outputs}));
 }
+const ROLE_AGENTS_SOURCE='src/claude/role-agents.js';
+function roleAgents(source,providerIds){
+ const selected=new Set(providerIds),generated={};
+ for(const provider of c.readJson(source,'config/providers.json').providers){
+  if(!provider.agentsPath||!selected.has(provider.id))continue;
+  // A process can verify one generation and install another; never reuse a cached generator or catalog.
+  const file=require.resolve(c.safe(source,ROLE_AGENTS_SOURCE));
+  delete require.cache[file];
+  const module=require(file);
+  for(const [rel,item] of Object.entries(module.files(provider.agentsPath)))
+   generated[rel]={provider:provider.id,role:item.role,content:item.content};
+ }
+ return generated;
+}
+const roleAgentRecords=generated=>Object.fromEntries(Object.entries(generated)
+ .map(([rel,item])=>[rel,{provider:item.provider,role:item.role,hash:c.hash(item.content)}]));
+const roleAgentProviders=profile=>profile.hidden_install?[]:Object.values(profile.destinations).flatMap(owners);
 const treeHash=(root,rel,includeCaches=false)=>{const files=filesAt(root,rel,includeCaches);return files===null?null:c.hash(c.json(files));};
 function hasRetainedCore(root){
  return [INSTALL+'/manager.js',INSTALL+'/source'].some(relative=>fs.existsSync(c.safe(root,relative)));
@@ -65,6 +83,12 @@ function verifyOwned(root,p,includeBundle=true,operation){
   const actual=filesAt(root,INSTALL+'/source');
   const expected=Object.fromEntries(Object.entries(p.bundle_digests).filter(([rel])=>rel.startsWith(INSTALL+'/source/')).map(([rel,hash])=>[rel.slice((INSTALL+'/source/').length),hash]));
   if(c.json(actual)!==c.json(expected))throw Error('Unowned or missing maintenance source inventory');
+ }
+ for(const [rel,record] of Object.entries(p.agents||{})){
+  if(!/^\.claude\/agents\/skill-tree-[a-z-]+\.md$/.test(rel))throw Error('Invalid owned role agent path: '+rel);
+  const content=c.read(root,rel);
+  if(content===null||c.hash(content)!==record.hash)
+   throw Error('Modified or missing owned role agent: '+rel+'. Restore the matching owned role agent before retrying.');
  }
  for(const [rel,record] of Object.entries(p.bridges||{})){
   const current=c.read(root,rel);
@@ -712,6 +736,15 @@ function plan(root,source,flavor,selections,options={}){
   if(migrateOpenCode&&rel===AGENTS_PATH)providers.add('opencode');
   bridges[rel]={hash:c.hash(block),providers:[...providers].sort()};
  }
+ // Role agents follow the current source generation, like owned skill packages, also for tracked profiles.
+ const generated=roleAgents(source,hiddenInstall?[]:Object.values(destinations).flatMap(owners));
+ for(const [rel,item] of Object.entries(generated)){
+  if(fs.existsSync(c.safe(root,rel))&&!old?.agents?.[rel])
+   throw Error('Unowned role agent conflict: '+rel+'. Move the existing file before installing Claude Code role agents.');
+  changes[rel]=item.content;
+ }
+ const agents=roleAgentRecords(generated);
+ for(const rel of Object.keys(old?.agents||{}))if(!agents[rel])changes[rel]=null;
  const maintenance=bundle(source,flavor),bundle_digests={};
  for(const [rel,content] of Object.entries(maintenance)){const dest=INSTALL+'/'+rel;if(fs.existsSync(c.safe(root,dest))&&!old?.bundle_digests[dest])throw Error('Unowned maintenance file conflict: '+dest);changes[dest]=content;bundle_digests[dest]=c.hash(content);}
  for(const rel of Object.keys(old?.bundle_digests||{}))if(!bundle_digests[rel])changes[rel]=null;
@@ -721,6 +754,7 @@ function plan(root,source,flavor,selections,options={}){
   source_digests=old.source_digests;
  }
  const next={...profile,source_digests,destinations,bridges,bundle_digests};
+ if(Object.keys(agents).length)next.agents=agents;
  if(ownedWorkflow)next.workflow_runtime='owned-v1';
  const grouping=taskGroupingProof(next,()=>maintenance['source/'+TASK_GROUPING_SOURCE]??null);
  if(grouping)next.task_grouping=grouping;
@@ -732,6 +766,7 @@ function plan(root,source,flavor,selections,options={}){
  for(const rel of Object.keys(changes)){
   if(old?.destinations[rel])expected[rel]=c.hash(c.json(old.destinations[rel].files));
   else if(old?.bundle_digests[rel])expected[rel]=c.hash(c.json({'':old.bundle_digests[rel]}));
+  else if(old?.agents?.[rel])expected[rel]=c.hash(c.json({'':old.agents[rel].hash}));
   else if(rel===PROFILE)expected[rel]=profileBefore;
   else if(rel===development.CONFIG)expected[rel]=policyBefore;
   else if(rel===WORKFLOW)expected[rel]=workflowBefore;
@@ -763,6 +798,8 @@ function verify(root,source,allowForeign=false,operation){
   if(owners(record).some(id=>{const provider=providers.find(p=>p.id===id);return !provider||rel!==path.posix.join(provider.id==='generic'?'':provider.projectPath,record.name);}))throw Error('Provider ownership disagrees with the scoped destination: '+rel);
  }
  for(const [rel,digest] of Object.entries(p.bundle_digests))if(rel.startsWith(INSTALL+'/source/')&&p.source_digests[rel.slice((INSTALL+'/source/').length)]!==digest)throw Error('Bundle and source recipe identities disagree');
+ if(c.json(roleAgentRecords(roleAgents(bundleSource,roleAgentProviders(p))))!==c.json(p.agents||{}))
+  throw Object.assign(Error('Role agents do not match the bundled generation: node .skill-tree/installation/manager.js --refresh-profile'),{code:'ST_PROFILE_REFRESH_REQUIRED'});
  const grouping=verifyTaskGroupingProof(p,groupingFileReader(root));
  if(!grouping&&operation!==INHERITED_ROLLBACK)requireGroupedQueueCompatibility(root,p);
  return p;
@@ -950,6 +987,11 @@ function uninstall(root,selections,options={}){
    if(remaining.length){next.destinations[item.rel].providers=remaining;next.destinations[item.rel].provider=remaining[0];}
    else{changes[item.rel]=null;expected[item.rel]=c.hash(c.json(record.files));delete next.destinations[item.rel];}
   }
+  const agentProviders=new Set(Object.values(next.destinations).flatMap(owners));
+  for(const [rel,record] of Object.entries(p.agents||{}))if(!agentProviders.has(record.provider)){
+   changes[rel]=null;expected[rel]=treeHash(root,rel);delete next.agents[rel];
+  }
+  if(next.agents&&!Object.keys(next.agents).length)delete next.agents;
   if(options.withInit){const active=new Set(Object.values(next.destinations).flatMap(owners));
    for(const [rel,record] of Object.entries(p.bridges||{})){
     const remaining=(record.providers||[]).filter(provider=>active.has(provider));
@@ -999,7 +1041,8 @@ function inheritedWorktreeProfile(target, expected, git, baseline) {
  const conflict=inheritedProfileConflict(prior,expected);
  if(conflict)throw Error(conflict);
  const bridges=Object.keys(prior.bridges||{});
- const relatives=new Set([PROFILE,...bridges]);
+ const agentFiles=Object.keys(prior.agents||{});
+ const relatives=new Set([PROFILE,...bridges,...agentFiles]);
  for(const [relative,record] of Object.entries(prior.destinations))
   for(const name of Object.keys(record.files))relatives.add(relative+'/'+name);
  for(const relative of Object.keys(prior.bundle_digests))relatives.add(relative);
@@ -1008,7 +1051,7 @@ function inheritedWorktreeProfile(target, expected, git, baseline) {
   return [row.slice(separator+1),row.slice(0,separator)];
  }));
  const roots=[PROFILE,...Object.keys(prior.destinations),INSTALL+'/manager.js',
-             INSTALL+'/package.json',INSTALL+'/source',...bridges];
+             INSTALL+'/package.json',INSTALL+'/source',...bridges,...agentFiles];
  const tree=entries(git(target,'ls-tree','-r','-z',baseline,'--',...roots));
  const index=entries(git(target,'ls-files','--stage','-z','--',...roots));
  const algorithm=git(target,'rev-parse','--show-object-format');
@@ -1273,6 +1316,9 @@ function initialWorktreeProfile(root, request, mode) {
   if (candidate.flavor !== original.flavor || !same(candidate.bundle_digests,original.bundle_digests) ||
       !same(candidate.hidden_install,original.hidden_install) || !same(scope(candidate),expected) || usesSharedWorkflow(candidate)!==usesSharedWorkflow(original))
    throw Error('Worktree profile requires the original owned flavor, source generation, runtime layout and provider destinations');
+  if (!same(candidate.agents,original.agents)) {
+   throw Error('Worktree profile requires the original owned role agent generation');
+  }
   if (!same(candidate.plugins,original.plugins)) {
    throw Error('Restore the original configured plugin generation in the exact worktree through the owned plugin setup path');
   }
@@ -1308,7 +1354,8 @@ function initialWorktreeProfile(root, request, mode) {
      .flatMap(([relative,change])=>Buffer.isBuffer(change)?[relative]:Object.keys(change).map(file=>relative+'/'+file));
     verifyIgnoredPluginFiles(pluginPaths);
     validate(planned.profile);
-    if (Object.keys(planned.changes).some(relative=>!relative.startsWith(INSTALL+'/') && !Object.hasOwn(expected,relative))) {
+    if (Object.keys(planned.changes).some(relative=>!relative.startsWith(INSTALL+'/') && !Object.hasOwn(expected,relative)
+        && !Object.hasOwn(original.agents||{},relative) && !Object.hasOwn(current?.agents||{},relative))) {
      throw Error('Initial profile setup cannot change product files, bridges or workflow metadata');
     }
    }});

@@ -1662,6 +1662,7 @@ def cleanup_installed_files(path, run):
     result = {PROFILE_FILE:expected, **record['bundle_digests']}
     for directory, package in record['destinations'].items():
         result.update({directory+'/'+relative:checksum for relative, checksum in package['files'].items()})
+    result.update({relative:agent['hash'] for relative, agent in record.get('agents', {}).items()})
     return result
 
 

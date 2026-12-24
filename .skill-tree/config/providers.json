@@ -33,6 +33,7 @@
       "detect": [{ "kind": "command", "value": "claude" }],
       "soft": false,
       "projectPath": ".claude/skills",
+      "agentsPath": ".claude/agents",
       "globalPath": "~/.claude/skills",
       "initBridge": "claude",
       "bridgePath": "CLAUDE.md",

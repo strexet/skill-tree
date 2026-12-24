@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Claude Code installations receive owned role agents in `.claude/agents`: reviewer, critic, resolver, final-reviewer, arbiter and planner read files only through Read, Grep, Glob and Bash, while worker and controller keep project tools without desktop app servers. Every role stays on Opus 5.5 with high effort. Role models come from one catalog, `.skill-tree/config/claude-models.json`, so a new model version or family name needs one catalog edit and an update; an inconsistent catalog stops the installation with an explicit error. Verify reports edited or missing role agents, updates replace and retire owned agents, and a user file with the same name stops the installation.
+
 ## 1.0.10 (2026-12-23)
 
 - Coordinated updates can restore stale profile admissions for blocked runs when the previous installation, paused checkpoint and compatible environment are verified. The report lists recovered runs in `recovered_admissions`.

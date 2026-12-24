@@ -1,0 +1,329 @@
+{
+  "schema": 1,
+  "claude_code_version": "2.1.355",
+  "claude_code_cli_version": "2.1.339 (Claude Code)",
+  "session": {
+    "fresh": true,
+    "session_id": "1ef5bbb3-fa07-44b4-af4e-6b4d1fac51c9",
+    "host": "Claude Code desktop app session started after the agent files were placed",
+    "source": "tool names sent in each subagent API request, read from the subagent transcripts"
+  },
+  "agent_files": {
+    "skill-tree-arbiter.md": "56c3bff07d371aeaa562384af4aad28d9f8c52d0e8188463f3d05cc32c2b2ad2",
+    "skill-tree-controller.md": "b9bac617665fd623ee8e9bee62f3a1970e08e6e234470a490bd3c3ff6696bbd4",
+    "skill-tree-critic.md": "364313f4b0d9696b63db2d1d2fdb109d61b855d93204b19a39db40705b7e28ec",
+    "skill-tree-final-reviewer.md": "b9e70b6810b8206970897a6094274cd8f812278743198d4808f20671d78b228e",
+    "skill-tree-planner.md": "bdd161eee7cc8a962448ebe4a6e101bfe31a38bf69dab85acc4af14b802bf497",
+    "skill-tree-resolver.md": "a2c1b02c3c97b63061ed29837e85ac1b2fe027015db190ca68e7c9463748312e",
+    "skill-tree-reviewer.md": "c0e5ff977d1fd33e1e8a23be4dd4852ae3649e3dc66e58454d7144728eb3aeb3",
+    "skill-tree-worker.md": "eae0f56bfaff7a120dfe3044ee45ab19d2fb72447f67657f08d63df0ad35f160"
+  },
+  "available_agent_types": [
+    "skill-tree-reviewer",
+    "skill-tree-critic",
+    "skill-tree-resolver",
+    "skill-tree-final-reviewer",
+    "skill-tree-arbiter",
+    "skill-tree-planner",
+    "skill-tree-worker",
+    "skill-tree-controller",
+    "skill-tree-probe-single",
+    "skill-tree-probe-wildcard"
+  ],
+  "roles": {
+    "reviewer": {
+      "tools": [
+        "Read",
+        "Bash"
+      ],
+      "deferred_mcp_servers": []
+    },
+    "critic": {
+      "tools": [
+        "Read",
+        "Bash"
+      ],
+      "deferred_mcp_servers": []
+    },
+    "resolver": {
+      "tools": [
+        "Read",
+        "Bash"
+      ],
+      "deferred_mcp_servers": []
+    },
+    "final-reviewer": {
+      "tools": [
+        "Read",
+        "Bash"
+      ],
+      "deferred_mcp_servers": []
+    },
+    "arbiter": {
+      "tools": [
+        "Read",
+        "Bash"
+      ],
+      "deferred_mcp_servers": []
+    },
+    "planner": {
+      "tools": [
+        "Read",
+        "Bash"
+      ],
+      "deferred_mcp_servers": []
+    },
+    "worker": {
+      "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Monitor",
+        "Read",
+        "Skill",
+        "ToolSearch",
+        "Write"
+      ],
+      "deferred_mcp_servers": [
+        "asana",
+        "browse",
+        "citadel",
+        "easel",
+        "github",
+        "google-calendar",
+        "google-chat",
+        "google-docs",
+        "google-drive",
+        "google-gmail",
+        "google-sheets",
+        "google-slides",
+        "mcp-registry",
+        "notion",
+        "playwright",
+        "scheduled-tasks",
+        "shadcn",
+        "slack",
+        "teamcity",
+        "token-counter",
+        "unityMCP",
+        "versions-viewer-dev",
+        "versions-viewer-prod"
+      ]
+    },
+    "controller": {
+      "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Monitor",
+        "Read",
+        "Skill",
+        "ToolSearch",
+        "Write"
+      ],
+      "deferred_mcp_servers": [
+        "asana",
+        "browse",
+        "citadel",
+        "easel",
+        "github",
+        "google-calendar",
+        "google-chat",
+        "google-docs",
+        "google-drive",
+        "google-gmail",
+        "google-sheets",
+        "google-slides",
+        "mcp-registry",
+        "notion",
+        "playwright",
+        "scheduled-tasks",
+        "shadcn",
+        "slack",
+        "teamcity",
+        "token-counter",
+        "unityMCP",
+        "versions-viewer-dev",
+        "versions-viewer-prod"
+      ]
+    }
+  },
+  "probe": {
+    "declared_tools": [
+      "Read, mcp__github__get_me",
+      "Read, mcp__notion__*"
+    ],
+    "observed_tools": [
+      [
+        "Read",
+        "mcp__github__get_me"
+      ],
+      [
+        "Read",
+        "mcp__notion__notion-calendar-cancel-events",
+        "mcp__notion__notion-calendar-create-events",
+        "mcp__notion__notion-calendar-list-calendar-resources",
+        "mcp__notion__notion-calendar-list-calendars",
+        "mcp__notion__notion-calendar-list-contacts",
+        "mcp__notion__notion-calendar-list-coworkers-events",
+        "mcp__notion__notion-calendar-list-events",
+        "mcp__notion__notion-calendar-update-events",
+        "mcp__notion__notion-complete-mcp-setup",
+        "mcp__notion__notion-convert-page-to-skill",
+        "mcp__notion__notion-convert-to-meetings-database",
+        "mcp__notion__notion-create-attachment",
+        "mcp__notion__notion-create-comment",
+        "mcp__notion__notion-create-database",
+        "mcp__notion__notion-create-file-upload",
+        "mcp__notion__notion-create-folder",
+        "mcp__notion__notion-create-meeting-note",
+        "mcp__notion__notion-create-pages",
+        "mcp__notion__notion-create-suggested-edit",
+        "mcp__notion__notion-create-view",
+        "mcp__notion__notion-delete-comment",
+        "mcp__notion__notion-delete-databases",
+        "mcp__notion__notion-delete-pages",
+        "mcp__notion__notion-download-attachment",
+        "mcp__notion__notion-download-skill",
+        "mcp__notion__notion-duplicate-page",
+        "mcp__notion__notion-fetch",
+        "mcp__notion__notion-get-async-task",
+        "mcp__notion__notion-get-comments",
+        "mcp__notion__notion-get-context",
+        "mcp__notion__notion-get-data-source-property",
+        "mcp__notion__notion-get-enabled-skills",
+        "mcp__notion__notion-get-file-content",
+        "mcp__notion__notion-get-file-download-urls",
+        "mcp__notion__notion-get-groups",
+        "mcp__notion__notion-get-self",
+        "mcp__notion__notion-get-setup-guide",
+        "mcp__notion__notion-get-sidebar-tabs",
+        "mcp__notion__notion-get-suggested-edit",
+        "mcp__notion__notion-get-teams",
+        "mcp__notion__notion-get-tool-access",
+        "mcp__notion__notion-get-users",
+        "mcp__notion__notion-get-version-changes",
+        "mcp__notion__notion-link-meeting-note-to-calendar-event",
+        "mcp__notion__notion-list-page-backlinks",
+        "mcp__notion__notion-list-pages",
+        "mcp__notion__notion-memory-search",
+        "mcp__notion__notion-move-pages",
+        "mcp__notion__notion-query-data-sources",
+        "mcp__notion__notion-query-meeting-notes",
+        "mcp__notion__notion-resolve-suggested-edit",
+        "mcp__notion__notion-restore-pages",
+        "mcp__notion__notion-restore-version",
+        "mcp__notion__notion-search",
+        "mcp__notion__notion-set-comment-reaction",
+        "mcp__notion__notion-set-discussion-resolved",
+        "mcp__notion__notion-update-comment",
+        "mcp__notion__notion-update-data-source",
+        "mcp__notion__notion-update-folder",
+        "mcp__notion__notion-update-page",
+        "mcp__notion__notion-update-page-favorites",
+        "mcp__notion__notion-update-sidebar-tabs",
+        "mcp__notion__notion-update-skill-settings",
+        "mcp__notion__notion-update-view",
+        "mcp__notion__notion-upload-skill",
+        "mcp__notion__notion-view-version"
+      ]
+    ],
+    "mcp_server_tool_supported": true,
+    "mcp_server_wildcard_supported": true
+  },
+  "observations": [
+    "This Claude Code build provides no Grep or Glob tool; read-only roles receive Read and Bash from the Read, Grep, Glob, Bash allowlist."
+  ],
+  "allowlists": {
+    "reviewer": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "disallowedTools": null
+    },
+    "critic": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "disallowedTools": null
+    },
+    "resolver": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "disallowedTools": null
+    },
+    "final-reviewer": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "disallowedTools": null
+    },
+    "arbiter": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "disallowedTools": null
+    },
+    "planner": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "disallowedTools": null
+    },
+    "worker": {
+      "tools": null,
+      "disallowedTools": [
+        "mcp__Claude_Browser__*",
+        "mcp__ccd_directory__*",
+        "mcp__ccd_host__*",
+        "mcp__ccd_pr__*",
+        "mcp__ccd_session__*",
+        "mcp__ccd_session_mgmt__*",
+        "mcp__ccd_settings__*",
+        "mcp__ccd_sidebar__*",
+        "mcp__ccd_turn__*",
+        "mcp__ccd_view__*",
+        "mcp__ccd_window__*",
+        "mcp__terminal__*",
+        "mcp__visualize__*"
+      ]
+    },
+    "controller": {
+      "tools": null,
+      "disallowedTools": [
+        "mcp__Claude_Browser__*",
+        "mcp__ccd_directory__*",
+        "mcp__ccd_host__*",
+        "mcp__ccd_pr__*",
+        "mcp__ccd_session__*",
+        "mcp__ccd_session_mgmt__*",
+        "mcp__ccd_settings__*",
+        "mcp__ccd_sidebar__*",
+        "mcp__ccd_turn__*",
+        "mcp__ccd_view__*",
+        "mcp__ccd_window__*",
+        "mcp__terminal__*",
+        "mcp__visualize__*"
+      ]
+    }
+  }
+}

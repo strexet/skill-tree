@@ -4629,7 +4629,7 @@ const profile = core.receipt(root, current === 'true');
 const active = core.hasActiveOperation(root);
 if (!profile) { console.log(JSON.stringify({paths: [], scope: null, active})); process.exit(0); }
 core.verifyOwned(root, profile);
-const paths = new Set([core.PROFILE, ...Object.keys(profile.bundle_digests)]);
+const paths = new Set([core.PROFILE, ...Object.keys(profile.bundle_digests), ...Object.keys(profile.agents || {})]);
 const destinations = {}, installed = new Map();
 for (const [relative, record] of Object.entries(profile.destinations)) {
   for (const file of Object.keys(record.files)) paths.add(relative + '/' + file);
