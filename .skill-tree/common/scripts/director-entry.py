@@ -38,6 +38,8 @@ def main():
         if operation == 'skill-tree-director-review' and sys.argv[1:2] and sys.argv[1].startswith(('adopt-', 'milestone-')):
             helper = 'director-evidence.py'
         entry = RUNTIME + ('lib/director-canary.js' if operation == 'skill-tree-director-install' else 'common/scripts/' + helper)
+        if operation == 'skill-tree-director-setup' and sys.argv[1:2] and sys.argv[1].startswith('claude-policy-'):
+            entry = RUNTIME + 'src/claude/setup-policy.py'
         inventory = manifest['owned_resources']
         runtime = {relative: expected for relative, expected in inventory.items() if relative.startswith(RUNTIME)}
         if entry not in runtime:

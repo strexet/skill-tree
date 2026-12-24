@@ -5,6 +5,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const {spawnSync} = require("node:child_process");
 const {flavorNames, operationNames} = require("../lib/composer.js");
 
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -40,6 +41,7 @@ Options:
   --uninstall                   Remove selected skills and optional bridge blocks
   --verify                      Verify installed files without writing
   --non-interactive             Do not prompt
+  --claude-policy               Create the offered private Claude role policy without a prompt
   --no-color                    Disable color output
   --help                        Show command help
 `;
@@ -80,6 +82,7 @@ function parseArgs(argv) {
     uninstall: false,
     verify: false,
     nonInteractive: false,
+    claudePolicy: false,
     noColor: false,
     help: false,
   };
@@ -143,6 +146,7 @@ function parseArgs(argv) {
     else if (token === "--uninstall") args.uninstall = true;
     else if (token === "--verify") args.verify = true;
     else if (token === "--non-interactive" || token === "-y" || token === "--yes") args.nonInteractive = true;
+    else if (token === "--claude-policy") args.claudePolicy = true;
     else if (token === "--no-color") args.noColor = true;
     else if (token === "--help" || token === "-h") args.help = true;
     else throw new Error(`unknown option: ${token}`);
@@ -152,6 +156,9 @@ function parseArgs(argv) {
   if (args.global && args.project) throw new Error("--global and --project are mutually exclusive");
   if (args.copy && args.symlink) throw new Error("--copy and --symlink are mutually exclusive");
   if (args.uninstall && args.verify) throw new Error("--uninstall and --verify are mutually exclusive");
+  if (args.claudePolicy && (args.hiddenInstall || args.verify || args.uninstall || args.list || args.listPlugins)) {
+    throw new Error("--claude-policy applies only to a visible Claude Code installation");
+  }
   if (args.configurePlugins && args.plugins !== null) throw new Error("--configure-plugins and --plugins are mutually exclusive");
   if (args.confirmPlugins !== null && args.plugins === null) throw new Error("--confirm-plugins requires --plugins");
   if ((args.configurePlugins || args.plugins !== null) && (args.list || args.listPlugins || args.verify || args.uninstall)) {
@@ -316,6 +323,37 @@ function printList(matrix, source, flavor) {
   }
   console.log("\nLogical operations:");
   for (const skill of [...new Set((flavor ? [flavor] : flavors).flatMap(name => listSkills(source, name)))].sort()) console.log(skill);
+}
+
+const claudeHost = "claude-code";
+
+function policyCall(command, input) {
+  // A missing interpreter or a host that forbids helper processes leaves the policy unavailable, never a failed install.
+  try {
+    const result = spawnSync(process.env.PYTHON || "python3", ["-I", "-B", ...command],
+      {input: input ?? "", encoding: "utf8", timeout: 60000});
+    const view = JSON.parse(result.stdout);
+    if (view && typeof view === "object") return view;
+  } catch {}
+  return {ok: false, error: "Claude role policy helper unavailable"};
+}
+
+// Offer the private Claude role policy after a successful visible install. Writing needs an explicit yes or --claude-policy.
+async function claudePolicyStage(command, project, args, interactive, ask) {
+  const offer = policyCall([...command, "claude-policy-offer", project]);
+  if (offer.exists) return {status: "exists"};
+  if (!offer.ok) return {status: "unavailable", reason: offer.reason || offer.error};
+  const roles = offer.policy.roles, sample = Object.values(roles)[0].defaults;
+  console.error(`Claude role policy offer: ${offer.path}\nRoles: ${Object.keys(roles).join(", ")} on ${sample.model} ${sample.effort}` +
+    `\nLimits per child: max_usd ${offer.policy.max_usd}, timeout ${offer.policy.timeout}s. Client: ${offer.client}. No MCP servers or tools are granted.`);
+  let accepted = args.claudePolicy;
+  // Explicit plugin setup owns the following prompts; the policy stays an offer there.
+  const pluginSetup = args.configurePlugins || args.plugins !== null;
+  if (!accepted && interactive && !pluginSetup) accepted = /^(y|yes|д|да)$/i.test(await ask("Create this private Claude role policy? [y/N] ") || "");
+  if (!accepted) return {status: "offered", reason: "Create later with --claude-policy or the Director setup claude-policy-create action"};
+  const created = policyCall([...command, "claude-policy-create", project, "--input", "-"],
+    JSON.stringify({consent: true, review: offer.review}));
+  return created.created ? {status: "created", reviewer: created.reviewer} : {status: "failed", error: created.error};
 }
 
 const setupAdvice = "Documentation setup remains separate: invoke skill-tree-repo-documentation. After queue creation, capture the persisted foundation finding through scripts/workflow-state.py capture-foundation <project>. No product execution performed.";
@@ -572,7 +610,15 @@ async function main(argv = process.argv.slice(2), {promptFactory} = {}) {
         ((!args.flavor && !args.verify) || (namedDirector && !legacy))) {
       const providers = args.verify && !args.only.length && !args.all ? [] : selectedProviders(args, matrix);
       if (!args.verify && !providers.length) throw Error("Choose your host with --only <provider-id>. See --list for available hosts.");
+      if (args.claudePolicy && !providers.some(provider => provider.id === claudeHost)) throw Error("--claude-policy requires --only claude-code");
       console.log(directorRuntime.installDirector(workspace, sourceRoot(args), providers, {dryRun: args.dryRun, verify: args.verify}));
+      const host = providers.find(provider => provider.id === claudeHost);
+      if (host && !args.dryRun && !args.verify) {
+        const entry = path.join(workspace, ".skill-tree/.director", host.projectPath, "skill-tree-director-setup/scripts/director-entry.py");
+        const interactive = !args.nonInteractive && (Boolean(promptFactory) || Boolean(process.stdin.isTTY && process.stdout.isTTY));
+        const stage = await claudePolicyStage([entry], workspace, args, interactive, ask);
+        console.log("Claude role policy: " + stage.status + (stage.reason || stage.error ? " (" + (stage.reason || stage.error) + ")" : ""));
+      }
       return 0;
     }
     if (!args.target) throw Error("Select the covered project explicitly with --target <repository>");
@@ -608,6 +654,7 @@ async function main(argv = process.argv.slice(2), {promptFactory} = {}) {
       ? installedSelections(prior, matrix) : null;
     const providers = installed ? [...installed.keys()] : selectedProviders(args, matrix);
     if (!providers.length) throw Error("No providers selected; use --only or --all");
+    if (args.claudePolicy && !providers.some(provider => provider.id === claudeHost)) throw Error("--claude-policy requires --only claude-code");
     const skills = installed ? [] : selectedSkills(args, source, flavor);
     const selections = [], rows = [];
     for (const provider of providers) {
@@ -644,6 +691,12 @@ async function main(argv = process.argv.slice(2), {promptFactory} = {}) {
     }
 
     const coreOK = rows.every(row => row.ok);
+    const claudeRow = rows.find(row => row.provider === claudeHost && row.ok);
+    if (claudeRow && !args.dryRun && !args.verify && !args.uninstall && !args.hiddenInstall) {
+      const helper = path.join(target, ".skill-tree/installation/source/src/claude/setup-policy.py");
+      claudeRow.claude_policy = fs.existsSync(helper)
+        ? await claudePolicyStage([helper], target, args, interactive, ask) : {status: "unavailable", reason: "Installed bundle has no Claude role policy helper"};
+    }
     const explicit = args.configurePlugins || args.plugins !== null;
     const setup = explicit || (interactive && !args.dryRun && !args.verify && !args.uninstall && coreOK);
     if (!explicit || (!args.dryRun && args.plugins === null)) {

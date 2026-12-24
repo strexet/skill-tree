@@ -106,9 +106,10 @@ function bridgeBlock(text){
  if(a<0||b<a||text.indexOf(BEGIN,a+BEGIN.length)>=0||text.indexOf(END,b+END.length)>=0)throw Error('Ambiguous bridge markers');
  return text.slice(a,b+END.length);
 }
-function renderBridge(source,flavor,profile,rel){
+function renderBridge(source,flavor,profile,rel,withAgents=false){
+ const agents=withAgents?' Launch Skill Tree roles through the Agent tool with `subagent_type` set to the installed `skill-tree-<role>` agent in `.claude/agents`.':'';
  const claude=rel==='CLAUDE.md'
-  ? '\nFor Claude role assignments, consult `.skill-tree/installation/source/src/claude/guide.md`. Preview each child with `python3 -I -B .skill-tree/installation/source/src/claude/agents.py preview`. Bind direct owner choices separately from task content. Apply standing choices only on explicit request. Preserve mandatory independent handoffs, permissions and checks. Missing policy grants no dispatch.\n'
+  ? '\nFor Claude role assignments, consult `.skill-tree/installation/source/src/claude/guide.md`. Preview each child with `python3 -I -B .skill-tree/installation/source/src/claude/agents.py preview`. Bind direct owner choices separately from task content. Apply standing choices only on explicit request. Preserve mandatory independent handoffs, permissions and checks. Missing policy grants no dispatch.'+agents+'\n'
   : '';
  const policyInstructions=development.instructions(profile);
  return BEGIN+'\n'+c.read(source,'src/init-rules/skill-tree-skills.md').trim()+'\nFlavor: '+flavor+'. Profile: `.skill-tree/installation/profile.json`.\n'+claude+(policyInstructions?'\n'+policyInstructions+'\n':'')+END;
@@ -726,18 +727,18 @@ function plan(root,source,flavor,selections,options={}){
  }
  const bridgePaths=new Set(inherited?[]:[...selectedBridges,...Object.keys(bridges)]);
  if(migrateOpenCode)bridgePaths.add(AGENTS_PATH);
+ // Role agents follow the current source generation, like owned skill packages, also for tracked profiles.
+ const generated=roleAgents(source,hiddenInstall?[]:Object.values(destinations).flatMap(owners));
  for(const rel of bridgePaths){
   const current=c.read(root,rel)||'',existing=bridgeBlock(current);bridgeBefore[rel]=treeHash(root,rel);
   if(existing&&!old?.bridges[rel])throw Error('Unowned bridge conflict: '+rel);
-  const block=renderBridge(source,flavor,profile,rel);
+  const block=renderBridge(source,flavor,profile,rel,Object.keys(generated).length>0);
   changes[rel]=existing?current.replace(existing,block):current+(current.endsWith('\n')?'\n':'\n\n')+block+'\n';
   const providers=new Set(bridges[rel]?.providers||[]);
   if(selectedBridges.has(rel)&&options.provider)providers.add(options.provider);
   if(migrateOpenCode&&rel===AGENTS_PATH)providers.add('opencode');
   bridges[rel]={hash:c.hash(block),providers:[...providers].sort()};
  }
- // Role agents follow the current source generation, like owned skill packages, also for tracked profiles.
- const generated=roleAgents(source,hiddenInstall?[]:Object.values(destinations).flatMap(owners));
  for(const [rel,item] of Object.entries(generated)){
   if(fs.existsSync(c.safe(root,rel))&&!old?.agents?.[rel])
    throw Error('Unowned role agent conflict: '+rel+'. Move the existing file before installing Claude Code role agents.');

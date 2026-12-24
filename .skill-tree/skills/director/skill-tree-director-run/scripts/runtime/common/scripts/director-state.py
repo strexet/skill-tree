@@ -1459,6 +1459,7 @@ class DirectorRegistry:
             'project_work': self._project_work({**registry, 'areas':areas}, queues, payload.get('project_work')),
             'available_independent': [entry['id'] for entry in projections
                                       if entry['state'] == 'ready' and not entry['prerequisites']],
+            'role_profiles': _role_profiles(areas, queues),
         }
 
     def _project_work(self, registry, queues, selection):
@@ -1714,6 +1715,35 @@ def _status_area(area, queue):
     if queue['profile'] is None:
         result['prerequisites'].append('profile')
     return result
+
+
+def _role_profiles(areas, queues):
+    """Report the private Claude role policy and catalog warnings for each ready area checkout without paths."""
+    script = Path(__file__).resolve().parents[2] / 'src/claude/setup-policy.py'
+    if not script.is_file():
+        return {'state': 'unavailable', 'areas': [], 'warnings': []}
+    checked, rows, warnings = {}, [], []
+    for area in sorted(areas.values(), key=lambda entry: entry['id']):
+        queue = queues.get(area['queue_id'])
+        if queue is None or queue['status'] != 'ready':
+            continue
+        root = str(queue['root'])
+        if root not in checked:
+            try:
+                done = subprocess.run([sys.executable, '-I', '-B', str(script), 'status', root],
+                                      capture_output=True, timeout=30, check=False)
+                view = json.loads(done.stdout)
+                _require(isinstance(view, dict) and view.get('state') in {'disabled', 'invalid', 'enabled'},
+                         'Unexpected role profile status')
+            except (ValueError, OSError, subprocess.TimeoutExpired):
+                view = {'state': 'invalid', 'reason': 'Role profile status unavailable', 'warnings': []}
+            checked[root] = view
+        view = checked[root]
+        rows.append({'area_id': area['id'], **{key: value for key, value in view.items() if key != 'warnings'}})
+        warnings.extend({'area_id': area['id'], **warning} for warning in view.get('warnings', []))
+    states = {row['state'] for row in rows}
+    state = states.pop() if len(states) == 1 else ('mixed' if states else 'unavailable')
+    return {'state': state, 'areas': rows, 'warnings': warnings}
 
 
 def _status_resources(queues):

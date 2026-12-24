@@ -43,6 +43,17 @@ mandatory final review.
 
 ## Trusted setup
 
+Prefer the guided setup. `python3 -I -B .skill-tree/installation/source/src/claude/setup-policy.py offer`
+shows the exact policy: every role on the catalog default from
+`config/claude-models.json`, no MCP servers or optional tools, a trusted
+`claude` client from `PATH`, `max_usd` `0.50` and `timeout` `90`. After the
+owner approves that offer, pass `{"consent":true,"review":"<digest>"}` on
+stdin to `create --input -`. Creation never replaces an existing policy. The
+installer makes the same offer after a visible Claude Code installation and
+writes only after an explicit yes or `--claude-policy`. `status` reports the
+policy state, the effective reviewer model with the model source and role agents
+whose model is missing from the catalog.
+
 Use POSIX permissions. The host owns `~/.skill-tree-claude` outside projects
 with mode `0700`. Keep `policy.json` in the directory with mode `0600`.
 Generate the policy from existing host permissions and the approved

@@ -493,3 +493,54 @@ test('guided bootstrap applies only the reviewed projects and resumes a partial 
   assert.equal(changed.status, 2);
   assert.match(changed.stdout, /setup file identity changed/);
 });
+
+test('claude-code routing names every role agent and refreshes owned blocks without --with-init', t => {
+  const {directory, project} = fixture(t);
+  const home = path.join(directory, 'home');
+  fs.mkdirSync(home, {mode: 0o700});
+  const env = {...process.env, HOME: home, PATH: path.dirname(process.execPath) + ':/usr/bin:/bin'};
+  const roles = Object.keys(require('../src/claude/role-agents.js').ROLES);
+  const install = (...extra) => spawn(process.execPath, [CLI, '--target', project, '--only', 'claude-code', '--flavor', 'director', '--non-interactive', ...extra], {env});
+  const first = install();
+  pass(first);
+  assert.match(first.stdout, /Claude role policy: (offered|unavailable)/);
+  assert.equal(fs.existsSync(path.join(home, '.skill-tree-claude')), false, 'An offer never writes the private policy');
+  const bridge = read(project, 'CLAUDE.md').toString('utf8');
+  for (const role of roles) assert.ok(bridge.includes('`skill-tree-' + role + '`'), role + ' agent is named in the routing block');
+  assert.doesNotMatch(bridge, /claude-(opus|sonnet|haiku)/, 'Routing names no model');
+
+  // Releases through 1.0.10 wrote the same block without the role line.
+  const previous = bridge.split('\n').filter(line => !line.startsWith('In Claude Code, launch Skill Tree roles')).join('\n');
+  assert.notEqual(previous, bridge);
+  write(project, 'CLAUDE.md', previous);
+  pass(install());
+  assert.equal(read(project, 'CLAUDE.md').toString('utf8'), bridge);
+  pass(install('--verify'));
+
+  write(project, 'CLAUDE.md', 'Owner rules only.\n');
+  const missing = install('--verify');
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stdout + missing.stderr, /Missing owned Director routing instructions: CLAUDE\.md/);
+});
+
+test('the claude-code core bridge names role agents and refreshes an older owned block on update', t => {
+  const {directory, project} = fixture(t);
+  const home = path.join(directory, 'home');
+  fs.mkdirSync(home, {mode: 0o700});
+  const env = {...process.env, HOME: home, PATH: path.dirname(process.execPath) + ':/usr/bin:/bin'};
+  const install = (...extra) => spawn(process.execPath, [CLI, '--project', '--target', project, '--only', 'claude-code', '--flavor', 'general', '--non-interactive', ...extra], {env});
+  pass(install('--with-init'));
+  const sentence = 'Launch Skill Tree roles through the Agent tool with `subagent_type` set to the installed `skill-tree-<role>` agent in `.claude/agents`.';
+  const current = read(project, 'CLAUDE.md').toString('utf8');
+  assert.ok(current.includes(sentence));
+  // An older owned generation: the block and its receipt hash both lack the role agent sentence.
+  const older = current.replace(' ' + sentence, '');
+  const block = older.slice(older.indexOf('<!-- BEGIN skill-tree-skills -->'), older.indexOf('<!-- END skill-tree-skills -->') + '<!-- END skill-tree-skills -->'.length);
+  const profile = json(project, PROFILE);
+  profile.bridges['CLAUDE.md'].hash = sha(Buffer.from(block));
+  write(project, PROFILE, JSON.stringify(profile, null, 2) + '\n');
+  write(project, 'CLAUDE.md', older);
+  pass(install());
+  assert.equal(read(project, 'CLAUDE.md').toString('utf8'), current);
+  pass(install('--verify'));
+});

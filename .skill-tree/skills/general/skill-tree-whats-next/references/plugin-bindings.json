@@ -20,7 +20,7 @@
     "scripts/decision-orchestration.py": "382ad333e6ad06cebeed37248d252de1a72caa258b99738127263bd1c6a229a9",
     "scripts/run-workspaces.py": "a3472ff2f1e47893af9c8a53c2c97d8deb17e8fd899057ebc5584a772c47c838",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
-    "scripts/whats-next.py": "a0d071b1aecbaf38cceddfbb700a8fd3400d03f0e7ea8002178f9852966926a6",
+    "scripts/whats-next.py": "f8fe4894730f77c13e07cb7386aac32453731cb2ab65fb9375c667b1103c8e3a",
     "scripts/workflow-state.py": "8ba8834bab566951a4dde96870b9971c453cc8d26572521634643e22349cf4b8"
   },
   "schema": 1

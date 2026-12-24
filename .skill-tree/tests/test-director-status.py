@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -18,7 +20,19 @@ WS = DIRECTOR.WS
 
 
 class DirectorStatusTests(unittest.TestCase):
-    setUp = FIXTURE.DirectorAreaBindingTests.setUp
+    def setUp(self):
+        FIXTURE.DirectorAreaBindingTests.setUp(self)
+        # Role profile status reads the private policy from HOME; never the real one.
+        self.home, self.bin = self.base / 'home', self.base / 'bin'
+        self.home.mkdir(mode=0o700)
+        self.bin.mkdir(mode=0o700)
+        (self.bin / 'claude').write_text('#!/bin/sh\nexit 0\n')
+        (self.bin / 'claude').chmod(0o700)
+        path = f"{self.bin}:{Path(shutil.which('git')).parent}:/usr/bin:/bin"
+        environment = patch.dict(os.environ, {'HOME': str(self.home), 'PATH': path})
+        environment.start()
+        self.addCleanup(environment.stop)
+
     git = FIXTURE.DirectorAreaBindingTests.git
     init_repo = FIXTURE.DirectorAreaBindingTests.init_repo
     area = FIXTURE.DirectorAreaBindingTests.area
@@ -217,6 +231,57 @@ class DirectorStatusTests(unittest.TestCase):
         self.assertEqual(status['director_id'], self.request['director_id'])
         self.assertEqual(status['assignments'], [])
         self.assertEqual((self.snapshot(self.parent), self.snapshot(self.repo)), before)
+
+    def claude(self, script, *args, payload=''):
+        done = subprocess.run(['python3', '-I', '-B', str(CORE / 'src/claude' / script), *map(str, args)],
+                              input=payload, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return json.loads(done.stdout)
+
+    def create_policy(self):
+        offer = self.claude('setup-policy.py', 'offer', self.repo)
+        self.claude('setup-policy.py', 'create', self.repo, '--input', '-',
+                    payload=json.dumps({'consent': True, 'review': offer['review']}))
+
+    def prefer(self, scope, model):
+        message = json.dumps({'request': {'origin': 'owner', 'role': 'reviewer', 'action': 'set', 'scope': scope,
+                                          'fields': {'model': model}}})
+        view = self.claude('agents.py', 'preview', '--project', self.repo, payload=message)
+        self.claude('agents.py', 'apply', '--project', self.repo, '--reviewed', view['review'], payload=message)
+
+    def reviewer(self, profiles):
+        self.assertEqual({row['state'] for row in profiles['areas']}, {profiles['state']})
+        return profiles['areas'][0].get('reviewer')
+
+    def test_status_reports_role_profiles_without_paths(self):
+        self.register()
+        profiles = self.director.status()['role_profiles']
+        self.assertEqual(profiles['state'], 'disabled')
+        self.assertEqual({row['area_id'] for row in profiles['areas']}, {'maintenance', 'story', 'art'})
+        self.create_policy()
+        self.assertEqual(self.reviewer(self.director.status()['role_profiles']),
+                         {'model': 'claude-opus-5-5', 'effort': 'high', 'source': 'policy-default'})
+        self.prefer('user', 'claude-opus-5-5')
+        self.assertEqual(self.reviewer(self.director.status()['role_profiles'])['source'], 'user-preference')
+        self.prefer('project', 'claude-opus-5-5')
+        self.assertEqual(self.reviewer(self.director.status()['role_profiles'])['source'], 'project-preference')
+        agents = self.repo / '.claude/agents'
+        agents.mkdir(parents=True)
+        (agents / 'skill-tree-critic.md').write_text('---\nname: skill-tree-critic\nmodel: claude-future-9-9\n---\n')
+        status = self.director.status()
+        self.assertIn({'area_id': 'story', 'kind': 'unknown-agent-model', 'agent': 'skill-tree-critic',
+                       'model': 'claude-future-9-9'}, status['role_profiles']['warnings'])
+        self.assertNotIn(str(self.base), json.dumps(status))
+
+    def test_whats_next_reports_role_profiles(self):
+        spec = importlib.util.spec_from_file_location('whats_next_status', CORE / 'common/scripts/whats-next.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(module.inspect(self.repo)['role_profiles']['state'], 'disabled')
+        self.create_policy()
+        result = module.inspect(self.repo)
+        self.assertEqual(result['role_profiles']['reviewer']['source'], 'policy-default')
+        self.assertNotIn(str(self.home), json.dumps(result['role_profiles']))
 
 
 if __name__ == '__main__':

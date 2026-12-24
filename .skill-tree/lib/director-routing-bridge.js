@@ -41,21 +41,36 @@ const guide = [...priorWorkflowGuidance, resolution, messageRule];
 const codex = guidance => instructions(codexEntry, "In Codex, the Setup entry is normally", "status", guidance);
 const historical = [codex(), codex(priorWorkflowGuidance), codex([...priorWorkflowGuidance, resolution]), codex(guide)];
 
+// Hosts with role agents name them so routed project work reuses the installed Claude Code subagents.
+function roleGuidance(host) {
+  if (!host?.agentsPath) return [];
+  const names = Object.keys(require("../src/claude/role-agents.js").ROLES).map(role => "`skill-tree-" + role + "`");
+  return ["In Claude Code, launch Skill Tree roles through the Agent tool with `subagent_type` set to the matching role agent when the receiving project installs it: " +
+    names.join(", ") + ". Read `.skill-tree/installation/source/src/claude/guide.md` in that project for role choices. A missing private role policy disables isolated Claude children."];
+}
+
 function blockFor(host) {
   if (!host) return null;
   const entry = path.posix.join(".skill-tree/.director", setupEntry(host));
   if (entry === codexEntry) return codex(guide);
-  return instructions(entry, "The installed Setup entry for this host is", "workspace-status", guide);
+  return instructions(entry, "The installed Setup entry for this host is", "workspace-status", [...guide, ...roleGuidance(host)]);
 }
 
-function blockBounds(bytes, installed) {
+// Releases through 1.0.10 wrote the same block without role guidance.
+function previousFor(host) {
+  if (!host) return null;
+  const entry = path.posix.join(".skill-tree/.director", setupEntry(host));
+  return entry === codexEntry ? null : instructions(entry, "The installed Setup entry for this host is", "workspace-status", guide);
+}
+
+function blockBounds(bytes, installed, previous = null) {
   const start = bytes.indexOf(BEGIN);
   const end = bytes.indexOf(END);
   if (start < 0 && end < 0) return null;
   const limit = end + Buffer.byteLength(END);
   const ownedBlock = bytes.subarray(start, limit).toString("utf8");
   if (start < 0 || end < start || bytes.indexOf(BEGIN, start + Buffer.byteLength(BEGIN)) >= 0 ||
-      bytes.indexOf(END, limit) >= 0 || ![installed, ...historical].includes(ownedBlock)) {
+      bytes.indexOf(END, limit) >= 0 || ![installed, previous, ...historical].filter(Boolean).includes(ownedBlock)) {
     throw Error("Director routing instructions conflict with the installed block");
   }
   const head = bytes.subarray(Math.max(0, start - 2), start).equals(Buffer.from("\n\n")) ? start - 2 : start;
@@ -86,7 +101,7 @@ function plan(workspace, previous, selected, {verify = false, snapshot = false, 
   for (const relative of new Set([...oldPaths.keys(), ...present.keys()])) {
     const file = fs.existsSync(workspace) ? composer.safe(workspace, relative) : path.join(workspace, relative);
     const before = Object.hasOwn(overlays, relative) ? Buffer.from(overlays[relative]) : read(file);
-    const existing = before ? blockBounds(before, blockFor(oldPaths.get(relative))) : null;
+    const existing = before ? blockBounds(before, blockFor(oldPaths.get(relative)), previousFor(oldPaths.get(relative))) : null;
     if (existing && !oldPaths.has(relative)) throw Error("An existing Director routing block needs ownership inspection: " + relative);
     if (present.has(relative)) {
       const block = blockFor(present.get(relative));

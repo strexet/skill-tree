@@ -1,11 +1,14 @@
 """One reviewed Claude Code call. The private host policy is separate from task input."""
+import grp
 import hashlib
 import math
 import os
 from pathlib import Path
+import pwd
 import re
 import selectors
 import signal
+import stat
 import subprocess
 import tempfile
 import time
@@ -18,8 +21,70 @@ LIMIT = 4 * 1024 * 1024
 FILES = ('profiles.py', 'preferences.py', 'launch.py', 'agents.py')
 
 
+ADMIN_GROUPS = frozenset(('admin', 'wheel', 'sudo', 'root'))
+
+
+def safe_directory(info):
+    """Owned by root or the user, never world-writable; group write only for an administrator group."""
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid in (0, os.getuid()) and not info.st_mode & 0o002,
+            'Untrusted host path')
+    if info.st_mode & 0o020:
+        require(info.st_gid == 0 or group_name(info.st_gid) in ADMIN_GROUPS or private_group(info.st_gid),
+                'Untrusted host path')
+
+
+def group_name(gid):
+    try:
+        return grp.getgrgid(gid).gr_name
+    except KeyError:
+        return None
+
+
+def private_group(gid):
+    """The user's own group, as Linux Homebrew uses it: named after the login, with no other member."""
+    try:
+        user = pwd.getpwuid(os.getuid()).pw_name
+        group = grp.getgrgid(gid)
+    except KeyError:
+        return False
+    return (gid == os.getgid() and group.gr_name == user and set(group.gr_mem) <= {user}
+            and all(entry.pw_gid != gid or entry.pw_name == user for entry in pwd.getpwall()))
+
+
+def walk(value, root, hops=0):
+    """Follow the path as the system does: one component at a time, links first, '..' to the real parent.
+    Check every visited directory and refuse any step inside the project."""
+    current = Path('/')
+    safe_directory(current.lstat())
+    parts = Path(value).parts[1:]
+    for index, part in enumerate(parts):
+        if part == '..':
+            current = current.parent
+            continue
+        step = current / part
+        require(not step.is_relative_to(root), 'Untrusted host path')
+        info = step.lstat()
+        require(info.st_uid in (0, os.getuid()), 'Untrusted host path')
+        if stat.S_ISLNK(info.st_mode):
+            hops += 1
+            require(hops <= 40, 'Untrusted host path')
+            target = os.readlink(step)
+            step, hops = walk(target if os.path.isabs(target) else str(current / target), root, hops)
+            info = step.lstat()
+        if index < len(parts) - 1:
+            safe_directory(info)
+        current = step
+    return current, hops
+
+
+def trusted_location(value, root):
+    """The named path and every link it passes: outside the project and changeable only by root, the user or administrators."""
+    walk(value, root)
+
+
 def trusted_path(value, root, *, executable=True):
     require(type(value) is str and Path(value).is_absolute(), 'Expected absolute host path')
+    trusted_location(value, root)
     path = Path(value).resolve(strict=True)
     require(path.is_file() and not path.is_relative_to(root) and not path.stat().st_mode & 0o022
             and path.stat().st_uid in (0, os.getuid()), 'Untrusted host path')
