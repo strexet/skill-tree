@@ -10,9 +10,10 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agents
 import launch
-from preferences import Preferences, decode, digest, encode, locked, private_dir
-from profiles import EFFORTS, MODELS, ROLES, request, require, resolve
+from preferences import Preferences, decode, digest, encode, locked, private_dir, read_private
+from profiles import ROLES, baseline, request, require, resolve
 
 CATALOG = Path(__file__).resolve().parents[2] / 'config' / 'claude-models.json'
 # Shown in every offer and written only after consent. Per-role budgets belong to the launcher.
@@ -30,8 +31,6 @@ def catalog():
     model = models.get(default.get('model'))
     require(model is not None and model.get('protected_roles') is True
             and default.get('effort') in data.get('efforts', []), 'Inconsistent Claude model catalog')
-    # The launcher accepts only the models it resolves today; refuse instead of substituting one.
-    require(default['model'] in MODELS and default['effort'] in EFFORTS, 'Catalog default unsupported by the launcher')
     return default['model'], default['effort'], set(models)
 
 
@@ -123,20 +122,28 @@ def status(project):
         return result
     try:
         prefs = Preferences(root)
-        if not private_dir(prefs.directory) or not (prefs.directory / 'policy.json').exists():
-            return result
-        cfg, _ = launch.host(prefs, root, 'reviewer')
+        enabled = private_dir(prefs.directory) and (prefs.directory / 'policy.json').exists()
+        roles = []
+        if enabled:
+            granted_roles = decode(read_private(prefs.directory / 'policy.json')).get('roles')
+            require(type(granted_roles) is dict and granted_roles, 'Role unavailable')
+            roles = sorted(launch.host(prefs, root, sorted(granted_roles)[0])[0]['roles'])
+        # In-session role agents follow standing choices on the policy grant or on the catalog default.
+        policy, granted = agents.role_policy(prefs, root, 'reviewer')
         data = prefs.read()
-        resolved = resolve(request({'origin': 'host', 'role': 'reviewer'}), cfg['roles']['reviewer'],
+        resolved = resolve(request({'origin': 'host', 'role': 'reviewer'}), policy,
                            user=data['user'].get('reviewer', {}),
                            project=data['projects'].get(prefs.project, {}).get('reviewer', {}))
+        result['warnings'] += agents.stale_agents(prefs, root)
     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
         reason = str(error) if isinstance(error, ValueError) else 'Role policy unreadable'
         result.update(state='invalid', reason=reason)
         return result
     values = resolved['effective']
-    result.update(state='enabled', roles=sorted(cfg['roles']), reviewer={
-        'model': values['model'], 'effort': values['effort'], 'source': SOURCES[resolved['sources']['model']]})
+    source = SOURCES[resolved['sources']['model']] if granted == 'policy' or resolved['sources']['model'] != 'default' else 'catalog-default'
+    result['reviewer'] = {'model': values['model'], 'effort': values['effort'], 'source': source}
+    if enabled:
+        result.update(state='enabled', roles=roles)
     return result
 
 

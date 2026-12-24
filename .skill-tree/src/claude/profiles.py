@@ -1,9 +1,38 @@
 """Claude-only role resolution. Inputs come from the trusted host, never from task text."""
+import json
+from pathlib import Path
 import re
 
-OPUS, SONNET, HAIKU = ('claude-' + family + '-5-5' for family in ('opus', 'sonnet', 'haiku'))
-MODELS = (OPUS, SONNET, HAIKU)
-EFFORTS = ('low', 'medium', 'high')
+# The catalog is the only source of Claude model IDs, efforts, tiers and presets.
+CATALOG_PATH = Path(__file__).resolve().parents[2] / 'config' / 'claude-models.json'
+
+
+def _catalog(path=CATALOG_PATH):
+    data = json.loads(path.read_text(encoding='utf-8'))
+    if type(data) is not dict:
+        raise ValueError('Unknown Claude model catalog')
+    entries, efforts = data.get('models'), data.get('efforts')
+    if (data.get('schema') != 1 or type(entries) is not list or type(efforts) is not list
+            or not all(type(e) is dict and type(e.get('id')) is str and type(e.get('family')) is str
+                       and type(e.get('protected_roles')) is bool for e in entries)
+            or not all(type(e) is str for e in efforts)):
+        raise ValueError('Unknown Claude model catalog')
+    ids = [e['id'] for e in entries]
+    pairs = [data.get('default'), *data.get('tiers', {}).values()]
+    pairs += [v for preset in data.get('presets', {}).values() for v in preset.get('roles', {}).values()]
+    if len(ids) != len(set(ids)) or not all(type(v) is dict and v.get('model') in ids and v.get('effort') in efforts
+                                            for v in pairs):
+        raise ValueError('Inconsistent Claude model catalog')
+    return data
+
+
+CATALOG = _catalog()
+MODELS = tuple(e['id'] for e in CATALOG['models'])
+EFFORTS = tuple(CATALOG['efforts'])
+FAMILY = {e['id']: e['family'] for e in CATALOG['models']}
+GUARDED = frozenset(e['id'] for e in CATALOG['models'] if e['protected_roles'])
+DEFAULT = dict(CATALOG['default'])
+PRESETS = {name: {role: dict(v) for role, v in p['roles'].items()} for name, p in CATALOG.get('presets', {}).items()}
 BUILTINS = ('Read', 'Grep', 'Glob')
 FIELDS = frozenset(('model', 'effort', 'mcp', 'tools'))
 PROTECTED = frozenset(('planner', 'final-reviewer', 'arbiter'))
@@ -16,15 +45,28 @@ ROLES = {
     'arbiter': ('arbiter', 'арбитр', 'арбитраж'),
     'implementer': ('implement', 'implementation', 'implementer', 'реализация', 'реализацию', 'исполнение'),
 }
-TIERS = {
-    'strong': (OPUS, 'high', 'strong powerful strongest strongest-available best premium expensive '
-               'stronger мощной сильной дорогой топовой лучшей продвинутой мощную сильную дорогую'),
-    'balanced': (SONNET, 'high', 'balanced medium middle средней сбалансированной среднюю'),
-    'cheap': (HAIKU, 'low', 'cheap cheaper cheapest weak weaker budget economy inexpensive '
-              'дешевой недорогой бюджетной слабой экономной дешево подешевле дешевле слабую дешевую'),
+WORDS = {
+    'strong': 'strong powerful strongest strongest-available best premium expensive '
+              'stronger мощной сильной дорогой топовой лучшей продвинутой мощную сильную дорогую',
+    'balanced': 'balanced medium middle средней сбалансированной среднюю',
+    'cheap': 'cheap cheaper cheapest weak weaker budget economy inexpensive '
+             'дешевой недорогой бюджетной слабой экономной дешево подешевле дешевле слабую дешевую',
 }
+TIERS = {key: (CATALOG['tiers'][key]['model'], CATALOG['tiers'][key]['effort'], WORDS[key])
+         for key in WORDS if key in CATALOG.get('tiers', {})}
 ALIASES = {alias: key for key, (_, _, names) in TIERS.items() for alias in names.split()}
-PINS = {m: m for m in MODELS} | {m.split('-')[1]: m for m in MODELS}
+# A family alias names the first catalog entry of that family.
+PINS = {m: m for m in MODELS} | {f: m for m, f in reversed(FAMILY.items())}
+
+
+def strong_enough(model, effort):
+    """Protected roles keep a protected catalog model and at least the default effort."""
+    return model in GUARDED and effort in EFFORTS and EFFORTS.index(effort) >= EFFORTS.index(DEFAULT['effort'])
+
+
+def baseline():
+    """The built-in in-session baseline when no isolated launcher policy exists."""
+    return dict(defaults=dict(DEFAULT, mcp=[], tools=[]))
 
 
 def require(test, message):
@@ -67,7 +109,7 @@ def settings(fields, *, aliases=False):
 _PREFIX = re.compile(r'(?:(always|всегда|reset|сбрось настройки|show|покажи настройки) )?'
                      r'(?:(?:сделай|делай|выполни|проведи|выполняй|проводи|do|run|perform) )?', re.I)
 _MODEL = re.compile(r'(?:(?:на|через|on|with|using) )?(?:(?:the|a|an|самой|самую) )?'
-                    r'([\w-]+)(?: (?:модели|модель|model))?(?: (low|medium|high))?(?= |$)', re.I)
+                    r'([\w-]+)(?: (?:модели|модель|model))?(?: (' + '|'.join(EFFORTS) + '))?(?= |$)', re.I)
 _OPTIONS = re.compile(r'(?:(?:и|and) )?(?:(с|with|без|without) )?'
                       r'(mcp|tools|инструментами|инструментов)\b', re.I)
 _LIST = re.compile(r'(?::? )([A-Za-z][A-Za-z0-9_-]*(?:, *[A-Za-z][A-Za-z0-9_-]*)*)(?= |$)')
@@ -156,8 +198,8 @@ def resolve(req, policy, *, user=None, project=None, task=''):
             values.update(override)
             sources.update(dict.fromkeys(override, level))
     protected = role in PROTECTED or policy.get('protected', False)
-    require(not protected or (values['model'], values['effort']) == (OPUS, 'high'),
-            'Protected role requires Opus high')
+    require(not protected or strong_enough(values['model'], values['effort']),
+            'Protected role requires a protected model at the default effort or above')
     for field, choices in (('model', MODELS), ('effort', EFFORTS)):
         allowed = policy.get(field + 's', list(choices))
         require(type(allowed) is list and all(k in choices for k in allowed)

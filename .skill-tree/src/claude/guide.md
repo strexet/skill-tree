@@ -28,18 +28,73 @@ Final review on Opus high
 ```
 
 The role names are `planner`, `critic`, `resolver`, `arbiter`, `implementer`,
-`reviewer` and `final-reviewer`. Strong means Claude Opus 5.5 high, balanced
-means Sonnet 5.5 high and cheap means Haiku 5.5 low. A pin such as
-`claude-opus-5-5` changes only the model. Effort accepts `low`, `medium`
-or `high` within the host policy and actual client support. A client refusal
-stops delivery. No cheaper default has passed the cost and quality gates.
+`reviewer` and `final-reviewer`. The catalog `config/claude-models.json` is
+the only source of model IDs, efforts, tiers and presets. Strong means the
+catalog default, Claude Opus 5.5 high. Balanced means Sonnet 5.5 high and
+cheap means Haiku 5.5 low. A pin such as `claude-opus-5-5` or a family
+name such as `sonnet` changes only the model. A family name selects the
+first catalog entry of that family. Effort accepts every catalog effort
+within the host policy and actual client support. A client refusal stops
+delivery. No cheaper default has passed the cost and quality gates.
 Read effective choices and field sources from preview. One use overrides
 personal project settings, then personal user-wide settings, then the
 configured baseline. Omission inherits. An empty list selects no optional
 capabilities. Required tools and role protections always apply. Planning,
-final review and arbitration require Opus high. Mark every additional
-protected role in the policy. Ordinary review never substitutes for
-mandatory final review.
+final review and arbitration require a catalog model marked for protected
+roles at the default effort or above. A weaker model or effort is refused.
+Mark every additional protected role in the policy. Ordinary review never
+substitutes for mandatory final review.
+
+## In-session roles
+
+Claude Code runs Skill Tree roles in the session through the Agent tool and
+the installed `skill-tree-<role>` agents. The `implementer` role uses the
+`skill-tree-worker` agent. The in-session route needs no isolated launcher
+policy. Without `policy.json` the built-in baseline applies: the catalog
+default model and effort, no MCP servers and no optional tools. An existing
+policy also bounds in-session choices.
+
+`resolve` reads one role request from stdin and writes nothing. The result
+gives the effective values, the field sources, `baseline` (`built-in` or
+`policy`), the pinned model and `agent_call` for the Agent tool. The
+`subagent_type` names the installed role agent, whose file carries the
+pinned standing model and effort. `agent_call` adds `model` and `effort`
+only for a one-time directive. The Agent tool accepts only a model family
+name, so the client chooses the current version of that family for one
+call. A standing choice pins the exact model in the agent file. A one-time
+directive never changes a file. Roles that an isolated policy does not
+grant use the built-in baseline in the session.
+
+```sh
+echo '{"origin":"host","role":"reviewer"}' | python3 -I -B "$agent" resolve
+echo '{"origin":"owner","role":"reviewer","chat":"Сделай ревью на дешёвой модели"}' | python3 -I -B "$agent" resolve
+```
+
+A standing `set` or `reset` uses the preview and apply sequence below.
+After the preference write, apply asks the installation owner to rewrite
+the `model` and `effort` lines of the owned role agents. The ownership
+receipt records the choice in `agent_settings`, so verify and update keep
+the rewritten agents. Any other edit still fails verify. When every role
+returns to the catalog default, `agent_settings` disappears and the default
+agent files return. The result reports `agents.state`: `updated`,
+`unchanged`, `failed` or `not-installed`. After a failed agent update,
+fix the reported cause and run `sync` without input. A user-wide choice or
+reset rewrites agent files only in the project where apply or sync runs.
+In another project `resolve` then reports `agent_file.state: "stale"` and
+adds the effective model and effort to `agent_call`, and `status` warns
+with `stale-role-agent` until `sync` runs in that project. An active controller
+blocks the installation owner until the controller stops.
+
+The catalog preset `balanced-review` moves reviewer, critic and resolver
+to Sonnet 5.5 high. The preset stays disabled and changes nothing until the
+owner applies the preset. Installation, setup and status never apply the
+preset. Preview first, then apply the same packet with the returned digest.
+Use `"action":"reset"` to clear the model and effort of the three roles and
+`"action":"show"` to read the preset state.
+
+```json
+{"origin":"owner","preset":"balanced-review","action":"set"}
+```
 
 ## Trusted setup
 
@@ -52,7 +107,9 @@ stdin to `create --input -`. Creation never replaces an existing policy. The
 installer makes the same offer after a visible Claude Code installation and
 writes only after an explicit yes or `--claude-policy`. `status` reports the
 policy state, the effective reviewer model with the model source and role agents
-whose model is missing from the catalog.
+whose model is missing from the catalog. Without a policy the reviewer model
+still reflects standing in-session choices, with `catalog-default` as the
+source when no choice applies.
 
 Use POSIX permissions. The host owns `~/.skill-tree-claude` outside projects
 with mode `0700`. Keep `policy.json` in the directory with mode `0600`.

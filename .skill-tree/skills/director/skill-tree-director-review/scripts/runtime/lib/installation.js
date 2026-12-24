@@ -29,18 +29,26 @@ function compositionIdentity(profile){
  return c.hash(c.json({flavor:profile.flavor,environment_id:profile.environment_id,source_digests:profile.source_digests,output_digests:outputs}));
 }
 const ROLE_AGENTS_SOURCE='src/claude/role-agents.js';
-function roleAgents(source,providerIds){
+function roleAgentGenerator(source){
+ // A process can verify one generation and install another; never reuse a cached generator or catalog.
+ const file=require.resolve(c.safe(source,ROLE_AGENTS_SOURCE));
+ delete require.cache[file];
+ return require(file);
+}
+function roleAgents(source,providerIds,settings){
  const selected=new Set(providerIds),generated={};
  for(const provider of c.readJson(source,'config/providers.json').providers){
   if(!provider.agentsPath||!selected.has(provider.id))continue;
-  // A process can verify one generation and install another; never reuse a cached generator or catalog.
-  const file=require.resolve(c.safe(source,ROLE_AGENTS_SOURCE));
-  delete require.cache[file];
-  const module=require(file);
-  for(const [rel,item] of Object.entries(module.files(provider.agentsPath)))
+  for(const [rel,item] of Object.entries(roleAgentGenerator(source).files(provider.agentsPath,settings)))
    generated[rel]={provider:provider.id,role:item.role,content:item.content};
  }
  return generated;
+}
+// The receipt records a standing model and effort choice only in the canonical normalized form.
+function roleAgentSettings(source,settings){
+ const normalized=roleAgentGenerator(source).normalize(settings);
+ if(settings!==undefined&&c.json(normalized)!==c.json(settings))throw Error('Role agent settings are not in canonical form');
+ return normalized;
 }
 const roleAgentRecords=generated=>Object.fromEntries(Object.entries(generated)
  .map(([rel,item])=>[rel,{provider:item.provider,role:item.role,hash:c.hash(item.content)}]));
@@ -728,7 +736,14 @@ function plan(root,source,flavor,selections,options={}){
  const bridgePaths=new Set(inherited?[]:[...selectedBridges,...Object.keys(bridges)]);
  if(migrateOpenCode)bridgePaths.add(AGENTS_PATH);
  // Role agents follow the current source generation, like owned skill packages, also for tracked profiles.
- const generated=roleAgents(source,hiddenInstall?[]:Object.values(destinations).flatMap(owners));
+ // A stored choice equal to a newer catalog default drops out; a choice the catalog no longer accepts stops with the reset route.
+ let agentSettings;
+ try{agentSettings=roleAgentGenerator(source).normalize(Object.hasOwn(options,'agentSettings')?options.agentSettings:old?.agent_settings);}
+ catch(error){
+  if(Object.hasOwn(options,'agentSettings'))throw error;
+  throw Error(error.message+'. Reset the standing role choice through the agents.py preview and apply reset in .skill-tree/installation/source/src/claude/agents.py before updating');
+ }
+ const generated=roleAgents(source,hiddenInstall?[]:Object.values(destinations).flatMap(owners),agentSettings);
  for(const rel of bridgePaths){
   const current=c.read(root,rel)||'',existing=bridgeBlock(current);bridgeBefore[rel]=treeHash(root,rel);
   if(existing&&!old?.bridges[rel])throw Error('Unowned bridge conflict: '+rel);
@@ -756,6 +771,7 @@ function plan(root,source,flavor,selections,options={}){
  }
  const next={...profile,source_digests,destinations,bridges,bundle_digests};
  if(Object.keys(agents).length)next.agents=agents;
+ if(Object.keys(agents).length&&Object.keys(agentSettings).length)next.agent_settings=agentSettings;
  if(ownedWorkflow)next.workflow_runtime='owned-v1';
  const grouping=taskGroupingProof(next,()=>maintenance['source/'+TASK_GROUPING_SOURCE]??null);
  if(grouping)next.task_grouping=grouping;
@@ -799,7 +815,8 @@ function verify(root,source,allowForeign=false,operation){
   if(owners(record).some(id=>{const provider=providers.find(p=>p.id===id);return !provider||rel!==path.posix.join(provider.id==='generic'?'':provider.projectPath,record.name);}))throw Error('Provider ownership disagrees with the scoped destination: '+rel);
  }
  for(const [rel,digest] of Object.entries(p.bundle_digests))if(rel.startsWith(INSTALL+'/source/')&&p.source_digests[rel.slice((INSTALL+'/source/').length)]!==digest)throw Error('Bundle and source recipe identities disagree');
- if(c.json(roleAgentRecords(roleAgents(bundleSource,roleAgentProviders(p))))!==c.json(p.agents||{}))
+ if(p.agent_settings!==undefined&&(!p.agents||!Object.keys(p.agent_settings).length))throw Error('Role agent settings without owned role agents');
+ if(c.json(roleAgentRecords(roleAgents(bundleSource,roleAgentProviders(p),roleAgentSettings(bundleSource,p.agent_settings))))!==c.json(p.agents||{}))
   throw Object.assign(Error('Role agents do not match the bundled generation: node .skill-tree/installation/manager.js --refresh-profile'),{code:'ST_PROFILE_REFRESH_REQUIRED'});
  const grouping=verifyTaskGroupingProof(p,groupingFileReader(root));
  if(!grouping&&operation!==INHERITED_ROLLBACK)requireGroupedQueueCompatibility(root,p);
@@ -857,6 +874,7 @@ function installScope(source,flavor,selections,options){
   shared_workflow:options.sharedRuntime??'preserve-installed-layout',
   development_policy:options.developmentPolicy??null,recover_pending:options.recoverPending!==false,
   recover_plugins:options.recoverPluginPending!==false,
+  ...(Object.hasOwn(options,'agentSettings')?{agent_settings:options.agentSettings??null}:{}),
   ...(options.guardedActivationProof?{guarded_activation_proof:options.guardedActivationProof}:{})};
 }
 
@@ -993,6 +1011,7 @@ function uninstall(root,selections,options={}){
    changes[rel]=null;expected[rel]=treeHash(root,rel);delete next.agents[rel];
   }
   if(next.agents&&!Object.keys(next.agents).length)delete next.agents;
+  if(!next.agents)delete next.agent_settings;
   if(options.withInit){const active=new Set(Object.values(next.destinations).flatMap(owners));
    for(const [rel,record] of Object.entries(p.bridges||{})){
     const remaining=(record.providers||[]).filter(provider=>active.has(provider));
@@ -1317,7 +1336,7 @@ function initialWorktreeProfile(root, request, mode) {
   if (candidate.flavor !== original.flavor || !same(candidate.bundle_digests,original.bundle_digests) ||
       !same(candidate.hidden_install,original.hidden_install) || !same(scope(candidate),expected) || usesSharedWorkflow(candidate)!==usesSharedWorkflow(original))
    throw Error('Worktree profile requires the original owned flavor, source generation, runtime layout and provider destinations');
-  if (!same(candidate.agents,original.agents)) {
+  if (!same(candidate.agents,original.agents) || !same(candidate.agent_settings,original.agent_settings)) {
    throw Error('Worktree profile requires the original owned role agent generation');
   }
   if (!same(candidate.plugins,original.plugins)) {
@@ -1341,6 +1360,8 @@ function initialWorktreeProfile(root, request, mode) {
   } : {};
   install(target,source,original.flavor,selections,{...tracked,[INITIAL_WORKTREE_PROFILE]:isolated,recoverPending:false,
    recoverPluginPending:false,sharedRuntime:usesSharedWorkflow(original),hiddenInstall:original.hidden_install,
+   // The worktree carries the recorded standing role choices of the original checkout.
+   agentSettings:original.agent_settings??{},
    sealInitialRuntime:request.runtime_receipt&&request.owner&&isolated
     ? journal=>{sealedRuntime=sealInitialWorktreeRuntime(target,registration,request.owner,journal);}
     : undefined,
@@ -1675,6 +1696,22 @@ function updateDevelopmentPolicy(root,source,update) {
   return c.json(config)===c.json(next)?raw:development.encode(next);
  }});
 }
+// A standing role model choice rewrites only owned role agents and the receipt, in one owned transaction.
+function updateRoleAgents(root,source,settings){
+ const p=receipt(root,true);
+ if(!p.agents||!Object.keys(p.agents).length)throw Error('No owned Claude Code role agents are installed');
+ const selections=Object.entries(p.destinations).map(([rel,d])=>({rel,provider:d.provider,name:d.name}));
+ const before=verify(root,source);
+ const result=install(root,source,p.flavor,selections,{bridges:Object.keys(p.bridges||{}),recoverPluginPending:false,
+  agentSettings:settings,guardPlan:planned=>{
+   if(receipt(root,true).identity!==before.identity)throw Error('Installation changed during role agent preparation; retry against current state');
+   const allowed=new Set([PROFILE,...Object.keys(before.agents)]);
+   const other=planned.delta.filter(rel=>!allowed.has(rel));
+   if(other.length)throw Error('Role agent update requires a current installation; refresh first: '+other.join(', '));
+  }});
+ return {action:result.delta.length?'updated':'unchanged',changed:result.delta.filter(rel=>rel!==PROFILE),
+  agent_settings:result.profile.agent_settings||{}};
+}
 function restoreGeneration(root,{sealJournal,operation,legacy}={}){
  const p=receipt(root,true);verifyOwned(root,p);if(hasActiveOperation(root))throw Error('Stop the active controller before rollback');
  const last=c.readJson(root,INSTALL+'/.last-transaction.json',null);if(!last)throw Error('No retained generation for rollback');
@@ -1769,7 +1806,14 @@ function localMain(root,source,args){
     throw Error('Select one exact --operation-id=OP-… for --recover');
    args=args.filter(arg=>!arg.startsWith('--operation-id='));
   }
-  if(args.some(a=>!['--refresh-profile','--regenerate-agents','--dry-run','--verify','--recover','--rollback','--rebind'].includes(a)))throw Error('Usage: manager.js --refresh-profile [--dry-run] | --regenerate-agents [--dry-run] | --verify | --recover [--operation-id=OP-…] | --rollback | --rebind | lock-api <target> [--file <path>] [--baseline <ref>] | unlock-api <target|--all>');
+  if(args.length===1&&args[0]==='--role-agents'){
+   const raw=fs.readFileSync(0,'utf8');
+   if(Buffer.byteLength(raw)>64*1024)throw Error('Role agent settings exceed the limit');
+   const input=JSON.parse(raw);
+   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).join()!=='settings')throw Error('Expected {"settings":{...}} on stdin');
+   console.log(c.json(updateRoleAgents(root,source,input.settings)));return 0;
+  }
+  if(args.some(a=>!['--refresh-profile','--regenerate-agents','--dry-run','--verify','--recover','--rollback','--rebind'].includes(a)))throw Error('Usage: manager.js --refresh-profile [--dry-run] | --regenerate-agents [--dry-run] | --role-agents < settings.json | --verify | --recover [--operation-id=OP-…] | --rollback | --rebind | lock-api <target> [--file <path>] [--baseline <ref>] | unlock-api <target|--all>');
   const operations=args.filter(a=>a!=='--dry-run');
   if(operations.length!==1||args.filter(a=>a==='--dry-run').length>1||args.includes('--dry-run')&&!['--refresh-profile','--regenerate-agents'].includes(operations[0]))throw Error('Select exactly one manager operation; --dry-run applies only to --refresh-profile or --regenerate-agents');
   if(args.includes('--regenerate-agents')){console.log(c.json(regenerateAgents(root,source,args.includes('--dry-run'))));return 0;}
@@ -1785,4 +1829,4 @@ function localMain(root,source,args){
   const result=refresh(root,source,args.includes('--dry-run'));console.log(c.json({action:result.action,changed:result.delta,facts:result.profile.facts,gaps:result.profile.gaps,operation_id:result.operation_id,navigation_refresh:result.navigation_refresh}));return 0;
  }catch(error){console.error(error.message);if(error.operation_id)console.error('Setup operation '+error.operation_id);return 2;}
 }
-module.exports={INSTALL,PROFILE,withUpdatePermit,legacyWorktreeOptions,filesAt,treeHash,receipt,verifyOwned,bridgeBlock,transactionPaths,recover,transaction,locked,queueRoot,workflowState,withdrawnRun,hasActiveOperation,readHookRecords,pendingHookOperation,stoppedWorkflow,plan,install,guardedInstallOperation,guardedMissingDestination,initialWorktreeProfile,inheritedProfileConflict,inheritedProfilePreflight,verify,verifyHiddenInstall,verifyTaskGroupingProfile,uninstall,refresh,maintainDeliveredProfile,maintainCompatibleWorktreeProfile,rollback,resumeRollback,rebind,localMain,updateDevelopmentPolicy};
+module.exports={INSTALL,PROFILE,withUpdatePermit,legacyWorktreeOptions,filesAt,treeHash,receipt,verifyOwned,bridgeBlock,transactionPaths,recover,transaction,locked,queueRoot,workflowState,withdrawnRun,hasActiveOperation,readHookRecords,pendingHookOperation,stoppedWorkflow,plan,install,guardedInstallOperation,guardedMissingDestination,initialWorktreeProfile,inheritedProfileConflict,inheritedProfilePreflight,verify,verifyHiddenInstall,verifyTaskGroupingProfile,uninstall,refresh,maintainDeliveredProfile,maintainCompatibleWorktreeProfile,rollback,resumeRollback,rebind,localMain,updateDevelopmentPolicy,updateRoleAgents};

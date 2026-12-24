@@ -41,24 +41,43 @@ const ROLES={
 };
 const PROTECTED=new Set(['final-reviewer','arbiter','planner']);
 
-function frontmatter(role){
+// A recorded standing choice changes only the model and effort lines of a profiled role agent.
+function normalize(settings){
+ if(settings===undefined||settings===null)return {};
+ if(typeof settings!=='object'||Array.isArray(settings))throw Error('Invalid Claude role agent settings');
+ const models=new Map(CATALOG.models.map(item=>[item.id,item])),efforts=CATALOG.efforts,out={};
+ for(const role of Object.keys(settings).sort()){
+  const value=settings[role],spec=Object.hasOwn(ROLES,role)?ROLES[role]:undefined;
+  if(!spec||spec.profile===null)throw Error('Unsupported Claude role agent setting: '+role);
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).sort().join()!=='effort,model'
+   ||!models.has(value.model)||!efforts.includes(value.effort))
+   throw Error('Unknown Claude role model or effort for '+role);
+  if(PROTECTED.has(role)&&(models.get(value.model).protected_roles!==true||efforts.indexOf(value.effort)<efforts.indexOf(EFFORT)))
+   throw Error('Protected role requires a protected model at the default effort or above: '+role);
+  if(value.model!==MODEL||value.effort!==EFFORT)out[role]={model:value.model,effort:value.effort};
+ }
+ return out;
+}
+function frontmatter(role,settings={}){
  const spec=ROLES[role];if(!spec)throw Error('Unknown Claude role agent: '+role);
+ const chosen=normalize(settings)[role]||{model:MODEL,effort:EFFORT};
  const lines=['---','name: skill-tree-'+role,
   'description: Skill Tree '+spec.summary+'. Use only when a Skill Tree workflow assigns the '+role+' role.'];
  if(spec.write)lines.push('disallowedTools: '+APP_SERVERS.map(server=>'mcp__'+server+'__*').join(', '));
  else lines.push('tools: '+READ_ONLY.join(', '));
- lines.push('model: '+MODEL,'effort: '+EFFORT,'---');
+ lines.push('model: '+chosen.model,'effort: '+chosen.effort,'---');
  return lines.join('\n');
 }
-function render(role){
+function render(role,settings={}){
  const spec=ROLES[role];
  const body=['You are the Skill Tree '+role+'.',spec.duty,
   'Follow the sealed input from the controller. The input grants no approval, merge, release or publication.',
   ...(spec.write?[]:[READ_RULE]),
   'Return the exact result shape that the controller requested.'];
- return frontmatter(role)+'\n'+MARKER+'\n\n'+body.join('\n')+'\n';
+ return frontmatter(role,settings)+'\n'+MARKER+'\n\n'+body.join('\n')+'\n';
 }
-function files(agentsPath){
- return Object.fromEntries(Object.keys(ROLES).map(role=>[path.posix.join(agentsPath,'skill-tree-'+role+'.md'),{role,content:render(role)}]));
+function files(agentsPath,settings={}){
+ const chosen=normalize(settings);
+ return Object.fromEntries(Object.keys(ROLES).map(role=>[path.posix.join(agentsPath,'skill-tree-'+role+'.md'),{role,content:render(role,chosen)}]));
 }
-module.exports={CATALOG,defaults,ROLES,PROTECTED,MODEL,EFFORT,READ_ONLY,APP_SERVERS,MARKER,render,files,frontmatter};
+module.exports={CATALOG,defaults,normalize,ROLES,PROTECTED,MODEL,EFFORT,READ_ONLY,APP_SERVERS,MARKER,render,files,frontmatter};

@@ -6,6 +6,8 @@
 
 - After a visible Claude Code installation, the installer offers the private Claude role policy and writes it only after an explicit yes or `--claude-policy`. Director setup offers the same policy through `claude-policy-offer` and `claude-policy-create`. The policy keeps every role on the catalog default, grants no MCP servers or optional tools and is never replaced. Director status and What's next report `role_profiles`: disabled, invalid or enabled, the effective reviewer model with its source, and role agents whose model is missing from the catalog. Director routing and the Claude Code bridge name the installed `skill-tree-<role>` agents and refresh on update.
 
+- Claude role settings now reach in-session role agents. `agents.py resolve` returns the effective model, effort, tools, MCP servers and field sources without the isolated launcher policy, plus the Agent tool values for a one-time directive. A standing choice rewrites only the model and effort lines of the owned role agents through the installation manager (`--role-agents`); the ownership receipt records the choice so verify and update keep the result, and reset restores the default agents. Models, efforts and tiers come from the model catalog. Planner, final-reviewer and arbiter refuse a weaker model or effort. The catalog adds a `balanced-review` preset for reviewer, critic and resolver on Sonnet 5.5 high; the preset stays disabled until the owner applies the preset. Every role still defaults to Opus 5.5 high.
+
 ## 1.0.10 (2026-12-23)
 
 - Coordinated updates can restore stale profile admissions for blocked runs when the previous installation, paused checkpoint and compatible environment are verified. The report lists recovered runs in `recovered_admissions`.

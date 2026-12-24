@@ -12,8 +12,8 @@ PROGRAM = """
 import json, sys
 sys.path.insert(0,sys.argv[1])
 from preferences import Preferences
-from profiles import request, OPUS, SONNET
-policy = dict(defaults=dict(model=OPUS, effort='high', mcp=[], tools=[]), mcp=['docs'])
+from profiles import DEFAULT, request
+policy = dict(defaults=dict(model=DEFAULT['model'], effort='high', mcp=[], tools=[]), mcp=['docs'])
 d = json.load(sys.stdin)
 req = request(d['request'])
 prefs = Preferences(sys.argv[2])

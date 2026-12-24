@@ -1,0 +1,17 @@
+{
+  "changed_paths": [
+    ".skill-tree/config/resource-map.json"
+  ],
+  "checks_sha256": "4f165deae85a15c01e5880b155f4d9c5ef962009dfc3c7ebbc44ff0073e9e1fa",
+  "review": "Uncovered D3 sources reviewed against the task commit. Unchanged since that commit: 6. Changed later: 1. Every changed path belongs to the task \"Apply Claude role model and effort settings to in-session roles\" or is a generated copy refreshed by npm run sync: setup-policy.py reads the catalog through profiles.py, reports the in-session reviewer and stale role agents, the Director runtime copies gain agents.py, the catalog gains tiers and a disabled preset and the guide documents the in-session route. The accepted D3 checks rerun on the current sources.",
+  "sources": {
+    ".skill-tree/common/references/director-workflow.md": "ebd800381fe5ebee39cf454cb2460fe6e98c37cbdfda8ac5f671f4ece215b445",
+    ".skill-tree/config/resource-map.json": "b69cedae2d2c000014ef529c9cbb22270a91a541ed5af228e52e04c371d02b90",
+    ".skill-tree/src/claude/launch.py": "d6deeaf70d164387d65fe888ec5f6b401acdc3dcea312c6de63b6e8e34e787fc",
+    ".skill-tree/templates/operations.json": "bac8c10fe2c019229a9d383614bc992e22e58186067d44aa28e3689fa2b7ddc2",
+    ".skill-tree/tests/test-claude-role-setup.py": "ee9dd16712d6310c750b7408c2b7d6350ab1def4b6aeca87cbf05a0c392b2515",
+    ".skill-tree/tests/test-director-installation.js": "398650b54e6674bf52438c4ffa39913cc1939e647bffe22f3c96e9e341432e1d",
+    ".skill-tree/tests/test-director-status.py": "53fe7f345544ed5840c92536f373a02c81ccbd8323c37bb66ebe3eb02d939c03"
+  },
+  "task_id": "T-4b85c4ed-7ea9-56c0-bd79-f01d97a9f2cc"
+}

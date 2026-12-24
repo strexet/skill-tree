@@ -1,14 +1,16 @@
 {
-  "changed_paths": [],
-  "checks_sha256": "5b7311a80061b84fe395fd75c4847be5c0a79e1a12fd5e3f16e250dd64c46cd5",
-  "review": "Uncovered D1 sources reviewed against the D1 commit. Unchanged since that commit: 6. Changed by the later task \"Make Claude role profiles visible and available after setup\": 0. Every changed path is a generated skill copy refreshed by npm run sync (owned resource digests and Director runtime copies for setup-policy.py, the Claude runtime modules and the model catalog); D1 role agent behavior in those copies is unchanged and covered by the accepted D1 checks.",
+  "changed_paths": [
+    ".skill-tree/config/claude-models.json"
+  ],
+  "checks_sha256": "d5e882d1d19e5fbfb53b5a699c4fb35e36a8ade68522c5b87a178ec90755ee90",
+  "review": "Uncovered D1 sources reviewed against the task commit. Unchanged since that commit: 5. Changed later: 1. Every changed path belongs to the task \"Apply Claude role model and effort settings to in-session roles\" or is a generated copy refreshed by npm run sync: role-agents.js and installation.js gain recorded agent_settings with unchanged default output, the catalog gains tiers and a disabled preset, the Director runtime copies gain agents.py, and the Claude runtime copies follow. Default role agents stay byte-identical and the accepted D1 checks rerun on the current sources.",
   "sources": {
     ".skill-tree/common/references/decision-governance.md": "c6017e08eea80d63fd7a416887fe01638f9b3a4fca546d1d1f2fffecc183ea13",
     ".skill-tree/common/references/pr-review-cycle.md": "39891b111d5405242874dd7b0fd7e85194b26dd0525055b611d0e1ba03b13384",
     ".skill-tree/common/scripts/director-package-update.py": "d83695bbd72a1902532624c2b72292b2648a38188f852554c95fd96bbad11795",
     ".skill-tree/common/scripts/run-workspaces.py": "a3472ff2f1e47893af9c8a53c2c97d8deb17e8fd899057ebc5584a772c47c838",
     ".skill-tree/common/scripts/workflow-state.py": "8ba8834bab566951a4dde96870b9971c453cc8d26572521634643e22349cf4b8",
-    ".skill-tree/config/claude-models.json": "5d1242cbf323ba76446f1363c3f1b3bdc89214ca8428745c89607412bf364ef7"
+    ".skill-tree/config/claude-models.json": "3343db3186baeb6bd2b86969f2ce3823edf0556eb85419622d0da1b2a74f3d06"
   },
   "task_id": "T-a636472c-106b-588c-9fca-e47d1eb47430"
 }
