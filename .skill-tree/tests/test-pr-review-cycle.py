@@ -251,6 +251,263 @@ class ReviewCycleTests(IsolatedGitFixture):
         ready=pr.reviewed(retargeted,self.snapshot,self.review())
         with self.assertRaisesRegex(pr.ReviewError,'authorization for the current target'):
             pr.merge_gate(ready,self.snapshot)
+    def run_retarget_publication_fixture(self):
+        run_id = 'WR-00000000-0000-4000-8000-000000000001'
+        publication_id = 'a'*32
+        relative = '.skill-tree/history/publications/pub-'+publication_id+'.json'
+        original = deepcopy(self.record)
+        original['publication_id'] = publication_id
+        original['final_qualification'] = {'run_id':run_id,'target_branch':'develop','owner_instruction_sha256':'d'*64}
+        original.update(status='pr-ready', review={'head':self.snapshot['head']},
+                        inspection={'head':self.snapshot['head']}, ci={'head':self.snapshot['head']},
+                        merge_boundary={'head':self.snapshot['head']},local_target_sync={'status':'stale'},
+                        final_validation={'phase':'ready','code_review':{'head':self.snapshot['head']},
+                                          'attempts':{},'coverage':{'head':self.snapshot['head']}},
+                        findings={'old':{'status':'verified-fixed','verified_head':self.snapshot['head'],
+                                         'verification_evidence':['fixture']}})
+        raw = (json.dumps(original,sort_keys=True,indent=2)+'\n').encode()
+        original_sha = hashlib.sha256(raw).hexdigest()
+        grant = {'pr':True,'merge':False,'target_branch':'release/example',
+                 'owner_instruction':'Authorize delivery on release/example.',
+                 'owner_evidence':{'kind':'owner-message','reference':'fixture-effect-approval'}}
+        workspace = {'branch':self.snapshot['source_branch'],'repo_id':self.snapshot['repo_id'],
+                     'remote':self.snapshot['remote'],'remote_id':self.snapshot.get('remote_id'),
+                     'base_branch':'develop','base_commit':self.snapshot['base_oid']}
+        run = {'id':run_id,'workspace':workspace,'delivery':{'publication':relative,'pr':original['pr'],
+                    'authorization':deepcopy(original['authorization']),
+                    'final_qualification':deepcopy(original['final_qualification'])}}
+        receipt = {'run_id':run_id,'effect_authorization':grant,'preview':{
+            'run_id':run_id,'source_head':self.snapshot['head'],
+            'old_target':{'branch':'develop','oid':self.snapshot['base_oid']},
+            'new_target':{'branch':'release/example','oid':'e'*40},
+            'repository':{key:workspace[key] for key in ('branch','repo_id','remote','remote_id')},
+            'publication':{relative:{'sha256':original_sha,'identity':deepcopy(original['identity']),
+                                     'publication':publication_id,'status':original['status'],'pr':original['pr']}}}}
+        updated = {**deepcopy(self.snapshot),'target_branch':'release/example','base_oid':'e'*40}
+        return run, receipt, original, updated
+
+    def test_publication_retarget_invalidates_target_specific_evidence(self):
+        _, _, original, updated = self.run_retarget_publication_fixture()
+        selected = pr.parameters('feature/example',{'target_branch':'release/example'})
+        result = pr.reconcile(original,updated,retarget=selected)
+        self.assertNotIn('local_target_sync',result)
+        self.assertNotIn('merge_boundary',result)
+        self.assertEqual(result['retarget_history'][-1]['prior']['local_target_sync'],original['local_target_sync'])
+
+    def test_run_retarget_preserves_open_pr_and_review_history(self):
+        run, receipt, original, updated = self.run_retarget_publication_fixture()
+        saved_run, saved_record = deepcopy(run), deepcopy(original)
+        # GitHub reports a test-merge OID even for an OPEN PR. That is not delivery.
+        updated['merge_commit']='f'*40
+        result = pr.reconcile_run_retarget_publication(None,run,receipt,updated,original)
+        self.assertNotIn('merge_commit',result)
+        self.assertFalse(result['order_completed'])
+        self.assertEqual(result['pr'],original['pr'])
+        self.assertEqual(result['publication_id'],original['publication_id'])
+        self.assertEqual(result['authorization_history'],[original['authorization']])
+        self.assertEqual(result['authorization']['target_branch'],updated['target_branch'])
+        self.assertFalse(result['authorization']['merge'])
+        self.assertEqual(result['final_qualification']['target_branch'],updated['target_branch'])
+        self.assertEqual(result['status'],'pr-review-in-progress')
+        for key in ('review','inspection','ci','merge_boundary','local_target_sync'):
+            self.assertNotIn(key,result)
+            self.assertEqual(result['retarget_history'][-1]['prior'][key],original[key])
+        self.assertEqual(result['findings']['old']['status'],'open')
+        self.assertEqual(result['retarget_history'][-1]['prior']['findings'],original['findings'])
+        self.assertEqual(result['retarget_history'][-1]['prior']['final_qualification'],original['final_qualification'])
+        self.assertNotIn('final_validation',result)
+        self.assertEqual(result['retarget_history'][-1]['prior']['final_validation'],original['final_validation'])
+        self.assertEqual(run,saved_run); self.assertEqual(original,saved_record)
+
+    def test_run_retarget_reads_exact_open_provider_snapshot_and_diff(self):
+        run, receipt, original, updated = self.run_retarget_publication_fixture()
+        policy = {'host':'github.com','repository':'fixture/project','target_branch':'release/example',
+                  'reference':'fixture target protection','required_check_names':['tests'],'approvals_required':True}
+        with patch.object(pr,'handoff_provider_scope',return_value=('github.com','fixture/project','fixture/project',True)), \
+             patch.object(pr,'GitHub') as github, \
+             patch.object(pr,'existing_source_files',return_value=['src/main.py']) as paths, \
+             patch.object(pr.ws,'retarget_local_ancestor',return_value=True):
+            provider = github.return_value
+            provider.snapshot.return_value = updated
+            result = pr.observe_run_retarget_publication(Path('.'),run,receipt,original,policy)
+            self.assertEqual(result,updated)
+            github.assert_called_once_with(Path('.'),'fixture/project','fixture/project',host='github.com')
+            args, kw = provider.snapshot.call_args
+            self.assertEqual(args[0],original['pr']['number'])
+            self.assertEqual(args[1],pr.identity(updated))
+            self.assertEqual(args[2]['required_check_names'],['tests'])
+            self.assertEqual(kw,{'expected_pr':original['pr'],'same_repository_required':True,'inspect_current':True})
+            paths.assert_called_once_with({'path':'.'},pr.identity(updated))
+            paths.return_value=['wrong-file']
+            with self.assertRaisesRegex(pr.ReviewError,'provider diff'):
+                pr.observe_run_retarget_publication(Path('.'),run,receipt,original,policy)
+            provider.snapshot.return_value={**updated,'state':'MERGED'}
+            with self.assertRaisesRegex(pr.ReviewError,'same open PR'):
+                pr.observe_run_retarget_publication(Path('.'),run,receipt,original,policy)
+            with self.assertRaises(pr.ReviewError):
+                pr.observe_run_retarget_publication(Path('.'),run,receipt,original,{**policy,'target_branch':'develop'})
+
+    def test_run_retarget_provider_diff_accepts_actual_renamed_filename(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            def git(*args):
+                return subprocess.check_output(['git',*args],cwd=root,text=True).strip()
+            git('init','-b','develop')
+            git('config','user.name','Retarget fixture'); git('config','user.email','fixture@example.invalid')
+            (root/'original.py').write_text('fixture = True\n')
+            git('add','original.py'); git('commit','-m','Original target')
+            old=git('rev-parse','HEAD')
+            git('checkout','-b','release/example'); git('commit','--allow-empty','-m','New target')
+            new=git('rev-parse','HEAD')
+            git('checkout','-b','feature/example'); git('mv','original.py','renamed.py')
+            git('commit','-m','Rename original'); head=git('rev-parse','HEAD')
+            self.snapshot.update(head=head,base_oid=old,changed_files=['renamed.py'])
+            self.record=pr.new_record(self.snapshot,self.params)
+            run, receipt, original, updated = self.run_retarget_publication_fixture()
+            receipt['preview']['new_target']['oid']=new
+            updated['base_oid']=new
+            policy={'host':'github.com','repository':'fixture/project','target_branch':'release/example',
+                    'reference':'fixture target protection','required_check_names':['tests'],'approvals_required':True}
+            with patch.object(pr,'handoff_provider_scope',return_value=('github.com','fixture/project','fixture/project',True)), \
+                 patch.object(pr,'GitHub') as github:
+                github.return_value.snapshot.return_value=updated
+                self.assertEqual(pr.observe_run_retarget_publication(root,run,receipt,original,policy),updated)
+                github.return_value.snapshot.return_value={**updated,'changed_files':['original.py']}
+                with self.assertRaisesRegex(pr.ReviewError,'provider diff'):
+                    pr.observe_run_retarget_publication(root,run,receipt,original,policy)
+
+    def test_run_retarget_provider_reads_exact_verified_descendant(self):
+        run, receipt, original, updated = self.run_retarget_publication_fixture()
+        candidate='c'*40
+        updated['head']=candidate
+        policy={'host':'github.com','repository':'fixture/project','target_branch':'release/example',
+                'reference':'fixture target protection','required_check_names':['tests'],'approvals_required':True}
+        with patch.object(pr,'handoff_provider_scope',return_value=('github.com','fixture/project','fixture/project',True)), \
+             patch.object(pr,'GitHub') as github, \
+             patch.object(pr,'existing_source_files',return_value=['src/main.py']), \
+             patch.object(pr.ws,'retarget_local_ancestor',return_value=True):
+            github.return_value.snapshot.return_value=updated
+            result=pr.observe_run_retarget_publication(Path('.'),run,receipt,original,policy,candidate_head=candidate)
+            self.assertEqual(result['head'],candidate)
+            self.assertEqual(github.return_value.snapshot.call_args.args[1]['head'],candidate)
+            self.assertEqual(original['identity']['head'],receipt['preview']['source_head'])
+            github.return_value.snapshot.return_value={**updated,'head':original['identity']['head']}
+            with self.assertRaisesRegex(pr.ReviewError,'same open PR'):
+                pr.observe_run_retarget_publication(Path('.'),run,receipt,original,policy,candidate_head=candidate)
+
+    def test_run_retarget_same_branch_refresh_appends_independent_history(self):
+        run, receipt, original, snapshot = self.run_retarget_publication_fixture()
+        previous=pr.reconcile_run_retarget_publication(None,run,receipt,snapshot,original)
+        previous.update(ci='passed',local_target_sync={'status':'stale'},review={'key':'stale'})
+        before=deepcopy(previous)
+        refreshed=deepcopy(receipt)
+        current_base='f'*40
+        refreshed['preview'].update(old_target=deepcopy(receipt['preview']['new_target']),
+            new_target={'branch':'release/example','oid':current_base},refresh_current_target=True)
+        refreshed['effect_authorization']['owner_instruction']='Authorize exact refreshed target base.'
+        relative=run['delivery']['publication']
+        raw=(json.dumps(previous,sort_keys=True,indent=2)+'\n').encode()
+        refreshed['preview']['publication'][relative].update(sha256=hashlib.sha256(raw).hexdigest(),
+            status=previous['status'],identity=deepcopy(previous['identity']))
+        result=pr.reconcile_run_retarget_publication(None,run,refreshed,{**snapshot,'base_oid':current_base},previous)
+        self.assertEqual(len(result['retarget_history']),2)
+        self.assertEqual(result['retarget_history'][0],before['retarget_history'][0])
+        self.assertEqual(result['retarget_history'][1]['prior']['identity'],before['identity'])
+        self.assertEqual(result['authorization_history'],before['authorization_history']+[before['authorization']])
+        self.assertNotEqual(result['authorization'],before['authorization'])
+        for key in ('ci','review','local_target_sync'):
+            self.assertNotIn(key,result)
+            self.assertEqual(result['retarget_history'][-1]['prior'][key],before[key])
+        self.assertEqual(previous,before)
+
+    def test_removed_historical_retarget_does_not_claim_reused_source(self):
+        run, receipt, original, updated = self.run_retarget_publication_fixture()
+        run.update(phase='completed',workspace_state='removed')
+        run['delivery'].update(implementation='completed',status='merged',order_completed=True,
+                               merge_commit='d'*40,worktree_cleanup={'status':'completed'})
+        record=pr.new_record(updated,pr.parameters('feature/example',{'target_branch':'release/example'}))
+        with patch.object(pr.ws,'verified_retarget_receipt',return_value=receipt), \
+             patch.object(pr.ws,'runtime',return_value={'worktrees':{}}), \
+             patch.object(pr.ws,'delivery_finished',return_value=True):
+            self.assertIsNone(pr.matching_publication_run({'runs':{run['id']:run}},Path('.'),Path('.'),record,
+                                                          'different-publication'))
+
+    def test_historical_retarget_merge_reaches_new_launch_on_different_branch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary).resolve()
+            def git(*args):return subprocess.check_output(['git',*args],cwd=root,text=True).strip()
+            git('init','-b','release/example');git('config','user.name','History fixture');git('config','user.email','fixture@example.invalid')
+            (root/'source.py').write_text('before\n');git('add','source.py');git('commit','-m','Target')
+            base=git('rev-parse','HEAD');git('checkout','-b','feature/example')
+            (root/'source.py').write_text('after\n');git('commit','-am','Accepted source')
+            source=git('rev-parse','HEAD');git('checkout','release/example');git('merge','--no-ff','--no-edit','feature/example')
+            merge=git('rev-parse','HEAD');git('checkout','-b','next-launch');git('commit','--allow-empty','-m','New launch')
+            new_base=git('rev-parse','HEAD')
+            self.snapshot.update(head=source,base_oid=base);self.record=pr.new_record(self.snapshot,self.params)
+            prior, receipt, original, snapshot=self.run_retarget_publication_fixture()
+            key=pr.digest({k:self.snapshot[k] for k in ('repo_id','remote','source_branch','target_branch')})[:32]
+            relative='.skill-tree/history/publications/pub-'+key+'.json'
+            old_relative=prior['delivery']['publication'];prior['delivery']['publication']=relative
+            original['publication_id']=key
+            frozen=receipt['preview']['publication'].pop(old_relative)
+            frozen.update(publication=key,sha256=hashlib.sha256((json.dumps(original,sort_keys=True,indent=2)+'\n').encode()).hexdigest())
+            receipt['preview']['publication'][relative]=frozen
+            receipt['preview']['new_target']['oid']=base;receipt['effect_authorization']['merge']=True
+            snapshot['base_oid']=base
+            resolved=pr.reconcile_run_retarget_publication(None,prior,receipt,snapshot,original)
+            relative=prior['delivery']['publication'];request={'operation':'merge','number':resolved['pr']['number']}
+            sync={'status':'synchronized','target_branch':'release/example','merge_commit':merge,'remote_head':merge,'local_head':merge}
+            resolved.update(status='merged',merge_commit=merge,local_target_sync=sync,order_completed=True)
+            resolved['operations']['merge']={'state':'confirmed','request_digest':pr.digest(request),
+                'retarget_merge_request':request,'result':{'merged':True,'sha':merge},
+                'reviewed_pair':{'head':source,'base_oid':base,'target_branch':'release/example'}}
+            prior.update(phase='completed',workspace_state='removed')
+            prior['delivery'].update(implementation='completed',status='merged',order_completed=True,
+                merge_commit=merge,local_target_sync=sync)
+            new={'id':'WR-00000000-0000-4000-8000-000000000002','workspace':{**prior['workspace'],
+                'base_branch':'next-launch','base_commit':new_base},'delivery':{'publication':'not-requested'}}
+            registry={'runs':{prior['id']:prior,new['id']:new}}
+            proof={'target_branch':'release/example','target_oid':base,'source_head':source,'publication':relative}
+            store=SimpleNamespace(root=root,owned=lambda path:root/path)
+            with patch.object(pr.ws,'verified_retarget_receipt',return_value=receipt), \
+                 patch.object(pr.ws,'verified_retarget_reconciliation',return_value=proof), \
+                 patch.object(pr.ws,'effective_final_qualification',return_value=resolved['final_qualification']):
+                self.assertTrue(pr.prior_branch_delivery(store,registry,new,resolved,relative))
+                unrelated={**new,'workspace':{**new['workspace'],'base_commit':base}}
+                self.assertFalse(pr.prior_branch_delivery(store,registry,unrelated,resolved,relative))
+                changed=deepcopy(resolved);changed['authorization']=deepcopy(original['authorization'])
+                self.assertFalse(pr.prior_branch_delivery(store,registry,new,changed,relative))
+                # The carrier key originally belonged to develop. Reusing the
+                # same source branch against develop must not reopen that old
+                # now-release publication if its merge reaches the new launch.
+                collision_snapshot={**self.snapshot,'target_branch':'develop','head':new_base,'base_oid':new_base,
+                                    'pr':{'id':'PR_new','number':2,'url':'https://example.invalid/pr/2'}}
+                carrier=root/relative;carrier.parent.mkdir(parents=True)
+                carrier.write_text(json.dumps(resolved))
+                store.state=root/'state.json';store.state.write_text('{}');store.load=lambda:{'run_registry':registry}
+                with patch.object(pr.ws,'runtime',return_value={'worktrees':{new['id']:str(root)}}), \
+                     patch.object(pr.ws,'delivery_finished',return_value=True), \
+                     patch.object(pr.ws,'verified_retarget_receipt',side_effect=lambda root,run,**kw:receipt if run['id']==prior['id'] else None):
+                    selected=pr.select_publication(store,collision_snapshot,'init',{'instruction':'Start new owner PR','instruction_origin':'owner'})
+                    self.assertEqual(selected,pr.digest({'successor_of':key})[:32])
+                    new['workspace']['base_commit']=base
+                    with self.assertRaisesRegex(pr.ReviewError,'series identity conflict'):
+                        pr.select_publication(store,collision_snapshot,'init',{'instruction':'Start new owner PR','instruction_origin':'owner'})
+
+    def test_run_retarget_refuses_stale_or_conflicting_publication(self):
+        run, receipt, original, updated = self.run_retarget_publication_fixture()
+        for altered in ({'state':'CLOSED'}, {'state':'MERGED'}, {'base_oid':'f'*40},
+                        {'head':'f'*40}, {'target_branch':'develop'}, {'pr':{'id':'foreign'}},
+                        {'checks_known':False}):
+            with self.subTest(altered=altered), self.assertRaises(pr.ReviewError):
+                pr.reconcile_run_retarget_publication(None,run,receipt,{**updated,**altered},original)
+        for altered in ({'scope_extensions':[{}]}, {'operations':{'prepared':{'state':'prepared'}}}):
+            with self.subTest(altered=altered), self.assertRaises(pr.ReviewError):
+                pr.reconcile_run_retarget_publication(None,run,receipt,updated,{**original,**altered})
+        unapproved = deepcopy(receipt); unapproved['effect_authorization']['pr']=False
+        with self.assertRaises(pr.ReviewError):
+            pr.reconcile_run_retarget_publication(None,run,unapproved,updated,original)
+
     def test_merge_gate_requires_direct_owner_authorization_origin(self):
         self.snapshot.update({'approved':True,'approvals_required':False})
         for authorization in [{'pr':False,'merge':True,'origin':'third-party'}, {'pr':True,'merge':True,'origin':'third-party'}]:
@@ -1058,9 +1315,15 @@ class SuccessivePublicationTests(IsolatedGitFixture):
                 'authorization': {'pr': False, 'merge': True, 'target_branch': 'main'},
                 'reviewed_source': reviewed}}
             registry = {'runs': {'fixture': run}}
+            def physical_git(path,*args):
+                self.assertEqual(path,source)
+                if args==('symbolic-ref','--quiet','--short','HEAD'):
+                    return 'develop'
+                self.assertEqual(args,('rev-parse','HEAD'))
+                return self.second['head']
             with (patch.object(pr.ws, 'runtime', return_value={'worktrees': {'fixture': str(source)}}),
                   patch.object(pr.ws, 'common_dir', return_value=self.root / '.git'),
-                  patch.object(pr.ws, 'git', side_effect=['develop', self.second['head']])):
+                  patch.object(pr.ws, 'git', side_effect=physical_git)):
                 record = {'identity': pr.identity(self.second), 'authorization': {'pr': True}}
                 self.assertIs(pr.matching_publication_run(registry, self.root, source, record,
                                                           carrier, attach=True), run)

@@ -10,7 +10,7 @@
     "references/pending-task-intake.md": "27690de0cad782bb71ba1a42d8d4e470cfa5644de545ccda82fc605e2870fd17",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "d536044273325ebbe175017855c3e720ca18b90e93b2297ca5769c51b23719af",
-    "references/run-workspaces.md": "99cf2bdba674dab79ac966854dfc3a695985e8e08e49497091e30a7bfdb0b763",
+    "references/run-workspaces.md": "ec566621f77a7d5f6ecc4f9aca14400efe2e256bfff6b738cb86bdd90513a2c8",
     "references/ugui-testing.md": "873c236f793ff3c9ece8f0d0346c5c48513e8220406fce216751571c58b79073",
     "references/unity-development.md": "49110c691d4493cd21e8c3ceb682053e3f975016be9879cd10836d9f4feaf371",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
@@ -22,10 +22,10 @@
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/decision-orchestration.py": "1747a973d44c4e716a48fed68bc5ebad6ab6c2facd037770eabb57c409f225e0",
     "scripts/inspect-unity-repository.py": "794230aca0f338a9d5a6ce7dd62df2016c9d13fb9622174429f9188225fb78e9",
-    "scripts/run-workspaces.py": "a3472ff2f1e47893af9c8a53c2c97d8deb17e8fd899057ebc5584a772c47c838",
+    "scripts/run-workspaces.py": "d32ee9d1b4782bbea475a3d49e8abc9738d3ef480ad38c4f2b6796ba79e1d781",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/whats-next.py": "f8fe4894730f77c13e07cb7386aac32453731cb2ab65fb9375c667b1103c8e3a",
-    "scripts/workflow-state.py": "a93c18f062cc31b47d1bee0eddbbdb317faeb6d6e971bc927d2dd9afe4ba4cbf"
+    "scripts/workflow-state.py": "ed4aee7b1f59d1e97cd5bc2eba874f0bc0641bfb0552cf89a56b0a769acb3e69"
   },
   "schema": 1
 }
