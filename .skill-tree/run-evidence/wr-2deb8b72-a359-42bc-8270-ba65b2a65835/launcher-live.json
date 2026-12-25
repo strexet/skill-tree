@@ -35,7 +35,7 @@
     "Read"
    ],
    "is_error": false,
-   "launcher_sha256": "8bfa90ce82dd296210ae607333f674224af5ab234116fd6cf8e0f696e6384ada",
+   "launcher_sha256": "623f5ef7932e8c45708767bbe861b809d74dab8dea6591b194c42861acf4d9fc",
    "num_turns": 2,
    "outcome": "verified",
    "permission_denials": [],
@@ -43,10 +43,10 @@
    "phase": "after",
    "read_dir_granted": true,
    "result_subtype": "success",
-   "stream_sha256": "2849d78bfed31d9f0a1589c41e3948f70b7bd6a2213a845fe5562b7adf1da482",
+   "stream_sha256": "83149048dfd9dd47d92910fae5c724a96d01800708f70f159249ad540af17e47",
    "target": ".skill-tree/src/claude/guide.md",
-   "total_cost_usd": 0.0039866,
-   "usd": 0.0039866,
+   "total_cost_usd": 0.0137678,
+   "usd": 0.0137678,
    "used": [
     "Read"
    ]
