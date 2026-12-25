@@ -2129,6 +2129,7 @@ def resource(store, payload):
     with store.lock():
         text=store.text()
         state=store.load(text)
+        require_retarget_reconciliation(state['active_run'],store.root,observe=store.owned)
         result=change_resource(state.get('run_registry'),state['active_run'],payload)
         store.save(text,state)
         return result
@@ -2246,12 +2247,139 @@ def requires_worktree_locator(run):
     return not delivery_finished(run) or bool(director_handoff)
 
 
+def retarget_digest(record):
+    return hashlib.sha256((json.dumps(record, ensure_ascii=False, indent=2, sort_keys=True)+'\n').encode()).hexdigest()
+
+
+def current_retarget_receipt(run):
+    """Verify the complete retained metadata transition chain before exposing any new target."""
+    delivery = run.get('delivery', {})
+    history = delivery.get('retarget_receipts')
+    current = delivery.get('retarget_current')
+    if history is None and current is None:
+        return None
+    if not isinstance(history, list) or not history or not isinstance(current, str):
+        raise RunError('The effective delivery target has no valid retarget receipt chain')
+    ws = run.get('workspace', {})
+    original = delivery.get('authorization', {})
+    previous, target = None, original.get('target_branch') or ws.get('base_branch')
+    for ordinal, receipt in enumerate(history, 1):
+        if not isinstance(receipt, dict):
+            raise RunError('Malformed run retarget receipt')
+        view = receipt.get('preview')
+        grant = receipt.get('effect_authorization')
+        approval = receipt.get('approval')
+        if (not isinstance(view, dict) or not isinstance(approval, dict)
+                or not isinstance(grant, dict)
+                or any(not isinstance(view.get(key), dict) for key in ('old_target','new_target','launch_base','repository'))
+                or any(not isinstance(view[key].get('branch'),str) or not view[key]['branch']
+                       or not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?', str(view[key].get('oid')))
+                       for key in ('old_target','new_target','launch_base'))
+                or not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?',str(view.get('source_head')))):
+            raise RunError('Malformed run retarget receipt')
+        if (type(receipt.get('schema')) is not int or receipt.get('schema') != 1 or receipt.get('run_id') != run.get('id')
+                or type(receipt.get('generation')) is not int or receipt.get('generation') != ordinal or receipt.get('previous_receipt_sha256') != previous
+                or view.get('run_id') != run.get('id') or view.get('previous_receipt_sha256') != previous
+                or view.get('old_target', {}).get('branch') != target
+                or view.get('launch_base') != {'branch':ws.get('base_branch'), 'oid':ws.get('base_commit')}
+                or view.get('repository') != {key:ws.get(key) for key in ('repo_id','remote','remote_id','branch')}
+                or view.get('launch_authorization') != original
+                or not isinstance(view.get('reason'), str) or not view['reason'].strip()
+                or not re.fullmatch('[a-f0-9]{64}', str(receipt.get('request_sha256')))
+                or approval.get('expected_preview_sha256') != retarget_digest(view)
+                or not isinstance(approval.get('owner_instruction'),str) or not approval['owner_instruction'].strip()
+                or not valid_retarget_owner_evidence(approval.get('owner_evidence'))
+                or not isinstance(grant, dict) or grant.get('target_branch') != view.get('new_target',{}).get('branch')
+                or type(grant.get('pr')) is not bool or type(grant.get('merge')) is not bool
+                or grant.get('merge') and (not grant.get('pr') or original.get('merge') is not True)
+                or grant.get('pr') and original.get('pr') is not True
+                or grant != view.get('effect_authorization')):
+            raise RunError('Run retarget receipt does not match the retained launch and explicit approval')
+        target = grant['target_branch']
+        if not isinstance(target,str) or not target or target in (ws.get('branch'),view['old_target']['branch']):
+            raise RunError('Malformed effective delivery target')
+        if (grant.get('pr') or grant.get('merge')) and (
+                not isinstance(grant.get('owner_instruction'),str) or not grant['owner_instruction'].strip()
+                or not valid_retarget_owner_evidence(grant.get('owner_evidence'))
+                or grant['owner_evidence'] == approval['owner_evidence']):
+            raise RunError('The effective delivery target lacks its separate owner effect grant')
+        previous = retarget_digest(receipt)
+    if current != previous:
+        raise RunError('The effective delivery target does not match the current retarget receipt')
+    return history[-1]
+
+
+def valid_retarget_owner_evidence(value):
+    return (isinstance(value,dict) and set(value) == {'kind','reference'}
+            and isinstance(value['kind'],str) and value['kind'] in {'owner-message','submitted-answer'}
+            and isinstance(value['reference'],str) and bool(value['reference'].strip()))
+
+
+def retarget_directory(run_id):
+    if not isinstance(run_id,str) or not re.fullmatch(r'WR-[a-f0-9-]{36}',run_id):
+        raise RunError('Select the exact registered run for retarget history')
+    return '.skill-tree/history/run-retargets/'+run_id.lower()
+
+
+def retarget_receipt_path(receipt):
+    return retarget_directory(receipt['run_id'])+'/rt-'+retarget_digest(receipt)+'.json'
+
+
+def verified_retarget_receipt(root, run, *, observe=None):
+    """Check only the selected run's independent immutable receipt namespace."""
+    current = current_retarget_receipt(run)
+    if not re.fullmatch(r'WR-[a-f0-9-]{36}',str(run.get('id'))):
+        if current:raise RunError('Select the exact registered run for retarget history')
+        return None
+    root=Path(root)
+    directory_name=retarget_directory(run['id'])
+    for relative in ('.skill-tree','.skill-tree/history','.skill-tree/history/run-retargets',directory_name):
+        if (root/relative).is_symlink():raise RunError('Run retarget history cannot be redirected')
+    directory=root/directory_name
+    expected={retarget_receipt_path(receipt):retarget_digest(receipt)
+              for receipt in run.get('delivery',{}).get('retarget_receipts',[])}
+    def path_for(relative):
+        return observe(relative) if observe else root/relative
+    for relative, expected_hash in expected.items():
+        path=path_for(relative)
+        if path.is_symlink() or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest()!=expected_hash:
+            raise RunError('The immutable run retarget receipt is missing or changed')
+    if directory.exists() and not directory.is_dir():raise RunError('Malformed selected run retarget history')
+    for path in directory.glob('rt-*.json'):
+        relative=path.relative_to(root).as_posix()
+        if relative not in expected:
+            path_for(relative)
+            raise RunError('The selected run has an unlinked immutable retarget receipt')
+    return current
+
+
+def effective_delivery_authorization(run):
+    receipt = current_retarget_receipt(run)
+    return deepcopy(receipt['effect_authorization'] if receipt else run.get('delivery',{}).get('authorization',{}))
+
+
+def effective_delivery_target(run):
+    receipt = current_retarget_receipt(run)
+    return (receipt['preview']['new_target']['branch'] if receipt else
+            run.get('delivery',{}).get('authorization',{}).get('target_branch') or run.get('workspace',{}).get('base_branch'))
+
+
+def require_retarget_reconciliation(run, root=None, *, observe=None):
+    if not run:return
+    receipt = verified_retarget_receipt(root,run,observe=observe) if root is not None else current_retarget_receipt(run)
+    # The guarded transition itself supplies no proof of reconciliation. A
+    # subsequent consumer must verify the exact current receipt and its evidence.
+    if receipt:
+        raise RunError('The approved run target changed. Reconcile the current retarget receipt and revalidate the affected delivery evidence before continuing.')
+
+
 def local_merge_order(run):
     authorization = run.get('delivery', {}).get('authorization', {})
     return not run.get('reviewed_local_delivery') and authorization.get('pr') is False and authorization.get('merge') is True
 
 
 def local_merge_target(root, run):
+    require_retarget_reconciliation(run,root)
     authorization = run.get('delivery', {}).get('authorization', {})
     workspace = run.get('workspace', {})
     if authorization.get('mode', 'local-merge') != 'local-merge':

@@ -174,6 +174,7 @@ def checkout_delivery(root, current_branch):
     if (not run or locator.get('queue_id') != registry.get('queue_id')
             or run.get('workspace',{}).get('branch') != current_branch):
         raise ReviewError('The retained source branch or delivery owner changed')
+    ws.require_retarget_reconciliation(run,canonical)
     ws.verify_delivery_remote(canonical, run.get('delivery',{}).get('directed_remote',{}))
     return run
 
@@ -261,7 +262,7 @@ def parameters(current_branch, payload, *, root=None, prior=None):
     result['target_explicit']=bool(choices['target_branch'])
     if delivery.get('final_qualification') or delivery.get('directed_authorization'):
         limit = delivery.get('directed_authorization',grant)
-        if (result['target_branch'] != bound_delivery_target(run) or
+        if (result['target_branch'] != bound_delivery_target(run,ws.canonical(root) if root is not None else None) or
                 result['merge'] and limit.get('merge') is not True and not later_merge_consent(run, prior, payload)):
             raise ReviewError('The delivery target and merge consent must match the original grant')
     result['authorization']={'pr':payload.get('instruction_origin','owner')=='owner','merge':bool(positive),'origin':payload.get('instruction_origin','owner'),'instruction_digest':digest(text),'target_branch':result['target_branch']}
@@ -818,7 +819,8 @@ def requires_director_merge_commit(run):
             or bool(run.get('reviewed_local_delivery') and ws.director_dispatched(run)))
 
 
-def bound_delivery_target(run):
+def bound_delivery_target(run,root=None,*,observe=None):
+    ws.require_retarget_reconciliation(run,root,observe=observe)
     local_review = run.get('reviewed_local_delivery') or {}
     delivery = run.get('delivery', {})
     if delivery.get('directed_authorization'):
@@ -935,6 +937,7 @@ def prior_branch_delivery(store, registry, run, record, relative):
 
 def finish_publication(store, state, run):
     """Return a delivery projection under the queue writer, leaving PR history unchanged."""
+    ws.require_retarget_reconciliation(run,store.root,observe=store.owned)
     delivery = deepcopy(run['delivery'])
     linked = delivery['publication']
     directory = store.owned('.skill-tree/history/publications')
@@ -968,18 +971,23 @@ def finish_publication(store, state, run):
     return delivery
 
 
-def matching_publication_run(registry, canonical, caller, record, relative, *, attach=False):
+def matching_publication_run(registry, canonical, caller, record, relative, *, attach=False, observe=None):
     saved = record['identity']
     runs = list(registry.get('runs', {}).values())
     matches = [run for run in runs if run.get('delivery', {}).get('publication') == relative]
-    active = [run for run in runs if _early_run(run, record, relative) and (attach or run in matches)]
+    active = [run for run in runs if _early_run(run, record, relative) and (attach or run in matches)
+              and (run in matches or record.get('final_qualification',{}).get('run_id')==run['id']
+                   or (run.get('workspace',{}).get('repo_id')==saved['repo_id']
+                       and run.get('workspace',{}).get('remote') in (None,saved['remote'])
+                       and run.get('workspace',{}).get('remote_id') in (None,saved.get('remote_id'))))]
     if len(active) > 1:
         raise ReviewError('Early publication run identity is ambiguous')
     if active:
+        ws.require_retarget_reconciliation(active[0],canonical,observe=observe)
         _verify_early_publication(registry, canonical, caller, active[0], record, relative)
         matches = active
     for run in matches:
-        target = bound_delivery_target(run)
+        target = bound_delivery_target(run,canonical,observe=observe)
         if target is not None and target != saved['target_branch']:
             raise ReviewError('An attached delivery requires its original target branch')
     if not matches and attach:
@@ -987,25 +995,13 @@ def matching_publication_run(registry, canonical, caller, record, relative, *, a
         for run in runs:
             workspace = run.get('workspace', {})
             delivery = run.get('delivery', {})
-            grant = delivery.get('authorization', {})
-            remote_grant = (grant.get('pr')
-                            and grant.get('target_branch', workspace.get('base_branch')) == saved['target_branch'])
-            reviewed_source = delivery.get('reviewed_source', {})
-            local_review = run.get('reviewed_local_delivery')
-            legacy_merge = ws.local_merge_order(run)
-            bound_target = bound_delivery_target(run)
-            reviewed_handoff = (
-                (local_review or legacy_merge)
-                and delivery.get('status') in {'review-ready','reviewed-local-pending','local-delivery-pending'}
-                and reviewed_source.get('identity', {}).get('head', reviewed_source.get('source_head')) == saved['head']
-                and (bound_target is None or bound_target == saved['target_branch'])
-                and record.get('authorization', {}).get('pr')
-            )
+            # Filter by the independent source identity and exact registered
+            # checkout before interpreting any target or authorization. A
+            # retarget hold for another source cannot block an unrelated PR.
             if (delivery.get('publication') != 'not-requested' or delivery.get('implementation') != 'completed'
                     or workspace.get('branch') != saved['source_branch'] or workspace.get('repo_id') != saved['repo_id']
                     or workspace.get('remote') not in (None, saved['remote'])
-                    or workspace.get('remote_id') not in (None, saved.get('remote_id'))
-                    or not (remote_grant or reviewed_handoff)):
+                    or workspace.get('remote_id') not in (None, saved.get('remote_id'))):
                 continue
             location = locator.get('worktrees', {}).get(run['id'])
             if not location:
@@ -1013,9 +1009,24 @@ def matching_publication_run(registry, canonical, caller, record, relative, *, a
             checkout = Path(location).resolve()
             if (not checkout.is_dir() or caller not in (canonical, checkout)
                     or ws.common_dir(checkout) != ws.common_dir(canonical)
-                    or ws.git(checkout, 'symbolic-ref', '--quiet', '--short', 'HEAD') != saved['source_branch']
-                    or ws.git(checkout, 'rev-parse', 'HEAD') != saved['head']):
+                    or ws.git(checkout, 'symbolic-ref', '--quiet', '--short', 'HEAD') != saved['source_branch']):
                 continue
+            bound_target = bound_delivery_target(run,canonical,observe=observe)
+            if ws.git(checkout,'rev-parse','HEAD') != saved['head']:continue
+            grant = delivery.get('authorization', {})
+            remote_grant = (grant.get('pr')
+                            and grant.get('target_branch', workspace.get('base_branch')) == saved['target_branch'])
+            reviewed_source = delivery.get('reviewed_source', {})
+            local_review = run.get('reviewed_local_delivery')
+            legacy_merge = ws.local_merge_order(run)
+            reviewed_handoff = (
+                (local_review or legacy_merge)
+                and delivery.get('status') in {'review-ready','reviewed-local-pending','local-delivery-pending'}
+                and reviewed_source.get('identity', {}).get('head', reviewed_source.get('source_head')) == saved['head']
+                and (bound_target is None or bound_target == saved['target_branch'])
+                and record.get('authorization', {}).get('pr')
+            )
+            if not (remote_grant or reviewed_handoff):continue
             matches.append(run)
     if len(matches) > 1:
         raise ReviewError('Publication run identity is ambiguous')
@@ -1039,6 +1050,7 @@ def bind_full_cycle_qualification(record, run, snapshot, payload, params=None, *
         return
     if not run or (selected is not None and selected!=run['id']):
         raise ReviewError('Select the exact registered Full Cycle run for the publication')
+    ws.require_retarget_reconciliation(run)
     workspace=run.get('workspace',{})
     if (workspace.get('repo_id')!=snapshot['repo_id']
             or workspace.get('branch')!=snapshot['source_branch']
@@ -1247,7 +1259,7 @@ def unpublished_source_binding(store, selected, record, relative, head):
     if registered_target(store.root, source_ref) != path or ws.repo_id(path) != scope['repo_id']:
         raise ReviewError('Candidate recovery requires the original physical checkout, source branch and commit')
     state = store.load() if store.state.is_file() and store.future.is_file() else {}
-    run = matching_publication_run(state.get('run_registry', {}), store.root, path, record, relative)
+    run = matching_publication_run(state.get('run_registry', {}), store.root, path, record, relative,observe=store.owned)
     qualified = record.get('final_qualification', {}).get('run_id')
     if qualified is not None and (not run or run['id'] != qualified):
         raise ReviewError('Candidate recovery requires the original registered publication run')
@@ -1466,6 +1478,7 @@ def initial_source_checkout(store, selected, record, publication_id, snapshot, *
     saved=identity(snapshot)
     path,checkout=ws.verified_pr_source_worktree(store.root,selected,saved['source_branch'],saved['head'],
                                                 owned_entries=selected_owned_profile_entries(selected))
+    checkout_delivery(path,saved['source_branch'])
     if path==store.root or ws.repo_id(path)!=saved['repo_id']:
         raise ReviewError('Select a native linked worktree of the canonical repository')
     remote=saved['remote']
@@ -1507,6 +1520,7 @@ def existing_source_checkout(store, selected, record, publication_id, snapshot=N
                                                     saved['head'], allowed_metadata_path=allowed_metadata_path,
                                                     allow_descendant=allow_descendant,
                                                     owned_entries=selected_owned_profile_entries(selected))
+    checkout_delivery(path,saved['source_branch'])
     if snapshot is not None and checkout['head'] != snapshot['head']:
         raise ReviewError('The selected source checkout differs from the current provider head')
     if ws.repo_id(path) != saved['repo_id']:
@@ -4584,7 +4598,7 @@ def dispatch(args):
                         result['publication_id']=key
                         state=store.load() if store.state.exists() else None
                         registry=(state or {}).get('run_registry') or {}
-                        run=matching_publication_run(registry,canonical,root,result,relative,attach=not explicit_source)
+                        run=matching_publication_run(registry,canonical,root,result,relative,attach=not explicit_source,observe=store.owned)
                         if (snapshot.get('state') not in {'CLOSED','MERGED'}
                                 or record and params['merge'] and not record['authorization'].get('merge')):
                             bind_full_cycle_qualification(result,run,snapshot,payload,params,prior=prior)
@@ -4612,7 +4626,7 @@ def dispatch(args):
                             if snapshot.get('state') not in {'CLOSED','MERGED'} and record.get('status')!='merged':
                                 state=store.load() if store.state.exists() else None
                                 registry=(state or {}).get('run_registry') or {}
-                                run=matching_publication_run(registry,canonical,root,record,relative)
+                                run=matching_publication_run(registry,canonical,root,record,relative,observe=store.owned)
                                 if fresh_merge and not snapshot:
                                     raise ReviewError('Fresh merge preparation requires a current provider snapshot')
                                 if snapshot:
@@ -4723,7 +4737,7 @@ def dispatch(args):
                     if merge_action and any(_early_run(item, result, relative) for item in registry.get('runs', {}).values()):
                         raise ReviewError('Finish Full Cycle implementation before merging the PR')
                     run = matching_publication_run(registry, canonical, root, result, relative,
-                                                   attach=args.command == 'init' and not explicit_source)
+                                                   attach=args.command == 'init' and not explicit_source,observe=store.owned)
                     if result['status'] not in {'blocked','merged','closed','superseded'} and 'final_qualification' in result:
                         bind_full_cycle_qualification(result,run,snapshot or result['identity'],
                             payload if args.command=='init' else {},params if args.command=='init' else None,
