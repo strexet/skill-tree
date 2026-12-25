@@ -514,5 +514,17 @@ class RunRetargetingTests(unittest.TestCase):
         with self.assertRaisesRegex(wf.WorkflowError,'exceed the admitted task paths'):
             wf.require_retarget_source_scope(self.canonical,self.current())
 
+    def test_775_generated_full_cycle_entrypoints_verify_receipt(self):
+        external=load('tests/test-external-delivery.py')
+        case=external.ExternalDeliveryTests();self.addCleanup(case.doCleanups)
+        case.start_retarget_fixture();merge=case.integrate_receiver();case.approve_target()
+        expected=None
+        for flavor in ('general','web','unity'):
+            script=TREE/'skills'/flavor/'skill-tree-full-cycle/scripts/workflow-state.py'
+            result=case.cli('record-external-delivery',dict(case.request,merge_commit=merge),script=script)
+            if expected is None:expected=result
+            else:self.assertEqual(result,expected)
+        self.assertTrue(external.wf.workspaces.delivery_finished(case.run_info()))
+
 if __name__ == '__main__':
     unittest.main()

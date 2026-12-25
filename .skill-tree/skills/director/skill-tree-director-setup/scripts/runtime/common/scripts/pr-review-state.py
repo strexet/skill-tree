@@ -943,8 +943,15 @@ def select_publication(store, snapshot, command, payload):
         saved = record['identity']
         if record.get('publication_id') != key or not same_publication_source(saved, snapshot):
             raise ReviewError('Publication series identity conflict; select the exact publication ID')
+        relative=carrier.relative_to(store.root).as_posix()
+        if (len(current_owners)==1 and prior_external_branch_delivery(store,registry,current_owners[0],record,relative)):
+            if requested and requested==(record.get('pr') or {}).get('id'):
+                raise ReviewError('Select the exact historical external publication ID for observation')
+            merged_heads.add(saved['head'])
+            key=digest({'successor_of':key})[:32]
+            continue
         if saved['target_branch'] != snapshot['target_branch']:
-            relative=carrier.relative_to(store.root).as_posix()
+
             owner=(record.get('final_qualification') or {}).get('run_id')
             prior=registry.get('runs',{}).get(owner)
             # A carrier ID survives retargeting. Its original branch-pair hash
@@ -1169,8 +1176,113 @@ def historical_retarget_merge(root, run, record, relative, *, observe=None):
             and ws.retarget_local_ancestor(root,proof['source_head'],saved['head']))
 
 
+def verified_receiving_provider_merge(record):
+    """Retained provider observation or exact confirmed operation, never status text alone."""
+    merge=record.get('merge_commit');pull=record.get('pr');identity=record.get('identity',{})
+    if (record.get('status')!='merged' or record.get('same_repository') is not True
+            or identity.get('head_repository')!=identity.get('base_repository')
+            or not ws._external_oid(merge) or not isinstance(pull,dict)
+            or not isinstance(pull.get('id'),str) or not pull['id']):return False
+    observed=record.get('provider_merge')
+    if isinstance(observed,dict) and observed.get('source')=='provider-snapshot' and observed.get('pr')==pull and observed.get('merge_commit')==merge:
+        try:stamp=datetime.fromisoformat(observed['merged_at'].replace('Z','+00:00'))
+        except (ValueError,TypeError,KeyError,AttributeError):return False
+        if stamp.tzinfo is not None and stamp.utcoffset()==timezone.utc.utcoffset(None):return True
+    operations=record.get('operations',{})
+    if not isinstance(operations,dict):return False
+    exact=[]
+    for slot in operations.values():
+        if not isinstance(slot,dict):return False
+        request=slot.get('retarget_merge_request');pair=slot.get('reviewed_pair',{});result=slot.get('result',{})
+        if (slot.get('state')=='confirmed' and isinstance(request,dict) and request.get('operation')=='merge'
+                and request.get('number')==pull.get('number') and slot.get('request_digest')==digest(request)
+                and isinstance(result,dict) and result.get('merged') is True and result.get('sha')==merge
+                and isinstance(pair,dict) and pair.get('head')==identity.get('head')
+                and pair.get('target_branch')==identity.get('target_branch')):
+            exact.append(slot)
+    return len(exact)==1
+
+
+def historical_retarget_external_carrier(root,run,record,relative,*,observe=None):
+    """Recognize an exact already-cleaned external predecessor, not a new PR grant."""
+    delivery=run.get('delivery',{})
+    if (run.get('workspace_state')!='removed' or delivery.get('status')!='externally-merged'
+            or not ws.delivery_finished(run)):return False
+    receipt=ws.verified_retarget_receipt(root,run,observe=observe)
+    if not receipt:return False
+    ws.verified_retarget_external_delivery(root,run,observe=observe)
+    rows=delivery['external_deliveries'];workspace=run['workspace'];view=receipt['preview']
+    cleanup=delivery.get('worktree_cleanup') or {};scope=(cleanup.get('attempt') or {}).get('scope') or {}
+    target=view['new_target'];markers=sorted({row['external_receipt_sha256'] for row in rows.values()})
+    merges=sorted({row['merge_commit'] for row in rows.values()});receivers=sorted({row['publication'] for row in rows.values() if row.get('publication')})
+    first=next(iter(rows.values()));source=first['source_head'];saved=record.get('identity') or {}
+    if (cleanup.get('status')!='removed' or scope.get('retarget_external') is not True
+            or scope.get('retarget_sha256')!=ws.retarget_digest(receipt) or scope.get('approved_target_oid')!=target['oid']
+            or scope.get('external_receipt_sha256s')!=markers or scope.get('external_merges')!=merges
+            or scope.get('receiving_publications')!=receivers or scope.get('completion_scope_sha256')!=first['completion_scope_sha256']
+            or scope.get('merge_commit')!=merges[0]
+            or scope.get('source_head')!=source or scope.get('source_ref')!='refs/heads/'+workspace['branch']
+            or scope.get('target_ref')!='refs/heads/'+target['branch']
+            or any(scope.get(k)!=workspace.get(k) for k in ('remote','remote_id'))
+            or record.get('schema')!=1 or record.get('same_repository') is not True
+            or saved.get('head_repository')!=saved.get('base_repository')
+            or relative!='.skill-tree/history/publications/pub-'+str(record.get('publication_id'))+'.json'
+            or saved.get('source_branch')!=workspace['branch']
+            or any(saved.get(k)!=workspace.get(k) for k in ('repo_id','remote','remote_id'))):return False
+    path=observe(relative) if observe else Path(root)/relative
+    if path.is_symlink() or not path.is_file():return False
+    raw=path.read_bytes()
+    if json.loads(raw)!=record:return False
+    carrier_sha=hashlib.sha256(raw).hexdigest()
+    original=delivery.get('publication')
+    if original not in (None,'not-requested'):
+        archive=scope.get('archive') or {};disposition=delivery.get('original_disposition')
+        if (scope.get('publication')!=original or scope.get('pr_id')!=(delivery.get('pr') or {}).get('id')
+                or scope.get('disposition')!=disposition
+                or disposition not in {'closed','superseded'} or archive.get('kind') not in {'remote','bundle'}
+                or not ws._external_sha(archive.get('request_sha256'))
+                or archive['kind']=='bundle' and not ws._external_sha(archive.get('sha256'))):return False
+    if relative==original:
+        observed=view.get('publication',{}).get(original,{})
+        if (record.get('status')!=delivery.get('original_disposition') or record.get('merge_commit') is not None
+                or record.get('pr')!=delivery.get('pr') or observed.get('identity')!=saved
+                or observed.get('pr')!=record.get('pr') or observed.get('sha256')!=carrier_sha
+                or any(row.get('original_publication')!=relative or row.get('original_publication_sha256')!=carrier_sha
+                       for row in rows.values())):return False
+    else:
+        # An OPEN PR can have a simulated merge SHA. Only a genuinely recorded
+        # merged receiving carrier with exact immutable per-task assignments
+        # is a historical predecessor, never its simulated integration.
+        attached={tid:row for tid,row in rows.items() if row.get('publication')==relative}
+        if (not attached or not verified_receiving_provider_merge(record)
+                or any(row.get('publication_sha256')!=carrier_sha or row.get('pr')!=record.get('pr') or row.get('head')!=saved.get('head')
+                       or row.get('merge_commit')!=record.get('merge_commit')
+                       or row.get('target_branch')!=saved.get('target_branch') for row in attached.values())):return False
+    return all(ws.retarget_local_ancestor(root,target['oid'],row['target_head'])
+               and ws.retarget_local_ancestor(root,row['merge_commit'],row['target_head']) for row in rows.values())
+
+
+def prior_external_branch_delivery(store,registry,run,record,relative):
+    """Exact prior selected source integration must reach the new immutable launch."""
+    candidates=[]
+    for prior in registry.get('runs',{}).values():
+        workspace=prior.get('workspace',{})
+        if (prior['id']==run['id'] or workspace.get('branch')!=run['workspace']['branch']
+                or any(workspace.get(key)!=run['workspace'].get(key) for key in ('repo_id','remote','remote_id'))):continue
+        delivery=prior.get('delivery',{})
+        if (delivery.get('status')!='externally-merged' or relative!=delivery.get('publication')
+                and not any(row.get('publication')==relative for row in delivery.get('external_deliveries',{}).values()
+                            if isinstance(row,dict))):continue
+        if historical_retarget_external_carrier(store.root,prior,record,relative,observe=store.owned):
+            candidates.append(prior)
+    if len(candidates)!=1:return False
+    return all(ws.retarget_local_ancestor(store.root,row['merge_commit'],run['workspace']['base_commit'])
+               for row in candidates[0]['delivery']['external_deliveries'].values())
+
+
 def prior_branch_delivery(store, registry, run, record, relative):
     """Prove that a branch-only match belongs to a separately completed merge."""
+    if prior_external_branch_delivery(store,registry,run,record,relative):return True
     policy = record.get('final_qualification', {})
     owner = policy.get('run_id')
     prior = registry['runs'].get(owner)
@@ -1271,7 +1383,10 @@ def matching_publication_run(registry, canonical, caller, record, relative, *, a
         matches = active
     for run in matches:
         if not current_source_owner(run,locator) and ws.verified_retarget_receipt(canonical,run,observe=observe):
-            if not historical_retarget_merge(canonical,run,record,relative,observe=observe):
+            historical=(historical_retarget_external_carrier(canonical,run,record,relative,observe=observe)
+                        if run['delivery'].get('status')=='externally-merged' else
+                        historical_retarget_merge(canonical,run,record,relative,observe=observe))
+            if not historical:
                 raise ReviewError('Verify the exact historical retargeted publication before replay')
             continue
         target = bound_delivery_target(run,canonical,observe=observe)

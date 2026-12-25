@@ -116,5 +116,38 @@ class DeliveryReconciliation(fixture['cycles']['IsolatedGitFixture']):
             self.assertIn('GET', run.call_args.args[0])
 
 
+    def test_retargeted_external_cleanup_dirty_then_exact_target(self):
+        case=fixture['ExternalDeliveryTests']();self.addCleanup(case.doCleanups)
+        original=case.start_retarget_fixture();merge=case.integrate_receiver();case.approve_target()
+        case.cli('record-external-delivery',dict(case.request,merge_commit=merge))
+        c=case.c;selected=wf.Store(c.root,case.rid)
+        scope=wf.cleanup_delivery_scope(selected,case.run_info());self.assertEqual(scope['target_ref'],'refs/heads/'+case.target)
+        dirty=c.source/'untracked-fixture.txt';dirty.write_text('Hold cleanup')
+        result=wf.cleanup_controller_worktree(selected);self.assertEqual(result['status'],'deferred');self.assertTrue(c.source.exists())
+        dirty.unlink();c.git(c.root,'push','origin','--delete',case.target)
+        result=wf.cleanup_controller_worktree(selected);self.assertEqual(result['status'],'deferred');self.assertTrue(c.source.exists())
+        c.git(c.root,'push','origin',merge+':refs/heads/'+case.target)
+        result=wf.cleanup_controller_worktree(selected);self.assertEqual(result['status'],'removed',result)
+        self.assertFalse(c.source.exists());self.assertEqual(wf.cleanup_controller_worktree(selected),result)
+        self.assertEqual(case.run_info()['workspace'],original['workspace'])
+        self.assertEqual(c.git(c.remote,'rev-parse','develop'),case.ws['base_commit'])
+
+    def test_retargeted_closed_original_requires_archive_and_live_integration(self):
+        case=fixture['ExternalDeliveryTests']();self.addCleanup(case.doCleanups);case.start_retarget_fixture()
+        c=case.c;c.git(c.source,'push','origin','HEAD:refs/heads/'+case.ws['branch'])
+        old,original=case.publication('a',target='develop',state='CLOSED')
+        with case.store.lock():
+            state=case.store.load();state['run_registry']['runs'][case.rid]['delivery'].update(status='closed',pr=original['pr'],publication=old.relative_to(c.root).as_posix())
+            case.store.save(case.store.text(),state,update_navigation=False)
+        merge=case.integrate_receiver();case.approve_target();case.cli('record-external-delivery',dict(case.request,merge_commit=merge))
+        selected=wf.Store(c.root,case.rid)
+        with self.assertRaises(wf.WorkflowError):wf.cleanup_controller_worktree(selected)
+        c.git(c.root,'push','origin','--delete',case.target)
+        result=wf.cleanup_controller_worktree(selected,{'archive':{'kind':'remote'}});self.assertEqual(result['status'],'deferred')
+        self.assertTrue(c.source.exists());c.git(c.root,'push','origin',merge+':refs/heads/'+case.target)
+        result=wf.cleanup_controller_worktree(selected,{'archive':{'kind':'remote'}});self.assertEqual(result['status'],'removed',result)
+        self.assertEqual(json.loads(old.read_bytes())['identity']['target_branch'],'develop')
+        self.assertEqual(json.loads(old.read_bytes())['authorization'],original['authorization'])
+
 if __name__ == '__main__':
     unittest.main()

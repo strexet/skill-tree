@@ -181,6 +181,14 @@ def matches_start_workspace(store, run, receipt):
         return False
     if run.get('dispatch_workspace_sha256') != receipt['result'].get('dispatch_workspace_sha256'):
         return False
+    try:
+        # Active Director-dispatched retargeting is not supported. An old
+        # launch receipt cannot be replayed as authority for a forged or
+        # unrelated retarget history in this selected child queue.
+        if wf.workspaces.verified_retarget_receipt(store.root,run,observe=store.owned):
+            return False
+    except (wf.workspaces.RunError,OSError,ValueError):
+        return False
     if not owner:
         return run.get('workspace_state') == 'reserved' or 'dispatch_owner_token' not in original
     locator = wf.workspaces.runtime(store.root)
