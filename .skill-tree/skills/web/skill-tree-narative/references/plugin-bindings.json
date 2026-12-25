@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "6757bd9fc0dbe5e5e5c7bdca35f2c0e43a35d8ae04d62a2e5f7ecb52240eee61",
+  "identity": "c4bfd4e5c400d9623ca723546093d09e34bcd66354fd1b4f137eb675b3120567",
   "operation": "skill-tree-narative",
   "operations": {
     "skill-tree-2d": {
@@ -3917,7 +3917,7 @@
     "references/run-workspaces.md": "99cf2bdba674dab79ac966854dfc3a695985e8e08e49497091e30a7bfdb0b763",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",
     "references/web-development.md": "67bb456b2322e102e84e198ba89468159f59d05d7bed2c996d4eb97db38b1d90",
-    "references/workflow-metadata.md": "b0ae0354df90578ff728e604272e37220b4188cf201384ada4f48a8d24029c78",
+    "references/workflow-metadata.md": "f7957932b1282e6d93b528603e0ca7ed8b83b1efc6bc17375c9a4e9d84f72ec1",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
