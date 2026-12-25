@@ -155,13 +155,39 @@ def current_pr_instruction(raw, text):
     return text
 
 
+def current_source_owner(run, locator):
+    return not (run.get('workspace_state') == 'removed' and ws.delivery_finished(run)
+                and run.get('id') not in locator.get('worktrees',{}))
+
+
+def require_publication_source_scope(canonical, run, *, store=None, head=None):
+    if not ws.current_retarget_receipt(run):
+        return
+    wf=owned_module('pr_delivery_workflow',Path(__file__).with_name('workflow-state.py'))
+    try:
+        owner=store or wf.Store(canonical,neutral=True,allow_unselected=True)
+        wf.require_retarget_source_scope(owner,run,head=head)
+    except (wf.WorkflowError,wf.workspaces.RunError) as error:
+        raise ReviewError(str(error)) from error
+
+
 def checkout_delivery(root, current_branch):
     """Use only the original canonical queue and this exact registered source checkout."""
     root = Path(root).resolve()
     canonical = ws.canonical(root)
-    if canonical == root:
-        return None
     locator = ws.runtime(canonical) or {}
+    if canonical == root:
+        # The canonical checkout does not own another source worktree. Still
+        # refuse treating an exact registered retarget source as a new PR.
+        if not locator.get('worktrees'):
+            return None
+        wf = owned_module('pr_delivery_workflow', Path(__file__).with_name('workflow-state.py'))
+        state = wf.Store(canonical,neutral=True).load()
+        for candidate in (state.get('run_registry') or {}).get('runs',{}).values():
+            if candidate.get('workspace',{}).get('branch') == current_branch and candidate['id'] in locator['worktrees']:
+                if ws.verified_retarget_receipt(canonical,candidate):
+                    raise ReviewError('Select the exact registered retargeted source checkout, not a standalone publication')
+        return None
     owners = [rid for rid, path in locator.get('worktrees', {}).items() if str(root) == path]
     if not owners:
         return None
@@ -175,6 +201,7 @@ def checkout_delivery(root, current_branch):
             or run.get('workspace',{}).get('branch') != current_branch):
         raise ReviewError('The retained source branch or delivery owner changed')
     ws.require_retarget_reconciliation(run,canonical)
+    require_publication_source_scope(canonical,run)
     ws.verify_delivery_remote(canonical, run.get('delivery',{}).get('directed_remote',{}))
     return run
 
@@ -182,6 +209,8 @@ def checkout_delivery(root, current_branch):
 def later_merge_consent(run, prior, payload):
     """Only init on the exact retained ready publication can amend a completed PR-only order."""
     if not prior or not prior.get('final_qualification') or payload.get('instruction_origin') != 'owner' or 'source_checkout' in payload:
+        return False
+    if ws.current_retarget_receipt(run):
         return False
     delivery = run['delivery']
     grant = delivery['authorization']
@@ -242,8 +271,9 @@ def parameters(current_branch, payload, *, root=None, prior=None):
     result={}
     run = checkout_delivery(root, current_branch) if root is not None else None
     delivery = (run or {}).get('delivery', {})
-    grant = delivery.get('authorization', {})
-    default_target = grant.get('target_branch') if grant.get('pr') else None
+    retargeted = bool(run and ws.current_retarget_receipt(run))
+    grant = ws.effective_delivery_authorization(run) if retargeted else delivery.get('authorization', {})
+    default_target = grant.get('target_branch') if retargeted or grant.get('pr') else None
     if not default_target and not choices['target_branch']:
         default_target = ws.integration_branch(ws.canonical(root)) if root is not None else ws.DEFAULT_INTEGRATION_BRANCH
     for key,default in [('source_branch',current_branch),('target_branch',default_target)]:
@@ -260,12 +290,19 @@ def parameters(current_branch, payload, *, root=None, prior=None):
     result['merge']=bool(positive)
     result['merge_explicit']=bool(positive or negative)
     result['target_explicit']=bool(choices['target_branch'])
-    if delivery.get('final_qualification') or delivery.get('directed_authorization'):
+    if retargeted:
+        if (result['source_branch'] != current_branch or result['target_branch'] != grant['target_branch']
+                or grant.get('pr') is not True or result['merge'] and grant.get('merge') is not True
+                or payload.get('instruction_origin','owner') != 'owner'):
+            raise ReviewError('The selected retargeted source requires its exact separately approved target and effect grant')
+    elif delivery.get('final_qualification') or delivery.get('directed_authorization'):
         limit = delivery.get('directed_authorization',grant)
         if (result['target_branch'] != bound_delivery_target(run,ws.canonical(root) if root is not None else None) or
                 result['merge'] and limit.get('merge') is not True and not later_merge_consent(run, prior, payload)):
             raise ReviewError('The delivery target and merge consent must match the original grant')
     result['authorization']={'pr':payload.get('instruction_origin','owner')=='owner','merge':bool(positive),'origin':payload.get('instruction_origin','owner'),'instruction_digest':digest(text),'target_branch':result['target_branch']}
+    if retargeted:
+        result['authorization']=retarget_pr_authorization(grant)
     return result
 
 def github_remote(url, *, root=None):
@@ -391,6 +428,9 @@ def preflight(root,payload):
     target=ws.branch(root,params['target_branch']);ws.branch(root,params['source_branch'])
     base=ws.git(root,'rev-parse','--verify','refs/remotes/'+remote+'/'+target+'^{commit}')
     head=ws.git(root,'rev-parse','HEAD');changed=ws.git(root,'diff','--name-only',base+'...'+head).splitlines()
+    run=checkout_delivery(root,current)
+    if run and ws.current_retarget_receipt(run):
+        ws.require_retarget_delivery_effect(run,ws.canonical(root),target_branch=target,target_oid=base,head=head)
     if not changed:raise ReviewError('No changes relative to the current target branch')
     return {**params,**repositories,'repo_id':ws.repo_id(root),'remote':remote,'remote_id':hashlib.sha256(url.encode()).hexdigest(),'head':head,'base_oid':base,'changed_files':changed,'candidate_objects_required':True}
 
@@ -461,6 +501,98 @@ def decision_acceptance(store,record,snapshot,reference,expected):
     if accepted not in receipts:receipts.append(deepcopy(accepted))
     return result
 
+def archive_retarget_evidence(record, snapshot):
+    """Keep the old target evidence without treating it as current qualification."""
+    prior = {key: deepcopy(record[key]) for key in ('identity','snapshot_key','hook_key','status','authorization',
+             'final_qualification','findings','order_completed') if key in record}
+    for key in ('review','inspection','ci','merge_boundary','api_lock_review','local_target_sync',
+                'provider_merge','profile_maintenance','final_validation','blocked_reason','merge_commit',
+                'review_requirements','hook_chains'):
+        if key in record:
+            prior[key] = record.pop(key)
+    record.setdefault('retarget_history', []).append({'prior':prior,'target':identity(snapshot)})
+    record['order_completed'] = False
+
+
+def retarget_pr_authorization(grant):
+    instruction = grant['owner_instruction']
+    return {'pr':True,'merge':grant['merge'],'origin':'owner',
+            'instruction_digest':digest(instructions(instruction_lines(instruction))),
+            'target_branch':grant['target_branch']}
+
+
+def retarget_publication_context(run, receipt, record, *, root=None, candidate_head=None):
+    view = receipt['preview']
+    saved = record['identity']
+    delivery = run['delivery']
+    relative = delivery.get('publication')
+    observed = view.get('publication',{}).get(relative,{})
+    grant = receipt['effect_authorization']
+    instruction = grant.get('owner_instruction')
+    target = view['new_target']['branch']
+    candidate_head = candidate_head or view['source_head']
+    if (not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?',str(candidate_head))
+            or (root is not None and any(not ws.retarget_local_ancestor(root,old,candidate_head)
+                    for old in (saved['head'],view['source_head'],view['new_target']['oid'])))
+            or (root is None and (saved['head']!=candidate_head or view['source_head']!=candidate_head))):
+        raise ReviewError('The provider candidate must preserve the exact previous PR and approved source ancestry')
+    if (receipt.get('run_id') != run['id'] or view.get('run_id') != run['id']
+            or relative != '.skill-tree/history/publications/pub-'+str(record.get('publication_id'))+'.json'
+            or observed.get('publication') != record.get('publication_id') or observed.get('identity') != saved
+            or observed.get('status') != record.get('status') or observed.get('pr') != record.get('pr')
+            or record.get('status') not in ('pr-ready','pr-review-in-progress','blocked') or record.get('merge_commit')
+            or record.get('scope_extensions') or handoff_pending_operations(record)
+            or any(attempt.get('status')=='prepared' for attempt in record.get('final_validation',{}).get('attempts',{}).values())
+            or saved['target_branch'] != view['old_target']['branch']
+            or any(saved.get(key) != view['repository'].get(key) for key in ('repo_id','remote','remote_id'))
+            or saved['source_branch'] != view['repository']['branch']
+            or not record.get('pr') or record['pr'] != delivery.get('pr')
+            or grant.get('pr') is not True or grant.get('target_branch') != target
+            or type(grant.get('merge')) is not bool or not isinstance(instruction,str) or not instruction.strip()):
+        raise ReviewError('Reconcile only the exact old open PR and separately authorized new target; resolve conflicting effects first')
+    auth = retarget_pr_authorization(grant)
+    qualification = {'run_id':run['id'],'target_branch':target,
+                     'owner_instruction_sha256':hashlib.sha256(instruction.encode()).hexdigest()}
+    expected = {**saved,'target_branch':target,'base_oid':view['new_target']['oid'],'head':candidate_head}
+    return expected, auth, qualification, observed
+
+
+def reconcile_run_retarget_publication(store, run, receipt, snapshot, record, *, candidate_head=None):
+    """Pure carrier transition called by the canonical agreed run retarget writer."""
+    expected, auth, qualification, observed = retarget_publication_context(run,receipt,record,
+        root=store.root if store is not None else None,candidate_head=candidate_head)
+    raw = (store.owned(run['delivery']['publication']).read_bytes() if store is not None else
+           (json.dumps(record,sort_keys=True,indent=2)+'\n').encode())
+    if (hashlib.sha256(raw).hexdigest() != observed.get('sha256') or json.loads(raw) != record
+            or snapshot.get('state') != 'OPEN' or snapshot.get('pr') != record['pr']
+            or identity(snapshot) != expected or snapshot.get('checks_known') is not True
+            or snapshot.get('approvals_known') is not True):
+        raise ReviewError('The exact retained publication or current new target provider identity changed')
+    result = reconcile(record,snapshot,retarget={'authorization':auth,'target_explicit':True,
+        'refresh_current_target':receipt['preview'].get('refresh_current_target') is True})
+    result['retarget_history'][-1]['retarget_sha256'] = ws.retarget_digest(receipt)
+    if run['delivery'].get('final_qualification') or record.get('final_qualification'):
+        result['final_qualification'] = qualification
+    return result
+
+
+def observe_run_retarget_publication(canonical, run, receipt, record, provider_policy, *, candidate_head=None):
+    """Re-read the exact provider PR before the run writer; perform no provider mutation."""
+    expected, _, _, _ = retarget_publication_context(run,receipt,record,root=canonical,candidate_head=candidate_head)
+    host, base, head, same_repository = handoff_provider_scope(canonical,expected)
+    policy = handoff_provider_policy(provider_policy,host,base,expected['target_branch'])
+    provider = GitHub(canonical,base,head,host=host)
+    snapshot = provider.snapshot(record['pr']['number'],expected,policy,expected_pr=record['pr'],
+                                 same_repository_required=same_repository,inspect_current=True)
+    if (snapshot.get('state') != 'OPEN' or snapshot.get('pr') != record['pr'] or identity(snapshot) != expected
+            or snapshot.get('checks_known') is not True or snapshot.get('approvals_known') is not True):
+        raise ReviewError('Observe the same open PR on the approved source head and exact new target base')
+    changed = existing_source_files({'path':str(canonical)},expected)
+    if sorted(snapshot['changed_files']) != sorted(changed):
+        raise ReviewError('The provider diff differs from the exact approved candidate')
+    return snapshot
+
+
 def reconcile(record,snapshot,*,retarget=None,verified_unpublished_head=None):
     record=deepcopy(record)
     if not same_publication_source(record['identity'], snapshot):
@@ -475,13 +607,18 @@ def reconcile(record,snapshot,*,retarget=None,verified_unpublished_head=None):
         guard_creation_observation(record, snapshot)
     previous_target=record['identity']['target_branch']
     target_changed=previous_target!=snapshot['target_branch']
-    if record.get('scope_extensions') and (target_changed or snapshot.get('pr') != record['pr']):
+    refresh=(retarget or {}).get('refresh_current_target') is True
+    if refresh and (target_changed or record['identity']['base_oid']==snapshot['base_oid']):
+        raise ReviewError('Refresh only the same approved target at a changed base OID')
+    target_transition=target_changed or refresh
+    if record.get('scope_extensions') and (target_transition or snapshot.get('pr') != record['pr']):
         raise ReviewError('An extended publication must retain the original PR and target branch')
-    if target_changed:
+    if target_transition:
         authorization=(retarget or {}).get('authorization',{})
         if not ((retarget or {}).get('target_explicit') and authorization.get('origin')=='owner'
                 and authorization.get('pr') and authorization.get('target_branch')==snapshot['target_branch']):
             raise ReviewError('Publication retarget requires its explicit identity and a current owner instruction for the new target')
+        archive_retarget_evidence(record,snapshot)
         previous=deepcopy(record['authorization']);previous.setdefault('target_branch',previous_target)
         record.setdefault('authorization_history',[]).append(previous)
         record['authorization']=deepcopy(authorization)
@@ -771,6 +908,29 @@ def guard_merged_publication(record, snapshot):
 
 
 def select_publication(store, snapshot, command, payload):
+    registry={};current_owners=[]
+    if getattr(store,'state',None) is not None and store.state.is_file():
+        registry = store.load().get('run_registry') or {}
+        locator=ws.runtime(store.root) or {}
+        for candidate in registry.get('runs',{}).values():
+            workspace=candidate.get('workspace',{})
+            if (not current_source_owner(candidate,locator) or workspace.get('branch') != snapshot.get('source_branch')
+                    or workspace.get('repo_id') != snapshot.get('repo_id')
+                    or workspace.get('remote') != snapshot.get('remote')
+                    or workspace.get('remote_id') != snapshot.get('remote_id')):
+                continue
+            if candidate['id'] in locator.get('worktrees',{}):
+                current_owners.append(candidate)
+            if ws.verified_retarget_receipt(store.root,candidate,observe=store.owned):
+                ws.require_retarget_reconciliation(candidate,store.root,observe=store.owned)
+                if ws.effective_delivery_target(candidate) != snapshot.get('target_branch'):
+                    raise ReviewError('Use the exact current retargeted publication target')
+                relative=candidate['delivery'].get('publication')
+                if relative not in (None,'not-requested'):
+                    match=re.fullmatch(r'\.skill-tree/history/publications/pub-([a-f0-9]{32})\.json',relative)
+                    if not match or not store.owned(relative).is_file():
+                        raise ReviewError('Select the original retargeted publication receipt')
+                    return match[1]
     scope = {**repository_scope(snapshot),
              **{key: snapshot[key] for key in ('repo_id', 'remote', 'source_branch', 'target_branch')}}
     key = digest(scope)[:32]
@@ -781,9 +941,23 @@ def select_publication(store, snapshot, command, payload):
     while (carrier := _review_path(store.owned, key)).exists():
         record = json.loads(carrier.read_text())
         saved = record['identity']
-        if (record.get('publication_id') != key or not same_publication_source(saved, snapshot)
-                or saved['target_branch'] != snapshot['target_branch']):
+        if record.get('publication_id') != key or not same_publication_source(saved, snapshot):
             raise ReviewError('Publication series identity conflict; select the exact publication ID')
+        if saved['target_branch'] != snapshot['target_branch']:
+            relative=carrier.relative_to(store.root).as_posix()
+            owner=(record.get('final_qualification') or {}).get('run_id')
+            prior=registry.get('runs',{}).get(owner)
+            # A carrier ID survives retargeting. Its original branch-pair hash
+            # can collide with a later source owner; treat the exact merged
+            # predecessor as history only when its integration reaches the
+            # new registered launch, never on branch name alone.
+            if (len(current_owners)!=1 or not prior
+                    or not ws.verified_retarget_receipt(store.root,prior,observe=store.owned)
+                    or not prior_branch_delivery(store,registry,current_owners[0],record,relative)):
+                raise ReviewError('Publication series identity conflict; select the exact publication ID')
+            merged_heads.add(saved['head'])
+            key=digest({'successor_of':key})[:32]
+            continue
         if requested and requested == (record.get('pr') or {}).get('id'):
             matches.append(key)
         if record['status'] != 'merged':
@@ -819,8 +993,60 @@ def requires_director_merge_commit(run):
             or bool(run.get('reviewed_local_delivery') and ws.director_dispatched(run)))
 
 
+def require_retarget_publication_effect(run, root, record, *, observe=None):
+    """The current publication cannot borrow a launch grant or unrelated PR."""
+    receipt = ws.current_retarget_receipt(run)
+    if not receipt:
+        return
+    grant = ws.effective_delivery_authorization(run)
+    saved = record['identity']
+    if (grant.get('pr') is not True or record.get('authorization') != retarget_pr_authorization(grant)):
+        raise ReviewError('The publication must retain the exact approved retarget delivery grant')
+    workspace = run['workspace']
+    if (saved.get('source_branch') != workspace['branch'] or any(saved.get(key) != workspace.get(key)
+            for key in ('repo_id','remote','remote_id'))):
+        raise ReviewError('The publication differs from the original retarget source identity')
+    linked = run['delivery'].get('publication')
+    if linked not in (None,'not-requested') and linked != '.skill-tree/history/publications/pub-'+str(record.get('publication_id'))+'.json':
+        raise ReviewError('Select the existing retargeted publication identity')
+    base_oid = saved['base_oid']
+    effect = 'pr'
+    if record.get('status') in ('merged','closed','superseded'):
+        # A normal merge may advance the provider base only after a previously
+        # authorized operation bound the exact retargeted reviewed pair.
+        expected = receipt['preview']['new_target']['oid']
+        matching = [item for item in record.get('operations',{}).values()
+                    if item.get('state') == 'confirmed'
+                    and item.get('retarget_merge_request',{}).get('operation') == 'merge'
+                    and item.get('request_digest') == digest(item['retarget_merge_request'])
+                    and (item.get('result') or {}).get('merged') is True
+                    and item.get('result',{}).get('sha') == record.get('merge_commit')
+                    and item['retarget_merge_request'].get('number') == (record.get('pr') or {}).get('number')
+                    and item.get('reviewed_pair',{}).get('base_oid') == expected
+                    and item.get('reviewed_pair',{}).get('target_branch') == saved['target_branch']
+                    and item.get('reviewed_pair',{}).get('head') == saved['head']]
+        if record['status'] != 'merged' or len(matching) != 1:
+            raise ReviewError('Reconcile terminal retargeted publication through exact independently verified delivery evidence')
+        base_oid, effect = expected, 'merge'
+    proof = ws.require_retarget_delivery_effect(run,root,effect=effect,target_branch=saved['target_branch'],
+                                                 target_oid=base_oid,observe=observe,preflight=True)
+    if proof:
+        require_publication_source_scope(root,run)
+        local_head=ws.local_git_text(root,'rev-parse','--verify','refs/heads/'+workspace['branch']+'^{commit}')
+        if (not ws.retarget_local_ancestor(root,proof['source_head'],saved['head'])
+                or not ws.retarget_local_ancestor(root,saved['head'],local_head)):
+            raise ReviewError('The retained publication head is not the reconciled source lineage')
+    if (proof and proof.get('publication') and (proof['publication'] != linked
+            or not any(item.get('retarget_sha256')==ws.retarget_digest(receipt)
+                       for item in record.get('retarget_history',[])))):
+        raise ReviewError('The existing PR lacks its exact run retarget reconciliation history')
+    return proof
+
+
 def bound_delivery_target(run,root=None,*,observe=None):
     ws.require_retarget_reconciliation(run,root,observe=observe)
+    if ws.current_retarget_receipt(run):
+        return ws.effective_delivery_target(run)
     local_review = run.get('reviewed_local_delivery') or {}
     delivery = run.get('delivery', {})
     if delivery.get('directed_authorization'):
@@ -846,15 +1072,19 @@ def _early_run(run, record, relative):
 def _verify_early_publication(registry, canonical, caller, run, record, relative):
     """Prove the exact owner, registered source and original grant without changing either record."""
     rid, workspace, delivery = run['id'], run['workspace'], run['delivery']
-    saved, grant = record['identity'], delivery['authorization']
-    policy = delivery.get('final_qualification') or {}
+    saved = record['identity']
+    retargeted = bool(ws.current_retarget_receipt(run))
+    if retargeted:
+        require_retarget_publication_effect(run,canonical,record)
+    grant = ws.effective_delivery_authorization(run) if retargeted else delivery['authorization']
+    policy = ws.effective_final_qualification(run) if retargeted else delivery.get('final_qualification') or {}
     instruction = grant.get('owner_instruction', grant.get('instruction'))
     instruction_digest = grant.get('instruction_digest')
     if instruction:
         if hashlib.sha256(instruction.encode()).hexdigest() != policy.get('owner_instruction_sha256'):
             raise ReviewError('Early publication owner instruction differs from the original Full Cycle')
         instruction_digest = digest(instructions(instruction_lines(instruction)))
-    target = workspace['base_branch']
+    target = ws.effective_delivery_target(run) if retargeted else workspace['base_branch']
     if (policy.get('run_id') != rid or policy.get('target_branch') != target
             or record.get('final_qualification', policy) != policy
             or grant.get('pr') is not True or type(grant.get('merge')) is not bool
@@ -907,6 +1137,38 @@ def _verify_early_publication(registry, canonical, caller, run, record, relative
         ws.local_git(caller, 'merge-base', '--is-ancestor', saved['head'], head)
 
 
+def historical_retarget_merge(root, run, record, relative, *, observe=None):
+    receipt=ws.verified_retarget_receipt(root,run,observe=observe)
+    if not receipt:return False
+    proof=ws.verified_retarget_reconciliation(root,run,receipt,observe=observe)
+    grant=receipt['effect_authorization'];delivery=run.get('delivery',{});saved=record.get('identity',{})
+    merge=record.get('merge_commit');sync=record.get('local_target_sync') or {}
+    if (run.get('phase')!='completed' or delivery.get('implementation')!='completed'
+            or delivery.get('order_completed') is not True or delivery.get('publication')!=relative
+            or record.get('schema')!=1 or record.get('status')!='merged' or not publication_complete(record)
+            or relative!='.skill-tree/history/publications/pub-'+str(record.get('publication_id'))+'.json'
+            or grant.get('pr') is not True or grant.get('merge') is not True
+            or record.get('authorization')!=retarget_pr_authorization(grant)
+            or record.get('final_qualification')!=ws.effective_final_qualification(run)
+            or any(delivery.get(k)!=record.get(k) for k in ('pr','status','merge_commit','local_target_sync'))
+            or saved.get('target_branch')!=proof['target_branch'] or saved.get('source_branch')!=run['workspace']['branch']
+            or any(saved.get(key)!=run['workspace'].get(key) for key in ('repo_id','remote','remote_id'))
+            or not sync.get('remote_head') or sync.get('merge_commit')!=merge
+            or proof.get('publication') and (proof['publication']!=relative or not any(
+                row.get('retarget_sha256')==ws.retarget_digest(receipt) for row in record.get('retarget_history',[])))):
+        return False
+    expected=proof['target_oid'];pr=record.get('pr') or {}
+    exact=[item for item in record.get('operations',{}).values() if item.get('state')=='confirmed'
+           and item.get('retarget_merge_request',{}).get('operation')=='merge'
+           and item.get('request_digest')==digest(item['retarget_merge_request'])
+           and item['retarget_merge_request'].get('number')==pr.get('number')
+           and (item.get('result') or {}).get('merged') is True and item['result'].get('sha')==merge
+           and all(item.get('reviewed_pair',{}).get(k)==value for k,value in
+                   (('head',saved['head']),('base_oid',expected),('target_branch',proof['target_branch']))) ]
+    return (len(exact)==1 and ws.retarget_local_ancestor(root,merge,sync['remote_head'])
+            and ws.retarget_local_ancestor(root,proof['source_head'],saved['head']))
+
+
 def prior_branch_delivery(store, registry, run, record, relative):
     """Prove that a branch-only match belongs to a separately completed merge."""
     policy = record.get('final_qualification', {})
@@ -917,6 +1179,13 @@ def prior_branch_delivery(store, registry, run, record, relative):
     delivery = prior.get('delivery', {})
     merge = record.get('merge_commit')
     saved = record['identity']
+    if ws.verified_retarget_receipt(store.root,prior,observe=store.owned):
+        if (any(rid!=owner and other.get('delivery',{}).get('publication')==relative for rid,other in registry['runs'].items())
+                or not historical_retarget_merge(store.root,prior,record,relative,observe=store.owned)
+                or saved['source_branch']!=run['workspace']['branch']
+                or any(saved.get(key)!=run['workspace'].get(key) for key in ('repo_id','remote','remote_id'))):
+            return False
+        return ws.retarget_local_ancestor(store.root,merge,run['workspace']['base_commit'])
     if (record.get('schema') != 1 or record.get('status') != 'merged' or not publication_complete(record)
             or relative != f".skill-tree/history/publications/pub-{record.get('publication_id')}.json"
             or not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?', merge or '')
@@ -975,6 +1244,20 @@ def matching_publication_run(registry, canonical, caller, record, relative, *, a
     saved = record['identity']
     runs = list(registry.get('runs', {}).values())
     matches = [run for run in runs if run.get('delivery', {}).get('publication') == relative]
+    locator=ws.runtime(canonical) or {}
+    for candidate in runs:
+        workspace = candidate.get('workspace',{})
+        if (candidate in matches or not current_source_owner(candidate,locator)
+                or workspace.get('branch') != saved.get('source_branch')
+                or workspace.get('repo_id') != saved.get('repo_id')
+                or workspace.get('remote') != saved.get('remote')
+                or workspace.get('remote_id') != saved.get('remote_id')):
+            continue
+        if ws.verified_retarget_receipt(canonical,candidate,observe=observe):
+            linked = candidate.get('delivery',{}).get('publication')
+            if linked not in (None,'not-requested',relative) or not attach:
+                raise ReviewError('Select the original registered run and its exact retargeted publication')
+            require_retarget_publication_effect(candidate,canonical,record,observe=observe)
     active = [run for run in runs if _early_run(run, record, relative) and (attach or run in matches)
               and (run in matches or record.get('final_qualification',{}).get('run_id')==run['id']
                    or (run.get('workspace',{}).get('repo_id')==saved['repo_id']
@@ -987,9 +1270,15 @@ def matching_publication_run(registry, canonical, caller, record, relative, *, a
         _verify_early_publication(registry, canonical, caller, active[0], record, relative)
         matches = active
     for run in matches:
+        if not current_source_owner(run,locator) and ws.verified_retarget_receipt(canonical,run,observe=observe):
+            if not historical_retarget_merge(canonical,run,record,relative,observe=observe):
+                raise ReviewError('Verify the exact historical retargeted publication before replay')
+            continue
         target = bound_delivery_target(run,canonical,observe=observe)
         if target is not None and target != saved['target_branch']:
             raise ReviewError('An attached delivery requires its original target branch')
+        if ws.current_retarget_receipt(run):
+            require_retarget_publication_effect(run,canonical,record,observe=observe)
     if not matches and attach:
         locator = ws.runtime(canonical) or {}
         for run in runs:
@@ -998,7 +1287,7 @@ def matching_publication_run(registry, canonical, caller, record, relative, *, a
             # Filter by the independent source identity and exact registered
             # checkout before interpreting any target or authorization. A
             # retarget hold for another source cannot block an unrelated PR.
-            if (delivery.get('publication') != 'not-requested' or delivery.get('implementation') != 'completed'
+            if (not current_source_owner(run,locator) or delivery.get('publication') != 'not-requested' or delivery.get('implementation') != 'completed'
                     or workspace.get('branch') != saved['source_branch'] or workspace.get('repo_id') != saved['repo_id']
                     or workspace.get('remote') not in (None, saved['remote'])
                     or workspace.get('remote_id') not in (None, saved.get('remote_id'))):
@@ -1013,7 +1302,9 @@ def matching_publication_run(registry, canonical, caller, record, relative, *, a
                 continue
             bound_target = bound_delivery_target(run,canonical,observe=observe)
             if ws.git(checkout,'rev-parse','HEAD') != saved['head']:continue
-            grant = delivery.get('authorization', {})
+            if ws.current_retarget_receipt(run):
+                require_retarget_publication_effect(run,canonical,record,observe=observe)
+            grant = ws.effective_delivery_authorization(run) if ws.current_retarget_receipt(run) else delivery.get('authorization', {})
             remote_grant = (grant.get('pr')
                             and grant.get('target_branch', workspace.get('base_branch')) == saved['target_branch'])
             reviewed_source = delivery.get('reviewed_source', {})
@@ -1039,27 +1330,31 @@ def matching_publication_run(registry, canonical, caller, record, relative, *, a
     return matches[0] if matches else None
 
 
-def bind_full_cycle_qualification(record, run, snapshot, payload, params=None, *, prior=None):
+def bind_full_cycle_qualification(record, run, snapshot, payload, params=None, *, prior=None, root=None, observe=None):
     selected=payload.get('full_cycle_run_id')
     if 'full_cycle_run_id' in payload and (not isinstance(selected,str)
             or not re.fullmatch('WR-[a-f0-9-]{36}',selected)):
         raise ReviewError('Select the exact registered Full Cycle run for the publication')
-    policy=(run or {}).get('delivery',{}).get('final_qualification')
+    retargeted=bool(run and ws.current_retarget_receipt(run))
+    policy=(ws.effective_final_qualification(run) if retargeted else
+            (run or {}).get('delivery',{}).get('final_qualification'))
     retained=record.get('final_qualification')
     if not (selected or policy is not None or retained is not None):
         return
     if not run or (selected is not None and selected!=run['id']):
         raise ReviewError('Select the exact registered Full Cycle run for the publication')
-    ws.require_retarget_reconciliation(run)
+    ws.require_retarget_reconciliation(run,root,observe=observe)
+    if retargeted:
+        require_retarget_publication_effect(run,root,record,observe=observe)
     workspace=run.get('workspace',{})
     if (workspace.get('repo_id')!=snapshot['repo_id']
             or workspace.get('branch')!=snapshot['source_branch']
             or workspace.get('remote')!=snapshot['remote']
             or workspace.get('remote_id')!=snapshot.get('remote_id')):
         raise ReviewError('Full Cycle qualification requires the exact run source and repository')
-    grant=run['delivery'].get('authorization',{})
+    grant=ws.effective_delivery_authorization(run) if retargeted else run['delivery'].get('authorization',{})
     if policy is not None and (grant.get('target_branch') != policy.get('target_branch')
-            or workspace.get('base_branch') != policy.get('target_branch')
+            or (ws.effective_delivery_target(run) if retargeted else workspace.get('base_branch')) != policy.get('target_branch')
             or (params or {}).get('authorization',{}).get('merge') and grant.get('merge') is not True
                and not later_merge_consent(run, prior, payload)):
         raise ReviewError('The Full Cycle target and merge consent must match the original grant')
@@ -4601,7 +4896,7 @@ def dispatch(args):
                         run=matching_publication_run(registry,canonical,root,result,relative,attach=not explicit_source,observe=store.owned)
                         if (snapshot.get('state') not in {'CLOSED','MERGED'}
                                 or record and params['merge'] and not record['authorization'].get('merge')):
-                            bind_full_cycle_qualification(result,run,snapshot,payload,params,prior=prior)
+                            bind_full_cycle_qualification(result,run,snapshot,payload,params,prior=prior,root=canonical,observe=store.owned)
                             if run and requires_director_merge_commit(run):
                                 result['required_merge_method']='merge'
                         if params.get('require_exact_pair'):
@@ -4613,7 +4908,7 @@ def dispatch(args):
                         if not record and snapshot.get('state') in {'MERGED', 'CLOSED'}:
                             result = reconcile(result, snapshot)
                         if prepared_review and 'review_requirements' not in result:result['review_requirements']=_frozen_review_requirements(store,prepared_review)
-                        if (record and not explicit_source and not retarget and params['merge_explicit'] and result['status'] != 'merged'
+                        if (record and not explicit_source and not retarget and not (run and ws.current_retarget_receipt(run)) and params['merge_explicit'] and result['status'] != 'merged'
                                 and params['authorization'] != result['authorization']):
                             result.setdefault('authorization_history',[]).append(deepcopy(result['authorization']))
                             result['authorization']=params['authorization']
@@ -4630,7 +4925,7 @@ def dispatch(args):
                                 if fresh_merge and not snapshot:
                                     raise ReviewError('Fresh merge preparation requires a current provider snapshot')
                                 if snapshot:
-                                    bind_full_cycle_qualification(record,run,snapshot,{})
+                                    bind_full_cycle_qualification(record,run,snapshot,{},root=canonical,observe=store.owned)
                                 if run and requires_director_merge_commit(run):
                                     record['required_merge_method']='merge'
                         if args.command=='observe':result=reconcile(record,snapshot)
@@ -4686,8 +4981,13 @@ def dispatch(args):
                                                          payload['request'],payload.get('result'))
                             if fresh_merge:
                                 result['operations'][payload['key']]['reviewed_pair'] = record['merge_boundary']
+                                if run and ws.current_retarget_receipt(run):
+                                    result['operations'][payload['key']]['retarget_merge_request'] = deepcopy(request)
                 observed_integration = (args.command in {'init', 'observe', 'review', 'inspection', 'ready', 'merge-gate'}
                                         and snapshot.get('state') == 'MERGED' and result['status'] == 'merged')
+                if observed_integration and store.state.exists():
+                    current_state=store.load()
+                    matching_publication_run(current_state.get('run_registry') or {},canonical,root,result,relative,observe=store.owned)
                 if 'successor_target' in payload:
                     if (args.command != 'observe' or not args.publication_id or not observed_integration
                             or not original or original.get('status') != 'merged'
@@ -4741,7 +5041,7 @@ def dispatch(args):
                     if result['status'] not in {'blocked','merged','closed','superseded'} and 'final_qualification' in result:
                         bind_full_cycle_qualification(result,run,snapshot or result['identity'],
                             payload if args.command=='init' else {},params if args.command=='init' else None,
-                            prior=prior if args.command=='init' else None)
+                            prior=prior if args.command=='init' else None,root=canonical,observe=store.owned)
                         preparing = args.command == 'operation' and payload.get('result') is None
                         qualifying = (args.command == 'final-validation'
                                       and payload['final_validation']['action'] == 'prepare')
@@ -4751,6 +5051,25 @@ def dispatch(args):
                             if preparing and isinstance(request, dict) and request.get('action') == 'push':
                                 head = request.get('head', request.get('expected_head'))
                             require_task_history(wf, store, run, head)
+                    if run and ws.current_retarget_receipt(run) and result['status'] not in {'merged','closed','superseded'}:
+                        preparing = args.command=='operation' and payload.get('result') is None
+                        qualifying = args.command=='final-validation' and payload['final_validation']['action']=='prepare'
+                        ready_boundary = qualifying or fresh_merge or args.command in {'ready','merge-gate'}
+                        if preparing or ready_boundary or args.command in {'init','inspection','review'}:
+                            head = snapshot.get('head')
+                            effect = 'merge' if fresh_merge or args.command=='merge-gate' else 'review'
+                            if preparing and isinstance(request,dict) and request.get('action')=='push':
+                                head = request.get('head',request.get('expected_head'))
+                                effect = 'push'
+                            elif preparing and effect!='merge':
+                                effect='pr'
+                            ws.require_retarget_delivery_effect(run,canonical,effect=effect,
+                                target_branch=snapshot.get('target_branch'),target_oid=snapshot.get('base_oid'),
+                                head=head,observe=store.owned)
+                            wf.require_retarget_source_scope(store,run,head=head)
+                            require_task_history(wf,store,run,head)
+                            if ready_boundary:
+                                wf.require_retarget_delivery_evidence(store,run)
                     if args.command=='final-validation' and payload['final_validation']['action']=='cancel':
                         attempt_id=payload['final_validation']['attempt_id']
                         previous=record['final_validation']['attempts'][attempt_id]
@@ -4770,10 +5089,11 @@ def dispatch(args):
                     else:
                         run.setdefault('delivery',{})['publication']=relative
                         delivery = run['delivery']
-                        if 'final_qualification' in result:
-                            delivery['final_qualification']=result['final_qualification']
+                        if not ws.current_retarget_receipt(run):
+                            if 'final_qualification' in result:
+                                delivery['final_qualification']=result['final_qualification']
+                            delivery['authorization'] = result['authorization']
                         delivery['status'] = result['status']
-                        delivery['authorization'] = result['authorization']
                         if 'local_target_sync' in result:
                             delivery['local_target_sync'] = result['local_target_sync']
                             if 'profile_maintenance' in result:

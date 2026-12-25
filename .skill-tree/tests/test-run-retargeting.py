@@ -264,7 +264,8 @@ class RunRetargetingTests(unittest.TestCase):
         workspace=run['workspace']
         return {'identity':{'repo_id':workspace['repo_id'],'remote':workspace['remote'],
               'remote_id':workspace['remote_id'],'source_branch':workspace['branch'],
-              'target_branch':target,'head':self.call(self.root,'rev-parse',workspace['branch'])},
+              'target_branch':target,'head':self.call(self.root,'rev-parse',workspace['branch']),
+              'base_oid':self.call(self.remote,'rev-parse',target)},
               'authorization':{'pr':True,'merge':False}}
 
     def test_unrelated_publication_attachment_and_exact_candidate_hold(self):
@@ -273,7 +274,8 @@ class RunRetargetingTests(unittest.TestCase):
         other=wf.start(wf.Store(self.root,neutral=True),'next',tid,workspace={
             'delivery_authorization':{'pr':True,'merge':False,'target_branch':'develop','owner_instruction':'Unrelated fixture'},
             'expected_source_hash':wf.file_hash(self.canonical.future),'full_cycle_delivery':True,'target_branch':'develop'})
-        self.apply_target_change()
+        request=self.request(delivery_authorization=self.grant());preview=self.command('run-retarget-preview',request)
+        self.command('run-retarget-apply',dict(request,**self.approval(preview)))
         registry=self.canonical.load()['run_registry']
         for rid in (self.rid,other['id']):registry['runs'][rid]['delivery']['implementation']='completed'
         relative='.skill-tree/history/publications/pub-'+'a'*32+'.json'
@@ -283,8 +285,14 @@ class RunRetargetingTests(unittest.TestCase):
         with self.assertRaises(pr.ws.RunError):
             pr.parameters(held['workspace']['branch'],{'instruction':'Open a PR'},root=self.location(held))
         for target in ('develop','release/example','main'):
-            with self.subTest(target=target),self.assertRaises(pr.ws.RunError):
-                pr.matching_publication_run(registry,self.root,self.root,self.publication_record(held,target),relative,attach=True)
+            record=self.publication_record(held,target)
+            with self.subTest(target=target),self.assertRaisesRegex((pr.ws.RunError,pr.ReviewError),'exact approved retarget delivery grant'):
+                pr.matching_publication_run(registry,self.root,self.root,record,relative,attach=True)
+            record['authorization']=pr.retarget_pr_authorization(ws.effective_delivery_authorization(registry['runs'][self.rid]))
+            # Even the exact separate current effect grant cannot bypass the
+            # still-unreconciled run guard.
+            with self.subTest(target=target,exact_grant=True),self.assertRaisesRegex((pr.ws.RunError,pr.ReviewError),'retarget receipt|target changed|reconcile'):
+                pr.matching_publication_run(registry,self.root,self.root,record,relative,attach=True)
 
     def test_selected_receipt_survives_stripped_registry_markers(self):
         run=self.launch();receipt=self.apply_target_change()
@@ -335,6 +343,176 @@ class RunRetargetingTests(unittest.TestCase):
             wf.begin_task(self.selected,{'task_id':run['snapshot'][0]})
         self.assertEqual(len(changed),1)
         self.assertNotIn(run['snapshot'][0],self.canonical.load()['task_progress'])
+
+    def reconcile_request(self, receipt):
+        return {'expected_source_hash':wf.file_hash(self.canonical.future),
+                'expected_retarget_sha256':ws.retarget_digest(receipt)}
+
+    def reconcile_target(self, receipt):
+        req=self.reconcile_request(receipt)
+        preview=self.command('run-retarget-reconcile-preview',req)
+        self.assertEqual(preview['status'],'reconciliation-required')
+        result=self.command('run-retarget-reconcile-apply',dict(req,expected_reconciliation_sha256=preview['reconciliation_sha256']))
+        return preview,result
+
+    def test_same_oid_reconciliation_resumes_without_rewrite(self):
+        original=self.launch();req=self.request(delivery_authorization=self.grant())
+        preview=self.command('run-retarget-preview',req)
+        receipt=self.command('run-retarget-apply',dict(req,**self.approval(preview)))
+        before=self.snapshot()
+        view,result=self.reconcile_target(receipt)
+        self.assertEqual(view['route'],'same-base-no-rewrite')
+        self.assertEqual(before[1],self.refs())
+        current=self.current()
+        self.assertEqual(current['workspace'],original['workspace'])
+        self.assertEqual(current['delivery']['authorization'],original['delivery']['authorization'])
+        self.assertEqual(ws.effective_delivery_target(current,self.root),'release/example')
+        self.assertEqual(ws.require_retarget_reconciliation(current,self.root),result)
+        self.assertFalse(ws.effective_delivery_authorization(current,self.root)['merge'])
+        self.assertEqual(ws.effective_final_qualification(current,self.root)['target_branch'],'release/example')
+        self.assertEqual(self.command('run-retarget-reconcile-apply',dict(self.reconcile_request(receipt),expected_reconciliation_sha256=view['reconciliation_sha256'])),result)
+        wf.checkpoint(self.selected,{'stop_reason':None})
+        self.assertEqual(wf.next_task(self.selected)['task_id'],original['snapshot'][0])
+        with self.assertRaises(ws.RunError):ws.require_retarget_delivery_effect(current,self.root,effect='merge')
+
+    def test_new_ancestor_and_divergent_reconciliation(self):
+        original=self.launch();checkout=self.location(original)
+        (checkout/'source.py').write_text('value = 2\n');self.call(checkout,'commit','-am','Target candidate ancestor')
+        ancestor=self.call(checkout,'rev-parse','HEAD');self.call(checkout,'push','origin',ancestor+':release/example')
+        (checkout/'source.py').write_text('value = 3\n');self.call(checkout,'commit','-am','Remaining source')
+        req=self.request();preview=self.command('run-retarget-preview',req)
+        receipt=self.command('run-retarget-apply',dict(req,**self.approval(preview)))
+        before=self.snapshot();view,result=self.reconcile_target(receipt)
+        self.assertEqual(view['route'],'preserve-candidate-revalidate')
+        self.assertIn('source.py',view['changed_paths'])
+        self.assertEqual(before[1],self.refs())
+        current=self.current();self.assertEqual(current['workspace'],original['workspace'])
+        with self.assertRaises(ws.RunError):ws.require_retarget_delivery_effect(current,self.root,effect='pr')
+        # A divergent remote target cannot become a silently accepted candidate.
+        self.call(self.root,'checkout','main');(self.root/'source.py').write_text('value = 4\n');self.call(self.root,'commit','-am','Divergent target')
+        self.call(self.root,'push','origin','main');other=self.request(target_branch='main')
+        preview=self.command('run-retarget-preview',other);second=self.command('run-retarget-apply',dict(other,**self.approval(preview)))
+        blocked=self.command('run-retarget-reconcile-preview',self.reconcile_request(second))
+        self.assertEqual(blocked['status'],'blocked');self.assertEqual(blocked['route'],'plan-branch-reconciliation')
+        before=self.snapshot()
+        self.command('run-retarget-reconcile-apply',dict(self.reconcile_request(second),expected_reconciliation_sha256=blocked['reconciliation_sha256']),success=False)
+        self.assertEqual(before,self.snapshot())
+
+    def test_stale_reconciliation_and_missing_receipt_block(self):
+        self.launch();receipt=self.apply_target_change();req=self.reconcile_request(receipt)
+        preview=self.command('run-retarget-reconcile-preview',req)
+        self.call(self.root,'checkout','release/example');self.call(self.root,'commit','--allow-empty','-m','Target advanced')
+        self.call(self.root,'push','origin','release/example');before=self.snapshot()
+        self.command('run-retarget-reconcile-apply',dict(req,expected_reconciliation_sha256=preview['reconciliation_sha256']),success=False)
+        self.assertEqual(before,self.snapshot())
+        self.call(self.location(self.current()),'merge','--ff-only','release/example')
+        refresh=self.request(refresh_current_target=True)
+        renewed=self.command('run-retarget-preview',refresh)
+        self.assertEqual(renewed['old_target']['branch'],renewed['new_target']['branch'])
+        self.assertNotEqual(renewed['old_target']['oid'],renewed['new_target']['oid'])
+        receipt2=self.command('run-retarget-apply',dict(refresh,**self.approval(renewed)))
+        self.reconcile_target(receipt2)
+        self.assertEqual(len(self.current()['delivery']['retarget_receipts']),2)
+
+
+    def record_behavior(self, tid):
+        attempt=wf.prepare_check(self.selected,{'task_id':tid,'check_id':'behavior'})
+        return wf.record_check(self.selected,{'task_id':tid,'check_id':'behavior','attempt_id':attempt['attempt_id'],
+              'result':'pass','classification':'executed-control','actual_lane':'static',
+              'environment_identity':attempt['environment_identity'],
+              'assertions':[{'assertion':'Preserve scoped source behavior.','result':'pass'}],
+              'cleanup':'Fixture starts no product process.','evidence':['report.json']})
+
+    def test_completed_run_revalidates_current_inputs_and_preserves_receipt(self):
+        run=self.launch(stopped=False);tid=run['snapshot'][0];checkout=self.location(run)
+        wf.begin_task(self.selected,{'task_id':tid})
+        (checkout/'source.py').write_text('value = 2\n');(checkout/'report.json').write_text('{"fixture":"behavior passed"}')
+        self.call(checkout,'add','source.py','report.json');self.call(checkout,'commit','-m','Accepted fixture source')
+        source=self.call(checkout,'rev-parse','HEAD');self.record_behavior(tid)
+        wf.mark_implemented(self.selected,{'task_id':tid})
+        wf.complete(self.selected,{'task_id':tid,'commits':[source],'outcome':'Scoped source behavior remains intact.',
+                 'acceptance':[{'criterion':'Preserve scoped source behavior.','result':'pass','evidence':['report.json']}],
+                 'source_fingerprints':wf.fingerprints(self.selected,['source.py'])})
+        original=wf.finish(self.selected);path=self.root/wf._delivery_receipt_path(original);old_bytes=path.read_bytes()
+        req=self.request(delivery_authorization=self.grant());view=self.command('run-retarget-preview',req)
+        receipt=self.command('run-retarget-apply',dict(req,**self.approval(view)))
+        # A current digest of tampered historical receipt bytes is not proof.
+        tampered=json.loads(old_bytes);tampered['workspace']['base_branch']='other';path.write_text(json.dumps(tampered))
+        self.command('run-retarget-reconcile-preview',self.reconcile_request(receipt),success=False)
+        path.write_bytes(old_bytes)
+        self.reconcile_target(receipt)
+        self.assertEqual(self.current()['phase'],'completed')
+        wf.require_retarget_delivery_evidence(self.canonical,self.current())
+        self.assertEqual(wf.finish(self.selected)['id'],self.rid)
+        (checkout/'source.py').write_text('value = 3\n');self.call(checkout,'commit','-am','Current scoped behavior changed')
+        with self.assertRaises((wf.WorkflowError,ws.RunError)):
+            wf.require_retarget_delivery_evidence(self.canonical,self.current())
+        handoff=wf.advance(self.selected);self.assertEqual(handoff['task_id'],tid)
+        self.assertTrue(handoff.get('completed_contract'));self.assertEqual(self.current()['phase'],'completed')
+        self.record_behavior(tid);wf.accept_revalidation(self.selected,{'task_id':tid})
+        wf.require_retarget_delivery_evidence(self.canonical,self.current())
+        self.assertEqual(path.read_bytes(),old_bytes)
+        self.assertEqual(self.current()['completion_refs'],original['completion_refs'])
+        self.assertEqual(self.canonical.load()['run_registry']['claims'],{})
+
+    def test_inherited_target_paths_require_exact_mode_and_blob(self):
+        run=self.launch();source=self.location(run)
+        self.call(self.root,'checkout','release/example');(self.root/'notes.txt').write_text('Receiving target only\n')
+        self.call(self.root,'add','notes.txt');self.call(self.root,'commit','-m','Target-only file')
+        self.call(self.root,'push','origin','release/example')
+        receipt=self.apply_target_change()
+        self.call(source,'merge','--ff-only','release/example')
+        (source/'notes.txt').write_text('Unapproved modification\n');self.call(source,'commit','-am','Outside task scope')
+        req=self.reconcile_request(receipt);blocked=self.command('run-retarget-reconcile-preview',req)
+        self.assertEqual(blocked['status'],'blocked');self.assertEqual(blocked['scope_drift'],['notes.txt'])
+        self.call(source,'checkout','release/example','--','notes.txt');self.call(source,'commit','-m','Restore exact target blob')
+        (source/'notes.txt').chmod(0o755);self.call(source,'add','notes.txt');self.call(source,'commit','-m','Outside-scope mode change')
+        blocked=self.command('run-retarget-reconcile-preview',req)
+        self.assertEqual(blocked['scope_drift'],['notes.txt'])
+        self.call(source,'checkout','release/example','--','notes.txt');self.call(source,'commit','-m','Restore exact target mode')
+        view,_=self.reconcile_target(receipt)
+        self.assertEqual(view['scope_drift'],[]);self.assertEqual(view['inherited_target_paths'],['notes.txt'])
+
+    def test_early_publication_preflight_rejects_out_of_scope_descendant(self):
+        run=self.launch();source=self.location(run)
+        req=self.request(delivery_authorization=self.grant());view=self.command('run-retarget-preview',req)
+        receipt=self.command('run-retarget-apply',dict(req,**self.approval(view)))
+        self.reconcile_target(receipt)
+        (source/'source.py').write_text('value = 2\n');self.call(source,'commit','-am','Valid admitted source change')
+        self.assertEqual(pr.parameters(run['workspace']['branch'],{},root=source)['target_branch'],'release/example')
+        (source/'unrelated.txt').write_text('Unadmitted source change\n');self.call(source,'add','unrelated.txt')
+        self.call(source,'commit','-m','Out of scope descendant')
+        before=self.snapshot()
+        with self.assertRaisesRegex(pr.ReviewError,'exceed the admitted task paths'):
+            pr.parameters(run['workspace']['branch'],{},root=source)
+        self.assertEqual(before,self.snapshot())
+
+    def test_exact_completed_scoped_commit_allows_verified_generated_blob_only(self):
+        run=self.launch();source=self.location(run);tid=run['snapshot'][0]
+        request=self.request(delivery_authorization=self.grant());preview=self.command('run-retarget-preview',request)
+        receipt=self.command('run-retarget-apply',dict(request,**self.approval(preview)));self.reconcile_target(receipt)
+        wf.checkpoint(self.selected,{'stop_reason':None});wf.begin_task(self.selected,{'task_id':tid})
+        parent=self.call(source,'rev-parse','HEAD')
+        (source/'source.py').write_text('value = 2\n');(source/'generated.txt').write_text('Accepted generated output\n')
+        (source/'report.json').write_text('{"fixture":"behavior passed"}')
+        self.call(source,'add','source.py','generated.txt','report.json');self.call(source,'commit','-m','Scoped accepted fixture output')
+        head=self.call(source,'rev-parse','HEAD');tree=self.call(source,'rev-parse','HEAD^{tree}')
+        self.record_behavior(tid);wf.mark_implemented(self.selected,{'task_id':tid,'changed_files':['source.py','generated.txt','report.json']})
+        # The synthetic Core commit callback supplies the real isolated Git
+        # object identity. Actual complete records the exact applied event;
+        # the scope proof must independently verify the commit and tree bytes.
+        actual={'commit':head,'parent':parent,'tree':tree,'paths':['source.py','generated.txt','report.json'],
+                'review_id':wf.identity('DO'),'review_hash':'synthetic fixture','request_sha256':'0'*64,
+                'ref':'refs/heads/'+run['workspace']['branch'],'checkout':str(source)}
+        with patch.object(wf,'complete_task_commit',return_value=actual):
+            wf.complete(self.selected,{'task_id':tid,'outcome':'Scoped source behavior remains intact.',
+                'acceptance':[{'criterion':'Preserve scoped source behavior.','result':'pass','evidence':['report.json']}],
+                'source_fingerprints':wf.fingerprints(self.selected,['source.py','generated.txt','report.json'])})
+        self.assertEqual(wf.retarget_verified_extra_paths(self.canonical,self.current(),head,{'generated.txt'}),{'generated.txt'})
+        wf.require_retarget_source_scope(self.canonical,self.current())
+        (source/'generated.txt').write_text('Unreviewed mutation\n');self.call(source,'commit','-am','Unadmitted generated mutation')
+        with self.assertRaisesRegex(wf.WorkflowError,'exceed the admitted task paths'):
+            wf.require_retarget_source_scope(self.canonical,self.current())
 
 if __name__ == '__main__':
     unittest.main()

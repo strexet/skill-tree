@@ -2263,6 +2263,7 @@ def current_retarget_receipt(run):
     ws = run.get('workspace', {})
     original = delivery.get('authorization', {})
     previous, target = None, original.get('target_branch') or ws.get('base_branch')
+    previous_oid=None
     for ordinal, receipt in enumerate(history, 1):
         if not isinstance(receipt, dict):
             raise RunError('Malformed run retarget receipt')
@@ -2296,8 +2297,13 @@ def current_retarget_receipt(run):
                 or grant != view.get('effect_authorization')):
             raise RunError('Run retarget receipt does not match the retained launch and explicit approval')
         target = grant['target_branch']
-        if not isinstance(target,str) or not target or target in (ws.get('branch'),view['old_target']['branch']):
+        refresh=view.get('refresh_current_target') is True
+        if (not isinstance(target,str) or not target or target==ws.get('branch')
+                or (target==view['old_target']['branch'])!=refresh
+                or refresh and (previous_oid is None or view['old_target']['oid']!=previous_oid
+                                or view['new_target']['oid']==previous_oid)):
             raise RunError('Malformed effective delivery target')
+        previous_oid=view['new_target']['oid']
         if (grant.get('pr') or grant.get('merge')) and (
                 not isinstance(grant.get('owner_instruction'),str) or not grant['owner_instruction'].strip()
                 or not valid_retarget_owner_evidence(grant.get('owner_evidence'))
@@ -2353,24 +2359,104 @@ def verified_retarget_receipt(root, run, *, observe=None):
     return current
 
 
-def effective_delivery_authorization(run):
-    receipt = current_retarget_receipt(run)
+def _retarget_receipt(run, root, observe):
+    return verified_retarget_receipt(root,run,observe=observe) if root is not None else current_retarget_receipt(run)
+
+
+def effective_delivery_authorization(run,root=None,*,observe=None):
+    receipt=_retarget_receipt(run,root,observe)
     return deepcopy(receipt['effect_authorization'] if receipt else run.get('delivery',{}).get('authorization',{}))
 
 
-def effective_delivery_target(run):
-    receipt = current_retarget_receipt(run)
+def effective_delivery_target(run,root=None,*,observe=None):
+    receipt=_retarget_receipt(run,root,observe)
     return (receipt['preview']['new_target']['branch'] if receipt else
             run.get('delivery',{}).get('authorization',{}).get('target_branch') or run.get('workspace',{}).get('base_branch'))
 
 
-def require_retarget_reconciliation(run, root=None, *, observe=None):
-    if not run:return
-    receipt = verified_retarget_receipt(root,run,observe=observe) if root is not None else current_retarget_receipt(run)
-    # The guarded transition itself supplies no proof of reconciliation. A
-    # subsequent consumer must verify the exact current receipt and its evidence.
-    if receipt:
+def effective_final_qualification(run,root=None,*,observe=None):
+    original=run.get('delivery',{}).get('final_qualification')
+    receipt=_retarget_receipt(run,root,observe)
+    if not receipt:return deepcopy(original)
+    grant=receipt['effect_authorization']
+    if not original or not grant.get('pr'):return None
+    return {'run_id':run['id'],'target_branch':grant['target_branch'],
+            'owner_instruction_sha256':hashlib.sha256(grant['owner_instruction'].encode()).hexdigest()}
+
+
+def retarget_reconciliation_path(run_id,sha):
+    if not isinstance(sha,str) or not re.fullmatch('[a-f0-9]{64}',sha):
+        raise RunError('Malformed run retarget reconciliation digest')
+    return retarget_directory(run_id)+'/rc-'+sha+'.json'
+
+
+def verified_retarget_reconciliation(root,run,receipt,*,observe=None):
+    marker=run.get('delivery',{}).get('retarget_reconciliation')
+    if root is None or marker is None:
         raise RunError('The approved run target changed. Reconcile the current retarget receipt and revalidate the affected delivery evidence before continuing.')
+    relative=retarget_reconciliation_path(run['id'],marker)
+    path=observe(relative) if observe else Path(root)/relative
+    if path.is_symlink() or not path.is_file():raise RunError('The immutable run retarget reconciliation is missing')
+    raw=path.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=marker:raise RunError('The immutable run retarget reconciliation changed')
+    try:record=json.loads(raw)
+    except (ValueError,TypeError) as error:raise RunError('Malformed run retarget reconciliation') from error
+    new=receipt['preview']['new_target']
+    if (not isinstance(record,dict) or record.get('schema')!=1 or record.get('run_id')!=run['id']
+            or record.get('retarget_sha256')!=retarget_digest(receipt) or record.get('target_branch')!=new['branch']
+            or record.get('target_oid')!=new['oid'] or record.get('old_target_oid')!=receipt['preview']['old_target']['oid']
+            or record.get('route') not in ('same-base-no-rewrite','preserve-candidate-revalidate')
+            or not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?',str(record.get('source_head')))
+            or not re.fullmatch('[a-f0-9]{64}',str(record.get('reconciliation_preview_sha256')))
+            or not isinstance(record.get('task_impact'),dict) or not isinstance(record.get('preview'),dict)
+            or retarget_digest(record['preview'])!=record['reconciliation_preview_sha256']
+            or any(record.get(key)!=record['preview'].get(key) for key in ('run_id','retarget_sha256','target_branch','target_oid','old_target_oid','source_head','route','task_impact','publication','publication_sha256','completion_receipt_sha256'))):
+        raise RunError('The reconciliation does not bind the exact current retarget receipt')
+    return record
+
+
+def retarget_local_ancestor(root,parent,child):
+    for oid in (parent,child):
+        if (not isinstance(oid,str) or not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?',oid)
+                or local_git(root,'cat-file','-t',oid,accepted=(0,128)).stdout!=b'commit\n'):
+            raise RunError('Retarget reconciliation commit object is missing')
+    result=local_git(root,'merge-base','--is-ancestor',parent,child,accepted=(0,1,128)).returncode
+    if result not in (0,1):raise RunError('Retarget reconciliation ancestry is unknown')
+    return result==0
+
+
+def require_retarget_reconciliation(run,root=None,*,observe=None):
+    if not run:return None
+    receipt=_retarget_receipt(run,root,observe)
+    if not receipt:return None
+    record=verified_retarget_reconciliation(root,run,receipt,observe=observe)
+    workspace=run['workspace']
+    if (run.get('maintenance') or director_dispatched(run) or run.get('full_cycle_wave') or run.get('reviewed_local_delivery')
+            or local_merge_order(run)
+            or hashlib.sha256(local_git_text(root,'remote','get-url',workspace['remote']).encode()).hexdigest()!=workspace['remote_id']):
+        raise RunError('The approved retarget requires its original pinned compatible remote run')
+    head=local_git_text(root,'rev-parse','--verify','refs/heads/'+branch(root,workspace['branch'])+'^{commit}')
+    if any(not retarget_local_ancestor(root,parent,head) for parent in (record['source_head'],record['target_oid'],workspace['base_commit'])):
+        raise RunError('The source no longer descends from the reconciled target and source; reconcile without rewriting accepted history')
+    return record
+
+
+def require_retarget_delivery_effect(run,root,*,effect='pr',target_branch=None,target_oid=None,head=None,observe=None,preflight=False):
+    record=require_retarget_reconciliation(run,root,observe=observe)
+    if not record:return None
+    grant=effective_delivery_authorization(run,root,observe=observe)
+    if effect not in ('pr','push','review','merge') or grant.get('pr') is not True or effect=='merge' and grant.get('merge') is not True:
+        raise RunError('The current retarget receipt does not authorize this exact delivery effect')
+    if not preflight and any(value is None for value in (target_branch,target_oid,head)):
+        raise RunError('The delivery effect requires exact current provider target, base and source head')
+    if ((target_branch is not None and target_branch!=record['target_branch'])
+            or (target_oid is not None and target_oid!=record['target_oid'])):
+        raise RunError('The current provider target differs from the approved retarget reconciliation')
+    if head is not None:
+        current=local_git_text(root,'rev-parse','--verify','refs/heads/'+branch(root,run['workspace']['branch'])+'^{commit}')
+        if head!=current or not retarget_local_ancestor(root,record['source_head'],head):
+            raise RunError('The current provider source differs from the verified retarget candidate')
+    return record
 
 
 def local_merge_order(run):
