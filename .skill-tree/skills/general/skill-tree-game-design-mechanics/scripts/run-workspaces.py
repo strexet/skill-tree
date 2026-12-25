@@ -116,11 +116,96 @@ def withdrawn_run(run):
             and all(isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value) for value in receipts.values()))
 
 
+def _external_oid(value):
+    return isinstance(value,str) and re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?',value) is not None
+
+
+def _external_sha(value):
+    return isinstance(value,str) and re.fullmatch(r'[a-f0-9]{64}',value) is not None
+
+
+def _external_publication_path(value):
+    return isinstance(value,str) and re.fullmatch(r'\.skill-tree/history/publications/pub-[a-f0-9]{32}\.json',value) is not None
+
+
+EXTERNAL_TARGET_FIELDS=('retarget_sha256','target_branch','approved_target_oid','source_head','repository','completion_scope_sha256')
+EXTERNAL_OPTIONAL_FIELDS=('target_head','merge_commit','publication','publication_sha256','pr','head',
+                          'original_publication','original_publication_sha256')
+EXTERNAL_TASK_FIELDS=('source_commit','commit','outcome_id','outcome_sha256')
+
+
+def _retarget_external_projection_valid(value, receipt, *, require_merge=False):
+    if not isinstance(value,dict):return False
+    view=receipt['preview'];merge=value.get('merge_commit');target_head=value.get('target_head')
+    receiving=value.get('publication');prior=value.get('original_publication')
+    if (value.get('retarget_sha256')!=retarget_digest(receipt) or value.get('target_branch')!=view['new_target']['branch']
+            or value.get('approved_target_oid')!=view['new_target']['oid'] or value.get('repository')!=view['repository']
+            or not _external_sha(value.get('completion_scope_sha256'))
+            or value.get('source_head')!=view['source_head'] or not _external_oid(value.get('source_head'))
+            or bool(merge)!=bool(target_head) or merge and not (_external_oid(merge) and _external_oid(target_head))
+            or require_merge and not merge):
+        return False
+    if receiving is not None:
+        pr=value.get('pr')
+        if (not _external_publication_path(receiving) or not _external_sha(value.get('publication_sha256'))
+                or not isinstance(pr,dict) or not isinstance(pr.get('id'),str) or not pr['id']
+                or type(pr.get('number')) is not int or pr['number']<1 or not isinstance(pr.get('url'),str)
+                or not pr['url'] or not _external_oid(value.get('head'))):return False
+    elif any(value.get(key) is not None for key in ('publication_sha256','pr','head')):return False
+    if (prior is not None and (not _external_publication_path(prior) or not _external_sha(value.get('original_publication_sha256'))
+                             or prior==receiving)
+            or prior is None and value.get('original_publication_sha256') is not None):return False
+    return True
+
+
+def _external_task_proof_valid(value):
+    return (isinstance(value,dict) and _external_oid(value.get('source_commit')) and _external_oid(value.get('commit'))
+            and isinstance(value.get('outcome_id'),str) and bool(value['outcome_id']) and _external_sha(value.get('outcome_sha256'))
+            and (value.get('source_commit')==value.get('commit') and value.get('raw_change_sha256') is None
+                 or value.get('source_commit')!=value.get('commit') and _external_sha(value.get('raw_change_sha256'))))
+
+
+def retarget_external_association(run,tid):
+    """Structural task identity only; never authorizes delivery or cleanup."""
+    receipt=current_retarget_receipt(run)
+    if not receipt:return None
+    delivery=run.get('delivery',{});markers=delivery.get('external_retarget_receipts')
+    rows=delivery.get('external_deliveries')
+    if (tid not in run.get('completed_ids',[]) or not isinstance(rows,dict)
+            or not isinstance(markers,list) or not markers or not all(_external_sha(item) for item in markers)
+            or len(markers)!=len(set(markers))):return None
+    row=rows.get(tid)
+    if (not _retarget_external_projection_valid(row,receipt) or not _external_task_proof_valid(row)
+            or row.get('external_receipt_sha256') not in markers):return None
+    requests=delivery.get('external_receipts') or {}
+    if (not isinstance(requests,dict) or len(requests)!=len(markers)
+            or not all(_external_sha(key) and isinstance(result,dict) and _external_sha(result.get('external_receipt_sha256'))
+                       for key,result in requests.items())
+            or {result['external_receipt_sha256'] for result in requests.values()}!=set(markers)):return None
+    if not any(isinstance(result,dict)
+            and result.get('external_receipt_sha256')==row['external_receipt_sha256']
+            and result.get('run_id')==run['id'] and isinstance(result.get('commits'),dict)
+            and result['commits'].get(tid)==row['commit']
+            and all(result.get(key)==row.get(key) for key in EXTERNAL_TARGET_FIELDS+EXTERNAL_OPTIONAL_FIELDS)
+            for result in requests.values()):return None
+    return row
+
+
 def delivery_finished(run):
     delivery=run.get('delivery',{})
     if delivery.get('status')=='externally-merged':
         records = delivery.get('external_deliveries')
         tasks = run.get('completed_ids',[])
+        receipt=current_retarget_receipt(run)
+        if receipt or delivery.get('external_retarget_receipts') or any(isinstance(row,dict) and row.get('retarget_sha256')
+                for row in (records.values() if isinstance(records,dict) else ())):
+            if (not receipt or run.get('phase')!='completed' or delivery.get('implementation')!='completed'
+                    or delivery.get('order_completed') is not True or not tasks or len(set(tasks))!=len(tasks)
+                    or not isinstance(records,dict) or set(records)!=set(tasks)):return False
+            rows=[retarget_external_association(run,tid) for tid in tasks]
+            return (all(row and _retarget_external_projection_valid(row,receipt,require_merge=True) for row in rows)
+                    and len({row['source_head'] for row in rows})==1)
+
         return (run.get('phase')=='completed' and delivery.get('implementation')=='completed'
                 and delivery.get('order_completed') is True and bool(tasks)
                 and isinstance(records,dict) and set(tasks)==set(records)
@@ -161,6 +246,15 @@ def delivery_finished(run):
                 and all(isinstance(item, dict) and type(item.get('exit_code')) is int and item['exit_code'] == 0 for item in checks)
                 and isinstance(evidence, list) and len(evidence) == 1 and isinstance(evidence[0], dict)
                 and isinstance(evidence[0].get('path'), str) and sha256(evidence[0].get('sha256')))
+    receipt=current_retarget_receipt(run)
+    if receipt and delivery.get('status') in {'merged','pr-ready'}:
+        grant=receipt['effect_authorization']
+        return (run.get('phase')=='completed' and delivery.get('implementation')=='completed'
+                and delivery.get('order_completed') is True and _external_sha(delivery.get('retarget_reconciliation'))
+                and grant.get('pr') is True and bool((delivery.get('pr') or {}).get('id'))
+                and _external_publication_path(delivery.get('publication'))
+                and (delivery['status']=='merged' and grant.get('merge') is True and _external_oid(delivery.get('merge_commit'))
+                     or delivery['status']=='pr-ready' and grant.get('merge') is False and not delivery.get('merge_commit')))
     return delivery.get('status') in TERMINAL or (delivery.get('status')=='pr-ready' and not delivery.get('authorization',{}).get('merge'))
 
 class GitCommandError(RunError):
@@ -2129,6 +2223,7 @@ def resource(store, payload):
     with store.lock():
         text=store.text()
         state=store.load(text)
+        require_retarget_reconciliation(state['active_run'],store.root,observe=store.owned)
         result=change_resource(state.get('run_registry'),state['active_run'],payload)
         store.save(text,state)
         return result
@@ -2246,12 +2341,375 @@ def requires_worktree_locator(run):
     return not delivery_finished(run) or bool(director_handoff)
 
 
+def retarget_digest(record):
+    return hashlib.sha256((json.dumps(record, ensure_ascii=False, indent=2, sort_keys=True)+'\n').encode()).hexdigest()
+
+
+def current_retarget_receipt(run):
+    """Verify the complete retained metadata transition chain before exposing any new target."""
+    delivery = run.get('delivery', {})
+    history = delivery.get('retarget_receipts')
+    current = delivery.get('retarget_current')
+    if history is None and current is None:
+        return None
+    if not isinstance(history, list) or not history or not isinstance(current, str):
+        raise RunError('The effective delivery target has no valid retarget receipt chain')
+    ws = run.get('workspace', {})
+    original = delivery.get('authorization', {})
+    previous, target = None, original.get('target_branch') or ws.get('base_branch')
+    previous_oid=None
+    for ordinal, receipt in enumerate(history, 1):
+        if not isinstance(receipt, dict):
+            raise RunError('Malformed run retarget receipt')
+        view = receipt.get('preview')
+        grant = receipt.get('effect_authorization')
+        approval = receipt.get('approval')
+        if (not isinstance(view, dict) or not isinstance(approval, dict)
+                or not isinstance(grant, dict)
+                or any(not isinstance(view.get(key), dict) for key in ('old_target','new_target','launch_base','repository'))
+                or any(not isinstance(view[key].get('branch'),str) or not view[key]['branch']
+                       or not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?', str(view[key].get('oid')))
+                       for key in ('old_target','new_target','launch_base'))
+                or not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?',str(view.get('source_head')))):
+            raise RunError('Malformed run retarget receipt')
+        if (type(receipt.get('schema')) is not int or receipt.get('schema') != 1 or receipt.get('run_id') != run.get('id')
+                or type(receipt.get('generation')) is not int or receipt.get('generation') != ordinal or receipt.get('previous_receipt_sha256') != previous
+                or view.get('run_id') != run.get('id') or view.get('previous_receipt_sha256') != previous
+                or view.get('old_target', {}).get('branch') != target
+                or view.get('launch_base') != {'branch':ws.get('base_branch'), 'oid':ws.get('base_commit')}
+                or view.get('repository') != {key:ws.get(key) for key in ('repo_id','remote','remote_id','branch')}
+                or view.get('launch_authorization') != original
+                or not isinstance(view.get('reason'), str) or not view['reason'].strip()
+                or not re.fullmatch('[a-f0-9]{64}', str(receipt.get('request_sha256')))
+                or approval.get('expected_preview_sha256') != retarget_digest(view)
+                or not isinstance(approval.get('owner_instruction'),str) or not approval['owner_instruction'].strip()
+                or not valid_retarget_owner_evidence(approval.get('owner_evidence'))
+                or not isinstance(grant, dict) or grant.get('target_branch') != view.get('new_target',{}).get('branch')
+                or type(grant.get('pr')) is not bool or type(grant.get('merge')) is not bool
+                or grant.get('merge') and (not grant.get('pr') or original.get('merge') is not True)
+                or grant.get('pr') and original.get('pr') is not True
+                or grant != view.get('effect_authorization')):
+            raise RunError('Run retarget receipt does not match the retained launch and explicit approval')
+        target = grant['target_branch']
+        refresh=view.get('refresh_current_target') is True
+        if (not isinstance(target,str) or not target or target==ws.get('branch')
+                or (target==view['old_target']['branch'])!=refresh
+                or refresh and (previous_oid is None or view['old_target']['oid']!=previous_oid
+                                or view['new_target']['oid']==previous_oid)):
+            raise RunError('Malformed effective delivery target')
+        previous_oid=view['new_target']['oid']
+        if (grant.get('pr') or grant.get('merge')) and (
+                not isinstance(grant.get('owner_instruction'),str) or not grant['owner_instruction'].strip()
+                or not valid_retarget_owner_evidence(grant.get('owner_evidence'))
+                or grant['owner_evidence'] == approval['owner_evidence']):
+            raise RunError('The effective delivery target lacks its separate owner effect grant')
+        previous = retarget_digest(receipt)
+    if current != previous:
+        raise RunError('The effective delivery target does not match the current retarget receipt')
+    return history[-1]
+
+
+def valid_retarget_owner_evidence(value):
+    return (isinstance(value,dict) and set(value) == {'kind','reference'}
+            and isinstance(value['kind'],str) and value['kind'] in {'owner-message','submitted-answer'}
+            and isinstance(value['reference'],str) and bool(value['reference'].strip()))
+
+
+def retarget_directory(run_id):
+    if not isinstance(run_id,str) or not re.fullmatch(r'WR-[a-f0-9-]{36}',run_id):
+        raise RunError('Select the exact registered run for retarget history')
+    return '.skill-tree/history/run-retargets/'+run_id.lower()
+
+
+def retarget_receipt_path(receipt):
+    return retarget_directory(receipt['run_id'])+'/rt-'+retarget_digest(receipt)+'.json'
+
+
+def verified_retarget_receipt(root, run, *, observe=None):
+    """Check only the selected run's independent immutable receipt namespace."""
+    current = current_retarget_receipt(run)
+    if not re.fullmatch(r'WR-[a-f0-9-]{36}',str(run.get('id'))):
+        if current:raise RunError('Select the exact registered run for retarget history')
+        return None
+    root=Path(root)
+    directory_name=retarget_directory(run['id'])
+    for relative in ('.skill-tree','.skill-tree/history','.skill-tree/history/run-retargets',directory_name):
+        if (root/relative).is_symlink():raise RunError('Run retarget history cannot be redirected')
+    directory=root/directory_name
+    expected={retarget_receipt_path(receipt):retarget_digest(receipt)
+              for receipt in run.get('delivery',{}).get('retarget_receipts',[])}
+    def path_for(relative):
+        return observe(relative) if observe else root/relative
+    for relative, expected_hash in expected.items():
+        path=path_for(relative)
+        if path.is_symlink() or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest()!=expected_hash:
+            raise RunError('The immutable run retarget receipt is missing or changed')
+    if directory.exists() and not directory.is_dir():raise RunError('Malformed selected run retarget history')
+    for path in directory.glob('rt-*.json'):
+        relative=path.relative_to(root).as_posix()
+        if relative not in expected:
+            path_for(relative)
+            raise RunError('The selected run has an unlinked immutable retarget receipt')
+    return current
+
+
+def verified_completed_external_scope(root,run,receipt,*,observe=None):
+    """Load exact immutable completed implementation scope before any external credit."""
+    current=verified_retarget_receipt(root,run,observe=observe)
+    preview_only=isinstance(receipt,dict) and set(receipt)=={'preview'}
+    if preview_only:
+        view=receipt['preview'];workspace=run['workspace']
+        if (not isinstance(view,dict) or view.get('phase')!='completed' or view.get('run_id')!=run['id']
+                or view.get('previous_receipt_sha256')!=(retarget_digest(current) if current else None)
+                or view.get('launch_base')!={'branch':workspace['base_branch'],'oid':workspace['base_commit']}
+                or view.get('repository')!={key:workspace[key] for key in ('repo_id','remote','remote_id','branch')}):
+            raise RunError('Select the exact verified original completed preview scope')
+    elif not receipt or receipt!=current:
+        raise RunError('Select the independently retained approved retarget completion scope')
+    root=Path(root);relative='.skill-tree/history/runs/run-'+run['id'].lower()+'.json'
+    for component in ('.skill-tree','.skill-tree/history','.skill-tree/history/runs',relative):
+        if (root/component).is_symlink():raise RunError('The immutable completed implementation receipt cannot be redirected')
+    path=observe(relative) if observe else root/relative
+    if not path.is_file() or path.is_symlink():raise RunError('The immutable completed implementation receipt is missing')
+    raw=path.read_bytes();sha=hashlib.sha256(raw).hexdigest()
+    try:frozen=json.loads(raw)
+    except (ValueError,TypeError) as error:raise RunError('Malformed immutable completed implementation receipt') from error
+    view=receipt['preview'];keys=('id','workspace','snapshot','admitted_task_ids','completed_ids','completion_refs','required_ids','finished_at')
+    if (not isinstance(frozen,dict) or any(key not in frozen or frozen[key]!=run.get(key) for key in keys)
+            or frozen.get('phase')!='completed' or run.get('phase')!='completed' or not frozen.get('finished_at')
+            or frozen.get('delivery',{}).get('implementation')!='completed' or run.get('delivery',{}).get('implementation')!='completed'
+            or frozen.get('delivery',{}).get('authorization')!=view['launch_authorization']
+            or run.get('delivery',{}).get('authorization')!=view['launch_authorization']):
+        raise RunError('The immutable completed implementation scope changed')
+    for key in ('snapshot','admitted_task_ids','completed_ids','required_ids'):
+        value=frozen[key]
+        if (not isinstance(value,list) or any(not isinstance(tid,str) or not re.fullmatch(r'T-[a-f0-9-]{36}',tid) for tid in value)
+                or len(set(value))!=len(value)):raise RunError('Malformed immutable completed task scope')
+    admitted=set(frozen['admitted_task_ids']);completed=set(frozen['completed_ids']);refs=frozen['completion_refs']
+    if (not completed or not isinstance(refs,dict) or not all(isinstance(value,str) and value for value in refs.values())
+            or len(set(refs.values()))!=len(refs) or not completed<=set(refs)<=admitted
+            or not set(frozen['snapshot']+frozen['required_ids'])<=set(refs)):
+        raise RunError('The immutable completed task coverage or completion references changed')
+    evidence=view.get('task_evidence')
+    if (not isinstance(evidence,dict) or not evidence or not set(evidence)<=admitted
+            or not all(isinstance(row,dict) and (row.get('completion') and _external_sha(row.get('contract_sha256'))
+                          or _external_sha(row.get('definition_sha256'))) for row in evidence.values())):
+        raise RunError('The retarget approval lacks its original admitted task evidence')
+    approved_completed={tid:row.get('completion') for tid,row in evidence.items() if row.get('completion')}
+    if any(tid not in completed or refs.get(tid)!=outcome for tid,outcome in approved_completed.items()):
+        raise RunError('The original approved completed task references changed')
+    expected=view.get('completion_receipt_sha256')
+    if view.get('phase')=='completed':
+        if (set(evidence)!=admitted or set(approved_completed)!=completed or expected is not None and expected!=sha):
+            raise RunError('The completed retarget approval differs from the original immutable scope')
+    elif current_retarget_receipt(frozen)!=receipt:
+        raise RunError('The subsequently completed implementation does not retain its approved active retarget')
+    return frozen,sha
+
+
+def retarget_external_receipt_path(run_id,sha):
+    if not _external_sha(sha):raise RunError('Malformed retarget external delivery receipt digest')
+    return retarget_directory(run_id)+'/ed-'+sha+'.json'
+
+
+def verified_retarget_external_delivery(root,run,*,observe=None,require_complete=True):
+    """Verify independent receipt bytes and exact current task associations.
+
+    This is metadata proof, not a live Git target or cleanup authorization.
+    """
+    receipt=verified_retarget_receipt(root,run,observe=observe)
+    delivery=run.get('delivery',{});markers=delivery.get('external_retarget_receipts')
+    rows=delivery.get('external_deliveries');tasks=run.get('completed_ids',[])
+    root=Path(root)
+    if receipt:_,completion_scope_sha=verified_completed_external_scope(root,run,receipt,observe=observe)
+    if (receipt and not require_complete and markers in (None,[]) and rows in (None,{})
+            and delivery.get('external_receipts') in (None,{})
+            and delivery.get('status')!='externally-merged' and delivery.get('order_completed') is not True):
+        directory=root/retarget_directory(run['id'])
+        if any(directory.glob('ed-*.json')):
+            raise RunError('The selected run has an unlinked immutable external delivery receipt')
+        return {}
+    if (not receipt or not isinstance(markers,list) or not markers or not all(_external_sha(item) for item in markers)
+            or len(markers)!=len(set(markers)) or not isinstance(rows,dict) or not rows or not set(rows)<=set(tasks)
+            or require_complete and (set(rows)!=set(tasks) or not delivery_finished(run))):
+        raise RunError('Exact current retarget external delivery receipt coverage is unavailable')
+    directory=root/retarget_directory(run['id'])
+    records={};projection={};requests=delivery.get('external_receipts') or {}
+    if not isinstance(requests,dict):raise RunError('Malformed external delivery request history')
+    def selected_path(relative):
+        path=observe(relative) if observe else root/relative
+        if path.is_symlink() or not path.is_file():raise RunError('The immutable retarget external delivery receipt is missing')
+        return path
+    for sha in markers:
+        relative=retarget_external_receipt_path(run['id'],sha);raw=selected_path(relative).read_bytes()
+        if hashlib.sha256(raw).hexdigest()!=sha:raise RunError('The immutable retarget external delivery receipt changed')
+        try:record=json.loads(raw)
+        except (ValueError,TypeError) as error:raise RunError('Malformed retarget external delivery receipt') from error
+        proofs=record.get('task_proofs') if isinstance(record,dict) else None
+        request=record.get('request_sha256') if isinstance(record,dict) else None
+        result=requests.get(request) if _external_sha(request) else None
+        if (not _retarget_external_projection_valid(record,receipt) or type(record.get('schema')) is not int or record.get('schema')!=1
+                or record.get('run_id')!=run['id'] or record.get('completion_scope_sha256')!=completion_scope_sha
+                or 'previous_external_receipt_sha256' not in record
+                or record['previous_external_receipt_sha256']!=(next(reversed(records)) if records else None)
+                or not isinstance(record.get('accepted_at'),str) or not record['accepted_at']
+                or not isinstance(proofs,dict) or not proofs or not set(proofs)<=set(tasks)
+                or not all(_external_task_proof_valid(task) and set(task)==set(EXTERNAL_TASK_FIELDS)|
+                           ({'raw_change_sha256'} if task['source_commit']!=task['commit'] else set())
+                           for task in proofs.values())
+                or not isinstance(result,dict) or result.get('run_id')!=run['id'] or result.get('external_receipt_sha256')!=sha
+                or not isinstance(record.get('result_status'),str) or not record['result_status']
+                or result.get('status')!=record['result_status'] or result.get('commits')!={tid:proof['commit'] for tid,proof in proofs.items()}
+                or any(result.get(key)!=record.get(key) for key in EXTERNAL_TARGET_FIELDS+EXTERNAL_OPTIONAL_FIELDS)):
+            raise RunError('The immutable external delivery receipt does not bind the current retarget, tasks and request')
+        if projection and set(projection)==set(tasks) and all(row.get('merge_commit') for row in projection.values()):
+            raise RunError('A completed external delivery cannot acquire a later association receipt')
+        for tid,proof in proofs.items():
+            row={**{key:record[key] for key in EXTERNAL_TARGET_FIELDS+EXTERNAL_OPTIONAL_FIELDS if key in record},
+                 **proof,'external_receipt_sha256':sha}
+            previous=projection.get(tid)
+            if previous and (previous.get('merge_commit') or not row.get('merge_commit') or not previous.get('publication')
+                    or any(previous.get(key)!=row.get(key) for key in EXTERNAL_TARGET_FIELDS+
+                           ('publication','pr','head','original_publication','original_publication_sha256')+
+                           EXTERNAL_TASK_FIELDS+('raw_change_sha256',))):
+                raise RunError('A later external association does not preserve the exact earlier attachment')
+            projection[tid]=row
+        complete=set(projection)==set(tasks) and all(row.get('merge_commit') for row in projection.values())
+        if (record['result_status']=='externally-merged')!=complete:
+            raise RunError('The immutable external receipt disposition differs from its ordered task coverage')
+        records[sha]=record
+    if projection!=rows:
+        raise RunError('The current external delivery association projection differs from immutable receipt history')
+    complete=set(projection)==set(tasks) and all(row.get('merge_commit') for row in projection.values())
+    if (delivery.get('status')=='externally-merged')!=complete or complete and delivery.get('order_completed') is not True:
+        raise RunError('The current external delivery disposition differs from immutable receipt coverage')
+    if set(requests)!={record['request_sha256'] for record in records.values()}:
+        raise RunError('External delivery request history contains an unbound or missing immutable receipt')
+    for path in directory.glob('ed-*.json'):
+        relative=path.relative_to(root).as_posix()
+        if relative not in {retarget_external_receipt_path(run['id'],sha) for sha in markers}:
+            if observe:observe(relative)
+            raise RunError('The selected run has an unlinked immutable external delivery receipt')
+    for tid,row in rows.items():
+        record=records.get(row.get('external_receipt_sha256')) if isinstance(row,dict) else None
+        proof=(record or {}).get('task_proofs',{}).get(tid)
+        if (not retarget_external_association(run,tid) or not proof
+                or require_complete and not _retarget_external_projection_valid(row,receipt,require_merge=True)
+                or any(row.get(key)!=record.get(key) for key in EXTERNAL_TARGET_FIELDS+EXTERNAL_OPTIONAL_FIELDS)
+                or any(row.get(key)!=proof.get(key) for key in EXTERNAL_TASK_FIELDS+('raw_change_sha256',))):
+            raise RunError('The current task association differs from its immutable retarget external delivery receipt')
+    if len({row['source_head'] for row in rows.values()})!=1:
+        raise RunError('External delivery task associations disagree on the exact source head')
+    return records
+
+
+def _retarget_receipt(run, root, observe):
+    return verified_retarget_receipt(root,run,observe=observe) if root is not None else current_retarget_receipt(run)
+
+
+def effective_delivery_authorization(run,root=None,*,observe=None):
+    receipt=_retarget_receipt(run,root,observe)
+    return deepcopy(receipt['effect_authorization'] if receipt else run.get('delivery',{}).get('authorization',{}))
+
+
+def effective_delivery_target(run,root=None,*,observe=None):
+    receipt=_retarget_receipt(run,root,observe)
+    return (receipt['preview']['new_target']['branch'] if receipt else
+            run.get('delivery',{}).get('authorization',{}).get('target_branch') or run.get('workspace',{}).get('base_branch'))
+
+
+def effective_final_qualification(run,root=None,*,observe=None):
+    original=run.get('delivery',{}).get('final_qualification')
+    receipt=_retarget_receipt(run,root,observe)
+    if not receipt:return deepcopy(original)
+    grant=receipt['effect_authorization']
+    if not original or not grant.get('pr'):return None
+    return {'run_id':run['id'],'target_branch':grant['target_branch'],
+            'owner_instruction_sha256':hashlib.sha256(grant['owner_instruction'].encode()).hexdigest()}
+
+
+def retarget_reconciliation_path(run_id,sha):
+    if not isinstance(sha,str) or not re.fullmatch('[a-f0-9]{64}',sha):
+        raise RunError('Malformed run retarget reconciliation digest')
+    return retarget_directory(run_id)+'/rc-'+sha+'.json'
+
+
+def verified_retarget_reconciliation(root,run,receipt,*,observe=None):
+    marker=run.get('delivery',{}).get('retarget_reconciliation')
+    if root is None or marker is None:
+        raise RunError('The approved run target changed. Reconcile the current retarget receipt and revalidate the affected delivery evidence before continuing.')
+    relative=retarget_reconciliation_path(run['id'],marker)
+    path=observe(relative) if observe else Path(root)/relative
+    if path.is_symlink() or not path.is_file():raise RunError('The immutable run retarget reconciliation is missing')
+    raw=path.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=marker:raise RunError('The immutable run retarget reconciliation changed')
+    try:record=json.loads(raw)
+    except (ValueError,TypeError) as error:raise RunError('Malformed run retarget reconciliation') from error
+    new=receipt['preview']['new_target']
+    if (not isinstance(record,dict) or record.get('schema')!=1 or record.get('run_id')!=run['id']
+            or record.get('retarget_sha256')!=retarget_digest(receipt) or record.get('target_branch')!=new['branch']
+            or record.get('target_oid')!=new['oid'] or record.get('old_target_oid')!=receipt['preview']['old_target']['oid']
+            or record.get('route') not in ('same-base-no-rewrite','preserve-candidate-revalidate')
+            or not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?',str(record.get('source_head')))
+            or not re.fullmatch('[a-f0-9]{64}',str(record.get('reconciliation_preview_sha256')))
+            or not isinstance(record.get('task_impact'),dict) or not isinstance(record.get('preview'),dict)
+            or retarget_digest(record['preview'])!=record['reconciliation_preview_sha256']
+            or any(record.get(key)!=record['preview'].get(key) for key in ('run_id','retarget_sha256','target_branch','target_oid','old_target_oid','source_head','route','task_impact','publication','publication_sha256','completion_receipt_sha256'))):
+        raise RunError('The reconciliation does not bind the exact current retarget receipt')
+    return record
+
+
+def retarget_local_ancestor(root,parent,child):
+    for oid in (parent,child):
+        if (not isinstance(oid,str) or not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?',oid)
+                or local_git(root,'cat-file','-t',oid,accepted=(0,128)).stdout!=b'commit\n'):
+            raise RunError('Retarget reconciliation commit object is missing')
+    result=local_git(root,'merge-base','--is-ancestor',parent,child,accepted=(0,1,128)).returncode
+    if result not in (0,1):raise RunError('Retarget reconciliation ancestry is unknown')
+    return result==0
+
+
+def require_retarget_reconciliation(run,root=None,*,observe=None):
+    if not run:return None
+    receipt=_retarget_receipt(run,root,observe)
+    if not receipt:return None
+    record=verified_retarget_reconciliation(root,run,receipt,observe=observe)
+    workspace=run['workspace']
+    if (run.get('maintenance') or director_dispatched(run) or run.get('full_cycle_wave') or run.get('reviewed_local_delivery')
+            or local_merge_order(run)
+            or hashlib.sha256(local_git_text(root,'remote','get-url',workspace['remote']).encode()).hexdigest()!=workspace['remote_id']):
+        raise RunError('The approved retarget requires its original pinned compatible remote run')
+    head=local_git_text(root,'rev-parse','--verify','refs/heads/'+branch(root,workspace['branch'])+'^{commit}')
+    if any(not retarget_local_ancestor(root,parent,head) for parent in (record['source_head'],record['target_oid'],workspace['base_commit'])):
+        raise RunError('The source no longer descends from the reconciled target and source; reconcile without rewriting accepted history')
+    return record
+
+
+def require_retarget_delivery_effect(run,root,*,effect='pr',target_branch=None,target_oid=None,head=None,observe=None,preflight=False):
+    record=require_retarget_reconciliation(run,root,observe=observe)
+    if not record:return None
+    grant=effective_delivery_authorization(run,root,observe=observe)
+    if effect not in ('pr','push','review','merge') or grant.get('pr') is not True or effect=='merge' and grant.get('merge') is not True:
+        raise RunError('The current retarget receipt does not authorize this exact delivery effect')
+    if not preflight and any(value is None for value in (target_branch,target_oid,head)):
+        raise RunError('The delivery effect requires exact current provider target, base and source head')
+    if ((target_branch is not None and target_branch!=record['target_branch'])
+            or (target_oid is not None and target_oid!=record['target_oid'])):
+        raise RunError('The current provider target differs from the approved retarget reconciliation')
+    if head is not None:
+        current=local_git_text(root,'rev-parse','--verify','refs/heads/'+branch(root,run['workspace']['branch'])+'^{commit}')
+        if head!=current or not retarget_local_ancestor(root,record['source_head'],head):
+            raise RunError('The current provider source differs from the verified retarget candidate')
+    return record
+
+
 def local_merge_order(run):
     authorization = run.get('delivery', {}).get('authorization', {})
     return not run.get('reviewed_local_delivery') and authorization.get('pr') is False and authorization.get('merge') is True
 
 
 def local_merge_target(root, run):
+    require_retarget_reconciliation(run,root)
     authorization = run.get('delivery', {}).get('authorization', {})
     workspace = run.get('workspace', {})
     if authorization.get('mode', 'local-merge') != 'local-merge':

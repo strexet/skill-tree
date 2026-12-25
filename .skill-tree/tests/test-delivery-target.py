@@ -115,6 +115,28 @@ class DeliveryTargetTests(unittest.TestCase):
             pr.bind_full_cycle_qualification(deepcopy(record),run,snapshot,{}, {'authorization':{'merge':True}})
 
 
+    def test_current_retarget_receipt_supersedes_project_default(self):
+        run=self.launch([self.task()],target_branch='develop')
+        selected=wf.Store(self.location(run),run['id']);canonical=wf.Store(self.root,neutral=True,allow_unselected=True)
+        wf.checkpoint(selected,{'phase':'blocked','stop_reason':'Owner requested target change.'})
+        req={'expected_source_hash':wf.file_hash(canonical.future),'target_branch':'release/example','reason':'Receiver changed',
+             'delivery_authorization':{'pr':True,'merge':False,'target_branch':'release/example','owner_instruction':'New target PR only',
+                                       'owner_evidence':{'kind':'owner-message','reference':'effect-grant'}}}
+        view=wf.run_retarget(canonical,run['id'],req,'run-retarget-preview')
+        receipt=wf.run_retarget(canonical,run['id'],dict(req,expected_preview_sha256=view['preview_sha256'],owner_instruction='Target approval',owner_evidence={'kind':'owner-message','reference':'target-approval'}),'run-retarget-apply')
+        request={'expected_source_hash':wf.file_hash(canonical.future),'expected_retarget_sha256':ws.retarget_digest(receipt)}
+        preview=wf.run_retarget(canonical,run['id'],request,'run-retarget-reconcile-preview')
+        wf.run_retarget(canonical,run['id'],dict(request,expected_reconciliation_sha256=preview['reconciliation_sha256']),'run-retarget-reconcile-apply')
+        self.project('main')
+        current=selected.load()['active_run'];self.assertEqual(current['workspace'],run['workspace'])
+        self.assertEqual(current['delivery']['authorization'],run['delivery']['authorization'])
+        self.assertEqual(ws.effective_delivery_target(current,self.root),'release/example')
+        self.assertEqual(pr.parameters(run['workspace']['branch'],{},root=self.location(run))['target_branch'],'release/example')
+        with self.assertRaises((pr.ReviewError,pr.ws.RunError)):
+            pr.parameters(run['workspace']['branch'],{'target_branch':'develop'},root=self.location(run))
+        with self.assertRaises((pr.ReviewError,pr.ws.RunError)):
+            pr.parameters(run['workspace']['branch'],{'merge':True},root=self.location(run))
+
 if __name__ == '__main__':
     TargetPlanningTests = load('tests/test-target-planning.py').TargetPlanningTests
     MaintenanceTargetTests = load('tests/test-target-maintenance.py').MaintenanceTargetTests
