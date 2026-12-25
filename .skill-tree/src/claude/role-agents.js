@@ -52,8 +52,6 @@ function normalize(settings){
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).sort().join()!=='effort,model'
    ||!models.has(value.model)||!efforts.includes(value.effort))
    throw Error('Unknown Claude role model or effort for '+role);
-  if(PROTECTED.has(role)&&(models.get(value.model).protected_roles!==true||efforts.indexOf(value.effort)<efforts.indexOf(EFFORT)))
-   throw Error('Protected role requires a protected model at the default effort or above: '+role);
   if(value.model!==MODEL||value.effort!==EFFORT)out[role]={model:value.model,effort:value.effort};
  }
  return out;

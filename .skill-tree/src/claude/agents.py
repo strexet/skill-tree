@@ -13,7 +13,8 @@ import select
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import launch
 from preferences import Preferences, decode, digest, encode, private_dir, read_private
-from profiles import DEFAULT, FAMILY, PRESETS, ROLES, baseline, request, require, resolve
+from profiles import (DEFAULT, FAMILY, PRESETS, PROTECTED, ROLES, baseline, below_default, request, require, resolve,
+                      strong_enough)
 
 # Profile roles and the installed Claude Code role agents that carry them.
 AGENT = {role: 'worker' if role == 'implementer' else role for role in ROLES}
@@ -47,6 +48,53 @@ def granted(prefs, message):
 
 def stored(prefs, data, role):
     return data['user'].get(role, {}), data['projects'].get(prefs.project, {}).get(role, {})
+
+
+WHERE = {'other-projects': 'in projects without a project setting for the role', 'this-project': 'in this project'}
+
+
+def choice_warnings(role, policy, cases):
+    """Protected-role warnings for the model and effort that each case of stored layers selects. Never refuses.
+
+    Each case is (where, layers). A warning names where the choice applies; equal warnings merge."""
+    found = []
+    base = policy.get('defaults') if type(policy) is dict and type(policy.get('defaults')) is dict else {}
+    protected = role in PROTECTED or (type(policy) is dict and policy.get('protected') is True)
+    for where, layers in cases:
+        values = {k: base.get(k) for k in ('model', 'effort')}
+        for layer in layers:
+            values.update({k: layer[k] for k in ('model', 'effort') if type(layer) is dict and k in layer})
+        model, effort = values['model'], values['effort']
+        # Malformed values are the policy check's concern; the warning only reads valid text.
+        if not protected or type(model) is not str or type(effort) is not str or strong_enough(model, effort):
+            continue
+        same = next((w for w in found if (w['model'], w['effort']) == (model, effort)), None)
+        if same:
+            same['applies'].append(where)
+        else:
+            found.append(dict(below_default(role, model, effort), applies=[where]))
+    for warning in found:
+        # The stored layers decide the values; a project setting can supply them even under a user-wide change.
+        warning['message'] += ' The role runs this way ' + ' and '.join(WHERE[k] for k in warning['applies']) + '.'
+    return found
+
+
+def standing_warnings(prefs, root, req, view):
+    """Warnings for the choice that a standing set or reset stores, under the role's own policy.
+
+    A user-wide choice applies in every project without its own setting, and here under the stored project
+    setting. A project choice applies over the stored user-wide choice."""
+    if req['action'] not in ('set', 'reset') or type(view.get('proposed')) is not dict:
+        return []
+    try:
+        policy, _ = role_policy(prefs, root, req['role'])
+    except (ValueError, OSError):
+        return []
+    user, project = stored(prefs, prefs.read(), req['role'])
+    proposed = view['proposed']
+    cases = ([('other-projects', [proposed]), ('this-project', [proposed, project])] if req['scope'] == 'user'
+             else [('this-project', [user, proposed])])
+    return choice_warnings(req['role'], policy, cases)
 
 
 def in_session(prefs, root, message):
@@ -140,7 +188,7 @@ def preset_view(prefs, root, message):
             and message['origin'] == 'owner' and message['preset'] in PRESETS
             and message['action'] in ('show', 'set', 'reset'), 'Unknown preset request')
     data = prefs.read()
-    roles, proposed = PRESETS[message['preset']], {}
+    roles, proposed, warnings = PRESETS[message['preset']], {}, []
     current = {role: stored(prefs, data, role)[1] for role in roles}
     enabled = all({k: current[role].get(k) for k in values} == values for role, values in roles.items())
     for role, values in roles.items():
@@ -151,10 +199,20 @@ def preset_view(prefs, root, message):
                     project=proposed[role])
         elif message['action'] == 'reset':
             proposed[role] = {k: v for k, v in current[role].items() if k not in ('model', 'effort')}
+            try:
+                policy, _ = role_policy(prefs, root, role)
+            except (ValueError, OSError):
+                # A reset never depends on the policy; without a readable policy it carries no warning.
+                continue
+        else:
+            continue
+        warnings += choice_warnings(role, policy, [('this-project', [stored(prefs, data, role)[0], proposed[role]])])
     view = dict(preset=message['preset'], action=message['action'], state='enabled' if enabled else 'disabled',
                 roles=roles, stored=current, version=prefs.roles_version(data))
     if proposed:
         view['proposed'] = proposed
+    if warnings:
+        view['warnings'] = warnings
     code = [hashlib.sha256(Path(__file__).with_name(k).read_bytes()).hexdigest() for k in launch.FILES]
     view['review'] = digest([code, str(root), prefs.project, message, view])
     return view
@@ -217,17 +275,23 @@ def main():
             if args.action == 'apply':
                 require(args.reviewed == result['review'] and 'proposed' in result, 'Review changed')
                 prefs.apply_roles(result['proposed'], result['version'])
+                notes = result.get('warnings')
                 result = preset_view(prefs, root, dict(message, action='show')) | dict(agents=sync(prefs, root))
+                if notes:
+                    result['warnings'] = notes
             else:
                 require(args.reviewed is None, 'Unexpected review')
         else:
             result, req, policy = standing(prefs, root, message) if (
                 type(message) is dict and set(message) == {'request'}) else launch.prepare(prefs, root, message)[:3]
+            notes = result.get('warnings') or standing_warnings(prefs, root, req, result)
             if args.action == 'apply':
                 require(args.reviewed == result['review'], 'Review changed')
                 result = prefs.apply(req, policy, result['version']) | dict(agents=sync(prefs, root))
             else:
                 require(args.reviewed is None, 'Unexpected review')
+            if notes:
+                result['warnings'] = notes
         print(encode(result).decode())
         return 0
     except (ValueError, KeyError, TypeError, OSError, RuntimeError, subprocess.SubprocessError, AttributeError):

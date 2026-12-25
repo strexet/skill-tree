@@ -1,0 +1,17 @@
+{
+  "changed_paths": [
+    ".skill-tree/tests/test-claude-agent-profiles.py",
+    ".skill-tree/tests/test-claude-role-resolve.py"
+  ],
+  "checks_sha256": "a45fe005842aea82926d14753dc1e7b5af503153ce29696c65a4e181452022fc",
+  "review": "Uncovered in-session role settings sources reviewed against the task commit. Unchanged since that commit: 4. Changed later: 2. Superseded criterion: the earlier acceptance that planner, final-reviewer and arbiter refuse a weaker model or effort is replaced by the owner decision of 2026-12-25 delivered in the task Let every Claude role use any catalog model and effort on an explicit owner choice (T-3dbe83fb-8169-55d2-ab29-76c8bbeafb44). A weaker protected-role choice now applies with a protected-role-below-default warning; test-claude-role-resolve.py and test-claude-agent-profiles.py assert the warning instead of the refusal. Every other criterion, including Opus 5.5 high defaults and the disabled balanced-review preset, is unchanged and covered by the passing checks.",
+  "sources": {
+    ".skill-tree/config/claude-models.json": "3343db3186baeb6bd2b86969f2ce3823edf0556eb85419622d0da1b2a74f3d06",
+    ".skill-tree/config/resource-map.json": "b69cedae2d2c000014ef529c9cbb22270a91a541ed5af228e52e04c371d02b90",
+    ".skill-tree/src/claude/setup-policy.py": "d3d50592e042511571052740a78669f1cb838110e6941e036250ef301cc784c6",
+    ".skill-tree/tests/test-claude-agent-preferences.py": "b8a1e3f5b37a7fed4a60856ca975b8022f4be1987fed5df56c30c9129aeed604",
+    ".skill-tree/tests/test-claude-agent-profiles.py": "958cfce830738a936e6c21bdde3a6c6b4d251e2680ddd28a70c189a27710faa5",
+    ".skill-tree/tests/test-claude-role-resolve.py": "cd873272090d92a6dd8605f228f129790e521300bf09e17e23499848708c2f88"
+  },
+  "task_id": "T-47d57c1b-1986-581c-846a-237d75f0245c"
+}

@@ -124,20 +124,105 @@ class RoleResolve(unittest.TestCase):
         self.assertIn(f'model: {SONNET}', self.agents()['critic'])
         self.verify()
 
-    def test_protected_role_refuses_a_weaker_model(self):
+    def warned(self, result, role, model, effort):
+        self.assertEqual([(w['kind'], w['role'], w['model'], w['effort']) for w in result['warnings']],
+                         [('protected-role-below-default', role, model, effort)])
+
+    def test_protected_role_accepts_a_weaker_owner_choice_with_a_warning(self):
         for role in ('final-reviewer', 'planner', 'arbiter'):
-            for fields in (dict(model=SONNET), dict(model='cheap'), dict(effort='low')):
+            for fields, model, effort in ((dict(model=SONNET), SONNET, 'high'), (dict(model='cheap'), 'claude-haiku-5-5', 'low'),
+                                          (dict(effort='low'), DEFAULT['model'], 'low')):
                 with self.subTest(role=role, fields=fields):
-                    self.call('preview', dict(request=dict(origin='owner', role=role, action='set', fields=fields)), ok=False)
-                    self.call('resolve', dict(origin='owner', role=role, fields=fields), ok=False)
+                    preview = self.call('preview', dict(request=dict(origin='owner', role=role, action='set', fields=fields)))
+                    self.warned(preview, role, model, effort)
+                    once = self.call('resolve', dict(origin='owner', role=role, fields=fields))
+                    self.warned(once, role, model, effort)
+                    self.assertEqual((once['effective']['model'], once['effective']['effort']), (model, effort))
+                    self.assertEqual(once['agent_call']['subagent_type'], 'skill-tree-' + role)
         self.assertEqual(self.agents(), self.default_agents)
         stronger = self.call('resolve', dict(origin='owner', role='final-reviewer', fields=dict(effort='max')))
         self.assertEqual(stronger['effective']['effort'], 'max')
-        manager = subprocess.run(['node', '.skill-tree/installation/manager.js', '--role-agents'], cwd=self.project,
-                                 input=json.dumps(dict(settings={'final-reviewer': dict(model=SONNET, effort='high')})),
-                                 env=self.env, capture_output=True, text=True, timeout=300)
-        self.assertNotEqual(manager.returncode, 0)
+        self.assertNotIn('warnings', stronger)
+
+        applied = self.standing(dict(origin='owner', role='final-reviewer', action='set', fields=dict(model=SONNET)))
+        self.warned(applied, 'final-reviewer', SONNET, 'high')
+        self.assertEqual(self.changed_lines(self.default_agents, self.agents()),
+                         sorted({f"model: {DEFAULT['model']}", f'model: {SONNET}'}))
+        self.assertIn(f'model: {SONNET}', self.agents()['final-reviewer'])
+        self.verify()
+        inherited = self.call('resolve', dict(origin='host', role='final-reviewer'))
+        self.warned(inherited, 'final-reviewer', SONNET, 'high')
+        reset = self.standing(dict(origin='owner', role='final-reviewer', action='reset', clear=['model']))
+        self.assertNotIn('warnings', reset)
         self.assertEqual(self.agents(), self.default_agents)
+        self.verify()
+
+        manager = subprocess.run(['node', '.skill-tree/installation/manager.js', '--role-agents'], cwd=self.project,
+                                 input=json.dumps(dict(settings={'arbiter': dict(model=SONNET, effort='low')})),
+                                 env=self.env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(manager.returncode, 0, manager.stderr)
+        self.assertIn(f'model: {SONNET}\neffort: low', self.agents()['arbiter'])
+
+    def test_standing_warnings_cover_user_choices_resets_and_stale_project_values(self):
+        planner = lambda **kw: dict(origin='owner', role='planner', **kw)
+        applied = self.standing(planner(action='set', fields=dict(model=DEFAULT['model'])))
+        self.assertNotIn('warnings', applied)
+        # A user-wide weaker choice warns even though this project keeps its own default override.
+        message = dict(request=planner(action='set', scope='user', fields=dict(model=SONNET)))
+        self.warned(self.call('preview', message), 'planner', SONNET, 'high')
+        user = self.standing(message['request'])
+        self.warned(user, 'planner', SONNET, 'high')
+        self.assertEqual(user['warnings'][0]['applies'], ['other-projects'])
+        self.assertIn('The role runs this way in projects without a project setting for the role.', user['warnings'][0]['message'])
+        here = self.call('resolve', dict(origin='host', role='planner'))
+        self.assertEqual(here['effective']['model'], DEFAULT['model'])
+        self.assertNotIn('warnings', here)
+        # Resetting the project override exposes the user-wide weaker choice.
+        reset = dict(request=planner(action='reset', clear=['model']))
+        self.warned(self.call('preview', reset), 'planner', SONNET, 'high')
+        self.warned(self.standing(reset['request']), 'planner', SONNET, 'high')
+        self.warned(self.call('resolve', dict(origin='host', role='planner')), 'planner', SONNET, 'high')
+        # A stored project value that the current policy no longer grants never makes the warning refuse a choice.
+        self.standing(planner(action='set', fields=dict(effort='high')))
+        path = self.home / '.skill-tree-claude' / 'preferences.json'
+        data = json.loads(path.read_text())
+        (key,) = data['projects']
+        data['projects'][key]['planner']['tools'] = ['Read']
+        path.write_text(json.dumps(data))
+        stronger = self.call('preview', dict(request=planner(action='set', scope='user', fields=dict(model='claude-opus-5-6'))))
+        self.assertNotIn('warnings', stronger)
+
+    def test_launcher_granted_resets_warn_from_the_role_policy(self):
+        store = self.home / '.skill-tree-claude'
+        store.mkdir(mode=0o700, exist_ok=True)
+        client = self.home / 'client'
+        client.write_text('#!/bin/sh\nexit 1\n')
+        client.chmod(0o700)
+        base = dict(model=DEFAULT['model'], effort=DEFAULT['effort'], mcp=[], tools=[])
+        policy = dict(schema=1, isolated=True, client=str(client), max_usd='0.50', timeout=4, servers={},
+                      roles=dict(planner=dict(defaults=base, tools=[], mcp=[]),
+                                 reviewer=dict(defaults=base, protected=True, tools=[], mcp=[])))
+        (store / 'policy.json').write_text(json.dumps(policy))
+        (store / 'policy.json').chmod(0o600)
+        reviewer = lambda **kw: dict(origin='owner', role='reviewer', **kw)
+        # A safe reset of a launcher-granted protected role carries no warning.
+        safe = self.call('preview', dict(request=dict(origin='owner', role='planner', action='reset')))
+        self.assertNotIn('warnings', safe)
+        self.assertNotIn('warnings', self.standing(reviewer(action='set', fields=dict(model=DEFAULT['model']))))
+        user = self.standing(reviewer(action='set', scope='user', fields=dict(model=SONNET)))
+        self.assertEqual([(w['role'], w['model'], w['applies']) for w in user['warnings']],
+                         [('reviewer', SONNET, ['other-projects'])])
+        # Resetting the project override exposes the user-wide choice of the policy-protected role.
+        reset = dict(request=reviewer(action='reset', clear=['model']))
+        self.warned(self.call('preview', reset), 'reviewer', SONNET, DEFAULT['effort'])
+        applied = self.standing(reset['request'])
+        self.warned(applied, 'reviewer', SONNET, DEFAULT['effort'])
+        self.assertEqual(applied['warnings'][0]['applies'], ['this-project'])
+        # Malformed policy defaults never make the warning refuse a preset reset.
+        policy['roles']['critic'] = dict(defaults=dict(base, model=[DEFAULT['model']]), protected=True, tools=[], mcp=[])
+        (store / 'policy.json').write_text(json.dumps(policy))
+        preset = self.preset('reset', apply=False)
+        self.assertEqual([w['role'] for w in preset['warnings']], ['reviewer'])
 
     def test_balanced_review_preset_stays_disabled_until_applied(self):
         self.assertEqual(CATALOG['presets']['balanced-review']['roles'],

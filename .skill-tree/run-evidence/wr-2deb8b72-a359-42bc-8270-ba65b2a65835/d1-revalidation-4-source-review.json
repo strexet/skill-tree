@@ -1,0 +1,14 @@
+{
+  "changed_paths": [],
+  "checks_sha256": "9a9203bb9a44741613e84c32bc39e3dbe3cd7b9ec6626f315901664fa83d1232",
+  "review": "Uncovered role subagent sources reviewed against the task commit. Unchanged since that commit: 6. Changed later: 0. The any-model task removed only the protected-role throw from role-agents.js normalize; default agent rendering, allowlists and the catalog consistency rule are unchanged, so default agent files keep Opus 5.5 high for every role.",
+  "sources": {
+    ".skill-tree/common/references/decision-governance.md": "c6017e08eea80d63fd7a416887fe01638f9b3a4fca546d1d1f2fffecc183ea13",
+    ".skill-tree/common/references/pr-review-cycle.md": "4a276c2ffdc781ae2615cd7c3610daf573240d40b74c161e4c6305618c3d594c",
+    ".skill-tree/common/scripts/director-package-update.py": "d83695bbd72a1902532624c2b72292b2648a38188f852554c95fd96bbad11795",
+    ".skill-tree/common/scripts/run-workspaces.py": "a3472ff2f1e47893af9c8a53c2c97d8deb17e8fd899057ebc5584a772c47c838",
+    ".skill-tree/common/scripts/workflow-state.py": "a93c18f062cc31b47d1bee0eddbbdb317faeb6d6e971bc927d2dd9afe4ba4cbf",
+    ".skill-tree/config/claude-models.json": "3343db3186baeb6bd2b86969f2ce3823edf0556eb85419622d0da1b2a74f3d06"
+  },
+  "task_id": "T-a636472c-106b-588c-9fca-e47d1eb47430"
+}

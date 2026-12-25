@@ -60,7 +60,7 @@ PINS = {m: m for m in MODELS} | {f: m for m, f in reversed(FAMILY.items())}
 
 
 def strong_enough(model, effort):
-    """Protected roles keep a protected catalog model and at least the default effort."""
+    """Whether a model and effort reach the catalog default for protected roles. Below it, resolve warns."""
     return model in GUARDED and effort in EFFORTS and EFFORTS.index(effort) >= EFFORTS.index(DEFAULT['effort'])
 
 
@@ -198,8 +198,6 @@ def resolve(req, policy, *, user=None, project=None, task=''):
             values.update(override)
             sources.update(dict.fromkeys(override, level))
     protected = role in PROTECTED or policy.get('protected', False)
-    require(not protected or strong_enough(values['model'], values['effort']),
-            'Protected role requires a protected model at the default effort or above')
     for field, choices in (('model', MODELS), ('effort', EFFORTS)):
         allowed = policy.get(field + 's', list(choices))
         require(type(allowed) is list and all(k in choices for k in allowed)
@@ -209,4 +207,14 @@ def resolve(req, policy, *, user=None, project=None, task=''):
         required[kind] = names(policy.get('required_' + kind, []), kind)
         grants = names(policy.get(kind, []), kind)
         require(set(required[kind]) <= set(values[kind]) <= set(grants), 'Required or unavailable ' + kind)
-    return dict(role=role, effective=values, sources=sources, protected=protected, required=required, task=task)
+    result = dict(role=role, effective=values, sources=sources, protected=protected, required=required, task=task)
+    # An explicit owner choice may run a protected role below the default. The choice stands with a warning.
+    if protected and not strong_enough(values['model'], values['effort']):
+        result['warnings'] = [below_default(role, values['model'], values['effort'])]
+    return result
+
+
+def below_default(role, model, effort):
+    return dict(kind='protected-role-below-default', role=role, model=model, effort=effort, default=dict(DEFAULT),
+                message=f"Protected role {role} runs {model} at {effort} effort, below the catalog default "
+                        f"{DEFAULT['model']} at {DEFAULT['effort']} effort.")

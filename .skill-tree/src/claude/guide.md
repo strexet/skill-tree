@@ -39,11 +39,20 @@ delivery. No cheaper default has passed the cost and quality gates.
 Read effective choices and field sources from preview. One use overrides
 personal project settings, then personal user-wide settings, then the
 configured baseline. Omission inherits. An empty list selects no optional
-capabilities. Required tools and role protections always apply. Planning,
-final review and arbitration require a catalog model marked for protected
-roles at the default effort or above. A weaker model or effort is refused.
-Mark every additional protected role in the policy. Ordinary review never
-substitutes for mandatory final review.
+capabilities. Required tools and the policy model and effort lists always
+apply. Every role, including planner, final-reviewer and arbiter, accepts
+any catalog model and effort that the owner chooses explicitly, as a
+standing setting, a one-time directive or a launcher policy value. A
+protected role below the catalog default still runs; resolve, preview and
+apply return `warnings` that name the role, model and effort. A standing
+warning also lists in `applies` where the role runs with that model and
+effort after the change: `this-project`, `other-projects` for projects
+without a project setting for the role, or both. A user-wide choice warns
+even when a project setting overrides that choice here, and a reset warns
+when a weaker stored choice remains in effect. The launcher policy of a
+granted role supplies the defaults for the warning. Mark every additional
+protected role in the policy to receive the same warning. Ordinary review
+never substitutes for mandatory final review.
 
 ## In-session roles
 
@@ -147,7 +156,7 @@ server definitions approved for the active account and task.
 ```
 
 List every permitted role explicitly. An omitted model or effort allowlist
-permits all supported values within the role protections. Omitted tools
+permits all supported catalog values. Omitted tools
 and servers grant nothing. Only explicit read tools `Read`, `Glob`, `Grep`
 and approved MCP servers are supported. Select only servers whose
 entire catalog and runtime are approved. Never put secrets in arguments.

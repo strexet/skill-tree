@@ -175,6 +175,21 @@ test("the model catalog supplies every role model and effort", () => {
   assert.doesNotMatch(fs.readFileSync(path.join(root, "src", "claude", "role-agents.js"), "utf8"), /claude-(opus|sonnet|haiku|fable)/);
 });
 
+test("an owner choice renders any catalog model and effort for protected roles", () => {
+  const catalog = JSON.parse(fs.readFileSync(path.join(root, "config", "claude-models.json"), "utf8"));
+  const weak = catalog.models.find(item => item.protected_roles !== true);
+  assert.ok(weak, "the catalog lists a model without protected_roles");
+  for (const role of agents.PROTECTED) {
+    for (const value of [{ model: weak.id, effort: "high" }, { model: agents.MODEL, effort: catalog.efforts[0] }]) {
+      assert.deepEqual(agents.normalize({ [role]: value }), { [role]: value });
+      const text = agents.render(role, { [role]: value });
+      assert.match(text, new RegExp("\\nmodel: " + value.model + "\\neffort: " + value.effort + "\\n"));
+    }
+  }
+  assert.throws(() => agents.normalize({ planner: { model: "claude-unknown-0-0", effort: "high" } }), /Unknown Claude role model or effort for planner/);
+  assert.throws(() => agents.normalize({ arbiter: { model: agents.MODEL, effort: "extreme" } }), /Unknown Claude role model or effort for arbiter/);
+});
+
 test("a renamed model family in the catalog reaches owned agents through update", () => withTarget(target => {
   assert.equal(install(target).status, 0);
   const { copy, source } = sourceCopy();
