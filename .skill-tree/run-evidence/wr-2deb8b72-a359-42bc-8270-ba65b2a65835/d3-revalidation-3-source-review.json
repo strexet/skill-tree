@@ -1,0 +1,17 @@
+{
+  "changed_paths": [
+    ".skill-tree/src/claude/launch.py"
+  ],
+  "checks_sha256": "2bdac04d5ac6fc39d8340f0d55e737d8fd86c744149c6e0e412f7c7f3c09b602",
+  "review": "Uncovered role profile setup and status sources reviewed against the task commit. Unchanged since that commit: 6. Changed later: 1. Later changes come from the launcher MCP, checkout and budget task and touch only isolated launch code, the launcher guide and launcher tests; setup, status, routing and default models are unchanged.",
+  "sources": {
+    ".skill-tree/common/references/director-workflow.md": "ebd800381fe5ebee39cf454cb2460fe6e98c37cbdfda8ac5f671f4ece215b445",
+    ".skill-tree/config/resource-map.json": "b69cedae2d2c000014ef529c9cbb22270a91a541ed5af228e52e04c371d02b90",
+    ".skill-tree/src/claude/launch.py": "b1b4d756d5a0047d08044c3994fa652fa70d1fe7d0f2d8664fe541522b8727ab",
+    ".skill-tree/templates/operations.json": "bac8c10fe2c019229a9d383614bc992e22e58186067d44aa28e3689fa2b7ddc2",
+    ".skill-tree/tests/test-claude-role-setup.py": "ee9dd16712d6310c750b7408c2b7d6350ab1def4b6aeca87cbf05a0c392b2515",
+    ".skill-tree/tests/test-director-installation.js": "398650b54e6674bf52438c4ffa39913cc1939e647bffe22f3c96e9e341432e1d",
+    ".skill-tree/tests/test-director-status.py": "53fe7f345544ed5840c92536f373a02c81ccbd8323c37bb66ebe3eb02d939c03"
+  },
+  "task_id": "T-4b85c4ed-7ea9-56c0-bd79-f01d97a9f2cc"
+}

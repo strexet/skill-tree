@@ -12,13 +12,18 @@ import stat
 import subprocess
 import tempfile
 import time
+from urllib.parse import urlsplit
 import uuid
 
-from preferences import decode, digest, encode, locked, private_dir, read_private
+from preferences import decode, digest, encode, locked, private_dir, private_file, read_private
 from profiles import ROLES, names, request, require
 
 LIMIT = 4 * 1024 * 1024
+USER_CONFIG_LIMIT = 16 * 1024 * 1024
 FILES = ('profiles.py', 'preferences.py', 'launch.py', 'agents.py')
+FILE_TOOLS = frozenset(('Read', 'Grep', 'Glob'))
+LOOPBACK = frozenset(('localhost', '127.0.0.1', '::1'))
+USD = re.compile(r'[0-9]{1,3}(?:\.[0-9]{1,6})?')
 
 
 ADMIN_GROUPS = frozenset(('admin', 'wheel', 'sudo', 'root'))
@@ -107,9 +112,11 @@ def host(prefs, root, role):
             'Isolated Claude children require an explicit host grant')
     require(type(cfg['roles']) is dict and cfg['roles'].keys() <= ROLES.keys()
             and role in cfg['roles'] and type(cfg['roles'][role]) is dict, 'Role unavailable')
+    limits = cfg['max_usd']
     require(type(cfg['servers']) is dict and type(cfg['timeout']) is int and 1 <= cfg['timeout'] <= 600
-            and type(cfg['max_usd']) is str and re.fullmatch(r'[0-9]{1,3}(?:\.[0-9]{1,6})?', cfg['max_usd'])
-            and float(cfg['max_usd']) > 0, 'Invalid role limits')
+            and (usd(limits) or type(limits) is dict and 'default' in limits
+                 and limits.keys() <= {'default'} | ROLES.keys() and all(usd(v) for v in limits.values())),
+            'Invalid role limits')
     client = trusted_path(cfg['client'], root)
     inputs = [identity(client)]
     cfg['client'] = str(client)
@@ -120,20 +127,120 @@ def host(prefs, root, role):
     return cfg, inputs
 
 
+def usd(value):
+    return type(value) is str and USD.fullmatch(value) is not None and float(value) > 0
+
+
+def budget(cfg, role):
+    """One limit for every role, or a per-role limit with a default."""
+    limits = cfg['max_usd']
+    return limits.get(role, limits['default']) if type(limits) is dict else limits
+
+
+def strings(value, names):
+    """A string map without control characters whose names match the header or environment name pattern."""
+    return type(value) is dict and all(
+        type(k) is str and type(v) is str and not re.search(r'[\x00-\x1f\x7f]', v)
+        and re.fullmatch(names, k) for k, v in value.items())
+
+
+HEADER = r'[A-Za-z0-9-]{1,128}'
+# Loader and interpreter variables would let a server definition run code other than the trusted command.
+ENV = (r'(?!(?:LD_|DYLD_)|(?:NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP|PYTHONBREAKPOINT|PYTHONWARNINGS'
+       r'|PERL5LIB|PERL5OPT|RUBYOPT|RUBYLIB|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|BASH_ENV|ENV)$)'
+       r'[A-Za-z_][A-Za-z0-9_]{0,127}')
+
+
+def public_url(url):
+    """The server origin only: a path or query can carry a key, and userinfo carries credentials."""
+    parts = urlsplit(url)
+    return parts.scheme + '://' + parts.netloc.rpartition('@')[2]
+
+
+def user_servers():
+    """The user-scope MCP servers of ~/.claude.json. The private file is read, never copied."""
+    path = Path.home() / '.claude.json'
+    private_file(path.lstat())
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as f:
+        private_file(os.fstat(f.fileno()))
+        raw = f.read(USER_CONFIG_LIMIT + 1)
+    require(len(raw) <= USER_CONFIG_LIMIT, 'Claude configuration exceeds limit')
+    found = decode(raw).get('mcpServers', {})
+    require(type(found) is dict, 'Invalid Claude MCP configuration')
+    return found
+
+
+def server_entry(entry, root, inputs):
+    """Return the private client definition and the public summary of one stdio or HTTP server."""
+    require(type(entry) is dict, 'Missing or invalid named MCP server')
+    kind = entry.get('type', 'stdio')
+    if kind == 'stdio':
+        require(entry.keys() <= {'type', 'command', 'args', 'env'} and {'command', 'args'} <= entry.keys()
+                and type(entry['args']) is list and all(type(v) is str and '\0' not in v for v in entry['args'])
+                and strings(entry.get('env', {}), ENV), 'Missing or invalid named MCP server')
+        command = trusted_path(entry['command'], root)
+        inputs.append(identity(command))
+        spec = dict(type='stdio', command=str(command), args=entry['args'])
+        if entry.get('env'):
+            spec['env'] = dict(entry['env'])
+        return spec, dict(type='stdio', command=str(command), args=len(entry['args']),
+                          env=sorted(entry.get('env', {})))
+    require(kind == 'http' and entry.keys() <= {'type', 'url', 'headers', 'headersHelper'}
+            and type(entry.get('url')) is str and strings(entry.get('headers', {}), HEADER),
+            'Missing or invalid named MCP server')
+    parts = urlsplit(entry['url'])
+    require(parts.username is None and parts.password is None and parts.hostname
+            and (parts.scheme == 'https' or parts.scheme == 'http' and parts.hostname in LOOPBACK),
+            'An HTTP MCP server requires an https or loopback URL without credentials')
+    spec = dict(type='http', url=entry['url'])
+    if entry.get('headers'):
+        spec['headers'] = dict(entry['headers'])
+    if 'headersHelper' in entry:
+        helper = entry['headersHelper']
+        # The client runs the helper through a shell; only one plain absolute path without arguments is accepted.
+        require(type(helper) is str and re.fullmatch(r'/[A-Za-z0-9._/-]+', helper), 'Invalid MCP headers helper')
+        inputs.append(identity(trusted_path(helper, root)))
+        spec['headersHelper'] = helper
+    return spec, dict(type='http', url=public_url(entry['url']), headers=sorted(entry.get('headers', {})),
+                      headers_helper='headersHelper' in entry)
+
+
 def servers(cfg, selected, root, inputs):
-    catalog, tools = {}, []
+    """Resolve selected servers from the private policy or by name from ~/.claude.json.
+
+    Header, environment and helper values stay in the private client definition; the public summary keeps names only.
+    """
+    catalog, tools, public, user = {}, [], {}, None
     for name in selected:
         server = cfg['servers'].get(name)
-        require(type(server) is dict and server.keys() == {'command', 'args', 'tools'}
-                and type(server['args']) is list and all(type(v) is str and '\0' not in v for v in server['args']),
-                'Missing or invalid named MCP server')
-        command = trusted_path(server['command'], root)
-        inputs.append(identity(command))
+        require(type(server) is dict and 'tools' in server, 'Missing or invalid named MCP server')
         offered = names(server['tools'], 'mcp')
         require(offered, 'An MCP server must declare the exact tool list')
+        if 'user' in server:
+            require(server.keys() == {'user', 'tools'} and type(server['user']) is str, 'Missing or invalid named MCP server')
+            user = user_servers() if user is None else user
+            spec, summary = server_entry(user.get(server['user']), root, inputs)
+            summary['user'] = server['user']
+        else:
+            spec, summary = server_entry({k: v for k, v in server.items() if k != 'tools'}, root, inputs)
         tools.extend('mcp__' + name + '__' + tool for tool in offered)
-        catalog[name] = dict(type='stdio', command=str(command), args=server['args'])
-    return catalog, tools
+        # Bind the complete private definition, including user-scope values, to the review digest by hash only.
+        inputs.append([name, hashlib.sha256(encode(spec)).hexdigest()])
+        catalog[name] = spec
+        public[name] = dict(summary, tools=offered)
+    return catalog, tools, public
+
+
+def redacted(cfg):
+    """The policy as the review digest sees the policy: secret values replaced by their names."""
+    shown = dict(cfg)
+    if type(cfg.get('servers')) is dict:
+        shown['servers'] = {
+            name: {k: (sorted(v) if k in ('headers', 'env') and type(v) is dict
+                       else public_url(v) if k == 'url' and type(v) is str else v)
+                   for k, v in server.items()} if type(server) is dict else server
+            for name, server in cfg['servers'].items()}
+    return shown
 
 
 def prepare(prefs, project, message):
@@ -156,13 +263,14 @@ def prepare(prefs, project, message):
     view.pop('task', None)
     catalog, tools = {}, []
     if once:
-        catalog, tools = servers(cfg, view['effective']['mcp'], root, inputs)
-        view.update(dispatch_id=sid, max_usd=cfg['max_usd'], timeout=cfg['timeout'],
-                    task_sha256=hashlib.sha256(task.encode()).hexdigest(), mcp_tools=tools)
+        catalog, tools, public = servers(cfg, view['effective']['mcp'], root, inputs)
+        view.update(dispatch_id=sid, max_usd=budget(cfg, req['role']), timeout=cfg['timeout'],
+                    task_sha256=hashlib.sha256(task.encode()).hexdigest(), mcp_tools=tools, mcp_servers=public,
+                    read_dir=str(root) if FILE_TOOLS & set(view['effective']['tools']) else None)
     elif req['action'] == 'set':
         servers(cfg, view['proposed'].get('mcp', []), root, inputs)
     code = [hashlib.sha256(Path(__file__).with_name(k).read_bytes()).hexdigest() for k in FILES]
-    view['review'] = digest([code, str(root), prefs.project, message, view, cfg, inputs])
+    view['review'] = digest([code, str(root), prefs.project, message, view, redacted(cfg), inputs])
     return view, req, policy, cfg, catalog
 
 
@@ -255,9 +363,15 @@ def observed(raw, view):
 
 def run(view, cfg, catalog, task, on_start=None):
     fields = view['effective']
-    with tempfile.TemporaryDirectory() as work:
-        mcp = Path(work) / 'servers.json'
-        mcp.write_bytes(encode(dict(mcpServers=catalog)))
+    with tempfile.TemporaryDirectory() as work, tempfile.TemporaryDirectory() as secrets:
+        # Server secrets exist only in this private file, removed after the call. The file stays outside the
+        # child working directory and the granted checkout, which a dontAsk child may read without a prompt.
+        mcp = Path(secrets) / 'servers.json'
+        require(not view.get('read_dir') or not Path(secrets).resolve().is_relative_to(Path(view['read_dir']).resolve()),
+                'Private temporary directory inside the granted checkout')
+        fd = os.open(mcp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'wb') as private:
+            private.write(encode(dict(mcpServers=catalog)))
         argv = [cfg['client'], '-p', '--bare', '--no-chrome', '--disable-slash-commands',
                 '--permission-mode', 'dontAsk', '--strict-mcp-config', '--mcp-config', str(mcp),
                 '--no-session-persistence', '--session-id', view['dispatch_id'],
@@ -274,6 +388,9 @@ def run(view, cfg, catalog, task, on_start=None):
             argv += ['--settings', cfg['settings']]
         if view['mcp_tools']:
             argv += ['--allowedTools', ','.join(view['mcp_tools'])]
+        if view.get('read_dir'):
+            # A live dontAsk child denies file tools outside the working directory; grant the selected checkout.
+            argv += ['--add-dir', view['read_dir']]
         return observed(bounded(argv, work, task, view['timeout'], on_start), view)
 
 

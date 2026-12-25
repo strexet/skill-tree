@@ -149,8 +149,55 @@ server definitions approved for the active account and task.
 List every permitted role explicitly. An omitted model or effort allowlist
 permits all supported values within the role protections. Omitted tools
 and servers grant nothing. Only explicit read tools `Read`, `Glob`, `Grep`
-and approved local stdio servers are supported. Select only servers whose
+and approved MCP servers are supported. Select only servers whose
 entire catalog and runtime are approved. Never put secrets in arguments.
+
+A server entry takes one of three forms, each with the exact `tools` list:
+
+- a local stdio server: `{"command":"/absolute/path","args":[],"tools":["lookup"]}`;
+- an HTTP server: `{"type":"http","url":"https://host/path","headers":{"Authorization":"..."},"tools":["lookup"]}`.
+  The URL uses `https`, or `http` on a loopback host, without credentials;
+- a server of the user Claude configuration by name: `{"user":"github","tools":["get_issue"]}`.
+  The launcher reads `mcpServers` of `~/.claude.json` (a private file with mode `0600`). The named
+  entry is a stdio entry with an absolute trusted command, `args` and optional `env`, or an
+  HTTP entry with `url` and optional `headers` or a `headersHelper`. The client runs the helper
+  through a shell, so the helper is one plain absolute path to a trusted executable without
+  arguments; wrap arguments in a trusted script. Environment names exclude loader and
+  interpreter variables: `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `NODE_PATH`, `PYTHONPATH`, `PYTHONHOME`,
+  `PYTHONSTARTUP`, `PYTHONBREAKPOINT`, `PYTHONWARNINGS`, `PERL5LIB`, `PERL5OPT`, `RUBYOPT`, `RUBYLIB`,
+  `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS`, `BASH_ENV` and `ENV`.
+
+Header, environment and helper values stay in the private policy or the private user
+configuration. The launcher writes the values only into the private MCP configuration of
+one call: mode `0600` in a separate private temporary directory outside the child working
+directory and the granted checkout (a `TMPDIR` inside the checkout refuses a launch with file
+tools), removed after the call. The preview, the dispatch claim and
+the result name the servers, types, URL origins (scheme, host and port, since a path or query
+can carry a key), stdio commands with the argument count, and header and environment names, never
+the values. The review digest binds
+each complete server definition by hash, so a changed user entry invalidates the review.
+Every selected server must report `connected` and offer exactly the declared tools.
+
+`max_usd` is either one limit for every role or an object with a `default` and
+per-role limits, for example `{"default":"0.50","reviewer":"2.00"}`. The selected role's limit
+becomes the client budget and bounds the observed cost.
+
+A role with `Read`, `Grep` or `Glob` can read the selected checkout: the launcher passes
+`--add-dir` with the `--project` checkout. Without that flag a live `dontAsk` child denied every
+read outside the private working directory, and the launcher refused the whole result. A role
+without file tools keeps the private working directory only. Any permission denial still
+refuses the result.
+
+Use the launcher for short independent decisions on a sealed packet: a critic, resolver or
+arbiter decision, or a focused review question. A whole PR review needs the controller's
+tools, context and budget; use the in-session reviewer agent for that review.
+
+Gateway authentication belongs in the private `settings` file: `apiKeyHelper` and an `env`
+block with the gateway variables, for example `ANTHROPIC_BASE_URL` and the default model
+mappings. The child starts with `--bare`, which reads authentication only from that file. The
+launcher passes only `PATH`, `HOME`, `LANG` and two fixed flags to the child; the real `HOME`
+stays available because a key helper can need the user's keychain. Record the gateway host and
+key names in the policy review, never the key or token values.
 The selected server process and the Claude client are trusted code. The
 launcher checks the resulting inventory after execution. A private working
 directory isolates startup context. Enforce
