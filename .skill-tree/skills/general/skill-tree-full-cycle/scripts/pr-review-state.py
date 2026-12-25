@@ -691,6 +691,14 @@ def reviewed(record,snapshot,payload,*,store=None):
         raise ReviewError('Review requires the full diff and necessary surrounding context')
     if not payload.get('discussions_inspected') or not payload.get('checks_inspected'):
         raise ReviewError('Review requires current reviews, inline discussions and CI results')
+    launches = None
+    if 'role_launches' in payload:
+        # PR review cycle launches use the shared role launch validator of the decision orchestration helper.
+        helper = owned_module('pr_role_launches', Path(__file__).with_name('decision-orchestration.py'))
+        try:
+            launches = helper.role_launches(payload['role_launches'], ('reviewer', 'final-reviewer'))
+        except helper.OrchestrationError as error:
+            raise ReviewError(str(error)) from error
     enabled = enabled_development_policies(store)
     observed, notes = policy_findings(store, snapshot, payload.get('development_policy_observations', []), enabled)
     ledger=record.setdefault('findings',{})
@@ -721,6 +729,8 @@ def reviewed(record,snapshot,payload,*,store=None):
     record['review']={'key':review_key(snapshot),'hook_key':hook_review_key(snapshot),'head':snapshot['head'],'base_oid':snapshot['base_oid'],
                       'target_branch':snapshot['target_branch'],'findings':findings,'unresolved':len(unresolved),
                       'independent_approval':False,'evidence':payload.get('evidence',[])}
+    if launches is not None:
+        record['review']['role_launches'] = launches
     if notes:
         record['review']['development_policy_notes'] = notes
     record['rounds']=record.get('rounds',[])+[deepcopy(record['review'])]

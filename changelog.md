@@ -8,6 +8,8 @@
 
 - Claude role settings now reach in-session role agents. `agents.py resolve` returns the effective model, effort, tools, MCP servers and field sources without the isolated launcher policy, plus the Agent tool values for a one-time directive. A standing choice rewrites only the model and effort lines of the owned role agents through the installation manager (`--role-agents`); the ownership receipt records the choice so verify and update keep the result, and reset restores the default agents. Models, efforts and tiers come from the model catalog. Planner, final-reviewer and arbiter refuse a weaker model or effort. The catalog adds a `balanced-review` preset for reviewer, critic and resolver on Sonnet 5.5 high; the preset stays disabled until the owner applies the preset. Every role still defaults to Opus 5.5 high.
 
+- Task outcomes record which roles ran. A new completed or cancelled outcome row carries `roles`: one row per role with agent type, model, effort, thread count and usage, plus review rounds, governance threads and host roles without a launch record. Resolver, critic and arbiter rows come from the recorded governance attempts; reviewer, worker, planner, final-reviewer and controller rows come from optional `role_launches` in review and completion requests. Missing values read `unrecorded`, usage stays `unknown` unless the host reported every launch, and older outcome rows stay unchanged.
+
 ## 1.0.10 (2026-12-23)
 
 - Coordinated updates can restore stale profile admissions for blocked runs when the previous installation, paused checkpoint and compatible environment are verified. The report lists recovered runs in `recovered_admissions`.

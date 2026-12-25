@@ -46,6 +46,8 @@ function roleAgents(source,providerIds,settings){
 }
 // The receipt records a standing model and effort choice only in the canonical normalized form.
 function roleAgentSettings(source,settings){
+ // A receipt without a standing choice verifies against sources that predate the role agent generator.
+ if(settings===undefined)return {};
  const normalized=roleAgentGenerator(source).normalize(settings);
  if(settings!==undefined&&c.json(normalized)!==c.json(settings))throw Error('Role agent settings are not in canonical form');
  return normalized;

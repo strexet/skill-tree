@@ -1,0 +1,17 @@
+{
+  "changed_paths": [
+    ".skill-tree/common/references/pr-review-cycle.md",
+    ".skill-tree/common/scripts/workflow-state.py"
+  ],
+  "checks_sha256": "1b400594382d76714418baf13b7803d66c07d38a27deac19ad0fc0698fe35fc8",
+  "review": "Uncovered Install Claude Code role subagents with tool allowlists sources reviewed against the task commit. Unchanged since that commit: 4. Changed later: 2. installation.js changed in the D6 run only to skip loading the role agent generator when the receipt holds no standing role settings, so verify works against installed sources that predate role-agents.js; 58 update tests that failed before the change pass.",
+  "sources": {
+    ".skill-tree/common/references/decision-governance.md": "c6017e08eea80d63fd7a416887fe01638f9b3a4fca546d1d1f2fffecc183ea13",
+    ".skill-tree/common/references/pr-review-cycle.md": "4a276c2ffdc781ae2615cd7c3610daf573240d40b74c161e4c6305618c3d594c",
+    ".skill-tree/common/scripts/director-package-update.py": "d83695bbd72a1902532624c2b72292b2648a38188f852554c95fd96bbad11795",
+    ".skill-tree/common/scripts/run-workspaces.py": "a3472ff2f1e47893af9c8a53c2c97d8deb17e8fd899057ebc5584a772c47c838",
+    ".skill-tree/common/scripts/workflow-state.py": "a93c18f062cc31b47d1bee0eddbbdb317faeb6d6e971bc927d2dd9afe4ba4cbf",
+    ".skill-tree/config/claude-models.json": "3343db3186baeb6bd2b86969f2ce3823edf0556eb85419622d0da1b2a74f3d06"
+  },
+  "task_id": "T-a636472c-106b-588c-9fca-e47d1eb47430"
+}

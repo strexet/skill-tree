@@ -486,10 +486,141 @@ def prepare_actor(store,buffer,frame,payload):
     actor=dg._actor(payload.get('actor'));creation=payload.get('creation_evidence');role=action['role']
     if role!='owner':
         require(isinstance(creation,dict) and creation.get('kind')=='host-agent-created' and all(text(creation.get(k)) for k in ('provider','tool','reference')) and creation.get('actor_id')==actor['id'] and creation.get('actor_context_id')==actor['context_id'],'An actual host-created actor identity and traceable creation event are required')
+        if 'launch' in creation:creation={**creation,'launch':launch_fields(creation['launch'],required=False)}
     else:require(creation is None,'Manual owner input cannot be represented as agent creation')
     decision=dg_change(buffer,ledger(store,frame),'prepare',{'role':role,'actor':actor});attempt=decision['prepared_attempt_id']
     sealed={**action['input'],'actor':actor,'creation_evidence':deepcopy(creation)};request={'attempt_id':attempt,'input':sealed,'input_digest':digest(sealed),'creation_evidence':deepcopy(creation)}
     frame['actor_requests'][attempt]=request;frame['prepared_actor']=deepcopy(request);return {'attempt_id':attempt,'input_digest':request['input_digest']}
+
+
+# Role launch records describe what a host actually launched. Nothing here estimates or invents a value.
+HOST_ROLES=('reviewer','worker','planner','final-reviewer','controller')
+GOVERNANCE_ROLES=('resolver','critic','arbiter')
+LAUNCH_EFFORTS=('low','medium','high','xhigh','max')
+LAUNCH_NAME=re.compile(r'^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$')
+USAGE_COUNTS=('input_tokens','output_tokens','cache_read_input_tokens','cache_creation_input_tokens')
+UNRECORDED='unrecorded'
+
+
+def launch_usage(value):
+    """Host-supplied usage: token counts and an optional decimal cost string."""
+    require(isinstance(value,dict) and value and set(value)<={*USAGE_COUNTS,'cost_usd'}
+            and all(type(value[key]) is int and 0<=value[key]<10**12 for key in USAGE_COUNTS if key in value)
+            and ('cost_usd' not in value or (isinstance(value['cost_usd'],str) and re.fullmatch(r'[0-9]{1,6}(?:\.[0-9]{1,8})?',value['cost_usd']))),
+            'Role usage accepts only non-negative token counts and a decimal cost_usd string')
+    return deepcopy(value)
+
+
+def launch_fields(value,*,required):
+    """Validate agent_type, model and effort of one launch; every field is required for a host launch record."""
+    keys=('agent_type','model','effort')
+    require(isinstance(value,dict) and (set(value)>=set(keys) if required else bool(value) and set(value)<=set(keys)),
+            'A role launch names agent_type, model and effort')
+    for key in keys:
+        if key in value:
+            ok=value[key] in LAUNCH_EFFORTS if key=='effort' else isinstance(value[key],str) and LAUNCH_NAME.fullmatch(value[key])
+            require(ok,'Invalid role launch '+key)
+    return {key:value[key] for key in keys if key in value}
+
+
+def role_launches(value,roles=HOST_ROLES):
+    """Validate host role launch records supplied with review and completion inputs."""
+    require(isinstance(value,list) and len(value)<=64,'role_launches must be a bounded list')
+    result=[]
+    for item in value:
+        require(isinstance(item,dict) and set(item)<={'role','agent_type','model','effort','threads','usage'}
+                and item.get('role') in roles and type(item.get('threads')) is int and 1<=item['threads']<=64,
+                'A role launch record requires a supported role, agent_type, model, effort and threads')
+        row={'role':item['role'],**launch_fields(item,required=True),'threads':item['threads']}
+        if 'usage' in item:row['usage']=launch_usage(item['usage'])
+        result.append(row)
+    return result
+
+
+def _usage_total(rows):
+    if not rows or any(not isinstance(row.get('usage'),dict) for row in rows):return 'unknown'
+    # A total appears only for a value every launch reported; a partial sum would present one launch as all.
+    total={key:sum(row['usage'][key] for row in rows) for key in USAGE_COUNTS if all(key in row['usage'] for row in rows)}
+    if all('cost_usd' in row['usage'] for row in rows):
+        from decimal import Decimal
+        total['cost_usd']=format(sum(Decimal(row['usage']['cost_usd']) for row in rows),'f')
+    return total or 'unknown'
+
+
+def _merged(role,source,rows,threads):
+    """One outcome row per role. Differing values across launches stay visible as a sorted list."""
+    merged={'role':role,'source':source,'threads':threads,'usage':_usage_total(rows)}
+    for key in ('agent_type','model','effort'):
+        values=sorted({row.get(key,UNRECORDED) for row in rows})
+        merged[key]=values[0] if len(values)==1 else values
+    return merged
+
+
+def task_frames(store,task_id):
+    """Every decision orchestration frame bound to one task context."""
+    folder=store.owned('.skill-tree/decisions')
+    if not folder.is_dir() or folder.is_symlink():return []
+    frames=[]
+    for item in sorted(folder.glob('do-*.json')):
+        identity='DO-'+item.name[3:-5]
+        if not DO.fullmatch(identity):continue
+        # Unrelated frames are only peeked at; the matching frames are fully validated and enlisted with the writer.
+        try:context=json.loads(store.owned('.skill-tree/decisions/'+item.name,observe=False).read_text(encoding='utf-8')).get('context')
+        except (OSError,ValueError,AttributeError):continue
+        if isinstance(context,dict) and context.get('kind')=='task' and context.get('task_ids')==[task_id]:frames.append(read(store,identity))
+    return frames
+
+
+def current_round(frame):
+    """The round of the current review; a review recorded before rounds existed uses the legacy identity and findings key."""
+    for event in reversed(frame['history']):
+        recorded=(event.get('detail') or {}).get('recorded_review')
+        if isinstance(recorded,dict) and recorded.get('digest')==frame['review']['digest'] and recorded.get('round'):return recorded['round']
+    return review_obligations(frame)
+
+
+def frame_reviews(frame):
+    """Every review round once.
+
+    Each review history entry names the round; a review replacing a current review with the same obligations keeps the
+    round. Reviews recorded before rounds existed count once per reviewed identity and findings.
+    """
+    recorded={};digests=set();legacy=[]
+    for event in frame['history']:
+        detail=event.get('detail') or {}
+        if isinstance(detail.get('recorded_review'),dict) and detail['recorded_review'].get('round'):
+            recorded.setdefault(detail['recorded_review']['round'],detail['recorded_review']);digests.add(detail['recorded_review'].get('digest'))
+        legacy+=[detail.get('previous_review'),detail.get('review')]
+    legacy.append(frame.get('review'))
+    rounds=dict(recorded)
+    for review in legacy:
+        if isinstance(review,dict) and review.get('digest') not in digests and 'identity' in review and 'findings' in review:
+            rounds.setdefault(digest({'identity':review['identity'],'findings':review['findings']}),review)
+    return list(rounds.values())
+
+
+def role_outcomes(store,task_id,launches=()):
+    """Roles that actually ran for one task, with review rounds and governance threads."""
+    frames=task_frames(store,task_id)
+    governance={role:[] for role in GOVERNANCE_ROLES};contexts=set()
+    for frame in frames:
+        for attempt_id,request in sorted(frame.get('actor_requests',{}).items()):
+            creation=request.get('creation_evidence')
+            decision_id=request.get('input',{}).get('decision_id')
+            if creation is None or not decision_id:continue
+            try:attempt=dg.read(store,decision_id)['attempts'].get(attempt_id)
+            except dg.DecisionError as error:raise OrchestrationError(str(error)) from error
+            if not attempt or attempt['role'] not in governance or attempt['status']=='pending':continue
+            row=dict(creation.get('launch') or {})
+            if isinstance((attempt.get('evidence') or {}).get('usage'),dict):row['usage']=attempt['evidence']['usage']
+            row['context']=attempt['actor']['context_id'];governance[attempt['role']].append(row);contexts.add(row['context'])
+    reviews=[review for frame in frames for review in frame_reviews(frame)]
+    host={role:[] for role in HOST_ROLES}
+    for row in [launch for review in reviews for launch in review.get('role_launches',[])]+list(launches):host[row['role']].append(row)
+    rows=[_merged(role,'governance',items,len({item['context'] for item in items})) for role,items in governance.items() if items]
+    rows+=[_merged(role,'host-launch',items,sum(item['threads'] for item in items)) for role,items in host.items() if items]
+    return {'rows':rows,'unrecorded':[role for role in HOST_ROLES if not host[role]],
+            'review_rounds':len(reviews),'governance_threads':len(contexts)}
 
 
 def record_actor(store,buffer,frame,payload):
@@ -500,6 +631,8 @@ def record_actor(store,buffer,frame,payload):
             'Use the attempt_id and input_digest from the original wait-actor or wait-owner action.')
     evidence=payload.get('evidence');creation=request['creation_evidence']
     if creation is not None:require(isinstance(evidence,dict) and evidence.get('creation_reference')==creation['reference'] and evidence.get('provider')==creation['provider'] and text(evidence.get('tool')),'Result must reference the original actual host creation and observed message event')
+    if isinstance(evidence,dict) and 'usage' in evidence:
+        require(creation is not None,'Role usage requires a provenance-bound agent result');launch_usage(evidence['usage'])
     timing=_host_observations(evidence,creation)
     updated=dg_change(buffer,decision,'record',{'attempt_id':payload['attempt_id'],'result':payload.get('result'),'evidence':evidence})
     if updated['decision_hash']==decision['decision_hash']:return None
@@ -587,7 +720,10 @@ def mutate(store,command,payload):
             elif command=='review':
                 clear_decision(store,frame);fresh_plan(store,frame);fresh_resolutions(store,frame);current=identity(payload.get('identity'));require(frame['phase'] in {'review','re-review','resolution','ready'} and current==frame['identity'] and frame['checks'] and frame['checks']['passed'] and frame['checks']['identity']==current and frame['checks']['required_checks_digest']==digest(frame['plan']['required_checks']),'Full review requires passing current checks and current plan/source identity')
                 findings=payload.get('findings');require(isinstance(findings,list) and all(isinstance(v,dict) and text(v.get('id')) and text(v.get('description')) and isinstance(v.get('digest'),str) and dg.SHA.fullmatch(v['digest']) for v in findings) and len({v['id'] for v in findings})==len(findings) and text(payload.get('review_id')) and text(payload.get('reference')),'A current full review requires exact findings and actual evidence')
-                review={'id':payload['review_id'],'identity':current,'findings':deepcopy(findings),'reference':payload['reference']};review['digest']=digest({k:v for k,v in review.items() if k!='reference'})
+                review={'id':payload['review_id'],'identity':current,'findings':deepcopy(findings),'reference':payload['reference']}
+                if 'role_launches' in payload:review['role_launches']=role_launches(payload['role_launches'],('reviewer',))
+                # Launch records are metadata like the reference: a resubmitted review with other launch data stays the same round.
+                review['digest']=digest({k:v for k,v in review.items() if k not in {'reference','role_launches'}})
                 carried = deferred_findings(frame)
                 revised = set()
                 for finding in findings:
@@ -610,7 +746,13 @@ def mutate(store,command,payload):
                     return deepcopy(frame)
                 meaningful = not frame['review'] or digest({'identity':current,'findings':findings}) != review_obligations(frame)
                 detail = {'previous_review': deepcopy(frame['review']),
-                          'previous_resolutions': deepcopy(frame['resolutions'])}
+                          'previous_resolutions': deepcopy(frame['resolutions']),
+                          # The round survives plan replacement and resume paths that clear the current review.
+                          # A replaced review with unchanged obligations keeps the round; every other review starts one.
+                          'recorded_review': {'round': (current_round(frame) if not meaningful
+                                                        else digest({'identity': current, 'findings': findings,
+                                                                     'revision': frame['revision']})),
+                                              **{key: deepcopy(review[key]) for key in ('id', 'digest', 'role_launches') if key in review}}}
                 frame.update(review=review, resolutions={}, question_decision_id=None,
                              question_context=None, acceptance=None, prepared_actor=None)
                 frame['phase'] = 'resolution' if open_findings(store, frame) else 'ready'
