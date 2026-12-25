@@ -1,0 +1,14 @@
+{
+  "changed_paths": [],
+  "checks_sha256": "a269623b90a5bc49092ca63a7be155a2dc137880c668d7625bd6f44a223aebcd",
+  "review": "Uncovered any-model role choice sources reviewed against the task commit. Unchanged since that commit: 6. Changed later: 0. The full-run review fix \"Carry standing role choices into launches without role agent files\" changed agents.py so that resolve returns a general-purpose Agent call with the effective model and effort when the owned role agent file is missing, plus guide.md and changelog prose. Protected-role warnings and catalog acceptance are unchanged.",
+  "sources": {
+    ".skill-tree/src/claude/launch.py": "b1b4d756d5a0047d08044c3994fa652fa70d1fe7d0f2d8664fe541522b8727ab",
+    ".skill-tree/src/claude/preferences.py": "31bc64a87d43a945cf4f070d5c17c6cd6ffd016c78e03dbeb9f44c9e9ad56635",
+    ".skill-tree/src/claude/setup-policy.py": "d3d50592e042511571052740a78669f1cb838110e6941e036250ef301cc784c6",
+    ".skill-tree/tests/test-claude-agent-profiles.py": "958cfce830738a936e6c21bdde3a6c6b4d251e2680ddd28a70c189a27710faa5",
+    ".skill-tree/tests/test-claude-role-agents.js": "a3134ae9ac2fb660ea6605e4cea88d73984ef7bc21d3e1c74d8bced270eb389a",
+    ".skill-tree/tests/test-claude-role-resolve.py": "0e8bdd1cbc00653671e5d83462bd14df2129c37632a5e45c42dff2d85981368c"
+  },
+  "task_id": "T-3dbe83fb-8169-55d2-ab29-76c8bbeafb44"
+}

@@ -1,0 +1,10 @@
+{
+  "changed_paths": [],
+  "checks_sha256": "3c37228bf82e35f2f91c219da27cfd3741ccafcd9dee34ad9246f245c881e38e",
+  "review": "Uncovered role outcome recording sources reviewed against the task commit. Unchanged since that commit: 2. Changed later: 0. The full-run review fix \"Carry standing role choices into launches without role agent files\" changed agents.py so that resolve returns a general-purpose Agent call with the effective model and effort when the owned role agent file is missing, plus guide.md and changelog prose. Outcome recording is unchanged.",
+  "sources": {
+    ".skill-tree/lib/installation.js": "bf31fff2933f6c42b598a7e7b0961d6fed8009d22c178b3a335417710a599143",
+    ".skill-tree/tests/test-role-outcome-usage.py": "b37f7f8c75f1f5a5c5bb625dd60f3a5b751ecfa8f496322d5e3e634a0175af73"
+  },
+  "task_id": "T-fb6a3e38-5471-5e5e-a589-3cfab3d54df7"
+}
