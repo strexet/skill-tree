@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "0d251664331f5b42f3fb7c976b9168b89e75749f6ff230eb3e0852c19e30c10a",
+  "identity": "166f5ef61a869a1790267ec02ed5c57bf512809da62fe2ea3f5742692618e9ef",
   "operation": "skill-tree-director-setup",
   "operations": {
     "skill-tree-2d": {
@@ -3918,7 +3918,7 @@
     "scripts/runtime/lib/plugin-parameters.js": "8567e45a1fa6dd764579ac5b2abf23f88154a985907c001c3670d8b11f826915",
     "scripts/runtime/lib/plugin-registry.js": "7aefa14eab27e35d9687842e1d2ed0b2b5fc52c8dad4ccb1c0c6fa71ecdf7005",
     "scripts/runtime/lib/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
-    "scripts/runtime/src/claude/agents.py": "276a7d975175c7023c882f6ad4662b367d6f4d8d964742086aec8d89406a0c94",
+    "scripts/runtime/src/claude/agents.py": "230560893d490991b3cd6ca0b493526d184236598e21bfda0c973013f3300ae2",
     "scripts/runtime/src/claude/launch.py": "b1b4d756d5a0047d08044c3994fa652fa70d1fe7d0f2d8664fe541522b8727ab",
     "scripts/runtime/src/claude/preferences.py": "31bc64a87d43a945cf4f070d5c17c6cd6ffd016c78e03dbeb9f44c9e9ad56635",
     "scripts/runtime/src/claude/profiles.py": "e07295ddd024b84d9439111e91135d95eed0182b579e06f275eeaa0c0701f65b",

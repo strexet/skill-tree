@@ -68,7 +68,10 @@ gives the effective values, the field sources, `baseline` (`built-in` or
 `policy`), the pinned model and `agent_call` for the Agent tool. The
 `subagent_type` names the installed role agent, whose file carries the
 pinned standing model and effort. `agent_call` adds `model` and `effort`
-only for a one-time directive. The Agent tool accepts only a model family
+only for a one-time directive. Without the owned role agent file, as in a
+hidden installation, `agent_call` names `general-purpose` and always carries
+the effective `model` and `effort`, so a standing choice still reaches the
+call. The Agent tool accepts only a model family
 name, so the client chooses the current version of that family for one
 call. A standing choice pins the exact model in the agent file. A one-time
 directive never changes a file. Roles that an isolated policy does not

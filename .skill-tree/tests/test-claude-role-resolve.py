@@ -124,6 +124,19 @@ class RoleResolve(unittest.TestCase):
         self.assertIn(f'model: {SONNET}', self.agents()['critic'])
         self.verify()
 
+    def test_missing_agent_file_carries_the_standing_choice_in_a_general_purpose_call(self):
+        self.standing(dict(origin='owner', role='arbiter', action='set', fields=dict(model=SONNET, effort='medium')))
+        for role in ('arbiter', 'reviewer'):
+            (self.project / '.claude/agents' / f'skill-tree-{role}.md').unlink()
+        arbiter = self.call('resolve', dict(origin='host', role='arbiter'))
+        self.assertEqual((arbiter['effective']['model'], arbiter['effective']['effort']), (SONNET, 'medium'))
+        self.assertEqual(arbiter['agent_call'], dict(subagent_type='general-purpose', model='sonnet', effort='medium'))
+        self.assertNotIn('agent_file', arbiter)
+        reviewer = self.call('resolve', dict(origin='host', role='reviewer'))
+        self.assertEqual(reviewer['agent_call'], dict(subagent_type='general-purpose', model='opus', effort=DEFAULT['effort']))
+        once = self.call('resolve', dict(origin='owner', role='reviewer', fields=dict(model='cheap')))
+        self.assertEqual(once['agent_call'], dict(subagent_type='general-purpose', model='haiku', effort='low'))
+
     def warned(self, result, role, model, effort):
         self.assertEqual([(w['kind'], w['role'], w['model'], w['effort']) for w in result['warnings']],
                          [('protected-role-below-default', role, model, effort)])

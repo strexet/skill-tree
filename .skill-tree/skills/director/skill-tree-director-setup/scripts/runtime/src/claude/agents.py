@@ -107,13 +107,17 @@ def in_session(prefs, root, message):
     view.pop('task')
     model, effort = view['effective']['model'], view['effective']['effort']
     # The installed agent file carries the pinned standing choice. A one-time override, or a file that
-    # another project's global choice left stale, puts the effective values into the call.
+    # another project's global choice left stale, puts the effective values into the call. Without an
+    # owned agent file, as in a hidden installation, the general-purpose launch carries both values.
     installed = agent_file(root, AGENT[req['role']])
-    call = dict(subagent_type='skill-tree-' + AGENT[req['role']])
-    if view['sources']['model'] == 'once' or (installed and installed['model'] != model):
-        call['model'] = FAMILY[model]
-    if view['sources']['effort'] == 'once' or (installed and installed['effort'] != effort):
-        call['effort'] = effort
+    if installed is None:
+        call = dict(subagent_type='general-purpose', model=FAMILY[model], effort=effort)
+    else:
+        call = dict(subagent_type='skill-tree-' + AGENT[req['role']])
+        if view['sources']['model'] == 'once' or installed['model'] != model:
+            call['model'] = FAMILY[model]
+        if view['sources']['effort'] == 'once' or installed['effort'] != effort:
+            call['effort'] = effort
     result = view | dict(baseline=source, pinned_model=model, agent_call=call)
     if installed and (installed['model'], installed['effort']) != (model, effort) and req['fields'] == {}:
         result['agent_file'] = dict(installed, state='stale')
