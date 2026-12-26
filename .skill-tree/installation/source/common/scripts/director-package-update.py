@@ -989,7 +989,8 @@ function describe(plan){
   }
   need(same(expected,destinations(after)),'The update would change installed provider selection');
   const owned=new Set([core.PROFILE,...Object.keys(expected),...Object.keys(before.bridges||{}),
-    ...Object.keys(after.bridges||{}),...Object.keys(before.bundle_digests),...Object.keys(after.bundle_digests)]);
+    ...Object.keys(after.bridges||{}),...Object.keys(before.bundle_digests),...Object.keys(after.bundle_digests),
+    ...Object.keys(before.agents||{}),...Object.keys(after.agents||{})]);
   guardWorktrees([...owned,...Object.keys(plan.changes)]);
   need(plan.delta.every(name=>owned.has(name)),'Native plan would overwrite protected or unowned data');
   // Include exact inputs and next bytes of every planned write, including owner text surrounding managed bridges.

@@ -153,7 +153,23 @@ python3 scripts/workflow-state.py cleanup-worktree "$canonical" --run-id "$run_i
 
 [Worktree cleanup](run-workspaces.md#withdrawn-worktree-cleanup) checks the branch against the recorded base and reports extra commits. A deferred result preserves work for inspection. The sole directed cancellation route retains the dedicated child receipt.
 
-### Optional isolated task wave
+### Automatic selection for a direct Full Cycle
+
+Start an exact multi-root Full Cycle normally. Core chooses a width under the queue writer. Read `parallel_decision` on the registered controller. One slot means ordinary serial work. Two or more slots activate the existing isolated worker protocol. On `advance`, dispatch the independent actors in `wave.selected` before local implementation. Use the exact supplied checkout, generation, paths and base. Give each actor the common `shared_context` once per revision plus the task definition, checks and selected inputs. Recheck the actor model and effort against the admitted context before dispatch. Stop on a mismatch. A host without isolated actors continues sequential work before making assignments. Never manufacture a worker receipt.
+
+The trusted project file `.skill-tree/config/parallel.json` accepts the following settings. Treat changes as project policy decisions. Do not copy fixture evidence into an actual project.
+
+- `auto_split` and `standing_approval` default to true within a direct exact Full Cycle grant. Either false disables automatic splitting. Neither grants implementation, extra tasks, remote access or publication. A specific explicit two-slot selection uses the same scheduler.
+- `worker_cap` and `slots` are integers from one to eight. The smaller limit applies, with an upper bound of eight. Missing observations or fewer than three tasks leave ordinary execution unchanged.
+- `context` identifies the approved workload class, project revision policy, check set, model effort, review settings and host. `model` names the active model. Change the context on material drift. `shared_inputs` lists concrete repository files containing decisions. Review the project attestation before admitting measurements. Core checks field consistency and pins the policy bytes and decision hashes. Independent provider totals and the authenticity of the project attestation remain host responsibilities.
+- `observations` holds complete matched rows for the applicable context and group size. Each row carries `kind` equal to `observed`, `complete` equal to true, a unique receipt reference, a pair identifier, the base Git object ID, cohort SHA-256, context, model and `review` equal to `full`. Use keys `receipt`, `pair`, `base`, `cohort`, `context`, `model`, `tasks`, `width`, `seconds`, `tokens`, `findings`, `postmerge`, `horizon_days`, `review_seconds` and `resolution_seconds`. Each pair shares one sequential control across the compared widths. Seconds and tokens include all attempts. Unknown counters cannot qualify a width.
+- `mergeable` maps an exact file path to a mapping from task ID to unique level-two heading text. Only flat LF-terminated UTF-8 sections with simple ASCII headings qualify. Keep the concrete file in Touch. Full-file check inputs, generated outputs, ambiguous headings or shared resources still conflict. The worker may edit only the body. Core reconstructs the changed body over the current coordinator tree in a private index and verifies exact integrated blobs before acceptance. Resolve same-section conflicts by rechecking and retrying against the new base. Require full validation of the combined result.
+
+An optional `observation` on `record` has an evidence `reference` and nonnegative integer or null `tokens` and `findings`. Keep unavailable counters null. Group receipts retain width comparisons, task IDs, generations, timestamps, context digest, resolution time and reviewed tree. Confirm cleanup for each automatic worker. For a failed worker supply a concrete cause in the cleanup event and request retry. The Ready definition remains in the original guarded snapshot. Other eligible workers take priority. Failed dependencies stay held. Preserve the existing controller if shared decisions change, reconcile original attempts and restore the reviewed context or obtain fresh authorization for a replacement. No partial publication follows from retry.
+
+Keep the full subgroup checks and reviews until comparative evidence independently qualifies lighter review. Serial incorporation uses the normal leaf acceptance. Run one final review and fix cycle on the combined head including the configured bot, then every required final suite check. Use the original target and one coordinator PR. A changed target requires fresh integration and review.
+
+### Explicit isolated task wave
 
 For an explicitly approved same-project wave with at least two exact Ready roots, include `"full_cycle_wave": {"slots": 2}` in the original Full Cycle Start input. Keep the exact `snapshot_ids`, queue hash and original publication authorization. The controller owns the complete scope, coordinator branch and single PR.
 
@@ -208,3 +224,40 @@ The Ready preview lists open prerequisites in `required_dependency_ids` and acce
 For a pending attempt, run `reconcile-check` with `action: inspect` and the original `task_id`, `check_id` and `attempt_id`. Recover an available result. For a verified cancellation only, pass the same identities with `action: cancel`, the returned `expected_key`, `expected_definition` and full `observed` object, plus the required `cleanup` evidence. See [check reconciliation](workflow-metadata.md). A runner with no launch requires an accurate withdrawal reason.
 
 After the final due check, use `accept-revalidation` with the exact `task_id`, then advance. A separate `source_review` handoff requires inspection of the uncovered sources. Preserve the supplied task ID, sources and checks digest in a JSON report. Submit the exact `source_review.sources` and a `source_review.evidence` pointer containing the report path and SHA-256 through `accept-revalidation`. A successful check alone cannot substitute for acceptance.
+
+### Owner changes the receiving branch of an existing run
+
+Use the explicit `run-retarget-preview` / `run-retarget-apply` transition in Run Workspaces and Shared Queue, not a new run or checkpoint rewrite. Retain the launch base and original authorization. Present the exact current-target evidence and impact to the owner, require a rationale and digest-bound approval, and request a separate exact new-target effect grant if publication or merge is needed. A metadata transition grants no Git or provider effect and never records delivery. Reconcile and revalidate the retained source and task evidence against the effective target before resuming the relevant delivery gate. An existing externally merged PR requires verified ancestry or equivalent task coverage, not another simulated merge.
+
+After an approved target transition, run the exact `run-retarget-reconcile-preview` and `run-retarget-reconcile-apply` handoffs from Run Workspaces and Shared Queue. Resume a stopped implementation only after the reconciled source remains a descendant of the retained launch and accepted candidate. The selected effective target and separate grant determine PR readiness, not a mutable project default. Existing completed task evidence retains the original receipt identity and requires current verification before readiness. Reconcile the same current open PR against provider head and base, then repeat target-scoped review and required final checks rather than assigning the old review to the new target. For a moved target OID use the explicit owner-approved target refresh. Unsupported divergent, local-merge, maintenance, wave and dispatched Director cases remain blocked; preserve the source checkout and report the exact recovery requirement.
+
+When exact accepted work is already delivered externally on the approved effective branch, use `record-external-delivery` with the current retarget receipt digest and verified actual integration commit or retained receiving publication. Do not invoke a simulated merge or reuse the original target approval as a provider merge grant. Require every accepted completed task against the independent original completion receipt and approved task evidence, with live receiving ancestry reobserved under the effective target lock before closing the original run. Follow the ordinary guarded cleanup and any original publication archive requirement; external delivery never implies a new provider effect.
+
+### Measure before admitting a width
+
+Run `python3 .skill-tree/scripts/measure-waves.py --history .skill-tree/history` in the source repository. History counts completed all-mode groups with no recorded wave, identical selected and completed sets and exact accepted outcome references. Elapsed time includes pauses and ends at implementation finish. A local sample of 86 groups (552 tasks) gave a median of 526.12 seconds per task across groups, ranging from 28.58 to 19,282.44. The absence of a wave receipt cannot exclude informal concurrency. The observations lack paired usage and postmerge attribution.
+
+Four rotations of eight deterministic edits started from the same Git commit. All 16 runs produced the identical checked tree with zero conflicts. Seconds include worker checkout, execution, checks, serial cherry-picks, combined verification and cleanup. The single-worker arm also uses isolated checkouts.
+
+| Workers | Wall median | Observed range | Integration median | Combined check median |
+| --- | --- | --- | --- | --- |
+| 1 | 1.531 | 1.426–1.792 | 0.192 | 0.074 |
+| 2 | 1.060 | 0.958–1.133 | 0.197 | 0.073 |
+| 4 | 0.866 | 0.783–0.901 | 0.191 | 0.072 |
+| 8 | 0.783 | 0.737–0.958 | 0.194 | 0.074 |
+
+The four and eight worker ranges overlap. The replay has no model, human review, conflict resolution sample or postmerge window. Token cost per task, review cost and confirmed defect rates remain unknown. No production width or lighter review qualifies from the sample.
+
+For production, retain trusted project observations of every attempt, including failures, retries, preparation, review, conflict resolution and final checks. Rotate order across matched cold and warm runs. Reconcile disjoint request totals across coordinator and workers before marking a row complete. Divide total tokens by the identical accepted task count for per-task cost. Hold model, effort, review policy, base, ordered task definitions, checks and output obligations fixed within each pair. Deduplicate confirmed findings by underlying defect separately at final review and over an equal completed postmerge window. Unattributed usage, censored windows or missing failure records invalidate the pair. Keep raw records private.
+
+The conservative admission rule requires at least three independent pairs, positive end-to-end savings in every pair, at most 20 percent token overhead and no increase in either finding count in any pair. Prefer the largest worst-case saving. The minimum evidence policy provides a conservative cutoff, without a statistical assurance claim. Report an overrun and obtain an explicit owner decision before changing that limit. An eight-task win establishes no break-even point at another size. Single tasks and pairs keep sequential defaults.
+
+### Safety arguments and limits
+
+- Intersecting every assignment with the frozen roots and recomputing eligibility inside the writer bounds the union by the grant. Two workers reading the same earlier preview can otherwise claim one task twice.
+- If complete write sets are disjoint from sibling writes and reads, each transition preserves every sibling input. Swapping adjacent independent transitions preserves the result, so induction gives a serial order. The proof assumes declared effects and resource isolation. Disjoint edits can still change a schema and the corresponding reader incompatibly. A clean merge alone supplies no semantic proof.
+- Generation, actor and checkout checks distinguish a retried slot. A stale completion could otherwise release a successor's resource. A lost acknowledgement after applying a patch requires comparing exact trees and recovering the prepared receipt.
+- A changed shared decision invalidates every relying result even if the worker edited an unrelated file. A context summary truncated to twelve paths can miss the thirteenth changed contract.
+- Classify each admitted identity once as accepted, open for retry or held. An unfinished prerequisite keeps all dependents outside the accepted set. A stopped worker alone proves neither failure cleanup nor permission to publish a subset.
+- Equal timings with one unmetered worker can hide arbitrary token overhead. A shorter follow-up can hide late regressions. Neither comparison qualifies.
+- The coordinator alone owns the target grant. A review of one worker cannot cover a subsequent sibling or target change. Recheck the combined candidate, head and base at publication.

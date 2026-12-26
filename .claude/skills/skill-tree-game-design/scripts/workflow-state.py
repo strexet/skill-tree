@@ -3,7 +3,7 @@
 from __future__ import annotations
 import argparse
 import base64
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from fnmatch import fnmatchcase
@@ -21,6 +21,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 import uuid
 import zlib
@@ -1142,9 +1143,17 @@ class Store:
 
 def validate_run(run):
     required={'id','mode','snapshot','root_task_id','current_task_id','phase','required_ids','deferred_ids','pending_ids','processing_results','completed_ids','limits','next_action','stop_reason','admission','admitted_task_ids','admitted_groups'}
-    if 'full_cycle_wave' in run and (run['full_cycle_wave']!={'slots':2} or run.get('mode')!='all'
-            or len(run.get('snapshot',[]))<2 or run.get('delivery',{}).get('authorization',{}).get('pr') is not True):
-        raise WorkflowError('Invalid retained Full Cycle wave')
+    if isinstance(run,dict) and 'full_cycle_wave' in run:
+        wave=run['full_cycle_wave']
+        decision=run.get('parallel_decision',{})
+        slots=wave.get('slots') if isinstance(wave,dict) else None
+        if (type(slots) is not int or wave!={'slots':slots} or slots not in (2,4,8)
+                or (slots!=2 or decision) and (not isinstance(decision,dict)
+                    or decision.get('reason')!='matched-savings' or decision.get('slots')!=slots
+                    or not decision.get('comparisons',{}).get(str(slots),{}).get('qualified'))
+                or run.get('mode')!='all' or len(run.get('snapshot',[]))<slots
+                or run.get('delivery',{}).get('authorization',{}).get('pr') is not True):
+            raise WorkflowError('Invalid retained Full Cycle wave')
     if not isinstance(run,dict) or not required.issubset(run) or not valid_id(run.get('id'),'WR') or run.get('mode') not in {'next','all'}:
         raise WorkflowError('Corrupt active checkpoint')
     if not isinstance(run['admission'],dict) or not isinstance(run['admitted_groups'],dict):raise WorkflowError('Corrupt profile admission/group scope')
@@ -2127,6 +2136,9 @@ def process(store,payload,*,reviewed_proposal=None):
     """Apply researched dispositions and publish optional holds atomically."""
     if reviewed_proposal is not None and digest(dump(payload).encode()) != reviewed_proposal:
         raise WorkflowError('The reviewed Processing proposal changed')
+    if 'process_ahead' in payload and (not reviewed_proposal or not store.neutral or store.run_id
+            or 'director_dispatch' in payload or any(t.get('reuse_id') for t in payload.get('tasks',[]))):
+        raise WorkflowError('Processing ahead requires an exact reviewed standalone queue proposal without reuse')
     payload = reviewed_processing_input(store, payload, reviewed_proposal)
     dispatch,payload=child_dispatch('process',payload)
     if dispatch:
@@ -2152,6 +2164,12 @@ def process(store,payload,*,reviewed_proposal=None):
             if replay is not None:return replay
         store.guard(payload.get('expected_source_hash'))
         text=store.text();state=store.load(text)
+        if 'process_ahead' in payload:
+            planner=owned_module('parallel_ahead',Path(__file__).with_name('parallel-preview.py'))
+            advice=planner.processing_advice(store,parse(text),set())
+            if advice['action']!='process-queue-only' or any(payload.get(k)!=v for k,v in advice['request'].items()):
+                raise WorkflowError('Refresh the exact queue-only authorization for processing ahead')
+            store.expect_unchanged(planner.POLICY,payload['process_ahead'])
         if reviewed_proposal is not None:
             if store.owned(processing_receipt_path(pr)).exists():
                 raise WorkflowError('The reviewed Processing proposal already has a receipt')
@@ -2870,31 +2888,57 @@ def pending_dependency_blockers(ids, selected_ids, pending, promoted, declined, 
     }
 
 
-def delivery_trace(task_id, runs):
-    """Distinguish accepted implementation from authorization and provider confirmation."""
+def delivery_trace(task_id, runs, *, store=None):
+    """Distinguish accepted implementation, approved target and recorded delivery."""
     matches = [run for run in runs if task_id in (run.get('snapshot', []) + run.get('required_ids', [])
                                                   + run.get('completed_ids', []))]
-    if not matches:
-        return {}
-    if len(matches) > 1:
-        return {'run_ids': sorted(run['id'] for run in matches), 'next': 'select-exact-run'}
-    run = matches[0]
-    delivery = run.get('delivery', {})
-    grant = delivery.get('authorization', {})
-    publication = delivery.get('publication')
-    commit = delivery.get('merge_commit')
-    confirmed = bool(delivery.get('status') == 'merged' and delivery.get('order_completed') is True
-                     and publication and publication != 'not-requested' and delivery.get('pr')
-                     and isinstance(commit, str) and re.fullmatch('[0-9a-f]{40}(?:[0-9a-f]{24})?', commit))
-    external = delivery.get('external_deliveries', {}).get(task_id)
-    if external and backlog_commit_id(external.get('merge_commit')) and backlog_commit_id(external.get('target_head')):
-        confirmed, commit = True, external['merge_commit']
-    active = run['phase'] not in ('completed', 'cancelled')
-    return {'run_id': run['id'], 'phase': run['phase'], 'delivery': delivery.get('status'),
-            **({'external_delivery':external} if external else {}),
-            'publication': publication, 'target_branch': grant.get('target_branch'),
-            'merge_confirmed': confirmed, 'merge_commit': commit if confirmed else None,
-            'next': 'inspect-run' if active else 'delivered' if confirmed else
+    if not matches:return {}
+    if len(matches) > 1:return {'run_ids': sorted(run['id'] for run in matches), 'next': 'select-exact-run'}
+    run=matches[0];delivery=run.get('delivery',{});grant=delivery.get('authorization',{})
+    publication=delivery.get('publication');commit=delivery.get('merge_commit')
+    confirmed=bool(delivery.get('status')=='merged' and delivery.get('order_completed') is True
+                   and publication and publication!='not-requested' and delivery.get('pr') and backlog_commit_id(commit))
+    external=delivery.get('external_deliveries',{}).get(task_id);retarget=None;evidence=None;target=grant.get('target_branch')
+    try:
+        retarget=(workspaces.verified_retarget_receipt(store.root,run,observe=store.owned) if store is not None
+                  else workspaces.current_retarget_receipt(run))
+        if retarget:
+            confirmed=False;commit=None
+            target=workspaces.effective_delivery_target(run);grant=workspaces.effective_delivery_authorization(run)
+            external=workspaces.retarget_external_association(run,task_id)
+            evidence='approval-recorded'
+            external_history=(any(delivery.get(key) for key in ('external_deliveries','external_retarget_receipts','external_receipts'))
+                              or delivery.get('status')=='externally-merged'
+                              or store is not None and any(store.owned(workspaces.retarget_directory(run['id'])).glob('ed-*.json')))
+            if external_history:
+                evidence='unverified'
+                if store is not None:
+                    retarget_external_completed_scope(store,run,retarget)
+                    records=workspaces.verified_retarget_external_delivery(store.root,run,observe=store.owned,require_complete=False)
+                    if external:
+                        proof=records.get(external['external_receipt_sha256'])
+                        if proof is not None and backlog_commit_id(external.get('merge_commit')) and backlog_commit_id(external.get('target_head')):
+                            confirmed=True;commit=external['merge_commit'];evidence='verified-recorded'
+                        elif proof is not None:evidence='association-recorded'
+            elif delivery.get('status')=='merged':
+                evidence='unverified'
+                if store is not None and publication and publication!='not-requested':
+                    record=json.loads(store.owned(publication).read_bytes())
+                    if extension_review_helper().historical_retarget_merge(store.root,run,record,publication,observe=store.owned):
+                        confirmed=True;commit=record['merge_commit'];evidence='verified-recorded'
+        elif external and backlog_commit_id(external.get('merge_commit')) and backlog_commit_id(external.get('target_head')):
+            confirmed,commit=True,external['merge_commit']
+    except (ValueError,OSError,KeyError,TypeError):
+        confirmed=False;commit=None;external=None;evidence='unverified'
+        if retarget is None:target=None
+    active=run['phase'] not in ('completed','cancelled')
+    return {'run_id':run['id'],'phase':run['phase'],'delivery':delivery.get('status'),
+            **({'external_delivery':external} if external else {}),'publication':publication,'target_branch':target,
+            **({'launch_target_branch':run.get('workspace',{}).get('base_branch'),'effective_target_branch':target,
+                'retarget_sha256':workspaces.retarget_digest(retarget) if retarget else None,
+                'delivery_evidence':evidence} if retarget or evidence else {}),
+            'merge_confirmed':confirmed,'merge_commit':commit if confirmed else None,
+            'next':'inspect-delivery-evidence' if evidence=='unverified' else 'inspect-run' if active else 'delivered' if confirmed else
                     'inspect-publication' if grant.get('pr') else 'inspect-outcome'}
 
 
@@ -2908,16 +2952,16 @@ def observed_runs(state):
     return list(runs.values())
 
 
-def task_delivery(tid, runs, archived, *, history):
+def task_delivery(tid, runs, archived, *, history, store=None):
     # Partial closure preserves stopped checkpoints but releases unfinished tasks.
     # Both task readers must keep that provenance separate from a new owner.
     prior = [rid for rid, record in archived.items()
              if any(tid in record['checkpoint'].get(key, []) for key in ('snapshot','required_ids','completed_ids'))]
     if not prior:
-        return delivery_trace(tid, runs)
-    current = delivery_trace(tid, [run for run in runs if run['id'] not in archived])
+        return delivery_trace(tid, runs,store=store)
+    current = delivery_trace(tid, [run for run in runs if run['id'] not in archived],store=store)
     if history and not current:
-        current = delivery_trace(tid, runs)
+        current = delivery_trace(tid, runs,store=store)
         current['next'] = 'inspect-outcome'
     return {**current, 'archived_run_ids': sorted(prior)}
 
@@ -3274,6 +3318,22 @@ def selected_context(store, request):
     return result
 
 
+def parallel_status(store, ids=()):
+    helper=Path(__file__).with_name('parallel-preview.py')
+    if not helper.is_file():
+        return {'state':'unavailable','reason':'Use the Full Cycle package for parallel analysis'}
+    try:
+        planner=owned_module('parallel_status',helper)
+        try:
+            config=planner.policy(store.root)
+        except (ValueError,OSError):
+            config={}
+        limit=min(config.get('worker_cap',8),config.get('slots',8))
+        return planner.preview(store,limit,ids)['parallel']
+    except (ValueError,OSError,KeyError,TypeError) as error:
+        return {'state':'unavailable','reason':str(error)}
+
+
 def task_status(store, request):
     """Report one bounded observation. No returned hash grants a transition."""
     if isinstance(request,dict) and request.get('view') == 'compact':
@@ -3340,13 +3400,16 @@ def task_status(store, request):
             row['next'] = hold or ('inspect-dependencies' if deps - completed.keys() else 'select-ready')
         else:
             row['next'] = 'inspect-outcome' if 'outcome_id' in row else 'inspect-backlog'
-        delivery = task_delivery(tid, runs, archived, history=task['queue'] == 'history')
+        delivery = task_delivery(tid, runs, archived, history=task['queue'] == 'history',store=store)
         if 'next' in delivery:
             row['task_next'] = row['next']
         row.update(delivery)
         rows.append(row)
     result = {'source_hash': state['source_hash'], 'queue_id': (state.get('run_registry') or {}).get('queue_id'),
               'items': rows, 'ties': ties, 'detail': 'read, decision-trace or history by exact ID'}
+    selected_ready=[row['id'] for row in chosen if row['queue']=='Prioritized Next Changes']
+    if selected_ready or 'selectors' not in request:
+        result['parallel']=parallel_status(store,selected_ready if 'selectors' in request or 'group' in request else ())
     stamp = digest(dump([before, result]).encode())
     if before != observation_generation(store) or before[0] != state['source_hash'] or request.get('expected_snapshot', stamp) != stamp:
         raise WorkflowError('Status changed. Repeat the exact read before continuing.')
@@ -3423,7 +3486,7 @@ def decision_trace(store, request):
                 row = {**base, **task}
                 row['next'] = ('inspect-outcome' if history else
                                assignment_hold(row, tid, state, owners) or 'select-ready')
-                row.update(task_delivery(tid, runs, archived, history=history))
+                row.update(task_delivery(tid, runs, archived, history=history,store=store))
                 rows.append(row)
         else:
             rows.append({**base, 'status': disposition or 'unknown', 'next': 'inspect-processing-evidence'})
@@ -3627,6 +3690,7 @@ def ready_cycle_preview(store, request):
     text = store.text()
     target = workspaces.integration_branch(store.root, request.get('target_branch'))
     result = _ready_cycle(store, text, store.load(text), request['task_ids'], target)
+    result['parallel']=parallel_status(store,result['task_ids'])
     if store.text() != text:
         raise WorkflowError('The Ready queue changed during preview')
     return result
@@ -3767,6 +3831,16 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
                     or any(options.get(key)!=value for key,value in expected.items() if key!='target_branch')):
                 raise WorkflowError('The reviewed Ready launch changed. Refresh the Full Cycle preview')
         run={'id':identity('WR'),'mode':mode,'snapshot':snapshot,'root_task_id':chosen['id'],'current_task_id':chosen['id'],'phase':'implement','required_ids':[chosen['id']],'deferred_ids':[],'pending_ids':[],'processing_results':[],'completed_ids':[],'limits':limits or {},'partial_work':[],'stop_reason':None,'next_action':'Implement selected task','started_at':now()}
+        if (not wave and not retained and not dispatch and mode=='all' and options.get('snapshot_ids')
+                and options.get('full_cycle_delivery') and operation=='implement-all' and len(snapshot)>2):
+            helper=Path(__file__).with_name('parallel-preview.py')
+            if helper.is_file():
+                planner=owned_module('wave_admission',helper)
+                decision=planner.decide(store,state,tasks,snapshot)
+                run['parallel_decision']=decision
+                if decision['slots']>1:
+                    wave={'slots':decision['slots']}
+                    run['next_action']='Dispatch qualified workers from the current wave preview'
         if wave:
             if not registry:raise WorkflowError('A Full Cycle wave requires a registered project')
             run['full_cycle_wave']=deepcopy(wave)
@@ -3862,6 +3936,8 @@ def focus_maintenance(store,payload):
     if not payload.get('instruction'):raise WorkflowError('Maintenance focus requires the explicit owner instruction')
     with store.lock():
         text=store.text();state=store.load(text);run=state['active_run'];tasks=parse(text)
+        require_retarget_reconciliation(store,run)
+        if run and workspaces.current_retarget_receipt(run):raise WorkflowError('Retargeted maintenance requires a separate compatible recovery')
         if workspaces.initial_profile_pending(run):
             raise WorkflowError('Complete the initial worktree profile before maintenance focus')
         if not run or not run.get('stop_reason'):raise WorkflowError('Maintenance focus requires a preserved stopped controller')
@@ -3924,6 +4000,7 @@ def outstanding_followups(tasks, run):
 def next_task(store):
     state=store.load();run=state['active_run']
     if not run:raise WorkflowError('No active run')
+    require_retarget_reconciliation(store,run)
     if workspaces.withdrawn_run(run):
         raise WorkflowError('The standalone controller has already been withdrawn')
     if workspaces.initial_profile_pending(run):
@@ -4278,9 +4355,11 @@ def advance(store):
         result=next_task(store);text=store.text();state=store.load(text);run=state['active_run']
         run=execution_run(run)
         run['admitted_groups']=admitted_groups(parse(text),run)
-        run['phase']=result['phase'];run['current_task_id']=result.get('task_id');run['root_task_id']=result.get('root_task_id',run['root_task_id'])
-        if not result.get('profile_handoff'):
-            run['next_action']=result.get('next_action',result['phase'])
+        finished_retarget=run.get('phase')=='completed' and bool(workspaces.current_retarget_receipt(run))
+        if not finished_retarget:
+            run['phase']=result['phase'];run['current_task_id']=result.get('task_id');run['root_task_id']=result.get('root_task_id',run['root_task_id'])
+            if not result.get('profile_handoff'):
+                run['next_action']=result.get('next_action',result['phase'])
         if result.get('task_id') and result['task_id'] not in run['required_ids']:run['required_ids'].append(result['task_id'])
         if result.get('completed_contract') and 'source_review' not in result:
             completed = {item['task_id']:item for item in store.outcomes() if item['disposition']=='completed'}
@@ -4291,6 +4370,8 @@ def advance(store):
                 if not entry:
                     task = validation_task(store,tid)
                     prepare_completed_revalidation(store,state,run,task,completed[tid])
+        if run.get('full_cycle_wave') and run.get('parallel_decision') and result['phase']=='implement':
+            result['wave']=worker_handoff(store,{'action':'wave-preview'})
         store.save(text,state);return result
 
 def checkpoint(store,payload):
@@ -4299,6 +4380,7 @@ def checkpoint(store,payload):
     with store.lock():
         text=store.text();state=store.load(text);run=state['active_run']
         if not run:raise WorkflowError('No active run')
+        require_retarget_reconciliation(store,run)
         if workspaces.initial_profile_pending(run) and any(
                 key in payload and payload[key]!=run.get(key) for key in ('phase','stop_reason')):
             raise WorkflowError('Complete the verified initial worktree profile before changing the checkpoint phase or stop')
@@ -4446,10 +4528,16 @@ def complete(store,payload):
             raise WorkflowError(field + ' must be a list')
     require_completion_evidence(payload.get('evidence', []), 'Completion evidence')
     payload=deepcopy(payload)
+    roles_helper=owned_module('skill_tree_decision_orchestration',Path(__file__).with_name('decision-orchestration.py'))
+    try:
+        launches=roles_helper.role_launches(payload.get('role_launches',[]))
+    except roles_helper.OrchestrationError as error:
+        raise WorkflowError(str(error)) from error
     request_hash=digest(dump(payload).encode())
     if payload.get('disposition','completed')=='completed':prepare_hook_admission(store,scope=payload.get('task_id'))
     with store.lock():
         text=store.text();tasks=parse(text);state=store.load(text)
+        require_retarget_reconciliation(store,state['active_run'])
         outcomes=store.outcomes()
         original=next((row for row in outcomes if row['task_id']==payload['task_id'] and row.get('task_git_commit')),None)
         if original:
@@ -4517,6 +4605,11 @@ def complete(store,payload):
                     raise WorkflowError('An acceptance result is deferred exactly when a current check receipt defers the criterion: '+accepted['criterion'])
         task_context={'semantic_fingerprint':clarification_fingerprints(clarification_baselines([task]))[task['id']],'content_fingerprint':digest(task['body'].encode())}
         record={'task_context':task_context,'run_id':state['active_run']['id'] if state['active_run'] else None,'validation_group_id':task.get('validation_group_id'),'boundary_validation':task.get('boundary_validation','not-required'),'validation_plan':check_specs(task),'validation_signature':task_signature(task),'check_results':validation_records,'depends_on':task['depends_on'],'id':identity('O'),'task_id':task['id'],'title':task['title'],'root_task_id':task['root_task_id'],'related_task_id':task['related_task_id'],'parent_pending_ids':task['parent_pending_ids'],'disposition':disposition,'outcome':payload['outcome'],'acceptance':payload.get('acceptance',[]),'limitations':payload.get('limitations',[]),'followup_ids':payload.get('followup_ids',[]),'source_fingerprints':payload.get('source_fingerprints',{}),'commits':payload.get('commits',[]),'evidence':[evidence_pointer(store,e) for e in payload.get('evidence',[])],'recorded_at':now()}
+        try:
+            # Roles that actually ran: governance actor attempts plus validated host launch records.
+            record['roles']=roles_helper.role_outcomes(store,task['id'],launches)
+        except roles_helper.OrchestrationError as error:
+            raise WorkflowError(str(error)) from error
         record.update(grouping_fields(task))
         if disposition=='completed':
             record.update(task_scope_guidance(store,task,state['task_progress'][task['id']].get('partial_work',[])))
@@ -4629,7 +4722,7 @@ const profile = core.receipt(root, current === 'true');
 const active = core.hasActiveOperation(root);
 if (!profile) { console.log(JSON.stringify({paths: [], scope: null, active})); process.exit(0); }
 core.verifyOwned(root, profile);
-const paths = new Set([core.PROFILE, ...Object.keys(profile.bundle_digests)]);
+const paths = new Set([core.PROFILE, ...Object.keys(profile.bundle_digests), ...Object.keys(profile.agents || {})]);
 const destinations = {}, installed = new Map();
 for (const [relative, record] of Object.entries(profile.destinations)) {
   for (const file of Object.keys(record.files)) paths.add(relative + '/' + file);
@@ -5113,11 +5206,732 @@ def local_delivery_action(store, action, payload):
         return store.load()['active_run']['delivery']
 
 
+def retarget_receipt_path(receipt):
+    return workspaces.retarget_receipt_path(receipt)
+
+
+def verify_retarget_history(store, run):
+    return workspaces.verified_retarget_receipt(store.root,run,observe=store.owned)
+
+
+def require_retarget_reconciliation(store,run):
+    workspaces.require_retarget_reconciliation(run,store.root,observe=store.owned)
+
+
+def retarget_effect_grant(run, payload, target):
+    grant = payload.get('delivery_authorization')
+    if grant is None:
+        return {'pr':False, 'merge':False, 'target_branch':target}
+    original = run['delivery'].get('authorization',{})
+    if (not isinstance(grant,dict) or set(grant) != {'pr','merge','target_branch','owner_instruction','owner_evidence'}
+            or type(grant['pr']) is not bool or type(grant['merge']) is not bool
+            or grant['target_branch'] != target
+            or not isinstance(grant['owner_instruction'],str) or not grant['owner_instruction'].strip()
+            or not workspaces.valid_retarget_owner_evidence(grant['owner_evidence'])
+            or grant['owner_instruction'] == original.get('owner_instruction')
+            or grant['merge'] and (not grant['pr'] or original.get('merge') is not True)
+            or grant['pr'] and original.get('pr') is not True):
+        raise WorkflowError('A retarget requires a separate current owner effect grant for the exact target without authority escalation')
+    return deepcopy(grant)
+
+
+def retarget_commit(store, oid):
+    if (not backlog_commit_id(oid) or workspaces.local_git(store.root,'cat-file','-t',oid,
+            accepted=(0,128)).stdout!=b'commit\n'):
+        raise WorkflowError('The exact retarget commit object is missing. Fetch verified refs separately before preview.')
+    return oid
+
+
+def retarget_ancestor(store, parent, child):
+    retarget_commit(store,parent);retarget_commit(store,child)
+    code=workspaces.local_git(store.root,'merge-base','--is-ancestor',parent,child,accepted=(0,1,128)).returncode
+    if code not in (0,1):
+        raise WorkflowError('Retarget commit ancestry is unknown. Reconcile exact Git objects before preview.')
+    return code==0
+
+
+def retarget_pending_publications(store, registry, run, *, receiving_target=None):
+    """Freeze publication records sharing the exact source identity, including unlinked ones."""
+    delivery=run['delivery'];ws=run['workspace']; relative=delivery.get('publication')
+    directory=store.owned('.skill-tree/history/publications')
+    if directory.is_symlink():raise WorkflowError('Publication directory cannot be redirected')
+    if relative not in (None,'not-requested') and (not isinstance(relative,str)
+            or not re.fullmatch(r'\.skill-tree/history/publications/pub-[a-f0-9]{32}\.json',relative)):
+        raise WorkflowError('Reconcile the original publication identity before retargeting')
+    observed={}
+    for path in sorted(directory.glob('pub-*.json')):
+        reference=path.relative_to(store.root).as_posix()
+        path=store.owned(reference)
+        if path.is_symlink():raise WorkflowError('Publication record cannot be redirected')
+        raw=path.read_bytes();record=json.loads(raw);identity=record.get('identity',{})
+        same_source=(identity.get('repo_id')==ws['repo_id'] and identity.get('source_branch')==ws['branch'])
+        if reference!=relative and not same_source:continue
+        if reference!=relative and extension_review_helper().prior_branch_delivery(store,registry,run,record,reference):
+            continue
+        receiver_candidate=(reference!=relative and receiving_target is not None
+            and run.get('phase')=='completed' and delivery.get('implementation')=='completed'
+            and same_source and identity.get('target_branch')==receiving_target and record.get('status')=='merged'
+            and record.get('same_repository') is True and retarget_external_provider_merge(record)
+            and record.get('final_qualification',{}).get('run_id') in (None,run['id'])
+            and not any(other.get('delivery',{}).get('publication')==reference for other in registry['runs'].values()))
+        if (not same_source or identity.get('remote')!=ws.get('remote') or identity.get('remote_id')!=ws.get('remote_id')
+                or (record.get('status')=='merged' or record.get('merge_commit')) and not receiver_candidate
+                or any(op.get('state') not in ('confirmed','cancelled') for op in record.get('operations',{}).values())
+                or any(attempt.get('status')=='prepared' for attempt in record.get('final_validation',{}).get('attempts',{}).values())):
+            raise WorkflowError('Reconcile the original publication or prepared effect before retargeting')
+        if reference!=relative and record.get('status') not in ('closed','superseded') and not receiver_candidate:
+            raise WorkflowError('Reconcile the unlinked publication before retargeting')
+        observed[reference]={'sha256':digest(raw),'publication':record.get('publication_id'),
+                             'status':record.get('status'),'identity':deepcopy(identity),'pr':deepcopy(record.get('pr'))}
+    if relative not in (None,'not-requested') and relative not in observed:
+        raise WorkflowError('The original publication receipt is unavailable')
+    return observed
+
+
+def retarget_pending_decisions(store, run):
+    directory=store.owned('.skill-tree/decisions')
+    if directory.is_symlink():raise WorkflowError('Owned decision directory cannot be redirected')
+    for path in sorted(directory.glob('dg-*.json')):
+        reference=path.relative_to(store.root).as_posix();path=store.owned(reference)
+        if path.is_symlink():raise WorkflowError('Decision metadata cannot be redirected')
+        record=json.loads(path.read_text());context=record.get('context',{})
+        if (context.get('run_id')==run['id'] or set(context.get('task_ids',[])) & set(run['admitted_task_ids'])) and any(
+                row.get('status')=='pending' for row in record.get('attempts',{}).values()):
+            raise WorkflowError('Reconcile the original pending actor before retargeting')
+
+
+def retarget_run_scope(store, state, rid, *, receiving_target=None):
+    registry=state.get('run_registry') or {};run=registry.get('runs',{}).get(rid)
+    if not run or rid in registry.get('archived_runs',{}):raise WorkflowError('Select one exact existing undelivered run, not an archived run')
+    workspace=run.get('workspace',{});delivery=run.get('delivery',{})
+    if (workspace.get('repo_id')!=workspaces.repo_id(store.root) or not workspace.get('remote') or not workspace.get('remote_id')
+            or run.get('workspace_state')!='ready' or workspaces.delivery_finished(run)
+            or run.get('phase')=='cancelled' or delivery.get('implementation') in ('cancelled','withdrawn')
+            or delivery.get('order_completed') or delivery.get('merge_commit') or delivery.get('worktree_cleanup')
+            or run.get('maintenance') or run.get('director_question_hold') or workspaces.director_dispatched(run)
+            or run.get('full_cycle_wave') or workspaces.local_merge_order(run) or run.get('reviewed_local_delivery')
+            or delivery.get('authorization',{}).get('pr') is not True
+            or any(delivery.get(key) for key in ('local_integration','reviewed_merge_attempt','current_target_attempts','reviewed_source','external_deliveries'))):
+        raise WorkflowError('Retargeting requires an undelivered compatible remote run with the recorded repository and no unresolved effect or handoff')
+    completed=(run.get('phase')=='completed' and delivery.get('implementation')=='completed')
+    if not completed and (not run.get('stop_reason') or workspaces.initial_profile_pending(run)):
+        raise WorkflowError('Reach the original stopped run handoff before retargeting')
+    claims={tid:owner for tid,owner in registry.get('claims',{}).items() if tid in run['admitted_task_ids'] or owner==rid}
+    if any(owner!=rid or tid not in run['admitted_task_ids'] for tid,owner in claims.items()) or completed and claims:
+        raise WorkflowError('The selected task claims conflict with the original run scope')
+    if any(owner.get('run_id')==rid for owner in registry.get('resources',{}).values()):
+        raise WorkflowError('Reconcile the original runtime resources before retargeting')
+    progress={tid:entry for tid,entry in state.get('task_progress',{}).items() if tid in run['admitted_task_ids'] or entry.get('run_id')==rid}
+    for entry in progress.values():
+        if entry.get('run_id') not in (None,rid) or entry.get('task_git_attempt') or any(pending_check_attempt(slot) for slot in entry.get('checks',{}).values()):
+            raise WorkflowError('Reconcile the original pending check or scoped commit before retargeting')
+    hook_pending_admission(store,scope={'task_ids':run['admitted_task_ids']})
+    if any(attempt['chain_id'] in run.get('hook_chains',[]) for attempt in hook_helper().pending_scan(store)):
+        raise WorkflowError('Reconcile the original pending run hook before retargeting')
+    retarget_pending_decisions(store,run)
+    path=store.owned('.skill-tree/history/worker-handoffs/'+rid.lower()+'.json')
+    if path.exists() or path.is_symlink():
+        if path.is_symlink() or any(json.loads(path.read_text()).get('slots',{}).values()):
+            raise WorkflowError('Reconcile the original worker handoff before retargeting')
+    verify_retarget_history(store,run)
+    publication=retarget_pending_publications(store,registry,run,receiving_target=receiving_target)
+    locator=workspaces.runtime(store.root)
+    location=(locator or {}).get('worktrees',{}).get(rid)
+    if not location or not Path(location).is_dir():raise WorkflowError('Recover the original registered worktree before retargeting')
+    checkout=Path(location).resolve()
+    if (workspaces.common_dir(checkout)!=workspaces.common_dir(store.root)
+            or workspaces.local_git_text(checkout,'symbolic-ref','--short','HEAD')!=workspace['branch']):
+        raise WorkflowError('The registered source worktree differs from the original run')
+    workspaces.unfinished(checkout)
+    return run, claims, progress, publication
+
+
+def run_retarget_view(store, rid, payload, *, observed=None):
+    generation=observation_generation(store);store.guard(payload['expected_source_hash']);state=store.load()
+    run,claims,progress,publication=retarget_run_scope(store,state,rid,receiving_target=payload['target_branch'])
+    ws=run['workspace'];delivery=run['delivery'];current=verify_retarget_history(store,run)
+    old=workspaces.integration_branch(store.root,workspaces.effective_delivery_target(run))
+    target=workspaces.integration_branch(store.root,payload['target_branch'])
+    refresh=payload.get('refresh_current_target') is True
+    if target==ws['branch'] or (target==old)!=refresh or refresh and current is None:
+        raise WorkflowError('Select a distinct target, or explicitly refresh the moved current approved target')
+    grant=retarget_effect_grant(run,payload,target)
+    source=retarget_commit(store,workspaces.local_git_text(store.root,'rev-parse','--verify','refs/heads/'+workspaces.branch(store.root,ws['branch'])+'^{commit}'))
+    if digest(workspaces.local_git_text(store.root,'remote','get-url',ws['remote']).encode()) != ws['remote_id']:
+        raise WorkflowError('The pinned retarget remote changed')
+    if observed is None:
+        old_oid=(retarget_commit(store,current['preview']['new_target']['oid']) if refresh else
+                 retarget_commit(store,workspaces.cleanup_target_head(store.root,'refs/heads/'+old,ws['remote'],ws['remote_id'])))
+        new_oid=retarget_commit(store,workspaces.cleanup_target_head(store.root,'refs/heads/'+target,ws['remote'],ws['remote_id']))
+    else:
+        old_oid=retarget_commit(store,observed['old_target']['oid']);new_oid=retarget_commit(store,observed['new_target']['oid'])
+    if refresh and old_oid==new_oid:raise WorkflowError('The approved current target has not moved')
+    launch=retarget_commit(store,ws['base_commit'])
+    if not retarget_ancestor(store,launch,source):
+        raise WorkflowError('Reconcile original launch ancestry before retargeting')
+    ancestry={'source_in_old_target':retarget_ancestor(store,source,old_oid),
+              'source_in_new_target':retarget_ancestor(store,source,new_oid),
+              'new_target_in_source':retarget_ancestor(store,new_oid,source),
+              'old_target_in_new_target':retarget_ancestor(store,old_oid,new_oid)}
+    if old_oid==new_oid:
+        route='same-base-no-rewrite'
+    elif ancestry['source_in_new_target']:
+        route='inspect-external-delivery'
+    elif ancestry['new_target_in_source']:
+        route='preserve-candidate-revalidate'
+    else:
+        route='plan-branch-reconciliation'
+    changed=sorted(workspaces.local_git_paths(store.root,'diff','--name-only','--no-renames','-z',old_oid,new_oid,'--'))
+    tasks={task['id']:task for task in parse(store.text())};outcomes={row['task_id']:row for row in store.outcomes() if row.get('run_id')==rid};evidence={};affected=[]
+    for tid in run['admitted_task_ids']:
+        row=outcomes.get(tid)
+        if tid in run['completed_ids']:
+            if not row or row.get('disposition')!='completed' or run.get('completion_refs',{}).get(tid)!=row.get('id'):
+                raise WorkflowError('Missing accepted completion evidence for '+tid)
+            verify_completed_contract(store,row,historical_runs(state['run_registry']))
+            commits=row.get('commits') or [(row.get('task_git_commit') or {}).get('commit')]
+            for commit in commits:
+                if not retarget_ancestor(store,launch,commit) or not retarget_ancestor(store,commit,source):
+                    raise WorkflowError('Accepted task commit differs from original source ancestry: '+tid)
+            checks=row.get('validation_plan',[])
+            evidence[tid]={'completion':row['id'],'commits':commits,'contract_sha256':digest(dump(row).encode()),'depends_on':row.get('depends_on',[])}
+        else:
+            task=tasks.get(tid)
+            if not task:raise WorkflowError('Missing admitted task contract: '+tid)
+            checks=check_specs(task)
+            evidence[tid]={'definition_sha256':digest(task['body'].encode()),'depends_on':task.get('depends_on',[])}
+        for check in checks:
+            paths=check.get('sources',[])
+            matches=sorted(path for path in paths if any(workspaces.local_overlap(path,item) for item in changed))
+            affected.append({'task_id':tid,'check_id':check['id'],'changed_sources':matches,'review_current_target':True})
+    view={'run_id':rid,'queue_sha256':generation[0],'state_sha256':generation[1],'outcomes_sha256':generation[2],
+          'repository':{key:ws[key] for key in ('repo_id','remote','remote_id','branch')},
+          'launch_base':{'branch':ws['base_branch'],'oid':launch},'launch_authorization':deepcopy(delivery['authorization']),
+          'old_target':{'branch':old,'oid':old_oid},'new_target':{'branch':target,'oid':new_oid},'source_head':source,
+          'reason':payload['reason'],'route':route,'ancestry':ancestry,'changed_paths':changed,'check_impact':affected,
+          'effect_authorization':grant,'phase':run['phase'],'task_evidence':evidence,'claims':claims,
+          'pending_work':{tid:{'stage':entry.get('stage'),'sha256':digest(dump(entry).encode())} for tid,entry in progress.items()},'publication':publication,'previous_receipt_sha256':workspaces.retarget_digest(current) if current else None}
+    if run.get('phase')=='completed' and delivery.get('implementation')=='completed':
+        _,completion_sha=workspaces.verified_completed_external_scope(store.root,run,{'preview':view},observe=store.owned)
+        view['completion_receipt_sha256']=completion_sha
+    if refresh:view['refresh_current_target']=True
+    if generation!=observation_generation(store):raise WorkflowError('The run or queue changed while preparing the retarget preview')
+    return view,state,run
+
+
+def run_retarget(store,rid,payload,command):
+    if (store.root!=store.source_root or not store.neutral or not valid_id(rid,'WR') or not isinstance(payload,dict)):
+        raise WorkflowError('Select the canonical queue and one exact run ID')
+    if command in {'run-retarget-reconcile-preview','run-retarget-reconcile-apply'}:
+        return run_retarget_reconciliation(store,rid,payload,command)
+    if command=='run-retarget-read':
+        if set(payload)!={'preview_sha256'} or not re.fullmatch('[a-f0-9]{64}',str(payload['preview_sha256'])):
+            raise WorkflowError('Select an exact retained retarget preview digest')
+        run=store.load().get('run_registry',{}).get('runs',{}).get(rid)
+        if not run:raise WorkflowError('The selected run is unavailable')
+        verify_retarget_history(store,run)
+        for receipt in run['delivery'].get('retarget_receipts',[]):
+            if receipt['approval']['expected_preview_sha256']==payload['preview_sha256']:return receipt
+        raise WorkflowError('The selected retarget receipt is unavailable')
+    apply=command=='run-retarget-apply'
+    required={'expected_source_hash','target_branch','reason'}|({'expected_preview_sha256','owner_instruction','owner_evidence'} if apply else set())
+    if (not required<=set(payload)<=required|{'delivery_authorization','refresh_current_target'}
+            or not re.fullmatch('[a-f0-9]{64}',str(payload['expected_source_hash']))
+            or not isinstance(payload['target_branch'],str) or not payload['target_branch']
+            or not isinstance(payload['reason'],str) or not payload['reason'].strip()
+            or 'refresh_current_target' in payload and payload['refresh_current_target'] is not True):
+        raise WorkflowError('Retargeting requires the exact target, nonempty rationale and current queue digest')
+    if apply and (not re.fullmatch('[a-f0-9]{64}',str(payload['expected_preview_sha256']))
+            or not isinstance(payload['owner_instruction'],str) or not payload['owner_instruction'].strip()
+            or not workspaces.valid_retarget_owner_evidence(payload['owner_evidence'])):
+        raise WorkflowError('Retarget apply requires the exact preview digest and explicit owner approval')
+    if store.owned('.skill-tree/.transaction.json').exists():
+        if not apply:raise WorkflowError('Reconcile the original transaction before retarget preview')
+        with store.lock():pass
+    request_sha=digest(dump(payload).encode())
+    if apply:
+        run=store.load().get('run_registry',{}).get('runs',{}).get(rid)
+        if not run:raise WorkflowError('The selected run is unavailable')
+        verify_retarget_history(store,run)
+        for receipt in run['delivery'].get('retarget_receipts',[]):
+            if receipt['approval']['expected_preview_sha256']==payload['expected_preview_sha256']:
+                if receipt['request_sha256']!=request_sha:raise WorkflowError('Retarget receipt replay conflicts with the original approval')
+                return receipt
+    view,state,run=run_retarget_view(store,rid,payload)
+    preview_sha=workspaces.retarget_digest(view)
+    if not apply:return {**view,'preview_sha256':preview_sha,'status':'approval-required'}
+    if view['effect_authorization'].get('owner_evidence')==payload['owner_evidence']:
+        raise WorkflowError('Retarget approval and effect authorization require separate owner evidence')
+    if preview_sha!=payload['expected_preview_sha256']:raise WorkflowError('The approved retarget preview changed; obtain current explicit owner approval')
+    # Lock both publication identities, then the canonical writer. Provider reads
+    # occur outside these locks. Local source, metadata, claims and publications
+    # are rechecked under the writer; later delivery must re-observe remote refs.
+    with ExitStack() as locks:
+        for target in sorted({view['old_target']['branch'],view['new_target']['branch']}):
+            locks.enter_context(workspaces.publication_lock(store.root,view['repository']['remote'],target))
+        locks.enter_context(store.lock())
+        current,state,run=run_retarget_view(store,rid,payload,observed=view)
+        if current!=view:raise WorkflowError('The run or publication changed before retargeting')
+        delivery=run['delivery'];history=delivery.setdefault('retarget_receipts',[])
+        receipt={'schema':1,'run_id':rid,'generation':len(history)+1,'previous_receipt_sha256':view['previous_receipt_sha256'],
+                 'request_sha256':request_sha,'preview':view,'approval':{key:payload[key] for key in
+                      ('expected_preview_sha256','owner_instruction','owner_evidence')},
+                 'effect_authorization':view['effect_authorization'],'accepted_at':now()}
+        relative=retarget_receipt_path(receipt)
+        store.expect_unchanged(relative,None)
+        for path,record in view['publication'].items():store.expect_unchanged(path,record['sha256'])
+        history.append(receipt);delivery['retarget_current']=workspaces.retarget_digest(receipt)
+        delivery.pop('retarget_reconciliation',None)
+        workspaces.current_retarget_receipt(run)
+        store.save(store.text(),state,extras={relative:dump(receipt)},update_navigation=False)
+        return receipt
+
+
+def retarget_admitted_paths(store,run):
+    tasks={task['id']:task for task in parse(store.text())}
+    outcomes={row['task_id']:row for row in store.outcomes() if row.get('run_id')==run['id']}
+    paths=set()
+    for tid in run['admitted_task_ids']:
+        if tid in tasks:paths.update(declared_task_paths(tasks[tid]))
+        elif tid in outcomes:
+            body=completed_task_body(store,outcomes[tid])
+            if body:paths.update(declared_task_paths({'body':body}))
+    return paths
+
+
+def retarget_verified_extra_paths(store,run,head,paths):
+    """Authorize no generated glob: use exact accepted Core task-commit blobs."""
+    if not paths:return set()
+    paths=set(paths);candidates={path:[] for path in paths}
+    for row in store.outcomes():
+        if row.get('run_id')!=run['id'] or row.get('task_id') not in run['completed_ids']:continue
+        receipt=row.get('task_git_commit')
+        if not isinstance(receipt,dict) or not isinstance(receipt.get('paths'),list):continue
+        recorded=receipt['paths']
+        if any(not isinstance(path,str) for path in recorded) or not paths.intersection(recorded):continue
+        # completed_task_body proves the entire retained outcome, including the
+        # task commit receipt, against the exact applied completion event.
+        if completed_task_body(store,row) is None:continue
+        revision,parent,tree=(receipt.get(key) for key in ('commit','parent','tree'))
+        if (not all(backlog_commit_id(oid) for oid in (revision,parent,tree)) or row.get('commits')!=[revision]
+                or revision==run['workspace']['base_commit']
+                or not retarget_ancestor(store,run['workspace']['base_commit'],parent)
+                or not retarget_ancestor(store,revision,head)):
+            continue
+        if (workspaces.local_git_text(store.root,'show','-s','--format=%P',revision)!=parent
+                or workspaces.local_git_text(store.root,'rev-parse',revision+'^{tree}')!=tree):continue
+        changed=workspaces.local_git_paths(store.root,'diff','--name-only','--no-renames','-z',parent,revision,'--')
+        if not changed or not changed.issubset(recorded):continue
+        for path in paths & changed:candidates[path].append(revision)
+    verified=set()
+    for path,revisions in candidates.items():
+        if not revisions:continue
+        newest=[rev for rev in set(revisions) if all(retarget_ancestor(store,prior,rev) for prior in set(revisions))]
+        if len(newest)!=1:continue
+        if (workspaces.local_git(store.root,'ls-tree','-z',newest[0],'--',path).stdout
+                ==workspaces.local_git(store.root,'ls-tree','-z',head,'--',path).stdout):verified.add(path)
+    return verified
+
+
+def require_retarget_source_scope(store,run,*,head=None):
+    """Prove the current source delta before any retargeted external effect."""
+    proof=workspaces.require_retarget_reconciliation(run,store.root,observe=store.owned)
+    if not proof:return None
+    current=workspaces.local_git_text(store.root,'rev-parse','--verify','refs/heads/'+workspaces.branch(store.root,run['workspace']['branch'])+'^{commit}')
+    if head is not None and head!=current:
+        raise WorkflowError('The requested source head differs from the current retargeted source')
+    changes=workspaces.local_git_paths(store.root,'diff','--name-only','--no-renames','-z',proof['source_head'],current,'--')
+    allowed=retarget_admitted_paths(store,run)
+    extra={path for path in changes if not any(scope=='.' or workspaces.local_overlap(scope,path) for scope in allowed)}
+    if extra-retarget_verified_extra_paths(store,run,current,extra):
+        raise WorkflowError('Source changes since retarget reconciliation exceed the admitted task paths')
+    return proof
+
+
+def require_retarget_delivery_evidence(store,run):
+    """Final effect gates use current accepted task contracts, not only a target receipt."""
+    proof=require_retarget_source_scope(store,run)
+    if not proof:return None
+    if run.get('delivery',{}).get('implementation')!='completed':
+        raise WorkflowError('Finish and revalidate the exact retargeted implementation before final delivery')
+    location=(workspaces.runtime(store.root) or {}).get('worktrees',{}).get(run['id'])
+    if not location:raise WorkflowError('Recover the exact retargeted source checkout for delivery evidence')
+    selected=Store(location,run['id'],allow_unselected=True);state=selected.load()
+    if state['active_run']!=run:raise WorkflowError('The selected retargeted run changed before delivery evidence verification')
+    completed={row['task_id']:row for row in selected.outcomes() if row['disposition']=='completed'}
+    require_current_completed_sources(selected,state,completed)
+    return proof
+
+
+def retarget_reconciliation_view(store,rid,payload,*,observed=None):
+    generation=observation_generation(store);store.guard(payload['expected_source_hash']);state=store.load()
+    run,claims,progress,publications=retarget_run_scope(store,state,rid)
+    receipt=verify_retarget_history(store,run)
+    if not receipt or workspaces.retarget_digest(receipt)!=payload['expected_retarget_sha256']:
+        raise WorkflowError('Select the exact current approved retarget receipt')
+    original=receipt['preview'];workspace=run['workspace'];delivery=run['delivery']
+    if digest(workspaces.local_git_text(store.root,'remote','get-url',workspace['remote']).encode())!=workspace['remote_id']:
+        raise WorkflowError('The pinned retarget remote changed')
+    old,new=original['old_target'],original['new_target']
+    if observed is None:
+        old_oid=(retarget_commit(store,old['oid']) if original.get('refresh_current_target') else
+                 retarget_commit(store,workspaces.cleanup_target_head(store.root,'refs/heads/'+old['branch'],workspace['remote'],workspace['remote_id'])))
+        new_oid=retarget_commit(store,workspaces.cleanup_target_head(store.root,'refs/heads/'+new['branch'],workspace['remote'],workspace['remote_id']))
+    else:old_oid,new_oid=observed['old_target_oid'],observed['target_oid']
+    if old_oid!=old['oid'] or new_oid!=new['oid']:
+        raise WorkflowError('The approved remote target OID changed; preview the same effective branch with refresh_current_target=true and obtain current explicit owner approval before reconciliation')
+    head=retarget_commit(store,workspaces.local_git_text(store.root,'rev-parse','--verify','refs/heads/'+workspaces.branch(store.root,workspace['branch'])+'^{commit}'))
+    preserves=retarget_ancestor(store,original['source_head'],head) and retarget_ancestor(store,workspace['base_commit'],head)
+    target_ancestor=retarget_ancestor(store,new_oid,head)
+    if not preserves:route='plan-branch-reconciliation'
+    elif old_oid==new_oid and target_ancestor:route='same-base-no-rewrite'
+    elif target_ancestor:route='preserve-candidate-revalidate'
+    elif retarget_ancestor(store,head,new_oid):route='inspect-external-delivery'
+    else:route='plan-branch-reconciliation'
+    target_changes=set(workspaces.local_git_paths(store.root,'diff','--name-only','--no-renames','-z',old_oid,new_oid,'--'))
+    source_changes=set(workspaces.local_git_paths(store.root,'diff','--name-only','--no-renames','-z',original['source_head'],head,'--'))
+    changes=target_changes|source_changes
+    allowed=retarget_admitted_paths(store,run)
+    extra={path for path in source_changes if not any(scope=='.' or workspaces.local_overlap(scope,path) for scope in allowed)}
+    accepted_extra=retarget_verified_extra_paths(store,run,head,extra)
+    scope_drift=[];inherited=[]
+    for path in sorted(extra-accepted_extra):
+        # Outside the admitted scope, only exact receiving-target changes are
+        # permissible. Compare the tree entry, including mode and object ID;
+        # equal absence also verifies a deletion. A matching path alone is
+        # never authorization to modify inherited target content.
+        if (path in target_changes and workspaces.local_git(store.root,'ls-tree','-z',new_oid,'--',path).stdout
+                ==workspaces.local_git(store.root,'ls-tree','-z',head,'--',path).stdout):inherited.append(path)
+        else:scope_drift.append(path)
+    if scope_drift:route='plan-branch-reconciliation'
+    checkout=Path(workspaces.runtime(store.root)['worktrees'][rid]);selected=Store(checkout,rid,allow_unselected=True)
+    selected_state=selected.load()
+    stale=stale_completed_checks(selected,selected_state)
+    impact=validation_impact(selected,{'paths':sorted(changes)},state=selected_state) if changes else {'paths':[],'checks':[],'source_review_candidates':[]}
+    impact={**impact,'stale_completed_checks':stale,'delivery_gates':['current-target-code-review','provider-checks','final-validation','target-synchronization']}
+    relative=delivery.get('publication');linked=None if relative in (None,'not-requested') else relative
+    snapshot=None;updated=None
+    if linked:
+        if 'provider_policy' not in payload:raise WorkflowError('Select the current provider policy for the exact existing PR')
+        if receipt['effect_authorization'].get('pr') is not True:raise WorkflowError('Existing PR reconciliation requires the separate current owner PR grant')
+        if route not in ('same-base-no-rewrite','preserve-candidate-revalidate'):raise WorkflowError('Reconcile the source candidate before the existing PR')
+        record=json.loads(store.owned(linked).read_text());helper=extension_review_helper()
+        snapshot=(helper.observe_run_retarget_publication(store.root,run,receipt,record,payload['provider_policy'],candidate_head=head)
+                  if observed is None else observed['provider_snapshot'])
+        updated=helper.reconcile_run_retarget_publication(store,run,receipt,snapshot,record,candidate_head=head)
+    elif 'provider_policy' in payload:raise WorkflowError('No existing publication is linked to the selected run')
+    completion_sha=None
+    if run.get('phase')=='completed' and delivery.get('implementation')=='completed':
+        completion_path=store.owned(_delivery_receipt_path(run));completion_sha=file_hash(completion_path)
+        if not completion_sha:raise WorkflowError('The immutable completed implementation receipt is missing')
+        frozen=json.loads(completion_path.read_bytes())
+        if (any(frozen.get(key)!=run.get(key) for key in ('id','workspace','snapshot','admitted_task_ids','completed_ids','completion_refs','required_ids','finished_at'))
+                or frozen.get('delivery',{}).get('authorization')!=receipt['preview']['launch_authorization'] and not linked):
+            raise WorkflowError('The immutable completed implementation scope changed')
+        if not linked:
+            projection=deepcopy(run)
+            for key in ('retarget_receipts','retarget_current','retarget_reconciliations','retarget_reconciliation'):
+                projection['delivery'].pop(key,None)
+            if projection!=frozen:
+                # A later reconciliation may retain already accepted revalidation,
+                # but cannot legitimize a changed original receipt. Bind the first
+                # exact completion summary throughout the retained receipt chain.
+                previous=delivery.get('retarget_reconciliations',[])
+                if not previous:raise WorkflowError('The original completed implementation checkpoint changed')
+                prior_path=store.owned(workspaces.retarget_reconciliation_path(rid,previous[0]))
+                prior=json.loads(prior_path.read_bytes()) if prior_path.is_file() else {}
+                if file_hash(prior_path)!=previous[0] or prior.get('completion_receipt_sha256')!=completion_sha:
+                    raise WorkflowError('The original completed implementation receipt changed')
+    view={'run_id':rid,'retarget_sha256':payload['expected_retarget_sha256'],'queue_sha256':generation[0],
+          'state_sha256':generation[1],'outcomes_sha256':generation[2],'source_head':head,'target_branch':new['branch'],
+          'target_oid':new_oid,'old_target_oid':old_oid,'old_target_branch':old['branch'],'route':route,'changed_paths':sorted(changes),'task_impact':impact,'scope_drift':scope_drift,'inherited_target_paths':inherited,'accepted_extra_paths':sorted(accepted_extra),
+          'publication':linked,'publication_sha256':digest(dump(updated).encode()) if updated else None,
+          'publication_previous':publications.get(linked) if linked else None,'provider_snapshot':snapshot,
+          'completion_receipt_sha256':completion_sha,'claims':claims,
+          'pending_work':{tid:digest(dump(value).encode()) for tid,value in progress.items()}}
+    if route=='plan-branch-reconciliation':view['recovery']='Preserve the source and approved target refs; review a candidate incorporating the target and original task commits before reconciliation. No rewrite is authorized.'
+    if route=='inspect-external-delivery':view['recovery']='Verify existing delivery of the original source and exact task coverage; do not simulate another merge.'
+    if generation!=observation_generation(store):raise WorkflowError('The run or queue changed while preparing reconciliation')
+    return view,state,run,updated
+
+
+def run_retarget_reconciliation(store,rid,payload,command):
+    apply=command=='run-retarget-reconcile-apply';required={'expected_source_hash','expected_retarget_sha256'}|({'expected_reconciliation_sha256'} if apply else set())
+    if (not isinstance(payload,dict) or not required<=set(payload)<=required|{'provider_policy'}
+            or any(not re.fullmatch('[a-f0-9]{64}',str(payload[key])) for key in required)):
+        raise WorkflowError('Reconciliation requires the exact current approved receipt and queue digest')
+    if store.owned('.skill-tree/.transaction.json').exists():
+        if not apply:raise WorkflowError('Recover the original transaction before reconciliation preview')
+        with store.lock():pass
+    if apply:
+        run=store.load().get('run_registry',{}).get('runs',{}).get(rid)
+        rt=verify_retarget_history(store,run) if run else None
+        if rt and workspaces.retarget_digest(rt)==payload['expected_retarget_sha256'] and run['delivery'].get('retarget_reconciliation'):
+            record=workspaces.verified_retarget_reconciliation(store.root,run,rt,observe=store.owned)
+            if record.get('request_sha256')==digest(dump(payload).encode()):return record
+    view,state,run,updated=retarget_reconciliation_view(store,rid,payload)
+    sha=workspaces.retarget_digest(view);ready=view['route'] in ('same-base-no-rewrite','preserve-candidate-revalidate')
+    if not apply:return {**view,'reconciliation_sha256':sha,'status':'reconciliation-required' if ready else 'blocked'}
+    if not ready or sha!=payload['expected_reconciliation_sha256']:
+        raise WorkflowError('The exact retarget reconciliation is blocked or changed; inspect the current recovery requirements')
+    with ExitStack() as locks:
+        for branch in sorted({view['old_target_branch'],view['target_branch']}):
+            locks.enter_context(workspaces.publication_lock(store.root,run['workspace']['remote'],branch))
+        locks.enter_context(store.lock())
+        current,state,run,updated=retarget_reconciliation_view(store,rid,payload,observed=view)
+        if current!=view:raise WorkflowError('The selected run, publication or source changed before reconciliation')
+        record={key:view[key] for key in ('run_id','retarget_sha256','source_head','target_branch','target_oid','old_target_oid','route','task_impact','publication','publication_sha256','completion_receipt_sha256')}
+        record.update(schema=1,reconciliation_preview_sha256=sha,preview=view,request_sha256=digest(dump(payload).encode()),accepted_at=now())
+        receipt_sha=workspaces.retarget_digest(record);relative=workspaces.retarget_reconciliation_path(rid,receipt_sha)
+        store.expect_unchanged(relative,None);extras={relative:dump(record)}
+        delivery=run['delivery'];delivery['retarget_reconciliation']=receipt_sha
+        delivery.setdefault('retarget_reconciliations',[]).append(receipt_sha)
+        if updated:
+            linked=view['publication'];store.expect_unchanged(linked,view['publication_previous']['sha256']);extras[linked]=dump(updated)
+            delivery.update(status=updated['status'],pr=deepcopy(updated['pr']),order_completed=False)
+            for key in ('local_target_sync','provider_merge','profile_maintenance','merge_commit'):delivery.pop(key,None)
+        store.save(store.text(),state,extras=extras,update_navigation=False)
+        return record
+
+
+def retarget_external_task_proof(store, run, outcome, received, source, integration):
+    """Verify the original accepted commit and only exact raw change equivalence."""
+    tid=outcome['task_id'];workspace=run['workspace']
+    if (outcome.get('run_id')!=run['id'] or outcome.get('disposition')!='completed'
+            or run.get('completion_refs',{}).get(tid)!=outcome.get('id')
+            or completed_task_body(store,outcome) is None):
+        raise WorkflowError('Missing immutable accepted task completion evidence: '+tid)
+    task=outcome.get('task_git_commit',{});revisions=outcome.get('commits') or [task.get('commit')]
+    source_ref='refs/heads/'+workspaces.branch(store.root,workspace['branch'])
+    if (len(revisions)!=1 or revisions[0]==workspace['base_commit']
+            or task and (task.get('ref')!=source_ref or task.get('commit')!=revisions[0])):
+        raise WorkflowError('A unique accepted task revision is required for '+tid)
+    original=retarget_commit(store,revisions[0]);received=retarget_commit(store,received or original)
+    if (not retarget_ancestor(store,workspace['base_commit'],original)
+            or not retarget_ancestor(store,original,source) or not retarget_ancestor(store,received,integration)):
+        raise WorkflowError('Accepted original or receiving task commit ancestry is not verified: '+tid)
+    if task:
+        parent=retarget_commit(store,task.get('parent'))
+        if (workspaces.local_git_text(store.root,'show','-s','--format=%P',original)!=parent
+                or workspaces.local_git_text(store.root,'rev-parse',original+'^{tree}')!=task.get('tree')):
+            raise WorkflowError('The retained scoped task commit differs from the accepted Git identity: '+tid)
+    result={'source_commit':original,'commit':received,'outcome_id':outcome['id'],'outcome_sha256':digest(dump(outcome).encode())}
+    if received!=original:
+        def exact_change(commit):
+            parents=workspaces.local_git_text(store.root,'rev-list','--parents','-1',commit).split()
+            if len(parents)!=2:raise WorkflowError('Equivalent delivery requires single-parent commits')
+            return workspaces.local_git(store.root,'diff-tree','--no-commit-id','--no-renames','--raw','--no-abbrev','-r','-z',parents[1],commit).stdout
+        delta=exact_change(original)
+        if not delta or exact_change(received)!=delta:
+            raise WorkflowError('The selected receiving commit changed different paths, modes or blobs: '+tid)
+        result['raw_change_sha256']=digest(delta)
+    return result
+
+
+def retarget_external_completed_scope(store,run,receipt):
+    frozen,sha=workspaces.verified_completed_external_scope(store.root,run,receipt,observe=store.owned)
+    preview=receipt['preview'];evidence=preview['task_evidence'];tasks=frozen['completed_ids']
+    rows=[row for row in store.outcomes() if row.get('run_id')==run['id'] and row.get('disposition')=='completed']
+    if len(rows)!=len(tasks) or {row['task_id'] for row in rows}!=set(tasks):
+        raise WorkflowError('The retained completed outcomes differ from the original immutable scope')
+    for row in rows:
+        tid=row['task_id'];prior=evidence.get(tid,{})
+        if completed_task_body(store,row) is None or frozen['completion_refs'].get(tid)!=row.get('id'):
+            raise WorkflowError('Missing original immutable accepted completion scope: '+tid)
+        if 'completion' in prior and (prior['completion']!=row.get('id')
+                or prior.get('contract_sha256')!=digest(dump(row).encode())
+                or prior.get('commits')!=(row.get('commits') or [(row.get('task_git_commit') or {}).get('commit')])):
+            raise WorkflowError('The completed task differs from the original approved retarget evidence: '+tid)
+    return frozen,sha
+
+
+def retarget_external_provider_merge(record):
+    return extension_review_helper().verified_receiving_provider_merge(record)
+
+
+def retarget_external_receiving_publication(store,run,relative,*,historical=False,receipt=None):
+    path=store.owned(relative)
+    if (not re.fullmatch(r'\.skill-tree/history/publications/pub-[a-f0-9]{32}\.json',relative)
+            or path.is_symlink() or path.resolve()!=path or not path.is_file()):
+        raise WorkflowError('The exact retained publication is missing or redirected')
+    raw=path.read_bytes();sha=digest(raw);record=json.loads(raw);identity=record.get('identity',{});grant=record.get('authorization',{})
+    workspace=run['workspace'];target=workspaces.effective_delivery_target(run,store.root,observe=store.owned)
+    if (record.get('publication_id')!=path.stem.removeprefix('pub-') or record.get('schema')!=1
+            or not (record.get('pr') or {}).get('id') or grant.get('pr') is not True or grant.get('origin')!='owner'
+            or grant.get('target_branch')!=identity.get('target_branch') or record.get('same_repository') is not True
+            or identity.get('head_repository')!=identity.get('base_repository')
+            or any(identity.get(key)!=workspace.get(key) for key in ('repo_id','remote','remote_id'))):
+        raise WorkflowError('Publication identity or pinned repository differs from the selected run')
+    if (any(op.get('state') not in ('confirmed','cancelled') for op in record.get('operations',{}).values())
+            or any(attempt.get('status')=='prepared' for attempt in record.get('final_validation',{}).get('attempts',{}).values())):
+        raise WorkflowError('Reconcile pending external publication effects before recording delivery')
+    if historical:
+        old=receipt['preview'].get('publication',{}).get(relative,{})
+        if (sha!=old.get('sha256') or old.get('identity')!=identity or old.get('pr')!=record.get('pr')
+                or record.get('status') not in ('closed','superseded') or run['delivery'].get('status') not in ('closed','superseded','externally-merged')
+                or record.get('pr')!=run['delivery'].get('pr') or identity.get('source_branch')!=workspace['branch']
+                or record.get('merge_commit')):
+            raise WorkflowError('Observe and preserve the exact historical closed original publication before external delivery')
+    elif identity.get('target_branch')!=target:
+        raise WorkflowError('The receiving publication target differs from the current approved effective target')
+    elif identity.get('source_branch')==workspace['branch']:
+        registry=store.load()['run_registry']
+        if (record.get('final_qualification',{}).get('run_id') not in (None,run['id'])
+                or any(other.get('id')!=run['id'] and other.get('delivery',{}).get('publication')==relative
+                       for other in registry['runs'].values())):
+            raise WorkflowError('The receiving publication has conflicting ownership of the original source')
+    cleanup_hook_guard(store,run,{'receiving_publications':[relative]})
+    return record,sha
+
+
+def record_retargeted_external_delivery(store,rid,payload):
+    by_pr='receiving_publication_id' in payload
+    keys={'receiving_publication_id','expected_publication_sha256'} if by_pr else {'merge_commit'}
+    if (set(payload)-{'task_ids','expected_source_hash','expected_retarget_sha256','receiving_commits'}!=keys
+            or not re.fullmatch('[a-f0-9]{64}',str(payload.get('expected_retarget_sha256')))):
+        raise WorkflowError('Select the exact approved retarget receipt and receiving publication or actual integration commit')
+    request_sha=digest(dump(payload).encode())
+    journal=store.owned('.skill-tree/.transaction.json')
+    if journal.exists():
+        pending=json.loads(journal.read_bytes())
+        original=[write for write in pending.get('writes',[]) if write.get('path','').startswith(workspaces.retarget_directory(rid)+'/ed-')]
+        if len(original)!=1 or json.loads(original[0]['content']).get('request_sha256')!=request_sha:
+            raise WorkflowError('Recover the original canonical transaction before external delivery')
+        with store.lock():pass
+    generation=observation_generation(store);state=store.load();registry=state.get('run_registry',{});run=registry.get('runs',{}).get(rid)
+    if not run:raise WorkflowError('Select the exact existing completed run')
+    receipt=verify_retarget_history(store,run);rt_sha=workspaces.retarget_digest(receipt) if receipt else None
+    if not receipt or rt_sha!=payload['expected_retarget_sha256']:
+        raise WorkflowError('Select the exact current independently retained approved retarget receipt')
+    frozen,completion_sha=retarget_external_completed_scope(store,run,receipt)
+    delivery=run['delivery'];workspace=run['workspace'];history=delivery.setdefault('external_receipts',{})
+    retained=workspaces.verified_retarget_external_delivery(store.root,run,observe=store.owned,require_complete=False)
+    if request_sha in history:
+        result=history[request_sha]
+        if result.get('external_receipt_sha256') not in retained:raise WorkflowError('The original external receipt replay proof is missing')
+        return result
+    store.guard(payload['expected_source_hash']);completed=frozen['completed_ids'];selected=payload.get('task_ids',completed)
+    equivalents=payload.get('receiving_commits',{})
+    if (run.get('phase')!='completed' or delivery.get('implementation')!='completed' or run.get('workspace_state')!='ready'
+            or not isinstance(selected,list) or not selected or any(not valid_id(t,'T') for t in selected) or len(set(selected))!=len(selected) or any(t not in completed for t in selected)
+            or not isinstance(equivalents,dict) or set(equivalents)-set(selected) or delivery.get('order_completed')
+            or delivery.get('merge_commit') or delivery.get('local_integration') or run.get('maintenance') or run.get('director_question_hold')
+            or workspaces.director_dispatched(run) or run.get('full_cycle_wave') or run.get('reviewed_local_delivery')
+            or workspaces.local_merge_order(run) or workspace.get('repo_id')!=workspaces.repo_id(store.root)
+            or rid in registry.get('claims',{}).values() or any(owner.get('run_id')==rid for owner in registry.get('resources',{}).values())):
+        raise WorkflowError('External delivery requires an inactive compatible completed retargeted run with exact accepted tasks')
+    target=workspaces.effective_delivery_target(run,store.root,observe=store.owned);target_ref='refs/heads/'+workspaces.branch(store.root,target)
+    source_ref='refs/heads/'+workspaces.branch(store.root,workspace['branch'])
+    source=retarget_commit(store,workspaces.local_git_text(store.root,'rev-parse','--verify',source_ref+'^{commit}'))
+    old_source=receipt['preview']['source_head'];approved_oid=receipt['preview']['new_target']['oid']
+    if source!=old_source:
+        raise WorkflowError('The exact approved completed external source head changed; obtain current explicit owner verification before delivery')
+    locator=workspaces.runtime(store.root) or {};location=locator.get('worktrees',{}).get(rid)
+    if not location or not Path(location).is_dir() or workspaces.common_dir(Path(location))!=workspaces.common_dir(store.root):
+        raise WorkflowError('Recover the exact registered retarget source checkout')
+    if workspaces.local_git_text(Path(location),'symbolic-ref','--short','HEAD')!=workspace['branch']:
+        raise WorkflowError('The selected retarget source checkout changed')
+    def live(ref):return retarget_commit(store,workspaces.cleanup_target_head(store.root,ref,workspace['remote'],workspace['remote_id']))
+    target_head=live(target_ref)
+    if not retarget_ancestor(store,approved_oid,target_head):raise WorkflowError('The live receiving target no longer descends from the approved OID')
+    proof={'retarget_sha256':rt_sha,'target_branch':target,'approved_target_oid':approved_oid,'source_head':source,
+           'repository':deepcopy(receipt['preview']['repository']),'completion_scope_sha256':completion_sha}
+    original=delivery.get('publication');observed={};writes={};receiving=None;original_disposition=None
+    if original not in (None,'not-requested'):
+        old,sha=retarget_external_receiving_publication(store,run,original,historical=True,receipt=receipt)
+        if old['identity']['head']!=source:raise WorkflowError('The original archived publication source head changed')
+        proof.update(original_publication=original,original_publication_sha256=sha);observed[original]=sha;original_disposition=old['status']
+    merge=payload.get('merge_commit')
+    if by_pr:
+        key=payload['receiving_publication_id']
+        if not isinstance(key,str) or not re.fullmatch('[a-f0-9]{32}',key):raise WorkflowError('Select the exact receiving publication ID')
+        relative='.skill-tree/history/publications/pub-'+key+'.json'
+        receiving,sha=retarget_external_receiving_publication(store,run,relative)
+        if (sha!=payload['expected_publication_sha256'] or relative==original or receiving['pr']['id']==(delivery.get('pr') or {}).get('id')
+                or receiving.get('status') not in ('pr-ready','pr-review-in-progress','merged')
+                or not receiving['pr'].get('number') or not receiving['pr'].get('url')):
+            raise WorkflowError('Select the different current receiving PR at its inspected publication digest')
+        identity=receiving['identity'];provider_head=retarget_commit(store,identity['head']);observed[relative]=sha
+        if receiving['status']=='merged':
+            if not retarget_external_provider_merge(receiving):raise WorkflowError('The receiving PR lacks an exact retained provider-observed merge receipt')
+            frozen=receipt['preview'].get('publication',{}).get(relative)
+            if frozen and frozen.get('sha256')!=sha:raise WorkflowError('The approved external receiving publication bytes changed')
+            merge=retarget_commit(store,receiving.get('merge_commit'))
+        elif receiving.get('merge_commit') or live('refs/heads/'+workspaces.branch(store.root,identity['source_branch']))!=provider_head:
+            raise WorkflowError('An unmerged or moved PR cannot establish external merge evidence')
+        proof.update(publication=relative,publication_sha256=sha,pr=deepcopy(receiving['pr']),head=provider_head)
+    if merge is not None:
+        merge=retarget_commit(store,merge)
+        if not retarget_ancestor(store,merge,target_head):raise WorkflowError('The actual integration commit is not on the live effective target')
+        proof.update(merge_commit=merge,target_head=target_head);integration=merge
+    elif by_pr:integration=proof['head']
+    else:raise WorkflowError('Supply the full actual external integration commit')
+    rows={row['task_id']:row for row in store.outcomes() if row.get('run_id')==rid and row['task_id'] in completed}
+    associations=delivery.setdefault('external_deliveries',{});task_proofs={}
+    for tid in selected:
+        old=associations.get(tid,{});row=rows.get(tid)
+        if row is None:raise WorkflowError('Missing original task completion evidence: '+tid)
+        if old.get('merge_commit'):raise WorkflowError('The completed task already has an independent immutable external delivery')
+        if old and (not by_pr or not merge or old.get('head')!=proof.get('head')):
+            raise WorkflowError('An existing unmerged external association requires the same exact PR and head with a verified actual merge')
+        selected_commit=equivalents.get(tid,old.get('commit'))
+        task=retarget_external_task_proof(store,run,row,selected_commit,source,integration)
+        if old and (any(old.get(key)!=proof.get(key) for key in ('retarget_sha256','target_branch','approved_target_oid','source_head','repository','completion_scope_sha256','original_publication','original_publication_sha256'))
+                    or any(old.get(key)!=task.get(key) for key in task) or by_pr and (old.get('publication')!=relative or old.get('pr')!=receiving['pr'])):
+            raise WorkflowError('A conflicting external association already owns '+tid)
+        if receiving and merge and not (retarget_ancestor(store,task['source_commit'],proof['head']) or retarget_ancestor(store,task['commit'],proof['head'])):
+            raise WorkflowError('The receiving PR head does not establish exact accepted task work: '+tid)
+        task_proofs[tid]=task
+    for tid,old in associations.items():
+        if (tid not in completed or any(old.get(key)!=proof.get(key) for key in ('retarget_sha256','target_branch','approved_target_oid','source_head','repository','completion_scope_sha256','original_publication','original_publication_sha256'))):
+            raise WorkflowError('The retained external associations disagree on the current approved source and target')
+        if old.get('merge_commit') and not retarget_ancestor(store,old['merge_commit'],target_head):
+            raise WorkflowError('A prior accepted integration is no longer on the effective target')
+    completes=(set(associations)|set(task_proofs)==set(completed)
+               and all((proof if tid in task_proofs else associations[tid]).get('merge_commit') for tid in completed))
+    status='externally-merged' if completes else delivery['status']
+    record={'schema':1,'run_id':rid,'request_sha256':request_sha,**proof,'task_proofs':task_proofs,'result_status':status,'accepted_at':now(),
+            'previous_external_receipt_sha256':delivery.get('external_retarget_receipts',[None])[-1] if delivery.get('external_retarget_receipts') else None}
+    marker=workspaces.retarget_digest(record);relative_receipt=workspaces.retarget_external_receipt_path(rid,marker)
+    for tid,task in task_proofs.items():associations[tid]={**proof,**task,'external_receipt_sha256':marker}
+    # The independent immutable receipt retains the exact observed carrier SHA;
+    # never change provider carrier bytes to record external task credit.
+    delivery.setdefault('external_retarget_receipts',[]).append(marker)
+    if completes:
+        if original_disposition:delivery['original_disposition']=original_disposition
+        delivery.update(status='externally-merged',order_completed=True)
+    result={'run_id':rid,'status':status,'commits':{tid:task['commit'] for tid,task in task_proofs.items()},**proof,'external_receipt_sha256':marker}
+    history[request_sha]=result;writes[relative_receipt]=dump(record)
+    # Provider observation outside queue writer; the writer protects exact local
+    # state, immutable receipt bytes, source identity and publication carriers.
+    with workspaces.publication_lock(store.root,workspace['remote'],target):
+        if live(target_ref)!=target_head:raise WorkflowError('The receiving target changed during external delivery verification')
+        if receiving and not merge and live('refs/heads/'+workspaces.branch(store.root,receiving['identity']['source_branch']))!=proof['head']:
+            raise WorkflowError('The unmerged receiving PR source changed before external delivery')
+        with store.lock():
+            current=store.load().get('run_registry',{}).get('runs',{}).get(rid)
+            if (observation_generation(store)!=generation or not current or workspaces.retarget_digest(verify_retarget_history(store,current))!=rt_sha
+                    or source!=workspaces.local_git_text(store.root,'rev-parse','--verify',source_ref+'^{commit}')
+                    or digest(workspaces.local_git_text(store.root,'remote','get-url',workspace['remote']).encode())!=workspace['remote_id']):
+                raise WorkflowError('The approved run, task, source or remote changed before external delivery')
+            _,current_completion_sha=retarget_external_completed_scope(store,current,receipt)
+            if current_completion_sha!=completion_sha:raise WorkflowError('The immutable completed scope changed before external delivery')
+            workspaces.verified_retarget_external_delivery(store.root,current,observe=store.owned,require_complete=False)
+            store.expect_unchanged(_delivery_receipt_path(current),completion_sha)
+            store.expect_unchanged(relative_receipt,None)
+            for path,sha in observed.items():store.expect_unchanged(path,sha)
+            store.save(store.text(),state,extras=writes,update_navigation=False)
+    return result
+
+
 def record_external_delivery(store, rid, payload):
     """Attach exact task commits without transferring a publication or its review grant."""
     if (store.root != store.source_root or not store.neutral or not valid_id(rid,'WR')
             or not isinstance(payload,dict) or not re.fullmatch('[a-f0-9]{64}',str(payload.get('expected_source_hash')))):
         raise WorkflowError('Select the canonical queue, exact completed run and expected_source_hash')
+    selected_run=store.load().get('run_registry',{}).get('runs',{}).get(rid)
+    if selected_run and verify_retarget_history(store,selected_run):
+        return record_retargeted_external_delivery(store,rid,payload)
     by_pr = 'receiving_publication_id' in payload
     keys = {'receiving_publication_id','expected_publication_sha256'} if by_pr else {'merge_commit'}
     equivalents = payload.get('receiving_commits',{})
@@ -5129,6 +5943,8 @@ def record_external_delivery(store, rid, payload):
     registry = state.get('run_registry', {})
     run = registry.get('runs',{}).get(rid,{})
     ws, delivery = run.get('workspace',{}), run.get('delivery',{})
+    require_retarget_reconciliation(store,run)
+    if verify_retarget_history(store,run):raise WorkflowError('Retargeted external delivery requires exact verified task coverage and receiving publication reconciliation')
     completed = run.get('completed_ids',[])
     selected = payload.get('task_ids',completed)
     if (run.get('phase')!='completed' or delivery.get('implementation')!='completed'
@@ -5289,8 +6105,53 @@ def external_cleanup(delivery):
             and 'original_disposition' not in delivery)
 
 
+def retarget_external_cleanup_scope(store,run,archive=None):
+    delivery=run['delivery'];workspace=run['workspace'];receipt=verify_retarget_history(store,run)
+    if not receipt or delivery.get('status')!='externally-merged' or not workspaces.delivery_finished(run):
+        raise WorkflowError('Retargeted cleanup requires complete current external delivery coverage')
+    _,completion_sha=retarget_external_completed_scope(store,run,receipt)
+    verified=workspaces.verified_retarget_external_delivery(store.root,run,observe=store.owned,require_complete=True)
+    associations=delivery['external_deliveries'];target=receipt['preview']['new_target']['branch'];approved=receipt['preview']['new_target']['oid']
+    source=receipt['preview']['source_head'];records={row['task_id']:row for row in store.outcomes() if row.get('run_id')==run['id']}
+    merges=set();markers=set();receivers=set();original=None;z=None
+    for tid,association in associations.items():
+        marker=association['external_receipt_sha256'];proof=verified[marker];markers.add(marker)
+        if tid not in records or proof.get('completion_scope_sha256')!=completion_sha:raise WorkflowError('Missing original task completion scope for cleanup: '+tid)
+        task=retarget_external_task_proof(store,run,records[tid],association['commit'],source,association['merge_commit'])
+        if task!=proof['task_proofs'][tid]:raise WorkflowError('The immutable external task proof changed before cleanup: '+tid)
+        merges.add(association['merge_commit'])
+        if proof.get('original_publication'):
+            path=proof['original_publication'];prior,sha=retarget_external_receiving_publication(store,run,path,historical=True,receipt=receipt)
+            if sha!=proof['original_publication_sha256'] or original not in (None,path):
+                raise WorkflowError('The archived original publication changed before external cleanup')
+            original=path;z=prior
+        if proof.get('publication'):
+            path=proof['publication'];receivers.add(path);receiving,sha=retarget_external_receiving_publication(store,run,path)
+            if (sha!=proof['publication_sha256'] or not retarget_external_provider_merge(receiving)
+                    or receiving.get('merge_commit')!=proof['merge_commit']
+                    or receiving.get('pr')!=proof['pr'] or receiving['identity'].get('head')!=proof['head']):
+                raise WorkflowError('The receiving merged publication identity or exact task association changed before cleanup')
+    scope={'source_head':source,'source_ref':'refs/heads/'+workspaces.branch(store.root,workspace['branch']),
+          'target_ref':'refs/heads/'+workspaces.branch(store.root,target),'merge_commit':sorted(merges)[0],
+          'remote':workspace['remote'],'remote_id':workspace['remote_id'],'external_merges':sorted(merges),
+          'retarget_external':True,'retarget_sha256':workspaces.retarget_digest(receipt),'approved_target_oid':approved,
+          'external_receipt_sha256s':sorted(markers),'receiving_publications':sorted(receivers),'completion_scope_sha256':completion_sha}
+    if original:
+        if (delivery.get('publication')!=original or delivery.get('original_disposition')!=z['status']
+                or z['identity'].get('head')!=source or archive is None):
+            raise WorkflowError('Retargeted provider-managed external cleanup requires the exact original retirement archive')
+        scope.update(publication=original,pr_id=z['pr']['id'],disposition=z['status'],archive=archive_receipt(archive))
+    elif archive is not None or delivery.get('publication') not in (None,'not-requested'):
+        raise WorkflowError('Unregistered retargeted external cleanup has no original publication archive')
+    return scope
+
+
 def cleanup_delivery_scope(store, run, archive=None):
+    receipt=verify_retarget_history(store,run)
     delivery = run['delivery']
+    if receipt and delivery.get('status')=='externally-merged':return retarget_external_cleanup_scope(store,run,archive)
+    require_retarget_reconciliation(store,run)
+    if receipt and delivery.get('status')!='merged':raise WorkflowError('Retargeted cleanup requires verified effective target delivery coverage')
     workspace = run['workspace']
     disposition = delivery.get('original_disposition') if delivery['status']=='externally-merged' else delivery['status']
     retirement = disposition in {'closed','superseded'}
@@ -5323,6 +6184,8 @@ def cleanup_delivery_scope(store, run, archive=None):
             raise WorkflowError('The recorded publication receipt is unavailable')
         record = json.loads(store.owned(publication).read_text())
         scope = record['identity']
+        if receipt and not extension_review_helper().historical_retarget_merge(store.root,run,record,publication,observe=store.owned):
+            raise WorkflowError('The retargeted provider merge lacks exact verified current delivery evidence')
         authorization = record.get('authorization', {})
         has_launch_identity = run.get('reviewed_local_delivery') and workspace['remote'] is None
         remote_matches = (scope['remote'], scope['remote_id']) == (workspace['remote'], workspace.get('remote_id'))
@@ -5702,8 +6565,10 @@ def cleanup_target_guard(store, scope, archive=None):
             workspaces.verify_retirement_bundle(store.root,store.source_root,archive,scope['source_ref'],scope['source_head'])
         elif workspaces.cleanup_target_head(store.root,scope['source_ref'],scope['remote'],scope['remote_id'])!=scope['source_head']:
             raise WorkflowError('The original published source branch no longer points to the exact archived head')
-        return
+        if not scope.get('retarget_external'):return
     tip = workspaces.cleanup_target_head(store.root, scope['target_ref'], scope.get('remote'), scope.get('remote_id'))
+    if scope.get('retarget_external') and not retarget_ancestor(store,scope['approved_target_oid'],tip):
+        raise WorkflowError('The current effective target no longer descends from the approved receiving OID')
     for commit in scope.get('external_merges', [scope['merge_commit']]):
         if tip != commit and workspaces.local_git(
                 store.root, 'merge-base', '--is-ancestor', commit, tip, accepted=(0, 1, 128)).returncode:
@@ -5712,15 +6577,17 @@ def cleanup_target_guard(store, scope, archive=None):
 
 def cleanup_hook_guard(store, run, scope):
     references = set(run.get('hook_chains', []))
-    publication = scope.get('publication')
-    if publication:
+    publications=set(scope.get('receiving_publications',[]))
+    if scope.get('publication'):publications.add(scope['publication'])
+    for publication in publications:
         references.update(json.loads(store.owned(publication).read_text()).get('hook_chains', []))
+    publication_ids={Path(publication).stem.removeprefix('pub-') for publication in publications}
     helper = hook_helper()
     for pending in helper.pending_scan(store):
         chain = helper.read(store, pending['chain_id'])
         context = chain['context']
         if (chain['id'] in references or context.get('run_id') == run['id']
-                or scope.get('pr_id') and context.get('publication_id') == Path(publication).stem.removeprefix('pub-')):
+                or context.get('publication_id') in publication_ids):
             raise WorkflowError('The selected controller still has a pending hook actor')
 
 
@@ -5753,6 +6620,15 @@ def cleanup_deferral(result, error):
 def cleanup_after_merge(store, state, run, *, locked_scope=None, external_removal=None, archive=None):
     """Apply cleanup inside the original delivery locks or an exact-run retry."""
     delivery = run['delivery']
+    receipt=verify_retarget_history(store,run)
+    if receipt and delivery.get('status')=='externally-merged':
+        retarget_external_completed_scope(store,run,receipt)
+        workspaces.verified_retarget_external_delivery(store.root,run,observe=store.owned,require_complete=True)
+    elif receipt and delivery.get('status')=='merged' and delivery.get('worktree_cleanup',{}).get('status')=='removed':
+        publication=delivery.get('publication');record=json.loads(store.owned(publication).read_bytes())
+        if not extension_review_helper().historical_retarget_merge(store.root,run,record,publication,observe=store.owned):
+            raise WorkflowError('The retained retargeted provider merge cleanup proof changed')
+    else:require_retarget_reconciliation(store,run)
     record = delivery.get('worktree_cleanup', {})
     if record.get('status') == 'removed':
         result = replay_worktree_cleanup(record,external_removal,archive)
@@ -6613,6 +7489,8 @@ def partial_finish_observation(store, text, state, *, release=False, director=No
     rid = store.run_id
     registry = state.get('run_registry') or {}
     run = registry.get('runs', {}).get(rid)
+    require_retarget_reconciliation(store,run)
+    if run and verify_retarget_history(store,run):raise WorkflowError('Retargeted partial finish or release requires an explicit compatible delivery recovery')
     if release:
         if (not run or run.get('phase') not in {'stopped','blocked'} or not run.get('stop_reason')
                 or run.get('maintenance') or run.get('workspace_state')!='ready'
@@ -7208,6 +8086,7 @@ def verify_group_manifest(root):
 
 def finish(store,payload=None):
     inspected = store.load().get('active_run')
+    require_retarget_reconciliation(store,inspected)
     if (inspected and len(inspected.get('snapshot', [])) > 1 and inspected.get('completed_ids')
             and inspected.get('delivery', {}).get('implementation') not in ('completed', 'withdrawn')):
         verify_group_manifest(store.source_root)
@@ -7218,6 +8097,7 @@ def finish(store,payload=None):
             text = store.text()
             state = store.load(text)
             run = state['active_run']
+            require_retarget_reconciliation(store,run)
             results = [row for row in store.outcomes() if row.get('run_id') == run['id']]
             if len(results) == 1 and results[0].get('disposition') == 'cancelled' and sole_directed_root(run):
                 was_cancelled = run.get('cancellation') is not None
@@ -7343,6 +8223,14 @@ def _completed_cycle_receipt(store, state, run, withdrawn):
     instruction = grant.get('owner_instruction', grant.get('instruction'))
     target = run['workspace']['base_branch']
     receipt = _delivery_receipt_path(run)
+    proof=workspaces.require_retarget_reconciliation(run,store.root,observe=store.owned)
+    original=deepcopy(run)
+    if proof:
+        for key in ('retarget_receipts','retarget_current','retarget_reconciliations','retarget_reconciliation'):
+            original['delivery'].pop(key,None)
+        frozen=json.loads(store.owned(receipt).read_bytes())
+        if any(frozen.get(key)!=run.get(key) for key in ('id','workspace','snapshot','admitted_task_ids','completed_ids','completion_refs','required_ids','finished_at')):
+            raise WorkflowError('The immutable completed scope changed after retarget reconciliation')
     if (store.run_id != rid or run['phase'] != 'completed' or not run.get('finished_at')
             or delivery.get('implementation') != 'completed' or delivery.get('status') != 'implementation-completed'
             or delivery.get('publication') != 'not-requested' or delivery.get('order_completed') is not False
@@ -7350,7 +8238,7 @@ def _completed_cycle_receipt(store, state, run, withdrawn):
             or not isinstance(instruction, str) or not instruction.strip()
             or delivery['final_qualification'] != dict(run_id=rid, target_branch=target,
                                                        owner_instruction_sha256=digest(instruction.encode()))
-            or _delivery_path_hash(store.root, receipt) != digest(dump(run).encode())):
+            or _delivery_path_hash(store.root, receipt) != (proof['completion_receipt_sha256'] if proof else digest(dump(original).encode()))):
         raise WorkflowError('Verify the exact --run-id, original grant and unchanged completed checkpoint against '
                             + receipt + ' before continuing. Reconcile any existing publication separately.')
     completed = set(run['completed_ids'])
@@ -7378,6 +8266,7 @@ def _finish_implementation(store, reviewed=None, owner=None, *, withdrawal_only=
     with store.lock(local_delivery=owner) if owner else store.lock():
         text=store.text();state=store.load(text);run=state['active_run']
         if not run:raise WorkflowError('No active run')
+        require_retarget_reconciliation(store,run)
         if run.get('maintenance'):
             focus=run['maintenance'];enforce_limits(focus)
             assert_admission(store,state)
@@ -10354,6 +11243,7 @@ def read_source_review(store,reference,claims):
 def accept_revalidation(store,payload):
     with store.lock():
         text=store.text();state=store.load(text);tid=payload['task_id']
+        require_retarget_reconciliation(store,state['active_run'])
         if payload.get('historical_review') is True and state['active_run']:
             response=accept_historical_review(store,state,payload,execution_run(state['active_run']))
             store.save(text,state)
@@ -10429,6 +11319,7 @@ def get_check(store,state,payload,*,reconciling=False):
     return task,matches[0]
 
 def assert_admission(store,state,tid=None):
+    require_retarget_reconciliation(store,state.get('active_run'))
     if workspaces.initial_profile_pending(state.get('active_run')):
         raise WorkflowError('Complete the verified initial worktree profile before implementation')
     profile_path=store.source_root/'.skill-tree/installation/profile.json'
@@ -10445,6 +11336,7 @@ def assert_admission(store,state,tid=None):
 
 def assert_scope(store,state,tasks,tid,*,task_checkout=True,withdrawing=False):
     run=state['active_run']
+    require_retarget_reconciliation(store,run)
     progress_owner=state.get('task_progress',{}).get(tid,{}).get('run_id')
     if progress_owner and (not run or progress_owner!=run['id']):raise WorkflowError('Task validation progress belongs to another run')
     owner=state.get('run_registry',{}).get('claims',{}).get(tid)
@@ -10471,8 +11363,10 @@ def begin_task(store,payload):
     clarification_admission(store,payload['task_id'])
     # Standalone admission occurs once at the implementation boundary; controller leaves reuse the admitted profile.
     state=store.load();admission=execution_run(state['active_run']).get('admission') if state['active_run'] else admit_profile(store)
+    require_retarget_reconciliation(store,state['active_run'])
     with store.lock():
         text=store.text();state=store.load(text);task=resolve(parse(text),[payload['task_id']],'Prioritized Next Changes')[0]
+        require_retarget_reconciliation(store,state['active_run'])
         require_external(task)
         if task['status']!='Ready':raise WorkflowError('Selected task has blocking questions')
         clarification_admission(store,task['id'])
@@ -11126,6 +12020,7 @@ def reconcile_check(store,payload):
         return result
     with store.lock():
         text=store.text();state=store.load(text);run=state['active_run'];run_id=run['id'] if run else None
+        require_retarget_reconciliation(store,run)
         if run:workspaces.ensure_workspace(store,run)
         reference='.skill-tree/history/check-reconciliations/'+payload['attempt_id'].lower()+'.json'
         archive=binding_path(store.root,reference)
@@ -11882,6 +12777,7 @@ def run_check(store,payload):
     run=state['active_run']
     if not run or run['id']!=store.run_id:
         raise WorkflowError('Select the exact active validation run')
+    if action!='inspect':require_retarget_reconciliation(store,run)
     workspaces.ensure_workspace(store,run)
     selection={key:payload[key] for key in ('task_id','check_id')}
     task,check=get_check(store,state,selection)
@@ -12075,6 +12971,7 @@ def record_check(store,payload):
 
 
 def record_check_result(store,state,payload, *, bound_runner=False):
+    require_retarget_reconciliation(store,state['active_run'])
     task,check=get_check(store,state,payload,reconciling=bound_runner)
     entry=state['task_progress'].get(task['id'],{});slot=entry.get('checks',{}).get(check['id'],{});attempt=slot.get('attempt')
     delivered=slot.get('receipts',{}).get(payload.get('attempt_id'))
@@ -12352,6 +13249,7 @@ def resume_task(store,payload):
         text=store.text();state=store.load(text);entry=state['task_progress'].get(payload['task_id'])
         if workspaces.initial_profile_pending(state['active_run']):
             raise WorkflowError('Complete the verified initial worktree profile before resuming a task')
+        require_retarget_reconciliation(store,state['active_run'])
         if not entry or entry['stage']!='blocked':raise WorkflowError('No blocked task progress to resume')
         controller = state['active_run']
         run = execution_run(controller) if controller else None
@@ -12404,12 +13302,13 @@ def extension_plan(store, request, *, inspected=None):
     run = state.get('active_run')
     if not run or not store.run_id or store.run_id!=run['id'] or not state.get('run_registry'):
         raise WorkflowError('Select the exact registered Full Cycle run and source checkout')
+    require_retarget_reconciliation(store,run)
     delivery = run.get('delivery',{})
-    policy = delivery.get('final_qualification') or {}
-    grant = delivery.get('authorization') or {}
+    policy = workspaces.effective_final_qualification(run,store.root,observe=store.owned) or {}
+    grant = workspaces.effective_delivery_authorization(run,store.root,observe=store.owned)
     target = policy.get('target_branch')
     workspace = run['workspace']
-    if (policy.get('run_id') != run['id'] or not target or target != workspace['base_branch']
+    if (policy.get('run_id') != run['id'] or not target or target != workspaces.effective_delivery_target(run,store.root,observe=store.owned)
             or grant.get('pr') is not True or grant.get('target_branch')!=target
             or run.get('dispatch_workspace_sha256') or run.get('maintenance') or run.get('stop_reason')
             or run['phase']=='cancelled' or delivery.get('status') in ('merged','blocked','closed')
@@ -12446,7 +13345,8 @@ def extension_plan(store, request, *, inspected=None):
         if ledger.get('run_id')!=run['id'] or any(not row.get('cleanup') for row in ledger['slots'].values()):
             raise WorkflowError('Close the existing worker slots before extending the reviewed snapshot')
     plan = {key:view[key] for key in ('queue_id','task_ids','required_dependency_ids','target_branch')}
-    plan.update(run_id=run['id'],head=head,base_oid=workspace['base_commit'],branch=workspace['branch'],
+    effective_base=(workspaces.require_retarget_reconciliation(run,store.root,observe=store.owned) or {}).get('target_oid',workspace['base_commit'])
+    plan.update(run_id=run['id'],head=head,base_oid=effective_base,branch=workspace['branch'],
                 request_sha256=proof,run_sha256=digest(dump(run).encode()),ready_scope=view['start']['ready_scope'],
                 workers_sha256=file_hash(handoffs))
     record = snapshot = None
@@ -12594,6 +13494,7 @@ def admit_task(store,payload):
         store.guard(payload.get('expected_source_hash'))
         run=state['active_run'];registry=state.get('run_registry')
         if not run or not registry:raise WorkflowError('Task admission requires the active registered controller')
+        require_retarget_reconciliation(store,run)
         if run.get('delivery',{}).get('final_qualification'):
             raise WorkflowError('Use extend-cycle for additions to a Full Cycle run')
         if run['mode']!='all' or run.get('full_cycle_wave') or run.get('maintenance'):
@@ -14290,7 +15191,7 @@ def clarification_pending_decisions(store,record):
         if decision.get('context',{}).get('session_id')==record['id'] and decision.get('active_attempt_id'):pending.append(decision['id'])
     return pending
 
-CLARIFICATION_COMMANDS={'clarify-start','clarify-read','clarify-round','clarify-answer','clarify-revise','clarify-confirm','clarify-resume','clarify-cancel','clarify-switch-mode','clarify-processing-contribute','clarify-processing-recheck','clarify-processing-adopt'}
+CLARIFICATION_COMMANDS={'clarify-close','clarify-reconfirm','clarify-start','clarify-read','clarify-round','clarify-answer','clarify-revise','clarify-confirm','clarify-resume','clarify-cancel','clarify-switch-mode','clarify-processing-contribute','clarify-processing-recheck','clarify-processing-adopt'}
 
 
 def processing_scope_guard(store,context,*,package_root):
@@ -14735,6 +15636,15 @@ def revision_queue_writes(store,record,text,persisted=None):
     return {'.skill-tree/documents/future.md':text,state_rel:dump(persisted),'.skill-tree/skill-tree.json':dump(manifest_value)}
 
 def clarification_mutate(store,command,payload):
+    # Reuse the guarded writers. Neither age nor a previous answer grants consent.
+    close=command=='clarify-close'
+    if command=='clarify-reconfirm':
+        if not (payload.get('evidence') or payload.get('decision_receipt')):
+            raise WorkflowError('Reconfirmation requires current decision evidence')
+        command='clarify-confirm'
+    if close:
+        evidence=clarification_evidence(payload.get('evidence'))
+        command='clarify-cancel'
     prepared=None
     if command in {'clarify-confirm','clarify-processing-adopt'}:
         inspected=clarification_guard(store,payload)
@@ -14826,6 +15736,10 @@ def clarification_mutate(store,command,payload):
             record.update(new_policy);record['decision_mode_epoch']=record.get('decision_mode_epoch',0)+1
             record.update(state='researching',confirmation=None,clarity=None,next_action='Recheck current clarity and obtain acceptance under the explicitly selected mode and authority')
         elif command=='clarify-cancel':
+            if close:
+                if application or record['mode']!='explicit':
+                    raise WorkflowError('Required clarification needs the original acceptance path')
+                record['close_evidence']=evidence
             if not isinstance(payload.get('reason'),str) or not payload['reason'].strip():raise WorkflowError('Cancellation requires an explicit reason')
             if clarification_pending_decisions(store,record):raise WorkflowError('Reconcile or cancel original pending delegated decisions before cancelling clarification')
             if application:
@@ -14915,6 +15829,14 @@ def wave_retried(assignment):
     return bool(assignment.get('superseded') or assignment.get('cleanup',{}).get('retry'))
 
 
+def wave_policy(store, run, preview):
+    decision=run.get('parallel_decision')
+    config=preview.policy(store.root)
+    if decision and preview.shared_pack(store,config)!=decision['pack']:
+        raise WorkflowError('Shared wave context changed. Reconcile the original decisions and requalify work')
+    return config
+
+
 def full_cycle_wave_preview(store, state, ledger):
     run = state['active_run']
     if not run or not run.get('full_cycle_wave') or run.get('stop_reason') or run['phase']=='completed':
@@ -14930,13 +15852,31 @@ def full_cycle_wave_preview(store, state, ledger):
     claims = {key:value for key,value in registry['claims'].items() if value != run['id']}
     resources = preview.named_resources(store.source_root)
     outputs = preview.generated_outputs(store.source_root)
+    config=wave_policy(store,run,preview)
+    peers,peer_holds=preview.peer_holds(store,state,tasks,completed,outputs,resources,run['id'])
     selected, held = [], []
     rows = {task['id']:task for task in tasks if task['queue']=='Prioritized Next Changes'}
-    for task_id in run['snapshot']:
+    retry_ids={r['task_id'] for attempts in ledger['slots'].values() for r in attempts[-1:] if wave_retried(r)}
+    for task_id in sorted(run['snapshot'],key=lambda tid:tid in retry_ids):
         task = rows.get(task_id)
         if not task or task_id in completed:
             continue
         candidate = preview.describe(store,task,outputs,resources)
+        preview.sections_for(store,candidate,config)
+        candidate['reasons'].extend(peer_holds)
+        for peer in peers:
+            candidate['reasons'].extend(preview.conflicts(candidate,peer))
+        if any(preview.overlap(a,b) for a in preview.writes(candidate)
+               for b in [preview.POLICY,*config.get('shared_inputs',[])]):
+            candidate['reasons'].append({'kind':'shared-decision-input'})
+        if task.get('external_prerequisites') or any(t['queue']=='Pending Queue'
+                and t['relation'] in {'blocker','subtask'} and task_id in {t['root_task_id'],t['related_task_id']}
+                for t in tasks):
+            candidate['reasons'].append({'kind':'required-prerequisite'})
+        try:
+            clarification_admission(store,task_id,hook_gate=False)
+        except (ValueError,OSError) as exc:
+            candidate['reasons'].append({'kind':'clarification-hold','detail':str(exc)})
         if task['status']!='Ready':
             candidate['reasons'].append({'kind':'task-hold'})
         if any(row['task_id']==task_id for row in active):
@@ -14955,7 +15895,7 @@ def full_cycle_wave_preview(store, state, ledger):
             candidate['reasons'].extend(preview.conflicts(candidate,other))
         if not candidate['reasons'] and len(active)+len(selected)<run['full_cycle_wave']['slots']:
             candidate['paths']=sorted(set(preview.writes(candidate)))
-            candidate['shared_inputs']=sorted({path for path in candidate['check_inputs']+candidate['prerequisite_inputs']
+            candidate['shared_inputs']=sorted({path for path in candidate['check_inputs']+candidate['prerequisite_inputs']+config.get('shared_inputs',[])
                 if not any(preview.overlap(path,owned) for owned in candidate['paths'])})
             selected.append(candidate)
         else:
@@ -14969,7 +15909,11 @@ def full_cycle_wave_preview(store, state, ledger):
             openings.append({'slot':slot,'generation':generation,'worktree':str(wave_worker_path(store,slot,generation))})
     for slot,row in zip(openings,selected):
         row.update(slot)
-    return {'run_id':run['id'],'head':head,'selected':selected,'held':held}
+    return {'run_id':run['id'],'head':head,'selected':selected,'held':held,
+            'shared_context':{'base':run['workspace']['base_commit'],'revision':head,
+                              'roots':run['snapshot'],'decisions':run.get('parallel_decision',{}).get('pack')},
+            'retryable':[row['task_id'] for rows in ledger['slots'].values() for row in rows[-1:]
+                         if wave_retried(row) and row['task_id'] not in completed]}
 
 
 def wave_related_code(store,state,ledger,head):
@@ -14978,7 +15922,7 @@ def wave_related_code(store,state,ledger,head):
            and retired_worker_scope(store,state,row,head)
            for path in row['result']['candidate']['paths']}
     return {path:digest(workspaces.local_git(store.source_root,'cat-file','blob',blob).stdout)
-            for path,(_,blob) in workspaces.wave_blobs(store.source_root,head,sorted(paths)[:12]).items()}
+            for path,(_,blob) in workspaces.wave_blobs(store.source_root,head,sorted(paths)).items()}
 
 
 def incorporate_wave_worker(store,state,ledger,current,payload,relative,request):
@@ -15006,7 +15950,7 @@ def incorporate_wave_worker(store,state,ledger,current,payload,relative,request)
            for rows in ledger['slots'].values() for row in rows[-1:]):
         raise WorkflowError('Finish the current incorporated task before applying another result')
     result=current['result']
-    if current.get('resources') and not current.get('cleanup'):
+    if (current.get('resources') or run.get('parallel_decision')) and not current.get('cleanup'):
         raise WorkflowError('Confirm worker cleanup and release exclusive resources before incorporation')
     worker,checkout=workspaces.worker_checkout(store.source_root,str(wave_worker_path(store,current['slot'],current['generation'])))
     if checkout!=current['checkout']:
@@ -15034,14 +15978,34 @@ def incorporate_wave_worker(store,state,ledger,current,payload,relative,request)
         if target.exists() and file_hash(target)!=row['sha256']:
             raise WorkflowError('Wave evidence would replace an unrelated artifact')
         artifacts[relative_artifact]=data
+    planner=owned_module('wave_incorporation',Path(__file__).with_name('parallel-preview.py'))
+    wave_policy(store,run,planner)
+    peers,holds=planner.peer_holds(store,state,parse(store.text()),
+        {r['task_id']:r for r in store.outcomes() if r['disposition']=='completed'},
+        planner.generated_outputs(store.source_root),planner.named_resources(store.source_root),run['id'])
+    if holds or any(planner.conflicts(current['wave_scope'],peer) for peer in peers):
+        raise WorkflowError('Reconcile peer scope before integrating the worker')
+    sections=current['wave_scope'].get('sections',{})
+    effective_base=result['base']
+    started=time.monotonic()
+    if sections:
+        # A rebase may replace only declared section blobs. Other paths retain the exact base.
+        ordinary=sorted(set(expected['paths'])-sections.keys())
+        if workspaces.wave_blobs(store.source_root,head,ordinary)!=workspaces.wave_blobs(store.source_root,result['base'],ordinary):
+            raise WorkflowError('Coordinator changed another worker-owned path')
+        expected=workspaces.section_candidate(store.source_root,result['base'],head,expected,sections)
+        effective_base=head
+    if original and original.get('integrated_tree',expected['tree'])!=expected['tree']:
+        raise WorkflowError('Recover the exact integrated wave tree')
     if not original:
-        workspaces.preflight_wave_candidate(store.source_root,baseline,result['base'],expected)
+        workspaces.preflight_wave_candidate(store.source_root,baseline,effective_base,expected)
         original={'request_sha256':request,'state':'prepared','incorporation_base':head,
-                  'worker_head':identity['head'],'worker_tree':expected['tree'],'review_id':payload['review_id'],
+                  'worker_head':identity['head'],'worker_tree':result['candidate']['tree'],'review_id':payload['review_id'],
+                  'integrated_tree':expected['tree'],'resolution_seconds':time.monotonic()-started if sections else None,
                   'task_id':task['id'],'artifacts':{path:digest(data) for path,data in artifacts.items()}}
         current['incorporation']=original
         store.commit({relative:dump(ledger)})
-    workspaces.apply_wave_candidate(store.source_root,baseline,result['base'],expected)
+    workspaces.apply_wave_candidate(store.source_root,baseline,effective_base,expected)
     for path,data in artifacts.items():
         target=binding_path(store.source_root,path)
         if not target.exists():
@@ -15067,6 +16031,9 @@ def require_wave_candidate(store,task,baseline,candidate):
     active=[rows[-1] for rows in wave['slots'].values() if rows and rows[-1]['task_id']==task['id']
             and not wave_retried(rows[-1])]
     if not active:
+        if any(row['task_id']==task['id'] and wave_retried(row)
+               for rows in wave['slots'].values() for row in rows):
+            raise WorkflowError('Reassign the failed worker task before accepting the replacement')
         return None
     assignment, = active
     incorporation=assignment.get('incorporation')
@@ -15076,7 +16043,7 @@ def require_wave_candidate(store,task,baseline,candidate):
     paths=result['paths']
     root=store.source_root
     if (baseline['head']!=incorporation['incorporation_base'] or not set(paths).issubset(candidate['paths'])
-            or workspaces.wave_blobs(root,candidate['tree'],paths)!=workspaces.wave_blobs(root,result['tree'],paths)):
+            or workspaces.wave_blobs(root,candidate['tree'],paths)!=workspaces.wave_blobs(root,incorporation.get('integrated_tree',result['tree']),paths)):
         raise WorkflowError('Coordinator candidate does not retain the exact reviewed wave changes')
     for path,expected in incorporation['artifacts'].items():
         entry=workspaces.wave_blobs(root,candidate['tree'],[path]).get(path)
@@ -15114,6 +16081,7 @@ def close_wave_worker(state,assignment,payload,request):
         workspaces.change_resource(state['run_registry'],state['active_run'],
                                   {'resource':key,'release':True,'token':token},wave=wave)
     return {'request_sha256':request,'cleanup_evidence':deepcopy(evidence),'retry':payload['retry'],
+            'reason':evidence['event'] if payload['retry'] else None, 'recorded_at':now(),
             'released_resources':sorted(assignment.get('resources',{}))}
 
 
@@ -15131,6 +16099,8 @@ def worker_handoff(store, payload):
         'assign': {'action', 'slot', 'generation', 'worker_id', 'task_id', 'base', 'worktree', 'paths', 'shared_inputs'},
         'record': {'action', 'slot', 'generation', 'worker_id', 'head', 'checks'},
     }
+    if action=='record' and 'observation' in payload:
+        fields['record'].add('observation')
     if not isinstance(action, str) or set(payload) != fields.get(action):
         raise WorkflowError('Worker handoff requires an exact status, preview, assign, record or incorporate payload')
     caller = store.source_root
@@ -15158,9 +16128,9 @@ def worker_handoff(store, payload):
         return full_cycle_wave_preview(store,state,load_receipts())
 
     slot, generation, actor = (payload[key] for key in ('slot', 'generation', 'worker_id'))
-    if (type(slot) is not int or slot not in {1, 2} or type(generation) is not int or generation < 1
+    if (type(slot) is not int or not 1 <= slot <= 8 or type(generation) is not int or generation < 1
             or not isinstance(actor, str) or not actor.strip() or actor != actor.strip()):
-        raise WorkflowError('Worker handoff requires slot 1 or 2, generation and exact worker identity')
+        raise WorkflowError('Worker handoff requires an admitted slot, generation and exact worker identity')
     request = digest(dump(payload).encode())
     locator = workspaces.runtime(store.root)
     if not locator or locator['worktrees'].get(store.run_id) != str(caller):
@@ -15168,9 +16138,12 @@ def worker_handoff(store, payload):
     with store.lock():
         state = store.load()
         run = state['active_run']
+        require_retarget_reconciliation(store,run)
         workspaces.ensure_workspace(store, run)
         if caller != store.source_root:
             raise WorkflowError('Only the registered coordinator worktree can record worker handoffs')
+        if slot>run.get('full_cycle_wave',{}).get('slots',2):
+            raise WorkflowError('Worker handoff exceeds the admitted slot limit')
         ledger = load_receipts()
         assignments = ledger['slots'].setdefault(str(slot), [])
         current = assignments[-1] if assignments else None
@@ -15328,7 +16301,7 @@ def assign_worker(store, state, payload, ledger, current, request):
                 or inputs!=wave_scope['shared_inputs']):
             raise WorkflowError('Worker assignment differs from the exact current eligible wave and isolated checkout')
         wave_scope={key:wave_scope[key] for key in (
-            'id','touch','generated_consumers','check_inputs','prerequisite_inputs','exclusive_resources')}
+            'id','touch','generated_consumers','check_inputs','prerequisite_inputs','exclusive_resources','sections')}
     elif not paths or any(not any(path == scope or path.startswith(scope + '/') for scope in touch) for path in paths):
         raise WorkflowError('Worker assignment exceeds the task Touch scope')
     if any(workspaces.local_overlap(path, shared) for path in paths for shared in inputs):
@@ -15346,6 +16319,9 @@ def assign_worker(store, state, payload, ledger, current, request):
             continue
         if other['worker_id'] == payload['worker_id'] or other['checkout'] == checkout:
             raise WorkflowError('Worker slots require distinct actors and checkouts')
+        if wave_scope and other.get('wave_scope') and (wave_scope['sections'] or other['wave_scope'].get('sections')):
+            # Both scopes were compared above, including aliases, section proofs and check inputs.
+            continue
         for left, right in ((paths, other['paths']), (paths, other['shared_inputs']), (inputs, other['paths'])):
             if any(workspaces.local_overlap(a.casefold(), b.casefold()) for a in left for b in right):
                 raise WorkflowError('Worker assignment overlaps another write scope or shared validation input')
@@ -15362,7 +16338,8 @@ def assign_worker(store, state, payload, ledger, current, request):
         resources={key:workspaces.change_resource(state['run_registry'],state['active_run'],
             {'resource':key,'purpose':'Full Cycle wave task '+task['id']},wave=wave)['token']
             for key in wave_scope['exclusive_resources']}
-        common.update(wave_scope=wave_scope,related_code=wave_related_code(store,state,ledger,base),resources=resources)
+        common.update(context_sha256=digest(dump(preview['shared_context']).encode()),
+                      wave_scope=wave_scope,related_code=wave_related_code(store,state,ledger,base),resources=resources)
     else:
         common['worktree']=str(root)
     return common
@@ -15405,10 +16382,21 @@ def record_worker(store, state, payload, assignment, request):
         raise WorkflowError('Wave check evidence requires one result per declared check')
     candidate = workspaces.worker_candidate(root, assignment['base'], payload['head'],
                                             assignment['paths'], [check['path'] for check in evidence])
+    observation=payload.get('observation')
+    if observation is not None:
+        if (not isinstance(observation,dict) or set(observation)!={'reference','tokens','findings'}
+                or not isinstance(observation['reference'],str) or not observation['reference'].strip()
+                or any(v is not None and (type(v) is not int or v<0)
+                       for v in (observation['tokens'],observation['findings']))):
+            raise WorkflowError('Use attributed worker counters or null for unknown measurements')
+    if assignment.get('wave_scope',{}).get('sections'):
+        workspaces.section_candidate(store.source_root,assignment['base'],assignment['base'],candidate,
+                                     assignment['wave_scope']['sections'])
     return {'request_sha256': request, 'recorded_at': now(), 'slot': assignment['slot'],
             'generation': assignment['generation'], 'worker_id': assignment['worker_id'],
             'task_id': assignment['task_id'], 'base': assignment['base'], 'candidate': candidate,
-            'checks': evidence, 'shared_inputs': shared}
+            'checks': evidence, 'shared_inputs': shared,
+            **({'observation':deepcopy(observation)} if observation is not None else {})}
 
 
 MANIFEST_ROUTING = (
@@ -15417,7 +16405,7 @@ MANIFEST_ROUTING = (
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'release-run','satisfy-prerequisite','pending-revise','record-external-delivery'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','source-preview','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','intake-prose-preview','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'release-run','satisfy-prerequisite','pending-revise','record-external-delivery','run-retarget-preview','run-retarget-apply','run-retarget-read','run-retarget-reconcile-preview','run-retarget-reconcile-apply'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','source-preview','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','intake-prose-preview','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
@@ -15596,7 +16584,11 @@ def dispatch_command(args):
             raise WorkflowError('Direct project routing conflicts with a Director dispatch envelope')
         if cmd in routed_commands and not args.direct_project and not directed_request:
             guard_shared_project(store, include_canonical=cmd == 'capture-error', ready=payload if cmd=='start' else None)
-        if cmd=='record-external-delivery':
+        if cmd in {'run-retarget-preview','run-retarget-apply','run-retarget-read','run-retarget-reconcile-preview','run-retarget-reconcile-apply'}:
+            if not args.input or not args.run_id or args.names is not None or args.id or args.apply or args.direct_project:
+                raise WorkflowError('Run retarget commands require exact canonical queue, --run-id and --input')
+            result=run_retarget(Store(args.root,allow_unselected=True,neutral=True),args.run_id,payload,cmd)
+        elif cmd=='record-external-delivery':
             if not args.input or not args.run_id or args.names is not None or args.id or args.apply:
                 raise WorkflowError('External delivery requires --run-id and --input only')
             result=record_external_delivery(Store(args.root,allow_unselected=True,neutral=True),args.run_id,payload)
