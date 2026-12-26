@@ -153,3 +153,11 @@ with tempfile.TemporaryDirectory() as tmp:
         assert hashlib.sha256((root/source["path"]).read_bytes()).hexdigest() == source["sha256"]
         print(action, "restored")
 ```
+
+## Inspect lighting after a move
+
+Send `step=lighting` through either objects command. For `original`, `reference` and `candidate`, supply the same `view` name and a pinned `image` with `path` and `sha256`. Use matched RGB plates at the same size, camera and exposure. Choose an independent corrected reference that includes planned changes such as a warmer key light. Set `light` to `single` only for one dominant source. On a baked scene, include `bake.scene` and `bake.lighting` with the current scene revision and the scene revision from the light bake.
+
+Set `anchor` to the new contact point in pixels. Provide four `zones` as left, top, width and height in pixels. Mark visible ground under the previous shadow in `source`, the new footprint edge in `contact`, the shadow on the receiving surface in `cast` and a matched unshadowed surface in `neighbor`. Keep object faces out of all four regions.
+
+Review the measured luma and warnings. Default cues include a 0.06 luma shift at contact or on the ground, 30 degrees of cast drift and changes in shadow spread or normalized edge contrast. Texture and shape can affect the softness estimates. Mixed light, stylized plates, color differences, transparency and weak casts need visual review. Rerender missing references before comparison. The report never edits the plates or grants approval.
