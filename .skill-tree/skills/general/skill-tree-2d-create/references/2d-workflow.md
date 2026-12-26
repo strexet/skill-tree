@@ -233,3 +233,9 @@ Use the same complete, independently reviewed playback inputs as for sprite expo
 - Both profiles require reviewed untagged lossless PNGs. The verifier compares presentation time, duration, alpha and visible RGB exactly for every exposure. The maximum expanded clip size is 128 MiB.
 
 Read the drawing map and codec in the manifest. Run the same request with `verify` set to true to decode the delivery again. Keep the previous revision when a capability, format or evidence check fails.
+
+### Optional movement decisions
+
+Use `--canon` with the selected character subject, work, continuity, period, branch, state and scene. Include the required movement names in both `properties` and `movement`. Choose posture, gait, pace, handedness, injury, equipment, grip, gesture or intent. Omit movement for an ordinary visual selection. Standalone animation requires no story records.
+
+Use supplied project visual facts or a `narrative-character-movement` record with work, continuity, period, branch, character, state, revision, facts and an optional scene. Require accepted decisions tied to the exact character and continuity. Use a scoped exception for a changed state. Keep observations and proposals separate. Never infer injury from personality. Save the resolution and use the same source records on resume. Resolve missing evidence and competing decisions before a required motion cue can enter a brief.

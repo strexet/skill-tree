@@ -6,7 +6,8 @@ import os
 
 
 SUBJECT_KINDS = {"world", "location", "faction", "character", "prop"}
-SCOPE_FIELDS = {"subject", "state", "roles", "location", "faction"}
+SCOPE_FIELDS = {"subject", "state", "roles", "location", "faction", "continuity", "branch", "scene"}
+MOVEMENT = {"posture", "gait", "pace", "handedness", "injury", "equipment", "grip", "gesture", "intent"}
 AUTHORITIES = {"accepted", "proposed", "observed"}
 
 
@@ -48,19 +49,30 @@ def scope_fields(scope):
 
 def selection(request):
     required = {"work", "period", "subject", "properties"}
-    fields(request, required, (SCOPE_FIELDS - {"subject"}) | {"records"}, "visual canon request")
+    fields(request, required, (SCOPE_FIELDS - {"subject"}) | {"records", "movement"}, "visual canon request")
     context = {**scope_fields({key: request[key] for key in SCOPE_FIELDS if key in request}),
                "work": name(request["work"], "work"), "period": name(request["period"], "period")}
     properties = names(request["properties"], "visual properties")
     if not properties:
         raise ValueError("Select at least one visual property")
+    if "movement" in request:
+        movement = names(request["movement"], "required movement cues")
+        if not movement or not set(movement) <= MOVEMENT.intersection(properties):
+            raise ValueError("Select named movement properties explicitly")
+        if context["subject"]["kind"] != "character" or not {"continuity", "scene", "branch", "state"} <= context.keys():
+            raise ValueError("Select an exact character, continuity, branch, state and scene for movement")
+        context["movement"] = movement
     return {**context, "properties": properties, "records": names(request.get("records", []), "visual records")}
 
 
 def record_context(record):
     base = {"kind", "work", "revision", "facts"}
     kind = record.get("kind")
-    if kind == "narrative-character-appearance":
+    if kind == "narrative-character-movement":
+        fields(record, base | {"period", "character", "state", "continuity", "branch"}, {"scene"}, "movement record")
+        scope = {k: name(record[k], k) for k in ("state", "continuity", "branch", "scene") if k in record}
+        scope["subject"] = {"kind": "character", "id": name(record["character"], "character")}
+    elif kind == "narrative-character-appearance":
         fields(record, base | {"period", "character", "state"}, set(), "character appearance record")
         scope = {"subject": {"kind": "character", "id": name(record["character"], "character")},
                  "state": name(record["state"], "character state")}
@@ -226,5 +238,25 @@ def resolve(root, request, sources):
         record_pins.append(pin)
         for fact in facts:
             grouped[fact["property"]].append(fact)
-    return {"schema": 1, "kind": "2d-visual-resolution", "selection": context, "records": record_pins,
-            "properties": [resolve_property(prop, rows) for prop, rows in grouped.items()]}
+    properties = [resolve_property(prop, rows) for prop, rows in grouped.items()]
+    resolution = {"schema": 1, "kind": "2d-visual-resolution", "selection": context, "records": record_pins,
+                  "properties": properties}
+    if "movement" in context:
+        motion = {}
+        for item in properties:
+            prop = item["property"]
+            if prop not in context["movement"]:
+                continue
+            if item["status"] != "resolved":
+                raise ValueError(f"Required movement cue {prop} is {item['status']}")
+            rows = grouped[prop]
+            if any(row["authority"] == "accepted" and "issue" in row for row in rows):
+                raise ValueError(f"Check the accepted source or baseline for {prop}")
+            if any(not {"subject", "continuity"} <= row["scope"].keys() for row in item["evidence"]):
+                raise ValueError(f"Bind {prop} explicitly to the selected character and continuity")
+            value = item["value"]
+            if value is None or value in ({}, []) or isinstance(value, str) and not value.strip():
+                raise ValueError(f"Missing movement value for {prop}")
+            motion[prop] = {"value": value, "evidence": item["evidence"]}
+        resolution["motion"] = motion
+    return resolution
