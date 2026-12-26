@@ -53,7 +53,7 @@ SURFACE_REVIEW = {"blockout", "detail", "motion"}
 VIEW_NAMES = ("front", "side", "top")
 SYMMETRY_STAGES = {"references", "clay", "blockout", "detail"}
 NEUTRAL_POSES = {"humanoid-t", "humanoid-arms-down", "quadruped-square", "species-neutral", "object-neutral"}
-COMMANDS = ("project", "movement", "objects", "init", "inspect", "next", "begin", "submit", "review", "approve",
+COMMANDS = ("compare", "project", "movement", "objects", "init", "inspect", "next", "begin", "submit", "review", "approve",
             "repair", "reconcile", "revise", "rules", "style", "provider-handoff", *sorted(providers.ACTIONS))
 
 
@@ -775,18 +775,19 @@ def patch(root, path, state, action, request):
 
 def execute(root, run, action, request):
     require(require_id(run), "Run requires an exact stable ID")
-    if action == "project":
-        spec = importlib.util.spec_from_file_location("projection", source.with_name("3d-projection.py"))
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return module.project(root, request, workshop, stage_checks)
-    if action == "movement":
+    if action in ("project", "compare", "movement"):
+        def load(name):
+            module_spec = importlib.util.spec_from_file_location(name, source.with_name(name + ".py"))
+            module = importlib.util.module_from_spec(module_spec)
+            module_spec.loader.exec_module(module)
+            return module
+
+        if action == "project":
+            return load("3d-projection").project(root, request, workshop, stage_checks)
+        if action == "compare":
+            return load("3d-projection").compare(root, request, workshop, stage_checks, load)
+
         def resolve(brief):
-            def load(name):
-                module_spec = importlib.util.spec_from_file_location(name, source.with_name(name + ".py"))
-                module = importlib.util.module_from_spec(module_spec)
-                module_spec.loader.exec_module(module)
-                return module
             require(stage_checks.verified_pin(root, workshop, brief), "Stale movement brief")
             record = workshop.read_record(workshop.rooted(root, brief["path"]), "movement brief")
             require(record.get("motion") and load("2d-canon").resolve(

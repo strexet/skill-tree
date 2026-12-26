@@ -128,3 +128,35 @@ def inspect(root, request, router, load, sources):
         return report
     except (TypeError, KeyError, AttributeError, IndexError, OverflowError) as error:
         raise ValueError(f"Malformed sequence evidence: {error}") from error
+
+
+def marker_centers(image, colors):
+    """Measure isolated diagnostic markers without a projected search window."""
+    channels = {"rgb24": 3, "rgba": 4}.get(image["pixel_format"])
+    if not channels or not all(vector(c, 3) and all(type(v) is int and 0 <= v <= 255 for v in c)
+                               for c in colors.values()):
+        raise ValueError("Use RGB marker colors and an RGB or RGBA image")
+    lookup = {bytes(value): key for key, value in colors.items()}
+    if len(lookup) != len(colors):
+        raise ValueError("Indistinguishable anatomical markers")
+    data, width = image["pixels"], image["size"][0]
+    hits = {key: [] for key in colors}
+    for i in range(0, len(data), channels):
+        key = lookup.get(data[i:i+3])
+        if key and (channels == 3 or data[i+3] == 255) and len(hits[key]) <= 4096:
+            hits[key].append((i//channels % width, i//channels // width))
+    centers = {}
+    for key, pixels in hits.items():
+        if not pixels or len(pixels) > 4096:
+            continue
+        unseen = set(pixels)
+        pending = [unseen.pop()]
+        while pending:
+            x, y = pending.pop()
+            for neighbor in ((x+1, y), (x-1, y), (x, y+1), (x, y-1)):
+                if neighbor in unseen:
+                    unseen.remove(neighbor)
+                    pending.append(neighbor)
+        if not unseen:
+            centers[key] = [sum(axis)/len(axis) + .5 for axis in zip(*pixels)]
+    return centers

@@ -112,3 +112,99 @@ def blender_sample(context, frame, bindings):
                            local=list(local), world=list(map(list, obj.matrix_world)))
     return dict(schema=1, points=points, frame=dict(frame, host="blender", units=scene.unit_settings.scale_length,
                 view=list(map(list, camera.matrix_world.normalized().inverted())), projection=list(map(list, matrix))))
+
+
+def compare(root, request, workshop, checks, load):
+    """Join independently observed marker passes by stable identity, never screen order."""
+    require = workshop.require
+    images, tracks, sources = load("2d-images"), load("2d-tracks"), load("2d-sources")
+    tolerance, samples = request["tolerance"], request["samples"]
+    require(checks.number(tolerance) and tolerance >= 0 and isinstance(samples, list) and samples,
+            "Declare a nonnegative pixel tolerance and paired samples")
+    needed, seen, measurements, clean = set(), set(), [], set()
+    for sample in samples:
+        pin = sample["phase"]
+        require(checks.verified_pin(root, workshop, pin) and pin["sha256"] != sample["capture"]["sha256"],
+                "Provide independent phase evidence")
+        phase = workshop.read_record(workshop.rooted(root, pin["path"]), "intended phase")
+        report = project(root, sample, workshop, checks)
+        frame, points = report["frame"], report["points"]
+        scope = {k: frame[k] for k in ("target", "clip", "time", "camera", "crop")}
+        require(phase.get("scope") == scope and phase.get("phase") and set(phase["colors"]) == points.keys(),
+                "Wrong phase, view or anatomical identity")
+        require(phase["controls"] and set(phase["controls"]) <= points.keys(), "Supply fixed camera markers")
+        require(phase["reference"]["path"] != frame["render"]["path"], "Use a separate phase image")
+        intended, measured = [], []
+        for image in (phase["reference"], frame["render"]):
+            require(checks.verified_pin(root, workshop, image), "Stale image observation")
+            decoded = images.image(root, image, "marker pass", sources)[1]
+            require(decoded["size"] == frame["crop"][2:], "Wrong marker crop")
+            intended.append(tracks.marker_centers(decoded, phase["colors"]))
+        reference, observed = intended
+        group = (frame["host"], frame["target"], frame["clip"], frame["time"], phase["phase"], frame["revision"])
+        for key, point in points.items():
+            needed.add((*group, key))
+            if not point.get("visible") or key not in reference or key not in observed:
+                continue
+            seen.add((*group, key))
+            actual, target, projected = observed[key], reference[key], point["pixel"]
+            error = math.dist(actual, projected)
+            drift = math.dist(actual, target)
+            crops = []
+            for image, center in ((phase["reference"], target), (frame["render"], actual)):
+                w, h = frame["crop"][2:]
+                x, y = map(int, center)
+                crops.append(dict(image=image, bounds=[max(0, x-12), max(0, y-12), min(w, x+13), min(h, y+13)]))
+            measured.append(dict(id=key, kind=point["kind"], host=frame["host"], phase=pin, scope=scope,
+                                 capture=sample["capture"], predicted=projected, observed=actual, intended=target,
+                                 projection_error=error, intent_error=drift, crops=crops))
+        bad_camera = any(row["id"] in phase["controls"] and max(row["projection_error"],
+                         row["intent_error"]) > tolerance for row in measured)
+        matched = (pin["sha256"], frame["revision"], workshop.digest([frame["projection"], frame["frame"]]))
+        for row in measured:
+            row["control"] = workshop.digest([matched, row["id"]])
+            if max(row["projection_error"], row["intent_error"]) > tolerance:
+                row["source"] = "camera" if bad_camera else "surface" if row["kind"] == "surface" else "rig"
+            elif frame["host"] == "blender":
+                clean.add(row["control"])
+        measurements.extend(measured)
+    findings = []
+    for row in measurements:
+        if "source" in row:
+            if row["host"] == "unity" and row["control"] in clean:
+                row["source"] = "runtime"
+            findings.append(row)
+    missing = sorted(needed - seen)
+    if request.get("packet"):
+        comparison_page(root, request["packet"], measurements, sources)
+    return dict(status="failed" if findings else "needs-evidence" if missing else "checked", unresolved=missing,
+                measurements=measurements, findings=findings, tolerance=tolerance, native=False)
+
+
+def comparison_page(root, name, measurements, sources):
+    """Render the registered reference and measured crop side by side."""
+    import html
+    import os
+    from pathlib import Path
+    from urllib.parse import quote
+    import tempfile
+    dest = sources.local_path(root, name, "comparison sheet")
+    sources.require(dest.suffix == ".html", "Select an HTML comparison sheet")
+    lines = ['<!doctype html><meta charset="utf-8"><title>Landmark review</title>',
+             '<style>body{font:16px system-ui}span{display:inline-block;overflow:hidden;margin:6px;'
+             'transform:scale(3);transform-origin:left top;margin-right:64px;margin-bottom:64px}</style>',
+             '<h1>Reference and measured landmarks</h1>']
+    for row in measurements:
+        title = html.escape(" · ".join([row["host"], row["scope"]["camera"], str(row["scope"]["time"]), row["id"]]))
+        lines.append(f'<h3>{title}</h3><div>Projection {row["projection_error"]:.3f} px · '
+                     f'Phase {row["intent_error"]:.3f} px</div>')
+        for crop in row["crops"]:
+            x, y, end_x, end_y = crop["bounds"]
+            uri = quote(os.path.relpath(root / crop["image"]["path"], dest.parent))
+            lines.append(f'<span style="width:{end_x-x}px;height:{end_y-y}px"><img src="{uri}" '
+                         f'style="margin-left:-{x}px;margin-top:-{y}px" alt="{title}"></span>')
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        path = Path(tmp)/"page"
+        path.write_text("\n".join(lines), encoding="utf-8")
+        sources.publish_file(dest, path)
