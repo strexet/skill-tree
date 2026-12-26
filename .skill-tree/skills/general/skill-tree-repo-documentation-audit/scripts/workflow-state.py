@@ -21,6 +21,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 import uuid
 import zlib
@@ -1142,9 +1143,17 @@ class Store:
 
 def validate_run(run):
     required={'id','mode','snapshot','root_task_id','current_task_id','phase','required_ids','deferred_ids','pending_ids','processing_results','completed_ids','limits','next_action','stop_reason','admission','admitted_task_ids','admitted_groups'}
-    if 'full_cycle_wave' in run and (run['full_cycle_wave']!={'slots':2} or run.get('mode')!='all'
-            or len(run.get('snapshot',[]))<2 or run.get('delivery',{}).get('authorization',{}).get('pr') is not True):
-        raise WorkflowError('Invalid retained Full Cycle wave')
+    if isinstance(run,dict) and 'full_cycle_wave' in run:
+        wave=run['full_cycle_wave']
+        decision=run.get('parallel_decision',{})
+        slots=wave.get('slots') if isinstance(wave,dict) else None
+        if (type(slots) is not int or wave!={'slots':slots} or slots not in (2,4,8)
+                or (slots!=2 or decision) and (not isinstance(decision,dict)
+                    or decision.get('reason')!='matched-savings' or decision.get('slots')!=slots
+                    or not decision.get('comparisons',{}).get(str(slots),{}).get('qualified'))
+                or run.get('mode')!='all' or len(run.get('snapshot',[]))<slots
+                or run.get('delivery',{}).get('authorization',{}).get('pr') is not True):
+            raise WorkflowError('Invalid retained Full Cycle wave')
     if not isinstance(run,dict) or not required.issubset(run) or not valid_id(run.get('id'),'WR') or run.get('mode') not in {'next','all'}:
         raise WorkflowError('Corrupt active checkpoint')
     if not isinstance(run['admission'],dict) or not isinstance(run['admitted_groups'],dict):raise WorkflowError('Corrupt profile admission/group scope')
@@ -2127,6 +2136,9 @@ def process(store,payload,*,reviewed_proposal=None):
     """Apply researched dispositions and publish optional holds atomically."""
     if reviewed_proposal is not None and digest(dump(payload).encode()) != reviewed_proposal:
         raise WorkflowError('The reviewed Processing proposal changed')
+    if 'process_ahead' in payload and (not reviewed_proposal or not store.neutral or store.run_id
+            or 'director_dispatch' in payload or any(t.get('reuse_id') for t in payload.get('tasks',[]))):
+        raise WorkflowError('Processing ahead requires an exact reviewed standalone queue proposal without reuse')
     payload = reviewed_processing_input(store, payload, reviewed_proposal)
     dispatch,payload=child_dispatch('process',payload)
     if dispatch:
@@ -2152,6 +2164,12 @@ def process(store,payload,*,reviewed_proposal=None):
             if replay is not None:return replay
         store.guard(payload.get('expected_source_hash'))
         text=store.text();state=store.load(text)
+        if 'process_ahead' in payload:
+            planner=owned_module('parallel_ahead',Path(__file__).with_name('parallel-preview.py'))
+            advice=planner.processing_advice(store,parse(text),set())
+            if advice['action']!='process-queue-only' or any(payload.get(k)!=v for k,v in advice['request'].items()):
+                raise WorkflowError('Refresh the exact queue-only authorization for processing ahead')
+            store.expect_unchanged(planner.POLICY,payload['process_ahead'])
         if reviewed_proposal is not None:
             if store.owned(processing_receipt_path(pr)).exists():
                 raise WorkflowError('The reviewed Processing proposal already has a receipt')
@@ -3300,6 +3318,22 @@ def selected_context(store, request):
     return result
 
 
+def parallel_status(store, ids=()):
+    helper=Path(__file__).with_name('parallel-preview.py')
+    if not helper.is_file():
+        return {'state':'unavailable','reason':'Use the Full Cycle package for parallel analysis'}
+    try:
+        planner=owned_module('parallel_status',helper)
+        try:
+            config=planner.policy(store.root)
+        except (ValueError,OSError):
+            config={}
+        limit=min(config.get('worker_cap',8),config.get('slots',8))
+        return planner.preview(store,limit,ids)['parallel']
+    except (ValueError,OSError,KeyError,TypeError) as error:
+        return {'state':'unavailable','reason':str(error)}
+
+
 def task_status(store, request):
     """Report one bounded observation. No returned hash grants a transition."""
     if isinstance(request,dict) and request.get('view') == 'compact':
@@ -3373,6 +3407,9 @@ def task_status(store, request):
         rows.append(row)
     result = {'source_hash': state['source_hash'], 'queue_id': (state.get('run_registry') or {}).get('queue_id'),
               'items': rows, 'ties': ties, 'detail': 'read, decision-trace or history by exact ID'}
+    selected_ready=[row['id'] for row in chosen if row['queue']=='Prioritized Next Changes']
+    if selected_ready or 'selectors' not in request:
+        result['parallel']=parallel_status(store,selected_ready if 'selectors' in request or 'group' in request else ())
     stamp = digest(dump([before, result]).encode())
     if before != observation_generation(store) or before[0] != state['source_hash'] or request.get('expected_snapshot', stamp) != stamp:
         raise WorkflowError('Status changed. Repeat the exact read before continuing.')
@@ -3653,6 +3690,7 @@ def ready_cycle_preview(store, request):
     text = store.text()
     target = workspaces.integration_branch(store.root, request.get('target_branch'))
     result = _ready_cycle(store, text, store.load(text), request['task_ids'], target)
+    result['parallel']=parallel_status(store,result['task_ids'])
     if store.text() != text:
         raise WorkflowError('The Ready queue changed during preview')
     return result
@@ -3793,6 +3831,16 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
                     or any(options.get(key)!=value for key,value in expected.items() if key!='target_branch')):
                 raise WorkflowError('The reviewed Ready launch changed. Refresh the Full Cycle preview')
         run={'id':identity('WR'),'mode':mode,'snapshot':snapshot,'root_task_id':chosen['id'],'current_task_id':chosen['id'],'phase':'implement','required_ids':[chosen['id']],'deferred_ids':[],'pending_ids':[],'processing_results':[],'completed_ids':[],'limits':limits or {},'partial_work':[],'stop_reason':None,'next_action':'Implement selected task','started_at':now()}
+        if (not wave and not retained and not dispatch and mode=='all' and options.get('snapshot_ids')
+                and options.get('full_cycle_delivery') and operation=='implement-all' and len(snapshot)>2):
+            helper=Path(__file__).with_name('parallel-preview.py')
+            if helper.is_file():
+                planner=owned_module('wave_admission',helper)
+                decision=planner.decide(store,state,tasks,snapshot)
+                run['parallel_decision']=decision
+                if decision['slots']>1:
+                    wave={'slots':decision['slots']}
+                    run['next_action']='Dispatch qualified workers from the current wave preview'
         if wave:
             if not registry:raise WorkflowError('A Full Cycle wave requires a registered project')
             run['full_cycle_wave']=deepcopy(wave)
@@ -4322,6 +4370,8 @@ def advance(store):
                 if not entry:
                     task = validation_task(store,tid)
                     prepare_completed_revalidation(store,state,run,task,completed[tid])
+        if run.get('full_cycle_wave') and run.get('parallel_decision') and result['phase']=='implement':
+            result['wave']=worker_handoff(store,{'action':'wave-preview'})
         store.save(text,state);return result
 
 def checkpoint(store,payload):
@@ -15141,7 +15191,7 @@ def clarification_pending_decisions(store,record):
         if decision.get('context',{}).get('session_id')==record['id'] and decision.get('active_attempt_id'):pending.append(decision['id'])
     return pending
 
-CLARIFICATION_COMMANDS={'clarify-start','clarify-read','clarify-round','clarify-answer','clarify-revise','clarify-confirm','clarify-resume','clarify-cancel','clarify-switch-mode','clarify-processing-contribute','clarify-processing-recheck','clarify-processing-adopt'}
+CLARIFICATION_COMMANDS={'clarify-close','clarify-reconfirm','clarify-start','clarify-read','clarify-round','clarify-answer','clarify-revise','clarify-confirm','clarify-resume','clarify-cancel','clarify-switch-mode','clarify-processing-contribute','clarify-processing-recheck','clarify-processing-adopt'}
 
 
 def processing_scope_guard(store,context,*,package_root):
@@ -15586,6 +15636,15 @@ def revision_queue_writes(store,record,text,persisted=None):
     return {'.skill-tree/documents/future.md':text,state_rel:dump(persisted),'.skill-tree/skill-tree.json':dump(manifest_value)}
 
 def clarification_mutate(store,command,payload):
+    # Reuse the guarded writers. Neither age nor a previous answer grants consent.
+    close=command=='clarify-close'
+    if command=='clarify-reconfirm':
+        if not (payload.get('evidence') or payload.get('decision_receipt')):
+            raise WorkflowError('Reconfirmation requires current decision evidence')
+        command='clarify-confirm'
+    if close:
+        evidence=clarification_evidence(payload.get('evidence'))
+        command='clarify-cancel'
     prepared=None
     if command in {'clarify-confirm','clarify-processing-adopt'}:
         inspected=clarification_guard(store,payload)
@@ -15677,6 +15736,10 @@ def clarification_mutate(store,command,payload):
             record.update(new_policy);record['decision_mode_epoch']=record.get('decision_mode_epoch',0)+1
             record.update(state='researching',confirmation=None,clarity=None,next_action='Recheck current clarity and obtain acceptance under the explicitly selected mode and authority')
         elif command=='clarify-cancel':
+            if close:
+                if application or record['mode']!='explicit':
+                    raise WorkflowError('Required clarification needs the original acceptance path')
+                record['close_evidence']=evidence
             if not isinstance(payload.get('reason'),str) or not payload['reason'].strip():raise WorkflowError('Cancellation requires an explicit reason')
             if clarification_pending_decisions(store,record):raise WorkflowError('Reconcile or cancel original pending delegated decisions before cancelling clarification')
             if application:
@@ -15766,6 +15829,14 @@ def wave_retried(assignment):
     return bool(assignment.get('superseded') or assignment.get('cleanup',{}).get('retry'))
 
 
+def wave_policy(store, run, preview):
+    decision=run.get('parallel_decision')
+    config=preview.policy(store.root)
+    if decision and preview.shared_pack(store,config)!=decision['pack']:
+        raise WorkflowError('Shared wave context changed. Reconcile the original decisions and requalify work')
+    return config
+
+
 def full_cycle_wave_preview(store, state, ledger):
     run = state['active_run']
     if not run or not run.get('full_cycle_wave') or run.get('stop_reason') or run['phase']=='completed':
@@ -15781,13 +15852,31 @@ def full_cycle_wave_preview(store, state, ledger):
     claims = {key:value for key,value in registry['claims'].items() if value != run['id']}
     resources = preview.named_resources(store.source_root)
     outputs = preview.generated_outputs(store.source_root)
+    config=wave_policy(store,run,preview)
+    peers,peer_holds=preview.peer_holds(store,state,tasks,completed,outputs,resources,run['id'])
     selected, held = [], []
     rows = {task['id']:task for task in tasks if task['queue']=='Prioritized Next Changes'}
-    for task_id in run['snapshot']:
+    retry_ids={r['task_id'] for attempts in ledger['slots'].values() for r in attempts[-1:] if wave_retried(r)}
+    for task_id in sorted(run['snapshot'],key=lambda tid:tid in retry_ids):
         task = rows.get(task_id)
         if not task or task_id in completed:
             continue
         candidate = preview.describe(store,task,outputs,resources)
+        preview.sections_for(store,candidate,config)
+        candidate['reasons'].extend(peer_holds)
+        for peer in peers:
+            candidate['reasons'].extend(preview.conflicts(candidate,peer))
+        if any(preview.overlap(a,b) for a in preview.writes(candidate)
+               for b in [preview.POLICY,*config.get('shared_inputs',[])]):
+            candidate['reasons'].append({'kind':'shared-decision-input'})
+        if task.get('external_prerequisites') or any(t['queue']=='Pending Queue'
+                and t['relation'] in {'blocker','subtask'} and task_id in {t['root_task_id'],t['related_task_id']}
+                for t in tasks):
+            candidate['reasons'].append({'kind':'required-prerequisite'})
+        try:
+            clarification_admission(store,task_id,hook_gate=False)
+        except (ValueError,OSError) as exc:
+            candidate['reasons'].append({'kind':'clarification-hold','detail':str(exc)})
         if task['status']!='Ready':
             candidate['reasons'].append({'kind':'task-hold'})
         if any(row['task_id']==task_id for row in active):
@@ -15806,7 +15895,7 @@ def full_cycle_wave_preview(store, state, ledger):
             candidate['reasons'].extend(preview.conflicts(candidate,other))
         if not candidate['reasons'] and len(active)+len(selected)<run['full_cycle_wave']['slots']:
             candidate['paths']=sorted(set(preview.writes(candidate)))
-            candidate['shared_inputs']=sorted({path for path in candidate['check_inputs']+candidate['prerequisite_inputs']
+            candidate['shared_inputs']=sorted({path for path in candidate['check_inputs']+candidate['prerequisite_inputs']+config.get('shared_inputs',[])
                 if not any(preview.overlap(path,owned) for owned in candidate['paths'])})
             selected.append(candidate)
         else:
@@ -15820,7 +15909,11 @@ def full_cycle_wave_preview(store, state, ledger):
             openings.append({'slot':slot,'generation':generation,'worktree':str(wave_worker_path(store,slot,generation))})
     for slot,row in zip(openings,selected):
         row.update(slot)
-    return {'run_id':run['id'],'head':head,'selected':selected,'held':held}
+    return {'run_id':run['id'],'head':head,'selected':selected,'held':held,
+            'shared_context':{'base':run['workspace']['base_commit'],'revision':head,
+                              'roots':run['snapshot'],'decisions':run.get('parallel_decision',{}).get('pack')},
+            'retryable':[row['task_id'] for rows in ledger['slots'].values() for row in rows[-1:]
+                         if wave_retried(row) and row['task_id'] not in completed]}
 
 
 def wave_related_code(store,state,ledger,head):
@@ -15829,7 +15922,7 @@ def wave_related_code(store,state,ledger,head):
            and retired_worker_scope(store,state,row,head)
            for path in row['result']['candidate']['paths']}
     return {path:digest(workspaces.local_git(store.source_root,'cat-file','blob',blob).stdout)
-            for path,(_,blob) in workspaces.wave_blobs(store.source_root,head,sorted(paths)[:12]).items()}
+            for path,(_,blob) in workspaces.wave_blobs(store.source_root,head,sorted(paths)).items()}
 
 
 def incorporate_wave_worker(store,state,ledger,current,payload,relative,request):
@@ -15857,7 +15950,7 @@ def incorporate_wave_worker(store,state,ledger,current,payload,relative,request)
            for rows in ledger['slots'].values() for row in rows[-1:]):
         raise WorkflowError('Finish the current incorporated task before applying another result')
     result=current['result']
-    if current.get('resources') and not current.get('cleanup'):
+    if (current.get('resources') or run.get('parallel_decision')) and not current.get('cleanup'):
         raise WorkflowError('Confirm worker cleanup and release exclusive resources before incorporation')
     worker,checkout=workspaces.worker_checkout(store.source_root,str(wave_worker_path(store,current['slot'],current['generation'])))
     if checkout!=current['checkout']:
@@ -15885,14 +15978,34 @@ def incorporate_wave_worker(store,state,ledger,current,payload,relative,request)
         if target.exists() and file_hash(target)!=row['sha256']:
             raise WorkflowError('Wave evidence would replace an unrelated artifact')
         artifacts[relative_artifact]=data
+    planner=owned_module('wave_incorporation',Path(__file__).with_name('parallel-preview.py'))
+    wave_policy(store,run,planner)
+    peers,holds=planner.peer_holds(store,state,parse(store.text()),
+        {r['task_id']:r for r in store.outcomes() if r['disposition']=='completed'},
+        planner.generated_outputs(store.source_root),planner.named_resources(store.source_root),run['id'])
+    if holds or any(planner.conflicts(current['wave_scope'],peer) for peer in peers):
+        raise WorkflowError('Reconcile peer scope before integrating the worker')
+    sections=current['wave_scope'].get('sections',{})
+    effective_base=result['base']
+    started=time.monotonic()
+    if sections:
+        # A rebase may replace only declared section blobs. Other paths retain the exact base.
+        ordinary=sorted(set(expected['paths'])-sections.keys())
+        if workspaces.wave_blobs(store.source_root,head,ordinary)!=workspaces.wave_blobs(store.source_root,result['base'],ordinary):
+            raise WorkflowError('Coordinator changed another worker-owned path')
+        expected=workspaces.section_candidate(store.source_root,result['base'],head,expected,sections)
+        effective_base=head
+    if original and original.get('integrated_tree',expected['tree'])!=expected['tree']:
+        raise WorkflowError('Recover the exact integrated wave tree')
     if not original:
-        workspaces.preflight_wave_candidate(store.source_root,baseline,result['base'],expected)
+        workspaces.preflight_wave_candidate(store.source_root,baseline,effective_base,expected)
         original={'request_sha256':request,'state':'prepared','incorporation_base':head,
-                  'worker_head':identity['head'],'worker_tree':expected['tree'],'review_id':payload['review_id'],
+                  'worker_head':identity['head'],'worker_tree':result['candidate']['tree'],'review_id':payload['review_id'],
+                  'integrated_tree':expected['tree'],'resolution_seconds':time.monotonic()-started if sections else None,
                   'task_id':task['id'],'artifacts':{path:digest(data) for path,data in artifacts.items()}}
         current['incorporation']=original
         store.commit({relative:dump(ledger)})
-    workspaces.apply_wave_candidate(store.source_root,baseline,result['base'],expected)
+    workspaces.apply_wave_candidate(store.source_root,baseline,effective_base,expected)
     for path,data in artifacts.items():
         target=binding_path(store.source_root,path)
         if not target.exists():
@@ -15918,6 +16031,9 @@ def require_wave_candidate(store,task,baseline,candidate):
     active=[rows[-1] for rows in wave['slots'].values() if rows and rows[-1]['task_id']==task['id']
             and not wave_retried(rows[-1])]
     if not active:
+        if any(row['task_id']==task['id'] and wave_retried(row)
+               for rows in wave['slots'].values() for row in rows):
+            raise WorkflowError('Reassign the failed worker task before accepting the replacement')
         return None
     assignment, = active
     incorporation=assignment.get('incorporation')
@@ -15927,7 +16043,7 @@ def require_wave_candidate(store,task,baseline,candidate):
     paths=result['paths']
     root=store.source_root
     if (baseline['head']!=incorporation['incorporation_base'] or not set(paths).issubset(candidate['paths'])
-            or workspaces.wave_blobs(root,candidate['tree'],paths)!=workspaces.wave_blobs(root,result['tree'],paths)):
+            or workspaces.wave_blobs(root,candidate['tree'],paths)!=workspaces.wave_blobs(root,incorporation.get('integrated_tree',result['tree']),paths)):
         raise WorkflowError('Coordinator candidate does not retain the exact reviewed wave changes')
     for path,expected in incorporation['artifacts'].items():
         entry=workspaces.wave_blobs(root,candidate['tree'],[path]).get(path)
@@ -15965,6 +16081,7 @@ def close_wave_worker(state,assignment,payload,request):
         workspaces.change_resource(state['run_registry'],state['active_run'],
                                   {'resource':key,'release':True,'token':token},wave=wave)
     return {'request_sha256':request,'cleanup_evidence':deepcopy(evidence),'retry':payload['retry'],
+            'reason':evidence['event'] if payload['retry'] else None, 'recorded_at':now(),
             'released_resources':sorted(assignment.get('resources',{}))}
 
 
@@ -15982,6 +16099,8 @@ def worker_handoff(store, payload):
         'assign': {'action', 'slot', 'generation', 'worker_id', 'task_id', 'base', 'worktree', 'paths', 'shared_inputs'},
         'record': {'action', 'slot', 'generation', 'worker_id', 'head', 'checks'},
     }
+    if action=='record' and 'observation' in payload:
+        fields['record'].add('observation')
     if not isinstance(action, str) or set(payload) != fields.get(action):
         raise WorkflowError('Worker handoff requires an exact status, preview, assign, record or incorporate payload')
     caller = store.source_root
@@ -16009,9 +16128,9 @@ def worker_handoff(store, payload):
         return full_cycle_wave_preview(store,state,load_receipts())
 
     slot, generation, actor = (payload[key] for key in ('slot', 'generation', 'worker_id'))
-    if (type(slot) is not int or slot not in {1, 2} or type(generation) is not int or generation < 1
+    if (type(slot) is not int or not 1 <= slot <= 8 or type(generation) is not int or generation < 1
             or not isinstance(actor, str) or not actor.strip() or actor != actor.strip()):
-        raise WorkflowError('Worker handoff requires slot 1 or 2, generation and exact worker identity')
+        raise WorkflowError('Worker handoff requires an admitted slot, generation and exact worker identity')
     request = digest(dump(payload).encode())
     locator = workspaces.runtime(store.root)
     if not locator or locator['worktrees'].get(store.run_id) != str(caller):
@@ -16023,6 +16142,8 @@ def worker_handoff(store, payload):
         workspaces.ensure_workspace(store, run)
         if caller != store.source_root:
             raise WorkflowError('Only the registered coordinator worktree can record worker handoffs')
+        if slot>run.get('full_cycle_wave',{}).get('slots',2):
+            raise WorkflowError('Worker handoff exceeds the admitted slot limit')
         ledger = load_receipts()
         assignments = ledger['slots'].setdefault(str(slot), [])
         current = assignments[-1] if assignments else None
@@ -16180,7 +16301,7 @@ def assign_worker(store, state, payload, ledger, current, request):
                 or inputs!=wave_scope['shared_inputs']):
             raise WorkflowError('Worker assignment differs from the exact current eligible wave and isolated checkout')
         wave_scope={key:wave_scope[key] for key in (
-            'id','touch','generated_consumers','check_inputs','prerequisite_inputs','exclusive_resources')}
+            'id','touch','generated_consumers','check_inputs','prerequisite_inputs','exclusive_resources','sections')}
     elif not paths or any(not any(path == scope or path.startswith(scope + '/') for scope in touch) for path in paths):
         raise WorkflowError('Worker assignment exceeds the task Touch scope')
     if any(workspaces.local_overlap(path, shared) for path in paths for shared in inputs):
@@ -16198,6 +16319,9 @@ def assign_worker(store, state, payload, ledger, current, request):
             continue
         if other['worker_id'] == payload['worker_id'] or other['checkout'] == checkout:
             raise WorkflowError('Worker slots require distinct actors and checkouts')
+        if wave_scope and other.get('wave_scope') and (wave_scope['sections'] or other['wave_scope'].get('sections')):
+            # Both scopes were compared above, including aliases, section proofs and check inputs.
+            continue
         for left, right in ((paths, other['paths']), (paths, other['shared_inputs']), (inputs, other['paths'])):
             if any(workspaces.local_overlap(a.casefold(), b.casefold()) for a in left for b in right):
                 raise WorkflowError('Worker assignment overlaps another write scope or shared validation input')
@@ -16214,7 +16338,8 @@ def assign_worker(store, state, payload, ledger, current, request):
         resources={key:workspaces.change_resource(state['run_registry'],state['active_run'],
             {'resource':key,'purpose':'Full Cycle wave task '+task['id']},wave=wave)['token']
             for key in wave_scope['exclusive_resources']}
-        common.update(wave_scope=wave_scope,related_code=wave_related_code(store,state,ledger,base),resources=resources)
+        common.update(context_sha256=digest(dump(preview['shared_context']).encode()),
+                      wave_scope=wave_scope,related_code=wave_related_code(store,state,ledger,base),resources=resources)
     else:
         common['worktree']=str(root)
     return common
@@ -16257,10 +16382,21 @@ def record_worker(store, state, payload, assignment, request):
         raise WorkflowError('Wave check evidence requires one result per declared check')
     candidate = workspaces.worker_candidate(root, assignment['base'], payload['head'],
                                             assignment['paths'], [check['path'] for check in evidence])
+    observation=payload.get('observation')
+    if observation is not None:
+        if (not isinstance(observation,dict) or set(observation)!={'reference','tokens','findings'}
+                or not isinstance(observation['reference'],str) or not observation['reference'].strip()
+                or any(v is not None and (type(v) is not int or v<0)
+                       for v in (observation['tokens'],observation['findings']))):
+            raise WorkflowError('Use attributed worker counters or null for unknown measurements')
+    if assignment.get('wave_scope',{}).get('sections'):
+        workspaces.section_candidate(store.source_root,assignment['base'],assignment['base'],candidate,
+                                     assignment['wave_scope']['sections'])
     return {'request_sha256': request, 'recorded_at': now(), 'slot': assignment['slot'],
             'generation': assignment['generation'], 'worker_id': assignment['worker_id'],
             'task_id': assignment['task_id'], 'base': assignment['base'], 'candidate': candidate,
-            'checks': evidence, 'shared_inputs': shared}
+            'checks': evidence, 'shared_inputs': shared,
+            **({'observation':deepcopy(observation)} if observation is not None else {})}
 
 
 MANIFEST_ROUTING = (

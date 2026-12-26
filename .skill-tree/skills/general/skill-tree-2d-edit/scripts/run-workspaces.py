@@ -2888,6 +2888,59 @@ def wave_blobs(root, head, paths):
     return entries
 
 
+def section_span(blob, key):
+    """A deliberately narrow flat Markdown format. Reject ambiguous structures."""
+    if (not isinstance(key, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 ._-]*', key)
+            or key != key.strip() or b'\x00' in blob or b'\r' in blob or not blob.endswith(b'\n')):
+        raise RunError('Require a unique flat section and LF text')
+    blob.decode('utf-8')
+    headings = {}
+    offset = 0
+    start = end = None
+    for line in blob.splitlines(keepends=True):
+        if line.lstrip().startswith((b'#', b'```', b'~~~')):
+            found = re.fullmatch(rb'## ([A-Za-z0-9][A-Za-z0-9 ._-]*)\n', line)
+            if not found or found[1].strip() != found[1] or found[1].lower() in headings:
+                raise RunError('Ambiguous shared section')
+            headings[found[1].lower()] = offset
+            if start is not None and end is None:
+                end = offset
+            if found[1] == key.encode():
+                start = offset + len(line)
+        offset += len(line)
+    if start is None:
+        raise RunError('Missing shared section')
+    return blob[:start], blob[start:end], blob[end:] if end is not None else b''
+
+
+def section_candidate(root, base, current, candidate, sections):
+    """Rebuild only proven section edits on the coordinator, without touching its index."""
+    paths = sorted(set(candidate['paths']) & sections.keys())
+    if not paths:
+        return candidate
+    versions = [wave_blobs(root, rev, paths) for rev in (base, candidate['head'], current)]
+    with tempfile.TemporaryDirectory(prefix='wave-sections-') as tmp:
+        index = Path(tmp) / 'index'
+        local_git(root, 'read-tree', candidate['tree'], index=index)
+        for path in paths:
+            if any(path not in entries for entries in versions) or len({v[path][0] for v in versions}) != 1:
+                raise RunError('Section edits require stable regular files and modes')
+            key = sections[path]
+            old, changed, now = [section_span(local_git(root, 'cat-file', 'blob', v[path][1]).stdout, key)
+                                 for v in versions]
+            if old[::2] != changed[::2] or old[1] != now[1]:
+                raise RunError('Worker changed other sections or coordinator changed the same section')
+            merged = now[0] + changed[1] + now[2]
+            if section_span(merged, key) != (now[0], changed[1], now[2]):
+                raise RunError('Shared section structure changed')
+            data = Path(tmp) / 'content'
+            data.write_bytes(merged)
+            blob = local_git_text(root, 'hash-object', '-w', '--no-filters', str(data))
+            local_git(root, 'update-index', '--add', '--cacheinfo', versions[0][path][0], blob, path, index=index)
+        tree = local_git(root, 'write-tree', index=index).stdout.decode().strip()
+        return dict(candidate, head=tree, tree=tree)
+
+
 def wave_worktree_blobs(root, paths):
     result={}
     for relative in paths:

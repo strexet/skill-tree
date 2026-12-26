@@ -1894,6 +1894,7 @@
       "workflow-metadata.md": "common/references/workflow-metadata.md"
     },
     "scripts": {
+      "parallel-preview.py": "common/scripts/parallel-preview.py",
       "package.json": "common/scripts/commonjs-package.json",
       "decision-governance.py": "common/scripts/decision-governance.py",
       "decision-orchestration.py": "common/scripts/decision-orchestration.py",
@@ -2058,6 +2059,7 @@
       "plugin-invocation.md": "common/references/plugin-invocation.md"
     },
     "scripts": {
+      "parallel-preview.py": "common/scripts/parallel-preview.py",
       "decision-governance.py": "common/scripts/decision-governance.py",
       "decision-orchestration.py": "common/scripts/decision-orchestration.py",
       "branch-categories.json": "common/scripts/branch-categories.json",
