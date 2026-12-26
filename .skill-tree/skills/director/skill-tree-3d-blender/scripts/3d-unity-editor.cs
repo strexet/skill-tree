@@ -170,4 +170,37 @@ public static class SkillTreeSceneEdit
         }
     }
 }
+
+// Capture after animation and skin evaluation at the same instant as Camera.Render.
+public static class SkillTreeProjection
+{
+    static string Number(float n) => n.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+    public static string Point(Vector3 v) => $"[{Number(v.x)},{Number(v.y)},{Number(v.z)}]";
+    public static string Rows(Matrix4x4 m)
+    {
+        var rows = new List<string>();
+        for (int i = 0; i < 4; ++i)
+            rows.Add($"[{Number(m[i,0])},{Number(m[i,1])},{Number(m[i,2])},{Number(m[i,3])}]");
+        return "[" + string.Join(",", rows) + "]";
+    }
+
+    public static Vector3 Surface(SkinnedMeshRenderer skin, int vertex)
+    {
+        var baked = new Mesh();
+        try
+        {
+            skin.BakeMesh(baked, false);
+            if (vertex < 0 || vertex >= baked.vertexCount)
+                throw new ArgumentOutOfRangeException(nameof(vertex));
+            return baked.vertices[vertex];
+        }
+        finally { Object.DestroyImmediate(baked); }
+    }
+
+    public static string CameraFields(Camera camera)
+    {
+        return "\"view\":" + Rows(camera.worldToCameraMatrix) +
+               ",\"projection\":" + Rows(camera.projectionMatrix);
+    }
+}
 #endif
