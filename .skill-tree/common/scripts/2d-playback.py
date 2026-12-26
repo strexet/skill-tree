@@ -103,6 +103,17 @@ def review(root, request, report, session, times, end, rate, load, sources):
         slots = session["animation"]["frames"]
         require(order["revision"] == session["animation"]["revision"] and len(slots) == len(times),
                 "Require a complete playback timeline")
+        for i, slot in enumerate(slots):
+            time = session["animation"]["slots"][slot]["time"]
+            cue = session["animation"].get("movement", {}).get(time)
+            if not cue:
+                continue
+            note = load("2d-findings").json_record(root, frames[i].get("movement"), "movement observation", sources)
+            reviewer = note.get("reviewer")
+            require(sources.identifier(reviewer) and reviewer.strip().casefold() != request["author"].strip().casefold()
+                    and note.get("subject") == cue["subject"] and note.get("image") == ordered[i]["image"]
+                    and note.get("time") == ordered[i]["time"] and note.get("observed") == cue["expected"],
+                    f"Review movement at exposure {i} against the selected anatomical cues")
         for i in range(1, len(slots)):
             if slots[i] == slots[i-1]:
                 require(ordered[i]["image"] == ordered[i-1]["image"], "Changed held exposure")

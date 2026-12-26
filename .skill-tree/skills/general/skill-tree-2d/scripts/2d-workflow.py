@@ -185,7 +185,7 @@ def route(root, request, focused_operation=None, saved=None):
                 require(previous == indexed, "Saved indexed revision changed")
         response["revision_inputs"] = indexed
     if operation == "animate" and "timeline" in intent:
-        response["animation"] = load_resource("2d-animation").compile_timeline(root, response, sources)
+        response["animation"] = load_resource("2d-animation").compile_timeline(root, response, sources, load_resource)
         require(saved is None or saved == response, "Saved animation timeline changed")
     return response
 

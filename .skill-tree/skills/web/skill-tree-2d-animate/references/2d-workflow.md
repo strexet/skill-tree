@@ -239,3 +239,9 @@ Read the drawing map and codec in the manifest. Run the same request with `verif
 Use `--canon` with the selected character subject, work, continuity, period, branch, state and scene. Include the required movement names in both `properties` and `movement`. Choose posture, gait, pace, handedness, injury, equipment, grip, gesture or intent. Omit movement for an ordinary visual selection. Standalone animation requires no story records.
 
 Use supplied project visual facts or a `narrative-character-movement` record with work, continuity, period, branch, character, state, revision, facts and an optional scene. Require accepted decisions tied to the exact character and continuity. Use a scoped exception for a changed state. Keep observations and proposals separate. Never infer injury from personality. Save the resolution and use the same source records on resume. Resolve missing evidence and competing decisions before a required motion cue can enter a brief.
+
+### Apply movement to timed drawings
+
+Add optional `movement` rows to a timeline. Each row has inclusive `start`, exclusive `end`, a pinned saved canon resolution in `brief` and optional hard constraints in `locks`. Use whole drawing boundaries. Keep rows ordered without overlap. Select the same character as the timeline subject. Record the observable side, grip, support, gesture and timing in the accepted values. A conflicting lock requires a decision before dispatch.
+
+Review the movement property on generated poses. For playback, supply a pinned `movement` observation on each affected frame. Include the subject, image pin, frame time, independent reviewer and `observed` values keyed by the required movement names. Compare anatomical sides independently of camera direction. A successful drawing leaves story decisions unchanged. After a decision revision, freeze a new take and compare checkpoints to find the affected drawings and dependent review windows.

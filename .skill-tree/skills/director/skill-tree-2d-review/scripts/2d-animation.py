@@ -16,13 +16,13 @@ def fingerprint(record, sources):
     return sources.digest(sources.record_content(record))
 
 
-def compile_timeline(root, route, sources):
+def compile_timeline(root, route, sources, load):
     require = sources.require
     request = route["session"]
     spec = request["timeline"]
     fields = {"duration", "generation_rate", "playback_rate", "mode", "loop", "keys",
               "subject", "layer", "camera", "shot", "events"}
-    require(isinstance(spec, dict) and set(spec) == fields and type(spec["loop"]) is bool
+    require(isinstance(spec, dict) and set(spec) - {"movement"} == fields and type(spec["loop"]) is bool
             and spec["mode"] in ("reference", "sprites", "video")
             and all(sources.identifier(spec[k]) for k in ("shot", "camera", "subject", "layer")),
             "Supply one exact shot, subject, layer and camera timeline")
@@ -77,7 +77,53 @@ def compile_timeline(root, route, sources):
               "origin": poses.get(t, {}).get("origin", "planned"), "hold": t in holds}
              for t, stop in zip(starts, starts[1:] + [end])]
     frames = [] if sparse else [bisect_right(starts, i / playback) - 1 for i in range(int(end * playback))]
-    return {"slots": slots, "frames": frames, "revision": fingerprint(route, sources)}
+    result = {"slots": slots, "frames": frames, "revision": fingerprint(route, sources)}
+    if "movement" in spec:
+        result["movement"] = movement_slots(root, spec, slots, end, load, sources)
+    return result
+
+
+def movement_slots(root, spec, slots, end, load, sources):
+    """Match half-open story intervals to whole drawings, independent of the camera."""
+    require = sources.require
+    rows = spec["movement"]
+    require(isinstance(rows, list) and rows, "Supply movement intervals")
+    starts = {rational(slot["time"]): i for i, slot in enumerate(slots)}
+    starts[end] = len(slots)
+    movement = {}
+    last = 0
+    for row in rows:
+        require(isinstance(row, dict) and {"start", "end", "brief"} <= row.keys() <=
+                {"start", "end", "brief", "locks"}, "Provide one pinned movement brief per interval")
+        start, stop = rational(row["start"]), rational(row["end"])
+        require(last <= start < stop and start in starts and stop in starts,
+                "Split the drawing at movement boundaries and avoid overlapping states")
+        last = stop
+        brief = load("2d-findings").json_record(root, row["brief"], "movement", sources)
+        query = brief.get("selection")
+        require(isinstance(query, dict) and brief.get("motion") and
+                load("2d-canon").resolve(root, query, sources) == brief, "Stale movement decisions")
+        require(query["subject"]["id"] == spec["subject"], "Movement belongs to a different character")
+        values = {k: item["value"] for k, item in brief["motion"].items()}
+        locks = row.get("locks", {})
+        require(isinstance(locks, dict) and all(k in values and values[k] == v for k, v in locks.items()),
+                "Resolve conflicting hard movement constraints before generation")
+        for slot in slots[starts[start]:starts[stop]]:
+            movement[slot["time"]] = dict(brief=row["brief"], expected=values, subject=spec["subject"])
+    return movement
+
+
+def guided(jobs, timeline):
+    import json
+    for time, guide in jobs.items():
+        cue = timeline.get("movement", {}).get(time)
+        if cue:
+            if not isinstance(guide.get("pose"), str) or not guide["pose"].strip():
+                raise ValueError("Provide the base pose before applying movement cues")
+            instruction = json.dumps(cue["expected"], ensure_ascii=False, sort_keys=True)
+            jobs[time] = dict(guide, movement=cue, pose=guide["pose"] +
+                              ". Preserve anatomical sides regardless of camera. Match movement " + instruction)
+    return jobs
 
 
 def reopen(root, pin, router, sources):
@@ -95,7 +141,7 @@ def schedule(spec, timeline, method, sources):
     sources.require(all(isinstance(g, dict) and g.keys() <= {"pose", "trajectory", "visibility", "lighting",
                         "contacts", "drawing", "edit"} for g in jobs.values()), "Invalid key guide")
     if method == "keys":
-        return jobs
+        return guided(jobs, timeline)
     end = rational(spec["duration"])
     times = [rational(slot["time"]) for slot in timeline["slots"]]
     keys = [i for i, t in enumerate(times) if str(t) in jobs]
@@ -127,7 +173,7 @@ def schedule(spec, timeline, method, sources):
                                             trajectory="Follow both bounding guides",
                                             lighting="Preserve the planned light", visibility="Track occlusion",
                                             contacts="Preserve timed support", bounds=bounds, fraction=weight)
-    return jobs
+    return guided(jobs, timeline)
 
 
 def preflight(root, session, jobs, request, modules, sources):
@@ -357,6 +403,9 @@ def draw_slot(root, session, time, guide, request, router, load, modules, source
     sources.require(len(outputs) == 1, "Each pose requires one exact output")
     image = outputs[0]
     properties = ["identity", "pose", "contacts"]
+    if "movement" in guide:
+        properties.append("movement")
+        identity["movement"] = guide["movement"]
     if "finish" in guide:
         properties.append("finish")
         identity["finish"] = guide["finish"]
