@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "904235c5fda803aadb9649be57f140918282b762a6deb2624786b9cae7d145b5",
+  "identity": "59f52a4d5de35b49f823f6105192b81c0261c049d5916433b871027bb0330264",
   "operation": "skill-tree-2d-create",
   "operations": {
     "skill-tree-2d": {
@@ -3890,10 +3890,10 @@
     "scripts/plugin-registry.js": "7aefa14eab27e35d9687842e1d2ed0b2b5fc52c8dad4ccb1c0c6fa71ecdf7005",
     "scripts/plugin-runtime.js": "62caaa416cb4f375fef45edb71c1cbe3b2f9c0acb734a95e0b9099470cf6c8a5",
     "scripts/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
-    "scripts/run-workspaces.py": "d32ee9d1b4782bbea475a3d49e8abc9738d3ef480ad38c4f2b6796ba79e1d781",
+    "scripts/run-workspaces.py": "c9a72ec5071aa410f00d1edf58b07af14b7df3df26e5ec75858d7a4810f8e75a",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
-    "scripts/workflow-state.py": "ed4aee7b1f59d1e97cd5bc2eba874f0bc0641bfb0552cf89a56b0a769acb3e69"
+    "scripts/workflow-state.py": "a2d2a6e7538828132c3e190db025c3a32d15070af502b34cdefc9e2531a7ecb5"
   },
   "packages": {},
   "parameter_defaults": {},

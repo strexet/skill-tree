@@ -231,6 +231,133 @@ def writes(candidate):
     })
 
 
+POLICY = '.skill-tree/config/parallel.json'
+
+
+def policy(root):
+    path = root / POLICY
+    if path.resolve() != path:
+        raise ValueError('Parallel policy cannot use a link')
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_bytes())
+    if (not isinstance(data, dict)
+            or set(data) - {'auto_split', 'standing_approval', 'worker_cap', 'slots', 'model',
+                            'context', 'observations', 'mergeable', 'shared_inputs', 'pending_ids'}
+            or any(type(data.get(k, True)) is not bool for k in ('auto_split', 'standing_approval'))
+            or any(type(data.get(k, 8)) is not int or not 1 <= data.get(k, 8) <= 8
+                   for k in ('worker_cap', 'slots'))
+            or not isinstance(data.get('mergeable', {}), dict)
+            or not isinstance(data.get('observations', []), list)):
+        raise ValueError('Invalid parallel policy')
+    for key in ('model', 'context'):
+        if key in data and (not isinstance(data[key], str) or not data[key].strip()):
+            raise ValueError('Invalid runtime context')
+    for path in workspaces.worker_paths(data.get('shared_inputs', [])):
+        checked_path(root, path)
+    return data
+
+
+def shared_pack(store, config):
+    paths = workspaces.worker_paths(config.get('shared_inputs', []))
+    hashes = workflow.fingerprints(store, paths, purpose='execution')
+    if None in hashes.values():
+        raise ValueError('Shared decisions unavailable')
+    return {'policy_sha256': workflow.file_hash(store.root / POLICY), 'inputs': hashes,
+            'context': config.get('context'), 'model': config.get('model')}
+
+
+def sections_for(store, candidate, config):
+    sections = {}
+    for path in candidate['touch']:
+        mapping = config.get('mergeable', {}).get(path, {})
+        key = mapping.get(candidate['id']) if isinstance(mapping, dict) else None
+        if key is not None:
+            try:
+                workspaces.section_span((store.source_root / path).read_bytes(), key)
+                sections[path] = key
+            except (OSError, ValueError):
+                candidate['reasons'].append({'kind': 'unverified-section', 'paths': [path]})
+    candidate['sections'] = sections
+
+
+def separate_sections(left, right, path):
+    a = left.get('sections', {}).get(path)
+    b = right.get('sections', {}).get(path)
+    if not a or not b or normalized(a) == normalized(b):
+        return False
+    return not any(overlap(path, generated) for row in (left, right)
+                   for group in row['generated_consumers'].values() for generated in group)
+
+
+def peer_holds(store, state, tasks, completed, outputs, resources, own=None):
+    """Unknown peer checkouts and ongoing review own a conservative whole-project hold."""
+    registry = state.get('run_registry') or {}
+    claims = dict(registry.get('claims', {}))
+    for tid, progress in state.get('task_progress', {}).items():
+        claims.setdefault(tid, progress.get('run_id'))
+    peers, holds = [], []
+    for rid, (_, ids, finished) in controller_review_tasks(state, completed, claims).items():
+        if rid != own and not finished:
+            holds.append({'kind': 'review-scope-unverified', 'run_id': rid, 'task_id': ids[0]})
+    by_id = {t['id']: t for t in tasks}
+    for tid, rid in claims.items():
+        if own and rid == own:
+            continue
+        row = describe(store, by_id[tid], outputs, resources) if tid in by_id else None
+        if row:
+            row['reasons'].extend(dependency_holds(store, row, completed, state['task_progress'], claims))
+        if not row or row['reasons']:
+            holds.append({'kind': 'active-scope-unverified', 'task_id': tid, 'run_id': rid})
+        else:
+            peers.append(row)
+    return peers, holds
+
+
+def decide(store, state, tasks, roots):
+    serial = {'slots': 1, 'reason': 'small-group'}
+    if len(roots) < 3:
+        return serial
+    try:
+        config = policy(store.root)
+        if not config.get('auto_split', True) or not config.get('standing_approval', True):
+            return dict(serial, reason='disabled')
+        if not config.get('observations') or not config.get('context') or not config.get('model'):
+            return dict(serial, reason='unmeasured')
+        pack = shared_pack(store, config)
+        outputs, resources = generated_outputs(store.source_root), named_resources(store.source_root)
+        completed = {r['task_id']: r for r in store.outcomes() if r['disposition'] == 'completed'}
+        registry = state.get('run_registry', {})
+        peers, holds = peer_holds(store, state, tasks, completed, outputs, resources)
+        selected = []
+        by_id = {t['id']: t for t in tasks}
+        for tid in roots:
+            task = by_id[tid]
+            item = describe(store, task, outputs, resources)
+            sections_for(store, item, config)
+            if (holds or task['status'] != 'Ready' or task.get('external_prerequisites')
+                    or item['reasons'] or any(k in registry.get('resources', {}) for k in item['exclusive_resources'])
+                    or dependency_holds(store, item, completed, state['task_progress'], registry.get('claims', {}))
+                    or any(conflicts(item, other) for other in peers + selected)
+                    or any(overlap(a, b) for a in writes(item) for b in [POLICY, *pack['inputs']])):
+                continue
+            selected.append(item)
+        cap = min(config.get('worker_cap', 8), config.get('slots', 8), len(selected))
+        rows = config['observations']
+        if any(not isinstance(r, dict) or r.get('model') != config['model'] for r in rows):
+            return dict(serial, reason='runtime-mismatch')
+        scores = {str(n): qualify_width(rows, n, len(roots), config['context'])
+                  for n in (2, 4, 8) if n <= cap}
+        choices = [n for n, result in scores.items() if result['qualified']]
+        if not choices:
+            return dict(serial, reason='unqualified' if scores else 'scope-hold', comparisons=scores)
+        width = max(choices, key=lambda n: scores[n]['saved_seconds'])
+        return {'slots': int(width), 'reason': 'matched-savings', 'comparisons': scores,
+                'pack': pack, 'initial_tasks': [row['id'] for row in selected[:int(width)]]}
+    except (ValueError, KeyError, TypeError, OSError, OverflowError):
+        return dict(serial, reason='unverified-policy-or-scope')
+
+
 def conflicts(left, right):
     left_writes, right_writes = writes(left), writes(right)
     left_reads = sorted(set(left['check_inputs'] + left['prerequisite_inputs']))
@@ -244,6 +371,8 @@ def conflicts(left, right):
     for kind, first, second in groups:
         for a in first:
             for b in second:
+                if kind == 'write-overlap' and a == b and separate_sections(left, right, a):
+                    continue
                 if overlap(a, b):
                     reasons.append({'kind': kind, 'task_id': right['id'], 'paths': [a, b]})
     for resource in sorted(set(left['exclusive_resources']) & set(right['exclusive_resources'])):
