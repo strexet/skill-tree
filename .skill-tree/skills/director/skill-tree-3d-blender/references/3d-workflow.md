@@ -119,3 +119,7 @@ Use the current ArtWorkshop visual review policy for final packets. Bind the app
 ## Example lantern request
 
 Read project camera, render pipeline and prop conventions for a request to draft a lantern. If intended use is unknown, ask whether the lantern mounts to the wall or travels in a character hand. Recommend a wall-mounted first revision for the fixed interior use case and explain the additional socket, pose and collision work for a carried prop. Draft the reversible silhouette and known dimensions while the interaction decision remains open. Compare supplied review evidence with the current revision. Explain any stale record and the evidence needed to refresh the packet. Hold the acceptance request until the packet is current.
+
+### Motion phase inputs
+
+Use the reviewed 2D Animate motion phase manifest for timed pose references. Verify the pinned panel, projection review, camera, scale and contacts for each phase. Keep neutral modeling views separate. Request missing angles or renewed reviews of changed phases before using the sheet. A phase sheet alone cannot demonstrate continuous motion or native playback.

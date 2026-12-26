@@ -291,6 +291,8 @@ def produce(root, request, router, load, sources):
     images, findings, provider = modules
     session = reopen(root, request.get("session"), router, sources)
     spec = session["session"]["timeline"]
+    if request.get("action") == "phases":
+        return phase_sheet(root, request, session, router, load, modules, sources)
     jobs = schedule(spec, session["animation"], request.get("method", "keys"), sources)
     estimate = preflight(root, session, jobs, request, modules, sources)
     action = request.get("action")
@@ -352,13 +354,21 @@ def draw_slot(root, session, time, guide, request, router, load, modules, source
     outputs = record["outcome"]["outputs"]
     sources.require(len(outputs) == 1, "Each pose requires one exact output")
     image = outputs[0]
+    properties = ["identity", "pose", "contacts"]
+    if "finish" in guide:
+        properties.append("finish")
+        identity["finish"] = guide["finish"]
+        if guide["finish"] == "clay":
+            properties.append("clay-pair")
+            identity["color"] = guide["color"]
+            sources.require(image["sha256"] != guide["color"]["sha256"], "Duplicate color image in clay pair")
     identity.update(candidate_sha256=image["sha256"], request_sha256=record["request_sha256"])
     result["review_identity"] = identity
     path = directory / "verdict.json"
     if action == "review" or path.exists():
         visual = request.get("visual") if action == "review" else sources.object_record(path.read_bytes(), "review")
         verdict = load("2d-art-review").visual_verdict(root, {"visual": visual}, identity,
-                    ["identity", "pose", "contacts"], images, findings, sources)
+                    properties, images, findings, sources)
         sources.require(verdict["status"] != "missing", "Provide a pinned pose verdict")
         sources.publish_record(path, visual)
         result["review"] = verdict
@@ -366,4 +376,141 @@ def draw_slot(root, session, time, guide, request, router, load, modules, source
             result["accepted"] = dict(image=image, revision=brief["revision"], time=time,
                                       origin="edited" if guide.get("edit") else "generated", visual=visual,
                                       bounds=guide.get("bounds", []))
+    return result
+
+
+def projected_panels(spec, jobs, request, canvas, sources):
+    """Metric world, Y up. Yaw turns the horizontal image axis toward +Z."""
+    from math import cos, sin, radians, isfinite
+    require = sources.require
+
+    def finite(x):
+        return type(x) in (float, int) and -1e9 < x < 1e9 and isfinite(x)
+
+    def vector(v, n):
+        return isinstance(v, list) and len(v) == n and all(finite(x) for x in v)
+
+    poses, views = request.get("poses"), request.get("views")
+    require(isinstance(poses, dict) and poses.keys() == jobs.keys() and isinstance(views, dict) and views
+            and type(request.get("clay", False)) is bool, "Supply one pose per key and a fixed camera set")
+    finishes = ["color", "clay"] if request.get("clay") else ["color"]
+    require(len(jobs) * len(views) * len(finishes) <= 4096, "Split a large phase study")
+    for name, camera in views.items():
+        require(sources.identifier(name) and isinstance(camera, dict) and set(camera) == {"yaw", "scale", "origin"}
+                and finite(camera["yaw"]) and finite(camera["scale"]) and camera["scale"] > 0
+                and vector(camera["origin"], 2), "Invalid orthographic camera")
+    anatomy = None
+    for t, guide in jobs.items():
+        pose = poses[t]
+        require(isinstance(pose, dict) and set(pose) == {"markers", "contacts", "hidden"}, "One shared pose required")
+        points, contacts, hidden = pose["markers"], pose["contacts"], pose["hidden"]
+        require(isinstance(points, dict) and points.keys() >= {"eye", "gaze"} and points["eye"] != points["gaze"]
+                and all(sources.identifier(k) and vector(p, 3) for k, p in points.items())
+                and (anatomy is None or anatomy == points.keys()), "Keep anatomical IDs and gaze across phases")
+        anatomy = points.keys()
+        require(isinstance(contacts, list) and all(isinstance(k, str) and k in points and points[k][1] == 0
+                for k in contacts), "Contacts must lie on the ground")
+        require(isinstance(hidden, dict) and hidden.keys() <= views.keys(), "Identify the occluding camera")
+        seen = set()
+        for name, camera in views.items():
+            missing = hidden.get(name, [])
+            require(isinstance(missing, list) and all(isinstance(k, str) and k in points for k in missing),
+                    "Unknown occluded landmark")
+            angle = radians(camera["yaw"])
+            u, v = camera["origin"]
+            scale = camera["scale"]
+            visible = {k: [u + scale * (x*cos(angle) + z*sin(angle)), v - scale*y]
+                       for k, (x, y, z) in points.items() if k not in missing}
+            require(visible and all(0 <= x < canvas[0] and 0 <= y < canvas[1] for x, y in visible.values()),
+                    "Visible projection outside the camera framing")
+            seen.update(visible)
+            for finish in finishes:
+                yield dict(time=t, view=name, camera=camera, pose=pose, visible=visible, finish=finish,
+                           subject=spec["subject"], shot=spec["shot"], layer=spec["layer"])
+        require(seen == anatomy, "Supply a complementary view of unresolved landmarks")
+
+
+def phase_sheet(root, request, session, router, load, modules, sources):
+    import json
+    from math import dist
+    require = sources.require
+    spec = session["session"]["timeline"]
+    jobs = schedule(spec, session["animation"], "keys", sources)
+    estimate = preflight(root, session, jobs, request, modules, sources)
+    graph = dependencies(root, request, session, jobs, modules[1], sources)
+    base = dict(path=session["source_image"], sha256=session["source_sha256"])
+    canvas = modules[0].image(root, base, "appearance", sources)[0]["size"]
+    panels = list(projected_panels(spec, jobs, request, canvas, sources))
+    limits = request["limits"]
+    cost = len(panels) * limits["unit_cost"]
+    require(len(panels) <= limits["calls"] and cost <= limits["budget"], "Insufficient phase panel budget")
+    estimate.update(calls=len(panels), cost=cost)
+    slots = {s["time"]: s["duration"] for s in session["animation"]["slots"]}
+    for panel in panels:
+        t = panel["time"]
+        panel["duration"] = slots[t]
+        paired = {name: values[t] for name, values in graph["paired_views"].items()}
+        panel["token"] = fingerprint([graph["drawings"][t], panel, request["views"], paired], sources)
+    step = request.get("step")
+    result = dict(kind="motion-phases", timeline=estimate["revision"], panels=panels,
+                  estimate=estimate, canvas=canvas, playback=False)
+    if step == "plan":
+        return result
+    require(step in ("prepare", "claim", "record", "review", "reopen", "sheet"), "Choose a phase action")
+    if step != "sheet":
+        targets = [p for p in panels if p["time"] == str(rational(request.get("time"))) and
+                   p["view"] == request.get("view") and p["finish"] == request.get("finish")]
+        require(len(targets) == 1, "Select a phase, camera and finish")
+    else:
+        targets = panels
+    colors = {(p["time"], p["view"]): p for p in panels if p["finish"] == "color"}
+    for panel in targets:
+        t, token = panel["time"], panel["token"]
+        action = "reopen" if step == "sheet" else step
+        path = sources.local_path(root, sources.INDEX + "/projections/" + token + ".json", "projection")
+        def verify(observed):
+            require(isinstance(observed, dict) and observed.keys() == panel["visible"].keys()
+                    and all(isinstance(p, list) and len(p) == 2 and all(type(x) in (float, int) and abs(x) < 1e9 for x in p)
+                            and dist(p, panel["visible"][k]) <= 0.5 for k, p in observed.items()),
+                    "Observed landmarks disagree with the expected projection")
+
+        if action == "review":
+            observed = request.get("observed")
+            verify(observed)
+        if step == "sheet":
+            require(path.is_file(), "Review every affected panel before assembly (missing review)")
+        camera = dict(spec, camera=panel["view"])
+        context = dict(session, session=dict(session["session"], timeline=camera))
+        guide = dict(jobs[t], finish=panel["finish"], pose=jobs[t]["pose"] + ". Match " + json.dumps(panel, sort_keys=True))
+        if panel["finish"] == "clay":
+            color = colors[t, panel["view"]]
+            ref = sources.local_path(root, sources.INDEX + "/projections/" + color["token"] + ".json", "color")
+            require(ref.is_file(), "Review the matching color panel before clay")
+            prior = sources.object_record(ref.read_bytes(), "color review")
+            require(prior.get("token") == color["token"] and isinstance(prior.get("accepted"), dict),
+                    "Stale color review")
+            guide["color"] = prior["accepted"]["image"]
+            sources.verify_source_image(root, guide["color"], "color companion")
+            guide["pose"] += ". Match geometry of color panel " + guide["color"]["sha256"]
+            guide["accepted_bounds"] = [prior["accepted"]]
+        row = draw_slot(root, context, t, guide, dict(request, action=action), router, load, modules,
+                        sources, estimate, token)
+        if "accepted" in row:
+            accepted = row["accepted"]
+            image = accepted["image"]
+            require(modules[0].image(root, image, "phase panel", sources)[0]["size"] == canvas,
+                    "Phase panel framing changed")
+            if action == "review":
+                sources.publish_record(path, dict(token=token, accepted=accepted, observed=observed))
+            if path.exists():
+                check = sources.object_record(path.read_bytes(), "reviewed projection")
+                require(check.get("token") == token and check.get("accepted") == accepted,
+                        "Phase review changed")
+                verify(check.get("observed"))
+                panel.update(accepted=accepted, observed=check["observed"], review=sources.file_pin(
+                    root, path.relative_to(root).as_posix(), "projection review"))
+        if step != "sheet":
+            return row
+        require("accepted" in panel, "Missing current panel review")
+    result["sheet"] = load("2d-series").phase_page(root, request.get("output"), panels, sources)
     return result

@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "9c22a5e185c4673f2e7416250bfbc9efec8531aa19e624dfbe9a4630cc7b27a1",
+  "identity": "d303cdafb9b10b561ddbb8e85df363cbc5903cf81ef7c2e99fee84a27d1bff11",
   "operation": "skill-tree-3d-unity",
   "operations": {
     "skill-tree-2d": {
@@ -3844,7 +3844,7 @@
     "references/3d-authoring-roles.md": "0aac08b921775d50751ba1515e4b65953a371361d066564799f1dd8796c99749",
     "references/3d-stages.md": "26ef560317ef1a86d6a6c554e636ca1a7528570cff891823b64615086b825ab8",
     "references/3d-unity-roles.md": "a2dfd76eab6f4d4565007cfcdc6009b4aa3583642cede908d12f6c7cbf04fd75",
-    "references/3d-workflow.md": "6411cd008b0ac6e5b9efa59cb2b5b2097481168533ca0730787e0b55bf3c5f89",
+    "references/3d-workflow.md": "10f3e0aec5781deb8dbaa93ec2ed2d19ffd3d023d9311332f1fd233b11cf5592",
     "references/3d-workshop-roles.md": "22607b28fd6303000d10bf3763fb54835e75d61097599939b71e9fe74e83ba5d",
     "references/decision-governance.md": "c6017e08eea80d63fd7a416887fe01638f9b3a4fca546d1d1f2fffecc183ea13",
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
