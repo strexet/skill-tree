@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "cd26091e870cef2f60ead3b0c788861b9229ca4008132c8acd64e6f595ec9920",
+  "identity": "0bd4cdf34ae42074b821a97ed52b94f7531a463ce9ec96c7f945c05cb07d59f2",
   "operation": "skill-tree-implement-all",
   "operations": {
     "skill-tree-2d": {
@@ -3866,7 +3866,7 @@
     "scripts/development-policies.js": "9d3036e0dd2b2aaf070f3ec92f9e1d6d6830fe35cd8ebb1a78135c3ad792a2fd",
     "scripts/director-dispatch.py": "f8652134ebf05f98cf61c9a0175ac5acc86256b565b8819c2c81153ba4236e56",
     "scripts/package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
-    "scripts/parallel-preview.py": "408e3f2bdfa5881333fa5579c947d78cab641dc8e680c55b9bf706f22efb4b22",
+    "scripts/parallel-preview.py": "d2544022b44627677982c788bc86d47a9d4019d250308abe8080bc6908615c5f",
     "scripts/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
     "scripts/plugin-composition.js": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835",
     "scripts/plugin-hooks.js": "dee31bf6df4e69991883baa5a36c2de3d57348d2e6493effc481d20858fee550",

@@ -8292,6 +8292,11 @@
     },
     {
       "owner": "skill-tree",
+      "path": ".skill-tree/scripts/measure-waves.py",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
       "path": ".skill-tree/scripts/measure-writer.py",
       "role": "canonical"
     },
@@ -8667,7 +8672,7 @@
     ".skill-tree/common/references/feedback-filing.md": "023dae5bed1f522e16a29af6c36bb9e8ddc57e53d9b23b62f9e2b64715ee730f",
     ".skill-tree/common/references/feedback-investigation.md": "af6b33cbc836a3577d08f90beb25a3654fd2f1d162ffe35de1bd49d13672a2bc",
     ".skill-tree/common/references/force-process.md": "271c570df092e8289e58b193a6a117e464dcecf56d2870e0fdc3c72f008ed602",
-    ".skill-tree/common/references/full-cycle.md": "8b64795188bcc0d31c91557bc361a66bc4fde845797cb1137ae43e2bb3c6dbda",
+    ".skill-tree/common/references/full-cycle.md": "0d0a305a28ccb1cc6caab37582c2b54043e82006f904ec39dde3bf791d95c2b4",
     ".skill-tree/common/references/future-workflow.md": "826c37ef0ee73394fc0fa9be4863cbf8522f1fcaf55e826d7e407ac2f3f90da5",
     ".skill-tree/common/references/game-design-atlas.md": "453a6d8ffd8f66a4233677c22dba3efae509e216a744050dcc316629cd934401",
     ".skill-tree/common/references/game-design-balance-methods.md": "22544cebf9a6001faf5ed54b19523542fb02b725ca97b6ad52e331d8d44d1e8d",
@@ -8832,7 +8837,7 @@
     ".skill-tree/common/scripts/narrative-route-check.py": "88bdd66fbaa9829a7b69843f8004516de28bbb30340c380bc5a3be64c0faa01d",
     ".skill-tree/common/scripts/narrative-state.py": "ad6618d06fc1b2cac79694a64ff5733bdd03a330e0714851e04e185d108c1388",
     ".skill-tree/common/scripts/object-editing.py": "998a5108c730673a688da97aef2bb8562a8c12640baf679505cf6b189f92c930",
-    ".skill-tree/common/scripts/parallel-preview.py": "408e3f2bdfa5881333fa5579c947d78cab641dc8e680c55b9bf706f22efb4b22",
+    ".skill-tree/common/scripts/parallel-preview.py": "d2544022b44627677982c788bc86d47a9d4019d250308abe8080bc6908615c5f",
     ".skill-tree/common/scripts/plugin-hooks.js": "dee31bf6df4e69991883baa5a36c2de3d57348d2e6493effc481d20858fee550",
     ".skill-tree/common/scripts/plugin-invocation.py": "b857d8b2ebfdf1ea7d3fe693a5b92af47f0486dcf34b9d63e7c431353a410ada",
     ".skill-tree/common/scripts/plugin-manager.js": "7cf2b375d959be40b7bfbff038ae69d87440817b7af5c1d7a44f9ba95aefb337",
@@ -8938,6 +8943,7 @@
     ".skill-tree/lib/plugins.js": "ac1953986cb59aca438f29202816f7c5bcdbc0f156651b0ef88819dd00ea2acc",
     ".skill-tree/scripts/agent-conformance.py": "e14b387f60d200fea4484c4a40d359c5a8d1339e26abf2addb82d5c8ab5a1e16",
     ".skill-tree/scripts/measure-group-latency.py": "6ce5dffefbd04414824df226c70229323bdca099864c81c4af6d9ff2b4cf0820",
+    ".skill-tree/scripts/measure-waves.py": "2c4846d85550cb43e929e1deafbfec6592575b486afe40939536bc44b9374232",
     ".skill-tree/scripts/measure-writer.py": "fa41ec7921f030d57510e697b5ce52af708b95eb03d74327919d8281278c8c77",
     ".skill-tree/scripts/run-node-tests.js": "d23debc93ad03bcdfe5871dd298bef3d75732df80fcc6147b58586b2da1e3e08",
     ".skill-tree/scripts/run-tests.py": "ac5c17b548d5a51fb55a168d3861745d0dab42dc77c25e807af8762fe19a6462",

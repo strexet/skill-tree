@@ -216,3 +216,32 @@ Use the explicit `run-retarget-preview` / `run-retarget-apply` transition in Run
 After an approved target transition, run the exact `run-retarget-reconcile-preview` and `run-retarget-reconcile-apply` handoffs from Run Workspaces and Shared Queue. Resume a stopped implementation only after the reconciled source remains a descendant of the retained launch and accepted candidate. The selected effective target and separate grant determine PR readiness, not a mutable project default. Existing completed task evidence retains the original receipt identity and requires current verification before readiness. Reconcile the same current open PR against provider head and base, then repeat target-scoped review and required final checks rather than assigning the old review to the new target. For a moved target OID use the explicit owner-approved target refresh. Unsupported divergent, local-merge, maintenance, wave and dispatched Director cases remain blocked; preserve the source checkout and report the exact recovery requirement.
 
 When exact accepted work is already delivered externally on the approved effective branch, use `record-external-delivery` with the current retarget receipt digest and verified actual integration commit or retained receiving publication. Do not invoke a simulated merge or reuse the original target approval as a provider merge grant. Require every accepted completed task against the independent original completion receipt and approved task evidence, with live receiving ancestry reobserved under the effective target lock before closing the original run. Follow the ordinary guarded cleanup and any original publication archive requirement; external delivery never implies a new provider effect.
+
+### Measure before admitting a width
+
+Run `python3 .skill-tree/scripts/measure-waves.py --history .skill-tree/history` in the source repository. History counts completed all-mode groups with no recorded wave, identical selected and completed sets and exact accepted outcome references. Elapsed time includes pauses and ends at implementation finish. A local sample of 86 groups (552 tasks) gave a median of 526.12 seconds per task across groups, ranging from 28.58 to 19,282.44. The absence of a wave receipt cannot exclude informal concurrency. The observations lack paired usage and postmerge attribution.
+
+Four rotations of eight deterministic edits started from the same Git commit. All 16 runs produced the identical checked tree with zero conflicts. Seconds include worker checkout, execution, checks, serial cherry-picks, combined verification and cleanup. The single-worker arm also uses isolated checkouts.
+
+| Workers | Wall median | Observed range | Integration median | Combined check median |
+| --- | --- | --- | --- | --- |
+| 1 | 1.531 | 1.426–1.792 | 0.192 | 0.074 |
+| 2 | 1.060 | 0.958–1.133 | 0.197 | 0.073 |
+| 4 | 0.866 | 0.783–0.901 | 0.191 | 0.072 |
+| 8 | 0.783 | 0.737–0.958 | 0.194 | 0.074 |
+
+The four and eight worker ranges overlap. The replay has no model, human review, conflict resolution sample or postmerge window. Token cost per task, review cost and confirmed defect rates remain unknown. No production width or lighter review qualifies from the sample.
+
+For production, retain trusted project observations of every attempt, including failures, retries, preparation, review, conflict resolution and final checks. Rotate order across matched cold and warm runs. Reconcile disjoint request totals across coordinator and workers before marking a row complete. Divide total tokens by the identical accepted task count for per-task cost. Hold model, effort, review policy, base, ordered task definitions, checks and output obligations fixed within each pair. Deduplicate confirmed findings by underlying defect separately at final review and over an equal completed postmerge window. Unattributed usage, censored windows or missing failure records invalidate the pair. Keep raw records private.
+
+The conservative admission rule requires at least three independent pairs, positive end-to-end savings in every pair, at most 20 percent token overhead and no increase in either finding count in any pair. Prefer the largest worst-case saving. The minimum evidence policy provides a conservative cutoff, without a statistical assurance claim. Report an overrun and obtain an explicit owner decision before changing that limit. An eight-task win establishes no break-even point at another size. Single tasks and pairs keep sequential defaults.
+
+### Safety arguments and limits
+
+- Intersecting every assignment with the frozen roots and recomputing eligibility inside the writer bounds the union by the grant. Two workers reading the same earlier preview can otherwise claim one task twice.
+- If complete write sets are disjoint from sibling writes and reads, each transition preserves every sibling input. Swapping adjacent independent transitions preserves the result, so induction gives a serial order. The proof assumes declared effects and resource isolation. Disjoint edits can still change a schema and the corresponding reader incompatibly. A clean merge alone supplies no semantic proof.
+- Generation, actor and checkout checks distinguish a retried slot. A stale completion could otherwise release a successor's resource. A lost acknowledgement after applying a patch requires comparing exact trees and recovering the prepared receipt.
+- A changed shared decision invalidates every relying result even if the worker edited an unrelated file. A context summary truncated to twelve paths can miss the thirteenth changed contract.
+- Classify each admitted identity once as accepted, open for retry or held. An unfinished prerequisite keeps all dependents outside the accepted set. A stopped worker alone proves neither failure cleanup nor permission to publish a subset.
+- Equal timings with one unmetered worker can hide arbitrary token overhead. A shorter follow-up can hide late regressions. Neither comparison qualifies.
+- The coordinator alone owns the target grant. A review of one worker cannot cover a subsequent sibling or target change. Recheck the combined candidate, head and base at publication.

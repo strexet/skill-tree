@@ -34,6 +34,62 @@ REVIEW_INPUTS = (RESOURCE_MAP, FLAVORS, '.skill-tree/installation/profile.json',
                  '.skill-tree/worktree-profile.json')
 
 
+def qualify_width(rows, width, count, context):
+    """Compare complete, project-attested pairs. Missing evidence never buys a slot."""
+    reject = {'qualified': False, 'reason': 'insufficient-matched-evidence'}
+    if (type(width) is not int or width not in (2, 4, 8) or count < max(3, width)
+            or not isinstance(rows, list) or not context):
+        return reject
+    pairs, receipts, settings = {}, set(), set()
+    for row in rows:
+        if not isinstance(row, dict):
+            return reject
+        if row.get('width') not in (1, width):
+            continue
+        if (row.get('kind') != 'observed' or row.get('complete') is not True
+                or row.get('context') != context or row.get('tasks') != count
+                or any(not isinstance(row.get(k), str) or not row[k].strip()
+                       for k in ('receipt', 'pair', 'model', 'review', 'base', 'cohort'))
+                or not re.fullmatch('[a-f0-9]{40}(?:[a-f0-9]{24})?', row['base'])
+                or not re.fullmatch('[a-f0-9]{64}', row['cohort'])
+                or row['receipt'] in receipts):
+            return reject
+        for key in ('tokens', 'tasks', 'findings', 'postmerge', 'horizon_days', 'width'):
+            if type(row.get(key)) is not int or row[key] < 0:
+                return reject
+        for key in ('seconds', 'review_seconds', 'resolution_seconds'):
+            if type(row.get(key)) not in (int, float) or not 0 <= row[key] < float('inf'):
+                return reject
+        if (not row['seconds'] or not row['tokens'] or not row['horizon_days']
+                or row['review'] != 'full'):
+            return reject
+        settings.add((row['model'], row['review'], row['horizon_days']))
+        receipts.add(row['receipt'])
+        pair = pairs.setdefault(row['pair'], {})
+        if row['width'] in pair:
+            return reject
+        pair[row['width']] = row
+    if len(settings) != 1 or len(pairs) < 3:
+        return reject
+    gains, overhead, durations = [], [], []
+    for pair in pairs.values():
+        if set(pair) != {1, width}:
+            return reject
+        old, new = pair[1], pair[width]
+        if any(old[key] != new[key] for key in ('base', 'cohort')):
+            return reject
+        gains.append(old['seconds'] - new['seconds'])
+        durations.append(new['seconds'])
+        overhead.append(new['tokens'] / old['tokens'] - 1)
+        if (new['seconds'] >= old['seconds'] or new['tokens'] * 5 > old['tokens'] * 6
+                or any(new[key] > old[key] for key in ('findings', 'postmerge'))):
+            return {'qualified': False, 'reason': 'observed-regression',
+                    'pair': new['pair'], 'token_overhead': overhead[-1]}
+    return {'qualified': True, 'pairs': len(pairs), 'saved_seconds': min(gains),
+            'token_overhead': max(overhead), 'seconds_range': [min(durations), max(durations)],
+            'receipts': sorted(receipts)}
+
+
 def normalized(path):
     return unicodedata.normalize('NFC', path).casefold()
 
