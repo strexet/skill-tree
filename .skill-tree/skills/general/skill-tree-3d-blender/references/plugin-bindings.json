@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "a6851592cf8600a92c2f2c27c192e0a9d5380c7f16876073a044575e9b25cf74",
+  "identity": "44228372d59ab31b81b478cda3a363043cfa9ea30efc23b378f9b73cb733e4ac",
   "operation": "skill-tree-3d-blender",
   "operations": {
     "skill-tree-2d": {
@@ -3850,7 +3850,7 @@
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
     "references/future-workflow.md": "826c37ef0ee73394fc0fa9be4863cbf8522f1fcaf55e826d7e407ac2f3f90da5",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
-    "references/object-editing.md": "9696aec16197e628e1aea38f809bb865d120ccb247735f194b2b26a2c7bd9982",
+    "references/object-editing.md": "76c094f06317de662c10fcfdffbec826e6dc9329c0acbae5d7e6b329b20d8bdd",
     "references/pending-task-format.md": "4c0c1ff62c07fbbd3c2e85320e5f74ef73ced158a0ff347c3cef22d1cd67cfa9",
     "references/pending-task-intake.md": "27690de0cad782bb71ba1a42d8d4e470cfa5644de545ccda82fc605e2870fd17",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
@@ -3878,7 +3878,7 @@
     "scripts/3d-review/evidence.py": "5ac272ec3fc1b80efb6ad033b51247c2281271ed4689b9ac1df493f855f988d9",
     "scripts/3d-review/review.py": "1038e615a9671a368387dc37462d44fee96207ca3d80f3f73807ea77102114e8",
     "scripts/3d-review/visual.py": "03495e7240539b83ad853f6bf1d971b7352ef4c7ba5994df0206f989cdc6d3c7",
-    "scripts/3d-stage-checks.py": "fb90723ab3509d777f10d5d7449561e4b1bad9c4ae7586d4c577565579db4dba",
+    "scripts/3d-stage-checks.py": "98977fde72f036f8e6ba84eaa8a9c4ae2efabba9bfc886154506116246f188e9",
     "scripts/3d-stages.py": "32d68ec28203db206a867d9aacfc80e107ecfc103af40e639f41bcddc4e33243",
     "scripts/3d-texture-snapshot.py": "8d2e0ec890ffb405ab082d7d019aba8e6ebe175f5019f1cfcf842839be236ee6",
     "scripts/3d-unity-editor.cs": "5f133c7af928c0f03edca8a97dcabe322e2638a85468eb75d054256674766b0a",

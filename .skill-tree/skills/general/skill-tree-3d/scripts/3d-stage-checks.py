@@ -1119,3 +1119,120 @@ def render_review(root, request, workshop, load):
     report.update(technical="pass" if report["presentation"] else "blocked", return_to=first,
                   native=False, recapture=first is not None, owner="unreviewed")
     return report
+
+
+def physics_playback(root, job, objects, workshop):
+    """Compare reopened scenes at aligned simulation steps against a reviewed actor map."""
+    from math import dist
+    require = workshop.require
+    for key in ('source', 'candidate', 'capture'):
+        objects.pinned(root, job.get(key), key)
+    raw = (root/job['capture']['path']).read_bytes()
+    require(workshop.sha256(raw).hexdigest() == job['capture']['sha256'], 'Refresh changed capture')
+    data = json.loads(raw)
+    require(isinstance(data, dict) and data.get('playMode') is True, 'Record actual Play Mode evidence')
+    dt, tolerance = objects.vector([job.get('dt'), job.get('tolerance')], 2, 'simulation limits')
+    require(dt > 0 and tolerance >= 0 and objects.text(job.get('version')) and objects.text(job.get('action'))
+            and all(data.get(k) == job[k] for k in ('source', 'candidate', 'version', 'dt', 'action'))
+            and job['source']['path'] != job['candidate']['path'], 'Refresh scene and simulation identity')
+    steps = job.get('steps')
+    require(isinstance(steps, list) and len(steps) >= 3 and all(type(s) is int and s >= 0 for s in steps)
+            and sorted(set(steps)) == steps, 'Specify ordered simulation steps')
+    origins, actors, consumers = (job.get(k) for k in ('origins', 'actors', 'links'))
+    require(all(isinstance(m, dict) and m and all(map(objects.text, m)) for m in (origins, actors, consumers))
+            and all(map(objects.text, consumers.values())), 'Review rigs and consumers')
+    for pos in origins.values():
+        objects.vector(pos, 3, 'origin')
+    for actor in actors.values():
+        require(isinstance(actor, dict) and objects.text(actor.get('from')) and actor['from'] in origins,
+                'Identify the original rig')
+        objects.vector(actor.get('root'), 3, 'placement')
+    added, removed = actors.keys()-origins.keys(), origins.keys()-actors.keys()
+    moved = {k for k in origins.keys() & actors.keys() if origins[k] != actors[k]['root']}
+    action = job['action']
+    require(all(actors[k]['from'] == k for k in origins.keys() & actors.keys())
+            and (len(added), len(removed)) == {'move': (0, 0), 'rearrange': (0, 0), 'copy': (1, 0),
+                'delete': (0, 1), 'replace': (1, 1)}.get(action)
+            and (len(moved) >= 2 if action == 'rearrange' else len(moved) == int(action == 'move')),
+            'Reconcile the edit and surviving actors')
+
+    def frames(run, role):
+        require(isinstance(run, dict) and run.get('scene') == job[role], 'Refresh reopened scene identity')
+        rows = run.get('frames')
+        require(isinstance(rows, list) and all(isinstance(row, dict) and type(row.get('step')) is int
+                for row in rows) and [r['step'] for r in rows] == steps, 'Match simulation steps')
+        for row in rows:
+            require(all(isinstance(row.get(k), dict) for k in ('links', 'rigs', 'unrelated')),
+                    'Capture links, actors and unchanged neighbors')
+        return rows
+
+    before = frames(data.get('before'), 'source')
+    restored = frames(data.get('restored'), 'source')
+    require(isinstance(data.get('trials'), list) and len(data['trials']) >= 2, 'Repeat Play Mode playback')
+    trials = [frames(run, 'candidate') for run in data['trials']]
+    issues, maximum = [], 0.
+    positions = ('root', 'limb', 'attachment')
+    bindings = ('joint', 'link', 'target')
+    for i, original in enumerate(before):
+        require(original['rigs'].keys() == origins.keys() and original['links'].keys() == consumers.keys()
+                and original['unrelated'] and all(map(objects.text, original['links'].values())),
+                'Capture the entire baseline')
+        for k, body in original['rigs'].items():
+            require(isinstance(body, dict) and all(objects.text(body.get(f)) and body[f] != 'null' for f in bindings)
+                    and body.get('contact') is True, 'Establish constrained rigs and stable support')
+            for field in positions:
+                objects.vector(body.get(field), 3, field)
+            require(dist(body['root'], origins[k]) <= tolerance, 'Check original root placement')
+        for run, row in [('restore', restored[i]), *[(str(j), rows[i]) for j, rows in enumerate(trials)]]:
+            restore = run == 'restore'
+
+            def issue(name, field):
+                issues.append(dict(run=run, object=name, step=steps[i], field=field))
+
+            def compare(name, field, actual, expected):
+                nonlocal maximum
+                if actual is None:
+                    issue(name, field)
+                    return
+                error = dist(objects.vector(actual, 3, field), expected)
+                maximum = max(maximum, error)
+                if error > tolerance:
+                    issue(name, field)
+
+            for field, expected in [('links', original['links'] if restore else consumers),
+                                    ('unrelated', original['unrelated'])]:
+                for name in sorted(row[field].keys() | expected.keys()):
+                    if name not in expected or name not in row[field]:
+                        issue(name, field)
+                    elif field == 'links':
+                        if row[field][name] != expected[name]:
+                            issue(name, field)
+                    else:
+                        compare(name, field, row[field][name], objects.vector(expected[name], 3, field))
+            expected = origins if restore else actors
+            for name in sorted(row['rigs'].keys() | expected.keys()):
+                body = row['rigs'].get(name)
+                if name not in expected or not isinstance(body, dict):
+                    issue(name, 'rig')
+                    continue
+                ref = original['rigs'][name if restore else actors[name]['from']]
+                for field in bindings:
+                    if body.get(field) != ref[field]:
+                        issue(name, field)
+                if body.get('contact') is not True:
+                    issue(name, 'contact')
+                for field in positions:
+                    value = ref[field] if restore or field != 'root' else actors[name]['root']
+                    compare(name, field, body.get(field), value)
+                    if not restore and run != '0':
+                        first = trials[0][i]['rigs'].get(name)
+                        if isinstance(first, dict) and first.get(field) is not None:
+                            compare(name, 'repeat-'+field, body.get(field), first[field])
+    for name in origins:
+        require(any(row['rigs'][name]['limb'] != before[0]['rigs'][name]['limb'] for row in before[1:]),
+                'Capture animated limb motion')
+    return dict(verified=not issues, issues=issues, action=action, version=data['version'], steps=steps,
+                capture=job['capture'], trials=len(trials), maxDrift=maximum, tolerance=tolerance, promoted=False)
+
+
+OBJECT_OPERATIONS['physics'] = physics_playback

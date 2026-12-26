@@ -169,3 +169,13 @@ Use the 3D objects command with `step=sweep`, pinned `scene` and `capture` files
 Use zero error only for linear translation. For a rotating limb, track a fixed box proxy at the tip and bound the arc deviation. Leave the bound absent for unknown deformation or mark `gap=true`. Inspect `gaps` even if another segment proves a hit. Subdivide uncertain intervals with fresh host observations. Reopen the repaired scene and recapture before checking again.
 
 For linear motion the report gives contact entry, exit, duration and peak separation depth. Penetration above tolerance overrides support permission. For bounded curves each segment reports outer entry and exit, inner limits in `firstUpper` and `lastLower`, and an error radius for peak depth. Treat duration as an upper bound. The checks cover only the declared proxy geometry.
+
+## Verify Unity playback
+
+Save each candidate with the Unity scene adapter and reopen the saved file in an isolated matching Editor. Use Play Mode with identical starting conditions and simulation steps. Record the original, two or more candidate runs and the restored original. Keep the Editor logs private.
+
+Call the 3D objects command with `step=physics`. Pin `source`, `candidate` and `capture`. Supply the edit `action`, Editor `version`, fixed `dt` in seconds, ordered `steps` after warmup and a distance `tolerance` in meters. Provide the original world root positions in `origins` by rig name. In `actors`, map each surviving name to the original rig in `from` and the planned world position in `root`. Supply expected consumer targets in `links` including an explicit string for a cleared link.
+
+The JSON capture repeats the scene pins, action, version and time step. Include `playMode=true`, runs in `before`, `trials` and `restored`, and the reopened `scene` pin and ordered `frames` per run. Each frame has a `step`, observed `links`, `unrelated` neighbor positions and named `rigs`. For each rig record the world `root`, local `limb` and `attachment` positions, joint endpoint in `joint`, animation path in `target`, referenced limb in `link` and measured boolean support `contact`.
+
+Choose at least three samples with visible limb motion, fixed roots and expected support. Review every issue by run, object, step and field. The report checks sampled values. Verify the capture method and contact events in the host before accepting playback.
