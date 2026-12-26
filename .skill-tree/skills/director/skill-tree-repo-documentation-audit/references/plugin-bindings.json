@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "1c618241c2b81bfb8a1f809e61940b255e0e491f1eef3b68939da29eb212c50b",
+  "identity": "597e72a465c4e86eb2f0d301125174b149a1892794511a64d82e5b7dd6261277",
   "operation": "skill-tree-repo-documentation-audit",
   "operations": {
     "skill-tree-2d": {
@@ -3849,7 +3849,7 @@
     "references/pending-task-format.md": "4c0c1ff62c07fbbd3c2e85320e5f74ef73ced158a0ff347c3cef22d1cd67cfa9",
     "references/pending-task-intake.md": "27690de0cad782bb71ba1a42d8d4e470cfa5644de545ccda82fc605e2870fd17",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    "references/project-profile.md": "a16995590e36d6d5555ae15b6aeafd9c8962d7d2851d37a42850ac4f3941eb9b",
+    "references/project-profile.md": "cd2cdd730ee9ed02ea950807f51cf033b6016ac08e7a7277de389ed20805380a",
     "references/repository-discovery-checklist.md": "a112230c076fea515c437e3e7407c575ee6690d772eaa28e68f80c720c7a621c",
     "references/run-workspaces.md": "ec566621f77a7d5f6ecc4f9aca14400efe2e256bfff6b738cb86bdd90513a2c8",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",

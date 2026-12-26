@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "composer_version": "1.0.0",
-  "release_version": "1.0.10",
+  "release_version": "1.1.0",
   "flavors": {
     "general": {
       "sections": "domains/general/sections.json",

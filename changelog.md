@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (2026-12-26)
+
+- Full Cycle now plans independent work for groups of three or more tasks. It can select two, four or eight workers when matched project measurements establish time savings, at most 20 percent token overhead and no increase in confirmed findings. Missing evidence keeps execution sequential. Full review remains in place.
+- Status and What's next show blockers, shared files, estimates and Pending suggestions. Owners can reconfirm or close eligible clarification sessions.
+- Owners can retarget an active run with explicit approval. The workflow rechecks the target, publication rights and evidence of delivery before continuing or cleaning up.
 
 - Claude Code installations receive owned role agents in `.claude/agents`: reviewer, critic, resolver, final-reviewer, arbiter and planner receive only Read, Grep, Glob and Bash, and the agent rules keep the six review and decision role agents read-only, while worker and controller keep project tools without desktop app servers. Every role stays on Opus 5.5 with high effort. Role models come from one catalog, `.skill-tree/config/claude-models.json`, so a new model version or family name needs one catalog edit and an update; an inconsistent catalog stops the installation with an explicit error. Verify reports edited or missing role agents, updates replace and retire owned agents, and a user file with the same name stops the installation.
 
