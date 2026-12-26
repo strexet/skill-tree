@@ -998,3 +998,76 @@ def scene_study(root, request, objects, workshop):
 
 
 OBJECT_OPERATIONS['study'] = scene_study
+
+
+def movement(root, workshop, request, resolve):
+    """Review supplied target-specific playback observations without advancing a stage."""
+    require = workshop.require
+    def seconds(value):
+        try:
+            return Fraction(str(value))
+        except (ZeroDivisionError, ValueError) as error:
+            raise ValueError("Invalid playback time") from error
+
+    clips, previous = request.get("clips"), request.get("previous", {})
+    captures = request.get("captures")
+    require(isinstance(clips, dict) and clips and isinstance(previous, dict), "Select clip revisions")
+    require(captures is None or named_map(captures, clips), "Incomplete clip coverage")
+    revisions, expectations = {}, {}
+    for key, clip in clips.items():
+        require(key.strip() and verified_pin(root, workshop, clip["source"]), "Missing clip source")
+        require(isinstance(clip["subject"], str) and clip["subject"].strip(), "Name the character")
+        cues = {}
+        if "brief" in clip:
+            brief = resolve(clip["brief"])
+            require(brief["selection"]["subject"]["id"] == clip["subject"], "Wrong movement subject")
+            cues = {k: row["value"] for k, row in brief["motion"].items()}
+        expectations[key] = cues
+        revisions[key] = workshop.digest([key, clip, cues])
+        targets, samples = clip["targets"], clip["samples"]
+        require(named_map(targets, ("authored", "imported")), "Supply both target mappings")
+        require(isinstance(samples, list) and samples, "Choose timed phases")
+        if captures is not None:
+            require(named_map(captures[key], targets), "Missing authored or imported capture")
+        for host, rig in targets.items():
+            require(isinstance(rig, dict) and rig and all(isinstance(v, str) and v.strip() for v in rig.values())
+                    and len({v.strip().casefold() for v in rig.values()}) == len(rig), "Ambiguous target mapping")
+            actual = None
+            if captures is not None:
+                pin = captures[key][host]
+                require(verified_pin(root, workshop, pin), "Stale playback capture")
+                data = workshop.read_record(workshop.rooted(root, pin["path"]), "playback")
+                require(data["host"] == host and data["clip"] == key and data["revision"] == revisions[key],
+                        "Wrong playback revision, clip or target")
+                actual = data["samples"]
+                require(isinstance(actual, list) and len(actual) == len(samples), "Incomplete phase evidence")
+            prior = -1
+            for i, phase in enumerate(samples):
+                time = seconds(phase["time"])
+                require(time > prior and time >= 0 and isinstance(phase["phase"], str) and phase["phase"].strip(),
+                        "Select ordered nonnegative phase times")
+                prior = time
+                contacts = phase["contacts"]
+                require(isinstance(contacts, list) and len(set(contacts)) == len(contacts) and
+                        set(contacts) <= rig.keys(), "Missing contact mapping")
+                grip = cues.get("grip", phase.get("grip"))
+                anchor = None
+                if phase.get("prop"):
+                    require(grip in ("left", "right") and grip + "-hand" in rig,
+                            "Resolve grip and prop anchor mapping")
+                    require(phase.get("grip", grip) == grip, "Conflicting grip constraint")
+                    anchor = rig[grip + "-hand"]
+                if "gait" in cues:
+                    require({"left-foot", "right-foot"} <= rig.keys(), "Resolve the anatomical gait mapping")
+                if actual is None:
+                    continue
+                row = actual[i]
+                require(row["phase"] == phase["phase"] and seconds(row["time"]) == time,
+                        "Wrong playback phase or time")
+                require(row.get("observed") == cues and row["contacts"] == [rig[k] for k in contacts],
+                        f"Check movement and contacts for {host} {key} at {time}")
+                require(row.get("prop") == phase.get("prop") and row.get("anchor") == anchor,
+                        f"Wrong prop anchor for {host} {key} at {time}")
+    reopen = sorted(k for k in previous.keys() | revisions.keys() if previous.get(k) != revisions.get(k))
+    return dict(status="planned" if captures is None else "checked", revisions=revisions,
+                expectations=expectations, reopen=reopen, native=False)
