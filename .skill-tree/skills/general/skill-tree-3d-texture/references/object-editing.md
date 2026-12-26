@@ -179,3 +179,11 @@ Call the 3D objects command with `step=physics`. Pin `source`, `candidate` and `
 The JSON capture repeats the scene pins, action, version and time step. Include `playMode=true`, runs in `before`, `trials` and `restored`, and the reopened `scene` pin and ordered `frames` per run. Each frame has a `step`, observed `links`, `unrelated` neighbor positions and named `rigs`. For each rig record the world `root`, local `limb` and `attachment` positions, joint endpoint in `joint`, animation path in `target`, referenced limb in `link` and measured boolean support `contact`.
 
 Choose at least three samples with visible limb motion, fixed roots and expected support. Review every issue by run, object, step and field. The report checks sampled values. Verify the capture method and contact events in the host before accepting playback.
+
+## Reveal hidden detail in 2D
+
+Use `step=reveal` with a single move `intent` and top left pixel anchors. Pin the full clean background `plate`, binary `foreground` with all opaque occluders, writable `allow` and optional `lock` masks. Supply the complete local alpha `silhouette` at subject size. Keep the foreground above the old and new positions.
+
+Inspect the returned local maps for `observed`, `recovered`, `inferred` and `unresolved` samples. A source pixel behind an occluder needs recovery only when visible at the destination. For a retained `layer`, include the subject `id`, source `revision` and aligned local RGBA `image` pin. The visible composite must match. Mixed edges require the original layer.
+
+Use the same fields under `reference` for an aligned donor or `inference` for a proposed fill. Request explicit approval for the reference or consent to infer only the exposed gaps. Bind `approval` or `consent` to the SHA-256 of the current request without either authorization field. Use compact sorted JSON with ASCII escapes. A digest identifies the request. Only an owner decision grants permission. Never submit unresolved pixels for application. Review the pinned maps and candidate together before using the existing apply, cancel or rollback command.
