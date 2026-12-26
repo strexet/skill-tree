@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "612a1e03aaf720c3a1da3f3e5b460b9678a871f732bebf50f2499a038cef640e",
+  "identity": "57bc7deeed12a6d9eb7ef8e4416488a0c692e351e489e467fdb82c69a837c904",
   "operation": "skill-tree-2d-create",
   "operations": {
     "skill-tree-2d": {
@@ -3845,7 +3845,7 @@
     "references/2d-workflow.md": "82918b5df9b9aa726ea76085e1a73e813f14a61e328a8f27e263712fcb3fdb5c",
     "references/decision-governance.md": "c6017e08eea80d63fd7a416887fe01638f9b3a4fca546d1d1f2fffecc183ea13",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
-    "references/object-editing.md": "1babf27342640eefef3a135752b76a277a72b795d9ffa242bf64b2f5f9415840",
+    "references/object-editing.md": "9696aec16197e628e1aea38f809bb865d120ccb247735f194b2b26a2c7bd9982",
     "references/pending-task-intake.md": "27690de0cad782bb71ba1a42d8d4e470cfa5644de545ccda82fc605e2870fd17",
     "references/project-profile.md": "63f78325671d62f8565f128827caff7d4a944154667a8798bd55b6be74a6a547",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",

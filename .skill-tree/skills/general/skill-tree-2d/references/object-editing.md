@@ -161,3 +161,11 @@ Send `step=lighting` through either objects command. For `original`, `reference`
 Set `anchor` to the new contact point in pixels. Provide four `zones` as left, top, width and height in pixels. Mark visible ground under the previous shadow in `source`, the new footprint edge in `contact`, the shadow on the receiving surface in `cast` and a matched unshadowed surface in `neighbor`. Keep object faces out of all four regions.
 
 Review the measured luma and warnings. Default cues include a 0.06 luma shift at contact or on the ground, 30 degrees of cast drift and changes in shadow spread or normalized edge contrast. Texture and shape can affect the softness estimates. Mixed light, stylized plates, color differences, transparency and weak casts need visual review. Rerender missing references before comparison. The report never edits the plates or grants approval.
+
+## Inspect swept 3D motion
+
+Use the 3D objects command with `step=sweep`, pinned `scene` and `capture` files, a nonnegative penetration `tolerance` in meters and an optional `support` list of allowed name pairs. The capture JSON repeats the exact scene pin and supplies the time `interval` in seconds, boolean `loop`, named `bodies` and ordered `samples`. For each body supply `shape=box` and three fixed world axis half extents in `half`. For each sample supply `time`, world `centers` by name and an `error` bound per participant in meters for the next segment. Include both endpoints and the closing segment for loops.
+
+Use zero error only for linear translation. For a rotating limb, track a fixed box proxy at the tip and bound the arc deviation. Leave the bound absent for unknown deformation or mark `gap=true`. Inspect `gaps` even if another segment proves a hit. Subdivide uncertain intervals with fresh host observations. Reopen the repaired scene and recapture before checking again.
+
+For linear motion the report gives contact entry, exit, duration and peak separation depth. Penetration above tolerance overrides support permission. For bounded curves each segment reports outer entry and exit, inner limits in `firstUpper` and `lastLower`, and an error radius for peak depth. Treat duration as an upper bound. The checks cover only the declared proxy geometry.

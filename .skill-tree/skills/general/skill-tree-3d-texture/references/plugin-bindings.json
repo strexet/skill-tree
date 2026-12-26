@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "a12ad6aa0e08bf6caa417b993811b6e27c85c354c2d20d8f035faaee41afc51e",
+  "identity": "5b6229ea1a70474ba22f6f60012a210b2bfd0afbe3ae090b8a65a49431d004e4",
   "operation": "skill-tree-3d-texture",
   "operations": {
     "skill-tree-2d": {
@@ -3850,7 +3850,7 @@
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
     "references/future-workflow.md": "826c37ef0ee73394fc0fa9be4863cbf8522f1fcaf55e826d7e407ac2f3f90da5",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
-    "references/object-editing.md": "1babf27342640eefef3a135752b76a277a72b795d9ffa242bf64b2f5f9415840",
+    "references/object-editing.md": "9696aec16197e628e1aea38f809bb865d120ccb247735f194b2b26a2c7bd9982",
     "references/pending-task-format.md": "4c0c1ff62c07fbbd3c2e85320e5f74ef73ced158a0ff347c3cef22d1cd67cfa9",
     "references/pending-task-intake.md": "27690de0cad782bb71ba1a42d8d4e470cfa5644de545ccda82fc605e2870fd17",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
@@ -3881,7 +3881,7 @@
     "scripts/3d-stages.py": "32d68ec28203db206a867d9aacfc80e107ecfc103af40e639f41bcddc4e33243",
     "scripts/3d-texture-snapshot.py": "8d2e0ec890ffb405ab082d7d019aba8e6ebe175f5019f1cfcf842839be236ee6",
     "scripts/3d-unity-editor.cs": "5f133c7af928c0f03edca8a97dcabe322e2638a85468eb75d054256674766b0a",
-    "scripts/3d-validation-rules.py": "cf5f7890608a890033c7b2ca5e6ce8aa566661d2cb63acb7e0ec0a2c0b7b9c28",
+    "scripts/3d-validation-rules.py": "c4b811479ef613bb9f2cecd994bde02e60b97b5d686004c9bcbdd7743757ec29",
     "scripts/3d-workshop.py": "cbb5dda1dc15552f03c45e9ee7b0cda77d01ef3d9dcfe439302a0c307d2f20d8",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
