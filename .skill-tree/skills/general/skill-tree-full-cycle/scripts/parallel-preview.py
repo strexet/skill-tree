@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Suggest parallel Ready tasks using recorded project scope and validation."""
 import argparse
+from bisect import bisect_left
 import importlib.util
 import json
 from pathlib import Path
@@ -358,6 +359,35 @@ def decide(store, state, tasks, roots):
         return dict(serial, reason='unverified-policy-or-scope')
 
 
+def matching_paths(first, second):
+    # Match exact paths, ancestors and descendants. Preserve the declared order,
+    # including aliases, without comparing every pair of generated files.
+    if not first or not second:
+        return
+    if len(first)*len(second) < 256:
+        for a in first:
+            for b in second:
+                if overlap(a, b):
+                    yield a, b
+        return
+    by_name = {}
+    for i, path in enumerate(second):
+        by_name.setdefault(normalized(path), []).append(i)
+    names = sorted(by_name)
+    for path in first:
+        key = normalized(path)
+        matches = list(by_name.get(key, ()))
+        for i, char in enumerate(key):
+            if char == '/':
+                matches.extend(by_name.get(key[:i], ()))
+        i = bisect_left(names, key + '/')
+        while i < len(names) and names[i].startswith(key + '/'):
+            matches.extend(by_name[names[i]])
+            i += 1
+        for index in sorted(matches):
+            yield path, second[index]
+
+
 def conflicts(left, right):
     left_writes, right_writes = writes(left), writes(right)
     left_reads = sorted(set(left['check_inputs'] + left['prerequisite_inputs']))
@@ -369,12 +399,10 @@ def conflicts(left, right):
     ]
     reasons = []
     for kind, first, second in groups:
-        for a in first:
-            for b in second:
-                if kind == 'write-overlap' and a == b and separate_sections(left, right, a):
-                    continue
-                if overlap(a, b):
-                    reasons.append({'kind': kind, 'task_id': right['id'], 'paths': [a, b]})
+        for a, b in matching_paths(first, second):
+            if kind == 'write-overlap' and a == b and separate_sections(left, right, a):
+                continue
+            reasons.append({'kind': kind, 'task_id': right['id'], 'paths': [a, b]})
     for resource in sorted(set(left['exclusive_resources']) & set(right['exclusive_resources'])):
         reasons.append({'kind': 'exclusive-resource', 'task_id': right['id'], 'resource': resource})
     return reasons
@@ -534,6 +562,100 @@ def completed_review_scope(store, run, outcome, view, checkout, outputs):
     return scope, task
 
 
+def schedule(store, roots, decision):
+    """Describe historical elapsed ranges, never a promised completion time."""
+    samples = {}
+    if roots:
+        for path in (store.base / 'history/runs').glob('run-wr-*.json'):
+            try:
+                if path.is_symlink():
+                    continue
+                run = json.loads(path.read_bytes())
+                if (run.get('phase') != 'completed' or run.get('full_cycle_wave')
+                        or len(run['snapshot']) != len(roots)
+                        or set(run['snapshot']) != set(run['completed_ids'])
+                        or not workflow.valid_id(run['id'], 'WR')):
+                    continue
+                seconds = workflow.timeline_interval(run['started_at'], run['finished_at'])['seconds']
+                if seconds:
+                    samples[run['id']] = seconds
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                continue
+    return {'basis': 'same-size completed controllers, including waits',
+            'sequential_seconds': [min(samples.values()), max(samples.values())] if samples else None,
+            'analog_run_ids': sorted(samples),
+            'parallel_seconds': {width: row['seconds_range']
+                                 for width, row in decision.get('comparisons', {}).items()
+                                 if row['qualified']}}
+
+
+def session_report(store, roots, tasks):
+    rows = []
+    by_id = {t['id']: t for t in tasks}
+    for path in sorted((store.base / 'clarifications').glob('cl-*.json')):
+        record = workflow.clarification_read(store, 'CL-' + path.stem[3:])
+        selected = sorted(set(record['task_ids']) & set(roots))
+        if not selected or record['state'] == 'cancelled':
+            continue
+        drift = any(workflow.clarification_fingerprints(workflow.clarification_baselines([by_id[tid]]))[tid]
+                    != record['semantic_fingerprints'][tid] for tid in selected)
+        stale = drift or bool(workflow.clarification_stale_facts(store, record))
+        if record['state'] == 'complete' and not stale and workflow.clarification_acceptance_current(store, record):
+            continue
+        age = workflow.timeline_interval(record.get('updated_at', record['created_at']), workflow.now())['seconds']
+        questions = sorted(key for key in record['questions'] if not record['answers'].get(key, {}).get('valid'))
+        rows.append({'id': record['id'], 'task_ids': record['task_ids'], 'state': record['state'],
+                     'age_hours': int(age // 3600) if age is not None else None,
+                     'stale': stale or record['state'] == 'complete',
+                     'unresolved': questions, 'next': 'clarify-resume' if stale else record['next_action'],
+                     'guard': {'session_id': record['id'], 'expected_source_hash': workflow.file_hash(store.future),
+                               'expected_session_hash': record['session_hash'],
+                               'expected_session_revision': record['revision']}})
+    return {'sessions': rows, 'count': len(rows), 'stale_count': sum(r['stale'] for r in rows)}
+
+
+def processing_advice(store, tasks, paths):
+    pending = {t['id']: t for t in tasks if t['queue'] == 'Pending Queue'}
+    result = {'action': 'suggest' if pending else 'none', 'ids': list(pending),
+              'tentative': {tid: sorted(path for path in paths if path in task['body'])
+                            for tid, task in pending.items()}}
+    try:
+        ids = policy(store.root).get('pending_ids')
+        if (isinstance(ids, list) and ids and all(isinstance(tid, str) and tid in pending
+                and pending[tid]['relation']=='main' and not pending[tid].get('related_task_id')
+                and not pending[tid].get('root_task_id') for tid in ids) and len(ids) == len(set(ids))):
+            result.update(action='process-queue-only', request={'selectors': ids,
+                          'expected_source_hash': workflow.file_hash(store.future),
+                          'process_ahead': workflow.file_hash(store.root / POLICY)})
+    except (ValueError, TypeError, OSError):
+        result['policy'] = 'unverified'
+    return result
+
+
+def availability(store, state, tasks, selected, deferred):
+    holds, paths = {}, {}
+    ids = {item['id'] for item in selected + deferred}
+    roots = [t['id'] for t in sorted(tasks, key=lambda t: -t['priority']) if t['id'] in ids]
+    for item in selected + deferred:
+        for path in writes(item):
+            paths.setdefault(path, set()).add(item['id'])
+        for reason in item['reasons']:
+            group = holds.setdefault(reason['kind'], {'task_ids': set(), 'blocker_ids': set()})
+            group['task_ids'].add(item['id'])
+            group['blocker_ids'].update(reason.get('pending_ids', []))
+            group['blocker_ids'].update(reason[k] for k in ('task_id', 'run_id', 'resource') if reason.get(k))
+    summary = {k: {'count': len(v['task_ids']), **{name: sorted(values) for name, values in v.items()}}
+               for k, v in sorted(holds.items())}
+    decision = decide(store, state, tasks, roots)
+    hotspots = [{'path': path, 'task_ids': sorted(tids), 'count': len(tids),
+                 'suggestion': 'Inspect section ownership and validation readers before declaring mergeable'}
+                for path, tids in sorted(paths.items(), key=lambda pair: (-len(pair[1]), pair[0])) if len(tids)>1]
+    return {'immediate_ids': [item['id'] for item in selected], 'held_count': len(deferred),
+            'holds': summary, 'hotspots': hotspots[:10], 'hotspot_count': len(hotspots), 'decision': decision,
+            'schedule': schedule(store, roots, decision), 'clarifications': session_report(store, roots, tasks),
+            'pending': processing_advice(store, tasks, paths)}
+
+
 def snapshot(store):
     if any((store.base / name).exists() for name in ('.writer-lock', '.transaction.json')):
         raise ValueError('Queue writer or recovery in progress. Retry the preview after reconciliation.')
@@ -544,6 +666,7 @@ def snapshot(store):
         'queue_sha256': workflow.file_hash(store.future), 'state_sha256': workflow.file_hash(store.state),
         'outcomes_sha256': workflow.file_hash(store.owned(workflow.OUTCOME_LEDGER)),
         'navigation_sha256': workflow.file_hash(store.owned(workflow.NAVIGATION)),
+        'parallel_policy': workflow.file_hash(store.root / POLICY),
         'source_inputs': {name: workflow.file_hash(root / name) for name in REVIEW_INPUTS},
     }
 
@@ -623,9 +746,16 @@ def preview(store, workers, selectors=(), *, declared_resources=None):
         active[task_id] = scope
     has_clarifications = any((store.base / 'clarifications').glob('*.json'))
     selected, deferred = [], []
+    try:
+        config = policy(store.root)
+    except (ValueError, OSError):
+        config = {}
     for task in candidates:
         item = describe(store, task, outputs, resources, declared_resources.get(task['id'], ()))
+        sections_for(store, item, config)
         reasons = item['reasons']
+        if any(overlap(a,b) for a in writes(item) for b in [POLICY,*config.get('shared_inputs',[])]):
+            reasons.append({'kind': 'shared-decision-input'})
         task_id = item['id']
         for condition in task.get('external_prerequisites',[]):
             reasons.append({'kind':'external-prerequisite',**condition})
@@ -664,8 +794,9 @@ def preview(store, workers, selectors=(), *, declared_resources=None):
             reasons.append({'kind': 'worker-limit', 'workers': workers})
         (deferred if reasons else selected).append(item)
     for item in deferred:
+        seen = {workflow.dump(reason) for reason in item['reasons']}
         for other in selected:
-            item['reasons'].extend(reason for reason in conflicts(item, other) if reason not in item['reasons'])
+            item['reasons'].extend(reason for reason in conflicts(item, other) if workflow.dump(reason) not in seen)
     combined = [check for item in selected for check in item['checks']]
     manifests = {}
     for item in selected:
@@ -682,10 +813,11 @@ def preview(store, workers, selectors=(), *, declared_resources=None):
         raise ValueError('Controller review validation inputs changed during preview. Retry.') from error
     if controller_review_inputs(store, state, reviewing)[0] != review_inputs:
         raise ValueError('Controller review proof changed during preview. Retry.')
+    report = availability(store, state, tasks, selected, deferred)
     if snapshot(store) != before:
         raise ValueError('Queue or source planning inputs changed during preview. Retry.')
     return {
-        'snapshot': before, 'workers': workers, 'selected_ids': [item['id'] for item in selected],
+        'parallel': report, 'snapshot': before, 'workers': workers, 'selected_ids': [item['id'] for item in selected],
         'selected': selected, 'deferred': deferred,
         'after_merge': {
             'checks': combined, 'regenerate_packages_for': regeneration,

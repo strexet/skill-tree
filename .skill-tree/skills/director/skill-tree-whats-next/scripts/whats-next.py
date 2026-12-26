@@ -268,6 +268,7 @@ def inspect(project, *, run_id=None, orchestration_id=None, full=False, selected
     if result['view'] == 'future' or full or selected:
         result['future'] = future_view(tasks, state, completed, full=full, selected=selected, names=names)
     result['role_profiles'] = role_profiles(store.root)
+    result['parallel'] = workflow.parallel_status(store)
     if (workflow.file_hash(store.future) != snapshot['source_hash']
             or workflow.file_hash(store.state) != snapshot['index_hash']):
         raise workflow.WorkflowError('The canonical queue changed during inspection; read the current state again')
