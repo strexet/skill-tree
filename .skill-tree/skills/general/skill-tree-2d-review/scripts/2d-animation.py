@@ -291,6 +291,8 @@ def produce(root, request, router, load, sources):
     images, findings, provider = modules
     session = reopen(root, request.get("session"), router, sources)
     spec = session["session"]["timeline"]
+    if request.get("action") == "sprites":
+        return load("2d-export").export(root, request, session, router, load, sources)
     if request.get("action") == "phases":
         return phase_sheet(root, request, session, router, load, modules, sources)
     jobs = schedule(spec, session["animation"], request.get("method", "keys"), sources)
