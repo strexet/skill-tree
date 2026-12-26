@@ -104,6 +104,8 @@ def export(root, request, session, router, load, sources):
     verify = request.get("verify", False)
     sources.require(type(verify) is bool and (folder.is_dir() if verify else not folder.exists()),
                     "Verify an existing export or choose a new directory")
+    if request.get("action") == "media":
+        return media(root, request, session, router, load, sources, folder, verify)
     manifest, samples, profile = reviewed(root, request, session, router, load, sources)
     atlas = layout(manifest, samples, request.get("pivot"), images, sources)
     if verify:
@@ -125,3 +127,80 @@ def export(root, request, session, router, load, sources):
             stage.rename(folder)
     return dict(manifest=sources.file_pin(root, (folder/"manifest.json").relative_to(root).as_posix(), "export"),
                 exposures=len(manifest["frames"]), drawings=len(samples), verified=True)
+
+
+def media_tools(fmt, images, sources, verify):
+    import shutil
+    sources.require(fmt in ("gif", "mp4"), "Choose GIF or lossless RGB MP4")
+    for tool in ("ffmpeg", "ffprobe"):
+        sources.require(shutil.which(tool), f"{tool} unavailable")
+    encoder = "gif" if fmt == "gif" else "libx264rgb"
+    if not verify:
+        listing = images.run_decoder(["ffmpeg", "-v", "error", "-encoders"], b"", "encoder inventory")
+        sources.require(any(line.split()[1:2] == [encoder.encode()] for line in listing.splitlines()),
+                        f"{encoder} encoder unavailable")
+    return encoder
+
+
+def media(root, request, session, router, load, sources, folder, verify):
+    require = sources.require
+    images = load("2d-images")
+    fmt, alpha = request.get("format"), request.get("alpha")
+    require(request.keys() <= {"session", "action", "author", "packet", "order", "sequence", "visual",
+            "output", "format", "alpha", "verify", "clip"}, "Unsupported media setting. Keep the reviewed rate and codec.")
+    encoder = media_tools(fmt, images, sources, verify)
+    require(type(alpha) is bool and not (alpha and fmt == "mp4"), "MP4 has no alpha. Select an opaque source or GIF.")
+    manifest, drawings, profile = reviewed(root, request, session, router, load, sources)
+    require(not profile, "Use reviewed untagged RGB inputs to avoid losing the color profile")
+    frames, rate = manifest["frames"], Fraction(manifest["rate"])
+    require(len(frames)*len(drawings[0]) <= 128*1024*1024, "Split a large media export")
+    require(all(alpha or rgba[3::4] == b"\xff"*(len(rgba)//4) for rgba in drawings),
+            "Preserve source alpha or provide an approved opaque sequence")
+    w, h = manifest["canvas"]
+    if fmt == "gif":
+        require(2 <= 100/rate <= 65535 and (100/rate).denominator == 1,
+                "GIF requires an exact delay of at least two centiseconds")
+        colors = set()
+        for data in drawings:
+            for i in range(0, len(data), 4):
+                require(data[i+3] in (0, 255), "GIF supports binary alpha only")
+                if data[i+3]:
+                    colors.add(data[i:i+3])
+                    require(len(colors) <= 255, "GIF requires at most 255 visible colors for lossless export")
+        args = ["-filter_complex", "split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse=dither=none",
+                "-gifflags", "-offsetting-transdiff", "-loop", "0" if manifest["loop"] else "-1"]
+    else:
+        args = ["-crf", "0", "-preset", "ultrafast", "-pix_fmt", "rgb24", "-movflags", "faststart",
+                "-video_track_timescale", str(rate.numerator)]
+    name = "animation." + fmt
+    manifest.update(codec=encoder, format=fmt, alpha=alpha, color="untagged RGB", file=name,
+                    tolerance=dict(visible_rgb=0, alpha=0, seconds=0), unique_images=len(set(drawings)))
+    for drawing in manifest["drawings"]:
+        del drawing["file"]
+
+    def inspect(path):
+        raw = images.bounded_bytes(path/name, "media")
+        load("2d-playback").verify_media(raw, manifest, drawings, images, sources)
+        manifest["sha256"] = sources.digest(raw)
+        if verify:
+            require((path/"manifest.json").read_bytes() == sources.record_content(manifest),
+                    "Changed media or exposure manifest")
+        else:
+            sources.publish_record(path/"manifest.json", manifest)
+
+    if verify:
+        inspect(folder)
+    else:
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
+            stage = Path(tmp)/"media"
+            stage.mkdir()
+            cmd = ["ffmpeg", "-v", "error", "-nostdin", "-f", "rawvideo", "-pix_fmt", "rgba",
+                   "-s", f"{w}x{h}", "-framerate", str(rate), "-i", "pipe:0", "-an", "-c:v", encoder,
+                   "-threads", "1", *args, str(stage/name)]
+            images.run_decoder(cmd, b"".join(drawings[i] for i in frames), "animation encoding")
+            inspect(stage)
+            require(not folder.exists(), "Export destination changed")
+            stage.rename(folder)
+    return dict(verified=True, drawings=len(drawings), exposures=len(frames), unique_images=manifest["unique_images"],
+                manifest=sources.file_pin(root, (folder/"manifest.json").relative_to(root).as_posix(), "media"))

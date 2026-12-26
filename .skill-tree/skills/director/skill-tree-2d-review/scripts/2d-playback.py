@@ -165,3 +165,35 @@ def review_revision(root, directory, source, revision, visual, router, load, sou
         request["visual"] = visual
     result = load("2d-tracks").inspect(root, request, router, load, sources)
     return request, result
+
+
+def verify_media(raw, manifest, drawings, images, sources):
+    """Check all delivered exposures against the reviewed source, including both sides of a loop."""
+    require = sources.require
+    fmt = manifest["format"]
+    args = ["-protocol_whitelist", "pipe", "-f", "gif" if fmt == "gif" else "mov", "-i", "pipe:0"]
+    result = json.loads(images.run_decoder(["ffprobe", "-v", "error", *args, "-show_entries",
+        "stream=codec_name,width,height,time_base:frame=pts,duration", "-of", "json"], raw, "media timing"))
+    frames = result.get("frames", [])
+    require(len(result.get("streams", [])) == 1 and len(frames) == len(manifest["frames"]),
+            "Wrong exposure coverage or duplicate endpoint")
+    stream = result["streams"][0]
+    require(stream.get("codec_name") == ("gif" if fmt == "gif" else "h264")
+            and [stream.get("width"), stream.get("height")] == manifest["canvas"], "Wrong format or canvas")
+    if fmt == "gif":
+        require((b"NETSCAPE2.0\x03\x01\x00\x00" in raw) == manifest["loop"], "Wrong GIF loop setting")
+    tick, period = Fraction(stream["time_base"]), Fraction(manifest["frame_duration"])
+    require(period * len(frames) == Fraction(manifest["duration"]), "Wrong clip duration")
+    for i, frame in enumerate(frames):
+        require(frame.get("pts", -1)*tick == period*i and frame.get("duration", -1)*tick == period,
+                "Unexpected frame timestamp or duration")
+    decoded = images.run_decoder(["ffmpeg", "-v", "error", "-xerror", "-threads", "1", *args,
+                "-frames:v", str(len(frames)), "-fps_mode", "passthrough", "-pix_fmt", "rgba",
+                "-threads", "1", "-f", "rawvideo", "pipe:1"], raw, "delivered frames")
+    size = len(drawings[0])
+    require(len(decoded) == size*len(frames), "Missing decoded frames")
+    for i, index in enumerate(manifest["frames"]):
+        source, actual = drawings[index], decoded[i*size:(i+1)*size]
+        if source != actual:
+            require(source[3::4] == actual[3::4] and all(source[k-3:k] == actual[k-3:k]
+                    for k in range(3, size, 4) if source[k]), f"Changed pixels or alpha at exposure {i}")

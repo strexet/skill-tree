@@ -223,3 +223,13 @@ Select `time`, `view` and `finish` (color or clay) for each prepare, claim, reco
 Reuse the complete reviewed playback request, including the frozen `session`, exact sequence, order, author, existing packet and independent visual verdict. Run `--animate` with `action` set to `sprites`, a new project-relative directory in `output` and a shared `pivot` in original canvas pixels from the top left. Use native lossless 8-bit PNG inputs with consistent color metadata. A sparse study needs complete reviewed exposures first.
 
 Read `manifest.json` in the output directory. Each exposure maps to a drawing index in `frames`. Each drawing record includes the original PNG, source pin, time and duration. Place the atlas rectangle at the recorded offset on a transparent canvas and add the offset to the trimmed pivot to recover the shared pivot. Follow the event times and loop flag without adding an endpoint. Run the same request with `verify` set to true to recheck the review, PNGs, mapping, decoded alpha and visible pixels.
+
+### Verified animation media
+
+Use the same complete, independently reviewed playback inputs as for sprite export. Run `--animate` with `action` set to `media`, a new output directory, `format` set to `gif` or `mp4` and an explicit Boolean `alpha`. Omit the sprite pivot. Install FFmpeg and FFprobe locally. The export checks encoder availability before writing.
+
+- GIF supports binary transparency, up to 255 visible colors and exact whole centisecond delays of at least two centiseconds. Use an approved preview rate that fits GIF timing.
+- MP4 uses lossless RGB H.264 with libx264rgb for opaque material. Request alpha only with GIF. Use the manifest loop flag for player repetition of MP4.
+- Both profiles require reviewed untagged lossless PNGs. The verifier compares presentation time, duration, alpha and visible RGB exactly for every exposure. The maximum expanded clip size is 128 MiB.
+
+Read the drawing map and codec in the manifest. Run the same request with `verify` set to true to decode the delivery again. Keep the previous revision when a capability, format or evidence check fails.
