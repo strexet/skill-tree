@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent
 COMMANDS = frozenset("""
 ingest usage rates bind accepted trial startup mcp tools core graph shell transitions cache
 resume eligibility replay events history review advice publication sonnet haiku repair
-rollback pilot qualification
+rollback pilot qualification role-pilot
 """.split())
 MAX_INPUT = 16 * 1024 * 1024
 

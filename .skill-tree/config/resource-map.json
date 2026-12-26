@@ -1340,7 +1340,13 @@
       "runtime/common/scripts/director-audit.py": "common/scripts/director-audit.py",
       "runtime/common/scripts/director-source-repair.py": "common/scripts/director-source-repair.py",
       "runtime/common/scripts/validate-future-document.py": "common/scripts/validate-future-document.py",
-      "runtime/common/scripts/validate-repository-documentation.py": "common/scripts/validate-repository-documentation.py"
+      "runtime/common/scripts/validate-repository-documentation.py": "common/scripts/validate-repository-documentation.py",
+      "runtime/src/claude/agents.py": "src/claude/agents.py",
+      "runtime/src/claude/setup-policy.py": "src/claude/setup-policy.py",
+      "runtime/src/claude/launch.py": "src/claude/launch.py",
+      "runtime/src/claude/preferences.py": "src/claude/preferences.py",
+      "runtime/src/claude/profiles.py": "src/claude/profiles.py",
+      "runtime/config/claude-models.json": "config/claude-models.json"
     }
   },
   "skill-tree-director-status": {
@@ -1408,7 +1414,13 @@
       "runtime/tests/fixtures/director/story/carry-belt.json": "tests/fixtures/director/story/carry-belt.json",
       "runtime/tests/fixtures/director/story/carry-hand.json": "tests/fixtures/director/story/carry-hand.json",
       "runtime/lib/api-contract-locks.js": "lib/api-contract-locks.js",
-      "runtime/lib/development-policies.js": "lib/development-policies.js"
+      "runtime/lib/development-policies.js": "lib/development-policies.js",
+      "runtime/src/claude/agents.py": "src/claude/agents.py",
+      "runtime/src/claude/setup-policy.py": "src/claude/setup-policy.py",
+      "runtime/src/claude/launch.py": "src/claude/launch.py",
+      "runtime/src/claude/preferences.py": "src/claude/preferences.py",
+      "runtime/src/claude/profiles.py": "src/claude/profiles.py",
+      "runtime/config/claude-models.json": "config/claude-models.json"
     }
   },
   "skill-tree-force-process": {

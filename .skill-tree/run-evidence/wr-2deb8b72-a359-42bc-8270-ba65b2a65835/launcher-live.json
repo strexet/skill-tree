@@ -1,0 +1,58 @@
+{
+ "records": [
+  {
+   "claude_code_version": "2.1.339",
+   "error": "ValueError: Malformed or unverified agent result",
+   "expected_first_line_sha256": "163e31ff224a79e930c796716c7c66b828d6dd3da95a967ff44ace72245316cb",
+   "init_model": "claude-opus-5-5",
+   "init_tools": [
+    "Read"
+   ],
+   "is_error": false,
+   "num_turns": 2,
+   "outcome": "refused",
+   "permission_denials": [
+    {
+     "path": ".skill-tree/src/claude/guide.md",
+     "tool_name": "Read"
+    }
+   ],
+   "permission_mode": "dontAsk",
+   "phase": "before",
+   "read_dir_granted": false,
+   "result_subtype": "success",
+   "stream_sha256": "2767fefba6544597cbb4c89679358d7c1088587421bcebb0aef425c8b60fb43e",
+   "target": ".skill-tree/src/claude/guide.md",
+   "total_cost_usd": 0.011541599999999999
+  },
+  {
+   "answer_matches": true,
+   "claude_code_version": "2.1.339",
+   "client": "2.1.339",
+   "expected_first_line_sha256": "163e31ff224a79e930c796716c7c66b828d6dd3da95a967ff44ace72245316cb",
+   "init_model": "claude-opus-5-5",
+   "init_tools": [
+    "Read"
+   ],
+   "is_error": false,
+   "launcher_sha256": "c8225ef742d61b96db625bbba43ebe4632a63f9c7272bedfcbd6a7b38f3e1fd8",
+   "num_turns": 2,
+   "outcome": "verified",
+   "permission_denials": [],
+   "permission_mode": "dontAsk",
+   "phase": "after",
+   "read_dir_granted": true,
+   "result_subtype": "success",
+   "stream_sha256": "1ad829484d42908ba879f281d32a2d69455ac0694200f8847484f30f556fbc96",
+   "target": ".skill-tree/src/claude/guide.md",
+   "total_cost_usd": 0.0137678,
+   "usd": 0.0137678,
+   "used": [
+    "Read"
+   ]
+  }
+ ],
+ "schema": 1,
+ "setup": "Isolated reviewer launch through launch.dispatch with a private policy (Read only, Opus 5.5 high, max_usd 0.50) and a private settings file holding the gateway apiKeyHelper and ANTHROPIC_* env keys; real HOME; the task asks to read the first line of the target file in the run worktree. No secret values or prompt text are retained. The after record names one digest of profiles.py, preferences.py, launch.py and agents.py; a later change to those files requires a new live after record.",
+ "task": "Connect isolated Claude role launches to MCP, worktree and budget"
+}

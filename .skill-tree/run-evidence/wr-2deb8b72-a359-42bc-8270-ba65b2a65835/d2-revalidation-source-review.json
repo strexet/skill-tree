@@ -1,0 +1,14 @@
+{
+  "changed_paths": [],
+  "checks_sha256": "b0c32fa487284bf4023975d9f0eafe77dc08f99ad1ab140c5fc5bae5e253fb0d",
+  "review": "Uncovered Apply Claude role model and effort settings to in-session roles sources reviewed against the task commit. Unchanged since that commit: 6. Changed later: 0. installation.js roleAgentSettings now returns the empty setting without loading the generator when the receipt has no agent_settings, which restores verify against installed sources predating role-agents.js (58 update tests); behavior with recorded settings is unchanged.",
+  "sources": {
+    ".skill-tree/config/claude-models.json": "3343db3186baeb6bd2b86969f2ce3823edf0556eb85419622d0da1b2a74f3d06",
+    ".skill-tree/config/resource-map.json": "b69cedae2d2c000014ef529c9cbb22270a91a541ed5af228e52e04c371d02b90",
+    ".skill-tree/src/claude/setup-policy.py": "d3d50592e042511571052740a78669f1cb838110e6941e036250ef301cc784c6",
+    ".skill-tree/tests/test-claude-agent-preferences.py": "b8a1e3f5b37a7fed4a60856ca975b8022f4be1987fed5df56c30c9129aeed604",
+    ".skill-tree/tests/test-claude-agent-profiles.py": "bbde8fefd42c3b185232099133b6f2b7ae3ed49690173867940364157d704807",
+    ".skill-tree/tests/test-claude-role-resolve.py": "f8631270cec0716760ac5da7968748ded365d189ec946f334ff82871bd7a51c4"
+  },
+  "task_id": "T-47d57c1b-1986-581c-846a-237d75f0245c"
+}

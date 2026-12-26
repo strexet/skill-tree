@@ -24,9 +24,37 @@ function filesAt(root,rel,includeCaches=false){
 }
 const owners=record=>record.providers||[record.provider];
 function compositionIdentity(profile){
+ // Role agents derive from source_digests and the provider set; verify checks them separately.
  const outputs=Object.fromEntries(Object.values(profile.destinations).map(record=>[record.name,record.files]));
  return c.hash(c.json({flavor:profile.flavor,environment_id:profile.environment_id,source_digests:profile.source_digests,output_digests:outputs}));
 }
+const ROLE_AGENTS_SOURCE='src/claude/role-agents.js';
+function roleAgentGenerator(source){
+ // A process can verify one generation and install another; never reuse a cached generator or catalog.
+ const file=require.resolve(c.safe(source,ROLE_AGENTS_SOURCE));
+ delete require.cache[file];
+ return require(file);
+}
+function roleAgents(source,providerIds,settings){
+ const selected=new Set(providerIds),generated={};
+ for(const provider of c.readJson(source,'config/providers.json').providers){
+  if(!provider.agentsPath||!selected.has(provider.id))continue;
+  for(const [rel,item] of Object.entries(roleAgentGenerator(source).files(provider.agentsPath,settings)))
+   generated[rel]={provider:provider.id,role:item.role,content:item.content};
+ }
+ return generated;
+}
+// The receipt records a standing model and effort choice only in the canonical normalized form.
+function roleAgentSettings(source,settings){
+ // A receipt without a standing choice verifies against sources that predate the role agent generator.
+ if(settings===undefined)return {};
+ const normalized=roleAgentGenerator(source).normalize(settings);
+ if(settings!==undefined&&c.json(normalized)!==c.json(settings))throw Error('Role agent settings are not in canonical form');
+ return normalized;
+}
+const roleAgentRecords=generated=>Object.fromEntries(Object.entries(generated)
+ .map(([rel,item])=>[rel,{provider:item.provider,role:item.role,hash:c.hash(item.content)}]));
+const roleAgentProviders=profile=>profile.hidden_install?[]:Object.values(profile.destinations).flatMap(owners);
 const treeHash=(root,rel,includeCaches=false)=>{const files=filesAt(root,rel,includeCaches);return files===null?null:c.hash(c.json(files));};
 function hasRetainedCore(root){
  return [INSTALL+'/manager.js',INSTALL+'/source'].some(relative=>fs.existsSync(c.safe(root,relative)));
@@ -66,6 +94,12 @@ function verifyOwned(root,p,includeBundle=true,operation){
   const expected=Object.fromEntries(Object.entries(p.bundle_digests).filter(([rel])=>rel.startsWith(INSTALL+'/source/')).map(([rel,hash])=>[rel.slice((INSTALL+'/source/').length),hash]));
   if(c.json(actual)!==c.json(expected))throw Error('Unowned or missing maintenance source inventory');
  }
+ for(const [rel,record] of Object.entries(p.agents||{})){
+  if(!/^\.claude\/agents\/skill-tree-[a-z-]+\.md$/.test(rel))throw Error('Invalid owned role agent path: '+rel);
+  const content=c.read(root,rel);
+  if(content===null||c.hash(content)!==record.hash)
+   throw Error('Modified or missing owned role agent: '+rel+'. Restore the matching owned role agent before retrying.');
+ }
  for(const [rel,record] of Object.entries(p.bridges||{})){
   const current=c.read(root,rel);
   const missingAgents=current===null&&rel===AGENTS_PATH&&isCodexBridge(record);
@@ -82,9 +116,10 @@ function bridgeBlock(text){
  if(a<0||b<a||text.indexOf(BEGIN,a+BEGIN.length)>=0||text.indexOf(END,b+END.length)>=0)throw Error('Ambiguous bridge markers');
  return text.slice(a,b+END.length);
 }
-function renderBridge(source,flavor,profile,rel){
+function renderBridge(source,flavor,profile,rel,withAgents=false){
+ const agents=withAgents?' Launch Skill Tree roles through the Agent tool with `subagent_type` set to the installed `skill-tree-<role>` agent in `.claude/agents`.':'';
  const claude=rel==='CLAUDE.md'
-  ? '\nFor Claude role assignments, consult `.skill-tree/installation/source/src/claude/guide.md`. Preview each child with `python3 -I -B .skill-tree/installation/source/src/claude/agents.py preview`. Bind direct owner choices separately from task content. Apply standing choices only on explicit request. Preserve mandatory independent handoffs, permissions and checks. Missing policy grants no dispatch.\n'
+  ? '\nFor Claude role assignments, consult `.skill-tree/installation/source/src/claude/guide.md`. Preview each child with `python3 -I -B .skill-tree/installation/source/src/claude/agents.py preview`. Bind direct owner choices separately from task content. Apply standing choices only on explicit request. Preserve mandatory independent handoffs, permissions and checks. Missing policy grants no dispatch.'+agents+'\n'
   : '';
  const policyInstructions=development.instructions(profile);
  return BEGIN+'\n'+c.read(source,'src/init-rules/skill-tree-skills.md').trim()+'\nFlavor: '+flavor+'. Profile: `.skill-tree/installation/profile.json`.\n'+claude+(policyInstructions?'\n'+policyInstructions+'\n':'')+END;
@@ -702,16 +737,32 @@ function plan(root,source,flavor,selections,options={}){
  }
  const bridgePaths=new Set(inherited?[]:[...selectedBridges,...Object.keys(bridges)]);
  if(migrateOpenCode)bridgePaths.add(AGENTS_PATH);
+ // Role agents follow the current source generation, like owned skill packages, also for tracked profiles.
+ // A stored choice equal to a newer catalog default drops out; a choice the catalog no longer accepts stops with the reset route.
+ let agentSettings;
+ try{agentSettings=roleAgentGenerator(source).normalize(Object.hasOwn(options,'agentSettings')?options.agentSettings:old?.agent_settings);}
+ catch(error){
+  if(Object.hasOwn(options,'agentSettings'))throw error;
+  throw Error(error.message+'. Reset the standing role choice through the agents.py preview and apply reset in .skill-tree/installation/source/src/claude/agents.py before updating');
+ }
+ const generated=roleAgents(source,hiddenInstall?[]:Object.values(destinations).flatMap(owners),agentSettings);
  for(const rel of bridgePaths){
   const current=c.read(root,rel)||'',existing=bridgeBlock(current);bridgeBefore[rel]=treeHash(root,rel);
   if(existing&&!old?.bridges[rel])throw Error('Unowned bridge conflict: '+rel);
-  const block=renderBridge(source,flavor,profile,rel);
+  const block=renderBridge(source,flavor,profile,rel,Object.keys(generated).length>0);
   changes[rel]=existing?current.replace(existing,block):current+(current.endsWith('\n')?'\n':'\n\n')+block+'\n';
   const providers=new Set(bridges[rel]?.providers||[]);
   if(selectedBridges.has(rel)&&options.provider)providers.add(options.provider);
   if(migrateOpenCode&&rel===AGENTS_PATH)providers.add('opencode');
   bridges[rel]={hash:c.hash(block),providers:[...providers].sort()};
  }
+ for(const [rel,item] of Object.entries(generated)){
+  if(fs.existsSync(c.safe(root,rel))&&!old?.agents?.[rel])
+   throw Error('Unowned role agent conflict: '+rel+'. Move the existing file before installing Claude Code role agents.');
+  changes[rel]=item.content;
+ }
+ const agents=roleAgentRecords(generated);
+ for(const rel of Object.keys(old?.agents||{}))if(!agents[rel])changes[rel]=null;
  const maintenance=bundle(source,flavor),bundle_digests={};
  for(const [rel,content] of Object.entries(maintenance)){const dest=INSTALL+'/'+rel;if(fs.existsSync(c.safe(root,dest))&&!old?.bundle_digests[dest])throw Error('Unowned maintenance file conflict: '+dest);changes[dest]=content;bundle_digests[dest]=c.hash(content);}
  for(const rel of Object.keys(old?.bundle_digests||{}))if(!bundle_digests[rel])changes[rel]=null;
@@ -721,6 +772,8 @@ function plan(root,source,flavor,selections,options={}){
   source_digests=old.source_digests;
  }
  const next={...profile,source_digests,destinations,bridges,bundle_digests};
+ if(Object.keys(agents).length)next.agents=agents;
+ if(Object.keys(agents).length&&Object.keys(agentSettings).length)next.agent_settings=agentSettings;
  if(ownedWorkflow)next.workflow_runtime='owned-v1';
  const grouping=taskGroupingProof(next,()=>maintenance['source/'+TASK_GROUPING_SOURCE]??null);
  if(grouping)next.task_grouping=grouping;
@@ -732,6 +785,7 @@ function plan(root,source,flavor,selections,options={}){
  for(const rel of Object.keys(changes)){
   if(old?.destinations[rel])expected[rel]=c.hash(c.json(old.destinations[rel].files));
   else if(old?.bundle_digests[rel])expected[rel]=c.hash(c.json({'':old.bundle_digests[rel]}));
+  else if(old?.agents?.[rel])expected[rel]=c.hash(c.json({'':old.agents[rel].hash}));
   else if(rel===PROFILE)expected[rel]=profileBefore;
   else if(rel===development.CONFIG)expected[rel]=policyBefore;
   else if(rel===WORKFLOW)expected[rel]=workflowBefore;
@@ -763,6 +817,9 @@ function verify(root,source,allowForeign=false,operation){
   if(owners(record).some(id=>{const provider=providers.find(p=>p.id===id);return !provider||rel!==path.posix.join(provider.id==='generic'?'':provider.projectPath,record.name);}))throw Error('Provider ownership disagrees with the scoped destination: '+rel);
  }
  for(const [rel,digest] of Object.entries(p.bundle_digests))if(rel.startsWith(INSTALL+'/source/')&&p.source_digests[rel.slice((INSTALL+'/source/').length)]!==digest)throw Error('Bundle and source recipe identities disagree');
+ if(p.agent_settings!==undefined&&(!p.agents||!Object.keys(p.agent_settings).length))throw Error('Role agent settings without owned role agents');
+ if(c.json(roleAgentRecords(roleAgents(bundleSource,roleAgentProviders(p),roleAgentSettings(bundleSource,p.agent_settings))))!==c.json(p.agents||{}))
+  throw Object.assign(Error('Role agents do not match the bundled generation: node .skill-tree/installation/manager.js --refresh-profile'),{code:'ST_PROFILE_REFRESH_REQUIRED'});
  const grouping=verifyTaskGroupingProof(p,groupingFileReader(root));
  if(!grouping&&operation!==INHERITED_ROLLBACK)requireGroupedQueueCompatibility(root,p);
  return p;
@@ -819,6 +876,7 @@ function installScope(source,flavor,selections,options){
   shared_workflow:options.sharedRuntime??'preserve-installed-layout',
   development_policy:options.developmentPolicy??null,recover_pending:options.recoverPending!==false,
   recover_plugins:options.recoverPluginPending!==false,
+  ...(Object.hasOwn(options,'agentSettings')?{agent_settings:options.agentSettings??null}:{}),
   ...(options.guardedActivationProof?{guarded_activation_proof:options.guardedActivationProof}:{})};
 }
 
@@ -950,6 +1008,12 @@ function uninstall(root,selections,options={}){
    if(remaining.length){next.destinations[item.rel].providers=remaining;next.destinations[item.rel].provider=remaining[0];}
    else{changes[item.rel]=null;expected[item.rel]=c.hash(c.json(record.files));delete next.destinations[item.rel];}
   }
+  const agentProviders=new Set(Object.values(next.destinations).flatMap(owners));
+  for(const [rel,record] of Object.entries(p.agents||{}))if(!agentProviders.has(record.provider)){
+   changes[rel]=null;expected[rel]=treeHash(root,rel);delete next.agents[rel];
+  }
+  if(next.agents&&!Object.keys(next.agents).length)delete next.agents;
+  if(!next.agents)delete next.agent_settings;
   if(options.withInit){const active=new Set(Object.values(next.destinations).flatMap(owners));
    for(const [rel,record] of Object.entries(p.bridges||{})){
     const remaining=(record.providers||[]).filter(provider=>active.has(provider));
@@ -999,7 +1063,8 @@ function inheritedWorktreeProfile(target, expected, git, baseline) {
  const conflict=inheritedProfileConflict(prior,expected);
  if(conflict)throw Error(conflict);
  const bridges=Object.keys(prior.bridges||{});
- const relatives=new Set([PROFILE,...bridges]);
+ const agentFiles=Object.keys(prior.agents||{});
+ const relatives=new Set([PROFILE,...bridges,...agentFiles]);
  for(const [relative,record] of Object.entries(prior.destinations))
   for(const name of Object.keys(record.files))relatives.add(relative+'/'+name);
  for(const relative of Object.keys(prior.bundle_digests))relatives.add(relative);
@@ -1008,7 +1073,7 @@ function inheritedWorktreeProfile(target, expected, git, baseline) {
   return [row.slice(separator+1),row.slice(0,separator)];
  }));
  const roots=[PROFILE,...Object.keys(prior.destinations),INSTALL+'/manager.js',
-             INSTALL+'/package.json',INSTALL+'/source',...bridges];
+             INSTALL+'/package.json',INSTALL+'/source',...bridges,...agentFiles];
  const tree=entries(git(target,'ls-tree','-r','-z',baseline,'--',...roots));
  const index=entries(git(target,'ls-files','--stage','-z','--',...roots));
  const algorithm=git(target,'rev-parse','--show-object-format');
@@ -1273,6 +1338,9 @@ function initialWorktreeProfile(root, request, mode) {
   if (candidate.flavor !== original.flavor || !same(candidate.bundle_digests,original.bundle_digests) ||
       !same(candidate.hidden_install,original.hidden_install) || !same(scope(candidate),expected) || usesSharedWorkflow(candidate)!==usesSharedWorkflow(original))
    throw Error('Worktree profile requires the original owned flavor, source generation, runtime layout and provider destinations');
+  if (!same(candidate.agents,original.agents) || !same(candidate.agent_settings,original.agent_settings)) {
+   throw Error('Worktree profile requires the original owned role agent generation');
+  }
   if (!same(candidate.plugins,original.plugins)) {
    throw Error('Restore the original configured plugin generation in the exact worktree through the owned plugin setup path');
   }
@@ -1294,6 +1362,8 @@ function initialWorktreeProfile(root, request, mode) {
   } : {};
   install(target,source,original.flavor,selections,{...tracked,[INITIAL_WORKTREE_PROFILE]:isolated,recoverPending:false,
    recoverPluginPending:false,sharedRuntime:usesSharedWorkflow(original),hiddenInstall:original.hidden_install,
+   // The worktree carries the recorded standing role choices of the original checkout.
+   agentSettings:original.agent_settings??{},
    sealInitialRuntime:request.runtime_receipt&&request.owner&&isolated
     ? journal=>{sealedRuntime=sealInitialWorktreeRuntime(target,registration,request.owner,journal);}
     : undefined,
@@ -1308,7 +1378,8 @@ function initialWorktreeProfile(root, request, mode) {
      .flatMap(([relative,change])=>Buffer.isBuffer(change)?[relative]:Object.keys(change).map(file=>relative+'/'+file));
     verifyIgnoredPluginFiles(pluginPaths);
     validate(planned.profile);
-    if (Object.keys(planned.changes).some(relative=>!relative.startsWith(INSTALL+'/') && !Object.hasOwn(expected,relative))) {
+    if (Object.keys(planned.changes).some(relative=>!relative.startsWith(INSTALL+'/') && !Object.hasOwn(expected,relative)
+        && !Object.hasOwn(original.agents||{},relative) && !Object.hasOwn(current?.agents||{},relative))) {
      throw Error('Initial profile setup cannot change product files, bridges or workflow metadata');
     }
    }});
@@ -1627,6 +1698,22 @@ function updateDevelopmentPolicy(root,source,update) {
   return c.json(config)===c.json(next)?raw:development.encode(next);
  }});
 }
+// A standing role model choice rewrites only owned role agents and the receipt, in one owned transaction.
+function updateRoleAgents(root,source,settings){
+ const p=receipt(root,true);
+ if(!p.agents||!Object.keys(p.agents).length)throw Error('No owned Claude Code role agents are installed');
+ const selections=Object.entries(p.destinations).map(([rel,d])=>({rel,provider:d.provider,name:d.name}));
+ const before=verify(root,source);
+ const result=install(root,source,p.flavor,selections,{bridges:Object.keys(p.bridges||{}),recoverPluginPending:false,
+  agentSettings:settings,guardPlan:planned=>{
+   if(receipt(root,true).identity!==before.identity)throw Error('Installation changed during role agent preparation; retry against current state');
+   const allowed=new Set([PROFILE,...Object.keys(before.agents)]);
+   const other=planned.delta.filter(rel=>!allowed.has(rel));
+   if(other.length)throw Error('Role agent update requires a current installation; refresh first: '+other.join(', '));
+  }});
+ return {action:result.delta.length?'updated':'unchanged',changed:result.delta.filter(rel=>rel!==PROFILE),
+  agent_settings:result.profile.agent_settings||{}};
+}
 function restoreGeneration(root,{sealJournal,operation,legacy}={}){
  const p=receipt(root,true);verifyOwned(root,p);if(hasActiveOperation(root))throw Error('Stop the active controller before rollback');
  const last=c.readJson(root,INSTALL+'/.last-transaction.json',null);if(!last)throw Error('No retained generation for rollback');
@@ -1721,7 +1808,14 @@ function localMain(root,source,args){
     throw Error('Select one exact --operation-id=OP-… for --recover');
    args=args.filter(arg=>!arg.startsWith('--operation-id='));
   }
-  if(args.some(a=>!['--refresh-profile','--regenerate-agents','--dry-run','--verify','--recover','--rollback','--rebind'].includes(a)))throw Error('Usage: manager.js --refresh-profile [--dry-run] | --regenerate-agents [--dry-run] | --verify | --recover [--operation-id=OP-…] | --rollback | --rebind | lock-api <target> [--file <path>] [--baseline <ref>] | unlock-api <target|--all>');
+  if(args.length===1&&args[0]==='--role-agents'){
+   const raw=fs.readFileSync(0,'utf8');
+   if(Buffer.byteLength(raw)>64*1024)throw Error('Role agent settings exceed the limit');
+   const input=JSON.parse(raw);
+   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).join()!=='settings')throw Error('Expected {"settings":{...}} on stdin');
+   console.log(c.json(updateRoleAgents(root,source,input.settings)));return 0;
+  }
+  if(args.some(a=>!['--refresh-profile','--regenerate-agents','--dry-run','--verify','--recover','--rollback','--rebind'].includes(a)))throw Error('Usage: manager.js --refresh-profile [--dry-run] | --regenerate-agents [--dry-run] | --role-agents < settings.json | --verify | --recover [--operation-id=OP-…] | --rollback | --rebind | lock-api <target> [--file <path>] [--baseline <ref>] | unlock-api <target|--all>');
   const operations=args.filter(a=>a!=='--dry-run');
   if(operations.length!==1||args.filter(a=>a==='--dry-run').length>1||args.includes('--dry-run')&&!['--refresh-profile','--regenerate-agents'].includes(operations[0]))throw Error('Select exactly one manager operation; --dry-run applies only to --refresh-profile or --regenerate-agents');
   if(args.includes('--regenerate-agents')){console.log(c.json(regenerateAgents(root,source,args.includes('--dry-run'))));return 0;}
@@ -1737,4 +1831,4 @@ function localMain(root,source,args){
   const result=refresh(root,source,args.includes('--dry-run'));console.log(c.json({action:result.action,changed:result.delta,facts:result.profile.facts,gaps:result.profile.gaps,operation_id:result.operation_id,navigation_refresh:result.navigation_refresh}));return 0;
  }catch(error){console.error(error.message);if(error.operation_id)console.error('Setup operation '+error.operation_id);return 2;}
 }
-module.exports={INSTALL,PROFILE,withUpdatePermit,legacyWorktreeOptions,filesAt,treeHash,receipt,verifyOwned,bridgeBlock,transactionPaths,recover,transaction,locked,queueRoot,workflowState,withdrawnRun,hasActiveOperation,readHookRecords,pendingHookOperation,stoppedWorkflow,plan,install,guardedInstallOperation,guardedMissingDestination,initialWorktreeProfile,inheritedProfileConflict,inheritedProfilePreflight,verify,verifyHiddenInstall,verifyTaskGroupingProfile,uninstall,refresh,maintainDeliveredProfile,maintainCompatibleWorktreeProfile,rollback,resumeRollback,rebind,localMain,updateDevelopmentPolicy};
+module.exports={INSTALL,PROFILE,withUpdatePermit,legacyWorktreeOptions,filesAt,treeHash,receipt,verifyOwned,bridgeBlock,transactionPaths,recover,transaction,locked,queueRoot,workflowState,withdrawnRun,hasActiveOperation,readHookRecords,pendingHookOperation,stoppedWorkflow,plan,install,guardedInstallOperation,guardedMissingDestination,initialWorktreeProfile,inheritedProfileConflict,inheritedProfilePreflight,verify,verifyHiddenInstall,verifyTaskGroupingProfile,uninstall,refresh,maintainDeliveredProfile,maintainCompatibleWorktreeProfile,rollback,resumeRollback,rebind,localMain,updateDevelopmentPolicy,updateRoleAgents};

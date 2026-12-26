@@ -31,7 +31,8 @@ cfg = json.loads(Path(arg('--mcp-config')).read_text())['mcpServers']
 sid = arg('--session-id')
 model = arg('--model')
 with (root/'calls').open('a') as f:
-    print(json.dumps(dict(argv=sys.argv, cwd=str(cwd), task=task, servers=sorted(cfg),
+    print(json.dumps(dict(argv=sys.argv, cwd=str(cwd), task=task, servers=sorted(cfg), config=cfg,
+                          config_mode=oct(os.stat(arg('--mcp-config')).st_mode & 0o777),
                           secret='FIXTURE_SECRET' in os.environ)), file=f)
 tools = list(filter(None, arg('--tools').split(',')))
 tools.extend('mcp__'+name+'__lookup' for name in cfg)
@@ -222,6 +223,128 @@ class Client(unittest.TestCase):
         self.invoke(save, 'apply', preview['review'], error=True)
         self.assertEqual(self.dispatch(self.assignment())['observed']['model'], 'claude-haiku-5-5')
         self.assertEqual(len((self.home / 'calls').read_text().splitlines()), 1)
+
+    def user_config(self, servers, mode=0o600):
+        path = self.home / '.claude.json'
+        path.write_text(json.dumps(dict(projects={}, mcpServers=servers)))
+        path.chmod(mode)
+
+    def test_http_and_user_servers_keep_values_private(self):
+        fake = str(self.home / 'client')
+        self.policy['servers'] = dict(
+            web=dict(type='http', url='https://mcp.example.invalid/v1', headers={'Authorization': 'Bearer SECRET-H'},
+                     tools=['lookup']),
+            mine=dict(user='remote', tools=['lookup']),
+            local=dict(user='local', tools=['lookup']))
+        self.policy['roles']['reviewer']['mcp'] = ['web', 'mine', 'local']
+        self.write_policy()
+        self.user_config(dict(
+            remote=dict(type='http', url='https://remote.example.invalid/SECRET-P/mcp?token=SECRET-Q', headersHelper=fake),
+            local=dict(type='stdio', command=fake, args=[], env={'TOKEN': 'SECRET-E'}),
+            unused=dict(type='sse', url='https://ignored.example.invalid')))
+        d = self.assignment(tools=['Read'], mcp=['web', 'mine', 'local'])
+        plan = self.invoke(d)
+        shown = json.dumps(plan)
+        for secret in ('SECRET-H', 'SECRET-P', 'SECRET-Q', 'SECRET-E'):
+            self.assertNotIn(secret, shown)
+        self.assertEqual(plan['mcp_servers']['web'], dict(type='http', url='https://mcp.example.invalid',
+                                                          headers=['Authorization'], headers_helper=False, tools=['lookup']))
+        self.assertEqual(plan['mcp_servers']['mine']['url'], 'https://remote.example.invalid')
+        self.assertEqual(plan['mcp_servers']['local']['env'], ['TOKEN'])
+        result = self.invoke(d, 'dispatch', plan['review'])
+        self.assertNotIn('SECRET', json.dumps(result))
+        self.assertNotIn('SECRET', (self.store / 'dispatches' / d['dispatch_id']).read_text())
+        call = json.loads((self.home / 'calls').read_text())
+        self.assertEqual(call['config_mode'], '0o600')
+        self.assertEqual(call['config']['web']['headers'], {'Authorization': 'Bearer SECRET-H'})
+        self.assertEqual(call['config']['mine']['url'], 'https://remote.example.invalid/SECRET-P/mcp?token=SECRET-Q')
+        self.assertEqual(call['config']['mine']['headersHelper'], fake)
+        # The private file stays outside the child working directory and the granted checkout.
+        config = Path(call['argv'][call['argv'].index('--mcp-config') + 1])
+        self.assertNotEqual(config.parent, Path(call['cwd']))
+        self.assertFalse(config.is_relative_to(self.root))
+        self.assertFalse(config.exists())
+        self.assertEqual(call['config']['local']['env'], {'TOKEN': 'SECRET-E'})
+        self.assertTrue(all('SECRET' not in a for a in call['argv']))
+        self.assertEqual(sorted(result['observed']['tools']),
+                         ['Read', 'mcp__local__lookup', 'mcp__mine__lookup', 'mcp__web__lookup'])
+
+    def test_refused_server_forms(self):
+        fake = str(self.home / 'client')
+        http = dict(type='http', url='https://mcp.example.invalid/v1', headers={'X-Key': 'v'}, tools=['lookup'])
+        stdio = dict(type='stdio', command=fake, args=[], env={'TOKEN': 'v'}, tools=['lookup'])
+        accepted = [http, stdio, dict(http, url='http://127.0.0.1:8123/mcp'), dict(http, url='http://[::1]:8123/mcp'),
+                    dict(http, url='http://localhost/mcp'), dict(http, headersHelper=fake), dict(user='remote', tools=['lookup'])]
+        refused = [dict(http, url='http://mcp.example.invalid/v1'), dict(http, url='http://127.0.0.2/mcp'),
+                   dict(http, url='https://user:pw@mcp.example.invalid/v1'), dict(http, url='https://@mcp.example.invalid/v1'),
+                   dict(http, headers={'Bad Name': 'v'}), dict(http, headers={'X-Key': 'v\x7f'}),
+                   dict(http, headersHelper=fake + ' --profile'), dict(http, headersHelper=fake + ';true'),
+                   dict(http, headersHelper='helper-on-path'), dict(http, type='sse'), dict(http, extra=True),
+                   dict(stdio, command='client'), dict(stdio, env={'LD_PRELOAD': 'v'}), dict(stdio, env={'DYLD_INSERT_LIBRARIES': 'v'}),
+                   dict(stdio, env={'NODE_OPTIONS': 'v'}), dict(stdio, env={'JAVA_TOOL_OPTIONS': 'v'}),
+                   dict(stdio, env={'PYTHONWARNINGS': 'v'}), dict(stdio, env={'A=B': 'v'}),
+                   dict(user='missing', tools=['lookup']), dict(user='relative', tools=['lookup']),
+                   dict(user='remote', tools=[]), dict(user='remote', tools=['lookup'], extra=True)]
+        self.user_config(dict(relative=dict(command='client', args=[]),
+                              remote=dict(type='http', url='https://r.example.invalid')))
+        for server, error in [(x, False) for x in accepted] + [(x, True) for x in refused]:
+            with self.subTest(server=server):
+                self.policy['servers'] = dict(web=server)
+                self.policy['roles']['reviewer']['mcp'] = ['web']
+                self.write_policy()
+                self.invoke(self.assignment(mcp=['web']), error=error)
+        self.policy['servers'] = dict(web=dict(user='remote', tools=['lookup']))
+        self.write_policy()
+        self.invoke(self.assignment(mcp=['web']))
+        self.user_config(dict(remote=dict(type='http', url='https://r.example.invalid')), mode=0o644)
+        self.invoke(self.assignment(mcp=['web']), error=True)
+        self.assertFalse((self.home / 'calls').exists())
+
+    def test_user_server_change_invalidates_review(self):
+        fake = str(self.home / 'client')
+        self.policy['servers'] = dict(mine=dict(user='local', tools=['lookup']))
+        self.policy['roles']['reviewer']['mcp'] = ['mine']
+        self.write_policy()
+        self.user_config(dict(local=dict(command=fake, args=['--a'], env={'TOKEN': 'one'})))
+        d = self.assignment(mcp=['mine'])
+        plan = self.invoke(d)
+        for changed in (dict(command=fake, args=['--b'], env={'TOKEN': 'one'}),
+                        dict(command=fake, args=['--a'], env={'TOKEN': 'two'})):
+            with self.subTest(changed=changed):
+                self.user_config(dict(local=changed))
+                self.invoke(d, 'dispatch', plan['review'], error=True)
+        self.assertFalse((self.home / 'calls').exists())
+
+    def test_role_budget_and_checkout_read_access(self):
+        self.policy['max_usd'] = {'default': '0.50', 'reviewer': '2.00'}
+        self.policy['roles']['critic'] = self.policy['roles']['reviewer']
+        self.write_policy()
+        result = self.dispatch(self.assignment('cost', tools=['Read']))
+        self.assertEqual(result['max_usd'], '2.00')
+        critic = self.assignment()
+        critic['request']['role'] = 'critic'
+        self.assertEqual(self.dispatch(critic)['max_usd'], '0.50')
+        calls = [json.loads(line) for line in (self.home / 'calls').read_text().splitlines()]
+        first, second = calls[0]['argv'], calls[1]['argv']
+        self.assertEqual(first[first.index('--max-budget-usd') + 1], '2.00')
+        self.assertEqual(first[first.index('--add-dir') + 1], str(self.root))
+        self.assertEqual(second[second.index('--max-budget-usd') + 1], '0.50')
+        self.assertNotIn('--add-dir', second)
+        inside = Path(self.root) / 'tmp'
+        inside.mkdir()
+        env = self.env
+        self.env = dict(env, TMPDIR=str(inside))
+        try:
+            self.dispatch(self.assignment('cost', tools=['Read']), error=True)
+            self.dispatch(self.assignment('cost'))
+        finally:
+            self.env = env
+        self.assertEqual(len((self.home / 'calls').read_text().splitlines()), 3)
+        for bad in ({'reviewer': '1.00'}, {'default': '0'}, {'default': '0.50', 'unknown': '1.00'}, 0.5):
+            with self.subTest(bad=bad):
+                self.policy['max_usd'] = bad
+                self.write_policy()
+                self.invoke(self.assignment(), error=True)
 
 
 if __name__ == '__main__':

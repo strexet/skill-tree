@@ -1,0 +1,12 @@
+{
+  "changed_paths": [
+    ".skill-tree/run-evidence/wr-2deb8b72-a359-42bc-8270-ba65b2a65835/launcher-live.json"
+  ],
+  "checks_sha256": "d95c7e4bfba5f0f42e6e24d34839edfd817fa7c6d81c076b8cfce15e067eed35",
+  "review": "Uncovered isolated launcher sources reviewed against the task commit. Unchanged since that commit: 1. Changed later: 1. The any-model task changed profiles.py resolve warnings and agents.py warning helpers, which the launcher digest covers; a fresh authenticated live after-launch on the changed code read the checkout with no permission denials and a matching answer (launcher-live.json after record, launcher_sha256 623f5ef7). Launcher MCP, worktree and budget behavior is unchanged.",
+  "sources": {
+    ".skill-tree/run-evidence/wr-2deb8b72-a359-42bc-8270-ba65b2a65835/launcher-live.json": "f26cfe518b7ed050d8d6342242c7edaa04b442c68797ec6479a44fc4f69c2fba",
+    ".skill-tree/tests/test-claude-agent-launch.py": "4851baca63f9157be8c60c41b7df7441f7d676a3d3a21876a0d9ca3ba9083cd1"
+  },
+  "task_id": "T-679501a7-cafa-59a7-95f4-24df52665778"
+}

@@ -6,7 +6,8 @@ import unittest
 
 api = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'src/claude/profiles.py'))
 request, resolve = api['request'], api['resolve']
-OPUS, SONNET, HAIKU = ('claude-' + name + '-5-5' for name in ('opus', 'sonnet', 'haiku'))
+CATALOG = api['CATALOG']
+OPUS, SONNET, HAIKU = (CATALOG['tiers'][tier]['model'] for tier in ('strong', 'balanced', 'cheap'))
 
 
 def owner(**fields):
@@ -79,10 +80,11 @@ class Profiles(unittest.TestCase):
             r = request(dict(origin='owner', role=role, chat=name + ' на сильной модели'))
             self.assertEqual(resolve(r, self.policy)['effective']['model'], OPUS)
         for role in ('planner', 'final-reviewer', 'arbiter'):
-            with self.assertRaises(ValueError):
-                resolve(request(dict(origin='owner', role=role, fields=dict(model='cheap'))), self.policy)
-        with self.assertRaises(ValueError):
-            resolve(request(owner(fields=dict(model='cheap'))), dict(self.policy, protected=True))
+            cheap = resolve(request(dict(origin='owner', role=role, fields=dict(model='cheap'))), self.policy)
+            self.assertEqual((cheap['effective']['model'], [w['role'] for w in cheap['warnings']]), (HAIKU, [role]))
+        marked = resolve(request(owner(fields=dict(model='cheap'))), dict(self.policy, protected=True))
+        self.assertEqual([(w['role'], w['model']) for w in marked['warnings']], [('reviewer', HAIKU)])
+        self.assertNotIn('warnings', resolve(request(owner(fields=dict(model='cheap'))), self.policy))
 
     def test_precedence_exhaustively(self):
         for user, project, once in itertools.product((None, [], ['docs'], ['issues']), repeat=3):
@@ -92,6 +94,50 @@ class Profiles(unittest.TestCase):
                             if v is not None)
             self.assertEqual((result['effective']['mcp'], result['sources']['mcp']), expected)
             self.assertEqual(result['effective']['tools'], ['Read'])
+
+    def test_catalog_is_the_model_source_and_defaults_stay_strong(self):
+        self.assertEqual(api['MODELS'], tuple(entry['id'] for entry in CATALOG['models']))
+        self.assertEqual(api['EFFORTS'], tuple(CATALOG['efforts']))
+        self.assertEqual(api['DEFAULT'], dict(model='claude-opus-5-5', effort='high'))
+        self.assertEqual(api['baseline']()['defaults'], dict(model='claude-opus-5-5', effort='high', mcp=[], tools=[]))
+        self.assertEqual(request(owner(fields=dict(model='sonnet')))['fields']['model'], SONNET)
+        self.assertEqual(request(owner(chat='Сделай ревью на opus xhigh'))['fields'],
+                         dict(model=OPUS, effort='xhigh'))
+
+    def test_protected_roles_accept_any_catalog_model_with_a_warning(self):
+        policy = api['baseline']()
+        for role in ('planner', 'final-reviewer', 'arbiter'):
+            default = resolve(request(dict(origin='host', role=role)), policy)
+            self.assertEqual((default['effective']['model'], default['effective']['effort']), (OPUS, 'high'))
+            self.assertNotIn('warnings', default)
+            for fields, model, effort in ((dict(model=SONNET), SONNET, 'high'), (dict(model=HAIKU), HAIKU, 'high'),
+                                          (dict(model='claude-fable-5-2'), 'claude-fable-5-2', 'high'),
+                                          (dict(effort='medium'), OPUS, 'medium'), (dict(model='cheap'), HAIKU, 'low'),
+                                          (dict(effort='low'), OPUS, 'low')):
+                with self.subTest(role=role, fields=fields):
+                    result = resolve(request(dict(origin='owner', role=role, fields=fields)), policy)
+                    self.assertEqual((result['effective']['model'], result['effective']['effort']), (model, effort))
+                    (warning,) = result['warnings']
+                    self.assertEqual({k: warning[k] for k in ('kind', 'role', 'model', 'effort')},
+                                     dict(kind='protected-role-below-default', role=role, model=model, effort=effort))
+                    self.assertEqual(warning['default'], dict(model=OPUS, effort='high'))
+                    for value in (role, model, effort):
+                        self.assertIn(value, warning['message'])
+            stronger = resolve(request(dict(origin='owner', role=role, fields=dict(model='claude-opus-5-6', effort='max'))), policy)
+            self.assertEqual(stronger['effective']['effort'], 'max')
+            self.assertNotIn('warnings', stronger)
+        # A policy model or effort list still bounds every role, protected or not.
+        narrow = dict(policy, models=[OPUS], efforts=['high', 'xhigh', 'max'])
+        for fields in (dict(model=SONNET), dict(effort='low')):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                resolve(request(dict(origin='owner', role='final-reviewer', fields=fields)), narrow)
+
+    def test_balanced_review_preset_is_data_only(self):
+        self.assertEqual(api['PRESETS'], {'balanced-review': {
+            role: dict(model=SONNET, effort='high') for role in ('reviewer', 'critic', 'resolver')}})
+        policy = api['baseline']()
+        for role in api['ROLES']:
+            self.assertEqual(resolve(request(dict(origin='host', role=role)), policy)['effective']['model'], OPUS)
 
 
 if __name__ == '__main__':

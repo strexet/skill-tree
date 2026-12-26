@@ -1,0 +1,12 @@
+{
+  "changed_paths": [
+    ".skill-tree/run-evidence/wr-2deb8b72-a359-42bc-8270-ba65b2a65835/launcher-live.json"
+  ],
+  "checks_sha256": "6abaf84fadaf69f81b142cce9aadb25f18f67c669894a624448e51e9a34e78f7",
+  "review": "Uncovered isolated launcher sources reviewed against the task commit. Unchanged since that commit: 1. Changed later: 1. The full-run review fix \"Carry standing role choices into launches without role agent files\" changed agents.py so that resolve returns a general-purpose Agent call with the effective model and effort when the owned role agent file is missing, plus guide.md and changelog prose. The isolated launcher is unchanged.",
+  "sources": {
+    ".skill-tree/run-evidence/wr-2deb8b72-a359-42bc-8270-ba65b2a65835/launcher-live.json": "4ae76eb5f58e880b41f9c0e94d3e36a398fd59513e004777c9a2f849571c3ea8",
+    ".skill-tree/tests/test-claude-agent-launch.py": "4851baca63f9157be8c60c41b7df7441f7d676a3d3a21876a0d9ca3ba9083cd1"
+  },
+  "task_id": "T-679501a7-cafa-59a7-95f4-24df52665778"
+}

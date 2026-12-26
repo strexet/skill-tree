@@ -63,6 +63,8 @@ A fresh idle context can be created before the business handoff. Preparation bin
 
 The workflow CLI freezes actual core bundle/reference hashes and the owned profile digest. Changed execution inputs prevent new actor/business transitions until original attempts are reconciled and the same frame explicitly resumes. Source-generation changes preserve plan bytes, mode and history while invalidating old plan/decision/check/review acceptance. Formatting-only task changes retain the supported semantic equivalence rules.
 
+In Claude Code, launch each actor through the Agent tool with `subagent_type` set to `skill-tree-<role>`, such as `skill-tree-resolver`, `skill-tree-critic` or `skill-tree-arbiter`. The installed role agent files in `.claude/agents` fix the tool allowlist, model and effort of each role. A hidden installation and an installation without the role agent files keep the general-purpose Agent launch with the same sealed role input. Other hosts keep the host-specific actor creation described above.
+
 Manual records the actual owner wait and later submitted answer. A recommendation, silence, preselection or delegated response supplies no owner submission. Controlled qualification distinguishes scripted fixture-owner inputs from real-human approval.
 
 ## Current phase identities

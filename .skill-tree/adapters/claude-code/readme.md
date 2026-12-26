@@ -79,6 +79,55 @@ skip a check, resolve a finding or retry a pending effect.
 | `rollback` | Plan isolated opt-out, reconciliation and baseline revalidation. |
 | `pilot` | Freeze balanced assignments and audit all attempted outcomes. |
 | `qualification` | Evaluate a frozen cohort and explicit follow-up at a UTC cutoff. |
+| `role-pilot` | Freeze and evaluate a disabled rotation of cheaper review role models. |
+
+## Cheaper review role pilot
+
+`role-pilot` compares a cheaper model for the reviewer, critic and resolver roles
+against the default model. The pilot stays disabled until the owner starts the
+pilot explicitly. The command never dispatches a role, edits a role agent,
+policy, preset or catalog, or changes a default model. Every role keeps the
+catalog default, Opus 5.5 high. Planner, final-reviewer and arbiter never enter
+the rotation.
+
+1. Copy the `balanced-review` preset models into `candidate`; candidate
+   efforts are low, medium or high. The `control` map must equal the catalog
+   default for all three roles. Choose one project and one task type, an even
+   number of at least four tasks, `missed_margin` (for example 0.02, two
+   percentage points), the budget, token limits per launch, launches per role
+   and task, and `duration_days`.
+2. Run the command with `design` only. The result is the frozen disabled plan
+   with the digest, the worst-case reserve for the rotated role launches and
+   one assignment per task. The tasks form pairs, and each pair gives one task
+   to each arm.
+3. Retain the digest. The owner starts the pilot with
+   `start: {"owner": "<name>", "digest": "<digest>", "explicit": true}`. Any
+   other start keeps the plan disabled.
+4. For each assigned task, the host passes the assigned role models as
+   one-time Agent tool values. Other roles keep the catalog default. Record the
+   task outcome with the recorded role rows, review rounds, findings, findings
+   that final review, re-review or post-merge defects later found, the whole
+   task cost, time and acceptance. Mark the outcome `settled` after the
+   follow-up window for post-merge defects, for example seven days.
+5. Evaluate after each pair with the outcomes so far. The pilot stops on
+   `missed findings` when the candidate missed-finding share exceeds the
+   control share by more than `missed_margin`; the missed-finding stop applies
+   to partial cohorts. The pilot stops on `no saving` when the one-sided 95%
+   lower bound of the paired saving is not above zero or cannot be identified;
+   the no-saving stop waits until every planned pair has settled outcomes, and
+   earlier bounds are provisional. The first stop is final: the command keeps
+   no state, so stop recording outcomes. An outcome rejects the cohort when a
+   rotated role ran on another model or effort or above the launch limit, when
+   no rotated role ran, or when another recorded role left the catalog default.
+   Only worker and controller rows may read `unrecorded`.
+6. A `passed` result only informs an owner decision about the disabled preset.
+   The result keeps `activate`, `dispatch` and `defaults_changed` false.
+
+Plan about four weeks. The specification estimates that seven to eight tasks a
+day with a 45% daily spread show a 30% effect after about four weeks. The
+paired task comparison is more sensitive than a daily comparison. With an
+`advice_key`, a complete cohort also reports the shadow advice ranking; supply
+`now` and the independently authenticated `advice_live` identity.
 
 ## Field evidence and follow-up
 

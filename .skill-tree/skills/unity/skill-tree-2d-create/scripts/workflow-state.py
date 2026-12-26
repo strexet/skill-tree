@@ -4478,6 +4478,11 @@ def complete(store,payload):
             raise WorkflowError(field + ' must be a list')
     require_completion_evidence(payload.get('evidence', []), 'Completion evidence')
     payload=deepcopy(payload)
+    roles_helper=owned_module('skill_tree_decision_orchestration',Path(__file__).with_name('decision-orchestration.py'))
+    try:
+        launches=roles_helper.role_launches(payload.get('role_launches',[]))
+    except roles_helper.OrchestrationError as error:
+        raise WorkflowError(str(error)) from error
     request_hash=digest(dump(payload).encode())
     if payload.get('disposition','completed')=='completed':prepare_hook_admission(store,scope=payload.get('task_id'))
     with store.lock():
@@ -4550,6 +4555,11 @@ def complete(store,payload):
                     raise WorkflowError('An acceptance result is deferred exactly when a current check receipt defers the criterion: '+accepted['criterion'])
         task_context={'semantic_fingerprint':clarification_fingerprints(clarification_baselines([task]))[task['id']],'content_fingerprint':digest(task['body'].encode())}
         record={'task_context':task_context,'run_id':state['active_run']['id'] if state['active_run'] else None,'validation_group_id':task.get('validation_group_id'),'boundary_validation':task.get('boundary_validation','not-required'),'validation_plan':check_specs(task),'validation_signature':task_signature(task),'check_results':validation_records,'depends_on':task['depends_on'],'id':identity('O'),'task_id':task['id'],'title':task['title'],'root_task_id':task['root_task_id'],'related_task_id':task['related_task_id'],'parent_pending_ids':task['parent_pending_ids'],'disposition':disposition,'outcome':payload['outcome'],'acceptance':payload.get('acceptance',[]),'limitations':payload.get('limitations',[]),'followup_ids':payload.get('followup_ids',[]),'source_fingerprints':payload.get('source_fingerprints',{}),'commits':payload.get('commits',[]),'evidence':[evidence_pointer(store,e) for e in payload.get('evidence',[])],'recorded_at':now()}
+        try:
+            # Roles that actually ran: governance actor attempts plus validated host launch records.
+            record['roles']=roles_helper.role_outcomes(store,task['id'],launches)
+        except roles_helper.OrchestrationError as error:
+            raise WorkflowError(str(error)) from error
         record.update(grouping_fields(task))
         if disposition=='completed':
             record.update(task_scope_guidance(store,task,state['task_progress'][task['id']].get('partial_work',[])))
@@ -4662,7 +4672,7 @@ const profile = core.receipt(root, current === 'true');
 const active = core.hasActiveOperation(root);
 if (!profile) { console.log(JSON.stringify({paths: [], scope: null, active})); process.exit(0); }
 core.verifyOwned(root, profile);
-const paths = new Set([core.PROFILE, ...Object.keys(profile.bundle_digests)]);
+const paths = new Set([core.PROFILE, ...Object.keys(profile.bundle_digests), ...Object.keys(profile.agents || {})]);
 const destinations = {}, installed = new Map();
 for (const [relative, record] of Object.entries(profile.destinations)) {
   for (const file of Object.keys(record.files)) paths.add(relative + '/' + file);

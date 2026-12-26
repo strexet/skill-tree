@@ -170,3 +170,24 @@ class Preferences:
             replace(self.path, validate(data))
             return self.preview(request(dict(origin='owner', action='show',
                                              role=req['role'], scope=req['scope'])), policy)
+
+    def roles_version(self, data=None):
+        return digest([self.project, 'roles', data if data is not None else self.read()])
+
+    def apply_roles(self, proposed, version):
+        """Write several project role choices at once, for an owner-approved preset."""
+        require(type(proposed) is dict and proposed and proposed.keys() <= ROLES.keys(), 'Expected project role choices')
+        with locked(self.directory):
+            data = self.read()
+            require(self.roles_version(data) == version, 'Stale preference version. Inspect again.')
+            roles = data['projects'].setdefault(self.project, {})
+            for role, fields in proposed.items():
+                if fields:
+                    roles[role] = fields
+                else:
+                    roles.pop(role, None)
+            if not roles:
+                data['projects'].pop(self.project)
+            data['generation'] += 1
+            replace(self.path, validate(data))
+            return self.read()

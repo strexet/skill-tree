@@ -5,6 +5,7 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 spec = importlib.util.spec_from_file_location(
@@ -214,6 +215,24 @@ def orchestration_view(store, orchestration_id, names):
     }
 
 
+def role_profiles(project):
+    """Summarize the private Claude role policy through the project's installed helper, without paths."""
+    candidates = (Path(project) / '.skill-tree/installation/source/src/claude/setup-policy.py',
+                  Path(__file__).resolve().parents[2] / 'src/claude/setup-policy.py')
+    script = next((path for path in candidates if path.is_file() and not path.is_symlink()), None)
+    if script is None:
+        return {'state': 'unavailable', 'warnings': []}
+    try:
+        done = subprocess.run([sys.executable, '-I', '-B', str(script), 'status', str(project)],
+                              capture_output=True, timeout=30, check=False)
+        view = json.loads(done.stdout)
+        if isinstance(view, dict) and view.get('state') in {'disabled', 'invalid', 'enabled'}:
+            return view
+    except (ValueError, OSError, subprocess.TimeoutExpired):
+        pass
+    return {'state': 'invalid', 'reason': 'Role profile status unavailable', 'warnings': []}
+
+
 def inspect(project, *, run_id=None, orchestration_id=None, full=False, selected=None):
     if (project / '.skill-tree/.director').is_dir():
         raise workflow.WorkflowError('Select the registered project through Director first')
@@ -248,6 +267,7 @@ def inspect(project, *, run_id=None, orchestration_id=None, full=False, selected
         result['workflows'] = workflows
     if result['view'] == 'future' or full or selected:
         result['future'] = future_view(tasks, state, completed, full=full, selected=selected, names=names)
+    result['role_profiles'] = role_profiles(store.root)
     if (workflow.file_hash(store.future) != snapshot['source_hash']
             or workflow.file_hash(store.state) != snapshot['index_hash']):
         raise workflow.WorkflowError('The canonical queue changed during inspection; read the current state again')
