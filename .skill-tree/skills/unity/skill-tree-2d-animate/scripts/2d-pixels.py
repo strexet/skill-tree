@@ -413,3 +413,139 @@ def extract(root, request, load, objects):
 
 
 OBJECT_OPERATIONS = {'extract': extract}
+
+
+def matte(root, job, load, objects):
+    """Solve straight foreground on registered plates in the input sample space."""
+    sources, images = load('2d-sources'), load('2d-images')
+    require = sources.require
+    require(set(job) <= {'step', 'material', 'source', 'background', 'mask', 'scope', 'layer',
+                         'pair', 'correction', 'truth', 'exact'}, 'Unknown matte option')
+    material = job.get('material')
+    require(material in ('hair', 'fur', 'fabric', 'glass'), 'Select a coverage material')
+    objects.pinned(root, job.get('source'))
+    facts, base = exact_input(root, job['source'], 'source', images, sources)
+    size = base['size']
+    flat = base['pixels']
+    require(base['pixel_format'] == 'rgba' and min(flat[3::4]) == 255, 'Select an opaque native RGBA plate')
+
+    def raster(pin, label, opaque=True):
+        objects.pinned(root, pin, label)
+        other, plate = exact_input(root, pin, label, images, sources)
+        check_representation(facts, other, label, sources)
+        require(plate['size'] == size and (not opaque or min(plate['pixels'][3::4]) == 255),
+                'Register the '+label+' to the source')
+        return plate['pixels']
+
+    def gray(key):
+        objects.pinned(root, job.get(key), key)
+        return read_mask(root, job[key], key, size, images, sources)[1]
+
+    initial, scope = gray('mask'), gray('scope')
+    require(any(scope) and set(scope) <= {0, 255}, 'Mark the editable area')
+    correction = gray('correction') if 'correction' in job else None
+    bg = raster(job['background'], 'background') if 'background' in job else None
+    layer = raster(job['layer'], 'layer', False) if 'layer' in job else None
+    require(layer is None or bg and correction is None and 'pair' not in job,
+            'Use a retained layer with a matching plate')
+    if 'pair' in job:
+        pair = job['pair']
+        require(bg and isinstance(pair, dict), 'Supply both backgrounds')
+        other, back = (raster(pair.get(k), 'paired '+k) for k in ('source', 'background'))
+    raw = bytearray(len(flat))
+    result = bytearray(len(flat))
+    doubt = bytearray(len(initial))
+    light = bytearray(b'\xff'*len(flat))
+    dark = bytearray(b'\0\0\0\xff'*len(initial))
+
+    def clamp(v):
+        return min(255, max(0, round(v)))
+
+    for i, old in enumerate(initial):
+        j = i*4
+        color = flat[j:j+3]
+        if old:
+            raw[j:j+4] = color+bytes([old])
+        a = old
+        uncertain = False
+        if not scope[i]:
+            require(correction is None or correction[i] == old, 'Do not change locked coverage')
+            rgba = raw[j:j+4]
+            uncertain = bool(old and old != 255)
+            if layer is not None:
+                uncertain |= layer[j+3] != old or (old and layer[j:j+4] != rgba)
+        elif layer is not None:
+            rgba = layer[j:j+4]
+            check = bytearray(bg[j:j+4])
+            sources.over_rgba(check, 0, rgba)
+            require(check == flat[j:j+4], 'Retained layer differs from source')
+        else:
+            if 'pair' in job:
+                delta = [back[j+c]-bg[j+c] for c in range(3)]
+                norm = sum(v*v for v in delta)
+                if norm >= 32**2:
+                    transmission = sum(v*(other[j+c]-color[c]) for c, v in enumerate(delta))/norm
+                    a = clamp(255*(1-transmission))
+                else:
+                    uncertain = True
+            else:
+                uncertain = True
+            if correction is not None and correction[i] != old:
+                a = correction[i]
+            rgb = color
+            if a and bg:
+                rgb = bytes(clamp((255*color[c]-(255-a)*bg[j+c])/a) for c in range(3))
+            rgba = rgb+bytes([a]) if a else bytes(4)
+            if bg:
+                tests = [(flat, bg)]
+                if 'pair' in job:
+                    tests.append((other, back))
+                for observed, clean in tests:
+                    predicted = bytearray(clean[j:j+4])
+                    sources.over_rgba(predicted, 0, rgba)
+                    uncertain |= any(abs(predicted[c]-observed[j+c]) > 2 for c in range(3))
+            uncertain |= 0 < a < 12
+        doubt[i] = 255 if uncertain or (material == 'glass' and (rgba[3] or scope[i])) else 0
+        result[j:j+4] = rgba
+        if rgba[3]:
+            sources.over_rgba(dark, j, rgba)
+            sources.over_rgba(light, j, rgba)
+    truth = raster(job['truth'], 'held out layer', False) if 'truth' in job else None
+
+    def compare(data):
+        lost = opaque = error = edge = count = 0
+        for i, expected in enumerate(truth[3::4]):
+            j = 4*i
+            actual = data[j+3]
+            lost += int(expected > 0 and not actual)
+            opaque += int(0 < expected < 255 and actual == 255)
+            error += abs(expected-actual)
+            if 0 < expected < 255:
+                # The largest residual on black or white also detects baked-in background.
+                count += 1
+                edge += max(abs((actual*data[j+c]-expected*truth[j+c])/255+(expected-actual)*white)
+                            for c in range(3) for white in (0, 1))
+        return dict(lost=lost, opaque=opaque, alphaError=error/len(initial), edgeError=edge/max(1, count))
+
+    before, after = (compare(raw), compare(result)) if truth else (None, None)
+    if truth:
+        for i in range(len(initial)):
+            j = i*4
+            a, b = result[j+3], truth[j+3]
+            if abs(a-b) > 2 or any(abs(a*result[j+c]-b*truth[j+c]) > 2*255 for c in range(3)):
+                doubt[i] = 255
+    alpha = result[3::4]
+    mixed = sum(0 < a < 255 for a in alpha)
+    verified = bool(mixed and not any(doubt) and (layer or truth) and material != 'glass'
+                    and (not after or not (after['lost'] or after['opaque'] or after['alphaError'])))
+    if job.get('exact'):
+        require(material != 'glass', 'Cannot transfer refraction as alpha')
+        require(verified and (not after or not after['edgeError']), 'Reject opaque or uncertain extraction')
+    response = dict(selection=job, status='checked' if verified else 'review', approved=False, mixed=mixed,
+                    uncertain=doubt.count(255), before=before, after=after, refractionSupported=False)
+    for name, data in [('cutout', result), ('light', light), ('dark', dark), ('mask', alpha), ('uncertainty', doubt)]:
+        response[name] = object_export(root, load, base, data, name, name in ('mask', 'uncertainty'))
+    return response
+
+
+OBJECT_OPERATIONS['matte'] = matte

@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "793401b3e07a5b26a3addc5992f7f384b2e86cf4e02490af609ea015910c6034",
+  "identity": "3f09a39b8c9d25d96848980712818b86341cbc694c35d533357a13012e3d4bd1",
   "operation": "skill-tree-2d-review",
   "operations": {
     "skill-tree-2d": {
@@ -3845,7 +3845,7 @@
     "references/2d-workflow.md": "82918b5df9b9aa726ea76085e1a73e813f14a61e328a8f27e263712fcb3fdb5c",
     "references/decision-governance.md": "c6017e08eea80d63fd7a416887fe01638f9b3a4fca546d1d1f2fffecc183ea13",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
-    "references/object-editing.md": "200013ae8cfa41c27c730a00e51144aab6d5bbaf65b5705e87dd0bf490ea73eb",
+    "references/object-editing.md": "695ff8f0256045d911a9b43614ac55f3c51c4b34ca97a32fb44f1451a6ec7288",
     "references/pending-task-intake.md": "27690de0cad782bb71ba1a42d8d4e470cfa5644de545ccda82fc605e2870fd17",
     "references/project-profile.md": "cd2cdd730ee9ed02ea950807f51cf033b6016ac08e7a7277de389ed20805380a",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",
@@ -3860,7 +3860,7 @@
     "scripts/2d-findings.py": "8e64554ccd2783e170d064ce40547115cf6d831f8dc982c0519da23cdeef0ab3",
     "scripts/2d-images.py": "e601f35561a2681e22c238bfeb601667893d70be51843cf0d88afc973e4d0fe4",
     "scripts/2d-outpaint.py": "941bae9ef4870619b46506a7172e2469c8007bd832d5e9caa36b154148b68b28",
-    "scripts/2d-pixels.py": "f315e927eadd5c00aa0753568436c0891687f10d5b8d62b337563ceadac5b14c",
+    "scripts/2d-pixels.py": "04f56d64d4103e69fdba237e9cda53fdf289d98a9407645920010dc3dddc3e0f",
     "scripts/2d-playback.py": "16f155ab7090269a8b214b25693b7934cf35118441bbf33e6dfc247ff88e5f65",
     "scripts/2d-provider.py": "b6935a6b4bdec9ab2e2df6c3f16838a8d57f14f6ea2e03ec9fb5f205e99c3e52",
     "scripts/2d-recovery.py": "f4d29421aa56a732cfbc7244f9c9a9c6bbfaf821a04832498c2439e027e9be83",
