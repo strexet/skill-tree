@@ -104,7 +104,7 @@ Flavor: unity. Static compatibility only; execution remains unqualified.
       "utf_version": "1.4.6"
     }
   },
-  "source_version": "1.0.10",
+  "source_version": "1.1.0",
   "worktree_environment": {
     "exclusive_resources": [],
     "isolated_directories": [],
