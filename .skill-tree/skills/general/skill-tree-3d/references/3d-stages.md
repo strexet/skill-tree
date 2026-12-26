@@ -236,3 +236,13 @@ Inspect projected, measured and intended coordinates and the two residuals. Supp
 Run `renders` with the shared playback sequence, pinned order, author, packet path and a pinned schema 1 capture. Identify the host, shot, case, camera, action, speed, base rate and scene pin. Keep the same order pin on the capture. Record the exact image, time and scene frame for every sample. Use normal speed or one quarter speed with a sample at each presentation time. Use clip for Blender and clip, held-blend, transition or interruption for Unity.
 
 Pin a report for each source stage in `checks`. Review reference, authored and baked results before runtime results for Unity. Each report names the same scene, order, host, shot, speed, camera, case and action plus the stage. Record pass or fail under results for contacts, geometry, skin, rig, blends and controls. Resolve the first failing stage and recapture the affected sequence. Require independent playback evidence before a passing comparison. Keep native stage review and creative decisions separate.
+
+## Control import for export
+
+Read the frozen `export-inputs` in the export packet. Inspect the accepted detail geometry, texture, optional motion, admitted inputs and clip names. Export once and import the exact saved bytes into an isolated control with pinned settings. Keep the receiver review separate.
+
+Set the technical observation `round-trip` to a pinned JSON receipt. Include the current `attempt`, exact `inputs` from `export-inputs`, candidate `export` pin, import `settings` file pin, `exporter` and `importer` names with versions and distinct `source` and `control` JSON pins. The source repeats inputs and exporter. The control repeats export, settings and importer. Use schema 1 on all three records.
+
+Supply a `measured` object on both observations. Compare the same coordinate basis in meters. Record the positive unit factor in `unit`, three positive scale components, a three component pivot and signed axis names in order. Use keys `scale`, `pivot` and `axes`. Record `dependencies` by stable name and content hash, `skin` as a weight hash or null and `bones` by stable name with unique `path` and a 16 component `bind` matrix.
+
+Map `clips` by admitted name. For every clip supply `duration` in seconds, ordered `events` with name and time, and ordered `samples` from zero through duration with at least one interior sample. Record time, three component root displacement and pose matrices for every bone in `time`, `root` and `pose`. Use empty maps for absent bones and clips. Unit factors, hashes, names, axes, membership and ordering must match exactly. Numeric measurements allow 0.00001 absolute error per component. Recreate evidence after an input or settings change.

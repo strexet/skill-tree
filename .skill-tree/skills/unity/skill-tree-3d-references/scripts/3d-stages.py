@@ -244,6 +244,9 @@ def stage_status(root, state, stage):
     try:
         if current["packet"].get("validation-rules") != stage_rules(root, state, stage):
             return "stale"
+        if stage == "export" and current["status"] == "accepted":
+            if not {"round-trip", "source", "settings", "control"} <= current.get("observation_pins", {}).keys():
+                return "stale"
         if stage == "unity":
             review = current["packet"].get("requirements", {}).get("unity-motion-review")
             if review and not stage_checks.unity_motion_scope(review, {}, current["packet"]["shots"]):
@@ -500,6 +503,11 @@ def submit(root, state, stage, attempt, request):
                                       "temporal-motion-capture", "unity-motion-capture")
                       if key in analysis)
     observation_pins = {key: check["observations"][key] for key in pin_keys if key in check.get("observations", {})}
+    if stage == "export" and analysis["round-trip"]:
+        pin = check["observations"]["round-trip"]
+        receipt = read_pin(root, pin, "round-trip")
+        observation_pins["round-trip"] = pin
+        observation_pins.update({key: receipt[key] for key in ("source", "control", "settings")})
     if all(analysis.values()) and observation_pins:
         load_pins(root, observation_pins)
         attempt["observation_pins"] = observation_pins
@@ -634,6 +642,14 @@ def patch(root, path, state, action, request):
         packet = {"asset": state["asset"], "target": state["target"], "stage": stage, "producer": actor,
                   **deepcopy(scope), "predecessors": {dep: item["seal"] for dep, item in preds.items()},
                   "supplied": supplied}
+        if stage == "export":
+            packet["export-inputs"] = {
+                "asset": state["asset"], "target": state["target"],
+                "geometry": state["stages"]["detail"]["current"]["candidate"]["artifacts"]["blend"],
+                "texture": supplied["texture"]["blend"],
+                "motion": supplied.get("motion", {}).get("clip"),
+                "clips": sorted(preds["motion"]["packet"]["requirements"]["clips"]) if "motion" in preds else [],
+                "inputs": packet["inputs"], "predecessors": packet["predecessors"]}
         if stage == "clay":
             reference = preds["references"]["packet"]["requirements"]
             if "motion-phases" in reference:

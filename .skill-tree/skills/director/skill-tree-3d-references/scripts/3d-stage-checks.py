@@ -6,7 +6,6 @@ from pathlib import Path
 import subprocess
 
 LOCK_SECTIONS = {"geometry", "uv", "weights", "rig", "pose", "animation", "material_assignments"}
-ROUND_TRIP = {"scale", "axes", "pivot", "skin", "animation", "dependencies"}
 MOTION_VIEWS = {"left", "right", "underside", "oblique"}
 MOTION_SAMPLE_STEP = {"normal": 4, "slow": 1}
 MOTION_VIDEO_SUFFIXES = {".mkv", ".mov", ".mp4", ".webm"}
@@ -699,6 +698,84 @@ def preserved_delivery(observations):
             and observations.get("conflict_detected") is True)
 
 
+def import_measurements(row, clips, workshop):
+    """Validate both observations before applying a component-wise tolerance."""
+    def vector(v, n=3):
+        return isinstance(v, list) and len(v) == n and all(map(number, v))
+
+    def text(v):
+        return isinstance(v, str) and bool(v.strip())
+
+    if not named_map(row, ('unit', 'scale', 'axes', 'pivot', 'dependencies', 'skin', 'bones', 'clips')):
+        return False
+    axes, deps, bones = row['axes'], row['dependencies'], row['bones']
+    if not (number(row['unit']) and row['unit'] > 0 and vector(row['scale']) and min(row['scale']) > 0
+            and vector(row['pivot']) and isinstance(axes, list) and len(axes) == 3
+            and all(a in ('X', 'Y', 'Z', '-X', '-Y', '-Z') for a in axes)
+            and {a[-1] for a in axes} == set('XYZ')
+            and isinstance(deps, dict) and all(text(k) and workshop.matches(workshop.SHA, v) for k, v in deps.items())
+            and isinstance(bones, dict) and named_map(row['clips'], clips)):
+        return False
+    if row['skin'] is not None and not (bones and workshop.matches(workshop.SHA, row['skin'])):
+        return False
+    paths = set()
+    for name, binding in bones.items():
+        if not (text(name) and named_map(binding, ('path', 'bind')) and text(binding['path'])
+                and binding['path'] not in paths and vector(binding['bind'], 16)):
+            return False
+        paths.add(binding['path'])
+    for clip in row['clips'].values():
+        if not (named_map(clip, ('duration', 'events', 'samples')) and number(clip['duration'])
+                and clip['duration'] > 0 and isinstance(clip['events'], list)
+                and isinstance(clip['samples'], list) and len(clip['samples']) >= 3):
+            return False
+        for event in clip['events']:
+            if not (named_map(event, ('time', 'name')) and text(event['name']) and number(event['time'])
+                    and 0 <= event['time'] <= clip['duration']):
+                return False
+        times = []
+        for sample in clip['samples']:
+            if not (named_map(sample, ('time', 'root', 'pose')) and number(sample['time'])
+                    and vector(sample['root']) and named_map(sample['pose'], bones)
+                    and all(vector(m, 16) for m in sample['pose'].values())):
+                return False
+            times.append(sample['time'])
+        if times != sorted(set(times)) or times[0] != 0 or times[-1] != clip['duration']:
+            return False
+    return True
+
+
+def import_parity(left, right):
+    if isinstance(left, dict):
+        return (isinstance(right, dict) and left.keys() == right.keys()
+                and all(import_parity(v, right[k]) for k, v in left.items()))
+    if isinstance(left, list):
+        return (isinstance(right, list) and len(left) == len(right)
+                and all(import_parity(a, b) for a, b in zip(left, right)))
+    if number(left):
+        return number(right) and abs(left-right) <= .00001
+    return left == right
+
+
+def control_import(root, packet, artifact, report, workshop):
+    receipt = load_observation(root, workshop, report.get('observations', {}).get('round-trip'))
+    scope = packet.get('export-inputs')
+    if not (scope and receipt.get('attempt') == report['attempt'] and receipt.get('inputs') == scope
+            and receipt.get('export') == artifact
+            and all(isinstance(receipt.get(k), str) and receipt[k].strip() for k in ('exporter', 'importer'))
+            and verified_pin(root, workshop, receipt.get('settings'))):
+        return False
+    source = load_observation(root, workshop, receipt.get('source'))
+    control = load_observation(root, workshop, receipt.get('control'))
+    if (source.get('inputs') != scope or source.get('exporter') != receipt['exporter']
+            or control.get('export') != artifact or control.get('settings') != receipt['settings']
+            or control.get('importer') != receipt['importer'] or receipt['source'] == receipt['control']):
+        return False
+    a, b = source.get('measured'), control.get('measured')
+    return (all(import_measurements(row, scope['clips'], workshop) for row in (a, b))
+            and a['unit'] == b['unit'] and import_parity(a, b))
+
+
 def evaluate(root, stage, packet, candidate, report, workshop, *, verify_media=True):
     """Evaluate measured or reviewed records from the named producer and exact stage."""
     observations = report.get("observations", {})
@@ -745,8 +822,7 @@ def evaluate(root, stage, packet, candidate, report, workshop, *, verify_media=T
             results.update(dict.fromkeys(gaps, False))
         return results
     if stage == "export":
-        result = observations.get("round-trip")
-        return {"round-trip": named_map(result, ROUND_TRIP) and all(value is True for value in result.values())}
+        return {"round-trip": control_import(root, packet, artifacts["export"], report, workshop)}
     if stage == "unity":
         result = verified_scene(root, workshop, artifacts, observations, packet)
         if "unity-motion-review" in packet["requirements"]:

@@ -770,6 +770,59 @@ class ArtStages(unittest.TestCase):
     def begin(self, stage, actor="author"):
         return self.call("begin", stage=stage, actor=actor)["attempt"]
 
+    def control_import(self, attempt, fault=None, revision='r1'):
+        from copy import deepcopy
+        packet = attempt['packet']
+        animated = 'motion' in packet['supplied']
+        inputs = packet['export-inputs']
+        artifact = self.artifact(b"export bytes")
+        settings = self.artifact(dict(unit='m', compression=False))
+        matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+        clip = dict(duration=1., events=[dict(time=.5, name='step')],
+                    samples=[dict(time=t, root=[t, 0, 0], pose={'hip': matrix[:]}) for t in (0., .5, 1.)])
+        measured = dict(unit=1, scale=[1, 1, 1], pivot=[1, 0, 0], axes=['X', 'Y', 'Z'],
+                        dependencies={'albedo': 'a'*64}, skin='d'*64 if animated else None,
+                        bones={'hip': dict(path='Root/Hip', bind=matrix[:])} if animated else {},
+                        clips={'walk': clip} if animated else {})
+        source = self.artifact(dict(inputs=inputs, exporter='fixture 1', measured=measured))
+        actual = deepcopy(measured)
+        if fault == 'unit':
+            actual['unit'] = .01
+        if fault == 'pivot':
+            actual['pivot'][0] += .01
+        if fault == 'mirror':
+            actual['axes'][0] = '-X'
+        if fault == 'dependency':
+            actual['dependencies'].clear()
+        if fault == 'clip':
+            actual['clips'].clear()
+        if fault == 'bind':
+            actual['bones']['hip']['bind'][3] = 2.
+        if fault == 'skin':
+            actual['skin'] = '0'*64
+        if fault in ('time', 'event', 'root', 'pose'):
+            walk = actual['clips']['walk']
+            if fault == 'time':
+                walk['duration'] += .1
+            if fault == 'event':
+                walk['events'].clear()
+            if fault == 'root':
+                walk['samples'][-1]['root'][0] = 0.
+            if fault == 'pose':
+                walk['samples'][1]['pose']['hip'][2] = .2
+        if fault == 'small':
+            actual['pivot'][1] += .000001
+        control = self.artifact(dict(export=artifact if fault != 'bytes' else source,
+                                     settings=settings, importer='fixture 2', measured=actual))
+        receipt = self.artifact(dict(attempt=attempt['id'], inputs=inputs if fault != 'source' else {},
+                                     export=artifact, settings=settings, exporter='fixture 1',
+                                     importer='fixture 2', source=source, control=control))
+        observations = {'round-trip': receipt}
+        if fault == 'flags':
+            observations = {'round-trip': dict.fromkeys(('scale', 'axes', 'pivot', 'skin', 'animation',
+                                                          'dependencies'), True)}
+        return self.submit(attempt, observations, revision, {'export': artifact})
+
     def submit(self, attempt, observations, revision="r1", artifacts=None):
         stage = attempt["packet"]["stage"]
         if artifacts is None:
@@ -922,11 +975,10 @@ class ArtStages(unittest.TestCase):
         self.review(motion)
         export = self.begin("export")
         self.assertEqual(set(export["packet"]["supplied"]), {"texture", "motion"})
-        parity = dict.fromkeys(("scale", "axes", "pivot", "skin", "animation", "dependencies"), True)
-        invalid = self.submit(export, {"round-trip": {**parity, "pivot": False}})
+        invalid = self.control_import(export, "pivot")
         self.assertEqual(invalid["failures"], ["technical-round-trip"])
         self.repair(invalid, "preserve-body-pivot")
-        good = self.submit(self.begin("export"), {"round-trip": parity}, "r2")
+        good = self.control_import(self.begin("export"), revision="r2")
         self.assertEqual(good["status"], "accepted")
         self.call("revise", stage="motion", attempt=motion["id"],
                   resolution={"method": "update-stride", "reason": "Approved movement change"})
@@ -1193,8 +1245,7 @@ class ArtStages(unittest.TestCase):
         motion = self.submit(self.begin("motion"), {"clips": {"walk": {
             **samples, "sample_count": 80, "max_slip_m": 0.001}}}, "r2")
         self.review(motion)
-        parity = dict.fromkeys(("scale", "axes", "pivot", "skin", "animation", "dependencies"), True)
-        exported = self.submit(self.begin("export"), {"round-trip": parity})
+        exported = self.control_import(self.begin("export"))
         scene_content = b"Unity fixture scene"
         scene_path = self.root / "review.unity"
         scene_path.write_bytes(scene_content)
@@ -1236,7 +1287,7 @@ class ArtStages(unittest.TestCase):
                                         "candidate-lock": lock(textured["blend"])}, artifacts=textured)
         self.review(texture)
         self.approve(texture)
-        return self.submit(self.begin("export"), {"round-trip": dict.fromkeys(stages.stage_checks.ROUND_TRIP, True)})
+        return self.control_import(self.begin("export"))
 
     def submit_unity_motion(self, exported, revision, *, slide=0.0, missing=False, samples=None):
         scope = self.plan["unity"]["requirements"]["unity-motion-review"]
