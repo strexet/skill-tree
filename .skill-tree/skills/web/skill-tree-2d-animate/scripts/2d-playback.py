@@ -117,7 +117,7 @@ def review(root, request, report, session, times, end, rate, load, sources):
         for i in range(1, len(slots)):
             if slots[i] == slots[i-1]:
                 require(ordered[i]["image"] == ordered[i-1]["image"], "Changed held exposure")
-    label = "2D exposures"
+    label = request.get("render_label", "2D exposures")
     if "samples" in request:
         trace = load("2d-findings").json_record(root, request["samples"], "render samples", sources)
         require(trace["order"] == request["order"] and sources.identifier(trace["renderer"])
@@ -158,6 +158,8 @@ def review(root, request, report, session, times, end, rate, load, sources):
     identity = dict(**scope, revision=report["revision"], order=request["order"], packet=packet,
                     clip=request.get("clip"), samples=request.get("samples"), author=request["author"],
                     coverage=len(entries), source=label)
+    if "render_capture" in request:
+        identity["render_capture"] = request["render_capture"]
     visual = load("2d-art-review").sequence_verdict(root, request, identity, panels, load("2d-findings"), sources)
     report.update(review_identity=identity, panels=panels, visual=visual, owner="unreviewed",
                   presentation=report["technical"] == "pass" and visual["status"] == "passed")

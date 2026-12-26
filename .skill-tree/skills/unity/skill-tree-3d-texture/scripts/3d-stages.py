@@ -53,7 +53,7 @@ SURFACE_REVIEW = {"blockout", "detail", "motion"}
 VIEW_NAMES = ("front", "side", "top")
 SYMMETRY_STAGES = {"references", "clay", "blockout", "detail"}
 NEUTRAL_POSES = {"humanoid-t", "humanoid-arms-down", "quadruped-square", "species-neutral", "object-neutral"}
-COMMANDS = ("compare", "project", "movement", "objects", "init", "inspect", "next", "begin", "submit", "review", "approve",
+COMMANDS = ("renders", "compare", "project", "movement", "objects", "init", "inspect", "next", "begin", "submit", "review", "approve",
             "repair", "reconcile", "revise", "rules", "style", "provider-handoff", *sorted(providers.ACTIONS))
 
 
@@ -775,13 +775,15 @@ def patch(root, path, state, action, request):
 
 def execute(root, run, action, request):
     require(require_id(run), "Run requires an exact stable ID")
-    if action in ("project", "compare", "movement"):
+    if action in ("project", "compare", "movement", "renders"):
         def load(name):
             module_spec = importlib.util.spec_from_file_location(name, source.with_name(name + ".py"))
             module = importlib.util.module_from_spec(module_spec)
             module_spec.loader.exec_module(module)
             return module
 
+        if action == "renders":
+            return stage_checks.render_review(root, request, workshop, load)
         if action == "project":
             return load("3d-projection").project(root, request, workshop, stage_checks)
         if action == "compare":

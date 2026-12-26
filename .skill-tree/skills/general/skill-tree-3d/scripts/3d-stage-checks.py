@@ -1071,3 +1071,51 @@ def movement(root, workshop, request, resolve):
     reopen = sorted(k for k in previous.keys() | revisions.keys() if previous.get(k) != revisions.get(k))
     return dict(status="planned" if captures is None else "checked", revisions=revisions,
                 expectations=expectations, reopen=reopen, native=False)
+
+
+def render_review(root, request, workshop, load):
+    """Review supplied captures independently of native stage advancement."""
+    require = workshop.require
+
+    def read(pin, label):
+        require(verified_pin(root, workshop, pin), f"Missing or changed {label}")
+        return workshop.read_record(workshop.rooted(root, pin["path"]), label)
+
+    trace = read(request["capture"], "render capture")
+    host, case, seq = trace["host"], trace["case"], request["sequence"]
+    require(host in ("blender", "unity") and case in (["clip"] if host == "blender" else
+            ["clip", "held-blend", "transition", "interruption"]), "Unknown capture case")
+    require(verified_pin(root, workshop, trace["scene"]), "Stale scene")
+    require(trace["camera"] == seq["view"] and trace["shot"] == seq["shot"] and request["order"] == trace["order"]
+            and isinstance(trace["action"], str) and trace["action"].strip(), "Wrong camera, order or action")
+    seconds = load("2d-animation").rational
+    speed, rate = seconds(trace["speed"]), seconds(trace["base_rate"])
+    require(speed in (1, Fraction(1, 4)) and rate == seconds(seq["rate"]), "Check playback speed and rate")
+    samples = trace["samples"]
+    require(isinstance(samples, list) and len(samples) == len(seq["frames"]) and samples, "Incomplete capture")
+    for i, (sample, frame) in enumerate(zip(samples, seq["frames"])):
+        require(sample["image"] == frame["image"] and seconds(sample["time"]) == seconds(frame["time"])
+                and seconds(sample["scene_frame"]) == i*speed, "Wrong scene sample, time or image")
+    stages = ["reference", "authored", "baked"] + (["runtime"] if host == "unity" else [])
+    checks = trace["checks"]
+    require(named_map(checks, stages), "Missing stage results")
+    first = None
+    for stage in stages:
+        evidence = read(checks[stage], stage)
+        require(evidence["stage"] == stage and all(evidence[k] == trace[k] for k in
+                ("scene", "order", "case", "action", "speed", "camera", "shot", "host")), "Wrong stage evidence")
+        results = evidence["results"]
+        require(named_map(results, ("contacts", "geometry", "skin", "rig", "blends", "controls"))
+                and all(v in ("pass", "fail") for v in results.values()), "Incomplete stage checks")
+        if "fail" in results.values() and first is None:
+            first = stage
+    playback = {k: request[k] for k in ("author", "packet", "order", "sequence", "visual", "clip") if k in request}
+    playback.update(action="review", render_capture=request["capture"],
+                    render_label=f'{host} {case} {trace["action"]} at {speed} speed')
+    report = load("2d-tracks").inspect(root, playback, None, load, load("2d-sources"))
+    if first is None and (report["technical"] != "pass" or report["visual"]["status"] == "failed"):
+        first = "recapture"
+    report["presentation"] = first is None and report["presentation"]
+    report.update(technical="pass" if report["presentation"] else "blocked", return_to=first,
+                  native=False, recapture=first is not None, owner="unreviewed")
+    return report
