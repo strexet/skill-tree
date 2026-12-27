@@ -1452,5 +1452,69 @@ class ArtStages(unittest.TestCase):
         self.assertNotEqual(self.begin("references")["id"], attempt["id"])
 
 
+class StageApprovalHistory(unittest.TestCase):
+    def setUp(self):
+        import sys
+        script = SCRIPT.parent / "3d-review/review.py"
+        spec = importlib.util.spec_from_file_location("stage_review", script)
+        self.review = importlib.util.module_from_spec(spec)
+        with patch.object(sys, "path", [str(script.parent), *sys.path]):
+            spec.loader.exec_module(self.review)
+        self.candidate = {
+            "asset_id": "courier", "revision": "r1", "stage": "G2",
+            "target": {"id": "sandbox", "revision": "r1", "checkout_id": "local"},
+            "reference_workflow": "orthographic-neutral",
+            "components": {"workflow-artifacts": stages.digest("color")},
+            "dependencies": {"orthographic-g1": stages.digest("matched views")},
+            "stage_inputs": {"G1": ["workflow-artifacts", "orthographic-g1"],
+                             "G2": ["workflow-artifacts", "orthographic-g1"]},
+        }
+        scope = self.review.require_scope(self.candidate)
+        fingerprint = self.review.stage_fingerprints(self.candidate, scope, self.review.input_fingerprints(self.candidate))
+        self.row = {"asset_id": "courier", "stage": "G1", "status": "accepted", "scope_digest": scope,
+                    "stage_fingerprint": fingerprint["G1"], "workflow_artifacts": stages.digest("color"),
+                    "packet_digest": stages.digest("approved color packet")}
+        self.candidate["components"]["workflow-artifacts"] = stages.digest("clay")
+
+    def route(self, *rows):
+        doc = {"operation": "clay-reference", "candidate": self.candidate}
+        return self.review.transition(None, doc, {"previous": list(rows)}, False)["status"]
+
+    def test_artifacts_belong_to_the_approved_stage(self):
+        before = stages.digest(self.candidate)
+        self.assertEqual(self.route(self.row), "eligible")
+        self.assertEqual(stages.digest(self.candidate), before)
+        self.assertEqual(self.route(), "blocked")
+        self.assertEqual(self.route(self.row, self.row), "blocked")
+        for key in ("asset_id", "stage", "scope_digest", "stage_fingerprint", "workflow_artifacts"):
+            with self.subTest(key=key):
+                self.assertEqual(self.route({**self.row, key: stages.digest("changed")}), "blocked")
+        self.candidate["dependencies"]["orthographic-g1"] = stages.digest("revised views")
+        self.assertEqual(self.route(self.row), "blocked")
+
+    def test_predecessor_substitution_requires_a_bound_current_stage(self):
+        self.candidate["stage_inputs"].pop("G2")
+        self.assertEqual(self.route(self.row), "blocked")
+        self.candidate["stage"] = "G6"
+        self.candidate["stage_inputs"]["G6"] = ["workflow-artifacts"]
+        self.assertEqual(self.route(self.row), "blocked")
+
+    def test_history_cannot_move_stage_artifacts_to_dependencies(self):
+        self.candidate["stage"] = "G6"
+        self.candidate["components"].pop("workflow-artifacts")
+        self.candidate["dependencies"]["workflow-artifacts"] = self.row.pop("workflow_artifacts")
+        self.assertEqual(self.route(self.row), "blocked")
+
+    def test_history_cannot_replace_current_artifacts(self):
+        self.candidate["stage"] = "G1"
+        self.assertEqual(self.route(self.row), "blocked")
+        self.candidate["components"]["workflow-artifacts"] = stages.digest("color")
+        self.assertEqual(self.route(self.row), "eligible")
+        self.row.pop("workflow_artifacts")
+        self.assertEqual(self.route(self.row), "eligible")
+        self.candidate["target"]["checkout_id"] = "another"
+        self.assertEqual(self.route(self.row), "blocked")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -348,6 +348,11 @@ def frontier(root, state):
     return pending
 
 
+def workflow_artifacts(attempt):
+    return digest({name: pin for name, pin in attempt["candidate"]["artifacts"].items()
+                   if name != "review-input"})
+
+
 def owner_proof(root, state, stage, attempt, request):
     if state["fixture"]:
         proof = request["decision"]
@@ -374,20 +379,30 @@ def owner_proof(root, state, stage, attempt, request):
             and candidate["revision"] == attempt["candidate"]["revision"]
             and candidate["stage"] == APPROVAL[stage] and candidate["target"] == state["target"],
             "Approval refers to a different stage candidate")
-    sealed_artifacts = {name: pin for name, pin in attempt["candidate"]["artifacts"].items()
-                        if name != "review-input"}
-    require(candidate["components"].get("workflow-artifacts") == digest(sealed_artifacts)
+    require(candidate["components"].get("workflow-artifacts") == workflow_artifacts(attempt)
             and "workflow-artifacts" in candidate["stage_inputs"][candidate["stage"]],
             "Owner packet does not bind the exact stage artifacts")
     context = review.trusted_context(root, host["path"], host["sha256"], False, review_input["path"])
     required = {"clay": ("references",), "blockout": ("clay",), "texture": ("clay", "blockout"),
                 "unity": ("clay", "blockout", "texture")}.get(stage, ())
+    scope = review.require_scope(candidate)
+    fingerprints = review.stage_fingerprints(candidate, scope, review.input_fingerprints(candidate))
     for predecessor in required:
         require(stage_status(root, state, predecessor) == "accepted", "An approved predecessor is stale")
-        previous = state["stages"][predecessor]["current"]["owner"]
-        require(any(row.get("stage") == APPROVAL[predecessor] and
-                    all(row.get(key) == previous[key] for key in ("packet_digest", "stage_fingerprint"))
-                    for row in context.get("previous", [])), "Host history does not match the accepted graph predecessor")
+        accepted = state["stages"][predecessor]["current"]
+        previous = accepted["owner"]
+        rows = [row for row in context.get("previous", []) if row.get("stage") == APPROVAL[predecessor]
+                and row.get("status") == "accepted" and row.get("asset_id") == state["asset"]
+                and row.get("scope_digest") == scope]
+        matches = [row for row in rows if all(row.get(key) == previous[key]
+                                             for key in ("packet_digest", "stage_fingerprint"))]
+        require(len(matches) == 1, "Host history does not match the accepted graph predecessor")
+        artifacts = workflow_artifacts(accepted)
+        require(matches[0].get("workflow_artifacts", artifacts) == artifacts,
+                "Host history differs from the accepted stage artifacts")
+        matches[0]["workflow_artifacts"] = artifacts
+        require(review.accepted_stage(context, candidate, scope, APPROVAL[predecessor], fingerprints)
+                is matches[0], "Approved predecessor inputs changed or history is ambiguous")
     proof = review.transition(root, doc, context, False)
     require(proof["status"] == "owner-decision-verified", proof.get("reason", "Owner approval remains open"))
     return proof, pins
