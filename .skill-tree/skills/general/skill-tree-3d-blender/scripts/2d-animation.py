@@ -243,13 +243,21 @@ def pose_brief(root, session, time, guide, request, router, load, modules, sourc
 def pose_record(root, directory, brief, request, modules, sources):
     images, findings, provider = modules
     path = directory / "brief.json"
-    sources.publish_record(path, brief)
+    if request["action"] == "reopen":
+        sources.require(path.read_bytes() == sources.record_content(brief), "Changed pose brief")
+    else:
+        sources.publish_record(path, brief)
     spec = dict(provider=request["provider"], prompt=brief["draft_prompt"],
                 brief=sources.file_pin(root, path.relative_to(root).as_posix(), "pose brief"),
                 images=[dict(role=r["role"], file=dict(path=r["path"], sha256=r["sha256"]))
                         for r in brief["references"]])
     args = (images, findings, sources)
     attempt = "pose-" + directory.name
+    if request["action"] == "reopen":
+        record = provider.operate(root, dict(attempt=attempt, action="reopen"), *args)
+        expected = provider.operate(root, dict(action="preflight", spec=spec), *args)
+        sources.require(record["request_sha256"] == expected["method"], "Changed pose request")
+        return record
     record = provider.operate(root, dict(attempt=attempt, action="prepare", spec=spec), *args)
     action = request["action"]
     common = dict(attempt=attempt, request_sha256=record["request_sha256"])
@@ -421,7 +429,8 @@ def draw_slot(root, session, time, guide, request, router, load, modules, source
         verdict = load("2d-art-review").visual_verdict(root, {"visual": visual}, identity,
                     properties, images, findings, sources)
         sources.require(verdict["status"] != "missing", "Provide a pinned pose verdict")
-        sources.publish_record(path, visual)
+        if action == "review":
+            sources.publish_record(path, visual)
         result["review"] = verdict
         if verdict["status"] == "passed":
             result["accepted"] = dict(image=image, revision=brief["revision"], time=time,
@@ -491,6 +500,8 @@ def phase_sheet(root, request, session, router, load, modules, sources):
     graph = dependencies(root, request, session, jobs, modules[1], sources)
     base = dict(path=session["source_image"], sha256=session["source_sha256"])
     canvas = modules[0].image(root, base, "appearance", sources)[0]["size"]
+    if request.get("step") == "manifest" and isinstance(request.get("views"), dict):
+        request = dict(request, views=dict(sorted(request["views"].items())))
     panels = list(projected_panels(spec, jobs, request, canvas, sources))
     limits = request["limits"]
     cost = len(panels) * limits["unit_cost"]
@@ -507,8 +518,9 @@ def phase_sheet(root, request, session, router, load, modules, sources):
                   estimate=estimate, canvas=canvas, playback=False)
     if step == "plan":
         return result
-    require(step in ("prepare", "claim", "record", "review", "reopen", "sheet"), "Choose a phase action")
-    if step != "sheet":
+    require(step in ("prepare", "claim", "record", "review", "reopen", "sheet", "manifest"), "Choose a phase action")
+    aggregate = step in ("sheet", "manifest")
+    if not aggregate:
         targets = [p for p in panels if p["time"] == str(rational(request.get("time"))) and
                    p["view"] == request.get("view") and p["finish"] == request.get("finish")]
         require(len(targets) == 1, "Select a phase, camera and finish")
@@ -517,7 +529,7 @@ def phase_sheet(root, request, session, router, load, modules, sources):
     colors = {(p["time"], p["view"]): p for p in panels if p["finish"] == "color"}
     for panel in targets:
         t, token = panel["time"], panel["token"]
-        action = "reopen" if step == "sheet" else step
+        action = "reopen" if aggregate else step
         path = sources.local_path(root, sources.INDEX + "/projections/" + token + ".json", "projection")
         def verify(observed):
             require(isinstance(observed, dict) and observed.keys() == panel["visible"].keys()
@@ -528,7 +540,7 @@ def phase_sheet(root, request, session, router, load, modules, sources):
         if action == "review":
             observed = request.get("observed")
             verify(observed)
-        if step == "sheet":
+        if aggregate:
             require(path.is_file(), "Review every affected panel before assembly (missing review)")
         camera = dict(spec, camera=panel["view"])
         context = dict(session, session=dict(session["session"], timeline=camera))
@@ -560,8 +572,33 @@ def phase_sheet(root, request, session, router, load, modules, sources):
                 verify(check.get("observed"))
                 panel.update(accepted=accepted, observed=check["observed"], review=sources.file_pin(
                     root, path.relative_to(root).as_posix(), "projection review"))
-        if step != "sheet":
+        if not aggregate:
             return row
         require("accepted" in panel, "Missing current panel review")
+    if step == "manifest":
+        limbs = request.get("limbs")
+        require(spec["mode"] == "reference" and len(jobs) >= 2 and sources.identifier(request.get("state"))
+                and isinstance(limbs, dict) and limbs, "Identify the character state and sparse support schedule")
+        anchors = set()
+        for name, binding in limbs.items():
+            require(sources.identifier(name) and isinstance(binding, dict)
+                    and set(binding) == {"side", "chain", "anchor"}
+                    and binding["side"] in ("left", "right", "center", "none")
+                    and all(sources.identifier(v) for v in binding.values()), "Freeze each anatomical binding")
+            anchors.add((binding["side"], binding["chain"], binding["anchor"]))
+        require(len(anchors) == len(limbs), "Duplicated limb identity")
+        phases = []
+        for t, guide in jobs.items():
+            pose = request["poses"][t]
+            contacts = pose["contacts"]
+            require(limbs.keys() <= pose["markers"].keys() and set(contacts) <= limbs.keys()
+                    and len(set(contacts)) == len(contacts)
+                    and guide["contacts"] == (",".join(sorted(contacts)) or "none"),
+                    "Match the ordered support IDs to the contact guide")
+            phases.append(dict(time=t, duration=slots[t], guide=guide, contacts=contacts, pose=pose))
+        return dict(result, schema=1, session=request["session"], asset=session["session"]["asset"],
+                    clip=spec["shot"], layer=spec["layer"], subject=spec["subject"], state=request["state"],
+                    duration=str(rational(spec["duration"])), loop=spec["loop"], views=request["views"],
+                    limbs=limbs, phases=phases)
     result["sheet"] = load("2d-series").phase_page(root, request.get("output"), panels, sources)
     return result

@@ -30,6 +30,8 @@ For modular environments, start from a measured plan and stable module and insta
 
 Complete the [continuous playback gate](3d-stages.md#continuous-playback-evidence) before submitting a live motion candidate. Review fixed left, right, underside and oblique views at both speeds through the loop boundary. A visible deformation that appears for a single frame or subframe blocks presentation.
 
+Use the [clip source contract](3d-stages.md#clip-sources-and-phase-decisions) at motion planning. Reopen approved phases and check the elapsed time, support IDs, pose and trajectory in each required view. Keep the approved neutral model separate. Record imported take limits before authoring.
+
 Identify the exact rig type, rest pose, locomotion or interaction objective and root-motion policy. Reuse, adapt or author a clip with explicit contacts, transitions, bounds and attachment checks. Preserve baked curve provenance and confirm complete cycle evidence on the intended target before acceptance. Follow the [ventral body continuity review](3d-stages.md#ventral-body-continuity-in-motion) for skinned organic creatures.
 
 ### Creature rig symmetry

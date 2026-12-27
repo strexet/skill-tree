@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "55935e96bb70ff924121f1ed749b20a7dba16ceb72385e7360e0df47e0042cb5",
+  "identity": "9739aa75cde55fbfe7d412fc85444d3070f3b56a68eff01e49405e2327ce0e4a",
   "operation": "skill-tree-3d",
   "operations": {
     "skill-tree-2d": {
@@ -3841,8 +3841,8 @@
   "owned_resources": {
     "SKILL.md": "a68d377a63eba50faadd7e33ea1dfd6be20d734c62600da8dae28f9b8f15ce00",
     "agents/openai.yaml": "0532d0dcec384ba205af0fef66e4d2a70699004987b430002c3ed8a4b17467c0",
-    "references/3d-authoring-roles.md": "d7d5e4219ca21bd7a531f0047fb7ee4315a6dfcb8c13459b16ed80e933cb57e3",
-    "references/3d-stages.md": "54042e79d580770505b4f91fc19ec53b8bddf54f0de44505003850ead2a67bc4",
+    "references/3d-authoring-roles.md": "702efce31d586c6a873e24a152a280a7ec7ed063b17dd27578dcc3ad87de6f5c",
+    "references/3d-stages.md": "a8cfa210ea24e9747f7317a77158cc1b23e361a0d793d355309b9ee8bf1e57c6",
     "references/3d-unity-roles.md": "629d47894d332a762f4c08e01cafdd15439d52066b33d4c7e31bba34b46d83bf",
     "references/3d-workflow.md": "904e6e7848be9a70c873a3f6b0d4e6d2da6ac56f82b7d14ba6ddb95a83f3cabf",
     "references/3d-workshop-roles.md": "22607b28fd6303000d10bf3763fb54835e75d61097599939b71e9fe74e83ba5d",
@@ -3861,7 +3861,7 @@
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",
     "references/workflow-metadata.md": "aceee6613ef81bd5b7a4f9b3603225b1bf83d7d6b376da36e4d095fb9995870e",
-    "scripts/2d-animation.py": "ae58c514d74666c677f45f68f13a1e215b3e22ff520e521413d797fed6ce3e4e",
+    "scripts/2d-animation.py": "50085213904918d2684075af3d78676f3a4c776bac532efa37afb6a2bf71a586",
     "scripts/2d-art-review.py": "28579971c4c97b5d33e31d9e2bb5ccf524a4894408d2eaff4a0ad119c6922f57",
     "scripts/2d-canon.py": "0e5618b6b5ab9d8c8fbc6ec9b1832e5d4666fa1b6126188deb81bdface4156e3",
     "scripts/2d-continuity.py": "f02b70f2ff9c1d19b5606106e30ffb36ba6adfd55eddc885603964960891af4b",
@@ -3884,7 +3884,7 @@
     "scripts/3d-review/review.py": "cfbb29119058ce9f4731e685d880edc42cd105b1249bfe10bd2aab376aa3f598",
     "scripts/3d-review/visual.py": "03495e7240539b83ad853f6bf1d971b7352ef4c7ba5994df0206f989cdc6d3c7",
     "scripts/3d-stage-checks.py": "cb8289143fc5d8f3b4acec412b0ec7f74492e3605e4627c6149d0188ea2646e8",
-    "scripts/3d-stages.py": "e67f87820df69b855af6b1ece876642f7c8583d7c1923687780f961a69209bfe",
+    "scripts/3d-stages.py": "f992023875bf184b7c94a3e51261be75f2a207d69ced2b42ed0f28a275cc0084",
     "scripts/3d-texture-snapshot.py": "8d2e0ec890ffb405ab082d7d019aba8e6ebe175f5019f1cfcf842839be236ee6",
     "scripts/3d-unity-editor.cs": "5f133c7af928c0f03edca8a97dcabe322e2638a85468eb75d054256674766b0a",
     "scripts/3d-validation-rules.py": "c4b811479ef613bb9f2cecd994bde02e60b97b5d686004c9bcbdd7743757ec29",

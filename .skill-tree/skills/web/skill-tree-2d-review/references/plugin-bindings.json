@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "4b1403d02ff544017de9d0ee6c9dd4e292117966d722e4fe4e6ff4c7023e6ca1",
+  "identity": "85b389aa64134876fbbd9b158949645f55c2a63255c4adbe1b3b745e82d802bc",
   "operation": "skill-tree-2d-review",
   "operations": {
     "skill-tree-2d": {
@@ -3842,7 +3842,7 @@
     "SKILL.md": "bdba14c55aab2f375aa73983677495edbf1a1541422e7cb9ddd2947ad8b66dcf",
     "agents/openai.yaml": "a56c6a33c755d414b52309de7e33fc115ce89bf7c15de7da8633c55c0b67396d",
     "references/2d-production.md": "067aeaf6b97ff334ccd8b028a45d9052d0950d6947de715c43243c56913babb1",
-    "references/2d-workflow.md": "22af8d6f9d5cb1c101e4d6032f6450be4f2d8a45c26ded48ada07f00b1aa5226",
+    "references/2d-workflow.md": "59964e3c16ca471228b536b326194f1ff8a0d8d70d0e7775a72db7e50f3b3b43",
     "references/decision-governance.md": "c6017e08eea80d63fd7a416887fe01638f9b3a4fca546d1d1f2fffecc183ea13",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/object-editing.md": "695ff8f0256045d911a9b43614ac55f3c51c4b34ca97a32fb44f1451a6ec7288",
@@ -3850,7 +3850,7 @@
     "references/project-profile.md": "63f78325671d62f8565f128827caff7d4a944154667a8798bd55b6be74a6a547",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",
     "references/web-development.md": "67bb456b2322e102e84e198ba89468159f59d05d7bed2c996d4eb97db38b1d90",
-    "scripts/2d-animation.py": "ae58c514d74666c677f45f68f13a1e215b3e22ff520e521413d797fed6ce3e4e",
+    "scripts/2d-animation.py": "50085213904918d2684075af3d78676f3a4c776bac532efa37afb6a2bf71a586",
     "scripts/2d-art-review.py": "28579971c4c97b5d33e31d9e2bb5ccf524a4894408d2eaff4a0ad119c6922f57",
     "scripts/2d-brief.py": "96f5f22c63311594e4ce9e83ad70f6861470ca2d487f05536cb8a3b7170fb3be",
     "scripts/2d-canon.py": "0e5618b6b5ab9d8c8fbc6ec9b1832e5d4666fa1b6126188deb81bdface4156e3",

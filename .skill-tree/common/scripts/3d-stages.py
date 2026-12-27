@@ -113,6 +113,71 @@ def symmetry_scope(root, request, plan, new_run):
     return scope
 
 
+def motion_sources(root, asset, scope, fixture):
+    """Rebuild the approved motion input independently of neutral model references."""
+    from fractions import Fraction
+    requirements = scope["requirements"]
+    contracts = requirements.get("motion-contracts")
+    source_pin = scope["inputs"].get("motion-sources")
+    if fixture and contracts is None and source_pin is None:
+        return None
+    require(isinstance(contracts, dict) and contracts.keys() == requirements["clips"].keys() and source_pin,
+            "Specify a motion contract and pinned sources for every clip")
+    records = read_pin(root, source_pin, "motion-sources").get("clips")
+    require(isinstance(records, dict) and records.keys() == contracts.keys(), "Match the planned motion clips")
+    result = {}
+    for clip, contract in contracts.items():
+        link = records[clip]
+        require(isinstance(link, dict) and isinstance(contract, dict)
+                and all(require_id(contract.get(key)) for key in ("subject", "state")),
+                "Identify the subject and state for each motion clip")
+        if contract.get("route") == "import":
+            require(set(contract) == {"route", "subject", "state"}
+                    and set(link) == {"source", "take", "provenance", "limitations"}
+                    and all(isinstance(link[k], str) and link[k].strip() for k in ("take", "provenance", "limitations")),
+                    "Describe the imported take, provenance and evidence limits")
+            load_pins(root, {"imported-clip": link["source"]})
+            result[clip] = dict(contract, **link, asset=asset, clip=clip)
+            continue
+        require(set(contract) == {"route", "subject", "state", "views", "limbs"}
+                and contract["route"] == "animate"
+                and set(link) == {"job", "manifest", "approval"} | (set() if fixture else {"host"}),
+                "Use the reviewed Animate phase manifest or identify an imported clip")
+        job = read_pin(root, link["job"], "phase-job")
+        manifest = read_pin(root, link["manifest"], "phase-manifest")
+        approval = read_pin(root, link["approval"], "phase-approval")
+        require(approval.get("kind") == "motion-approval" and approval.get("answer") == "accept"
+                and approval.get("origin") == ("fixture" if fixture else "owner")
+                and approval.get("manifest") == link["manifest"]
+                and (fixture or isinstance(approval.get("quote"), str) and approval["quote"].strip()),
+                "Obtain the owner decision for the exact phase manifest")
+        if not fixture:
+            host = read_pin(root, link["host"], "phase-host")
+            require(require_id(approval.get("reference")) and host == dict(
+                schema=1, origin="skill-tree-host", approval=link["approval"], asset=asset, clip=clip,
+                manifest=link["manifest"], reference=approval["reference"]),
+                "Verify the independent host receipt for the approved motion revision")
+        require(job.get("action") == "phases" and job.get("step") == "manifest",
+                "Only reopen reviewed phases during motion planning")
+        workflow = reference_resource("2d-workflow")
+        with workflow.image_operation():
+            current = workflow.load_resource("2d-animation").produce(
+                root.resolve(), job, workflow.route, workflow.load_resource, workflow.sources)
+        require(digest(current) == digest(manifest), "Phase schedule or review changed")
+        views = contract["views"]
+        require(current["asset"] == asset and current["clip"] == clip and isinstance(views, list)
+                and all(require_id(v) for v in views) and len(views) == len(set(views))
+                and current["views"].keys() == set(views)
+                and all(current[k] == contract[k] for k in ("subject", "state", "limbs")),
+                "Match the planned character, state, anatomical bindings, clip and cameras")
+        if "temporal-review" in requirements:
+            span = requirements["temporal-review"]["ranges"][clip]
+            require(Fraction(current["duration"]) * Fraction(str(span["fps"])) == span["end"] - span["start"]
+                    and current["loop"] == span["loop"], "Match the clip clock and loop to the phases")
+        result[clip] = current
+    return result
+
+
 def plan_for(root, request, *, new_run=True):
     goal = request.get("goal", "delivery")
     require(goal in DEPENDENCIES, "Unknown goal stage")
@@ -150,7 +215,7 @@ def plan_for(root, request, *, new_run=True):
                 f"Visual stage requires distinct named shots: {stage}")
         requirements = row.get("requirements", {})
         require(isinstance(requirements, dict), "Stage requirements must be an object")
-        permitted = {"references": {"shot-states", "motion-phases"}, "motion": {"clips", "temporal-review", "bone-segments", "bone-length-exceptions"},
+        permitted = {"references": {"shot-states", "motion-phases"}, "motion": {"clips", "motion-contracts", "temporal-review", "bone-segments", "bone-length-exceptions"},
                      "unity": {"controls", "unity-motion-review"},
                      "blockout": {"protected-values", "inventory"}, "detail": {"protected-values"}}.get(stage, set())
         if stage in SURFACE_REVIEW:
@@ -200,6 +265,8 @@ def plan_for(root, request, *, new_run=True):
             if (new_run and not request.get("fixture", False)) or "temporal-review" in requirements:
                 require(stage_checks.temporal_scope_valid(temporal, clips, row["shots"]),
                         "Motion requires a frozen full clip range and left, right, underside and oblique playback")
+            if new_run or "motion-contracts" in requirements or "motion-sources" in inputs:
+                motion_sources(root, request["asset"], row, request.get("fixture", False))
         if stage == "unity":
             controls = requirements.get("controls", [])
             require(isinstance(controls, list), "Unity controls require a list")
@@ -261,6 +328,11 @@ def stage_status(root, state, stage):
             review = current["packet"].get("requirements", {}).get("unity-motion-review")
             if review and not stage_checks.unity_motion_scope(review, {}, current["packet"]["shots"]):
                 return "stale"
+        if stage == "motion" and ("motion-evidence" in current["packet"]
+                                  or "motion-contracts" in state["plan"][stage]["requirements"]):
+            if current["packet"].get("motion-evidence") != motion_sources(
+                    root, state["asset"], state["plan"][stage], state["fixture"]):
+                return "stale"
         check_components(root, current)
         verify_reference_jobs(root, slot, current["packet"], current.get("candidate", {}).get("artifacts"))
         sealed_inputs = current["packet"]["inputs"]
@@ -282,7 +354,7 @@ def stage_status(root, state, stage):
             load_pins(root, {"review": current["review"]})
         if current.get("proof"):
             load_pins(root, current["proof"])
-    except (OSError, ValueError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return "stale"
     return current["status"]
 
@@ -305,6 +377,8 @@ def motion_handoff_hold(state, stage):
             return "Replan unfinished live motion with an asset family and current protection rules"
         if "rigs" not in plan[stage].get("requirements", {}).get("temporal-review", {}):
             return "Replan unfinished live motion with frozen temporal review coverage"
+        if "motion-contracts" not in plan[stage]["requirements"]:
+            return "Replan unfinished live motion with clip sources and decisions"
     if stage not in {"export", "unity", "delivery"}:
         return None
     motion = state["stages"].get("motion", {}).get("current")
@@ -315,6 +389,8 @@ def motion_handoff_hold(state, stage):
                 and "temporal-motion-capture" in pins
                 and "rigs" in motion["packet"].get("requirements", {}).get("temporal-review", {})):
             return "Requalify legacy live motion with current rules and temporal playback before downstream execution"
+        if "motion-evidence" not in motion["packet"]:
+            return "Requalify live motion with approved phases or explicit import provenance"
         if rule_context["asset-family"] in validation_rules.BIOLOGICAL:
             result = motion.get("rule-results", {}).get(validation_rules.LENGTH_RULE, {})
             if result.get("result") != "pass" or not {"bone-bind-lengths", "bone-lengths"} <= pins.keys():
@@ -833,6 +909,10 @@ def patch(root, path, state, action, request):
         packet = {"asset": state["asset"], "target": state["target"], "stage": stage, "producer": actor,
                   **deepcopy(scope), "predecessors": {dep: item["seal"] for dep, item in preds.items()},
                   "supplied": supplied}
+        if stage == "motion":
+            evidence = motion_sources(root, state["asset"], scope, state["fixture"])
+            if evidence is not None:
+                packet["motion-evidence"] = evidence
         if "model-comparison" in request:
             require(stage == "blockout" and packet["inputs"].setdefault("model-comparison", request["model-comparison"])
                     == request["model-comparison"], "Keep the planned comparison")
@@ -962,6 +1042,9 @@ def patch(root, path, state, action, request):
                 require("model-comparison" not in attempt["packet"]["inputs"] or "model-comparison" in resolution["inputs"],
                         "Retain the reviewed model inventory")
                 load_pins(root, resolution["inputs"])
+                if stage == "motion":
+                    updated = dict(state["plan"][stage], inputs=resolution["inputs"])
+                    motion_sources(root, state["asset"], updated, state["fixture"])
                 state["plan"][stage]["inputs"] = resolution["inputs"]
             if action == "revise" and stage == "references":
                 if "reference-style" in resolution:

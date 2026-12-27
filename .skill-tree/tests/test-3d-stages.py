@@ -1118,6 +1118,12 @@ class ArtStages(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "left, right, underside"):
             stages.plan_for(self.root, request)
         temporal["views"]["right"] = "opposing-profile"
+        with self.assertRaisesRegex(ValueError, "motion contract"):
+            stages.plan_for(self.root, request)
+        requirements["motion-contracts"] = {"walk": dict(route="import", subject="fox", state="loaded")}
+        clip = dict(source=self.artifact(b"recorded take"), take="Walk", provenance="Recorded test",
+                    limitations="No paired artwork")
+        self.plan["motion"]["inputs"]["motion-sources"] = self.artifact(dict(clips=dict(walk=clip)))
         self.assertIn("motion", stages.plan_for(self.root, request))
 
     def test_legacy_motion_approval_remains_readable_and_cannot_start_new_live_export(self):

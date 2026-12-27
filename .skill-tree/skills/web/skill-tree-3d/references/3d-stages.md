@@ -179,6 +179,17 @@ New live blockout, detail and motion plans list at least two additional captures
 
 For motion, inspect the evaluated surface through each complete clip at normal and reduced speed. Review both sides at matched local phases and inspect the poses immediately before and after maximum bend, contact, release and the loop seam. Capture subframes around a suspected transient defect. Use geometry, weights and intersection measurements to diagnose a flagged region. Exact screenshots, candidate hashes and pose or frame coordinates tie the observations to the current revision. A visible unintended defect in any diagnostic view fails the review, even when the standard presentation views or the numerical checks pass. Recheck the repaired area and the adjacent surface with the same cameras and lighting before accepting the new revision.
 
+### Clip sources and phase decisions
+
+For new live motion, key `requirements.motion-contracts` by every clip name. Each contract identifies the `subject` and character `state`. Pin a schema 1 record under `inputs.motion-sources`. Map every name under `clips` to the corresponding source record.
+
+- For the `animate` route include the exact `views` list and anatomical `limbs` in the contract. Supply `job`, `manifest`, `approval` and `host` pins in the source record. Use the reviewed Animate phase job and saved manifest. Match the clip name to the timeline shot. The elapsed time between the first and last native samples must equal the timeline duration.
+- For the `import` route supply the clip file pin under `source`, the exact `take`, written `provenance` and evidence `limitations`. Retain the native checks. An imported take carries no implicit phase approval.
+
+The schema 1 approval records `kind` as `motion-approval`, `origin` as `owner`, `answer` as `accept`, the exact `manifest` pin, the owner `quote` and a decision `reference`. The separate schema 1 host record contains `origin` set to `skill-tree-host`, the same `reference` and `manifest`, the `asset`, `clip` and `approval` pin. Only record an observed owner decision. Fixture mode uses the fixture origin and omits the host.
+
+Read `motion-evidence` from the motion packet. A changed panel, projection or decision blocks reuse. Reconcile a stale attempt with new pinned inputs or revise an accepted attempt. Keep neutral geometry and clay unchanged for a gait correction. Recheck dependent exports and target playback.
+
 ### Continuous playback evidence
 
 Every new live motion plan freezes `requirements.temporal-review`. The `views` map binds `left`, `right`, `underside` and `oblique` to four distinct planned shot IDs. The `ranges` map names every planned clip. Each clip freezes the inclusive integer Blender frames `start` and `end`, source `fps` and a boolean `loop`. Legacy live motion requires a new qualified plan for unfinished motion or new downstream execution. Historical approvals and fixture plans remain readable.

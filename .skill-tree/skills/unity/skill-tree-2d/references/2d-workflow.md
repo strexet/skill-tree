@@ -218,6 +218,14 @@ Key `poses` by reduced rational time strings. Supply one set of named XYZ `marke
 
 Select `time`, `view` and `finish` (color or clay) for each prepare, claim, record and review step. Review color first. Include the finish property in each visual verdict and the clay-pair comparison for clay. The clay request uses the accepted color panel as a composition reference. Supply the pinned visual verdict and independently measured visible XY landmarks as `observed` during review. Inspect the candidate for flipped anatomy, finish and ground alignment. The half-pixel projection check compares supplied observations. The check cannot infer landmarks from artwork. Recheck all views of a corrected pose. Use step `sheet` with a new HTML `output` and save the manifest with `--save`. Sparse key sheets make no playback claim.
 
+### Reviewed phases for motion authoring
+
+Use a reference timeline with at least two guided keys. Match the project asset, subject and clip shot to the 3D plan. Set the contact guide to the sorted grounded limb IDs joined by commas without spaces or use `none` for flight. Keep a trajectory and a pose guide on every key. Use separate study panels for motion and neutral modeling.
+
+Save a schema 1 job with `action` set to `phases` and `step` set to `manifest`. Include the original session pin, views, poses, provider settings, budget and dependencies. Add a character `state` and stable `limbs` keyed by marker ID. A binding can use `{"side":"left","chain":"fore","anchor":"left-pad"}`. Keep the camera names and bindings fixed across the clip.
+
+Run `2d-workflow.py ROOT --animate --input phase-job.json --save phases.json`. The command reopens every reviewed projection and drawing. Show the complete phase sheet and timing to the owner. Record an explicit decision for the exact saved manifest before authoring. Sparse keys establish pose targets. Continuous playback requires separate evidence.
+
 ### Reconstructible sprite sheets
 
 Reuse the complete reviewed playback request, including the frozen `session`, exact sequence, order, author, existing packet and independent visual verdict. Run `--animate` with `action` set to `sprites`, a new project-relative directory in `output` and a shared `pivot` in original canvas pixels from the top left. Use native lossless 8-bit PNG inputs with consistent color metadata. A sparse study needs complete reviewed exposures first.
