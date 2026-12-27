@@ -7528,6 +7528,11 @@
     },
     {
       "owner": "skill-tree",
+      "path": ".skill-tree/documents/research/animation-graph.md",
+      "role": "canonical"
+    },
+    {
+      "owner": "skill-tree",
       "path": ".skill-tree/documents/rules.md",
       "role": "canonical"
     },
@@ -9211,6 +9216,7 @@
     ".skill-tree/documents/repo-init-instructions.md": "40104e3f085d0b57b86eaa4817d7d1ee9795118f03b5b84406b095c034879bc8",
     ".skill-tree/documents/repository-map.md": "0643808fbb868740e6a8cd869bbd412a5c4409bc830145fb5cf28019201a29cc",
     ".skill-tree/documents/research/animation-approval.md": "4c4d7748918d66813343ad86d105a374e38e3b1fb047ab27fb9c3e16de50f4d1",
+    ".skill-tree/documents/research/animation-graph.md": "e549b6fa2c3fdbd1115278335a152296826279aa233c540db5bd63ccb3e90c74",
     ".skill-tree/documents/rules.md": "95187a9653e27bdba89d9de3bbc7055eceda1a79d3589465d0c5d6814762970c",
     ".skill-tree/documents/security.md": "4d767dfdb5f52a6d1dd3fc06a0012dcadd748373d17dc1f5c4a89d440afbec2d",
     ".skill-tree/documents/skill-quality-audit.md": "7848088544478d4d81c4f29879685329efde251e7a7e572b1918d1fcba36fa77",
