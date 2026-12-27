@@ -278,3 +278,9 @@ A ready character packet returns body and assembly view IDs plus isolated part v
 ### Compare the assembled design
 
 Use `3d-stages.py --root ROOT --run RUN compare-references --input comparison.json` before G3 with the schema 1 comparison request described in the 2D reference procedure. Verify matched pose, framing, camera and scale for silhouette review. Preserve neutral modeling sheets when a supplemental design view is needed. A correction holds the affected component and shot. Recheck the packet, reports and dependent assembly after repair. A matched comparison grants no stage decision.
+
+### Route color and clay through 2D
+
+Both the coordinator and the focused reference operation use `route-references` for a standalone 2D view request. Stage `begin` records the same sessions in `reference-production` for planned G1 and G2 shots. Reopening a building attempt returns the original sessions. Keep provider execution under the normal 2D claim and recovery rules. Use the reviewed G1 source for every clay edit. Preserve G1 and G2 decisions and send only clay to geometry. Use accepted color for texture. Use Blender and Unity for native captures.
+
+Add an optional `reference-request` input pin to a reference or clay scope. The schema 1 record contains a `views` map of shot instructions and an optional `target_use`. Stage planning supplies state and default role. The frozen style selects realistic creation or stylization from a supplied source. For a revision, include the issue and exact prior image for each affected shot in the new request. Keep the approved packet and prior seal for unchanged shots. A change to effective style or other source inputs requires fresh review. Keep an existing approved stage readable without starting a new generation.

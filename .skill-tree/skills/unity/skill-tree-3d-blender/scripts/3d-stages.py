@@ -53,7 +53,7 @@ SURFACE_REVIEW = {"blockout", "detail", "motion"}
 VIEW_NAMES = ("front", "side", "top")
 SYMMETRY_STAGES = {"references", "clay", "blockout", "detail"}
 NEUTRAL_POSES = {"humanoid-t", "humanoid-arms-down", "quadruped-square", "species-neutral", "object-neutral"}
-COMMANDS = ("compare-references", "reference-pack", "batch-preview", "renders", "compare", "project", "movement", "objects", "init", "inspect", "next", "begin", "submit", "review", "approve",
+COMMANDS = ("route-references", "compare-references", "reference-pack", "batch-preview", "renders", "compare", "project", "movement", "objects", "init", "inspect", "next", "begin", "submit", "review", "approve",
             "repair", "reconcile", "revise", "rules", "style", "provider-handoff", *sorted(providers.ACTIONS))
 
 
@@ -255,6 +255,7 @@ def stage_status(root, state, stage):
             review = current["packet"].get("requirements", {}).get("unity-motion-review")
             if review and not stage_checks.unity_motion_scope(review, {}, current["packet"]["shots"]):
                 return "stale"
+        verify_reference_jobs(root, slot, current["packet"], current.get("candidate", {}).get("artifacts"))
         sealed_inputs = current["packet"]["inputs"]
         if sealed_inputs:
             load_pins(root, sealed_inputs)
@@ -495,6 +496,7 @@ def submit(root, state, stage, attempt, request):
         require(not failed_media.intersection(pin["sha256"] for pin in artifacts.values()),
                 "Previously rejected playback must be recaptured after repair")
     require(ARTIFACTS[stage] in artifacts, "The stage output artifact is missing")
+    verify_reference_jobs(root, state["stages"][stage], attempt["packet"], artifacts)
     providers.verify_candidate(root, state, stage, attempt, artifacts, workshop, read_pin, load_pins)
     require(state["fixture"] or stage not in APPROVAL or "review-input" in artifacts,
             "Live owner gate requires the ArtWorkshop review input")
@@ -606,6 +608,98 @@ def route_unity_motion_repair(root, state, attempt, resolution):
     return earliest
 
 
+def prior_reference(root, previous):
+    require(previous["status"] == "accepted" and "owner" in previous, "Reopen the approved reference first")
+    require(previous["seal"] == digest({"packet": previous["packet"], "candidate": previous["candidate"],
+                                        "review": previous["review"], "owner": previous["owner"]}),
+            "Recheck the prior reference seal")
+    load_pins(root, previous["candidate"]["artifacts"])
+    load_pins(root, {"review": previous["review"], "technical": previous["candidate"]["technical"]})
+    if previous.get("proof"):
+        load_pins(root, previous["proof"])
+
+
+def reference_jobs(root, state, slot, packet):
+    stage = packet["stage"]
+    style = state.get("reference-style", {"mode": "stylized"})
+    plan = state["plan"]["references"]["requirements"]
+    states = plan["shot-states"]
+    pin = packet["inputs"].get("reference-request")
+    options = read_pin(root, pin, "reference-request") if pin else {"views": {}}
+    views = options.get("views")
+    require(set(options) <= {"schema", "target_use", "views"} and isinstance(views, dict)
+            and views.keys() <= set(packet["shots"]), "Select only planned reference shots")
+    target = options.get("target_use", "3d-reference")
+    previous = slot["history"][-1] if slot["history"] else None
+    old = previous["packet"] if previous else {}
+    same = previous and previous["status"] == "accepted" and stage == "references" and views and all(
+        old.get(k) == packet.get(k) for k in ("asset", "target", "requirements", "allowed", "protected", "reference-style"))
+    if same:
+        basis = lambda scope: {k: v for k, v in scope["inputs"].items() if k != "reference-request"}
+        same = basis(old) == basis(packet)
+        if same:
+            prior_reference(root, previous)
+    ready, pending = {}, {}
+    for shot in packet["shots"]:
+        instructions = views.get(shot, {})
+        require(isinstance(instructions, dict) and "state" not in instructions and "previous" not in instructions,
+                "Preserve the frozen state and prior revision")
+        phase = "motion-phases" in plan
+        view = dict(role="motion" if phase else "color", state=states.get(shot, "neutral"))
+        view.update(instructions)
+        old_job = old.get("reference-production", {}).get(shot)
+        if same and shot not in views and old_job and old_job["scope"]["target_use"] == target:
+            ready[shot] = dict(id=old_job["id"], status="reuse", scope=old_job["scope"],
+                               image=previous["candidate"]["artifacts"][shot], prior_seal=previous["seal"])
+            continue
+        if stage == "clay":
+            source = packet["supplied"]["references"].get(shot)
+            require(source and not instructions.keys() & {"source", "role"}, "Use the accepted color shot for clay")
+            view["role"] = "clay"
+            if "reuse" not in view:
+                view["source"] = source
+            else:
+                saved = reference_resource("2d-reference-pack").consume(root, view["reuse"], reference_resource)
+                panels = [r["panel"] for r in saved["request"]["panels"] if r["panel"]["id"] == view.get("panel")]
+                require(panels and panels[0].get("color", {}).get("image") == source,
+                        f"Reopen clay paired with the current G1 image for {shot}")
+        elif view["role"] == "clay":
+            raise ValueError("Select the clay stage for a paired clay shot")
+        elif "issue" in view and old_job:
+            require(previous.get("candidate") and view.get("source") == previous["candidate"]["artifacts"][shot],
+                    f"Correct the exact previous view: {shot}")
+            view["previous"] = old_job["id"]
+        pending[shot] = view
+    if pending:
+        request = dict(schema=1, asset=state["asset"], target_use=target, style=style, views=pending)
+        ready.update(reference_resource("2d-reference-pack").route_views(root, request, reference_resource))
+    return ready
+
+
+def verify_reference_jobs(root, slot, packet, artifacts=None):
+    for shot, job in packet.get("reference-production", {}).items():
+        scope = job["scope"]
+        if job.get("source"):
+            load_pins(root, {"source": job["source"]})
+        if job["status"] != "reuse":
+            if artifacts is None and not source.with_name("2d-workflow.py").is_file():
+                raise ValueError("Restore the shared 2D production capability")
+            continue
+        load_pins(root, {"image": job["image"]})
+        if "prior_seal" in job:
+            previous = slot["history"][-1]
+            prior_reference(root, previous)
+            require(previous["seal"] == job["prior_seal"]
+                    and previous["candidate"]["artifacts"][shot] == job["image"], "Stale prior view")
+        else:
+            request = dict(schema=1, asset=scope["asset"], target_use=scope["target_use"], style=scope["style"],
+                           views={shot: scope["view"]})
+            current = reference_resource("2d-reference-pack").route_views(root, request, reference_resource)
+            require(current[shot] == job, f"Stale panel: {shot}")
+        if artifacts is not None:
+            require(artifacts.get(shot) == job["image"], f"Preserve the approved reuse of {shot}")
+
+
 def patch(root, path, state, action, request):
     stage = request.get("stage")
     require(stage in state["plan"], "Stage is outside the selected plan")
@@ -691,6 +785,8 @@ def patch(root, path, state, action, request):
             packet["findings"] = previous.get("failures", [])
             if previous.get("review"):
                 packet["review"] = previous["review"]
+        if stage in ("references", "clay"):
+            packet["reference-production"] = reference_jobs(root, state, slot, packet)
         attempt = {"id": "attempt-" + uuid4().hex, "packet": packet, "status": "building"}
         if stage == "blockout" and slot["history"]:
             prior = slot["history"][-1]
@@ -852,17 +948,21 @@ def batch_preview(root, run, request):
     return dict(packet=packet, digest=key, status=status, authorized=False, advanced=False)
 
 
+def reference_resource(name):
+    module_spec = importlib.util.spec_from_file_location(name, source.with_name(name + ".py"))
+    module = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(module)
+    return module
+
+
 def execute(root, run, action, request):
     require(require_id(run), "Run requires an exact stable ID")
     if action == "batch-preview":
         return batch_preview(root, run, request)
-    if action in ("project", "compare", "movement", "renders", "reference-pack", "compare-references"):
-        def load(name):
-            module_spec = importlib.util.spec_from_file_location(name, source.with_name(name + ".py"))
-            module = importlib.util.module_from_spec(module_spec)
-            module_spec.loader.exec_module(module)
-            return module
-
+    if action in ("project", "compare", "movement", "renders", "reference-pack", "compare-references", "route-references"):
+        load = reference_resource
+        if action == "route-references":
+            return load("2d-reference-pack").route_views(root, request, load)
         if action == "compare-references":
             return load("2d-reference-pack").compare(root, request, load)
         if action == "reference-pack":

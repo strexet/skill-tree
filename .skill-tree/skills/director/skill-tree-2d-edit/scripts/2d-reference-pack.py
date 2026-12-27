@@ -124,6 +124,7 @@ def produce(root, request, sources, load):
 
 
 def consume(root, request, load):
+    root = root.resolve(strict=True)
     sources = load("2d-sources")
     require = sources.require
     require(set(request) == {"schema", "asset", "target_use", "packet", "selectors"}
@@ -336,6 +337,7 @@ def character(plan, panels, sources):
 
 
 def compare(root, request, load):
+    root = root.resolve(strict=True)
     sources = load("2d-sources")
     sources.require(set(request) == {"schema", "selection", "baseline", "approval", "reports"}
                     and type(request["schema"]) is int and request["schema"] == 1
@@ -419,3 +421,65 @@ def evaluate(root, request, packet, load):
             issues.append(dict(id=name, component=meta["instance"], shot=meta["shot"], reason=str(error)))
     return dict(schema=1, kind="reference-comparison", request=request, accepted=accepted,
                 issues=issues, status="correction" if issues else "matched")
+
+
+def route_views(root, request, load):
+    """Prepare deterministic 2D sessions. Only the normal 2D provider can claim work."""
+    root = root.resolve(strict=True)
+    sources = load("2d-sources")
+    require, text = sources.require, sources.identifier
+    require(set(request) == {"schema", "asset", "target_use", "style", "views"}
+            and type(request["schema"]) is int and request["schema"] == 1
+            and text(request["asset"]) and text(request["target_use"])
+            and isinstance(request["style"], dict) and request["style"].get("mode") in ("stylized", "realistic")
+            and isinstance(request["views"], dict) and request["views"], "Select the reference views and style")
+    jobs = {}
+    workflow = None
+    for shot, view in request["views"].items():
+        try:
+            require(text(shot) and isinstance(view, dict) and text(view.get("state"))
+                    and view.get("role") in ("color", "clay", "motion", "concept", "detail"),
+                    "Select the view role and state")
+            scope = {k: request[k] for k in ("asset", "target_use", "style")} | dict(shot=shot, view=view)
+            key = sources.digest(sources.record_content(scope))
+            if "reuse" in view:
+                require(set(view) == {"role", "state", "reuse", "panel"}
+                        and isinstance(view["reuse"], dict), "Select the exact reusable panel")
+                saved = consume(root, view["reuse"], load)["request"]
+                panel = next((r["panel"] for r in saved["panels"] if r["panel"]["id"] == view["panel"]), None)
+                require(all(request[k] == saved[k] for k in ("asset", "target_use"))
+                        and panel and panel["shot"] == shot and panel["pose"] == view["state"]
+                        and panel["style"] == request["style"]["mode"] and panel["role"] == view["role"],
+                        "Match the accepted panel to the requested view")
+                jobs[shot] = dict(id=key, status="reuse", image=panel["image"], scope=scope)
+                continue
+            require(set(view) <= {"role", "state", "source", "issue", "inspect", "previous"}
+                    and type(view.get("inspect", False)) is bool and not (view.get("inspect") and "issue" in view)
+                    and ("issue" not in view or text(view["issue"])), "Specify one production intent")
+            source = view.get("source")
+            if source is not None:
+                load("2d-findings").pinned(root, source, "production source", sources)
+            if workflow is None:
+                try:
+                    workflow = load("2d-workflow")
+                except (ImportError, OSError) as error:
+                    raise ValueError("Restore the shared 2D production capability") from error
+            if view.get("inspect"):
+                operation = "review"
+            elif "issue" in view or view["role"] == "clay":
+                operation = "edit"
+            elif source and request["style"]["mode"] == "stylized":
+                operation = "stylize"
+            else:
+                operation = "create"
+            intent = dict(operation=operation, asset=request["asset"], target_use=request["target_use"])
+            intent[workflow.STAGE_INPUTS[operation]] = sources.record_content(scope).decode()
+            if source:
+                intent["source_image"] = source["path"]
+            session = workflow.route(root, intent, operation)
+            require(session["source_sha256"] == (source and source["sha256"]), "Source bytes changed during routing")
+            jobs[shot] = dict(id=key, status="prepared", scope=scope, session=session, source=source,
+                              previous=view.get("previous"))
+        except (ValueError, KeyError, TypeError, OSError) as error:
+            raise ValueError(f"{shot}: {error}") from error
+    return jobs

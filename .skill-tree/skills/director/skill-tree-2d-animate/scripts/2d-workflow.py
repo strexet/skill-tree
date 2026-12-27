@@ -240,6 +240,7 @@ def run_operation(argv=None):
     modes.add_argument("--recover-sequence", action="store_true")
     modes.add_argument("--review-sequence", action="store_true")
     modes.add_argument("--animate", action="store_true")
+    modes.add_argument("--route-references", action="store_true")
     modes.add_argument("--compare-references", action="store_true")
     modes.add_argument("--reference-pack", action="store_true")
     modes.add_argument("--series", action="store_true")
@@ -258,7 +259,12 @@ def run_operation(argv=None):
             return load_resource("2d-brief").open_brief(
                 root, {}, saved, None, route, load_resource("2d-canon").resolve, sources, load_resource)
 
-        if args.compare_references:
+        if args.route_references:
+            require(not (args.operation or args.resume), "Use exact reference views")
+            response = load_resource("2d-reference-pack").route_views(root, request, load_resource)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "reference sessions"), response)
+        elif args.compare_references:
             require(not (args.operation or args.resume), "Select comparison separately")
             response = load_resource("2d-reference-pack").compare(root, request, load_resource)
             if args.save:
