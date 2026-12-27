@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "variant": "amber",
+  "revision": "r2",
+  "stage": "references",
+  "receiver": "sandbox.preview",
+  "fixture": true,
+  "preview": {
+    "path": "amber.svg",
+    "sha256": "b848b6f076408696478ae861eface44c888cf81beb34adbf5b5d62f7d5a66b47"
+  },
+  "result": "pass"
+}

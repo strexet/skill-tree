@@ -53,7 +53,7 @@ SURFACE_REVIEW = {"blockout", "detail", "motion"}
 VIEW_NAMES = ("front", "side", "top")
 SYMMETRY_STAGES = {"references", "clay", "blockout", "detail"}
 NEUTRAL_POSES = {"humanoid-t", "humanoid-arms-down", "quadruped-square", "species-neutral", "object-neutral"}
-COMMANDS = ("renders", "compare", "project", "movement", "objects", "init", "inspect", "next", "begin", "submit", "review", "approve",
+COMMANDS = ("batch-preview", "renders", "compare", "project", "movement", "objects", "init", "inspect", "next", "begin", "submit", "review", "approve",
             "repair", "reconcile", "revise", "rules", "style", "provider-handoff", *sorted(providers.ACTIONS))
 
 
@@ -789,8 +789,52 @@ def patch(root, path, state, action, request):
     return outcome
 
 
+def batch_preview(root, run, request):
+    """Compare explicit fixture decisions without opening a stage writer or a receiver."""
+    require(set(request) <= {"schema", "stage", "receiver", "catalog", "variants", "consumed", "decision"}
+            and request.get("stage") == "references" and request.get("receiver") == "sandbox.preview",
+            "Use offline reference previews and the simulated receiver")
+    catalog = read_pin(root, request["catalog"], "catalog")
+    rows = catalog.get("members")
+    require(catalog.get("fixture") is True and isinstance(rows, list) and 2 <= len(rows) <= 3,
+            "Select a fixture with two or three current revisions")
+    current = {}
+    for member in rows:
+        require(isinstance(member, dict) and set(member) == {
+                    "variant", "revision", "stage", "receiver", "fixture", "review"}
+                and member["fixture"] is True and member["stage"] == request["stage"]
+                and member["receiver"] == request["receiver"] and require_id(member["variant"])
+                and require_id(member["revision"]) and member["variant"] not in current,
+                "Check the exact stage, receiver and variant membership")
+        review = read_pin(root, member["review"], "review")
+        require(review.get("fixture") is True and review.get("result") == "pass"
+                and all(review.get(k) == member[k] for k in ("variant", "revision", "stage", "receiver")),
+                "Refresh stale review evidence")
+        load_pins(root, {"preview": review["preview"]})
+        current[member["variant"]] = dict(member, preview=review["preview"])
+    names = request.get("variants", list(current))
+    require(isinstance(names, list) and names and all(require_id(k) and k in current for k in names)
+            and len(set(names)) == len(names), "Enumerate distinct current variants")
+    packet = dict(schema=1, fixture=True, run=run, stage=request["stage"], receiver=request["receiver"],
+                  catalog=request["catalog"], members=[current[k] for k in names])
+    key = digest(packet)
+    spent = request.get("consumed")
+    require(isinstance(spent, list) and all(workshop.matches(workshop.SHA, value) for value in spent)
+            and key not in spent, "Check the fixture replay history")
+    status = "pending"
+    if "decision" in request:
+        decision = request["decision"]
+        require(isinstance(decision, dict) and set(decision) == {"digest", "answer"}
+                and decision["digest"] == key and decision["answer"] in ("accept", "decline"),
+                "Show the changed packet and request a new decision")
+        status = "matched" if decision["answer"] == "accept" else "declined"
+    return dict(packet=packet, digest=key, status=status, authorized=False, advanced=False)
+
+
 def execute(root, run, action, request):
     require(require_id(run), "Run requires an exact stable ID")
+    if action == "batch-preview":
+        return batch_preview(root, run, request)
     if action in ("project", "compare", "movement", "renders"):
         def load(name):
             module_spec = importlib.util.spec_from_file_location(name, source.with_name(name + ".py"))

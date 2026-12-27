@@ -123,3 +123,11 @@ Read project camera, render pipeline and prop conventions for a request to draft
 ### Motion phase inputs
 
 Use the reviewed 2D Animate motion phase manifest for timed pose references. Verify the pinned panel, projection review, camera, scale and contacts for each phase. Keep neutral modeling views separate. Request missing angles or renewed reviews of changed phases before using the sheet. A phase sheet alone cannot demonstrate continuous motion or native playback.
+
+## Compare individual and grouped reference reviews offline
+
+Run `python3 scripts/3d-stages.py --root RECIPE --run lantern batch-preview --input request.json` on a disposable copy of the approval batch recipe. Use two or three current fixture entries for the references stage and receiver `sandbox.preview`. The catalog pins a review for each revision. Each review in turn pins the preview bytes.
+
+Show every variant, revision and evidence digest in order. The packet digest uses the workshop SHA-256 serialization with sorted keys, compact UTF-8 JSON and preserved array order. The default packet includes every entry. To compare individual decisions or a subset, supply the ordered names in `variants` and show the new digest before requesting a fresh decision. A fixture `decision` contains that digest and an `answer` of `accept` or `decline`.
+
+Supply the fixture replay history as a list of digests in `consumed`. The command reads the list without recording a decision or changing the stage or receiver. Preserve declined packets in the external history. Keep any receiver authorization in a separate record. Require an explicit owner decision on the scope of a sandbox trial before a real run.

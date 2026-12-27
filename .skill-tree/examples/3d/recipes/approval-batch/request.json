@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "stage": "references",
+  "receiver": "sandbox.preview",
+  "catalog": {
+    "path": "catalog.json",
+    "sha256": "1fb3011360c1239665fc6ae7bf89156c76c66ff1bcc9de5a7694681ab253ebb0"
+  },
+  "consumed": []
+}

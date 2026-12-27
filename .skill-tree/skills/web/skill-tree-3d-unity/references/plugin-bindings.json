@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "b67e4e1753ab74d8ce89490358e672161bdf1e0d6a74ad7fca302916416a3ac4",
+  "identity": "9aad7dc88c362907fd8822ff893f59b8c7249939a5a34fde109706909cdccd44",
   "operation": "skill-tree-3d-unity",
   "operations": {
     "skill-tree-2d": {
@@ -3844,7 +3844,7 @@
     "references/3d-authoring-roles.md": "0aac08b921775d50751ba1515e4b65953a371361d066564799f1dd8796c99749",
     "references/3d-stages.md": "af4942d07074e978cbf954a88838f62e8b619a9f4f138a03a8592d9bbaac1aed",
     "references/3d-unity-roles.md": "9d0d1c0d633e57000a27cbda09878d3d7b9203e8dbee3897c4e87ab98e5cc723",
-    "references/3d-workflow.md": "10f3e0aec5781deb8dbaa93ec2ed2d19ffd3d023d9311332f1fd233b11cf5592",
+    "references/3d-workflow.md": "214e6d09db50b9f2e907cb1b716d9c5331c8bd2cce81c0c17665925dc3cf785e",
     "references/3d-workshop-roles.md": "22607b28fd6303000d10bf3763fb54835e75d61097599939b71e9fe74e83ba5d",
     "references/decision-governance.md": "c6017e08eea80d63fd7a416887fe01638f9b3a4fca546d1d1f2fffecc183ea13",
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
@@ -3879,7 +3879,7 @@
     "scripts/3d-review/review.py": "1038e615a9671a368387dc37462d44fee96207ca3d80f3f73807ea77102114e8",
     "scripts/3d-review/visual.py": "03495e7240539b83ad853f6bf1d971b7352ef4c7ba5994df0206f989cdc6d3c7",
     "scripts/3d-stage-checks.py": "f0706ac24f5b7e576370a2357d3e26c82173deaf3d1baec43197bdb0dc2acfb4",
-    "scripts/3d-stages.py": "7185b628ce239ec587042d1b847baf257c1f799cc2a4e5cb4733e944f1c2153b",
+    "scripts/3d-stages.py": "2c9af67bb440c028f88a719693749c4b99536a7367e27e43271560abd5fc5e24",
     "scripts/3d-texture-snapshot.py": "8d2e0ec890ffb405ab082d7d019aba8e6ebe175f5019f1cfcf842839be236ee6",
     "scripts/3d-unity-editor.cs": "5f133c7af928c0f03edca8a97dcabe322e2638a85468eb75d054256674766b0a",
     "scripts/3d-validation-rules.py": "c4b811479ef613bb9f2cecd994bde02e60b97b5d686004c9bcbdd7743757ec29",

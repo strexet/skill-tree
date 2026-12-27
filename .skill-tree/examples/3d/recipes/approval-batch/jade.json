@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "variant": "jade",
+  "revision": "r1",
+  "stage": "references",
+  "receiver": "sandbox.preview",
+  "fixture": true,
+  "preview": {
+    "path": "jade.svg",
+    "sha256": "049d2d0bc1159645f6f9f39f262a1580abf13bd0b19ce14740c8b1e32685f81d"
+  },
+  "result": "pass"
+}
