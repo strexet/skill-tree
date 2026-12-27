@@ -535,6 +535,9 @@ def submit(root, state, stage, attempt, request):
                                       "temporal-motion-capture", "unity-motion-capture")
                       if key in analysis)
     observation_pins = {key: check["observations"][key] for key in pin_keys if key in check.get("observations", {})}
+    if "components" in attempt:
+        observation_pins.update(stage_checks.verify_assembly(root, attempt, artifacts, check.get("observations", {}),
+                                                           workshop, read_pin, load_pins, state["fixture"]))
     if stage == "delivery" and analysis["preserved-overrides"]:
         observation_pins["receiver-baseline"] = packet["inputs"]["receiver-baseline"]
     if stage == "export" and analysis["round-trip"]:
@@ -723,10 +726,12 @@ def component_jobs(root, state, attempt):
             "Supply the reviewed comparison request")
     approved = {name: state["stages"][name]["current"]["candidate"]["artifacts"]
                 for name in ("references", "clay")}
-    models, pins, inventory_kind = reference_resource("2d-reference-pack").model_inputs(
+    models, pins, inventory_kind, spec = reference_resource("2d-reference-pack").model_inputs(
         root.resolve(strict=True), request, reference_resource, approved)
     require(packet.get("requirements", {}).get("inventory", inventory_kind) == inventory_kind,
             "The reviewed inventory must match the planned asset kind")
+    require(spec["views"].keys() <= set(packet["shots"]), "Plan all assembled views before modeling")
+    packet["assembly"] = spec
     packet["model-evidence"] = pins
     jobs = {}
     for name, spec in models.items():

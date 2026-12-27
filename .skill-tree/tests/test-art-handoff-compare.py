@@ -31,7 +31,7 @@ class Match(unittest.TestCase):
         rows = {r["panel"]["id"]: r for r in case.request["panels"]}
         sample = rows["original"]
         kind = "character" if actor else "location"
-        values = dict(dimensions={"height": 1.8}, landmarks={"eye": [3, 5]}, fit={"offset": 0},
+        values = dict(dimensions={"height": 1.8, "width": .8, "depth": .4}, landmarks={"eye": [3, 5]}, fit={"offset": 0},
                       identity="amber eyes" if actor else "timber frame", fixes={"edge": "continuous"})
         expected = {}
         for name, row in rows.items():

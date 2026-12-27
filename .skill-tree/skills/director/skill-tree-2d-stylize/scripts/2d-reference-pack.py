@@ -550,4 +550,37 @@ def model_inputs(root, request, load, approved):
         models[key] = dict(component=key, clay={shot: v["image"] for shot, v in views.items()},
                            measurements={k: v for k, v in spec.items() if k != "views"})
     kind = "location" if "layout" in packet else "character"
-    return models, [dict(path=p, sha256=h) for p, h in sorted(evidence.items())], kind
+    baseline = load("2d-findings").json_record(root, request["baseline"], "assembly targets", sources)
+    spec = assembly_spec(packet, inventory, baseline, sources)
+    return models, [dict(path=p, sha256=h) for p, h in sorted(evidence.items())], kind, spec
+
+
+def assembly_spec(packet, inventory, baseline, sources):
+    """Keep approved assembly annotations out of geometry producer requests."""
+    objects, sizes = {}, {}
+    if "layout" in packet:
+        layout = packet["layout"]
+        for key, model in inventory.items():
+            sizes[key] = model["size"]
+            if model["kind"] == "terrain":
+                objects[key] = dict(component=key, position=layout["origin"], yaw=0, layer=0, parent=None)
+        for instance in layout["instances"]:
+            key = instance["id"]
+            sources.require(key not in objects, "Separate terrain and placement IDs")
+            objects[key] = dict(component=instance["asset"], position=instance["position"],
+                                yaw=instance["yaw"], layer=0, parent=None)
+        role, name = "complete", "scene"
+    else:
+        for key, part in inventory.items():
+            dims = baseline["expected"][part["views"]["front"]]["values"]["dimensions"]
+            sources.require({"width", "height", "depth"} <= dims.keys(), f"Review all dimensions for {key}")
+            sizes[key] = [dims[k] for k in ("width", "height", "depth")]
+            objects[key] = dict(component=key, position=part.get("anchor", [0, 0, 0]), yaw=0,
+                                layer=part.get("layer", 0), parent=part.get("parent"))
+        role, name = "assembly", "outfit"
+    views = {v["shot"]: dict(reference=v["image"], landmarks=v["landmarks"], camera=v["camera"],
+                             framing=v["framing"], scale=v["scale"])
+             for row in packet["request"]["panels"] if (v := row["panel"])["role"] == "color"
+             and v["instance"] == name and v["part"] == role and v["shot"] in PLANES}
+    sources.require(views.keys() == PLANES.keys(), "Match all neutral assembly views")
+    return dict(objects=objects, views=views, sizes=sizes)

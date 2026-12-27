@@ -1369,3 +1369,54 @@ def physics_playback(root, job, objects, workshop):
 
 
 OBJECT_OPERATIONS['physics'] = physics_playback
+
+
+def verify_assembly(root, attempt, artifacts, observations, workshop, read_pin, load_pins, fixture):
+    """Verify local part receipts and the actual assembled object observations together."""
+    require = workshop.require
+    spec = attempt["packet"]["assembly"]
+    pins = {"assembly": observations.get("assembly")}
+    report = read_pin(root, pins["assembly"], "assembly")
+    require(report.get("origin") in ({"fixture", "blender"} if fixture else {"blender"})
+            and report.get("attempt") == attempt["id"] and report.get("blend") == artifacts["blend"]
+            and named_map(report.get("objects"), spec["objects"]) and named_map(report.get("views"), spec["views"])
+            and named_map(report.get("results"), attempt["components"]), "Restore the complete current assembly")
+
+    def matched(a, b):
+        return (isinstance(a, list) and len(a) == len(b)
+                and all(number(x) and abs(x-y) <= 1e-5 for x, y in zip(a, b)))
+
+    meshes, identities = {}, set()
+    for i, (name, child) in enumerate(attempt["components"].items()):
+        result_pin = report["results"][name]
+        receipt = read_pin(root, result_pin, "component-result")
+        mesh = receipt.get("mesh")
+        require(receipt.get("component") == name and receipt.get("job") == child["id"]
+                and isinstance(mesh, str) and mesh.strip() and mesh not in meshes.values()
+                and matched(receipt.get("size"), spec["sizes"][name]), f"Stale, merged or resized model {name}")
+        pins[f"result-{i}"] = result_pin
+        pins[f"model-{i}"] = receipt.get("model")
+        if "provider-operation" in child:
+            operation = child["provider-operation"]
+            require(receipt.get("glb") == operation["artifacts"]["glb"]
+                    and receipt.get("request_sha256") == operation["request_sha256"]
+                    and receipt.get("task_id") == operation["task_id"], f"Wrong external model for {name}")
+        meshes[name] = mesh
+    load_pins(root, pins)
+    for name, expected in spec["objects"].items():
+        row = report["objects"][name]
+        key = expected["component"]
+        require(named_map(row, {*expected, "object", "mesh", "job", "size", "contact"})
+                and all(row[k] == expected[k] for k in ("component", "layer", "parent"))
+                and type(row["layer"]) is int and row["mesh"] == meshes[key]
+                and row["job"] == attempt["components"][key]["id"]
+                and isinstance(row["object"], str) and row["object"].strip() and row["object"] not in identities
+                and matched(row["size"], spec["sizes"][key]) and matched(row["position"], expected["position"])
+                and matched(row["contact"], expected["position"]) and number(row["yaw"])
+                and abs((row["yaw"] - expected["yaw"] + 180) % 360 - 180) <= 1e-4,
+                f"Resolve placement, contact, layer or mount on {name}")
+        identities.add(row["object"])
+    for shot, view in spec["views"].items():
+        require(shot in artifacts and report["views"][shot] == dict(view, render=artifacts[shot]),
+                f"Restore matching assembly observations for {shot}")
+    return pins

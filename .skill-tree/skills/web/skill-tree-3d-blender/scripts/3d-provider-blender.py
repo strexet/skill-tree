@@ -323,10 +323,57 @@ def edit_candidate(root, request_path, reviewed, destination, receipt):
                                        candidate=pin(workshop, root, path), version=bpy.app.version_string))
 
 
+def observe_assembly(root, request_rel, receipt_rel):
+    """Sample object transforms and attachment markers from a saved neutral Blender assembly."""
+    from math import degrees
+    workshop = sibling_workshop()
+    require = workshop.require
+    request = workshop.read_record(workshop.rooted(root, request_rel), "assembly request")
+    receipt = output_path(workshop, root, receipt_rel, ".json")
+    blend = workshop.rooted(root, request["blend"]["path"])
+    require(pin(workshop, root, blend) == request["blend"] and blend.suffix == ".blend", "Stale assembly scene")
+    bpy.ops.wm.open_mainfile(filepath=str(blend), load_ui=False, use_scripts=False)
+    scene = bpy.context.scene
+    factor = scene.unit_settings.scale_length
+    graph = bpy.context.evaluated_depsgraph_get()
+
+    def point(v):
+        return [v.x*factor, v.z*factor, -v.y*factor]
+
+    observed = {}
+    for obj in scene.objects:
+        if obj.type != "MESH":
+            continue
+        name = obj.get("occurrence_id")
+        key = obj.get("component")
+        require(name and name not in observed and key in request["results"], "Identify every model instance")
+        require(obj.get("result_sha256") == request["results"][key]["sha256"], "Stale imported component")
+        evaluated = obj.evaluated_get(graph)
+        world = evaluated.matrix_world
+        rotation = world.to_euler("XYZ")
+        require(abs(rotation.x) < 1e-5 and abs(rotation.y) < 1e-5 and world.to_3x3().determinant() > 0,
+                "Use the reviewed upright frame")
+        markers = [o for o in obj.children if o.type == "EMPTY" and o.get("support") == name]
+        require(len(markers) == 1, "Place one support marker on each model")
+        marker = markers[0].evaluated_get(graph).matrix_world.translation
+        size = evaluated.dimensions
+        parent = obj.parent.get("occurrence_id") if obj.parent else None
+        require(not obj.parent or parent, "Identify the actual parent instance")
+        observed[name] = dict(component=key, object=obj.name_full, mesh=obj.data.name_full, job=obj.get("model_job"),
+                              position=point(world.translation), contact=point(marker), yaw=degrees(rotation.z),
+                              size=[size.x*factor, size.z*factor, size.y*factor], layer=obj.get("layer"), parent=parent)
+    require(observed and pin(workshop, root, blend) == request["blend"], "Missing or changed assembly")
+    workshop.atomic_record(receipt, dict(schema=1, origin="blender", attempt=request["attempt"], blend=request["blend"],
+                                         objects=observed, results=request["results"], views=request["views"]))
+    print(json.dumps({"assembly": pin(workshop, root, receipt)}))
+
+
 if __name__ == "__main__":
     marker = sys.argv.index("--")
     args = sys.argv[marker+1:]
-    if args[0] == 'objects':
+    if args[0] == 'assembly':
+        observe_assembly(Path(args[1]).resolve(strict=True), *args[2:])
+    elif args[0] == 'objects':
         edit_candidate(Path(args[1]).resolve(strict=True), *args[2:])
     else:
         root, handoff, destination, output, *original = args
