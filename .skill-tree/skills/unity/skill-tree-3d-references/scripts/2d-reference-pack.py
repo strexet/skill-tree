@@ -483,3 +483,71 @@ def route_views(root, request, load):
         except (ValueError, KeyError, TypeError, OSError) as error:
             raise ValueError(f"{shot}: {error}") from error
     return jobs
+
+
+def model_inputs(root, request, load, approved):
+    """Freeze local evidence separately from per-model geometry handoffs."""
+    sources = load("2d-sources")
+    require = sources.require
+    packet = consume(root, request["selection"], load)
+    require(evaluate(root, request, packet, load)["status"] == "matched", "Correct the component comparison")
+    sheets = {}
+    evidence = {}
+
+    def retain(pin):
+        path = pin["path"]
+        require(evidence.setdefault(path, pin["sha256"]) == pin["sha256"], "Conflicting review pins")
+
+    retain(request["selection"]["packet"])
+    for pin in (request["baseline"], request["approval"], *request["reports"].values()):
+        retain(pin)
+    records = packet["request"]
+    for row in records["panels"]:
+        panel = row["panel"]
+        phase = "clay" if panel["role"] == "clay" else "references"
+        require(panel["image"] in approved[phase].values(), f"Bind {panel['id']} to the approved {phase} stage")
+        for pin in (row["visual"], row["approval"], panel["image"]):
+            retain(pin)
+        verdict = load("2d-findings").json_record(root, row["visual"], "visual", sources)
+        for pin in verdict["evidence"]:
+            retain(pin)
+
+        def revision(asset, name, sha):
+            path = sources.revision_file(root, asset, name)
+            retain(dict(path=path.relative_to(root).as_posix(), sha256=sha))
+
+        revision(records["asset"], panel["revision"], panel["record_sha256"])
+        record, _ = sources.read_revision(root, records["asset"], panel["revision"])
+        if record["parent"]:
+            parent = record["parent"]
+            revision(parent["asset"], parent["revision"], parent["sha256"])
+        for item in record["inputs"]:
+            for key in ("file", "mask"):
+                if key in item:
+                    retain(item[key])
+            if "source_revision" in item:
+                ref = item["source_revision"]
+                revision(ref["asset"], ref["revision"], ref["sha256"])
+                origin, _ = sources.read_revision(root, ref["asset"], ref["revision"])
+                retain(origin["image"])
+        if phase == "clay" and panel["part"] in ("body", "terrain", "component"):
+            views = sheets.setdefault(panel["instance"], {})
+            require(panel["shot"] not in views, f"Ambiguous clay for {panel['id']}")
+            views[panel["shot"]] = panel
+
+    if "layout" in packet:
+        inventory = packet["layout"]["models"]
+    else:
+        body = packet["character"]
+        inventory = dict(body["parts"], body={"views": body["body"], "points": body["points"],
+                                              "hidden": body["hidden"], "pose": body["pose"]})
+    require(sheets.keys() == inventory.keys(), "Match clay to each unique model")
+    models = {}
+    for key, spec in inventory.items():
+        views = sheets[key]
+        require(views.keys() == spec["views"].keys() and all(views[shot]["color"]["id"] == panel
+                for shot, panel in spec["views"].items()), f"Resolve missing or mismatched clay for {key}")
+        models[key] = dict(component=key, clay={shot: v["image"] for shot, v in views.items()},
+                           measurements={k: v for k, v in spec.items() if k != "views"})
+    kind = "location" if "layout" in packet else "character"
+    return models, [dict(path=p, sha256=h) for p, h in sorted(evidence.items())], kind

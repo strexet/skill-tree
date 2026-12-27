@@ -23,6 +23,9 @@ class Match(unittest.TestCase):
         if actor:
             case.build()
             case.panel("design", "detail", "complete", "design", camera="front", instance="outfit")
+        return self.review_packet(case, actor)
+
+    def review_packet(self, case, actor):
         packet = case.produce()
         self.assertEqual(packet["status"], "ready", packet["issues"])
         rows = {r["panel"]["id"]: r for r in case.request["panels"]}

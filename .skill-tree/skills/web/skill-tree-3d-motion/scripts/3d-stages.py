@@ -53,7 +53,7 @@ SURFACE_REVIEW = {"blockout", "detail", "motion"}
 VIEW_NAMES = ("front", "side", "top")
 SYMMETRY_STAGES = {"references", "clay", "blockout", "detail"}
 NEUTRAL_POSES = {"humanoid-t", "humanoid-arms-down", "quadruped-square", "species-neutral", "object-neutral"}
-COMMANDS = ("route-references", "compare-references", "reference-pack", "batch-preview", "renders", "compare", "project", "movement", "objects", "init", "inspect", "next", "begin", "submit", "review", "approve",
+COMMANDS = ("model-job", "route-references", "compare-references", "reference-pack", "batch-preview", "renders", "compare", "project", "movement", "objects", "init", "inspect", "next", "begin", "submit", "review", "approve",
             "repair", "reconcile", "revise", "rules", "style", "provider-handoff", *sorted(providers.ACTIONS))
 
 
@@ -152,7 +152,7 @@ def plan_for(root, request, *, new_run=True):
         require(isinstance(requirements, dict), "Stage requirements must be an object")
         permitted = {"references": {"shot-states", "motion-phases"}, "motion": {"clips", "temporal-review", "bone-segments", "bone-length-exceptions"},
                      "unity": {"controls", "unity-motion-review"},
-                     "blockout": {"protected-values"}, "detail": {"protected-values"}}.get(stage, set())
+                     "blockout": {"protected-values", "inventory"}, "detail": {"protected-values"}}.get(stage, set())
         if stage in SURFACE_REVIEW:
             permitted.add("diagnostic-shots")
             if (new_run and not request.get("fixture", False)) or "diagnostic-shots" in requirements:
@@ -162,6 +162,12 @@ def plan_for(root, request, *, new_run=True):
         require(set(requirements) <= permitted, f"Unknown requirement for {stage}")
         if stage in {"references", "clay", "blockout", "detail", "texture"} and request.get("orthographic"):
             require(set(VIEW_NAMES) <= set(row["shots"]), "Primary orthographic coverage is missing")
+        if stage == "blockout":
+            kind = requirements.get("inventory")
+            require(kind in (None, "character", "location"), "Select a character or location inventory")
+            require(not (new_run and not request.get("fixture", False) and
+                         request.get("asset-family") in ("humanoid", "quadruped")) or kind == "character",
+                    "Plan the live character inventory before blockout")
         if stage == "references":
             states = requirements.get("shot-states", {})
             require(isinstance(states, dict) and set(states) == set(row["shots"])
@@ -255,6 +261,7 @@ def stage_status(root, state, stage):
             review = current["packet"].get("requirements", {}).get("unity-motion-review")
             if review and not stage_checks.unity_motion_scope(review, {}, current["packet"]["shots"]):
                 return "stale"
+        check_components(root, current)
         verify_reference_jobs(root, slot, current["packet"], current.get("candidate", {}).get("artifacts"))
         sealed_inputs = current["packet"]["inputs"]
         if sealed_inputs:
@@ -332,6 +339,10 @@ def frontier(root, state):
             if stage == "blockout" and provider in providers.EXTERNAL_PROVIDERS:
                 step["provider"] = provider
             current = state["stages"].get(stage, {}).get("current", {})
+            if "components" in current:
+                step["components"] = {name: {"id": child["id"], "state": child.get(
+                    "provider-operation", {}).get("state", child["status"])}
+                    for name, child in current["components"].items()}
             if operation := current.get("provider-operation"):
                 step["provider_state"] = operation["state"]
                 if current.get("return-to"):
@@ -700,6 +711,62 @@ def verify_reference_jobs(root, slot, packet, artifacts=None):
             require(artifacts.get(shot) == job["image"], f"Preserve the approved reuse of {shot}")
 
 
+def component_jobs(root, state, attempt):
+    packet = attempt["packet"]
+    pin = packet["inputs"].get("model-comparison")
+    if not pin:
+        require(not packet.get("requirements", {}).get("inventory"), "Missing model comparison")
+        return
+    request = read_pin(root, pin, "model-comparison")
+    require(request.get("selection", {}).get("asset") == state["asset"], "Match the reviewed asset")
+    require(set(request) == {"schema", "selection", "baseline", "approval", "reports"},
+            "Supply the reviewed comparison request")
+    approved = {name: state["stages"][name]["current"]["candidate"]["artifacts"]
+                for name in ("references", "clay")}
+    models, pins, inventory_kind = reference_resource("2d-reference-pack").model_inputs(
+        root.resolve(strict=True), request, reference_resource, approved)
+    require(packet.get("requirements", {}).get("inventory", inventory_kind) == inventory_kind,
+            "The reviewed inventory must match the planned asset kind")
+    packet["model-evidence"] = pins
+    jobs = {}
+    for name, spec in models.items():
+        require(require_id(name), "Component requires a stable ID")
+        job = dict(spec, asset=state["asset"], target=state["target"], provider=packet["provider"],
+                   stage="blockout", producer=packet["producer"])
+        job_id = "model-" + digest(job)
+        jobs[name] = dict(id=job_id, packet=job, status="building")
+        history = state["stages"]["blockout"]["history"]
+        if history:
+            old = history[-1].get("components", {}).get(name)
+            if old and old["id"] == job_id and old.get("provider-operation", {}).get("state") == "delivered":
+                jobs[name] = deepcopy(old)
+    packet["model-jobs"] = {name: child["id"] for name, child in jobs.items()}
+    attempt["components"] = jobs
+
+
+def check_components(root, attempt):
+    packet = attempt["packet"]
+    if "model-comparison" not in packet["inputs"] or packet["stage"] != "blockout":
+        return
+    pins = packet.get("model-evidence")
+    children = attempt.get("components")
+    require(pins and children and packet.get("model-jobs") == {
+        key: child["id"] for key, child in children.items()}, "Restore the reviewed component set")
+    load_pins(root, {f"input-{i}": pin for i, pin in enumerate(pins)})
+    for name, child in children.items():
+        require(child["id"] == "model-" + digest(child["packet"]) and child["packet"]["component"] == name,
+                f"Restore the reviewed component: {name}")
+
+
+def select_job(attempt, request):
+    if "components" not in attempt:
+        require("component" not in request, "Unexpected component on a single model")
+        return attempt
+    key = request.get("component")
+    require(isinstance(key, str) and key in attempt["components"], "Select one reviewed component")
+    return attempt["components"][key]
+
+
 def patch(root, path, state, action, request):
     stage = request.get("stage")
     require(stage in state["plan"], "Stage is outside the selected plan")
@@ -715,6 +782,7 @@ def patch(root, path, state, action, request):
         require(current is not None and request.get("attempt") == current["id"]
                 and request.get("actor") == current["packet"]["producer"],
                 "Use the original provider attempt and producer")
+        current = select_job(current, request)
         if action == "provider-prepare":
             require(status == "building", "Provider preparation requires current approved predecessors")
             outcome = providers.prepare(root, state, current, request, workshop, load_pins)
@@ -730,6 +798,9 @@ def patch(root, path, state, action, request):
     if action == "begin":
         if status == "building":
             require(request["actor"] == current["packet"]["producer"], "Original producer must reconcile the attempt")
+            if "model-comparison" in request:
+                require(current["packet"]["inputs"].get("model-comparison") == request["model-comparison"],
+                        "Reconcile a changed model comparison before resuming")
             return {"status": "existing", "attempt": current}
         require(status == "pending", "Reconcile, repair or revise the original attempt before beginning")
         require(all(stage_status(root, state, dep) == "accepted"
@@ -757,6 +828,9 @@ def patch(root, path, state, action, request):
         packet = {"asset": state["asset"], "target": state["target"], "stage": stage, "producer": actor,
                   **deepcopy(scope), "predecessors": {dep: item["seal"] for dep, item in preds.items()},
                   "supplied": supplied}
+        if "model-comparison" in request:
+            require(stage == "blockout" and packet["inputs"].setdefault("model-comparison", request["model-comparison"])
+                    == request["model-comparison"], "Keep the planned comparison")
         if stage == "export":
             packet["export-inputs"] = {
                 "asset": state["asset"], "target": state["target"],
@@ -788,9 +862,11 @@ def patch(root, path, state, action, request):
         if stage in ("references", "clay"):
             packet["reference-production"] = reference_jobs(root, state, slot, packet)
         attempt = {"id": "attempt-" + uuid4().hex, "packet": packet, "status": "building"}
+        if stage == "blockout":
+            component_jobs(root, state, attempt)
         if stage == "blockout" and slot["history"]:
             prior = slot["history"][-1]
-            operation = prior.get("provider-operation")
+            operation = None if "components" in attempt else prior.get("provider-operation")
             frozen = ("provider", "target", "inputs", "supplied", "predecessors", "allowed", "protected", "shots", "requirements", "validation-rules")
             if (prior["status"] == "repair" and operation and operation["state"] == "delivered"
                     and all(prior["packet"].get(key) == packet.get(key) for key in frozen)):
@@ -878,6 +954,8 @@ def patch(root, path, state, action, request):
                     route_unity_motion_repair(root, state, attempt, resolution)
             if "inputs" in resolution:
                 require(action != "repair", "Replan changed authority or source inputs explicitly")
+                require("model-comparison" not in attempt["packet"]["inputs"] or "model-comparison" in resolution["inputs"],
+                        "Retain the reviewed model inventory")
                 load_pins(root, resolution["inputs"])
                 state["plan"][stage]["inputs"] = resolution["inputs"]
             if action == "revise" and stage == "references":
@@ -994,16 +1072,20 @@ def execute(root, run, action, request):
     if action == "style":
         return project_style(root, request)
     path = workshop.rooted(root, f"{workshop.LOCAL}/stages/{run}.json")
-    if action in {"inspect", "next", "rules", "provider-handoff"}:
+    if action in {"inspect", "next", "rules", "provider-handoff", "model-job"}:
         state = workshop.read_record(path, "stage workflow")
-        if action == "provider-handoff":
+        if action in ("provider-handoff", "model-job"):
             stage = request.get("stage")
             require(stage in {"blockout", "texture"} and stage in state["plan"],
                     "Select the exact provider stage")
             require(stage_status(root, state, stage) == "building", "The provider handoff requires a current attempt")
             attempt = state["stages"][stage]["current"]
             require(request.get("attempt") == attempt["id"], "Use the exact provider attempt")
-            return providers.handoff(root, attempt, workshop, load_pins)
+            child = select_job(attempt, request)
+            if action == "model-job":
+                require(child is not attempt, "Select a decomposed model")
+                return dict(child["packet"], id=child["id"])
+            return providers.handoff(root, child, workshop, load_pins)
         if action == "rules":
             stage = request.get("stage")
             require(set(request) <= {"stage"} and (stage is None or stage in state["plan"]),

@@ -59,3 +59,7 @@ Use the selected gameplay brief to identify the player action and the asset trai
 ## Fit from separate reference sheets
 
 Reopen the character reference packet before modeling. Compare the unobstructed body and equipped assembly on the same origin. Check hidden region assumptions against the observed boundaries of the clothing. Keep each component addressable and fit from inner layers outwards. Inspect asymmetric markings on the intended anatomical side and keep the neutral support landmarks symmetric. Resolve ambiguous contacts with mounting, inner or rear views. A rigid attachment such as a belt case follows the reviewed parent frame through the entire motion. Exclude rigid pieces from cloth simulation and inspect multiple angles during playback.
+
+## Split a composite blockout
+
+Select a location or character inventory at planning. Retain the full approved decomposition in local review. Use one `model-job` handoff per distinct terrain, body, object or item of equipment. Preserve independent IDs for variants. Use separate transforms for repeated instances. Keep artistic comparisons and color panels outside the geometry job. Check component identity again before importing a returned model.
