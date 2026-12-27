@@ -245,3 +245,40 @@ Use supplied project visual facts or a `narrative-character-movement` record wit
 Add optional `movement` rows to a timeline. Each row has inclusive `start`, exclusive `end`, a pinned saved canon resolution in `brief` and optional hard constraints in `locks`. Use whole drawing boundaries. Keep rows ordered without overlap. Select the same character as the timeline subject. Record the observable side, grip, support, gesture and timing in the accepted values. A conflicting lock requires a decision before dispatch.
 
 Review the movement property on generated poses. For playback, supply a pinned `movement` observation on each affected frame. Include the subject, image pin, frame time, independent reviewer and `observed` values keyed by the required movement names. Compare anatomical sides independently of camera direction. A successful drawing leaves story decisions unchanged. After a decision revision, freeze a new take and compare checkpoints to find the affected drawings and dependent review windows.
+
+## Send reviewed reference panels to 3D
+
+Use `2d-workflow.py ROOT --reference-pack --input request.json --save packet.json`. Set `asset`, `target_use` and an ordered `panels` array. Each entry holds `panel`, `visual` and `approval`. Register the accepted image through the source index and use exact project file pins for both decisions. The following example describes one panel.
+
+```json
+{
+  "id": "coat-front",
+  "part": "component",
+  "role": "color",
+  "instance": "coat",
+  "shot": "front",
+  "style": "realistic",
+  "camera": "front-ortho",
+  "scale": 1,
+  "framing": [0, 0, 512, 512],
+  "coordinates": "metres-y-up",
+  "pose": "neutral",
+  "side": "left",
+  "attachments": {"belt": [0, 1, 0]},
+  "landmarks": {"zip": [240, 66]},
+  "protected": ["outline"],
+  "changes": {},
+  "comparison": "matched",
+  "revision": "coat-r2",
+  "record_sha256": "<indexed record digest>",
+  "image": {"path": "coat.png", "sha256": "<image digest>"}
+}
+```
+
+Select `sample`, `complete`, `body`, `terrain`, `component` or `assembly` separately from the `concept`, `color`, `clay`, `motion` or `detail` role. Preserve realistic or stylized intent. Framing lists origin, width and height. Identify attachment points in three dimensions and landmarks in pixels. Use an empty attachment map for a freestanding subject.
+
+For clay include `color` with the exact color panel fields `id`, `revision`, `record_sha256` and `image`. Record one indexed input with role `color`, the color image path and the exact asset and color revision under `source_revision`. Match view, size and spatial fields. Inspect the modeled relief and the absence of painted features independently. Equal visible RGB channels alone cannot prove relief.
+
+Use the visual panel procedure from the production guide. The identity contains `asset`, `target_use`, `view` equal to shot, `revision`, `candidate_sha256` and `panel_sha256` from the exact panel serialized by `2d-sources.record_content`. Require every protected property. For clay add properties `relief` and `no-paint`. Record required changes by name as `applied` and include each corresponding `fix-<name>` property. A visual verdict cannot grant owner approval. Bind the actual whole-image decision to the same identity with `image_sha256` in place of `candidate_sha256`.
+
+Read `issues` by panel ID and shot on a correction response. Resolve an unmatched view before changing `comparison` to `matched`. Reopen changed evidence as a fresh packet and obtain a new decision on changed scope.

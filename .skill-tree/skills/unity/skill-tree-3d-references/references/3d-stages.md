@@ -260,3 +260,9 @@ Set the technical observation `round-trip` to a pinned JSON receipt. Include the
 Supply a `measured` object on both observations. Compare the same coordinate basis in meters. Record the positive unit factor in `unit`, three positive scale components, a three component pivot and signed axis names in order. Use keys `scale`, `pivot` and `axes`. Record `dependencies` by stable name and content hash, `skin` as a weight hash or null and `bones` by stable name with unique `path` and a 16 component `bind` matrix.
 
 Map `clips` by admitted name. For every clip supply `duration` in seconds, ordered `events` with name and time, and ordered `samples` from zero through duration with at least one interior sample. Record time, three component root displacement and pose matrices for every bone in `time`, `root` and `pose`. Use empty maps for absent bones and clips. Unit factors, hashes, names, axes, membership and ordering must match exactly. Numeric measurements allow 0.00001 absolute error per component. Recreate evidence after an input or settings change.
+
+## Inspect a 2D reference packet
+
+Use `3d-stages.py --root ROOT --run RUN reference-pack --input selection.json`. Supply `schema: 1`, the exact `asset`, `target_use`, ordered panel IDs as `selectors` and a `packet` pin containing the path and SHA-256 digest of the saved 2D response. Keep paths relative to the same project root.
+
+The read reopens each indexed source, image, visual report and whole-image decision. A correction identifies the affected shot. Restore stale inputs or request a reviewed replacement from 2D. Keep concept, component, assembly, motion and supplemental views separate. A ready response preserves reviewed scope without granting G1, G2, modeling, provider or delivery authority.
