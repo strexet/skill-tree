@@ -4,6 +4,12 @@
 
 Use an exact authorized project and versioned scene. Record scale anchors, placement slots, camera, light, exposure and scene compatibility. Preserve authored objects and clean temporary specimens after review. Treat a neutral fallback as a technical view.
 
+### Validate a connected location in Unity
+
+Apply the [location placement checks](3d-workflow.md#check-placement-throughout-location-development) to the saved scene after reopening it. Inspect world bounds with parent scaling applied, terrain and rock seams, route edge clearance, sightlines and vegetation exclusions. Cast against the actual supporting surfaces. Check both trunks and crowns against rock geometry. Reconcile grouped mesh ranges with the source instance count before filtering vegetation. Compare the support points, part sizes and visible proportions before and after each prefab swap. Capture a plan, a human scale view and approach views from the agreed camera heights.
+
+Bind the approved route, traveler, lighting and target budget to the scene and build. Exercise the normal input or navigation agent through each checkpoint. Measure ground support and swept clearance throughout motion. Check the intended destination, block the route and observe failure, then remove the obstruction and confirm recovery. Pair a daylight review with a fixed-camera sun toggle. Preserve the route capture, native test results and per-run CPU, GPU and frame measurements from the agreed target. Identify any missing metric and seek approval for a substitute before accepting performance.
+
 ### Source-bound lighting for Unity look review
 
 Use realtime lighting while establishing the look. In interiors, motivate local illumination with visible sources such as lanterns, candles or windows. Place point or spot `Light` components at fixtures according to the intended coverage. Record each source and light hierarchy path, color, intensity, range, shadow settings and receiving surfaces. Pair an emissive fixture material with a corresponding light when the fixture is meant to illuminate nearby geometry. For daylight exteriors, start with environment ambient light and a directional sun. Record the active quality level, pipeline asset and camera renderer, including additional-light and shadow support. [Unity lighting settings](https://docs.unity3d.com/6000.3/Documentation/Manual/lighting-window.html) · [URP asset settings](https://docs.unity3d.com/6000.3/Documentation/Manual/urp/universalrp-asset.html)

@@ -20,6 +20,18 @@ Load the selected reference and retain a compact packet with asset identity, acc
 
 Use model stages G1 concept, G2 dimensioned references, G3 Blender blockout, G4 detailed source, G5 Unity look and G6 character motion where applicable. Use GP spatial planning before blockout for a constrained layout. An existing spatial constraint can require GP before G1. Use the independent shader and VFX routes for effect-specific work. Preserve existing stage decisions. G3 acceptance precedes detail work. G4 acceptance precedes final import. A separately authorized scale or navigation proxy can run earlier.
 
+### Check placement throughout location development
+
+For a location, apply all five checks during spatial planning, on the first reversible blockout, after layout changes and after replacing proxies in the assembled scene. Keep a versioned placement table with one row per object or repeated group. Give each instance a stable identifier and record the instance role, measured world dimensions, support point, orientation and relevant clearances. Bind the table to the scene revision, reference views and intended traveler. Use the approved scene units and tolerances. Derive values from the actual brief for each location.
+
+1. Compare world dimensions with a measured human reference and the intended traveler. Show both at the same depth in a review camera. Include doors, steps, reach heights and narrow passages where relevant.
+2. Explain why each object occupies that position. Check the function from the intended approach, including sightlines, use and access. Check decorative groups against the intended composition and exclusion zones. Inspect the complete instance inventory, including objects outside the expected hierarchy. Flag an unexplained placement for review.
+3. For repeated objects, specify the side, offset, interval or variation rule and the reason for exceptions. Measure ordered distances along the intended edge through turns. Check for missing, duplicate and misplaced instances. For irregular groups check density and minimum separation instead.
+4. Measure support against the actual surface under the footprint. Check slopes, floating parts, excessive burial, unintended overlap and the free path of the traveler. Identify designed sockets and intentional joins. Resolve ambiguous bounding box overlaps against the geometry.
+5. On replacement, convert source units, reconcile local axes and align the new pivot to the accepted support point. Compare world bounds, key part proportions and functional anchors with the accepted blockout. Repeat the other four checks in matched views and on the route before accepting the replacement.
+
+Preserve the accepted version and record expected and observed values, evidence and exceptions. Hold affected placements when the measurements or visual review fail. Correct and recheck affected placements before propagating transforms or promoting the scene. When a change alters approved intent, present the revised layout for a current decision. A test substitute qualifies the replacement procedure only. Check the actual final assets on arrival.
+
 ### Unity-target reference styling
 
 Resolve the [project reference style](3d-stages.md#project-reference-style) before producing the G1 reference set. The attempt packet carries the effective style and the exact project revision.
