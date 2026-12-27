@@ -1,5 +1,5 @@
 """Exchange reviewed 2D reference panels with 3D callers."""
-from math import isfinite
+from math import cos, dist, isfinite, radians, sin
 
 SPATIAL = ("part", "instance", "shot", "style", "camera", "scale", "framing", "coordinates",
            "pose", "side", "attachments", "landmarks")
@@ -15,7 +15,8 @@ def vector(point, dimension):
 def validate(meta, sources):
     require, text = sources.require, sources.identifier
     clay = meta.get("role") == "clay"
-    require(set(meta) == FIELDS | ({"color"} if clay else set()),
+    inventory = {"inventory_sha256"} if meta.get("part") == "sample" and "inventory_sha256" in meta else set()
+    require(set(meta) == FIELDS | inventory | ({"color"} if clay else set()),
             "Supply the exact panel scope and a color selector only for clay")
     require(meta["role"] in ("concept", "color", "clay", "detail", "motion")
             and meta["part"] in ("sample", "complete", "body", "terrain", "component", "assembly")
@@ -79,7 +80,7 @@ def review_panel(root, request, row, tools, sources):
 
 def produce(root, request, sources, load):
     require, text = sources.require, sources.identifier
-    require(isinstance(request, dict) and set(request) == {"asset", "target_use", "panels"}
+    require(isinstance(request, dict) and {"asset", "target_use", "panels"} <= set(request) <= {"asset", "target_use", "panels", "location"}
             and text(request["asset"]) and text(request["target_use"])
             and isinstance(request["panels"], list) and request["panels"], "Select the exact asset, use and panels")
     tools = tuple(load(name) for name in ("2d-art-review", "2d-images", "2d-findings"))
@@ -105,7 +106,13 @@ def produce(root, request, sources, load):
                 and meta["image"]["sha256"] != pin["image"]["sha256"] and sizes[name] == sizes[other]
                 and all(meta[k] == panels[other][k] for k in SPATIAL)):
             issues.append(dict(id=name, shot=meta["shot"], reason="Match the exact accepted color view and pose"))
-    return dict(kind="2d-reference-pack", schema=1, request=request, issues=issues,
+    result = {}
+    if "location" in request or any("inventory_sha256" in panel for panel in panels.values()):
+        try:
+            result["layout"] = location(request.get("location"), panels, sources)
+        except (ValueError, KeyError, TypeError, OverflowError) as error:
+            issues.append(dict(id="location", shot="layout", reason=str(error)))
+    return dict(kind="2d-reference-pack", schema=1, request=request, issues=issues, **(result if not issues else {}),
                 status="correction" if issues else "ready")
 
 
@@ -123,3 +130,111 @@ def consume(root, request, load):
     require(current == saved and request["selectors"] == [r["panel"]["id"] for r in original["panels"]],
             "Reopen the unchanged response and ordered selectors")
     return current
+
+
+PLANES = {"top": (0, 2), "front": (0, 1), "side": (2, 1)}
+
+
+def location(plan, panels, sources):
+    """Compare annotated orthographic projections in one Y-up metric frame."""
+    require, text = sources.require, sources.identifier
+    require(isinstance(plan, dict) and set(plan) == {"origin", "coordinates", "scale", "human_m",
+                                                     "assets", "placements", "groups"}, "Supply the location inventory")
+    samples = [v for v in panels.values() if v["part"] == "sample" and v["role"] == "concept"]
+    require(len(samples) == 1 and samples[0].get("inventory_sha256") == sources.digest(sources.record_content(plan)),
+            "Restore the inventory bound to the approved concept")
+    scale, origin = plan["scale"], plan["origin"]
+    require(vector(origin, 3) and plan["coordinates"] == "xyz-up-y"
+            and vector([scale, plan["human_m"]], 2) and min(scale, plan["human_m"]) > 0,
+            "Specify metric origin, Y-up axes, human height and pixels per metre")
+    assets, placements = plan["assets"], plan["placements"]
+    require(isinstance(assets, dict) and all(text(k) and k != "scene" for k in assets)
+            and isinstance(placements, list) and placements, "List model IDs and scene placements")
+    terrain = [name for name, spec in assets.items() if isinstance(spec, dict) and spec.get("kind") == "terrain"]
+    require(len(terrain) == 1, "Identify one bare terrain")
+    ground = terrain[0]
+    sheets = {key: {} for key in ["scene", *assets]}
+    for panel in panels.values():
+        if panel["role"] != "color":
+            continue
+        key, shot = panel["instance"], panel["shot"]
+        part = "complete" if key == "scene" else "terrain" if key == ground else "component"
+        require(key in sheets and panel["part"] == part and shot not in sheets[key]
+                and panel["scale"] == scale and panel["coordinates"] == plan["coordinates"]
+                and panel["camera"] == shot and panel["pose"] == "neutral"
+                and panel["style"] == samples[0]["style"], f"Check identity, frame and scale for {key}/{shot}")
+        sheets[key][shot] = panel
+    for key, views in sheets.items():
+        require(PLANES.keys() <= views.keys(), f"Missing plan or elevations for {key}")
+        for shot in PLANES:
+            require("origin" in views[shot]["landmarks"], f"Missing origin for {key}/{shot}")
+
+    def check_point(key, label, expected):
+        for shot, axes in PLANES.items():
+            marks = sheets[key][shot]["landmarks"]
+            require(label in marks and all(abs((marks[label][i] - marks["origin"][i])/scale - expected[axis])
+                                           <= 1e-6 for i, axis in enumerate(axes)),
+                    f"Check {label} on {key}/{shot}")
+
+    models = {}
+    for key, spec in assets.items():
+        require(isinstance(spec, dict) and set(spec) == {"kind", "size", "observed", "hidden", "anchor"}
+                and spec["kind"] in ("terrain", "building", "vegetation", "prop", "other")
+                and vector(spec["size"], 3) and min(spec["size"]) > 0 and vector(spec["anchor"], 3),
+                f"Check dimensions, category and mount for {key}")
+        observed, hidden = spec["observed"], spec["hidden"]
+        require(isinstance(observed, list) and len(observed) == len(sheets[key])
+                and set(observed) == sheets[key].keys() and isinstance(hidden, dict)
+                and all(text(k) and text(v) and k not in observed for k, v in hidden.items()),
+                f"Separate observed views and hidden assumptions for {key}")
+        check_point(key, "span", spec["size"])
+        require(all(v["attachments"].get("mount") == spec["anchor"] for v in sheets[key].values()),
+                f"Resolve the local mount for {key}")
+        models[key] = dict(spec, views={k: v["id"] for k, v in sheets[key].items()},
+                           height_in_humans=spec["size"][1]/plan["human_m"])
+
+    instances, used = {}, set()
+    for row in placements:
+        require(isinstance(row, dict) and set(row) == {"id", "asset", "purpose", "yaw", "position"}
+                and text(row["id"]) and row["id"] not in {"span", "origin"} and not row["id"].startswith("yaw-")
+                and row["id"] not in instances and text(row["purpose"])
+                and row["asset"] in models and row["asset"] != ground
+                and vector(row["position"], 3) and vector([row["yaw"]], 1), "Invalid or duplicate placement")
+        name, key = row["id"], row["asset"]
+        offset = [v-o for v, o in zip(row["position"], origin)]
+        for surface in ("scene", ground):
+            check_point(surface, name, offset)
+        marks = sheets["scene"]["top"]["landmarks"]
+        angle = radians(row["yaw"])
+        direction = [v + scale*d for v, d in zip(marks[name], (sin(angle), cos(angle)))]
+        require("yaw-" + name in marks and dist(direction, marks["yaw-" + name]) <= scale*1e-6,
+                f"Check orientation for {name} on scene/top")
+        require(all(dist(row["position"], other["position"]) > 1e-6 for other in instances.values()),
+                f"Resolve coincident support points for {name}")
+        instances[name] = row
+        used.add(key)
+    require(used == assets.keys() - {ground}, "Resolve unused model sheets")
+    for key in ("scene", ground):
+        for shot in PLANES:
+            extra = {"origin", "span"} if key == ground else {"origin"}
+            if key == "scene" and shot == "top":
+                extra.update("yaw-" + name for name in instances)
+            require(set(sheets[key][shot]["landmarks"]) == instances.keys() | extra,
+                    f"Unmatched placement on {key}/{shot}")
+    require(isinstance(plan["groups"], list), "List repeated runs and spacings")
+    covered = set()
+    for group in plan["groups"]:
+        require(isinstance(group, dict) and set(group) == {"ids", "distances"}, "Specify a repeated run")
+        ids, steps = group["ids"], group["distances"]
+        require(isinstance(ids, list) and len(ids) >= 2 and len(set(ids)) == len(ids)
+                and set(ids) <= instances.keys() and not covered.intersection(ids)
+                and len({instances[i]["asset"] for i in ids}) == 1
+                and vector(steps, len(ids)-1) and min(steps) > 0, "Invalid repeat sequence")
+        for a, b, step in zip(ids, ids[1:], steps):
+            require(abs(dist(instances[a]["position"], instances[b]["position"])-step) <= 1e-6,
+                    f"Check the interval from {a} to {b}")
+        covered.update(ids)
+    for name, row in instances.items():
+        if sum(other["asset"] == row["asset"] for other in placements) > 1:
+            require(name in covered, f"Missing spacing rule for {name}")
+    return dict(models=models, instances=list(instances.values()), origin=origin, coordinates=plan["coordinates"])

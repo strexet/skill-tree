@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "1293c11d50c2fbd8fb4664e9dded3e065003d6c495ebf72e5a02719b440dc291",
+  "identity": "ddc4fe4e1ad54ef9adab0f17b606b59a4ba83158c751702c67e146a7af696a55",
   "operation": "skill-tree-3d-unity",
   "operations": {
     "skill-tree-2d": {
@@ -3842,7 +3842,7 @@
     "SKILL.md": "028999a972f45b3ceb47e0cd99fb5c8d289bde36147840da7d7d6967defa83cd",
     "agents/openai.yaml": "e280a4fc6f34147bfb2f8c3cd5fc3a222bea503846dbac7c9aff54192ff22ffd",
     "references/3d-authoring-roles.md": "0aac08b921775d50751ba1515e4b65953a371361d066564799f1dd8796c99749",
-    "references/3d-stages.md": "e244b8c4febb0cbcba62d9821567951cc5b96c984677e2728fcb23024890e75a",
+    "references/3d-stages.md": "bc39b6280eb68e0d19da2991701882e0e20bb65ef9f4731b31863d87bc305231",
     "references/3d-unity-roles.md": "629d47894d332a762f4c08e01cafdd15439d52066b33d4c7e31bba34b46d83bf",
     "references/3d-workflow.md": "904e6e7848be9a70c873a3f6b0d4e6d2da6ac56f82b7d14ba6ddb95a83f3cabf",
     "references/3d-workshop-roles.md": "22607b28fd6303000d10bf3763fb54835e75d61097599939b71e9fe74e83ba5d",
@@ -3865,7 +3865,7 @@
     "scripts/2d-findings.py": "8e64554ccd2783e170d064ce40547115cf6d831f8dc982c0519da23cdeef0ab3",
     "scripts/2d-images.py": "e601f35561a2681e22c238bfeb601667893d70be51843cf0d88afc973e4d0fe4",
     "scripts/2d-playback.py": "16f155ab7090269a8b214b25693b7934cf35118441bbf33e6dfc247ff88e5f65",
-    "scripts/2d-reference-pack.py": "57722523d6bb3a252b52c381861826394510cac694be34427ef999f4c35fa695",
+    "scripts/2d-reference-pack.py": "573355cf523d77d647ecb912985d30bb6e0955e5c40b370c7690e0a7fe16ea81",
     "scripts/2d-regression.py": "3fa17f20407f2a421369c6147f128c2a077fba6d260866650d9a9625fcfa2870",
     "scripts/2d-sources.py": "9aa3126e0c537160fd77ae9e19177aaf936a012f802bb75e01d9248ea49ecd47",
     "scripts/2d-tracks.py": "a94bfd2cd2d64b275064133d2612a579c001e48f0f3533eb73abed8bae0c88fa",

@@ -282,3 +282,13 @@ For clay include `color` with the exact color panel fields `id`, `revision`, `re
 Use the visual panel procedure from the production guide. The identity contains `asset`, `target_use`, `view` equal to shot, `revision`, `candidate_sha256` and `panel_sha256` from the exact panel serialized by `2d-sources.record_content`. Require every protected property. For clay add properties `relief` and `no-paint`. Record required changes by name as `applied` and include each corresponding `fix-<name>` property. A visual verdict cannot grant owner approval. Bind the actual whole-image decision to the same identity with `image_sha256` in place of `candidate_sha256`.
 
 Read `issues` by panel ID and shot on a correction response. Resolve an unmatched view before changing `comparison` to `matched`. Reopen changed evidence as a fresh packet and obtain a new decision on changed scope.
+
+### Prepare a populated location
+
+Add a `location` object to the packet request. Bind the approved concept panel with `part` set to `sample` and `inventory_sha256` computed over the location object with the panel serialization rules. Use a single metric frame with `coordinates` set to `xyz-up-y`, a three dimensional `origin`, positive `scale` in pixels per metre and `human_m` for a measured reference height.
+
+List `assets` by model ID. Declare `kind` as terrain, prop, vegetation, building or other. Record local `size` in XYZ order, a local `anchor`, the list of `observed` views and a `hidden` map of unseen views to assumptions. Supply neutral color sheets for `scene` as the complete composition, one bare terrain and every distinct component. Set `instance` to the sheet ID and `camera` to the shot. Use separate model IDs for variants. Add matched clay companions for modeling.
+
+Use top (XZ), front (XY) and side (ZY) views with landmark coordinates increasing along projected axes. Convert any screen inversion before recording points. Each view needs an `origin`. For isolated models include `span` at the opposite dimension corner and `mount` in the attachment map. On scene and terrain views mark every instance by ID at the intended placement and measured support respectively. On the scene plan add `yaw-<id>` one metre forward from the placement. Measure yaw in degrees from positive Z towards positive X.
+
+For each entry in `placements` provide `id`, `asset`, `purpose`, world `position` at the support point and `yaw`. List repeat runs in `groups` with ordered `ids` and consecutive straight line `distances` in metres. Include intermediate supports through turns. Review spacing along the actual path separately. Keep repeated placements distinct from model sheets.

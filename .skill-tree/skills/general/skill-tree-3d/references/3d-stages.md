@@ -266,3 +266,7 @@ Map `clips` by admitted name. For every clip supply `duration` in seconds, order
 Use `3d-stages.py --root ROOT --run RUN reference-pack --input selection.json`. Supply `schema: 1`, the exact `asset`, `target_use`, ordered panel IDs as `selectors` and a `packet` pin containing the path and SHA-256 digest of the saved 2D response. Keep paths relative to the same project root.
 
 The read reopens each indexed source, image, visual report and whole-image decision. A correction identifies the affected shot. Restore stale inputs or request a reviewed replacement from 2D. Keep concept, component, assembly, motion and supplemental views separate. A ready response preserves reviewed scope without granting G1, G2, modeling, provider or delivery authority.
+
+### Reconstruct a location
+
+For a ready location response read `layout.models` once per reusable geometry and `layout.instances` once per placement. Place the local anchor at the world position under the recorded yaw. Use the height ratio as a comparison aid. Preserve uncertain geometry as assumptions. The packet compares annotated plan and elevation coordinates to within one millionth of a metre for serialized values. Rounding precision provides no assurance of survey accuracy. Check actual footprint support, mesh intersections, approach clearance and scale against a human again on the blockout and after replacement.
