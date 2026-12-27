@@ -44,6 +44,8 @@ Compare current evidence with the accepted brief, requirements and exact revisio
 
 ## Unity asset delivery
 
+Follow the [delivery inventory evidence](3d-stages.md#delivery-inventory-evidence) contract. Rehearse conflicts, interrupted writes and recovery on disposable copies of the scoped receiver baseline. Keep injected edits away from the live project. Recheck the target and baseline before an authorized import. Report rehearsal evidence separately from native import and playback results.
+
 Resolve the accepted bundle and authorized receiver. Use a controlled fixture for rehearsal. Game delivery uses the exact authorized game checkout in an isolated worktree, with explicit write and dependency scope, target-specific capture and validation. Plan the initial and repeat import and validate live references within the selected receiver. Preserve unrelated changes and report baseline failures independently. Commit, publication and merge require applicable owner authority.
 
 For a gameplay-facing import, bind the stage and attempt, selected candidate and sealed source artifact to the exact target scene, instance and imported revision. Record the producer's observed coordinate, scale or marker and the receiver's binding, override or cue under the actual environment. Keep required checks, supplementary observations and unavailable native coverage explicit. When the accepted source still matches and a receiver override causes the difference, route to the Unity integrator. When the source fails, return to the earliest affected ArtWorkshop stage. Preserve unaffected stage evidence under the original pins.

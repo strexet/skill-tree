@@ -692,10 +692,67 @@ def verified_scene(root, workshop, artifacts, observations, packet):
     return {"playable-scene": valid, "scene-artifacts": valid and receipt.get("unresolved") == []}
 
 
-def preserved_delivery(observations):
-    return (observations.get("rollback") is True and observations.get("repeat_import") is True
-            and observations.get("local_edits_preserved") is True
-            and observations.get("conflict_detected") is True)
+def preserved_delivery(root, packet, candidate, report, workshop):
+    """Replay inventory differences without touching the receiver."""
+    baseline = packet['inputs'].get('receiver-baseline')
+    receipt = candidate['artifacts']['delivery']
+    try:
+        if not (verified_pin(root, workshop, baseline) and verified_pin(root, workshop, receipt)):
+            return False
+        plan = workshop.read_record(workshop.rooted(root, baseline['path']), 'receiver baseline')
+        proof = workshop.read_record(workshop.rooted(root, receipt['path']), 'delivery receipt')
+        if (plan.get('target') != packet['target'] or proof.get('target') != packet['target']
+                or proof.get('packet') != workshop.digest(packet) or proof.get('attempt') != report['attempt']
+                or proof.get('revision') != candidate['revision'] or proof.get('outcome') != 'conflict'):
+            return False
+        before, destinations = plan['files'], plan['destinations']
+        overrides = set(workshop.text_list(plan['overrides'], 'receiver overrides'))
+        if not isinstance(before, dict) or not isinstance(destinations, dict):
+            return False
+        owned = set(destinations)
+        workshop.portable_paths(sorted(owned | before.keys()), 'receiver files')
+        if (not overrides or not overrides <= before.keys() or overrides & owned
+                or not before.keys() - owned - overrides or 'scene' not in destinations.values()
+                or not all(workshop.matches(workshop.SHA, value) for value in before.values())):
+            return False
+        supplied = packet['supplied']['unity']
+        installed = before.copy()
+        for path, key in destinations.items():
+            source = supplied[key]
+            if not verified_pin(root, workshop, source):
+                return False
+            installed[path] = source['sha256']
+        events = proof['events']
+        steps = ('import', 'repeat', 'edit', 'conflict', 'reset', 'rollback', 'partial', 'recovery')
+        if not named_map(events, steps) or before == installed:
+            return False
+        previous = before
+        for step in steps:
+            entry = events[step]
+            files = entry['files']
+            if (not isinstance(files, dict) or not all(workshop.matches(workshop.SHA, v) for v in files.values())
+                    or entry['changed'] != workshop.inventory_changes(previous, files)):
+                return False
+            if step == 'edit':
+                # Modify one imported file, with neither its original nor its delivered bytes.
+                changed = entry['changed']
+                if len(changed) != 1 or changed[0] not in owned or changed[0] not in files:
+                    return False
+                if files[changed[0]] == before.get(changed[0]):
+                    return False
+            elif step == 'partial':
+                # An interrupted write may leave a prefix of a file or a subset of the import.
+                if (not entry['changed'] or files == installed or not set(entry['changed']) <= owned
+                        or not set(entry['changed']) <= files.keys()):
+                    return False
+            else:
+                expected = {'conflict': previous, 'rollback': before, 'recovery': before}.get(step, installed)
+                if files != expected:
+                    return False
+            previous = files
+        return True
+    except (OSError, KeyError, TypeError, ValueError):
+        return False
 
 
 def import_measurements(row, clips, workshop):
@@ -835,7 +892,7 @@ def evaluate(root, stage, packet, candidate, report, workshop, *, verify_media=T
             result["unity-animation-scope"] = receipt.get("animated") is False
         return result
     if stage == "delivery":
-        return {"preserved-overrides": preserved_delivery(observations)}
+        return {"preserved-overrides": preserved_delivery(root, packet, candidate, report, workshop)}
     raise ValueError(f"No observation policy for {stage}")
 
 

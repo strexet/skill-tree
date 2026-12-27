@@ -244,6 +244,10 @@ def stage_status(root, state, stage):
     try:
         if current["packet"].get("validation-rules") != stage_rules(root, state, stage):
             return "stale"
+        if stage == "delivery" and current["status"] == "accepted":
+            baseline = current["packet"]["inputs"].get("receiver-baseline")
+            if not baseline or current.get("observation_pins", {}).get("receiver-baseline") != baseline:
+                return "stale"
         if stage == "export" and current["status"] == "accepted":
             if not {"round-trip", "source", "settings", "control"} <= current.get("observation_pins", {}).keys():
                 return "stale"
@@ -518,6 +522,8 @@ def submit(root, state, stage, attempt, request):
                                       "temporal-motion-capture", "unity-motion-capture")
                       if key in analysis)
     observation_pins = {key: check["observations"][key] for key in pin_keys if key in check.get("observations", {})}
+    if stage == "delivery" and analysis["preserved-overrides"]:
+        observation_pins["receiver-baseline"] = packet["inputs"]["receiver-baseline"]
     if stage == "export" and analysis["round-trip"]:
         pin = check["observations"]["round-trip"]
         receipt = read_pin(root, pin, "round-trip")

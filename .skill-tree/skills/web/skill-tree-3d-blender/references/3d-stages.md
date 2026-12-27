@@ -156,6 +156,19 @@ Use stage inspection and the existing stage checks for the selected stage, attem
 | Unity | `playable-scene`, `scene-artifacts`. Pin a `scene-receipt` with scene, export and preview pins, exact target, open instructions, verified controls, open result and unresolved findings. Inspect the actual saved target scene and include an owner-accessible preview. |
 | Delivery | `preserved-overrides`. Record repeat import, verified rollback, conflict detection and preservation of local edits in the authorized receiver. |
 
+### Delivery inventory evidence
+
+Freeze a schema 1 record in the delivery input `receiver-baseline`. Include the exact `target`, the complete scoped `files` map of portable paths to SHA-256 values, a list of existing local `overrides` and a `destinations` map of receiver paths to supplied Unity artifact names. Include the approved `scene`. Keep overrides outside the managed paths and include an unrelated file as a preservation control.
+
+Use the primary `delivery` artifact for a schema 1 receipt with the same `target`, the ID in `attempt`, candidate `revision`, canonical digest of the full attempt packet in `packet`, conflict `outcome` of `conflict` and an `events` object. Each event records the complete `files` map and a sorted `changed` list measured against the preceding inventory. The first comparison uses the frozen baseline. Recompute added, removed and modified paths from the inventories.
+
+1. `import` writes the supplied bytes to their planned destinations. `repeat` must reproduce the same inventory.
+2. In an isolated rehearsal, `edit` changes one managed file. `conflict` leaves the edited bytes intact. `reset` undoes only the rehearsal edit.
+3. `rollback` restores the baseline. An interrupted write at `partial` must show a real incomplete change confined to managed paths. `recovery` restores the entire baseline again.
+
+Require a fresh rehearsal when the target, inputs, Unity predecessor or attempt changes. A legacy delivery with only success flags requires new evidence.
+
+
 Record visual failure reasons even when automated dimensions and hashes pass. A blocking discrepancy holds owner presentation. An intentional design change or additional write scope returns to the owner. Progress logs retain current revisions, failed attempts and approval references in the local run story when available.
 
 ## Surface continuity review
