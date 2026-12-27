@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "d05693d14bca5f2d2dfce666da3b4e4f3b670a9c3206200d5fbbaece86287835",
+  "identity": "a731b1a1973a226244d8fffe8bf5afd0d18eae3e58575d4a057cd69f57f45dba",
   "operation": "skill-tree-2d-stylize",
   "operations": {
     "skill-tree-2d": {
@@ -3842,7 +3842,7 @@
     "SKILL.md": "138b4cd1faec354f1620acb8ba8a2d78927684f014840e5223ac392273b4eadc",
     "agents/openai.yaml": "0a5d886f56010cd6903c8ea2488e9550efa29dbb5d156206346044f8a37ccab2",
     "references/2d-production.md": "067aeaf6b97ff334ccd8b028a45d9052d0950d6947de715c43243c56913babb1",
-    "references/2d-workflow.md": "8db0fb368ee21a73f74f5319b494e7a02f777eac4eff0bb8a65c055f7a9f8664",
+    "references/2d-workflow.md": "e3c7662a2eccf211d504bcfadc5de32b22cde73e8eb0f95c7cc58d58039ff582",
     "references/decision-governance.md": "c6017e08eea80d63fd7a416887fe01638f9b3a4fca546d1d1f2fffecc183ea13",
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/object-editing.md": "695ff8f0256045d911a9b43614ac55f3c51c4b34ca97a32fb44f1451a6ec7288",
@@ -3864,7 +3864,7 @@
     "scripts/2d-playback.py": "16f155ab7090269a8b214b25693b7934cf35118441bbf33e6dfc247ff88e5f65",
     "scripts/2d-provider.py": "b6935a6b4bdec9ab2e2df6c3f16838a8d57f14f6ea2e03ec9fb5f205e99c3e52",
     "scripts/2d-recovery.py": "f4d29421aa56a732cfbc7244f9c9a9c6bbfaf821a04832498c2439e027e9be83",
-    "scripts/2d-reference-pack.py": "573355cf523d77d647ecb912985d30bb6e0955e5c40b370c7690e0a7fe16ea81",
+    "scripts/2d-reference-pack.py": "97347819c7d33532f0ea36ed6137f3582da889428cec4b0e64224dad6f44ed26",
     "scripts/2d-regression.py": "3fa17f20407f2a421369c6147f128c2a077fba6d260866650d9a9625fcfa2870",
     "scripts/2d-series.py": "00ddf04610fa7d0e63e936fa68ea936ce0f39cfc3c729359c4874670ddd03748",
     "scripts/2d-sources.py": "9aa3126e0c537160fd77ae9e19177aaf936a012f802bb75e01d9248ea49ecd47",

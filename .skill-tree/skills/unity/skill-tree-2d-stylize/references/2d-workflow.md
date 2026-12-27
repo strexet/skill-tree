@@ -292,3 +292,13 @@ List `assets` by model ID. Declare `kind` as terrain, prop, vegetation, building
 Use top (XZ), front (XY) and side (ZY) views with landmark coordinates increasing along projected axes. Convert any screen inversion before recording points. Each view needs an `origin`. For isolated models include `span` at the opposite dimension corner and `mount` in the attachment map. On scene and terrain views mark every instance by ID at the intended placement and measured support respectively. On the scene plan add `yaw-<id>` one metre forward from the placement. Measure yaw in degrees from positive Z towards positive X.
 
 For each entry in `placements` provide `id`, `asset`, `purpose`, world `position` at the support point and `yaw`. List repeat runs in `groups` with ordered `ids` and consecutive straight line `distances` in metres. Include intermediate supports through turns. Review spacing along the actual path separately. Keep repeated placements distinct from model sheets.
+
+### Prepare a character for modeling
+
+Use `character` in place of `location`. Bind the character inventory digest to the approved sample through `inventory_sha256`. Supply `species` and `pose` as `humanoid` with `t-pose` or `quadruped` with `square`. Use the same `scale` in pixels per metre and the same Y-up frame and projections as for a location. Left means anatomical left at negative X. Forward is positive Z.
+
+Record neutral XYZ `points` for the head and paired supports. Name the humanoid pairs `left-shoulder`, `left-hand`, `left-foot` and matching right points. For a quadruped use left and right `fore` and `hind` pairs such as `left-fore`. Record approved asymmetric surface cues in `markings` and assumptions for occluded body regions in `hidden`. Use empty maps when absent.
+
+Index `parts` by ID. Give each garment, accessory or tool a matching `kind`, an XYZ `anchor`, a `side` of left, right, center or both, a positive `layer` numbered outwards from one and a `parent` of body or an inner part. List covered region names under `covers` and require additional views under `extra` for ambiguous fits. Use rear, mount or inner as applicable.
+
+Use `body` for the bare body instance, individual part IDs for isolated components and `outfit` for the assembly. Supply front, side and top color panels with named landmarks projected from the origin. Include the body points, a contact for every part, the full attachment map keyed by part and the approved markings on body and assembly. Use side `both` for both sheets. Isolated panels show the selected mount, corresponding side and an empty markings map. Add the requested detail views and inspect the actual attachment surface before modeling.

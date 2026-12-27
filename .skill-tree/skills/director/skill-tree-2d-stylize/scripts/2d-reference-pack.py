@@ -16,7 +16,8 @@ def validate(meta, sources):
     require, text = sources.require, sources.identifier
     clay = meta.get("role") == "clay"
     inventory = {"inventory_sha256"} if meta.get("part") == "sample" and "inventory_sha256" in meta else set()
-    require(set(meta) == FIELDS | inventory | ({"color"} if clay else set()),
+    surface = {"markings"} if "markings" in meta else set()
+    require(set(meta) == FIELDS | inventory | surface | ({"color"} if clay else set()),
             "Supply the exact panel scope and a color selector only for clay")
     require(meta["role"] in ("concept", "color", "clay", "detail", "motion")
             and meta["part"] in ("sample", "complete", "body", "terrain", "component", "assembly")
@@ -80,7 +81,8 @@ def review_panel(root, request, row, tools, sources):
 
 def produce(root, request, sources, load):
     require, text = sources.require, sources.identifier
-    require(isinstance(request, dict) and {"asset", "target_use", "panels"} <= set(request) <= {"asset", "target_use", "panels", "location"}
+    require(isinstance(request, dict) and {"asset", "target_use", "panels"} <= set(request) <= {"asset", "target_use", "panels", "location", "character"}
+            and not {"location", "character"} <= request.keys()
             and text(request["asset"]) and text(request["target_use"])
             and isinstance(request["panels"], list) and request["panels"], "Select the exact asset, use and panels")
     tools = tuple(load(name) for name in ("2d-art-review", "2d-images", "2d-findings"))
@@ -107,7 +109,12 @@ def produce(root, request, sources, load):
                 and all(meta[k] == panels[other][k] for k in SPATIAL)):
             issues.append(dict(id=name, shot=meta["shot"], reason="Match the exact accepted color view and pose"))
     result = {}
-    if "location" in request or any("inventory_sha256" in panel for panel in panels.values()):
+    if "character" in request:
+        try:
+            result["character"] = character(request["character"], panels, sources)
+        except (ValueError, KeyError, TypeError, OverflowError) as error:
+            issues.append(dict(id="character", shot="fit", reason=str(error)))
+    elif "location" in request or any("inventory_sha256" in panel for panel in panels.values()):
         try:
             result["layout"] = location(request.get("location"), panels, sources)
         except (ValueError, KeyError, TypeError, OverflowError) as error:
@@ -238,3 +245,89 @@ def location(plan, panels, sources):
         if sum(other["asset"] == row["asset"] for other in placements) > 1:
             require(name in covered, f"Missing spacing rule for {name}")
     return dict(models=models, instances=list(instances.values()), origin=origin, coordinates=plan["coordinates"])
+
+
+def neutral(plan, require):
+    points, pose = plan["points"], plan["pose"]
+    require(isinstance(points, dict) and "head" in points and all(vector(p, 3) for p in points.values())
+            and points["head"][0] == 0 and points["head"][1] > 0, "Identify the neutral body center")
+    animal = plan["species"] == "quadruped"
+    require((animal and pose == "square") or (plan["species"] == "humanoid" and pose == "t-pose"),
+            "Choose a square quadruped or humanoid T pose")
+    for pair in (("fore", "hind") if animal else ("foot", "shoulder", "hand")):
+        left, right = points.get("left-"+pair), points.get("right-"+pair)
+        require(left and right and right[0] > 0 and left == [-right[0], *right[1:]],
+                f"Restore mirrored {pair} landmarks")
+        if pair in ("fore", "hind", "foot"):
+            require(left[1] == 0, f"Plant both {pair} contacts on the floor")
+    if animal:
+        require(points["left-fore"][2] > points["left-hind"][2], "Separate fore and hind supports")
+    else:
+        shoulder, hand = points["right-shoulder"], points["right-hand"]
+        require(hand[1:] == shoulder[1:] and hand[0] > shoulder[0] and 0 < shoulder[1] < points["head"][1],
+                "Keep both arms extended horizontally")
+
+
+def character(plan, panels, sources):
+    require, text = sources.require, sources.identifier
+    require(isinstance(plan, dict) and set(plan) == {"species", "pose", "scale", "points", "parts", "hidden",
+                                                     "markings"}, "Select the character inventory")
+    samples = [v for v in panels.values() if v["part"] == "sample" and v["role"] == "concept"]
+    require(len(samples) == 1 and samples[0].get("inventory_sha256") == sources.digest(sources.record_content(plan)),
+            "Restore the inventory bound to the approved character")
+    neutral(plan, require)
+    parts, scale = plan["parts"], plan["scale"]
+    require(isinstance(parts, dict) and vector([scale], 1) and scale > 0 and not parts.keys() &
+            (plan["points"].keys() | {"body", "outfit", "origin"}), "Identify each equipment sheet separately")
+    for field in ("hidden", "markings"):
+        require(isinstance(plan[field], dict) and all(text(k) and text(v) for k, v in plan[field].items()),
+                f"Describe {field} explicitly")
+    anchors, layers = {}, set()
+    for name, part in parts.items():
+        require(text(name) and isinstance(part, dict)
+                and set(part) == {"kind", "anchor", "side", "layer", "parent", "covers", "extra"}
+                and part["kind"] in ("garment", "accessory", "tool") and vector(part["anchor"], 3)
+                and part["side"] in ("left", "right", "center", "both"), f"Select the side and mount of {name}")
+        x = part["anchor"][0]
+        require(part["side"] == "both" or part["side"] == ("left" if x < 0 else "right" if x > 0 else "center"),
+                f"Swapped attachment side on {name}")
+        parent, layer = part["parent"], part["layer"]
+        require(type(layer) is int and layer > 0 and (parent == "body" or
+                (parent in parts and isinstance(parts[parent], dict) and type(parts[parent].get("layer")) is int
+                 and parts[parent]["layer"] < layer)), f"Check parent and layer of {name}")
+        require(isinstance(part["covers"], list) and all(region in plan["hidden"] for region in part["covers"]),
+                f"Record hidden body assumptions for {name}")
+        require(isinstance(part["extra"], list) and set(part["extra"]) <= {"rear", "mount", "inner"},
+                f"Specify additional fit views for {name}")
+        anchors[name] = part["anchor"]
+        layers.add(layer)
+    require(layers == set(range(1, len(layers)+1)), "Restore missing outfit layers")
+    sheets = {key: {} for key in ["body", *parts, "outfit"]}
+    for panel in panels.values():
+        if panel["role"] not in ("color", "detail") or panel["part"] == "sample":
+            continue
+        name, shot = panel["instance"], panel["shot"]
+        part = parts.get(name)
+        expected = "component" if part else "body" if name == "body" else "assembly"
+        label = f"{name}/{shot}"
+        require(name in sheets and shot not in sheets[name] and panel["part"] == expected
+                and panel["coordinates"] == "xyz-up-y" and panel["camera"] == shot and panel["scale"] == scale
+                and panel["style"] == samples[0]["style"] and panel["pose"] == plan["pose"]
+                and (shot not in PLANES or panel["role"] == "color"), f"Check neutral sheet for {label}")
+        require(panel["side"] == (part["side"] if part else "both") and
+                panel.get("markings") == ({} if part else plan["markings"]), f"Check side and markings for {label}")
+        expected_anchors = {name: anchors[name]} if part else anchors
+        require(panel["attachments"] == expected_anchors, f"Resolve mount for {label}")
+        if shot in PLANES:
+            marks = panel["landmarks"]
+            require("origin" in marks, f"Add the origin to {label}")
+            for key, point in (expected_anchors if part else plan["points"] | anchors).items():
+                require(key in marks and all(abs((marks[key][i]-marks["origin"][i])/scale - point[axis]) <= 1e-6
+                                             for i, axis in enumerate(PLANES[shot])),
+                        f"Align {key} on {label}")
+        sheets[name][shot] = panel["id"]
+    for name, views in sheets.items():
+        missing = (PLANES.keys() | set(parts.get(name, {}).get("extra", []))) - views.keys()
+        require(not missing, f"Restore {name} views {sorted(missing)}")
+    return dict(plan, body=sheets["body"], assembly=sheets["outfit"],
+                parts={name: dict(spec, views=sheets[name]) for name, spec in parts.items()})

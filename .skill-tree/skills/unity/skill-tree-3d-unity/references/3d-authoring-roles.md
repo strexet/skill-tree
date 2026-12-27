@@ -55,3 +55,7 @@ Derive quadruped walk and trot contact schedules from species-specific continuou
 ## Author a gameplay-facing cue or anchor
 
 Use the selected gameplay brief to identify the player action and the asset trait the player must be able to see, reach or interact with. Name the exact camera, view or clip, relevant starting state, acceptance threshold and compatible units. Review dimensions, silhouettes or anchors during the earliest applicable geometry stage. Review a timed contact or signal on the relevant evaluated motion clip before export. Preserve the verified source position, timing and link to the protected requirement in the candidate handoff.
+
+## Fit from separate reference sheets
+
+Reopen the character reference packet before modeling. Compare the unobstructed body and equipped assembly on the same origin. Check hidden region assumptions against the observed boundaries of the clothing. Keep each component addressable and fit from inner layers outwards. Inspect asymmetric markings on the intended anatomical side and keep the neutral support landmarks symmetric. Resolve ambiguous contacts with mounting, inner or rear views. A rigid attachment such as a belt case follows the reviewed parent frame through the entire motion. Exclude rigid pieces from cloth simulation and inspect multiple angles during playback.

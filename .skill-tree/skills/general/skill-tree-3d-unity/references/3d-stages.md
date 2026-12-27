@@ -270,3 +270,7 @@ The read reopens each indexed source, image, visual report and whole-image decis
 ### Reconstruct a location
 
 For a ready location response read `layout.models` once per reusable geometry and `layout.instances` once per placement. Place the local anchor at the world position under the recorded yaw. Use the height ratio as a comparison aid. Preserve uncertain geometry as assumptions. The packet compares annotated plan and elevation coordinates to within one millionth of a metre for serialized values. Rounding precision provides no assurance of survey accuracy. Check actual footprint support, mesh intersections, approach clearance and scale against a human again on the blockout and after replacement.
+
+### Inspect character fit
+
+A ready character packet returns body and assembly view IDs plus isolated part views, parent relationships, layers and contacts under `character`. Correct a reported part and view before using the fitted model. The projected reference points establish the intended stance. Check the actual geometry separately and measure motion against the attachment frame after rigging.
