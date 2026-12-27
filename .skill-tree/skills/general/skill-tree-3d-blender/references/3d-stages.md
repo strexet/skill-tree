@@ -274,3 +274,7 @@ For a ready location response read `layout.models` once per reusable geometry an
 ### Inspect character fit
 
 A ready character packet returns body and assembly view IDs plus isolated part views, parent relationships, layers and contacts under `character`. Correct a reported part and view before using the fitted model. The projected reference points establish the intended stance. Check the actual geometry separately and measure motion against the attachment frame after rigging.
+
+### Compare the assembled design
+
+Use `3d-stages.py --root ROOT --run RUN compare-references --input comparison.json` before G3 with the schema 1 comparison request described in the 2D reference procedure. Verify matched pose, framing, camera and scale for silhouette review. Preserve neutral modeling sheets when a supplemental design view is needed. A correction holds the affected component and shot. Recheck the packet, reports and dependent assembly after repair. A matched comparison grants no stage decision.

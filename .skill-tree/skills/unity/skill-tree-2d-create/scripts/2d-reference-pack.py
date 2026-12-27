@@ -304,6 +304,8 @@ def character(plan, panels, sources):
     require(layers == set(range(1, len(layers)+1)), "Restore missing outfit layers")
     sheets = {key: {} for key in ["body", *parts, "outfit"]}
     for panel in panels.values():
+        if panel["role"] == "detail" and panel["part"] == "complete":
+            continue
         if panel["role"] not in ("color", "detail") or panel["part"] == "sample":
             continue
         name, shot = panel["instance"], panel["shot"]
@@ -331,3 +333,89 @@ def character(plan, panels, sources):
         require(not missing, f"Restore {name} views {sorted(missing)}")
     return dict(plan, body=sheets["body"], assembly=sheets["outfit"],
                 parts={name: dict(spec, views=sheets[name]) for name, spec in parts.items()})
+
+
+def compare(root, request, load):
+    sources = load("2d-sources")
+    sources.require(set(request) == {"schema", "selection", "baseline", "approval", "reports"}
+                    and type(request["schema"]) is int and request["schema"] == 1
+                    and isinstance(request["selection"], dict), "Select one exact comparison")
+    return evaluate(root, request, consume(root, request["selection"], load), load)
+
+
+def evaluate(root, request, packet, load):
+    """Compare visual measurements only after reopening the exact reviewed inventory."""
+    sources, review, findings = (load(k) for k in ("2d-sources", "2d-art-review", "2d-findings"))
+    require, text = sources.require, sources.identifier
+
+    def fingerprint(record):
+        return sources.digest(sources.record_content(record))
+
+    def read(pin, label):
+        return review.visual_record(root, pin, label, findings, sources)
+
+    original = packet["request"]
+    require(("character" in original) != ("location" in original), "Select a verified inventory")
+    kind = "character" if "character" in original else "location"
+    baseline = read(request["baseline"], "approved comparison targets")
+    rows = {r["panel"]["id"]: r for r in original["panels"]}
+    samples = [k for k, row in rows.items() if row["panel"]["part"] == "sample" and row["panel"]["role"] == "concept"]
+    require(len(samples) == 1, "Select a single artistic sample")
+    sample = rows.pop(samples[0])
+    art = sample["panel"]
+    require(set(baseline) == {"sample", "kind", "design", "series", "expected", "silhouette"}
+            and baseline["kind"] == kind and baseline["sample"] == fingerprint(sample)
+            and baseline["series"] in ("consistent", "unresolved") and isinstance(baseline["expected"], dict)
+            and text(baseline["design"]) and baseline["design"] in rows
+            and isinstance(baseline["silhouette"], list) and len(baseline["silhouette"]) >= 3
+            and vector(baseline["silhouette"], len(baseline["silhouette"])), "Recheck the original sample and targets")
+    identity = dict(asset=original["asset"], target_use=original["target_use"], revision=art["revision"],
+                    candidate_sha256=art["image"]["sha256"], baseline_sha256=request["baseline"]["sha256"])
+    require(review.owner_decision(root, request, identity, findings, sources)["status"] == "whole-image",
+            "Bind the approved targets and explicit differences to the original sample")
+    reports = request["reports"]
+    require(isinstance(reports, dict), "Pin the observations by panel ID")
+    issues, accepted = [], {}
+    for key in sorted((baseline["expected"].keys() | reports.keys()) - rows.keys()):
+        issues.append(dict(id=key, shot="missing", reason="Restore the expected view or correct the selection"))
+    for name, row in rows.items():
+        meta = row["panel"]
+        try:
+            target = baseline["expected"].get(name)
+            require(isinstance(target, dict) and set(target) == {"values", "permitted"} and name in reports,
+                    "Supply the approved target and a separate observation")
+            differences = {k for k in ("pose", "camera", "framing", "scale", "style") if meta[k] != art[k]}
+            permitted = target["permitted"]
+            require(isinstance(permitted, dict) and set(permitted) == differences
+                    and all(isinstance(v, dict) and set(v) == {"value", "reason"}
+                            and v["value"] == meta[k] and text(v["reason"]) for k, v in permitted.items()),
+                    "Resolve presentation differences")
+            values = target["values"]
+            require(isinstance(values, dict) and set(values) == {"identity", "dimensions", "landmarks", "fit", "fixes"}
+                    and text(values["identity"]) and isinstance(values["dimensions"], dict) and values["dimensions"]
+                    and all(text(k) and vector([v], 1) and v > 0 for k, v in values["dimensions"].items())
+                    and isinstance(values["landmarks"], dict) and values["landmarks"]
+                    and all(text(k) and vector(v, 2) for k, v in values["landmarks"].items())
+                    and isinstance(values["fit"], dict) and values["fit"] and isinstance(values["fixes"], dict)
+                    and meta["changes"].keys() <= values["fixes"].keys()
+                    and all(text(k) and text(v) for k, v in values["fixes"].items()),
+                    "Record identity, intrinsic dimensions, landmarks, fit and prior fixes")
+            record = read(reports[name], "panel comparison")
+            require(record.get("id") == name and record.get("panel") == fingerprint(row)
+                    and record.get("baseline") == request["baseline"] and text(record.get("observation"))
+                    and isinstance(record.get("values"), dict), "Refresh the exact panel observation")
+            for key, value in values.items():
+                require(key in record["values"] and fingerprint(record["values"][key]) == fingerprint(value),
+                        "Correct " + key)
+            if name == baseline["design"]:
+                require(meta["part"] in ("assembly", "complete") and meta["role"] in ("color", "detail")
+                        and meta["instance"] == ("outfit" if kind == "character" else "scene")
+                        and not differences - {"style"} and
+                        (baseline["series"] == "consistent" or meta["role"] == "detail"),
+                        "Provide a supplemental design view with matching pose, scale, camera and framing")
+                require(record.get("silhouette") == baseline["silhouette"], "Correct the matched silhouette")
+            accepted[name] = reports[name]
+        except (ValueError, KeyError, TypeError, OSError, OverflowError) as error:
+            issues.append(dict(id=name, component=meta["instance"], shot=meta["shot"], reason=str(error)))
+    return dict(schema=1, kind="reference-comparison", request=request, accepted=accepted,
+                issues=issues, status="correction" if issues else "matched")

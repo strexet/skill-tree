@@ -53,7 +53,7 @@ SURFACE_REVIEW = {"blockout", "detail", "motion"}
 VIEW_NAMES = ("front", "side", "top")
 SYMMETRY_STAGES = {"references", "clay", "blockout", "detail"}
 NEUTRAL_POSES = {"humanoid-t", "humanoid-arms-down", "quadruped-square", "species-neutral", "object-neutral"}
-COMMANDS = ("reference-pack", "batch-preview", "renders", "compare", "project", "movement", "objects", "init", "inspect", "next", "begin", "submit", "review", "approve",
+COMMANDS = ("compare-references", "reference-pack", "batch-preview", "renders", "compare", "project", "movement", "objects", "init", "inspect", "next", "begin", "submit", "review", "approve",
             "repair", "reconcile", "revise", "rules", "style", "provider-handoff", *sorted(providers.ACTIONS))
 
 
@@ -856,13 +856,15 @@ def execute(root, run, action, request):
     require(require_id(run), "Run requires an exact stable ID")
     if action == "batch-preview":
         return batch_preview(root, run, request)
-    if action in ("project", "compare", "movement", "renders", "reference-pack"):
+    if action in ("project", "compare", "movement", "renders", "reference-pack", "compare-references"):
         def load(name):
             module_spec = importlib.util.spec_from_file_location(name, source.with_name(name + ".py"))
             module = importlib.util.module_from_spec(module_spec)
             module_spec.loader.exec_module(module)
             return module
 
+        if action == "compare-references":
+            return load("2d-reference-pack").compare(root, request, load)
         if action == "reference-pack":
             return load("2d-reference-pack").consume(root, request, load)
         if action == "renders":
