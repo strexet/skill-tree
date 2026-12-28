@@ -139,7 +139,12 @@ def motion_sources(root, asset, scope, fixture):
             load_pins(root, {"imported-clip": link["source"]})
             result[clip] = dict(contract, **link, asset=asset, clip=clip)
             continue
-        require(set(contract) == {"route", "subject", "state", "views", "limbs"}
+        if "travel-m" in contract:
+            travel = contract["travel-m"]
+            require(isinstance(travel, list) and len(travel) == 2 and
+                    all(type(x) in (float, int) and isfinite(x) and abs(x) < 1e9 for x in travel),
+                    "Specify constant tracked displacement in ground XZ metres")
+        require(set(contract) - {"travel-m"} == {"route", "subject", "state", "views", "limbs"}
                 and contract["route"] == "animate"
                 and set(link) == {"job", "manifest", "approval"} | (set() if fixture else {"host"}),
                 "Use the reviewed Animate phase manifest or identify an imported clip")
@@ -600,7 +605,8 @@ def phase_takes(root, attempt, artifacts, observations, fixture):
                     or stage == "baked" and source["sha256"] == artifacts["blend"]["sha256"]):
                 return dict(clip=name, stage=stage, view="all", interval=["0", "0"], reason="missing-take")
         span = requires.get("temporal-review", {}).get("ranges", {}).get(name)
-        finding = compare(schedule, evidence, requires["clips"][name]["max-slip-m"], span, digest)
+        travel = requires["motion-contracts"][name].get("travel-m")
+        finding = compare(schedule, evidence, requires["clips"][name]["max-slip-m"], span, digest, travel)
         if finding:
             return finding
     return None

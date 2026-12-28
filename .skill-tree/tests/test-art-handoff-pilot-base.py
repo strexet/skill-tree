@@ -1,0 +1,138 @@
+"""Check tracked motion on the active submission path and verify retained native evidence."""
+from pathlib import Path
+from copy import deepcopy
+import os
+import struct
+import zlib
+import runpy
+import unittest
+
+here = Path(__file__).resolve()
+recipe = here.parents[1] / "examples/3d/recipes/gait-pilot"
+bake = runpy.run_path(str(here.with_name("test-art-handoff-bake.py")))
+stages = bake["stages"]
+
+
+class Pilot(unittest.TestCase):
+    def setUp(self):
+        self.runner = bake["Bake"]()
+        self.runner.setUp()
+        self.addCleanup(self.runner.doCleanups)
+        self.attempt = self.runner.attempt
+        packet = self.attempt["packet"]
+        packet["requirements"]["motion-contracts"]["walk"]["travel-m"] = [-.16, 0]
+        self.data = self.runner.data
+        self.data["travel-m"] = [-.16, 0]
+        for take in self.data["takes"].values():
+            for i, row in enumerate(take["samples"]):
+                # The stance intervals at opposite ends belong to one plant.
+                if i in (4, 5, 6, 10, 11, 12):
+                    row["support"] = []
+                dx = (i if i < 4 else i-16 if i > 12 else i-8) * .01
+                self.offset(row, dx)
+
+    def offset(self, row, dx):
+        row["markers"]["left"][0] += dx
+        for key, view in row["visible"].items():
+            view["left"] = bake["project"](row["markers"]["left"], self.data["cameras"][key])
+
+    def check_take(self):
+        r = self.runner
+        proof = r.runner.artifact(dict(kind="phase-takes", origin="fixture", clip=r.artifacts["clip"],
+                                attempt=self.attempt["id"], clips=dict(walk=self.data)))
+        return stages.phase_takes(r.runner.root, self.attempt, r.artifacts, {"phase-takes": proof}, True)
+
+    def test_follow_camera(self):
+        self.assertIsNone(self.check_take())
+
+    def test_missing_and_changed_travel(self):
+        for value in (None, [.16, 0], [False, 0], [0]):
+            if value is None:
+                self.data.pop("travel-m")
+            else:
+                self.data["travel-m"] = value
+            self.assertEqual(self.check_take()["reason"], "trajectory")
+
+    def test_measured_slide(self):
+        self.offset(self.data["takes"]["authored"]["samples"][2], .006)
+        fault = self.check_take()
+        self.assertEqual((fault["reason"], fault["interval"]), ("slide", ["1/16", "1/8"]))
+
+    def test_slide_split_across_loop(self):
+        rows = self.data["takes"]["authored"]["samples"]
+        self.offset(rows[13], -.0015)
+        self.offset(rows[1], .0015)
+        fault = self.check_take()
+        self.assertEqual((fault["reason"], fault["interval"]), ("seam-slide", ["0", "1/16"]))
+
+
+class Evidence(unittest.TestCase):
+    def test_wrong_capture(self):
+        verifier = runpy.run_path(str(recipe/"verify.py"))
+        base = verifier["read"](recipe/"receipt.json")
+        verifier["inspect_receipt"](base)
+        with self.assertRaisesRegex(ValueError, "Frozen frame"):
+            verifier["validate_alignment"](base["rejected_delay"])
+        for case in ("silhouette", "clock", "endpoint", "missing", "motion", "revision", "view", "delay", "sprite"):
+            with self.subTest(case=case):
+                study = deepcopy(base)
+                frames = study["lanes"]["unity"]["frames"]
+                if case == "silhouette":
+                    study["silhouettes"]["side"]["unity"][7][0][0] = 8
+                elif case == "clock":
+                    study["fps"] = 25
+                elif case == "endpoint":
+                    frames["side"][-1] = frames["side"][0]
+                elif case == "missing":
+                    del study["lanes"]["unity"]
+                elif case == "motion":
+                    study["lanes"]["blender/baked"]["slide_mm"] = 4
+                elif case == "revision":
+                    study["manifest"] = "0"*64
+                elif case == "view":
+                    frames["front-three-quarter"].pop()
+                elif case == "delay":
+                    study["alignment"]["side"]["keys"][1]["nearest"] = 4
+                elif case == "sprite":
+                    study["sprites"]["side"].reverse()
+                with self.assertRaises(ValueError):
+                    verifier["inspect_receipt"](study)
+
+    def test_sprite_coverage(self):
+        tracks = runpy.run_path(str(here.with_name("test-animation-tracks.py")))
+        control = tracks["Sequence"]()
+        control.setUp()
+        self.addCleanup(control.doCleanups)
+        load, sources = tracks["load"], tracks["sources"]
+        reader = load("2d-continuity")
+        images = load("2d-images")
+        chunk = tracks["reg"].png_chunk
+        gray = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 3, 1, 8, 0, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(bytes([0, 255, 128, 0]))) + chunk(b"IEND", b""))
+        frame = dict(foreground=control.pin("coverage.png", gray), camera=[0, 0])
+        src = dict(size=[3, 1], pixel_format="rgba", pixels=bytes([77, 22, 33, 255, 55, 66, 77, 128, 0, 0, 0, 0]))
+        coverage = reader.sprite_coverage(control.root, frame, src, images, sources)
+        self.assertEqual(list(reader.background(frame, {}, src, coverage)), [(2, 0)])
+        self.assertEqual(len(reader.background(frame, {}, src)), 3)
+        for alpha in ([255, 127, 0], [255, 128, 1], [0, 128, 0]):
+            changed = bytearray(src["pixels"])
+            changed[3::4] = bytes(alpha)
+            with self.assertRaisesRegex(ValueError, "alpha"):
+                reader.sprite_coverage(control.root, frame, dict(src, pixels=changed), images, sources)
+        (control.root/"coverage.png").write_bytes(b"stale")
+        with self.assertRaises(ValueError):
+            reader.sprite_coverage(control.root, frame, src, images, sources)
+
+    def test_local_replay(self):
+        verifier = runpy.run_path(str(recipe/"verify.py"))
+        self.assertIn("verify", verifier)
+        root = os.getenv("GAIT_PILOT_ROOT")
+        if root:
+            self.assertTrue(verifier["verify"](Path(root))["technical"])
+        else:
+            with self.assertRaises((ValueError, FileNotFoundError)):
+                verifier["verify"](recipe)
+
+
+if __name__ == "__main__":
+    unittest.main()

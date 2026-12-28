@@ -212,7 +212,7 @@ def verify_media(raw, manifest, drawings, images, sources):
                     for k in range(3, size, 4) if source[k]), f"Changed pixels or alpha at exposure {i}")
 
 
-def compare_phase_takes(schedule, evidence, slip_limit, expected_span, digest):
+def compare_phase_takes(schedule, evidence, slip_limit, expected_span, digest, travel=None):
     """Report the earliest faulty source and elapsed interval in a pair of recorded takes."""
     from math import cos, dist, isfinite, radians, sin
 
@@ -237,6 +237,12 @@ def compare_phase_takes(schedule, evidence, slip_limit, expected_span, digest):
                 or evidence["subject"] != schedule["subject"] or evidence["surface"] != "ground-y0-m"
                 or digest(evidence["cameras"]) != digest(schedule["views"])):
             return fault("scope")
+        if travel is None:
+            if "travel-m" in evidence:
+                return fault("trajectory")
+            travel = [0, 0]
+        elif not vector(travel, 2) or not vector(evidence.get("travel-m"), 2) or travel != evidence["travel-m"]:
+            return fault("trajectory")
         span = evidence["clock"]
         if (expected_span is not None and digest(span) != digest(expected_span)
                 or type(span["start"]) is not int or type(span["end"]) is not int
@@ -306,7 +312,8 @@ def compare_phase_takes(schedule, evidence, slip_limit, expected_span, digest):
                         if point[1] < -.002 or (name in support and abs(point[1]) > .002):
                             return fault("ground", name)
                         if name in support:
-                            foot = point[::2]
+                            # The camera follows the subject. Measure planted feet in the ground frame.
+                            foot = [x + delta * float(t / duration) for x, delta in zip(point[::2], travel)]
                             if dist(foot, plants.setdefault(name, foot)) > slip_limit:
                                 return fault("slide", name)
                         else:
@@ -318,13 +325,32 @@ def compare_phase_takes(schedule, evidence, slip_limit, expected_span, digest):
                         if dist(point, original["markers"][name]) > .002:
                             return fault("transfer", name)
                     if (span["loop"] and t == duration and name in support
-                            and dist(plants[name], samples[0]["markers"][name][::2]) > slip_limit):
+                            and dist(plants[name], [x + d for x, d in zip(
+                                samples[0]["markers"][name][::2], travel)]) > slip_limit):
                         return fault("seam-slide", name)
                     if span["loop"] and t == duration and dist(point, samples[0]["markers"][name]) > .002:
                         return fault("seam", name)
                 previous = t
             if len(samples) != len(times):
                 return fault("timing")
+            if span["loop"]:
+                # A continuous plant crossing the seam uses the original touchdown
+                # as its reference, including the first samples of the next cycle.
+                previous = Fraction(0)
+                continuing = dict(plants)
+                for row, t in zip(samples, times):
+                    if not continuing or t == duration:
+                        break
+                    for name in sorted(continuing):
+                        if name not in row["support"]:
+                            del continuing[name]
+                            continue
+                        point = row["markers"][name]
+                        ground = [x + d * (1 + float(t/duration)) for x, d in zip(point[::2], travel)]
+                        if dist(continuing[name], ground) > slip_limit:
+                            view = next(v for v in sorted(views) if name in row["visible"][v])
+                            return fault("seam-slide", name)
+                    previous = t
     except (ValueError, KeyError, TypeError, IndexError, AttributeError, ArithmeticError):
         return fault("malformed")
     return None
