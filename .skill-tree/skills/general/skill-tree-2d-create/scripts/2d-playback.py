@@ -210,3 +210,121 @@ def verify_media(raw, manifest, drawings, images, sources):
         if source != actual:
             require(source[3::4] == actual[3::4] and all(source[k-3:k] == actual[k-3:k]
                     for k in range(3, size, 4) if source[k]), f"Changed pixels or alpha at exposure {i}")
+
+
+def compare_phase_takes(schedule, evidence, slip_limit, expected_span, digest):
+    """Report the earliest faulty source and elapsed interval in a pair of recorded takes."""
+    from math import cos, dist, isfinite, radians, sin
+
+    def vector(value, n):
+        return isinstance(value, list) and len(value) == n and all(
+            type(x) in (float, int) and isfinite(x) and abs(x) < 1e9 for x in value)
+
+    def project(xyz, camera):
+        x, y, z = xyz
+        angle = radians(camera["yaw"])
+        u, v = camera["origin"]
+        return (u + camera["scale"]*(x*cos(angle) + z*sin(angle)), v - camera["scale"]*y)
+
+    def fault(reason, marker=None):
+        return dict(clip=schedule["clip"], stage=stage, view=view, interval=[str(previous), str(t)],
+                    marker=marker, reason=reason)
+
+    stage, view = "authored", "all"
+    t = previous = Fraction(0)
+    try:
+        if (evidence["schedule"] != digest(schedule) or evidence["state"] != schedule["state"]
+                or evidence["subject"] != schedule["subject"] or evidence["surface"] != "ground-y0-m"
+                or digest(evidence["cameras"]) != digest(schedule["views"])):
+            return fault("scope")
+        span = evidence["clock"]
+        if (expected_span is not None and digest(span) != digest(expected_span)
+                or type(span["start"]) is not int or type(span["end"]) is not int
+                or type(span["fps"]) not in (int, float) or span["fps"] <= 0
+                or span["loop"] is not schedule["loop"]):
+            return fault("clock")
+        fps = Fraction(str(span["fps"]))
+        duration = Fraction(schedule["duration"])
+        count = (span["end"] - span["start"]) * 4
+        if not 0 < count <= 400000 or count != 4*fps*duration:
+            return fault("clock")
+        phases = {Fraction(x["time"]): x for x in schedule["phases"]}
+        panels = {(Fraction(p["time"]), p["view"]): p for p in schedule["panels"] if p["finish"] == "color"}
+        # Also sample approved keys off the quarter-frame grid. Never infer a drawing between them.
+        times = sorted({Fraction(i, 4)/fps for i in range(count+1)} | phases.keys())
+        limbs = schedule["limbs"]
+        names = phases[0]["pose"]["markers"].keys()
+        views = schedule["views"]
+        takes = evidence["takes"]
+        for stage in ("authored", "baked"):
+            t = previous = Fraction(0)
+            view = "all"
+            if stage not in takes or not isinstance(takes[stage], dict):
+                return fault("missing-take")
+            take = takes[stage]
+            samples = take["samples"]
+            if not isinstance(take["action"], str) or not take["action"].strip() or not isinstance(samples, list):
+                return fault("take")
+            plants = {}
+            for i, t in enumerate(times):
+                view = "all"
+                if i >= len(samples) or samples[i]["time"] != str(t):
+                    return fault("timing")
+                row = samples[i]
+                markers, visible, support = row["markers"], row["visible"], row["support"]
+                if (markers.keys() != names or visible.keys() != views.keys()
+                        or not all(vector(p, 3) for p in markers.values())
+                        or not isinstance(support, list) or set(support) - limbs.keys()
+                        or len(set(support)) != len(support)):
+                    return fault("coverage")
+                phase_time = 0 if t == duration and span["loop"] else t
+                phase = phases.get(phase_time)
+                seen = set()
+                for view in sorted(views):
+                    points = visible[view]
+                    panel = panels[phase_time, view] if phase else None
+                    if not points or points.keys() - names or panel and points.keys() != panel["observed"].keys():
+                        return fault("visibility")
+                    for name, point in points.items():
+                        seen.add(name)
+                        if name in limbs and row["bindings"].get(name) != limbs[name]:
+                            return fault("identity", name)
+                        if not vector(point, 2) or dist(point, project(markers[name], views[view])) > .5:
+                            return fault("skin", name)
+                        if panel and dist(point, panel["observed"][name]) > .5:
+                            return fault("projection", name)
+                view = "all"
+                if row["bindings"] != limbs or not limbs.keys() <= seen:
+                    return fault("unresolved-identity")
+                if phase and set(support) != set(phase["contacts"]):
+                    return fault("support")
+                if stage == "baked" and set(support) != set(takes["authored"]["samples"][i]["support"]):
+                    return fault("support-transfer")
+                for name, point in markers.items():
+                    view = next((v for v in sorted(views) if name in visible[v]), "all")
+                    if name in limbs:
+                        if point[1] < -.002 or (name in support and abs(point[1]) > .002):
+                            return fault("ground", name)
+                        if name in support:
+                            foot = point[::2]
+                            if dist(foot, plants.setdefault(name, foot)) > slip_limit:
+                                return fault("slide", name)
+                        else:
+                            plants.pop(name, None)
+                    if phase and dist(point, phase["pose"]["markers"][name]) > .002:
+                        return fault("pose", name)
+                    if stage == "baked":
+                        original = takes["authored"]["samples"][i]
+                        if dist(point, original["markers"][name]) > .002:
+                            return fault("transfer", name)
+                    if (span["loop"] and t == duration and name in support
+                            and dist(plants[name], samples[0]["markers"][name][::2]) > slip_limit):
+                        return fault("seam-slide", name)
+                    if span["loop"] and t == duration and dist(point, samples[0]["markers"][name]) > .002:
+                        return fault("seam", name)
+                previous = t
+            if len(samples) != len(times):
+                return fault("timing")
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError, ArithmeticError):
+        return fault("malformed")
+    return None

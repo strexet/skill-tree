@@ -350,6 +350,10 @@ def stage_status(root, state, stage):
             load_pins(root, {"technical": candidate["technical"]})
             if current.get("observation_pins"):
                 load_pins(root, current["observation_pins"])
+        if (stage == "motion" and candidate and current["status"] in {"review", "accepted"}
+                and any(v.get("kind") == "motion-phases" for v in current["packet"].get("motion-evidence", {}).values())
+                and "phase-takes" not in current.get("observation_pins", {})):
+            return "stale"
         if current.get("review"):
             load_pins(root, {"review": current["review"]})
         if current.get("proof"):
@@ -570,6 +574,36 @@ def freeze_reference_style(root, state, intent, previous=None):
     return {**snapshot, "digest": digest(snapshot)}
 
 
+def phase_takes(root, attempt, artifacts, observations, fixture):
+    packet = attempt["packet"]
+    schedules = {k: v for k, v in packet["motion-evidence"].items() if v.get("kind") == "motion-phases"}
+    pin = observations.get("phase-takes")
+    record = read_pin(root, pin, "phase-takes")
+    require(record.get("kind") == "phase-takes" and record.get("attempt") == attempt["id"]
+            and record.get("clip") == artifacts["clip"] and isinstance(record.get("clips"), dict)
+            and record["clips"].keys() == schedules.keys()
+            and record.get("origin") == ("fixture" if fixture else "blender"),
+            "Bind both phase takes to the current motion candidate")
+    requires = packet["requirements"]
+    compare = reference_resource("2d-playback").compare_phase_takes
+    for name, schedule in schedules.items():
+        evidence = record["clips"][name]
+        require(isinstance(evidence, dict) and isinstance(evidence.get("takes"), dict),
+                "Provide the recorded native takes for each phase schedule")
+        takes = evidence["takes"]
+        for stage, key in (("authored", "blend"), ("baked", "baked-blend")):
+            source = artifacts.get(key)
+            if (not source or not source["path"].lower().endswith(".blend")
+                    or not isinstance(takes.get(stage), dict) or takes[stage].get("source") != source
+                    or stage == "baked" and source["sha256"] == artifacts["blend"]["sha256"]):
+                return dict(clip=name, stage=stage, view="all", interval=["0", "0"], reason="missing-take")
+        span = requires.get("temporal-review", {}).get("ranges", {}).get(name)
+        finding = compare(schedule, evidence, requires["clips"][name]["max-slip-m"], span, digest)
+        if finding:
+            return finding
+    return None
+
+
 def submit(root, state, stage, attempt, request):
     candidate = request["candidate"]
     require(isinstance(candidate, dict) and set(candidate) == {"revision", "artifacts", "technical"},
@@ -611,6 +645,14 @@ def submit(root, state, stage, attempt, request):
                                       "temporal-motion-capture", "unity-motion-capture")
                       if key in analysis)
     observation_pins = {key: check["observations"][key] for key in pin_keys if key in check.get("observations", {})}
+    if stage == "motion" and any(v.get("kind") == "motion-phases"
+                                 for v in packet.get("motion-evidence", {}).values()):
+        fault = phase_takes(root, attempt, artifacts, check["observations"], state["fixture"])
+        analysis["phase-takes"] = fault is None
+        if fault:
+            attempt["phase-finding"] = fault
+        else:
+            observation_pins["phase-takes"] = check["observations"]["phase-takes"]
     if "components" in attempt:
         observation_pins.update(stage_checks.verify_assembly(root, attempt, artifacts, check.get("observations", {}),
                                                            workshop, read_pin, load_pins, state["fixture"]))

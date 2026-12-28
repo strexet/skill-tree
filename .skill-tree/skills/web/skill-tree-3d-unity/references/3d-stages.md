@@ -190,6 +190,16 @@ The schema 1 approval records `kind` as `motion-approval`, `origin` as `owner`, 
 
 Read `motion-evidence` from the motion packet. A changed panel, projection or decision blocks reuse. Reconcile a stale attempt with new pinned inputs or revise an accepted attempt. Keep neutral geometry and clay unchanged for a gait correction. Recheck dependent exports and target playback.
 
+### Compare authored and baked takes
+
+For a motion candidate using approved Animate phases, include different native files as `blend` and `baked-blend` artifacts. Pin the schema 1 measurement record under `observations.phase-takes`. Set `kind` to `phase-takes`, `origin` to `blender` for live work or `fixture` for recorded controls. Bind the exact `attempt` and candidate `clip` pin.
+
+Include every Animate clip in `clips`. Supply the canonical digest of the corresponding motion evidence under `schedule`. Use the same `subject`, `state`, orthographic `cameras` and temporal range under `clock`. Normalize measurements to metres with Y up on the fixed support plane `ground-y0-m` under `surface`. Include `authored` and `baked` in `takes`. Record each native `source` file pin, actual action name under `action` and ordered `samples`.
+
+Measure each quarter frame from start through end and every additional approved phase time. Use reduced rational seconds from the clip start under `time`. Include evaluated surface `markers` in XYZ, anatomical `bindings`, grounded limb IDs under `support` and measured skin landmarks in pixels under `visible` by view and marker. Require a complementary view of each limb. Match pose landmarks to two millimetres and projections to half a pixel. Measure planted displacement against the clip slip limit. Looping takes return to the original pose in the measured coordinate frame.
+
+Read `phase-finding` for the first affected source, interval and view. Inspect the authored take before repairing the bake. Preserve the native takes and repeat playback after repair. A four-frame-per-second Blender control matched on whole frames and deviated by 46.875 millimetres between frames. Additional subframe keys preserved the evaluated path on the sampled grid.
+
 ### Continuous playback evidence
 
 Every new live motion plan freezes `requirements.temporal-review`. The `views` map binds `left`, `right`, `underside` and `oblique` to four distinct planned shot IDs. The `ranges` map names every planned clip. Each clip freezes the inclusive integer Blender frames `start` and `end`, source `fps` and a boolean `loop`. Legacy live motion requires a new qualified plan for unfinished motion or new downstream execution. Historical approvals and fixture plans remain readable.
