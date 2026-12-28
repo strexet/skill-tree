@@ -159,6 +159,8 @@ def motion_sources(root, asset, scope, fixture):
                 "Verify the independent host receipt for the approved motion revision")
         require(job.get("action") == "phases" and job.get("step") == "manifest",
                 "Only reopen reviewed phases during motion planning")
+        for name in ("2d-workflow", "2d-animation", "2d-brief", "2d-provider"):
+            require(source.with_name(name + ".py").is_file(), f"Restore {name}.py in the installed 3D operation")
         workflow = reference_resource("2d-workflow")
         with workflow.image_operation():
             current = workflow.load_resource("2d-animation").produce(
@@ -919,6 +921,9 @@ def patch(root, path, state, action, request):
         workshop.atomic_record(path, state)
         return outcome
     if action == "begin":
+        if stage == "motion" and status == "stale" and "motion-evidence" in current["packet"]:
+            # Inspection summarizes drift. Explain the underlying input failure on a resume request.
+            motion_sources(root, state["asset"], state["plan"][stage], state["fixture"])
         if status == "building":
             require(request["actor"] == current["packet"]["producer"], "Original producer must reconcile the attempt")
             if "model-comparison" in request:

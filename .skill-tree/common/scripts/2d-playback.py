@@ -146,7 +146,7 @@ def review(root, request, report, session, times, end, rate, load, sources):
     if "clip" in request:
         verify_clip(root, request["clip"], hashes, rate, size, load, sources)
     data = dict(label=" / ".join([scope["shot"], scope["view"], scope["layer"], str(rate)+" fps", label]),
-                rate=float(rate), frames=entries, loop=seq["loop"], keys=list(seq["identities"]),
+                rate=float(rate), frames=entries, loop=seq["loop"], keys=sorted(seq["identities"]),
                 images=[item[1] for item in library.values()])
     content = PLAYER.replace("PAYLOAD", json.dumps(data).replace("<", "\\u003c")).encode()
     path = sources.local_path(root, request["packet"], "review packet")
