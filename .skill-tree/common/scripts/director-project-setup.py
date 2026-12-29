@@ -405,6 +405,8 @@ def require_prepared_coordinator(root, settings, B, owner):
 def project_menu(root, workspace, settings, products):
     return {'director':str(root), 'workspace':str(workspace), 'providers':settings['providers'], 'projects':products,
             'choices':['intake','status','audit','setup','package-update'] if products else ['existing','new','later'],
+            'project_removal': {'command':'project-remove','preview':{'name':'<project-id>'},
+                                'confirmation':['confirm','expected_preview_sha256'],'cleanup_installation':False},
             'package_update': {'operation':'package-update', 'command':'update-preview',
                                'entry':str(root / settings['setup_entry']), 'director':str(root)}}
 
@@ -441,6 +443,312 @@ def _capture_registered(root, request):
     return {**receipt, 'project_id': project_id, 'queue_id': queue_id}
 
 
+REMOVALS = '.skill-tree/artifacts/director/project-removals'
+
+
+def installation_files(path, B):
+    """Only enumerate installer-owned payload and the initial bootstrap documents."""
+    profile, _ = D._read(path, B.PROFILE)
+    names = set(D.SETUP_FILES) | set(profile['bundle_digests'])
+    names.add('.skill-tree/installation/.last-transaction.json')
+    names.update(profile.get('agents', {}))
+    for folder, deployment in profile['destinations'].items():
+        names.update(folder+'/'+file for file in deployment['files'])
+    files = {}
+    for name in sorted(names):
+        file = D._safe_path(path, name)
+        D._require(file.is_file(), f'Restore the registered installation file at {file}')
+        files[name] = D.WF.file_hash(file)
+    return files
+
+
+def require_idle(root, name, queue, checkout):
+    D._require(not any(update_candidates(root)), 'Resolve the pending Director package update before removal')
+    runs, receipts = {}, {}
+    for group in ('runs', 'dispatch-intents', 'objectives'):
+        folder = D._safe_path(root, '.skill-tree/director/'+group)
+        for file in folder.glob('*.json'):
+            entry, _ = D._read(root, file.relative_to(root).as_posix())
+            if group == 'objectives':
+                for pin in entry['plans'].values():
+                    for key, assignment in pin['assignments'].items():
+                        if assignment['area']['id'] != name or assignment['area']['queue_id'] != queue:
+                            continue
+                        completed = {link['task_id'] for link in entry['outcomes'].values()
+                                     if link['assignment_id'] == key and link['area'] == assignment['area']
+                                     and link['plan_id'] == pin['plan_id'] and link['plan_revision'] == pin['plan_revision']}
+                        job = runs.get((pin['plan_sha256'],key))
+                        resolved = completed.issuperset(assignment['task_ids'])
+                        if job:
+                            resolved = resolved and job['phase'] in ('completed','cancelled')
+                        if not assignment['task_ids']:
+                            # Queue-only plans have no task outcomes. Verify the
+                            # terminal assignment against canonical child receipts.
+                            done = job['assignments'][key].get('completed') if job else None
+                            resolved = (job and job['phase'] == 'completed' and done
+                                        and done.get('kind') == 'canonical-queue-receipts' and done.get('receipts')
+                                        and set(done['receipts']) == set(job['authority'][key])
+                                        and all(receipts.get((pin['plan_sha256'],key,op)) == sha
+                                                for op,sha in done['receipts'].items()))
+                        D._require(resolved, f'Resolve the dependent assignment in {file} before removal')
+            elif group == 'dispatch-intents':
+                identity = entry['identity']
+                if identity['queue_id'] != queue:
+                    continue
+                key = D._digest(identity)
+                completed, _ = D._read(checkout,f'.skill-tree/history/director-dispatch/{key}.json')
+                D._require(entry['dispatch_key'] == key and completed and isinstance(completed.get('result'),dict)
+                           and all(completed.get(k) == entry[k] for k in ('identity','dispatch_key','plan_sha256','semantic_sha256'))
+                           and completed.get('receipt_sha256') == D._digest({k:v for k,v in completed.items() if k != 'receipt_sha256'}),
+                           f'Resolve the active Director dispatch in {file} before removal')
+                receipts[entry['plan_sha256'],identity['assignment_id'],identity['operation']] = completed['receipt_sha256']
+            else:
+                if entry.get('phase') not in ('completed','cancelled'):
+                    text = D.WF.dump(entry)
+                    D._require(json.dumps(name) not in text and queue not in text,
+                               f'Finish the active Director assignment in {file} before removal')
+                for assignment in entry['assignments']:
+                    runs[entry['plan_sha256'],assignment] = entry
+
+
+def pending_removal(root, name):
+    for file in D._safe_path(root, REMOVALS).glob(name+'.*.json'):
+        job, _ = D._read(root, file.relative_to(root).as_posix())
+        if job.get('status') != 'removed':
+            return file
+    return None
+
+
+def removal_plan(root, name, cleanup, B, maintenance, registry):
+    registered = f'.skill-tree/artifacts/director/projects/{name}.json'
+    preparation = f'.skill-tree/artifacts/director/project-preparation/{name}.json'
+    previous, registration_sha = D._read(root, registered)
+    journal, preparation_sha = D._read(root, preparation)
+    D._require(previous and previous['project_id'] == name and previous['status'] == 'registered'
+               and journal and journal['root'] == B.safe_directory(root)
+               and journal['item']['path'] == previous['checkout']
+               and journal['plan']['preview_sha256'] == D._digest(journal['item']),
+               f'Restore the matching registration and preparation for {name} before removal')
+    checkout = D._root(previous['checkout'])
+    queue, repo, owner = D._inspect_owner(checkout)
+    records, bindings, basis = registry._load()
+    area = records['areas'].get(name)
+    D._require(area and area['id'] == name and area['role'] == previous['flavor'] and area['scope'] == '.'
+               and previous['queue_id'] == queue == area['queue_id'] and previous['repo_id'] == repo == area['repo_id']
+               and bindings['queues'].get(queue) == owner and owner['root'] == str(checkout)
+               and journal['units'][str(checkout)]['destination'] == B.safe_directory(checkout),
+               'Restore the matching registry, checkout and local queue binding before removal')
+    D._require(not any(key != name and (other['queue_id'] == queue or other['repo_id'] == repo)
+                       for key, other in records['areas'].items())
+               and not any(key != queue and other['git_common_dir'] == owner['git_common_dir']
+                           for key, other in bindings['queues'].items()), 'Resolve shared ownership before removal')
+    require_idle(root, name, queue, checkout)
+    source, project = maintenance.paths(root, name)
+    marker = maintenance.owned(source,D.WS.integration_branch(root))
+    reserved = marker['projects'].get(name)
+    observed = maintenance.inspect(root, name)
+    D._require(reserved and reserved['ready'] and all(observed[k] == previous['maintenance'][k] for k in
+               ('checkout','project_checkout','branch','queue_id','base_commit'))
+               and not any(key != name and item['branch'] == reserved['branch'] for key,item in marker['projects'].items())
+               and maintenance.git(project,'rev-parse','HEAD') == reserved['base_commit'],
+               'Resolve unmerged maintenance work or changed branch ownership before removal')
+    maintenance.require_clean(project)
+    for folder in (checkout,source):
+        locator = D.WS.runtime(folder)
+        state = D._canonical_queue_state(folder, locator)
+        runs = state['run_registry']
+        D._require(not runs['claims'] and not runs['resources'] and not state['task_progress']
+                   and all(run['phase'] in ('completed','cancelled') for run in runs['runs'].values())
+                   and not locator['worktrees'] and not locator.get('pending_worktrees')
+                   and not D._safe_path(folder, B.CORE_TRANSACTION).exists(),
+                   f'Finish active work and reconcile the queue at {folder} before removal')
+    files = {}
+    if cleanup:
+        D._require(previous.get('owned_installation_sha256') and checkout != D.director_workspace(root),
+                   'Cleanup requires an exclusive installation created during this registration')
+        files = installation_files(checkout,B)
+        D._require(D._digest(files) == previous['owned_installation_sha256']
+                   and not D._safe_path(checkout,'.skill-tree/history').exists(),
+                   'The installation or queue changed. Keep project files and inspect the local work')
+        D._inspect_profile(checkout)
+        verify_cleanup(checkout,files,partial=False)
+    return {'project_id':name, 'checkout':str(checkout), 'queue_id':queue, 'revision':records['revision'],
+            'basis':basis, 'owner':owner, 'directory':B.safe_directory(checkout), 'checkout_proof':D._setup_checkout_proof(checkout),
+            'locator':str(D.WS.runtime_file(checkout)), 'locator_sha256':D.WF.file_hash(D.WS.runtime_file(checkout)),
+            'queue_sha256':D.WF.file_hash(checkout/B.STATE), 'profile_sha256':D.WF.file_hash(checkout/B.PROFILE),
+            'receipts':{registered:registration_sha,preparation:preparation_sha},
+            'marker':str(source/'.git'/maintenance.MARKER), 'reservation':reserved, 'maintenance':observed,
+            'cleanup_installation':cleanup, 'files':files}
+
+
+def require_exclusive(checkout):
+    entries = D.WS.local_git(checkout,'worktree','list','--porcelain','-z').stdout.split(b'\0')
+    D._require(D.WS.common_dir(checkout) == checkout/'.git'
+               and [e for e in entries if e.startswith(b'worktree ')] == [b'worktree '+os.fsencode(checkout)],
+               'Cleanup requires exclusive Git ownership. Preserve the linked worktrees')
+
+
+def verify_cleanup(checkout, files, *, partial):
+    require_exclusive(checkout)
+    tracked = set(D.WS.local_git(checkout, 'ls-files', '-z').stdout.decode(errors='surrogateescape').split('\0'))
+    D._require(not tracked.intersection(files), 'Keep installation files already tracked in the product repository')
+    for name, digest in files.items():
+        file = D._safe_path(checkout,name)
+        if partial and not file.exists():
+            continue
+        D._require(file.is_file() and D.WF.file_hash(file) == digest, f'Installation file changed at {file}')
+    for entry in ('.skill-tree/documents','.skill-tree/installation','.skill-tree/history'):
+        for file in D._safe_path(checkout,entry).rglob('*'):
+            D._require(not file.is_symlink() and (file.is_dir() or file.relative_to(checkout).as_posix() in files),
+                       f'Preserve additional installation or queue work at {file}')
+
+
+def retire_maintenance(root, plan, maintenance):
+    name = plan['project_id']
+    source, project = maintenance.paths(root,name)
+    state = maintenance.owned(source, D.WS.integration_branch(root))
+    record = plan['reservation']
+    ref = 'refs/heads/'+record['branch']
+    if name not in state['projects']:
+        D._require(not project.exists() and not maintenance.git(source,'for-each-ref','--format=%(refname)',ref),
+                   'Maintenance ownership changed during removal')
+        return
+    D._require(state['projects'][name] == record and not any(
+        key != name and other['branch'] == record['branch'] for key,other in state['projects'].items()),
+        'Maintenance reservation changed during removal')
+    if project.exists():
+        D._require(maintenance.inspect(root,name) == plan['maintenance']
+                   and maintenance.git(project,'rev-parse','HEAD') == record['base_commit'],
+                   'Preserve changed maintenance work before resuming removal')
+        maintenance.require_clean(project)
+        maintenance.git(source,'worktree','remove','--',str(project))
+    trees = maintenance.git(source,'worktree','list','--porcelain','-z').split('\0')
+    D._require('branch '+ref not in trees and 'worktree '+str(project) not in trees,
+               'Restore maintenance ownership before retrying removal')
+    if maintenance.git(source,'for-each-ref','--format=%(refname)',ref):
+        maintenance.git(source,'update-ref','-d',ref,record['base_commit'])
+    del state['projects'][name]
+    D.WS.atomic(source/'.git'/maintenance.MARKER,state)
+
+
+def clean_installation(checkout, plan):
+    files = plan['files']
+    verify_cleanup(checkout,files,partial=True)
+    locator = D.WS.runtime_file(checkout)
+    D._require(str(locator) == plan['locator'] and not locator.is_symlink()
+               and (D.WF.file_hash(locator) == plan['locator_sha256']
+                    or not locator.exists() and not any((checkout/name).exists() for name in files)),
+               'The Git queue binding changed during cleanup')
+    parents = set()
+    for name, digest in files.items():
+        file = D._safe_path(checkout,name)
+        if file.exists():
+            D._require(D.WF.file_hash(file) == digest, f'Installation file changed at {file}')
+            file.unlink()
+        parents.add(file.parent)
+    for parent in sorted(parents, key=lambda p:len(p.parts),reverse=True):
+        # Keep host configuration directories, including empty custom roots.
+        while parent != checkout and (parent.is_relative_to(checkout/'.skill-tree/installation')
+                                      or parent == checkout/'.skill-tree/documents'
+                                      or any(p.startswith('skill-tree-') for p in parent.relative_to(checkout).parts)):
+            try:
+                parent.rmdir()
+            except OSError:
+                break
+            parent = parent.parent
+    if locator.exists():
+        require_exclusive(checkout)
+        D._require(D.WF.file_hash(locator) == plan['locator_sha256'], 'The Git binding changed during cleanup')
+        locator.unlink()
+
+
+def remove_project(root, request, B):
+    D._object(request, {'name'}, {'cleanup_installation','confirm','expected_preview_sha256'})
+    name = request['name']
+    cleanup = request.get('cleanup_installation',False)
+    D._require(D._token(name) and len(name) <= 64 and name not in ('skill-tree-source','coordinator')
+               and type(cleanup) is bool, 'Select one registered project and a boolean cleanup_installation')
+    registry = D.DirectorRegistry(root)
+    maintenance = D.WF.owned_module('director_maintenance', Path(__file__).with_name('director-maintenance.py'))
+    if 'confirm' not in request and 'expected_preview_sha256' not in request:
+        pending = pending_removal(root,name)
+        D._require(not pending, f'Resume the confirmed removal recorded in {pending}')
+        plan = removal_plan(root,name,cleanup,B,maintenance,registry)
+        return {**plan, 'files':list(plan['files']), 'status':'preview', 'preview_sha256':D._digest(plan)}
+    digest = request.get('expected_preview_sha256')
+    D._require(request.get('confirm') is True and D._sha(digest), 'Explicitly confirm the reviewed removal preview')
+    relative = f'{REMOVALS}/{name}.{digest}.json'
+    receipt = D._safe_path(root,relative)
+    result = {'project_id':name, 'operation_id':digest, 'status':'removed'}
+    with B.lock(root):
+        job, _ = D._read(root,relative)
+        if job is not None:
+            plan = job['plan']
+            D._require(D._digest(plan) == digest and plan['cleanup_installation'] == cleanup
+                       and plan['project_id'] == name, 'The recorded removal differs from the approved preview')
+            if job['status'] == 'removed':
+                return {**result, 'replayed':True}
+        else:
+            D._require(not pending_removal(root,name), 'Resume the pending removal before a new preview')
+            plan = removal_plan(root,name,cleanup,B,maintenance,registry)
+            D._require(D._digest(plan) == digest, 'The project changed. Review a new removal preview')
+        checkout = D._root(plan['checkout'])
+        source, _ = maintenance.paths(root,name)
+        with maintenance.writer(source.parent/'.maintenance.lock'), B.guarded_store(checkout).lock(), \
+                B.guarded_store(source).lock(), registry.store.lock():
+            return apply_removal(root, plan, job, receipt, result, registry, maintenance, B)
+
+
+def apply_removal(root, plan, job, receipt, result, registry, maintenance, B):
+    name, queue = plan['project_id'], plan['queue_id']
+    checkout = D._root(plan['checkout'])
+    records, bindings, basis = registry._load()
+    registry._verify_dedicated_storage()
+    require_idle(root,name,queue,checkout)
+    D._require(D._setup_checkout_proof(checkout) == plan['checkout_proof']
+               and B.safe_directory(checkout) == plan['directory'], 'The project checkout changed during removal')
+    if basis == plan['basis']:
+        D._require(removal_plan(root,name,plan['cleanup_installation'],B,maintenance,registry) == plan,
+                   'The project changed. Review a new removal preview')
+        del records['areas'][name]
+        del bindings['queues'][queue]
+        records['revision'] += 1
+        writes = {D.REGISTRY:records, D.BINDINGS:bindings}
+        after = {path:D._digest(value) for path,value in writes.items()}
+        if job is None:
+            history = {path:D._read(root,path)[0] for path in plan['receipts']}
+            job = {'schema':1, 'status':'prepared', 'plan':plan, 'after':after, 'history':history}
+            D.WS.atomic(receipt,job,exclusive=True)
+        D._require(after == job['after'], 'The removal transaction changed')
+        for path, digest in basis.items():
+            registry.store.expect_unchanged(path,digest)
+        registry.store.commit({path:D.WF.dump(value) for path,value in writes.items()})
+    else:
+        D._require(job and basis == job['after'] and name not in records['areas'] and queue not in bindings['queues'],
+                   'The Director registry changed during removal. Inspect the retained receipt')
+    if job['status'] == 'prepared':
+        D._require(D._inspect_owner(checkout)[0] == queue and D.WF.file_hash(checkout/B.STATE) == plan['queue_sha256']
+                   and D.WF.file_hash(checkout/B.PROFILE) == plan['profile_sha256']
+                   and D.WF.file_hash(D.WS.runtime_file(checkout)) == plan['locator_sha256'],
+                   'The project queue or installation changed during removal')
+        if plan['cleanup_installation']:
+            verify_cleanup(checkout,plan['files'],partial=False)
+        retire_maintenance(root, plan, maintenance)
+        for relative, expected in plan['receipts'].items():
+            file = D._safe_path(root,relative)
+            if file.exists():
+                D._require(D.WF.file_hash(file) == expected, f'Registration changed at {file}')
+                file.unlink()
+        job['status'] = 'detached'
+        D.WS.atomic(receipt,job)
+    D._require(job['status'] == 'detached', 'Inspect the incomplete removal receipt')
+    if plan['cleanup_installation']:
+        clean_installation(checkout,plan)
+    job['status'] = 'removed'
+    D.WS.atomic(receipt,job)
+    return result
+
+
 def run(raw_root, command, request):
     root = Path(os.path.abspath(raw_root))
     D._require(not any(part.is_symlink() for part in (root, *root.parents)), 'Select the canonical Director workspace')
@@ -471,6 +779,8 @@ def run(raw_root, command, request):
         if combined:
             return {'menu': project_menu(root, workspace, settings, products), 'route': route}
         return route
+    if command == 'project-remove':
+        return remove_project(root, request, B)
     if command == 'project-capture-error':
         return capture_request(root, request)
     if command == 'project-init':
@@ -506,6 +816,7 @@ def run(raw_root, command, request):
         D._require(D.WF.valid_id(requested_id, 'OP'), 'Select the exact setup operation ID')
         request = {key:value for key,value in request.items() if key != 'operation_id'}
     name, path, flavor = locations(root, request)
+    D._require(not pending_removal(root,name), 'Resume the pending project removal before setup')
     validate_flavor(B, root, path, flavor)
     record = f'.skill-tree/artifacts/director/projects/{name}.json'
     previous, _ = D._read(root, record)
@@ -550,6 +861,7 @@ def run(raw_root, command, request):
         D._require(descriptor(root) == (settings, pkg), 'Director workspace descriptor changed during setup')
         D._require(require_coordinator(root, pkg) == owner, 'Director coordinator ownership changed before setup')
         require_prepared_coordinator(root, settings, B, owner)
+        D._require(not pending_removal(root,name), 'Resume the pending project removal before setup')
         previous, _ = D._read(root, record)
         if previous:
             verify_choice(previous)
@@ -585,6 +897,7 @@ def run(raw_root, command, request):
                 journal['item']['flavor'] = flavor
                 journal['plan']['preview_sha256'] = D._digest(journal['item'])
                 D.WS.atomic(D._safe_path(root, prep), journal)
+        fresh = not previous and not recovery and not (path/'.skill-tree').exists()
         if not previous:
             ensure_project(root, path, request['kind'], flavor, name, hosts, pkg, B)
         else:
@@ -606,5 +919,9 @@ def run(raw_root, command, request):
         result = registry.apply({**registration, 'expected_preview_sha256':preview['preview_sha256']})
         area = result['registry']['areas'][name]
         verified = {**plan,'status':'registered','queue_id':area['queue_id'],'repo_id':area['repo_id'],'maintenance':source}
+        if fresh and path != workspace:
+            verified['owned_installation_sha256'] = D._digest(installation_files(path,B))
+        elif previous and 'owned_installation_sha256' in previous:
+            verified['owned_installation_sha256'] = previous['owned_installation_sha256']
         D.WS.atomic(D._safe_path(root, record), verified)
         return {**verified,'operation_id':operation_id}

@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "ad6144572e8e05c0eda8a6672cf56ba6c120f09b75ee039c22f9cf2a5fc8ac01",
+  "identity": "1d39f4465ac538cb920d3b89606d1eb2ac24b71ab245dff5f1b8bd0fa90f9c70",
   "operation": "skill-tree-director-audit",
   "operations": {
     "skill-tree-2d": {
@@ -3844,7 +3844,7 @@
     "references/decision-governance.md": "c6017e08eea80d63fd7a416887fe01638f9b3a4fca546d1d1f2fffecc183ea13",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/director-capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
-    "references/director-workflow.md": "474ec7be9292feaf66aa40b0078b987f62a11408d46fc41e76a0d7bd3aa560ad",
+    "references/director-workflow.md": "c3463066c6aca3441f6e7abecea01c353b70eff17e1b5bf61dce7eaea383db77",
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
     "references/feedback-investigation.md": "af6b33cbc836a3577d08f90beb25a3654fd2f1d162ffe35de1bd49d13672a2bc",
     "references/future-workflow.md": "826c37ef0ee73394fc0fa9be4863cbf8522f1fcaf55e826d7e407ac2f3f90da5",
@@ -3883,7 +3883,7 @@
     "scripts/runtime/common/scripts/director-questions.py": "f10e8d3fb1830bb5a3289148aa94067574e257676a77fc349eafa9a2f8696b34",
     "scripts/runtime/common/scripts/director-run.py": "ba86e49fe21dfafb5b50a3d51a2116f2bb7c03e6bf63eebdbc2d7882c2ebddaf",
     "scripts/runtime/common/scripts/director-source-repair.py": "d9f53a58cd06cd837d7758d118a029cc5db15a36c5574d02bb91bf873b208d35",
-    "scripts/runtime/common/scripts/director-state.py": "2a586224edb36d33200af83aee9895396a3aee613236858e0bcd791edf5f2649",
+    "scripts/runtime/common/scripts/director-state.py": "0b77b6bbc1b8d7cb2bf27cdc6fa6f0f969b74b86bef693d7ddce16b392d83660",
     "scripts/runtime/common/scripts/director-workspace-audit.py": "cbaf9371117b177dbf18e636054a9539331f6e0e7d182afecce14e3f38d9eecb",
     "scripts/runtime/common/scripts/feedback-events.py": "57198e9750101535b4aab4e0771d1c5222d59c60197e4730d227e7f45ec11f88",
     "scripts/runtime/common/scripts/feedback-investigation.py": "891537c66c726ea1143f37007ddcab2de718d8965198a971c36b40a3dcb23351",

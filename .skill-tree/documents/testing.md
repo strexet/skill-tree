@@ -8,6 +8,8 @@ The installed Director fixture in `node --test .skill-tree/tests/test-director-p
 
 The Director recovery fixture covers an interrupted maintenance request, a failed Unity installation, a corrected retry, protected local edits, missing worktrees and stale queue bindings.
 
+The installed Director removal fixture verifies preview and consent, active work and local edit guards, interrupted cleanup, retained installations, independent registrations and replay after name reuse.
+
 Python fixtures cover parsing, intake, selection, scoped controllers, state recovery, evidence, source integration and review gates. Node fixtures cover composition, owned installation, providers, execution bindings and standalone flavor installation. Fixtures use temporary repositories and explicit local simulations.
 
 2D route fixtures exercise all four image stages, exact session reopen and whole-image and region approval boundaries. The composer suite checks the shared route in each flavor.
