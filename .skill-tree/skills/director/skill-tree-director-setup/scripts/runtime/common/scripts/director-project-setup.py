@@ -1,4 +1,5 @@
 """Public project choices for an installed, dedicated Director workspace."""
+from contextlib import contextmanager
 import json
 import os
 import sys
@@ -139,6 +140,18 @@ def locations(root, request):
     prior, _ = D._read(path, '.skill-tree/installation/profile.json')
     D._require(not prior or prior.get('flavor') == flavor, 'Selected flavor differs from the existing project installation')
     return name, path, flavor
+
+
+def validate_flavor(B, root, path, flavor):
+    if flavor == 'unity':
+        B.validate_unity_root(path, root/'.skill-tree/installation/source')
+
+
+@contextmanager
+def project_lock(B, root, path, flavor):
+    with B.lock(root):
+        validate_flavor(B, root, path, flavor)
+        yield
 
 
 def project_journal(B, root, path, item, hosts, source, record):
@@ -407,6 +420,7 @@ def run(raw_root, command, request):
         D._require(D.WF.valid_id(requested_id, 'OP'), 'Select the exact setup operation ID')
         request = {key:value for key,value in request.items() if key != 'operation_id'}
     name, path, flavor = locations(root, request)
+    validate_flavor(B, root, path, flavor)
     record = f'.skill-tree/artifacts/director/projects/{name}.json'
     previous, _ = D._read(root, record)
     plan = {'project_id':name,'checkout':str(path),'flavor':flavor,'providers':hosts,'kind':request['kind']}
@@ -441,7 +455,7 @@ def run(raw_root, command, request):
                                             ['status','preview','audit','review','intake','process','launch'])
         return {'director_id':'workspace-director', 'areas':[child, canonical_source]}
 
-    with B.lock(root), operations.observe_director_setup(D, root, 'director-setup', scope, paths,
+    with project_lock(B, root, path, flavor), operations.observe_director_setup(D, root, 'director-setup', scope, paths,
                                                         requested_id) as (operation_id, replayed):
         D._require(descriptor(root) == (settings, pkg), 'Director workspace descriptor changed during setup')
         D._require(require_coordinator(root, pkg) == owner, 'Director coordinator ownership changed before setup')

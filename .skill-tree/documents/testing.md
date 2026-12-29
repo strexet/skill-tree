@@ -4,6 +4,8 @@
 
 Run `node --test .skill-tree/tests/test-object-routes.js` for isolated object editing after installation and upgrade. Run the object modules through the Python test runner for placement and recovery. The [local example](../common/references/object-editing.md#local-routing-example) uses mock scene bytes. Native acceptance requires observed Blender playback, Unity reload and separate Play Mode evidence.
 
+The installed Director fixture in `node --test .skill-tree/tests/test-director-project-setup.js` covers package roots, invalid editor versions, changes after preview and same-name registration.
+
 Python fixtures cover parsing, intake, selection, scoped controllers, state recovery, evidence, source integration and review gates. Node fixtures cover composition, owned installation, providers, execution bindings and standalone flavor installation. Fixtures use temporary repositories and explicit local simulations.
 
 2D route fixtures exercise all four image stages, exact session reopen and whole-image and region approval boundaries. The composer suite checks the shared route in each flavor.

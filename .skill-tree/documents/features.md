@@ -31,6 +31,8 @@ All four flavors expose the shared operations below. The director flavor adds ni
 | `skill-tree-3d-motion` | Produce and review motion, including continuous multi-camera playback evidence. |
 | `skill-tree-3d-unity` | Integrate the selected asset into Unity and verify the target scene and applicable motion checks. |
 
+Director checks the Unity root before preparing an installation.
+
 The [3D guide](skill-tree-3d-guide.md) documents stage inputs, checks and delivery. The [Director workflow](director-workflow.md) covers the Director-only operations `setup`, `intake`, `plan`, `run`, `decide`, `status`, `review`, `audit` and `install`, each with the `skill-tree-director-` prefix.
 
 General packages use discovered repository recipes. Web packages add browser and hosted-evidence boundaries. Unity packages add Editor, package, fixture and runtime isolation contracts. Concrete specialization follows resolved capabilities.

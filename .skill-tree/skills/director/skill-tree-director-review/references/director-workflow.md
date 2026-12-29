@@ -116,6 +116,8 @@ Open the selected workspace and invoke `skill-tree-director`. Use the installed 
 
 For new project maintenance work, use a short descriptive project name. For an opaque project ID, pass a readable `maintenance_subject` in preview and setup. For example, `"maintenance_subject":"payments"` selects `maintenance/repair-payments-workflows`. Repeated setup must preserve the registered branch. For directed implementation, select the change category and describe the actual correction or feature in `branch`, for example `bugfix/restore-login`. Never use a host namespace or task identifier.
 
+For a Unity game, select the folder that contains `ProjectSettings/ProjectVersion.txt` and the supported editor version. Both `project-preview` and `project-setup` use the installed composer to validate the Unity inputs before reserving a project. For a standalone UPM package, choose `general`. Reuse the requested name after a rejected preview or setup.
+
 ## Preview first-time setup
 
 Use `setup-preview <absolute-director-root> --input <request.json>` with a `workspace` object to review first-time setup. The request contains a portable `director_id`, a workspace `kind` of `new` or `existing`, an explicitly selected `source`, and the selected `areas`. A source names an absolute local Skill Tree source `checkout` and a local `revision`. The source checkout must already match the selected revision and contain the exact committed package inputs. The coordinator selects the Director flavor.

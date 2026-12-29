@@ -16,7 +16,7 @@ function compareReadPreview(invoke, project_id) {
   assert.deepEqual(invoke('project-route', {...request,include_menu:true}), {menu,route});
 }
 
-test('installed Setup registers existing, default and custom projects with selected hosts and preserves existing Git', t => {
+function projectFixture(t) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'director-project-choice-')));
   t.after(() => fs.rmSync(base,{recursive:true,force:true}));
   const root = path.join(base,'workspace'), seed = path.join(base,'seed'), home = path.join(root,'.skill-tree/.director');
@@ -49,6 +49,72 @@ test('installed Setup registers existing, default and custom projects with selec
     "UPSTREAM = '" + pathToFileURL(seed).href + "'");
   assert.notEqual(fixture, original);
   fs.writeFileSync(maintenance, fixture);
+  return {base,root,seed,home,env,run,git,data,init,commit,composed};
+}
+
+function installedWorkspace(t) {
+  const fixture = projectFixture(t);
+  const {root, home, composed, run, base, data} = fixture;
+  fs.mkdirSync(root);
+  run(process.execPath,[path.join(__dirname,'../bin/install.js'),'--only','codex','--target',root,'--source',composed]);
+  const app = path.join(home, data(home,'workspace.json').setup_entry);
+  const input = path.join(base, 'request.json');
+  function invoke(command, request) {
+    fs.writeFileSync(input, JSON.stringify(request));
+    return JSON.parse(run('python3',['-B',app,command,home,'--input',input]));
+  }
+  return {...fixture, invoke};
+}
+
+test('Unity root validation precedes preparation and leaves a UPM name available', t => {
+  const {base,home,init,commit,invoke} = installedWorkspace(t);
+  const target = path.join(base, 'build-pipeline');
+  init(target,'develop');
+  for (const dir of ['Editor','Runtime']) fs.mkdirSync(path.join(target,dir));
+  fs.writeFileSync(path.join(target,'package.json'),'{"name":"com.azur.build-pipeline","version":"1.0.0"}');
+  fs.writeFileSync(path.join(target,'build.cake'),'// package');
+  commit(target);
+  const choice = {kind:'existing',name:'build-pipeline',path:target};
+  const unity = {...choice,flavor:'unity'};
+  function unchanged(command,request,reason) {
+    const snapshot = () => [request.path, path.join(home,'.skill-tree/artifacts'), path.join(home,'.skill-tree/director'),
+      path.join(home,'sources')].map(dir => fs.existsSync(dir) ? fs.readdirSync(dir,{recursive:true}).sort().map(rel => {
+        const file = path.join(dir,rel);
+        return [rel,fs.lstatSync(file).isFile() ? createHash('sha256').update(fs.readFileSync(file)).digest('hex') : null];
+      }) : null);
+    const before = snapshot();
+    assert.throws(() => invoke(command,request),reason);
+    assert.deepEqual(snapshot(),before);
+  }
+  for (const op of ['project-preview','project-setup']) unchanged(op,unity,/ProjectSettings\/ProjectVersion\.txt.*general/);
+  assert.equal(invoke('project-preview',choice).flavor,'general');
+  const project = path.join(base,'game');
+  init(project,'develop');
+  fs.mkdirSync(path.join(project,'ProjectSettings'));
+  fs.mkdirSync(path.join(project,'Packages'));
+  fs.writeFileSync(path.join(project,'Packages/manifest.json'),'{"dependencies":{}}');
+  const version = path.join(project,'ProjectSettings/ProjectVersion.txt');
+  const game = {...unity,name:'game',path:project};
+  fs.writeFileSync(version,'m_EditorVersion: invalid\n');
+  commit(project);
+  unchanged('project-preview',game,/Unsupported Unity version/);
+  const valid = 'm_EditorVersion: 6000.0.45f1\n';
+  fs.writeFileSync(version,valid);
+  assert.equal(invoke('project-preview',game).flavor,'unity');
+  fs.unlinkSync(version);
+  unchanged('project-setup',game,/ProjectVersion\.txt/);
+  fs.writeFileSync(version,valid);
+  for (const request of [{...choice,flavor:'general'},game]) {
+    const installed = invoke('project-setup',request);
+    assert.equal(installed.flavor,request.flavor);
+    const replay = invoke('project-setup',{...request,operation_id:installed.operation_id});
+    assert.equal(replay.queue_id,installed.queue_id);
+    assert.equal(replay.replayed,true);
+  }
+});
+
+test('installed Setup registers existing, default and custom projects with selected hosts and preserves existing Git', t => {
+  const {base,root,seed,home,env,run,git,data,init,commit,composed} = projectFixture(t);
   init(root,'main');
   fs.writeFileSync(path.join(root,'index.html'),'<!DOCTYPE html>');
   const overlapping = path.join(root,'nested-with-canonical-file');
