@@ -10,7 +10,8 @@ def reviewed(root, request, session, router, load, sources):
     require = sources.require
     require(timeline["frames"] and not request.get("samples"), "Use a complete 2D exposure sequence")
     sources.file_path(root, request.get("packet"), "existing playback packet")
-    report = load("2d-tracks").inspect(root, dict(request, action="review"), router, load, sources)
+    report = load("2d-tracks").inspect(root, dict(request, action="review"), router, load, sources,
+                                       sprite_export=request["action"] == "sprites")
     require(report["presentation"], "Independent playback review required")
     images, playback = load("2d-images"), load("2d-playback")
     frames = request["sequence"]["frames"]

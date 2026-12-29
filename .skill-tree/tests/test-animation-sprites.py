@@ -27,6 +27,10 @@ class Export(base["Sequence"]):
             raw = workflow["load_resource"]("2d-pixels").encode_png(
                 image, facts["size"], samples, 4, workflow["load_resource"]("2d-images"))
             frame["image"] = self.pin(f"drawing{i}.png", raw)
+            matte = workflow["load_resource"]("2d-pixels").encode_png(
+                {"pixel_format": "gray", "color_chunks": {}}, facts["size"], samples[3::4], 1,
+                workflow["load_resource"]("2d-images"))
+            frame["foreground"] = self.pin(f"coverage{i}.png", matte)
             for j in range(hold):
                 frames.append(dict(frame, time=str(Fraction(len(frames), rate))))
         self.seq["frames"] = frames
@@ -58,6 +62,15 @@ class Export(base["Sequence"]):
 
 
 class Sprites(Export):
+    def test_missing_coverage(self):
+        self.prepare()
+        for frame in self.seq["frames"]:
+            frame.pop("foreground")
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            self.check(self.seq, "review", **self.options)
+        self.invoke(error=True)
+        self.assertFalse((self.root / "export").exists())
+
     def test_roundtrip(self):
         self.prepare()
         self.invoke(error=True, visual=None)

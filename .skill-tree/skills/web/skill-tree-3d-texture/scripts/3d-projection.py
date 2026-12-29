@@ -141,7 +141,8 @@ def compare(root, request, workshop, checks, load):
             require(decoded["size"] == frame["crop"][2:], "Wrong marker crop")
             intended.append(tracks.marker_centers(decoded, phase["colors"]))
         reference, observed = intended
-        group = (frame["host"], frame["target"], frame["clip"], frame["time"], phase["phase"], frame["revision"])
+        group = (frame["host"], frame["target"], frame["clip"], frame["time"], phase["phase"],
+                 frame["revision"], frame["scene"]["sha256"])
         for key, point in points.items():
             needed.add((*group, key))
             if not point.get("visible") or key not in reference or key not in observed:

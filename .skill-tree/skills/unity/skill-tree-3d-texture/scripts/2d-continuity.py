@@ -168,7 +168,7 @@ def compare_regions(a, b, flags):
         yield "shape", ratio, tolerance
 
 
-def appearance(root, seq, rows, report, images, sources, finding):
+def appearance(root, seq, rows, report, images, sources, finding, *, sprites=False):
     frames, issues = seq["frames"], report["findings"]
     baseline, previous, cache = {}, {}, {}
     backdrop = initial = last_pixels = None
@@ -215,6 +215,11 @@ def appearance(root, seq, rows, report, images, sources, finding):
             issues.append(finding(seq, "frozen", None, i-1, i))
         last_pixels = image["pixels"]
         coverage = None
+        if sprites and "foreground" not in frames[0]:
+            stride = {"rgba": 4, "ya8": 2}.get(image["pixel_format"])
+            if stride:
+                alpha = image["pixels"][stride-1::stride]
+                sources.require(alpha.count(255) == len(alpha), "Provide coverage for every transparent sprite")
         if "foreground" in frames[0]:
             sources.require("foreground" in frame, "Provide coverage for every sprite")
             coverage = sprite_coverage(root, frame, image, images, sources)

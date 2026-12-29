@@ -309,7 +309,7 @@ Record neutral XYZ `points` for the head and paired supports. Name the humanoid 
 
 Index `parts` by ID. Give each garment, accessory or tool a matching `kind`, an XYZ `anchor`, a `side` of left, right, center or both, a positive `layer` numbered outwards from one and a `parent` of body or an inner part. List covered region names under `covers` and require additional views under `extra` for ambiguous fits. Use rear, mount or inner as applicable.
 
-Use `body` for the bare body instance, individual part IDs for isolated components and `outfit` for the assembly. Supply front, side and top color panels with named landmarks projected from the origin. Include the body points, a contact for every part, the full attachment map keyed by part and the approved markings on body and assembly. Use side `both` for both sheets. Isolated panels show the selected mount, corresponding side and an empty markings map. Add the requested detail views and inspect the actual attachment surface before modeling.
+Use `body` for the bare body instance, individual part IDs for isolated components and `outfit` for the assembly. Supply front, side and top color panels with named landmarks projected from the origin. Include the body points, a contact for every part, the full attachment map keyed by part and the approved markings on body and assembly. Use side `both` for both sheets. Isolated panels show the selected mount, corresponding side and an empty markings map. Supply extra rear, mount and inner modeling views as color panels so each can be paired with clay. Keep detail-only images for the assembled outfit or design. Inspect the actual attachment surface before modeling.
 
 ### Compare the assembly with approved art
 

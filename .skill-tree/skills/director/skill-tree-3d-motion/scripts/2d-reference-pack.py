@@ -316,7 +316,8 @@ def character(plan, panels, sources):
         require(name in sheets and shot not in sheets[name] and panel["part"] == expected
                 and panel["coordinates"] == "xyz-up-y" and panel["camera"] == shot and panel["scale"] == scale
                 and panel["style"] == samples[0]["style"] and panel["pose"] == plan["pose"]
-                and (shot not in PLANES or panel["role"] == "color"), f"Check neutral sheet for {label}")
+                and (panel["role"] == "color" or (name == "outfit" and shot not in PLANES)),
+                f"Use a color sheet for each modeling view of {label}")
         require(panel["side"] == (part["side"] if part else "both") and
                 panel.get("markings") == ({} if part else plan["markings"]), f"Check side and markings for {label}")
         expected_anchors = {name: anchors[name]} if part else anchors

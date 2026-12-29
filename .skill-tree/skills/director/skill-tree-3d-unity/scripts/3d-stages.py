@@ -1050,6 +1050,9 @@ def patch(root, path, state, action, request):
         attempt = {"id": "attempt-" + uuid4().hex, "packet": packet, "status": "building"}
         if stage == "blockout":
             component_jobs(root, state, attempt)
+            if "model-comparison" in request:
+                # A late comparison becomes a plan input after the component checks pass.
+                scope["inputs"]["model-comparison"] = deepcopy(packet["inputs"]["model-comparison"])
         if stage == "blockout" and slot["history"]:
             prior = slot["history"][-1]
             operation = None if "components" in attempt else prior.get("provider-operation")

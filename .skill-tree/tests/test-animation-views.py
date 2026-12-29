@@ -60,6 +60,21 @@ class Views(base["Drawings"]):
             self.invoke("review", "projection", visual=visual, observed=dict(points, left=[6, 7]), **target)
         self.invoke("review", visual=visual, observed=points, **target)
 
+    def test_clay_reopens_color_evidence(self):
+        color, clay = self.invoke("plan")["panels"][:2]
+        self.capture(color, 2)
+        target = {key: clay[key] for key in ("time", "view", "finish")}
+        path = self.root / "v2.json"
+        original = path.read_bytes()
+        path.write_bytes(b"{}")
+        self.invoke("prepare", ".+", **target)
+        path.write_bytes(original)
+        record = next(self.root.rglob(color["token"] + ".json"))
+        contents = json.loads(record.read_text())
+        del contents["observed"]
+        record.write_text(json.dumps(contents))
+        self.invoke("claim", "projection", reference="fixture", **target)
+
     def test_registered(self):
         panels = self.invoke("plan")["panels"]
         self.assertEqual(len(panels), 32)

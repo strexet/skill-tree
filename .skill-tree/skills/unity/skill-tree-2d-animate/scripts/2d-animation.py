@@ -527,9 +527,13 @@ def phase_sheet(root, request, session, router, load, modules, sources):
     else:
         targets = panels
     colors = {(p["time"], p["view"]): p for p in panels if p["finish"] == "color"}
+    # Reopen the color drawing and its verdict before dispatching a paired clay job.
+    if not aggregate and targets[0]["finish"] == "clay" and step in ("prepare", "claim"):
+        targets.insert(0, colors[targets[0]["time"], targets[0]["view"]])
     for panel in targets:
         t, token = panel["time"], panel["token"]
-        action = "reopen" if aggregate else step
+        prerequisite = not aggregate and panel is not targets[-1]
+        action = "reopen" if aggregate or prerequisite else step
         path = sources.local_path(root, sources.INDEX + "/projections/" + token + ".json", "projection")
         def verify(observed):
             require(isinstance(observed, dict) and observed.keys() == panel["visible"].keys()
@@ -540,6 +544,8 @@ def phase_sheet(root, request, session, router, load, modules, sources):
         if action == "review":
             observed = request.get("observed")
             verify(observed)
+        if prerequisite:
+            require(path.is_file(), "Review the matching color panel before clay")
         if aggregate:
             require(path.is_file(), "Review every affected panel before assembly (missing review)")
         camera = dict(spec, camera=panel["view"])
@@ -572,7 +578,7 @@ def phase_sheet(root, request, session, router, load, modules, sources):
                 verify(check.get("observed"))
                 panel.update(accepted=accepted, observed=check["observed"], review=sources.file_pin(
                     root, path.relative_to(root).as_posix(), "projection review"))
-        if not aggregate:
+        if not aggregate and not prerequisite:
             return row
         require("accepted" in panel, "Missing current panel review")
     if step == "manifest":

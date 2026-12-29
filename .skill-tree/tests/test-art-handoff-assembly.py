@@ -32,6 +32,18 @@ def submission(art, attempt, revision, previous=None, changed=None):
 
 
 class Assembly(unittest.TestCase):
+    def test_repair_keeps_late_comparison(self):
+        art, _, comparison = dispatch["Components"].workshop(self, True, False)
+        start = art.begin("blockout")
+        report, artifacts = submission(art, start, "r1")
+        draft = art.submit(start, dict(protected={}, assembly=art.artifact(report)), "r1", artifacts)
+        art.review(draft, failing="ridge")
+        art.call("repair", stage="blockout", attempt=start["id"],
+                 resolution=dict(method="shape", reason="fix ridge"))
+        with self.assertRaisesRegex(ValueError, "planned comparison"):
+            art.call("begin", stage="blockout", actor="author", **{"model-comparison": art.artifact(comparison)})
+        self.assertEqual(art.begin("blockout")["packet"]["inputs"], start["packet"]["inputs"])
+
     def test_return_and_replace(self):
         self.assertTrue(hasattr(stages.stage_checks, "verify_assembly"))
         for actor in (True, False):

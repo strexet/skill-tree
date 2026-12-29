@@ -53,6 +53,13 @@ class Matching(base["Capture"]):
         result = self.verify(job)
         self.assertIn("left", [k[-1] for k in result["unresolved"]])
 
+    def test_other_scene_cannot_resolve_occlusion(self):
+        first = self.sample(hidden="left")
+        self.frame["scene"] = self.pin("another-scene", b"v2")
+        result = self.verify(first, self.sample("other"))
+        self.assertEqual(result["status"], "needs-evidence")
+        self.assertIn("left", [k[-1] for k in result["unresolved"]])
+
     def test_crossing(self):
         self.assertEqual(self.verify(self.sample(), self.sample("later", reverse=True))["status"], "checked")
         occluded = self.sample(hidden="left")

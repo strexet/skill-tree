@@ -63,6 +63,7 @@ class Character(base["Workshop"]):
         for name, action in (
                 ("missing layer", lambda p, v: p["parts"].pop("shirt")),
                 ("mount", lambda p, v: v.pop("case-mount")),
+                ("unpairable", lambda p, v: v["case-mount"].update(role="detail")),
                 ("hidden", lambda p, v: p["hidden"].clear()),
                 ("swapped", lambda p, v: v["case-side"].update(side="right")),
                 ("pose", lambda p, v: v["body-front"].update(pose="wave")),

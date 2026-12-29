@@ -91,7 +91,7 @@ def observe(root, seq, sources):
     return rows, issues
 
 
-def inspect(root, request, router, load, sources):
+def inspect(root, request, router, load, sources, *, sprite_export=False):
     try:
         seq = request["sequence"]
         require = sources.require
@@ -121,7 +121,9 @@ def inspect(root, request, router, load, sources):
         if action != "tracks":
             load("2d-continuity").motion(seq, rows, report, times, end, rate, session, sources, finding)
         if action in ("appearance", "review"):
-            load("2d-continuity").appearance(root, seq, rows, report, load("2d-images"), sources, finding)
+            sprites = sprite_export or (session is not None and spec["mode"] == "sprites")
+            load("2d-continuity").appearance(root, seq, rows, report, load("2d-images"), sources, finding,
+                                             sprites=sprites)
         report["technical"] = "blocked" if issues else "pass"
         if action == "review":
             load("2d-playback").review(root, request, report, session, times, end, rate, load, sources)
