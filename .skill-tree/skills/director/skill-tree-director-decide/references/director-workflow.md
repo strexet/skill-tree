@@ -118,6 +118,8 @@ For new project maintenance work, use a short descriptive project name. For an o
 
 For a Unity game, select the folder that contains `ProjectSettings/ProjectVersion.txt` and the supported editor version. Both `project-preview` and `project-setup` use the installed composer to validate the Unity inputs before reserving a project. For a standalone UPM package, choose `general`. Reuse the requested name after a rejected preview or setup.
 
+After a setup failure, run `project-preview` for the same project name and checkout. The recovery details identify the preparation journal and maintenance checkout. Repeat a matching request with `project-setup`. To confirm a corrected flavor for a verified empty attempt, submit the corrected setup request with a fresh operation ID. Restore a missing maintenance worktree from the registered branch. If the Git runtime binding and the Core queue disagree, verify both files and restore the matching pair before setup. Preserve local changes and partial installations for inspection.
+
 ## Preview first-time setup
 
 Use `setup-preview <absolute-director-root> --input <request.json>` with a `workspace` object to review first-time setup. The request contains a portable `director_id`, a workspace `kind` of `new` or `existing`, an explicitly selected `source`, and the selected `areas`. A source names an absolute local Skill Tree source `checkout` and a local `revision`. The source checkout must already match the selected revision and contain the exact committed package inputs. The coordinator selects the Director flavor.

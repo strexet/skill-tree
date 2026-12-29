@@ -52,9 +52,10 @@ function projectFixture(t) {
   return {base,root,seed,home,env,run,git,data,init,commit,composed};
 }
 
-function installedWorkspace(t) {
+function installedWorkspace(t, customize = () => {}) {
   const fixture = projectFixture(t);
   const {root, home, composed, run, base, data} = fixture;
+  customize(composed);
   fs.mkdirSync(root);
   run(process.execPath,[path.join(__dirname,'../bin/install.js'),'--only','codex','--target',root,'--source',composed]);
   const app = path.join(home, data(home,'workspace.json').setup_entry);
@@ -951,4 +952,85 @@ print(native)
     assert.deepEqual(snapshot(), before, command);
   }
   fs.writeFileSync(profile, savedProfile);
+});
+
+function inject(composed, script, anchor, replacement) {
+  const file = path.join(composed, 'common/scripts', script);
+  const source = fs.readFileSync(file, 'utf8');
+  assert.equal(source.split(anchor).length, 2);
+  fs.writeFileSync(file,source.replace(anchor,replacement));
+}
+
+test('interrupted Director setup recovers a proven empty legacy attempt only', t => {
+  const {base,home,init,commit,invoke,env,data} = installedWorkspace(t, composed => {
+    // Reproduce the old entry point and fail at the actual installation boundary.
+    inject(composed,'director-project-setup.py','if flavor == \'unity\':\n        B.validate_unity_root',
+      "if flavor == 'unity' and not os.getenv('FIXTURE_LEGACY'):\n        B.validate_unity_root");
+    const prepare = '        source = maintenance.prepare(root, name, subject=subject)';
+    inject(composed,'director-project-setup.py',prepare,
+      prepare+"\n        if os.getenv('FIXTURE_MAINTENANCE'):\n            raise ValueError('injected maintenance stop')");
+    const apply = '            installation(root, item, source, files, apply=True)';
+    inject(composed,'director-bootstrap.py',apply,
+      "            if os.getenv('FIXTURE_INTERRUPT'):\n                raise ValueError('injected install stop')\n"+apply);
+  });
+  const target = path.join(base,'pipeline');
+  init(target,'develop');
+  fs.writeFileSync(path.join(target,'package.json'),'{}');
+  commit(target);
+  const request = {name:'pipeline',kind:'existing',path:target,flavor:'general'};
+  env.FIXTURE_MAINTENANCE = '1';
+  assert.throws(() => invoke('project-setup',request),/injected maintenance stop/);
+  delete env.FIXTURE_MAINTENANCE;
+  assert.equal(invoke('project-preview',request).recovery.action,'resume-maintenance');
+  env.FIXTURE_LEGACY = '1';
+  assert.throws(() => invoke('project-setup',{...request,flavor:'unity'}),/ProjectSettings\/ProjectVersion.txt/);
+  delete env.FIXTURE_LEGACY;
+  const prep = path.join(home,'.skill-tree/artifacts/director/project-preparation/pipeline.json');
+  const before = fs.readFileSync(prep);
+  const checkout = path.join(home,'sources/projects/pipeline');
+  const marker = 'sources/skill-tree/.git/skill-tree-director-maintenance.json';
+  const reservation = data(home,marker).projects.pipeline;
+  const preview = invoke('project-preview',request);
+  assert.equal(preview.recovery.action,'correct-empty-attempt');
+  assert.equal(preview.recovery.preparation,prep);
+  assert.deepEqual(fs.readFileSync(prep),before);
+  fs.renameSync(checkout,checkout+'-away');
+  assert.throws(() => invoke('project-preview',request),/skill-tree-director-maintenance.json.*Restore.*pipeline/);
+  fs.renameSync(checkout+'-away',checkout);
+  for (const dir of [target,checkout]) {
+    const file = path.join(dir,'private');
+    fs.writeFileSync(file,'keep');
+    assert.throws(() => invoke('project-setup',request),/modified|changes/);
+    assert.equal(fs.readFileSync(file,'utf8'),'keep');
+    fs.unlinkSync(file);
+  }
+  assert.throws(() => invoke('project-preview',{...request,path:path.join(base,'seed')}),/project-preparation/);
+  const partial = path.join(target,'.skill-tree/installation/partial');
+  fs.writeFileSync(partial,'keep');
+  assert.throws(() => invoke('project-setup',request),/installation/);
+  fs.unlinkSync(partial);
+  env.FIXTURE_INTERRUPT = '1';
+  assert.deepEqual(fs.readFileSync(prep),before);
+  assert.throws(() => invoke('project-setup',request),/injected install stop/);
+  delete env.FIXTURE_INTERRUPT;
+  assert.equal(invoke('project-preview',request).recovery.action,'resume');
+  const result = invoke('project-setup',request);
+  assert.equal(result.flavor,'general');
+  assert.equal(invoke('project-setup',{...request,operation_id:result.operation_id}).replayed,true);
+  assert.deepEqual(data(home,marker).projects.pipeline,reservation);
+  fs.renameSync(checkout,checkout+'-away');
+  assert.throws(() => invoke('project-preview',request),/skill-tree-director-maintenance.json.*Restore.*pipeline/);
+  fs.renameSync(checkout+'-away',checkout);
+  const state = path.join(target,'.skill-tree/documents/future.json');
+  fs.renameSync(state,state+'.saved');
+  assert.throws(() => invoke('project-preview',request),/Missing queue.*skill-tree-runtime.json.*future.json/);
+  fs.writeFileSync(state,'{"schema":2}');
+  assert.throws(() => invoke('project-preview',request),/Unsupported schema.*skill-tree-runtime.json.*future.json/);
+  fs.renameSync(state+'.saved',state);
+  const locator = '.git/skill-tree-runtime.json';
+  const saved = fs.readFileSync(path.join(target,locator));
+  fs.writeFileSync(path.join(target,locator),JSON.stringify({...data(target,locator),queue_id:'Q-'+randomUUID()}));
+  assert.throws(() => invoke('project-preview',request),/skill-tree-runtime.json.*future.json.*Restore/);
+  fs.writeFileSync(path.join(target,locator),saved);
+  assert.equal(invoke('project-menu',{}).projects.filter(p => p.id==='pipeline').length,1);
 });

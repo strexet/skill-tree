@@ -154,6 +154,92 @@ def project_lock(B, root, path, flavor):
         yield
 
 
+def empty_attempt(path, operations):
+    conflict = f'Inspect the partial installation at {path} before retrying the original request'
+    tree = D._safe_path(path, '.skill-tree')
+    if not tree.exists():
+        return []
+    # The installer creates its lock directory and operation receipt even if
+    # composition fails. No payload, transaction or user file is admissible.
+    D._require(tree.is_dir(), conflict)
+    receipts = []
+    for file in tree.rglob('*'):
+        D._require(not file.is_symlink(), conflict)
+        if file.is_dir():
+            D._require(file.relative_to(tree).as_posix() in ('installation', 'artifacts', 'artifacts/setup-operations'), conflict)
+            continue
+        D._require(file.is_file() and file.parent == path/operations.DIRECTORY and file.suffix == '.json', conflict)
+        receipt = operations.receipt(D, path, file.stem)
+        D._require(receipt['kind'] == 'install' and receipt['status'] == 'failed' and receipt.get('activation_journal_sha256') is None
+                   and all(v is None for k in ('before','observed') for v in receipt[k].values()), conflict)
+        receipts.append(file)
+    D._require(receipts, conflict)
+    return receipts
+
+
+def setup_recovery(root, path, plan, prep, B, maintenance, operations, registered=False):
+    name = plan['project_id']
+    journal, digest = D._read(root, prep)
+    source, project = maintenance.paths(root, name)
+    marker = source/'.git'/maintenance.MARKER
+    record = None
+    if source.exists():
+        record = maintenance.owned(source, D.WS.integration_branch(root))['projects'].get(name)
+    if record and record.get('ready'):
+        D._require(project.is_dir(), f'{marker} marks the checkout ready. Restore the registered project source worktree at {project} before retrying')
+        maintenance.inspect(root, name)
+    if registered:
+        D._require(record and record.get('ready'), f'Restore the registered maintenance record in {marker}')
+        return None
+    if journal is None:
+        D._require(record or not project.exists(), f'Check unowned checkout {project} against {marker}')
+        return {'action':'resume-maintenance', 'marker':str(marker), 'checkout':str(project)} if record else None
+
+    conflict = f'Check {root/prep} and restore the original checkout and setup request before retrying'
+    item = journal.get('item')
+    D._require(journal.get('schema') == 1 and journal.get('root') == B.safe_directory(root)
+               and isinstance(item, dict) and item.get('path') == str(path)
+               and journal.get('plan') == {'preview_sha256':D._digest(item)}
+               and item.get('providers') == plan['providers'] and record and record.get('ready'), conflict)
+    details = {'preparation':str(root/prep), 'sha256':digest, 'marker':str(marker), 'checkout':str(project)}
+    if item['flavor'] == plan['flavor']:
+        return {**details, 'action':'resume'}
+
+    registry, bindings, _ = D.DirectorRegistry(root)._load()
+    step = journal['units'].get(str(path), {})
+    D._require(plan['kind'] == 'existing' and item['queue_root'] == str(path) and item['checkout_proof']
+               and not item['queue_id'] and not item['profile_proof'] and not any(item['file_proofs'].values())
+               and not journal['created_directories'] and set(journal['units']) == {str(path)}
+               and step.get('completed') == ['directory', 'git'] and step.get('pending') in (None, 'installation')
+               and step.get('destination') == B.safe_directory(path)
+               and name not in (registry or {}).get('areas', {})
+               and not any(owner['root'] == str(path) for owner in (bindings or {}).get('queues', {}).values()), conflict)
+    receipts = empty_attempt(path, operations)
+    D._require(not any((path/entry).exists() or (path/entry).is_symlink()
+                       for entry in ('.agents','.claude','.codex')),
+               f'Inspect the partial installation at {path} before retrying the original request')
+    proof = D._setup_target(str(path), 'existing')[1]
+    current = D._setup_project(path, 'existing', item['flavor'], item['source'])
+    D._require(item == {**current, 'path':str(path), 'providers':plan['providers'], 'destination_proof':proof}
+               and step.get('proof') == B.expected_project(item) == B.project_proof(item), conflict)
+    maintenance.require_clean(project)
+    maintenance.require_clean(path, receipts=receipts)
+    D._require(maintenance.git(project,'rev-parse','HEAD') == record['base_commit'], conflict)
+    # A previous operation remains immutable. Only observations tied to these
+    # exact preparation bytes can corroborate an empty failed installation.
+    attempts = []
+    for file in D._safe_path(root, operations.DIRECTORY).glob('OP-*.json'):
+        receipt = operations.receipt(D, root, file.stem)
+        observed = receipt['observed']
+        if receipt['kind'] == 'director-setup' and observed['preparation_sha256'] == digest:
+            D._require(receipt['status'] != 'completed' and observed['profile_sha256'] is None
+                       and observed['registration_sha256'] is None, conflict)
+            if receipt['status'] == 'failed':
+                attempts.append(file.stem)
+    D._require(attempts, conflict)
+    return {**details, 'action':'correct-empty-attempt', 'from':item['flavor'], 'operations':sorted(attempts)}
+
+
 def project_journal(B, root, path, item, hosts, source, record):
     class ProjectBootstrap(B.Bootstrap):
         def save(self):
@@ -443,9 +529,13 @@ def run(raw_root, command, request):
         plan['maintenance_subject'] = subject
     if not previous or subject is not None:
         maintenance.maintenance_branch(root, name, (previous or {}).get('maintenance'), subject)
-    if command == 'project-preview':
-        return {**plan, 'status':'preview', 'excluded_setup_paths': list(B.RECEIVING_TRANSIENTS)}
     operations = D.WF.owned_module('director_setup_operations', Path(__file__).with_name('setup-operation-receipts.py'))
+    if path.is_dir() and D._setup_git_root(path) == path and D.WS.runtime_file(path).exists():
+        D._inspect_owner(path)
+    recovery = setup_recovery(root, path, plan, prep, B, maintenance, operations, registered=bool(previous))
+    if command == 'project-preview':
+        return {**plan, 'status':'preview', 'excluded_setup_paths': list(B.RECEIVING_TRANSIENTS),
+                **({'recovery':recovery} if recovery else {})}
     paths = {'profile_sha256':(path, '.skill-tree/installation/profile.json'),
              'preparation_sha256':(root, prep), 'registration_sha256':(root, record)}
     scope = {'plan':plan, 'source':pkg['source_digests']}
@@ -481,8 +571,20 @@ def run(raw_root, command, request):
             if path == workspace:
                 protect_storage(path, home=root.relative_to(path), apply=False)
             return {**previous,'operation_id':operation_id,'replayed':True}
+        if not previous:
+            D._require(setup_recovery(root, path, plan, prep, B, maintenance, operations) == recovery,
+                       'Project preparation changed. Repeat project-preview')
         B.protect_coordinator_storage(root)
         source = maintenance.prepare(root, name, subject=subject)
+        if not previous and recovery and recovery['action'] == 'correct-empty-attempt':
+            with maintenance.writer(root/'sources/.maintenance.lock'):
+                D._require(setup_recovery(root, path, plan, prep, B, maintenance, operations) == recovery,
+                           'Project ownership changed. Repeat project-preview')
+                journal, digest = D._read(root, prep)
+                D._require(digest == recovery['sha256'], 'Project preparation changed. Repeat project-preview')
+                journal['item']['flavor'] = flavor
+                journal['plan']['preview_sha256'] = D._digest(journal['item'])
+                D.WS.atomic(D._safe_path(root, prep), journal)
         if not previous:
             ensure_project(root, path, request['kind'], flavor, name, hosts, pkg, B)
         else:

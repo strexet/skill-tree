@@ -234,8 +234,12 @@ def _canonical_queue_state(canonical, locator):
     raw, _ = _read(canonical, '.skill-tree/documents/future.json')
     _safe_path(canonical, '.skill-tree/documents/future.md')
     _safe_path(canonical, '.skill-tree/history/task-outcomes.jsonl')
+    location = f'{WS.runtime_file(canonical)} and {canonical}/.skill-tree/documents/future.json'
+    _require(raw is not None, f'A stable canonical queue ID requires a schema-3 Core queue. Missing queue. Check {location}. Restore the original queue or reconcile the stale Git binding before setup')
     _require(isinstance(raw, dict) and raw.get('schema') == 3,
-             'A stable canonical queue ID requires a schema-3 Core queue')
+             f'A stable canonical queue ID requires a schema-3 Core queue. Unsupported schema. Check {location}. Upgrade the existing queue before setup')
+    if isinstance(raw.get('run_registry'), dict) and locator.get('queue_id') != raw['run_registry'].get('queue_id'):
+        raise DirectorError(f'Canonical queue and local locator identities differ. Check {location}. Restore the matching queue and Git binding before setup')
     state = WF.Store(canonical, route_queue=False, neutral=True).load()
     _require(state['schema'] == 3 and state['active_run'] is None, 'Canonically inconsistent Core workspace registry')
     queue_id = state['run_registry']['queue_id']

@@ -6,6 +6,8 @@ Run `node --test .skill-tree/tests/test-object-routes.js` for isolated object ed
 
 The installed Director fixture in `node --test .skill-tree/tests/test-director-project-setup.js` covers package roots, invalid editor versions, changes after preview and same-name registration.
 
+The Director recovery fixture covers an interrupted maintenance request, a failed Unity installation, a corrected retry, protected local edits, missing worktrees and stale queue bindings.
+
 Python fixtures cover parsing, intake, selection, scoped controllers, state recovery, evidence, source integration and review gates. Node fixtures cover composition, owned installation, providers, execution bindings and standalone flavor installation. Fixtures use temporary repositories and explicit local simulations.
 
 2D route fixtures exercise all four image stages, exact session reopen and whole-image and region approval boundaries. The composer suite checks the shared route in each flavor.

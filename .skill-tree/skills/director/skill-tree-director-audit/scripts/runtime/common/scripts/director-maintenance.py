@@ -506,3 +506,11 @@ def integrate(director_root, project_id, *, expected_head, candidate_commit, rev
         retained['applied'] = True
         D.WS.atomic(root / '.git' / MARKER, state)
         return retained
+
+
+def require_clean(checkout, *, receipts=()):
+    full_project_index(checkout)
+    status = git(checkout, '--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored')
+    permitted = {'!! ' + path.relative_to(checkout).as_posix() for path in receipts}
+    D._require(set(status.split('\0')) - {''} == permitted,
+               f'Preserve local changes in the modified checkout at {checkout} before retrying')
