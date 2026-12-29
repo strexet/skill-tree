@@ -15,7 +15,7 @@
         "target": "Unity 6000.3.27f2. No live character import in this review."
       },
       "unity": {
-        "project_root": "/Users/petr/.codex/visualizations/2026/12/22/01a29c70-9976-7213-beaa-fb5e19bba924/object-quality/full-cycle/original-character-review/unity-r1",
+        "project_root": "unity-r1",
         "editor_version": "6000.3.27f2",
         "manifest_sha256": "28c2d41ae2506f3d5576cc66a048d26ae6124b0267a8714585f7a35cb03c07a1",
         "packages_lock_sha256": "a517f072ea38327611b57a4c71beea158fb11cb2f8c4e16772cd43d2b8a5ec8d",
@@ -35,7 +35,7 @@
       "orientation": "The review frame uses +X anatomical left, Y up, Z forward. The imported character is reflected on X at the anchor, and the native review lens compensates horizontal parity. Mesh snapshots use rotation and translation only for BakeMesh(false) after validation of left/right landmarks. The floor is hidden only for the underside camera."
     },
     "unity": {
-      "project_root": "/Users/petr/.codex/visualizations/2026/12/22/01a29c70-9976-7213-beaa-fb5e19bba924/object-quality/full-cycle/original-character-review/unity-r1",
+      "project_root": "unity-r1",
       "editor_version": "6000.3.27f2",
       "manifest_sha256": "28c2d41ae2506f3d5576cc66a048d26ae6124b0267a8714585f7a35cb03c07a1",
       "packages_lock_sha256": "a517f072ea38327611b57a4c71beea158fb11cb2f8c4e16772cd43d2b8a5ec8d",
@@ -1663,7 +1663,7 @@
       ],
       "review": "The initial neutral pose intersected the pouch body and flap. Adjusted the arm spread and belt position. Reopened the saved study and compared linked mesh transforms and evaluated arm to pouch triangle overlaps. Independent visual review found both silhouettes readable. Side views partly obscure the pouch. Front, top and rear confirm the side. The longer hem and hood are most distinct in side and rear views."
     },
-    "path": "/Users/petr/.codex/visualizations/2026/12/22/01a29c70-9976-7213-beaa-fb5e19bba924/object-quality/full-cycle/original-character-review/review-r1/brief.json",
+    "path": "review-r1/brief.json",
     "sha256": "fffef491e8be51b3c19bb24fa74d7dd82ccddad232337ac56a2ceab6d346186f"
   },
   "selection": {
@@ -1701,7 +1701,7 @@
     "revision": "trail-courier-r1"
   },
   "workshop": {
-    "root": "/Users/petr/.codex/visualizations/2026/12/22/01a29c70-9976-7213-beaa-fb5e19bba924/object-quality/full-cycle/original-character-review/selected-a",
+    "root": "selected-a",
     "run": "trail-courier-r1",
     "files_sha256": {
       "Courier.png": "0c035232a0174c95ce8171732afb4db8c729acce5183b3c3e245cac920603d32",
@@ -2538,7 +2538,7 @@
       "branch": "bugfix/preserve-stage-approvals",
       "publication": false,
       "verified_in_run": true,
-      "fix_root": "/Users/petr/.codex/visualizations/2026/12/22/01a29c70-9976-7213-beaa-fb5e19bba924/object-quality/full-cycle/original-character-review/approval-fix",
+      "fix_root": "approval-fix",
       "tests": "One red control on the old source. 47 passing tests directly and via module runner on both local repair and integrated Full Cycle checkout. Four targeted controls. Current graph accepted the unchanged owner packet. Prior file, prior owner, review and current image substitutions rejected.",
       "proof": {
         "proof": {
@@ -2568,7 +2568,7 @@
           "path": "G2-host.json",
           "sha256": "6e78f913cac3cbb72f95d4a19181d66666f48bc49f43b880f21f6131d73fd6fa"
         },
-        "script": "/Users/petr/Projects/_skills/_my/skill-tree/.git/skill-tree-worktrees/wr-75dd3cb0-6e44-4cbc-aeef-8eb9f5fd328f/.skill-tree/skills/general/skill-tree-3d/scripts/3d-stages.py",
+        "script": ".skill-tree/skills/general/skill-tree-3d/scripts/3d-stages.py",
         "script_sha256": "bb2d402678571510bef358c3d1e82b3e753bfc68e9b094df4c8c3bdcd15df53e",
         "presentation": "wrong preview rejected",
         "portable": "approved digest passed, substitution blocked"
