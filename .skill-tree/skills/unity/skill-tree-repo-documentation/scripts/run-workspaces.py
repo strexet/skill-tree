@@ -302,6 +302,11 @@ def run_git_command(command, args, *, accepted=(0,), timeout=45, **options):
     code = result.returncode
     if code in accepted:
         return result
+    if (args[:1] in (('fetch',), ('ls-remote',), ('push',), ('clone',))
+            and 'Permission denied (publickey' in str(result.stderr)):
+        raise GitCommandError(f'Git {git_action(args)} failed with exit code {code}. SSH public key denied. '
+                              'Verify access with a scoped SSH agent and inspect remote refs before retrying.',
+                              returncode=code)
     reason = f'exit code {code}'
     if code < 0:
         try:

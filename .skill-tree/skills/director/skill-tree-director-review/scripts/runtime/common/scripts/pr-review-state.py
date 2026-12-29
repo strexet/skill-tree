@@ -305,6 +305,14 @@ def parameters(current_branch, payload, *, root=None, prior=None):
         result['authorization']=retarget_pr_authorization(grant)
     return result
 
+class ProviderHostMismatch(ReviewError):
+    def __init__(self, message):
+        super().__init__(message + '. Provider and remote hosts differ. Verify the repository and host. '
+                         'For an SSH alias, remove per-command SSH overrides and use the normal '
+                         'OpenSSH configuration with a scoped SSH agent. Refresh preflight and '
+                         'inspect the existing PR before retrying confirmation.')
+
+
 def github_remote(url, *, root=None):
     match = re.fullmatch(r'(?:https://|ssh://git@|git@)([\w.-]+)[/:]([\w.-]+/[\w.-]+?)(?:\.git)?', url)
     if not match:
@@ -361,6 +369,8 @@ def merge_repository(root, record, snapshot):
             raise ReviewError('Prepare the fresh merge on the exact open PR and verified repository remote')
         configured = provider
     retained=scope.get('base_repository',provider[1])
+    if configured[0] != provider[0]:
+        raise ProviderHostMismatch('Prepare the fresh merge on the exact open PR repository and hostname')
     if configured!=provider or not isinstance(retained,str) or retained.lower()!=provider[1]:
         raise ReviewError('Prepare the fresh merge on the exact open PR repository and hostname')
     return provider[1]
@@ -2183,6 +2193,8 @@ def handoff_provider_scope(checkout, checked):
 def handoff_provider_policy(policy, host, base, target):
     fields = {'host', 'repository', 'target_branch', 'reference',
               'required_check_names', 'approvals_required'}
+    if isinstance(policy, dict) and 'host' in policy and policy['host'] != host:
+        raise ProviderHostMismatch('Inspect the required checks and approvals for the exact GitHub repository and target')
     if (not isinstance(policy, dict) or set(policy) != fields
             or (policy['host'], policy['repository'], policy['target_branch']) != (host, base, target)
             or not isinstance(policy['reference'], str) or not policy['reference'].strip()
@@ -4019,6 +4031,8 @@ def guard_creation_observation(record, snapshot):
 def verify_creation_repository(root, record, pull):
     try:
         merge_repository(root, {**record, 'pr': pull}, {'pr': pull})
+    except ProviderHostMismatch as error:
+        raise ProviderHostMismatch('PR creation requires the canonical provider PR URL and verified repository') from error
     except ReviewError as error:
         raise ReviewError('PR creation requires the canonical provider PR URL and verified repository') from error
 
