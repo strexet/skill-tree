@@ -828,6 +828,11 @@ def review_location(store, snapshot, finding):
         raise ReviewError('Actionable finding requires a current changed-file location or a PR metadata surface')
 
 
+def contributed_findings(record):
+    return {item['id'] for receipt in record.get('review_plugin_contributions', {}).values()
+            for item in receipt['findings']}
+
+
 def reviewed(record,snapshot,payload,*,store=None):
     record=inspected(record,snapshot,payload)
     if record['status']=='merged':return record
@@ -849,7 +854,9 @@ def reviewed(record,snapshot,payload,*,store=None):
             raise ReviewError(str(error)) from error
     enabled = enabled_development_policies(store)
     observed, notes = policy_findings(store, snapshot, payload.get('development_policy_observations', []), enabled)
-    submission = digest({'snapshot': review_key(snapshot), 'request': payload})
+    # A substantiated plugin contribution changes the review scope without moving the Git head.
+    submission = digest({'snapshot': review_key(snapshot), 'request': payload,
+                         'contributions': record.get('review_plugin_contributions', {})})
     pass_id = payload.get('pass_id', submission)
     reviewer = payload.get('reviewer', launches or 'unrecorded')
     if 'reviewer' in payload and not (isinstance(reviewer, str) and reviewer.strip()):
@@ -860,6 +867,9 @@ def reviewed(record,snapshot,payload,*,store=None):
     prior = next((row for row in record.get('rounds', []) if row.get('pass_id') == pass_id), None)
     if prior and (prior.get('submission') != submission or prior != record.get('review')):
         raise ReviewError('A recorded PR pass cannot be changed or replayed over a later review')
+    originals = contributed_findings(record)
+    originals.update(item['id'] for row in record.get('rounds', []) for item in row.get('findings', [])
+                     if item.get('status') != 'verified-fixed' and 'id' in item)
     ledger=record.setdefault('findings',{})
     findings=deepcopy(payload.get('findings',[]))
     for finding in findings:
@@ -876,9 +886,7 @@ def reviewed(record,snapshot,payload,*,store=None):
             raise ReviewError('Actionable finding requires location, cause, consequence and severity')
         if finding.get('status') in {'verified-fixed','dismissed'} and (finding.get('verified_head')!=snapshot['head'] or not finding.get('verification_evidence')):
             raise ReviewError('Fixed finding requires current-head verification evidence')
-        if ('pass_id' in payload and finding.get('status') == 'verified-fixed'
-                and not any(item.get('id') == finding['id'] for row in record.get('rounds', [])
-                            for item in row.get('findings', []))):
+        if finding.get('status') == 'verified-fixed' and finding['id'] not in originals:
             raise ReviewError('Record the original review pass before fixing a finding')
         if finding.get('status')=='dismissed' and not finding.get('dismissal_reason'):
             raise ReviewError('Dismissed finding requires an evidence-backed reason')
@@ -4418,15 +4426,22 @@ def document_changes(root, preparation):
                 or stat.S_IMODE(path.stat().st_mode) != 0o644
                 or ws.local_git(root, 'diff', '--cached', '--quiet', '--', name, accepted=(0, 1)).returncode):
             raise ReviewError(reason)
+        local = _regular_input(path, name, 4 * 1024 * 1024)
         conversion = ws.local_git_text(root, 'config', '--get', '--default=false', 'core.autocrlf')
         if conversion.lower() not in ('false', 'input', '0', 'off', 'no'):
             raise ReviewError(reason)
         for source in ((), ('--source=' + preparation['source_head'],)):
             attrs = ws.local_git(root, 'check-attr', *source, '-z', 'filter', 'working-tree-encoding',
-                                 'eol', 'ident', 'crlf', '--', name).stdout.split(b'\0')[2::3]
-            if any(value not in (b'unspecified', b'unset') for value in attrs):
+                                 'eol', 'ident', 'crlf', 'text', '--', name).stdout.split(b'\0')[2::3]
+            disabled = (b'unspecified', b'unset')
+            if len(attrs) != 6 or any(value not in disabled for value in attrs[:-1]):
                 raise ReviewError(reason)
-        local = _regular_input(path, name, 4 * 1024 * 1024)
+            if attrs[-1] not in disabled:
+                eol = ws.local_git_text(root, 'config', '--get', '--default=native', 'core.eol')
+                if eol.lower() != 'lf' and not (eol.lower() == 'native' and os.linesep == '\n'):
+                    raise ReviewError(reason)
+                if local is None or b'\r' in local:
+                    raise ReviewError(reason)
         versions = []
         for ref in ('target_head', 'source_head'):
             head = preparation[ref]
@@ -5024,7 +5039,8 @@ def dispatch(args):
                 raise ReviewError('Review history requires the exact retained publication')
             helper = owned_module('pr_history', Path(__file__).with_name('decision-orchestration.py'))
             rows = record.get('rounds', [])
-            result = dict(helper.review_history(rows), publication_id=args.publication_id, passes=rows)
+            result = dict(helper.review_history(rows, contributed_findings(record)),
+                          publication_id=args.publication_id, passes=rows)
         elif args.command=='merge-denial-preview':
             carrier = _review_path(ws.canonical(root).joinpath,args.publication_id)
             raw = _regular_input(carrier,'Publication receipts',16*1024*1024)

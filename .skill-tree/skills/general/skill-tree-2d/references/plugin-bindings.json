@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "6b0a0ad763e5b5eb84176271f795d23c3b1b0620584c4fad64bf2c1af605be1e",
+  "identity": "db7f0384be0431f475a06c221bc95b3855a9724ccf3bbfa4ad1db72e14653909",
   "operation": "skill-tree-2d",
   "operations": {
     "skill-tree-2d": {
@@ -3875,7 +3875,7 @@
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
-    "scripts/decision-orchestration.py": "25638752c8b67ab869bba34c5ac02c0aafc7946d73ada8fe07c8b68b31843136",
+    "scripts/decision-orchestration.py": "45020e6a3ad25c02195d910872e5bf3c449fec23c2db0032d8305e67f306c219",
     "scripts/director-dispatch.py": "f8652134ebf05f98cf61c9a0175ac5acc86256b565b8819c2c81153ba4236e56",
     "scripts/object-editing.py": "aba6ec0c8556b402b8944d0749a1c8c03a9a988199785764c6671af3d1fd8218",
     "scripts/package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",

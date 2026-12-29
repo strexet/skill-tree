@@ -101,6 +101,31 @@ class ReviewHistory(unittest.TestCase):
         self.assertEqual(len(report['plan_reviews']), 1)
         self.assertEqual(report['plan_reviews'][0]['stage'], 'plan')
 
+    def test_original_evidence_shapes(self):
+        row = dict(stage='publication', reviewer='peer', head='a'*40, base_oid='b'*40)
+        china = 'ROUND 1: 6 findings. ROUND 2: 3 findings. ROUND 3: 1 finding. ROUND 4: clean.'
+        zavod = [dict(head='c'*40, reference='round 1 at previous head'),
+                 dict(head='a'*40, reference='round 2 at current head')]
+        for evidence in ([china], zavod, [dict(head='c'*40), dict(head='a'*40)]):
+            report = flow.review_history([dict(row, evidence=evidence)])
+            self.assertEqual(report['recorded'], 1)
+            self.assertTrue(report['lower_bound'])
+            self.assertIn('aggregate-note', report['warnings'])
+        self.assertFalse(flow.review_history([dict(row, evidence=zavod[1:])])['lower_bound'])
+
+    def test_named_fix_cannot_skip_original(self):
+        f = self.fixture(cycle['ReviewCycleTests'])
+        fixed = dict(id='F1', path='src/main.py', line=1, cause='Stale value',
+                     consequence='Wrong result', severity='P1', status='verified-fixed',
+                     verified_head=f.snapshot['head'], verification_evidence=['test.log'])
+        with self.assertRaisesRegex(pr.ReviewError, 'original review'):
+            pr.reviewed(f.record, f.snapshot, f.review(reviewer='peer', findings=[fixed]))
+        with self.assertRaisesRegex(pr.ReviewError, 'original review'):
+            pr.reviewed(f.record, f.snapshot, f.review(findings=[fixed]))
+        report = flow.review_history([dict(findings=[fixed])])
+        self.assertIn('missing-original', report['warnings'])
+        self.assertTrue(report['lower_bound'])
+
     def test_historical_lower_bounds(self):
         for note in ('china-graph WeChat rewarded video four passes', 'Zavod 618 reviewed two heads',
                      'Bowmasters five review rounds', 'Проверили в 4 раунда'):

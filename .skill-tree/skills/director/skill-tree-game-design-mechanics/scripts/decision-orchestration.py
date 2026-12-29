@@ -618,10 +618,11 @@ AGGREGATE_NOTE = re.compile(
     r'\s+(?:(?:review|reviewed|ревью)\s+)?(?:passes|rounds|heads|раунд\w*|проход\w*)\b', re.I)
 
 
-def review_history(rows):
+def review_history(rows, contributions=()):
     """Report only retained passes. Text can lower confidence, never increase the count."""
     warnings = set()
     seen = set()
+    originals = set(contributions)
     for index, row in enumerate(rows, 1):
         if row.get('sequence', index) != index:
             warnings.add('sequence-gap')
@@ -629,10 +630,23 @@ def review_history(rows):
                 or not (row.get('identity') or (row.get('head') and row.get('base_oid')))
                 or not (row.get('reference') or row.get('evidence'))):
             warnings.add('incomplete-provenance')
-        note = json.dumps([row.get('reference'), row.get('evidence')], ensure_ascii=False)
-        if (AGGREGATE_NOTE.search(note) or len(set(re.findall(
-                r'\b(?:head|commit)\s*[:=]?\s*([0-9a-f]{7,64})\b', note, re.I))) > 1):
+        evidence = row.get('evidence')
+        note = json.dumps([row.get('reference'), evidence], ensure_ascii=False)
+        markers = set(re.findall(r'\b(?:round|pass|раунд|проход)\s*[-#№]?\s*(\d+)\b', note, re.I))
+        heads = set(re.findall(r'\b(?:head|commit)\s*[:=]?\s*([0-9a-f]{7,64})\b', note, re.I))
+        if isinstance(evidence, list):
+            heads.update(item['head'] for item in evidence
+                         if isinstance(item, dict) and text(item.get('head')))
+        if AGGREGATE_NOTE.search(note) or len(markers) > 1 or len(heads) > 1:
             warnings.add('aggregate-note')
+        for finding in row.get('findings', []):
+            if not isinstance(finding, dict) or not text(finding.get('id')):
+                continue
+            if finding.get('status') == 'verified-fixed':
+                if finding['id'] not in originals:
+                    warnings.add('missing-original')
+            else:
+                originals.add(finding['id'])
         key = row.get('round') or row.get('pass_id') or digest(row)
         if key in seen:
             warnings.add('duplicate-pass')

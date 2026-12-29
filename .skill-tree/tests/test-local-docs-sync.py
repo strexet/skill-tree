@@ -60,6 +60,16 @@ class DocumentSync(unittest.TestCase):
         self.assertEqual(self.path.read_text(), self.local)
         self.assertEqual(f.git(f.root, 'show', ':.skill-tree/documents/testing.md'), self.local.strip())
 
+    def test_checkout_conversion_holds_before_moving_head(self):
+        f = self.fixture
+        f.git(f.root, 'config', 'core.autocrlf', 'false')
+        f.git(f.root, 'config', 'core.eol', 'crlf')
+        (f.root/'.git/info/attributes').write_text('*.md text\n')
+        before = self.path.read_bytes()
+        self.assertFalse(f.observe_merge()['order_completed'])
+        self.assertEqual(f.git(f.root, 'rev-parse', 'HEAD'), f.snapshot['base_oid'])
+        self.assertEqual(self.path.read_bytes(), before)
+
     def test_mode_change(self):
         self.path.chmod(0o755)
         self.assertFalse(self.fixture.observe_merge()['order_completed'])
