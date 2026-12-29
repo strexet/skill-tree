@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 (2026-12-29)
+
+- Director validates Unity project roots before registration, recovers interrupted setup and previews removal of mistaken registrations while protecting existing installations.
+- Task and PR reviews retain separate passes, findings and resolutions. Review history flags incomplete evidence and distinguishes retries from fresh passes.
+- Protected Git synchronization preserves compatible local documentation edits. GitHub transport failures, concurrent writers and stale prerequisite checks now give specific recovery steps.
+- The 2D and 3D workflows share reviewed reference panels, animation phases and motion evidence. New checks cover staged assemblies, isolated garments, Unity delivery and repeat imports.
+
 ## 1.1.0 (2026-12-26)
 
 - Full Cycle now plans independent work for groups of three or more tasks. It can select two, four or eight workers when matched project measurements establish time savings, at most 20 percent token overhead and no increase in confirmed findings. Missing evidence keeps execution sequential. Full review remains in place.
