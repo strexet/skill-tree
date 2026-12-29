@@ -16,7 +16,7 @@ function compareReadPreview(invoke, project_id) {
   assert.deepEqual(invoke('project-route', {...request,include_menu:true}), {menu,route});
 }
 
-test('installed Setup registers existing, default and custom projects with selected hosts and preserves existing Git', t => {
+function projectFixture(t) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'director-project-choice-')));
   t.after(() => fs.rmSync(base,{recursive:true,force:true}));
   const root = path.join(base,'workspace'), seed = path.join(base,'seed'), home = path.join(root,'.skill-tree/.director');
@@ -49,6 +49,73 @@ test('installed Setup registers existing, default and custom projects with selec
     "UPSTREAM = '" + pathToFileURL(seed).href + "'");
   assert.notEqual(fixture, original);
   fs.writeFileSync(maintenance, fixture);
+  return {base,root,seed,home,env,run,git,data,init,commit,composed};
+}
+
+function installedWorkspace(t, customize = () => {}, host = 'codex') {
+  const fixture = projectFixture(t);
+  const {root, home, composed, run, base, data} = fixture;
+  customize(composed);
+  fs.mkdirSync(root);
+  run(process.execPath,[path.join(__dirname,'../bin/install.js'),'--only',host,'--target',root,'--source',composed]);
+  const app = path.join(home, data(home,'workspace.json').setup_entry);
+  const input = path.join(base, 'request.json');
+  function invoke(command, request) {
+    fs.writeFileSync(input, JSON.stringify(request));
+    return JSON.parse(run('python3',['-B',app,command,home,'--input',input]));
+  }
+  return {...fixture, invoke};
+}
+
+test('Unity root validation precedes preparation and leaves a UPM name available', t => {
+  const {base,home,init,commit,invoke} = installedWorkspace(t);
+  const target = path.join(base, 'build-pipeline');
+  init(target,'develop');
+  for (const dir of ['Editor','Runtime']) fs.mkdirSync(path.join(target,dir));
+  fs.writeFileSync(path.join(target,'package.json'),'{"name":"com.azur.build-pipeline","version":"1.0.0"}');
+  fs.writeFileSync(path.join(target,'build.cake'),'// package');
+  commit(target);
+  const choice = {kind:'existing',name:'build-pipeline',path:target};
+  const unity = {...choice,flavor:'unity'};
+  function unchanged(command,request,reason) {
+    const snapshot = () => [request.path, path.join(home,'.skill-tree/artifacts'), path.join(home,'.skill-tree/director'),
+      path.join(home,'sources')].map(dir => fs.existsSync(dir) ? fs.readdirSync(dir,{recursive:true}).sort().map(rel => {
+        const file = path.join(dir,rel);
+        return [rel,fs.lstatSync(file).isFile() ? createHash('sha256').update(fs.readFileSync(file)).digest('hex') : null];
+      }) : null);
+    const before = snapshot();
+    assert.throws(() => invoke(command,request),reason);
+    assert.deepEqual(snapshot(),before);
+  }
+  for (const op of ['project-preview','project-setup']) unchanged(op,unity,/ProjectSettings\/ProjectVersion\.txt.*general/);
+  assert.equal(invoke('project-preview',choice).flavor,'general');
+  const project = path.join(base,'game');
+  init(project,'develop');
+  fs.mkdirSync(path.join(project,'ProjectSettings'));
+  fs.mkdirSync(path.join(project,'Packages'));
+  fs.writeFileSync(path.join(project,'Packages/manifest.json'),'{"dependencies":{}}');
+  const version = path.join(project,'ProjectSettings/ProjectVersion.txt');
+  const game = {...unity,name:'game',path:project};
+  fs.writeFileSync(version,'m_EditorVersion: invalid\n');
+  commit(project);
+  unchanged('project-preview',game,/Unsupported Unity version/);
+  const valid = 'm_EditorVersion: 6000.0.45f1\n';
+  fs.writeFileSync(version,valid);
+  assert.equal(invoke('project-preview',game).flavor,'unity');
+  fs.unlinkSync(version);
+  unchanged('project-setup',game,/ProjectVersion\.txt/);
+  fs.writeFileSync(version,valid);
+  for (const request of [{...choice,flavor:'general'},game]) {
+    const installed = invoke('project-setup',request);
+    assert.equal(installed.flavor,request.flavor);
+    const replay = invoke('project-setup',{...request,operation_id:installed.operation_id});
+    assert.equal(replay.queue_id,installed.queue_id);
+    assert.equal(replay.replayed,true);
+  }
+});
+
+test('installed Setup registers existing, default and custom projects with selected hosts and preserves existing Git', t => {
+  const {base,root,seed,home,env,run,git,data,init,commit,composed} = projectFixture(t);
   init(root,'main');
   fs.writeFileSync(path.join(root,'index.html'),'<!DOCTYPE html>');
   const overlapping = path.join(root,'nested-with-canonical-file');
@@ -885,4 +952,201 @@ print(native)
     assert.deepEqual(snapshot(), before, command);
   }
   fs.writeFileSync(profile, savedProfile);
+});
+
+function inject(composed, script, anchor, replacement) {
+  const file = path.join(composed, 'common/scripts', script);
+  const source = fs.readFileSync(file, 'utf8');
+  assert.equal(source.split(anchor).length, 2);
+  fs.writeFileSync(file,source.replace(anchor,replacement));
+}
+
+test('interrupted Director setup recovers a proven empty legacy attempt only', t => {
+  const {base,home,init,commit,invoke,env,data} = installedWorkspace(t, composed => {
+    // Reproduce the old entry point and fail at the actual installation boundary.
+    inject(composed,'director-project-setup.py','if flavor == \'unity\':\n        B.validate_unity_root',
+      "if flavor == 'unity' and not os.getenv('FIXTURE_LEGACY'):\n        B.validate_unity_root");
+    const prepare = '        source = maintenance.prepare(root, name, subject=subject)';
+    inject(composed,'director-project-setup.py',prepare,
+      prepare+"\n        if os.getenv('FIXTURE_MAINTENANCE'):\n            raise ValueError('injected maintenance stop')");
+    const apply = '            installation(root, item, source, files, apply=True)';
+    inject(composed,'director-bootstrap.py',apply,
+      "            if os.getenv('FIXTURE_INTERRUPT'):\n                raise ValueError('injected install stop')\n"+apply);
+  });
+  const target = path.join(base,'pipeline');
+  init(target,'develop');
+  fs.writeFileSync(path.join(target,'package.json'),'{}');
+  commit(target);
+  const request = {name:'pipeline',kind:'existing',path:target,flavor:'general'};
+  env.FIXTURE_MAINTENANCE = '1';
+  assert.throws(() => invoke('project-setup',request),/injected maintenance stop/);
+  delete env.FIXTURE_MAINTENANCE;
+  assert.equal(invoke('project-preview',request).recovery.action,'resume-maintenance');
+  env.FIXTURE_LEGACY = '1';
+  assert.throws(() => invoke('project-setup',{...request,flavor:'unity'}),/ProjectSettings\/ProjectVersion.txt/);
+  delete env.FIXTURE_LEGACY;
+  const prep = path.join(home,'.skill-tree/artifacts/director/project-preparation/pipeline.json');
+  const before = fs.readFileSync(prep);
+  const checkout = path.join(home,'sources/projects/pipeline');
+  const marker = 'sources/skill-tree/.git/skill-tree-director-maintenance.json';
+  const reservation = data(home,marker).projects.pipeline;
+  const preview = invoke('project-preview',request);
+  assert.equal(preview.recovery.action,'correct-empty-attempt');
+  assert.equal(preview.recovery.preparation,prep);
+  assert.deepEqual(fs.readFileSync(prep),before);
+  fs.renameSync(checkout,checkout+'-away');
+  assert.throws(() => invoke('project-preview',request),/skill-tree-director-maintenance.json.*Restore.*pipeline/);
+  fs.renameSync(checkout+'-away',checkout);
+  for (const dir of [target,checkout]) {
+    const file = path.join(dir,'private');
+    fs.writeFileSync(file,'keep');
+    assert.throws(() => invoke('project-setup',request),/modified|changes/);
+    assert.equal(fs.readFileSync(file,'utf8'),'keep');
+    fs.unlinkSync(file);
+  }
+  assert.throws(() => invoke('project-preview',{...request,path:path.join(base,'seed')}),/project-preparation/);
+  const partial = path.join(target,'.skill-tree/installation/partial');
+  fs.writeFileSync(partial,'keep');
+  assert.throws(() => invoke('project-setup',request),/installation/);
+  fs.unlinkSync(partial);
+  env.FIXTURE_INTERRUPT = '1';
+  assert.deepEqual(fs.readFileSync(prep),before);
+  assert.throws(() => invoke('project-setup',request),/injected install stop/);
+  delete env.FIXTURE_INTERRUPT;
+  assert.equal(invoke('project-preview',request).recovery.action,'resume');
+  const result = invoke('project-setup',request);
+  assert.equal(result.flavor,'general');
+  assert.equal(invoke('project-setup',{...request,operation_id:result.operation_id}).replayed,true);
+  assert.deepEqual(data(home,marker).projects.pipeline,reservation);
+  fs.renameSync(checkout,checkout+'-away');
+  assert.throws(() => invoke('project-preview',request),/skill-tree-director-maintenance.json.*Restore.*pipeline/);
+  fs.renameSync(checkout+'-away',checkout);
+  const state = path.join(target,'.skill-tree/documents/future.json');
+  fs.renameSync(state,state+'.saved');
+  assert.throws(() => invoke('project-preview',request),/Missing queue.*skill-tree-runtime.json.*future.json/);
+  fs.writeFileSync(state,'{"schema":2}');
+  assert.throws(() => invoke('project-preview',request),/Unsupported schema.*skill-tree-runtime.json.*future.json/);
+  fs.renameSync(state+'.saved',state);
+  const locator = '.git/skill-tree-runtime.json';
+  const saved = fs.readFileSync(path.join(target,locator));
+  fs.writeFileSync(path.join(target,locator),JSON.stringify({...data(target,locator),queue_id:'Q-'+randomUUID()}));
+  assert.throws(() => invoke('project-preview',request),/skill-tree-runtime.json.*future.json.*Restore/);
+  fs.writeFileSync(path.join(target,locator),saved);
+  assert.equal(invoke('project-menu',{}).projects.filter(p => p.id==='pipeline').length,1);
+});
+
+test('Director removal needs the reviewed scope and preserves other owners across retry', t => {
+  const {home,base,env,init,commit,git,invoke,data} = installedWorkspace(t, composed => {
+    // Interrupt only after durable registry publication.
+    const checkpoint = "        retire_maintenance(root, plan, maintenance)";
+    inject(composed,'director-project-setup.py',checkpoint,
+      "        if os.getenv('FIXTURE_REMOVE_STOP'):\n            raise ValueError('injected removal stop')\n"+checkpoint);
+  },'claude-code');
+  const target = path.join(base,'pipeline');
+  init(target,'develop');
+  fs.writeFileSync(path.join(target,'package.json'),'{}');
+  commit(target);
+  const choice = {name:'pipeline',kind:'existing',path:target,flavor:'general'};
+  fs.mkdirSync(path.join(target,'.claude'));
+  const config = path.join(target,'.claude/settings.json');
+  fs.writeFileSync(config,'{}');
+  const setup = invoke('project-setup',choice);
+  const other = invoke('project-setup',{name:'neighbor',kind:'new'});
+  const relative = '.skill-tree/artifacts/director/projects/';
+  const neighbor = path.join(home,relative,'neighbor.json');
+  const untouched = fs.readFileSync(neighbor);
+  const profile = path.join(target,'.skill-tree/installation/profile.json');
+  const runtime = path.join(target,'.git/skill-tree-runtime.json');
+  const receipt = path.join(home,relative,'pipeline.json');
+  const registry = path.join(home,'.skill-tree/director/registry.json');
+  const bindings = path.join(home,'.skill-tree/artifacts/director/local-bindings.json');
+  const checkout = setup.maintenance.project_checkout;
+  const branch = 'refs/heads/'+setup.maintenance.branch;
+  const source = setup.maintenance.checkout;
+  const ref = () => git(source,'for-each-ref','--format=%(refname)',branch);
+  const remove = options => invoke('project-remove',{name:'pipeline',...options});
+  const confirm = p => ({confirm:true,expected_preview_sha256:p.preview_sha256,cleanup_installation:p.cleanup_installation});
+  const snapshot = () => [receipt,neighbor,registry,bindings,profile,runtime].map(file => fs.readFileSync(file));
+  const agents = Object.keys(data(target,'.skill-tree/installation/profile.json').agents);
+  assert.ok(agents.length);
+  const before = snapshot();
+  const keep = remove({});
+  assert.equal(keep.queue_id,setup.queue_id);
+  assert.equal(keep.checkout,target);
+  assert.equal(keep.cleanup_installation,false);
+  assert.equal(keep.maintenance.branch,setup.maintenance.branch);
+  const clean = remove({cleanup_installation:true});
+  assert.notEqual(keep.preview_sha256,clean.preview_sha256);
+  assert.throws(() => remove({expected_preview_sha256:clean.preview_sha256}),/confirm/);
+  assert.throws(() => remove({...confirm(keep),cleanup_installation:true}),/preview/);
+  const local = path.join(checkout,'local-edit');
+  fs.writeFileSync(local,'keep');
+  assert.throws(() => remove(confirm(clean)),/modified/);
+  fs.unlinkSync(local);
+  const baseCommit = git(checkout,'rev-parse','HEAD');
+  git(checkout,'-c','user.name=Fixture','-c','user.email=fixture@invalid.test','commit','-qm','Unmerged','--allow-empty');
+  assert.throws(() => remove(confirm(clean)),/unmerged/);
+  git(checkout,'update-ref',branch,baseCommit,git(checkout,'rev-parse','HEAD'));
+  const registered = fs.readFileSync(registry);
+  const shared = JSON.parse(registered);
+  shared.areas.alias = {...shared.areas.pipeline,id:'alias'};
+  fs.writeFileSync(registry,JSON.stringify(shared));
+  assert.throws(() => remove(confirm(clean)),/shared ownership/);
+  delete shared.areas.alias;
+  shared.revision++;
+  fs.writeFileSync(registry,JSON.stringify(shared));
+  assert.throws(() => remove(confirm(clean)),/changed.*preview/);
+  fs.writeFileSync(registry,registered);
+  const edited = path.join(target,'.skill-tree/documents/future.md');
+  const original = fs.readFileSync(edited);
+  fs.appendFileSync(edited,'\nPending work\n');
+  assert.throws(() => remove(confirm(clean)),/changed|modified|queue|installation/i);
+  fs.writeFileSync(edited,original);
+  const run = path.join(home,'.skill-tree/director/runs/dr-'+randomUUID()+'.json');
+  fs.mkdirSync(path.dirname(run),{recursive:true});
+  fs.writeFileSync(run,JSON.stringify({phase:'running',assignments:[{area_id:'pipeline'}]}));
+  assert.throws(() => remove(confirm(clean)),/active/);
+  fs.unlinkSync(run);
+  assert.deepEqual(snapshot(),before);
+  assert.equal(ref(),branch);
+  env.FIXTURE_REMOVE_STOP = '1';
+  assert.throws(() => remove(confirm(clean)),/injected removal stop/);
+  delete env.FIXTURE_REMOVE_STOP;
+  assert.throws(() => invoke('project-setup',choice),/removal/);
+  assert.throws(() => invoke('project-setup',{...choice,name:'replacement'}),/removal/);
+  const newcomer = invoke('project-setup',{name:'newcomer',kind:'new'});
+  const newlyRegistered = fs.readFileSync(path.join(home,relative,'newcomer.json'));
+  const interruptedRevision = JSON.parse(fs.readFileSync(registry)).revision;
+  assert.equal(interruptedRevision,keep.revision+2);
+  const extra = path.join(base,'second-checkout');
+  git(target,'worktree','add','--detach',extra,'HEAD');
+  assert.throws(() => remove(confirm(clean)),/exclusive/);
+  assert.equal(data(target,'.git/skill-tree-runtime.json').queue_id,setup.queue_id);
+  git(target,'worktree','remove',extra);
+  assert.equal(remove(confirm(clean)).status,'removed');
+  assert.equal(fs.readFileSync(config,'utf8'),'{}');
+  assert.ok(agents.every(file => !fs.existsSync(path.join(target,file))));
+  assert.equal(ref(),'');
+  for (const file of [checkout,receipt,profile,runtime,path.join(home,'.skill-tree/artifacts/director/project-preparation/pipeline.json')])
+    assert.equal(fs.existsSync(file),false,file);
+  assert.equal(data(home,'sources/skill-tree/.git/skill-tree-director-maintenance.json').projects.pipeline,undefined);
+  assert.equal(JSON.parse(fs.readFileSync(bindings)).queues[setup.queue_id],undefined);
+  assert.equal(JSON.parse(fs.readFileSync(registry)).revision,interruptedRevision);
+  assert.deepEqual(fs.readFileSync(path.join(home,relative,'newcomer.json')),newlyRegistered);
+  assert.equal(data(newcomer.checkout,'.git/skill-tree-runtime.json').queue_id,newcomer.queue_id);
+  assert.deepEqual(fs.readFileSync(neighbor),untouched);
+  assert.equal(fs.readFileSync(path.join(target,'package.json'),'utf8'),'{}');
+  const fresh = invoke('project-setup',choice);
+  assert.notEqual(fresh.queue_id,setup.queue_id);
+  assert.equal(remove(confirm(clean)).replayed,true);
+  assert.equal(data(target,'.git/skill-tree-runtime.json').queue_id,fresh.queue_id);
+  const detach = remove({});
+  const saved = fs.readFileSync(profile);
+  assert.equal(remove(confirm(detach)).status,'removed');
+  assert.deepEqual(fs.readFileSync(profile),saved);
+  assert.equal(data(target,'.git/skill-tree-runtime.json').queue_id,fresh.queue_id);
+  assert.equal(invoke('project-setup',choice).queue_id,fresh.queue_id);
+  assert.throws(() => remove({cleanup_installation:true}),/exclusive/);
+  assert.deepEqual(fs.readFileSync(neighbor),untouched);
+  assert.equal(data(other.checkout,'.git/skill-tree-runtime.json').queue_id,other.queue_id);
 });

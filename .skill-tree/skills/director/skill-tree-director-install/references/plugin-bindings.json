@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "64ecbbe6275b59f40abcad7d1d88d4feae494e548e5a65562c852e0e4adad059",
+  "identity": "0d4228474fc9cc2175d47f859aea8f7bf953ca4424cef1ec175ba4eb1f24921e",
   "operation": "skill-tree-director-install",
   "operations": {
     "skill-tree-2d": {
@@ -3844,7 +3844,7 @@
     "references/decision-governance.md": "c6017e08eea80d63fd7a416887fe01638f9b3a4fca546d1d1f2fffecc183ea13",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/director-capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
-    "references/director-workflow.md": "7619b54fb184c57c505c51c6024700f1b5c85cc8ce381611c22cf6148dc2be96",
+    "references/director-workflow.md": "c3463066c6aca3441f6e7abecea01c353b70eff17e1b5bf61dce7eaea383db77",
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
     "references/future-workflow.md": "826c37ef0ee73394fc0fa9be4863cbf8522f1fcaf55e826d7e407ac2f3f90da5",
     "references/history-retention.md": "e1d3c3f0a876441b6fbfecaf4394ae6216cf735905205ee5549a0846fb72aedb",
@@ -3879,7 +3879,7 @@
     "scripts/runtime/common/scripts/director-plans.py": "3e07cfe81d1bb472af4c6e40a4c269e9608df834de0944845eddfbac3b042b18",
     "scripts/runtime/common/scripts/director-questions.py": "f10e8d3fb1830bb5a3289148aa94067574e257676a77fc349eafa9a2f8696b34",
     "scripts/runtime/common/scripts/director-run.py": "ba86e49fe21dfafb5b50a3d51a2116f2bb7c03e6bf63eebdbc2d7882c2ebddaf",
-    "scripts/runtime/common/scripts/director-state.py": "de0019c316b7a43981d6f0748d5779a568df889122c45263ab3930ee57428a4a",
+    "scripts/runtime/common/scripts/director-state.py": "0b77b6bbc1b8d7cb2bf27cdc6fa6f0f969b74b86bef693d7ddce16b392d83660",
     "scripts/runtime/common/scripts/narrative-state.py": "ad6618d06fc1b2cac79694a64ff5733bdd03a330e0714851e04e185d108c1388",
     "scripts/runtime/common/scripts/parallel-preview.py": "de4214cc5966cf222a69519d98c176d3abf3da30de27da896331177997fa2842",
     "scripts/runtime/common/scripts/plugin-invocation.py": "b857d8b2ebfdf1ea7d3fe693a5b92af47f0486dcf34b9d63e7c431353a410ada",

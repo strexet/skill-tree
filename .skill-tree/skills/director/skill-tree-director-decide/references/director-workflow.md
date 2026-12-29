@@ -116,6 +116,16 @@ Open the selected workspace and invoke `skill-tree-director`. Use the installed 
 
 For new project maintenance work, use a short descriptive project name. For an opaque project ID, pass a readable `maintenance_subject` in preview and setup. For example, `"maintenance_subject":"payments"` selects `maintenance/repair-payments-workflows`. Repeated setup must preserve the registered branch. For directed implementation, select the change category and describe the actual correction or feature in `branch`, for example `bugfix/restore-login`. Never use a host namespace or task identifier.
 
+For a Unity game, select the folder that contains `ProjectSettings/ProjectVersion.txt` and the supported editor version. Both `project-preview` and `project-setup` use the installed composer to validate the Unity inputs before reserving a project. For a standalone UPM package, choose `general`. Reuse the requested name after a rejected preview or setup.
+
+After a setup failure, run `project-preview` for the same project name and checkout. The recovery details identify the preparation journal and maintenance checkout. Repeat a matching request with `project-setup`. To confirm a corrected flavor for a verified empty attempt, submit the corrected setup request with a fresh operation ID. Restore a missing maintenance worktree from the registered branch. If the Git runtime binding and the Core queue disagree, verify both files and restore the matching pair before setup. Preserve local changes and partial installations for inspection.
+
+## Remove a project registration
+
+Run `project-remove` through the installed Setup entry with `{"name":"pipeline"}`. Review the checkout, queue ID, revision, receipt paths, maintenance worktree and branch. The default action preserves the product installation. Request a separate preview with `"cleanup_installation":true` to include the listed package files and the Git runtime binding. Cleanup requires an unchanged, exclusive installation created during registration. Keep pre-existing installations and local configuration.
+
+Submit the same request with `"confirm":true` and `"expected_preview_sha256"` set to the approved digest. Resolve active assignments and local changes first. After an interruption, repeat the exact confirmed request. Director retains the removal receipt and the setup history. A completed request can replay after the name returns to service.
+
 ## Preview first-time setup
 
 Use `setup-preview <absolute-director-root> --input <request.json>` with a `workspace` object to review first-time setup. The request contains a portable `director_id`, a workspace `kind` of `new` or `existing`, an explicitly selected `source`, and the selected `areas`. A source names an absolute local Skill Tree source `checkout` and a local `revision`. The source checkout must already match the selected revision and contain the exact committed package inputs. The coordinator selects the Director flavor.

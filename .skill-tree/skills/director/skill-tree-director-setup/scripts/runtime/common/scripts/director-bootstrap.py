@@ -349,6 +349,30 @@ try {
 """
 
 
+def validate_unity_root(root, source):
+    """Use the installed composer's exact input, version and package rules without installing."""
+    version = 'ProjectSettings/ProjectVersion.txt'
+    D._require(root.is_dir(), f'Unity root requires {version}. Choose general for a standalone UPM package.')
+    probe = """
+const [library, source, root] = process.argv.slice(1);
+try {
+  require(library).resolveProfile(source, root, 'unity');
+} catch (error) {
+  process.stderr.write(error.message);
+  process.exitCode = 2;
+}
+"""
+    result = subprocess.run(
+        ['node', '-e', probe, str(Path(__file__).resolve().parents[2]/'lib/composer.js'), str(source), str(root)],
+        capture_output=True, text=True, timeout=120,
+        env={key: value for key, value in os.environ.items() if key not in {'NODE_OPTIONS', 'NODE_PATH'}})
+    if result.returncode:
+        reason = result.stderr.strip()
+        if version in reason:
+            reason += '. Choose general for a standalone UPM package.'
+        raise D.DirectorError(reason or 'Unable to verify Unity project inputs')
+
+
 def installation(root, item, source, baseline, *, apply):
     library = Path(__file__).resolve().parents[2]/'lib'
     env = {key: value for key, value in os.environ.items() if key not in {'NODE_OPTIONS', 'NODE_PATH'}}
