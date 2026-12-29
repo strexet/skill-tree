@@ -20,7 +20,7 @@
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/decision-orchestration.py": "1747a973d44c4e716a48fed68bc5ebad6ab6c2facd037770eabb57c409f225e0",
     "scripts/parallel-preview.py": "de4214cc5966cf222a69519d98c176d3abf3da30de27da896331177997fa2842",
-    "scripts/run-workspaces.py": "12eafab07e67dff8c65d7fb490370c839418b34e9f6f486db853ad9d2f8ce215",
+    "scripts/run-workspaces.py": "c45207c84ff30e4c22304b85fea42f36b7b4ad5b53264c1837ae977912c78884",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/whats-next.py": "4c13e2dd796ac5682bd42e555d6d2023c658aaa214bd126f36924b13934232df",
     "scripts/workflow-state.py": "5a038dc082c8da31255645e3016ad5ceb72cd8a16f4bea9a3b076cf31fca41f9"

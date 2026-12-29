@@ -4379,14 +4379,123 @@ def overlay_receipt(head):
     return '.skill-tree/history/profile-overlays/'+head+'.json'
 
 
+def incoming_documents(preparation):
+    return {p for p in preparation['incoming']
+            if re.fullmatch(r'\.skill-tree/documents/[A-Za-z0-9][A-Za-z0-9_.-]*\.md', p)
+            and Path(p).name.lower() != 'future.md'}
+
+
+def document_changes(root, preparation):
+    candidates = incoming_documents(preparation)
+    if not candidates:
+        return {}
+    dirty = ws.local_git_paths(root, 'diff', '--name-only', '--no-renames', '-z', '--')
+    plans = {}
+    for name in sorted(candidates & dirty):
+        path = _profile_path(root, name)
+        reason = 'Incoming path has a tracked worktree collision: ' + name
+        if (not path.is_file() or path.stat().st_nlink != 1
+                or stat.S_IMODE(path.stat().st_mode) != 0o644
+                or ws.local_git(root, 'diff', '--cached', '--quiet', '--', name, accepted=(0, 1)).returncode):
+            raise ReviewError(reason)
+        conversion = ws.local_git_text(root, 'config', '--get', '--default=false', 'core.autocrlf')
+        if conversion.lower() not in ('false', 'input', '0', 'off', 'no'):
+            raise ReviewError(reason)
+        for source in ((), ('--source=' + preparation['source_head'],)):
+            attrs = ws.local_git(root, 'check-attr', *source, '-z', 'filter', 'working-tree-encoding',
+                                 'eol', 'ident', 'crlf', '--', name).stdout.split(b'\0')[2::3]
+            if any(value not in (b'unspecified', b'unset') for value in attrs):
+                raise ReviewError(reason)
+        local = _regular_input(path, name, 4 * 1024 * 1024)
+        versions = []
+        for ref in ('target_head', 'source_head'):
+            head = preparation[ref]
+            entry = ws.local_git_text(root, 'ls-tree', '-l', head, '--', name)
+            if not entry.startswith('100644 blob ') or int(entry.split()[3]) > 4 * 1024 * 1024:
+                raise ReviewError(reason)
+            versions.append(ws.local_git(root, 'show', head + ':' + name).stdout)
+        base, incoming = versions
+        for data in (local, base, incoming):
+            if data is None or b'\0' in data or re.search(rb'^(?:<{7}|>{7}|={7}$)', data, re.M):
+                raise ReviewError(reason)
+            data.decode('utf-8')
+        if local == base:
+            continue
+        merged = ws.merge_document_bytes(root, local, base, incoming)
+        if merged is None:
+            raise ReviewError(reason)
+        plans[path] = (local, base, incoming, merged, stat.S_IMODE(path.stat().st_mode))
+    return plans
+
+
+def replace_document(root, path, expected, content, mode):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
+        temporary = Path(file.name)
+        try:
+            file.write(content)
+            file.flush()
+            os.fchmod(file.fileno(), mode)
+            os.fsync(file.fileno())
+            if (_profile_input(root, path.relative_to(root).as_posix()) != expected
+                    or path.stat().st_nlink != 1 or stat.S_IMODE(path.stat().st_mode) != mode):
+                raise ReviewError('Document changed during synchronization: ' + path.name)
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+@contextmanager
+def document_checkout_overlay(root, preparation, plans):
+    if not plans:
+        yield
+        return
+    git_dir = ws.local_git_text(root, 'rev-parse', '--absolute-git-dir')
+    backup = Path(tempfile.mkdtemp(prefix='skill-tree-documents-', dir=git_dir))
+    swapped = []
+    try:
+        for path, (local, *_) in plans.items():
+            with (backup / path.name).open('xb') as copy:
+                copy.write(local)
+                copy.flush()
+                os.fsync(copy.fileno())
+        for path, (local, base, _, _, mode) in plans.items():
+            replace_document(root, path, local, base, mode)
+            swapped.append(path)
+        yield
+    finally:
+        try:
+            observed = ws.local_git_text(root, 'rev-parse', '--verify', preparation['target_ref'])
+            if observed not in (preparation['target_head'], preparation['source_head']):
+                raise ReviewError('Target moved during document synchronization')
+            failures = []
+            for path in reversed(swapped):
+                local, base, incoming, merged, mode = plans[path]
+                try:
+                    if observed == preparation['target_head']:
+                        replace_document(root, path, base, local, mode)
+                    else:
+                        replace_document(root, path, incoming, merged, mode)
+                except (ValueError, OSError) as exc:
+                    failures.append(exc)
+            if failures:
+                raise failures[0]
+        except (ValueError, OSError, ws.RunError) as error:
+            raise ReviewError('Inspect concurrent document changes. Originals retained at ' + str(backup)) from error
+        for path in plans:
+            (backup / path.name).unlink(missing_ok=True)
+        backup.rmdir()
+
+
 @contextmanager
 def protected_overlays(store, workflow, preparation):
     from contextlib import ExitStack
     root=store.root
     before,after=preparation['target_head'],preparation['source_head']
     with ExitStack() as cleanup, ExitStack() as stack:
-        if NAVIGATION_PATH in preparation['incoming']:
+        plans = document_changes(root, preparation)
+        if NAVIGATION_PATH in preparation['incoming'] or plans:
             stack.enter_context(navigation_checkout_overlay(store,workflow,preparation))
+        stack.enter_context(document_checkout_overlay(root, preparation, plans))
         if PROFILE_PATH not in preparation['incoming']:
             yield
             return
@@ -4452,7 +4561,8 @@ def restore_observed_overlay(store, carrier, result):
 
 
 def apply_checked_out_target(root, worktree, writer, preparation):
-    if (not any(p in preparation['incoming'] for p in (NAVIGATION_PATH,PROFILE_PATH)) or ws.canonical(root) != worktree
+    if (not (incoming_documents(preparation) or {NAVIGATION_PATH, PROFILE_PATH}.intersection(preparation['incoming']))
+            or ws.canonical(root) != worktree
             or not (worktree/'.skill-tree/documents/future.md').is_file()):
         ws.run_local_merge(worktree, writer, preparation, fast_forward=True)
         return

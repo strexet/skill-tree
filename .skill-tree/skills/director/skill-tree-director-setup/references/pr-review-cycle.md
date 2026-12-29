@@ -284,3 +284,7 @@ For a deleted intermediate target with pending local synchronization, supply `su
 ### GitHub transport recovery
 
 For SSH public key denial, check repository access with the authorized key in a scoped SSH agent. For a provider host mismatch, compare the remote and repository with the provider. OpenSSH alias verification requires normal SSH configuration. Per-command transport overrides can prevent alias inspection. Leave global settings unchanged. Refresh preflight and inspect the existing PR and refs before retrying confirmation. Keep review and merge on hold while the PR base differs from the verified branch.
+
+### Local documentation during target synchronization
+
+The protected canonical fast-forward checks incoming unstaged Markdown edits directly under `.skill-tree/documents/`. The queue stays outside reconciliation. Only plain tracked text with compatible modes and a clean three-way merge qualifies. Git updates the index to the approved target. Local edits remain unstaged. Verified navigation rebuilds after document restoration. Staged edits, unsafe files and overlaps require inspection. A concurrent change can leave original copies under the reported private Git directory. Compare the originals, current working files and target before resuming observation of the same merge.

@@ -3380,6 +3380,18 @@ def local_unchanged_file(root, relative):
     return current == indexed
 
 
+def merge_document_bytes(root, local, base, incoming):
+    """Check a three-way text merge without writing Git objects, index or tracked files."""
+    with tempfile.TemporaryDirectory() as folder:
+        paths = []
+        for name, content in [('local', local), ('base', base), ('incoming', incoming)]:
+            path = Path(folder) / name
+            path.write_bytes(content)
+            paths.append(path)
+        result = local_git(root, 'merge-file', '-p', '--', *paths, accepted=range(128))
+        return result.stdout if result.returncode == 0 else None
+
+
 def local_incoming(root, target_head, source_head):
     return local_git_paths(root, 'diff', '--name-only', '--no-renames', '-z', target_head, source_head, '--')
 
