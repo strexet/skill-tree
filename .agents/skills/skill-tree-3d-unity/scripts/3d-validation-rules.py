@@ -428,3 +428,120 @@ def object_properties(root, request, objects, workshop):
 
 
 OBJECT_OPERATIONS['properties'] = object_properties
+
+
+def box_interval(start, end, extent):
+    """Clip relative linear motion by six slabs and maximize the minimum face distance."""
+    from itertools import combinations
+    lo, hi = 0., 1.
+    planes = []
+    for a, b, half in zip(start, end, extent):
+        for sign in (-1, 1):
+            c, m = half+sign*a, sign*(b-a)
+            planes.append((c, m))
+            if m > 0:
+                lo = max(lo, -c/m)
+            elif m < 0:
+                hi = min(hi, -c/m)
+            elif c < 0:
+                return None
+    if hi < lo:
+        return None
+    knots = [lo, hi]
+    for (a, m), (b, n) in combinations(planes, 2):
+        if m != n:
+            t = (b-a)/(m-n)
+            if lo < t < hi:
+                knots.append(t)
+    return lo, hi, max(0., max(min(c+m*t for c, m in planes) for t in knots))
+
+
+def sweep(root, job, objects, workshop):
+    from itertools import combinations
+    import json
+    require = workshop.require
+    objects.pinned(root, job.get('scene'), 'evaluated scene')
+    capture = json.loads(objects.pinned(root, job.get('capture'), 'capture').read_bytes())
+    require(isinstance(capture, dict) and capture.get('scene') == job['scene'], 'Refresh stale scene evaluation')
+    begin, end = objects.vector(capture.get('interval'), 2, 'seconds')
+    tolerance, = objects.vector([job.get('tolerance')], 1, 'contact tolerance')
+    bodies, frames = capture.get('bodies'), capture.get('samples')
+    require(end > begin and tolerance >= 0 and isinstance(bodies, dict) and len(bodies) >= 2
+            and all(objects.text(k) and isinstance(v, dict) for k, v in bodies.items())
+            and isinstance(frames, list) and type(capture.get('loop')) is bool, 'Declare evaluated participants and time')
+    support = set()
+    require(isinstance(job.get('support', []), list), 'List support pairs')
+    for pair in job.get('support', []):
+        require(objects.names(pair) <= bodies.keys() and len(pair) == 2, 'Name both support participants')
+        support.add(tuple(sorted(pair)))
+    gaps, hits, contacts = [], [], []
+    sizes = {}
+    for key, body in bodies.items():
+        if body.get('shape') != 'box':
+            gaps.append(dict(interval=[begin, end], body=key, reason='unsupported-shape'))
+        else:
+            sizes[key] = objects.vector(body.get('half'), 3, 'half extents')
+            require(min(sizes[key]) > 0, 'Use positive half extents')
+    previous = None
+    for frame in frames:
+        require(isinstance(frame, dict) and isinstance(frame.get('centers'), dict), 'Supply world centers')
+        t, = objects.vector([frame.get('time')], 1, 'sample time')
+        require(begin <= t <= end and (previous is None or t > previous), 'Order samples within the interval')
+        previous = t
+        for key, point in frame['centers'].items():
+            require(key in bodies, 'Unknown participant')
+            objects.vector(point, 3, 'center')
+    if not frames or frames[0]['time'] > begin:
+        gaps.append(dict(interval=[begin, frames[0]['time'] if frames else end], reason='start'))
+    if frames and frames[-1]['time'] < end:
+        gaps.append(dict(interval=[frames[-1]['time'], end], reason='end'))
+    if capture['loop'] and frames and frames[0]['centers'] != frames[-1]['centers']:
+        gaps.append(dict(interval=[end, end], reason='open-loop'))
+    for left, right in zip(frames, frames[1:]):
+        t, u = left['time'], right['time']
+        if left.get('error') is None or left.get('gap'):
+            gaps.append(dict(interval=[t, u], reason='missing-bound'))
+            continue
+        error, = objects.vector([left['error']], 1, 'chord deviation')
+        require(error >= 0, 'Use nonnegative error')
+        margin = 2*error
+        for pair in combinations(sorted(sizes), 2):
+            a, b = pair
+            if any(k not in f['centers'] for k in pair for f in (left, right)):
+                gaps.append(dict(interval=[t, u], pair=pair, reason='missing-center'))
+                continue
+            start, finish = [[x-y for x, y in zip(f['centers'][a], f['centers'][b])] for f in (left, right)]
+            half = [x+y for x, y in zip(sizes[a], sizes[b])]
+            outer = box_interval(start, finish, [h+margin for h in half])
+            if not outer:
+                continue
+            inner = box_interval(start, finish, [h-margin for h in half])
+            if margin and (not inner or inner[2] <= tolerance):
+                gaps.append(dict(interval=[t, u], pair=pair, reason='refine'))
+                continue
+            lo, hi, peak = outer
+            first, last = t+lo*(u-t), t+hi*(u-t)
+            event = dict(pair=pair, first=first, last=last, duration=last-first, depth=peak-margin,
+                         depthError=margin, firstUpper=t+inner[0]*(u-t), lastLower=t+inner[1]*(u-t))
+            if peak-margin > tolerance:
+                hits.append(event)
+            else:
+                contacts.append(dict(event, permitted=pair in support))
+    merged = []
+    for hit in sorted(hits, key=lambda event: (event['pair'], event['first'])):
+        if (merged and hit['pair'] == merged[-1]['pair'] and hit['first'] == merged[-1]['last']
+                and hit['depthError'] == merged[-1]['depthError'] == 0):
+            prior = merged[-1]
+            prior.update(last=hit['last'], lastLower=hit['last'], duration=hit['last']-prior['first'],
+                         depth=max(hit['depth'], prior['depth']))
+        else:
+            merged.append(hit)
+    hits = sorted(merged, key=lambda event: event['first'])
+    status = ('collision' if hits else 'unverified' if gaps else
+              'contact' if any(not c['permitted'] for c in contacts) else 'clear')
+    return dict(status=status, scene=job['scene'], capture=job['capture'], units=['s', 'm'],
+                interval=[begin, end], hits=hits, contacts=contacts, gaps=gaps, tolerance=tolerance,
+                complete=not gaps, promoted=False)
+
+
+OBJECT_OPERATIONS['sweep'] = sweep

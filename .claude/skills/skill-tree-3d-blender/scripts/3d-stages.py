@@ -53,7 +53,7 @@ SURFACE_REVIEW = {"blockout", "detail", "motion"}
 VIEW_NAMES = ("front", "side", "top")
 SYMMETRY_STAGES = {"references", "clay", "blockout", "detail"}
 NEUTRAL_POSES = {"humanoid-t", "humanoid-arms-down", "quadruped-square", "species-neutral", "object-neutral"}
-COMMANDS = ("objects", "init", "inspect", "next", "begin", "submit", "review", "approve",
+COMMANDS = ("model-job", "route-references", "compare-references", "reference-pack", "batch-preview", "renders", "compare", "project", "movement", "objects", "init", "inspect", "next", "begin", "submit", "review", "approve",
             "repair", "reconcile", "revise", "rules", "style", "provider-handoff", *sorted(providers.ACTIONS))
 
 
@@ -113,6 +113,78 @@ def symmetry_scope(root, request, plan, new_run):
     return scope
 
 
+def motion_sources(root, asset, scope, fixture):
+    """Rebuild the approved motion input independently of neutral model references."""
+    from fractions import Fraction
+    requirements = scope["requirements"]
+    contracts = requirements.get("motion-contracts")
+    source_pin = scope["inputs"].get("motion-sources")
+    if fixture and contracts is None and source_pin is None:
+        return None
+    require(isinstance(contracts, dict) and contracts.keys() == requirements["clips"].keys() and source_pin,
+            "Specify a motion contract and pinned sources for every clip")
+    records = read_pin(root, source_pin, "motion-sources").get("clips")
+    require(isinstance(records, dict) and records.keys() == contracts.keys(), "Match the planned motion clips")
+    result = {}
+    for clip, contract in contracts.items():
+        link = records[clip]
+        require(isinstance(link, dict) and isinstance(contract, dict)
+                and all(require_id(contract.get(key)) for key in ("subject", "state")),
+                "Identify the subject and state for each motion clip")
+        if contract.get("route") == "import":
+            require(set(contract) == {"route", "subject", "state"}
+                    and set(link) == {"source", "take", "provenance", "limitations"}
+                    and all(isinstance(link[k], str) and link[k].strip() for k in ("take", "provenance", "limitations")),
+                    "Describe the imported take, provenance and evidence limits")
+            load_pins(root, {"imported-clip": link["source"]})
+            result[clip] = dict(contract, **link, asset=asset, clip=clip)
+            continue
+        if "travel-m" in contract:
+            travel = contract["travel-m"]
+            require(isinstance(travel, list) and len(travel) == 2 and
+                    all(type(x) in (float, int) and isfinite(x) and abs(x) < 1e9 for x in travel),
+                    "Specify constant tracked displacement in ground XZ metres")
+        require(set(contract) - {"travel-m"} == {"route", "subject", "state", "views", "limbs"}
+                and contract["route"] == "animate"
+                and set(link) == {"job", "manifest", "approval"} | (set() if fixture else {"host"}),
+                "Use the reviewed Animate phase manifest or identify an imported clip")
+        job = read_pin(root, link["job"], "phase-job")
+        manifest = read_pin(root, link["manifest"], "phase-manifest")
+        approval = read_pin(root, link["approval"], "phase-approval")
+        require(approval.get("kind") == "motion-approval" and approval.get("answer") == "accept"
+                and approval.get("origin") == ("fixture" if fixture else "owner")
+                and approval.get("manifest") == link["manifest"]
+                and (fixture or isinstance(approval.get("quote"), str) and approval["quote"].strip()),
+                "Obtain the owner decision for the exact phase manifest")
+        if not fixture:
+            host = read_pin(root, link["host"], "phase-host")
+            require(require_id(approval.get("reference")) and host == dict(
+                schema=1, origin="skill-tree-host", approval=link["approval"], asset=asset, clip=clip,
+                manifest=link["manifest"], reference=approval["reference"]),
+                "Verify the independent host receipt for the approved motion revision")
+        require(job.get("action") == "phases" and job.get("step") == "manifest",
+                "Only reopen reviewed phases during motion planning")
+        for name in ("2d-workflow", "2d-animation", "2d-brief", "2d-provider"):
+            require(source.with_name(name + ".py").is_file(), f"Restore {name}.py in the installed 3D operation")
+        workflow = reference_resource("2d-workflow")
+        with workflow.image_operation():
+            current = workflow.load_resource("2d-animation").produce(
+                root.resolve(), job, workflow.route, workflow.load_resource, workflow.sources)
+        require(digest(current) == digest(manifest), "Phase schedule or review changed")
+        views = contract["views"]
+        require(current["asset"] == asset and current["clip"] == clip and isinstance(views, list)
+                and all(require_id(v) for v in views) and len(views) == len(set(views))
+                and current["views"].keys() == set(views)
+                and all(current[k] == contract[k] for k in ("subject", "state", "limbs")),
+                "Match the planned character, state, anatomical bindings, clip and cameras")
+        if "temporal-review" in requirements:
+            span = requirements["temporal-review"]["ranges"][clip]
+            require(Fraction(current["duration"]) * Fraction(str(span["fps"])) == span["end"] - span["start"]
+                    and current["loop"] == span["loop"], "Match the clip clock and loop to the phases")
+        result[clip] = current
+    return result
+
+
 def plan_for(root, request, *, new_run=True):
     goal = request.get("goal", "delivery")
     require(goal in DEPENDENCIES, "Unknown goal stage")
@@ -150,9 +222,9 @@ def plan_for(root, request, *, new_run=True):
                 f"Visual stage requires distinct named shots: {stage}")
         requirements = row.get("requirements", {})
         require(isinstance(requirements, dict), "Stage requirements must be an object")
-        permitted = {"references": {"shot-states", "motion-phases"}, "motion": {"clips", "temporal-review", "bone-segments", "bone-length-exceptions"},
-                     "unity": {"controls", "unity-motion-review"},
-                     "blockout": {"protected-values"}, "detail": {"protected-values"}}.get(stage, set())
+        permitted = {"references": {"shot-states", "motion-phases", "garments"}, "motion": {"clips", "motion-contracts", "temporal-review", "bone-segments", "bone-length-exceptions"},
+                     "unity": {"controls", "unity-motion-review", "garment-target"},
+                     "blockout": {"protected-values", "inventory"}, "detail": {"protected-values"}}.get(stage, set())
         if stage in SURFACE_REVIEW:
             permitted.add("diagnostic-shots")
             if (new_run and not request.get("fixture", False)) or "diagnostic-shots" in requirements:
@@ -162,6 +234,12 @@ def plan_for(root, request, *, new_run=True):
         require(set(requirements) <= permitted, f"Unknown requirement for {stage}")
         if stage in {"references", "clay", "blockout", "detail", "texture"} and request.get("orthographic"):
             require(set(VIEW_NAMES) <= set(row["shots"]), "Primary orthographic coverage is missing")
+        if stage == "blockout":
+            kind = requirements.get("inventory")
+            require(kind in (None, "character", "location"), "Select a character or location inventory")
+            require(not (new_run and not request.get("fixture", False) and
+                         request.get("asset-family") in ("humanoid", "quadruped")) or kind == "character",
+                    "Plan the live character inventory before blockout")
         if stage == "references":
             states = requirements.get("shot-states", {})
             require(isinstance(states, dict) and set(states) == set(row["shots"])
@@ -194,6 +272,8 @@ def plan_for(root, request, *, new_run=True):
             if (new_run and not request.get("fixture", False)) or "temporal-review" in requirements:
                 require(stage_checks.temporal_scope_valid(temporal, clips, row["shots"]),
                         "Motion requires a frozen full clip range and left, right, underside and oblique playback")
+            if new_run or "motion-contracts" in requirements or "motion-sources" in inputs:
+                motion_sources(root, request["asset"], row, request.get("fixture", False))
         if stage == "unity":
             controls = requirements.get("controls", [])
             require(isinstance(controls, list), "Unity controls require a list")
@@ -207,6 +287,16 @@ def plan_for(root, request, *, new_run=True):
                 require(stage_checks.unity_motion_scope(scope, clips, row["shots"])
                         and all(require_id(name) for name in scope["cases"]),
                         "Unity motion requires clips, scenario ranges, diagnostic views, regions and contact policy")
+    reference = plan["references"]["requirements"]
+    unity = plan.get("unity", {}).get("requirements", {})
+    if "garments" in reference:
+        stage_checks.garment_plan(reference["garments"], workshop)
+        if "blockout" in plan:
+            require(plan["blockout"].get("requirements", {}).get("inventory") == "character",
+                    "Model the reviewed garment inventory")
+    if "garment-target" in unity:
+        require("garments" in reference, "Declare garment zones at reference review")
+        stage_checks.garment_target(unity["garment-target"], require)
     scope = symmetry_scope(root, request, plan, new_run)
     if scope is not None:
         plan = deepcopy(plan)
@@ -244,10 +334,24 @@ def stage_status(root, state, stage):
     try:
         if current["packet"].get("validation-rules") != stage_rules(root, state, stage):
             return "stale"
+        if stage == "delivery" and current["status"] == "accepted":
+            baseline = current["packet"]["inputs"].get("receiver-baseline")
+            if not baseline or current.get("observation_pins", {}).get("receiver-baseline") != baseline:
+                return "stale"
+        if stage == "export" and current["status"] == "accepted":
+            if not {"round-trip", "source", "settings", "control"} <= current.get("observation_pins", {}).keys():
+                return "stale"
         if stage == "unity":
             review = current["packet"].get("requirements", {}).get("unity-motion-review")
             if review and not stage_checks.unity_motion_scope(review, {}, current["packet"]["shots"]):
                 return "stale"
+        if stage == "motion" and ("motion-evidence" in current["packet"]
+                                  or "motion-contracts" in state["plan"][stage]["requirements"]):
+            if current["packet"].get("motion-evidence") != motion_sources(
+                    root, state["asset"], state["plan"][stage], state["fixture"]):
+                return "stale"
+        check_components(root, current)
+        verify_reference_jobs(root, slot, current["packet"], current.get("candidate", {}).get("artifacts"))
         sealed_inputs = current["packet"]["inputs"]
         if sealed_inputs:
             load_pins(root, sealed_inputs)
@@ -263,11 +367,15 @@ def stage_status(root, state, stage):
             load_pins(root, {"technical": candidate["technical"]})
             if current.get("observation_pins"):
                 load_pins(root, current["observation_pins"])
+        if (stage == "motion" and candidate and current["status"] in {"review", "accepted"}
+                and any(v.get("kind") == "motion-phases" for v in current["packet"].get("motion-evidence", {}).values())
+                and "phase-takes" not in current.get("observation_pins", {})):
+            return "stale"
         if current.get("review"):
             load_pins(root, {"review": current["review"]})
         if current.get("proof"):
             load_pins(root, current["proof"])
-    except (OSError, ValueError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return "stale"
     return current["status"]
 
@@ -290,6 +398,8 @@ def motion_handoff_hold(state, stage):
             return "Replan unfinished live motion with an asset family and current protection rules"
         if "rigs" not in plan[stage].get("requirements", {}).get("temporal-review", {}):
             return "Replan unfinished live motion with frozen temporal review coverage"
+        if "motion-contracts" not in plan[stage]["requirements"]:
+            return "Replan unfinished live motion with clip sources and decisions"
     if stage not in {"export", "unity", "delivery"}:
         return None
     motion = state["stages"].get("motion", {}).get("current")
@@ -300,6 +410,8 @@ def motion_handoff_hold(state, stage):
                 and "temporal-motion-capture" in pins
                 and "rigs" in motion["packet"].get("requirements", {}).get("temporal-review", {})):
             return "Requalify legacy live motion with current rules and temporal playback before downstream execution"
+        if "motion-evidence" not in motion["packet"]:
+            return "Requalify live motion with approved phases or explicit import provenance"
         if rule_context["asset-family"] in validation_rules.BIOLOGICAL:
             result = motion.get("rule-results", {}).get(validation_rules.LENGTH_RULE, {})
             if result.get("result") != "pass" or not {"bone-bind-lengths", "bone-lengths"} <= pins.keys():
@@ -324,6 +436,10 @@ def frontier(root, state):
             if stage == "blockout" and provider in providers.EXTERNAL_PROVIDERS:
                 step["provider"] = provider
             current = state["stages"].get(stage, {}).get("current", {})
+            if "components" in current:
+                step["components"] = {name: {"id": child["id"], "state": child.get(
+                    "provider-operation", {}).get("state", child["status"])}
+                    for name, child in current["components"].items()}
             if operation := current.get("provider-operation"):
                 step["provider_state"] = operation["state"]
                 if current.get("return-to"):
@@ -343,6 +459,11 @@ def frontier(root, state):
                     step.update(status="blocked", reason=reason)
             pending.append(step)
     return pending
+
+
+def workflow_artifacts(attempt):
+    return digest({name: pin for name, pin in attempt["candidate"]["artifacts"].items()
+                   if name != "review-input"})
 
 
 def owner_proof(root, state, stage, attempt, request):
@@ -371,20 +492,30 @@ def owner_proof(root, state, stage, attempt, request):
             and candidate["revision"] == attempt["candidate"]["revision"]
             and candidate["stage"] == APPROVAL[stage] and candidate["target"] == state["target"],
             "Approval refers to a different stage candidate")
-    sealed_artifacts = {name: pin for name, pin in attempt["candidate"]["artifacts"].items()
-                        if name != "review-input"}
-    require(candidate["components"].get("workflow-artifacts") == digest(sealed_artifacts)
+    require(candidate["components"].get("workflow-artifacts") == workflow_artifacts(attempt)
             and "workflow-artifacts" in candidate["stage_inputs"][candidate["stage"]],
             "Owner packet does not bind the exact stage artifacts")
     context = review.trusted_context(root, host["path"], host["sha256"], False, review_input["path"])
     required = {"clay": ("references",), "blockout": ("clay",), "texture": ("clay", "blockout"),
                 "unity": ("clay", "blockout", "texture")}.get(stage, ())
+    scope = review.require_scope(candidate)
+    fingerprints = review.stage_fingerprints(candidate, scope, review.input_fingerprints(candidate))
     for predecessor in required:
         require(stage_status(root, state, predecessor) == "accepted", "An approved predecessor is stale")
-        previous = state["stages"][predecessor]["current"]["owner"]
-        require(any(row.get("stage") == APPROVAL[predecessor] and
-                    all(row.get(key) == previous[key] for key in ("packet_digest", "stage_fingerprint"))
-                    for row in context.get("previous", [])), "Host history does not match the accepted graph predecessor")
+        accepted = state["stages"][predecessor]["current"]
+        previous = accepted["owner"]
+        rows = [row for row in context.get("previous", []) if row.get("stage") == APPROVAL[predecessor]
+                and row.get("status") == "accepted" and row.get("asset_id") == state["asset"]
+                and row.get("scope_digest") == scope]
+        matches = [row for row in rows if all(row.get(key) == previous[key]
+                                             for key in ("packet_digest", "stage_fingerprint"))]
+        require(len(matches) == 1, "Host history does not match the accepted graph predecessor")
+        artifacts = workflow_artifacts(accepted)
+        require(matches[0].get("workflow_artifacts", artifacts) == artifacts,
+                "Host history differs from the accepted stage artifacts")
+        matches[0]["workflow_artifacts"] = artifacts
+        require(review.accepted_stage(context, candidate, scope, APPROVAL[predecessor], fingerprints)
+                is matches[0], "Approved predecessor inputs changed or history is ambiguous")
     proof = review.transition(root, doc, context, False)
     require(proof["status"] == "owner-decision-verified", proof.get("reason", "Owner approval remains open"))
     return proof, pins
@@ -460,6 +591,58 @@ def freeze_reference_style(root, state, intent, previous=None):
     return {**snapshot, "digest": digest(snapshot)}
 
 
+def phase_takes(root, attempt, artifacts, observations, fixture):
+    packet = attempt["packet"]
+    schedules = {k: v for k, v in packet["motion-evidence"].items() if v.get("kind") == "motion-phases"}
+    pin = observations.get("phase-takes")
+    record = read_pin(root, pin, "phase-takes")
+    require(record.get("kind") == "phase-takes" and record.get("attempt") == attempt["id"]
+            and record.get("clip") == artifacts["clip"] and isinstance(record.get("clips"), dict)
+            and record["clips"].keys() == schedules.keys()
+            and record.get("origin") == ("fixture" if fixture else "blender"),
+            "Bind both phase takes to the current motion candidate")
+    requires = packet["requirements"]
+    compare = reference_resource("2d-playback").compare_phase_takes
+    for name, schedule in schedules.items():
+        evidence = record["clips"][name]
+        require(isinstance(evidence, dict) and isinstance(evidence.get("takes"), dict),
+                "Provide the recorded native takes for each phase schedule")
+        takes = evidence["takes"]
+        for stage, key in (("authored", "blend"), ("baked", "baked-blend")):
+            source = artifacts.get(key)
+            if (not source or not source["path"].lower().endswith(".blend")
+                    or not isinstance(takes.get(stage), dict) or takes[stage].get("source") != source
+                    or stage == "baked" and source["sha256"] == artifacts["blend"]["sha256"]):
+                return dict(clip=name, stage=stage, view="all", interval=["0", "0"], reason="missing-take")
+        span = requires.get("temporal-review", {}).get("ranges", {}).get(name)
+        travel = requires["motion-contracts"][name].get("travel-m")
+        finding = compare(schedule, evidence, requires["clips"][name]["max-slip-m"], span, digest, travel)
+        if finding:
+            return finding
+    return None
+
+
+def review_garments(root, packet, artifacts, observations, *, verify_media=True):
+    pin = observations.get("garment-assessment")
+    report = read_pin(root, pin, "garment-assessment")
+    study = report["study"]
+    require(report["scene"] == artifacts["scene"] and report["export"] == packet["supplied"]["export"]["export"]
+            and study["garments"] == packet["garments"], "Restore the planned garments, scene and export")
+    outcome = stage_checks.cloth_study(root, study, None, workshop, verify_media=verify_media)
+    target = packet["requirements"].get("garment-target", {})
+    for trial in study["trials"].values():
+        require(trial["inputs"]["export"] == report["export"]
+                and (not packet.get("garment-motion") or packet["garment-motion"] == trial["inputs"]["motion"])
+                and trial["inputs"]["scene"] == artifacts["scene"] and trial.get("target", {}) == target,
+                "Match the reviewed scene and planned garment target")
+    scene = read_pin(root, observations.get("scene-receipt"), "scene-receipt")
+    require(scene["scene"] == report["scene"] and scene["export"] == report["export"]
+            and scene.get("garments") == report["installed"], "Reopen the installed garment modes")
+    require(report["installed"] == {k: v["choice"] for k, v in outcome["pieces"].items()},
+            "Restore the per-piece garment choices before Unity review")
+    return outcome["pieces"], {"garment-assessment": pin, **outcome["evidence"]}
+
+
 def submit(root, state, stage, attempt, request):
     candidate = request["candidate"]
     require(isinstance(candidate, dict) and set(candidate) == {"revision", "artifacts", "technical"},
@@ -473,6 +656,7 @@ def submit(root, state, stage, attempt, request):
         require(not failed_media.intersection(pin["sha256"] for pin in artifacts.values()),
                 "Previously rejected playback must be recaptured after repair")
     require(ARTIFACTS[stage] in artifacts, "The stage output artifact is missing")
+    verify_reference_jobs(root, state["stages"][stage], attempt["packet"], artifacts)
     providers.verify_candidate(root, state, stage, attempt, artifacts, workshop, read_pin, load_pins)
     require(state["fixture"] or stage not in APPROVAL or "review-input" in artifacts,
             "Live owner gate requires the ArtWorkshop review input")
@@ -500,6 +684,29 @@ def submit(root, state, stage, attempt, request):
                                       "temporal-motion-capture", "unity-motion-capture")
                       if key in analysis)
     observation_pins = {key: check["observations"][key] for key in pin_keys if key in check.get("observations", {})}
+    if stage == "motion" and any(v.get("kind") == "motion-phases"
+                                 for v in packet.get("motion-evidence", {}).values()):
+        fault = phase_takes(root, attempt, artifacts, check["observations"], state["fixture"])
+        analysis["phase-takes"] = fault is None
+        if fault:
+            attempt["phase-finding"] = fault
+        else:
+            observation_pins["phase-takes"] = check["observations"]["phase-takes"]
+    if "components" in attempt:
+        observation_pins.update(stage_checks.verify_assembly(root, attempt, artifacts, check.get("observations", {}),
+                                                           workshop, read_pin, load_pins, state["fixture"]))
+    if stage == "unity" and "garments" in packet:
+        choices, pins = review_garments(root, packet, artifacts, check.get("observations", {}),
+                                        verify_media=not state["fixture"])
+        attempt["garment-choices"] = choices
+        observation_pins.update(pins)
+    if stage == "delivery" and analysis["preserved-overrides"]:
+        observation_pins["receiver-baseline"] = packet["inputs"]["receiver-baseline"]
+    if stage == "export" and analysis["round-trip"]:
+        pin = check["observations"]["round-trip"]
+        receipt = read_pin(root, pin, "round-trip")
+        observation_pins["round-trip"] = pin
+        observation_pins.update({key: receipt[key] for key in ("source", "control", "settings")})
     if all(analysis.values()) and observation_pins:
         load_pins(root, observation_pins)
         attempt["observation_pins"] = observation_pins
@@ -577,6 +784,163 @@ def route_unity_motion_repair(root, state, attempt, resolution):
     return earliest
 
 
+def prior_reference(root, previous):
+    require(previous["status"] == "accepted" and "owner" in previous, "Reopen the approved reference first")
+    require(previous["seal"] == digest({"packet": previous["packet"], "candidate": previous["candidate"],
+                                        "review": previous["review"], "owner": previous["owner"]}),
+            "Recheck the prior reference seal")
+    load_pins(root, previous["candidate"]["artifacts"])
+    load_pins(root, {"review": previous["review"], "technical": previous["candidate"]["technical"]})
+    if previous.get("proof"):
+        load_pins(root, previous["proof"])
+
+
+def reference_jobs(root, state, slot, packet):
+    stage = packet["stage"]
+    style = state.get("reference-style", {"mode": "stylized"})
+    plan = state["plan"]["references"]["requirements"]
+    states = plan["shot-states"]
+    pin = packet["inputs"].get("reference-request")
+    options = read_pin(root, pin, "reference-request") if pin else {"views": {}}
+    views = options.get("views")
+    require(set(options) <= {"schema", "target_use", "views"} and isinstance(views, dict)
+            and views.keys() <= set(packet["shots"]), "Select only planned reference shots")
+    target = options.get("target_use", "3d-reference")
+    previous = slot["history"][-1] if slot["history"] else None
+    old = previous["packet"] if previous else {}
+    same = previous and previous["status"] == "accepted" and stage == "references" and views and all(
+        old.get(k) == packet.get(k) for k in ("asset", "target", "requirements", "allowed", "protected", "reference-style"))
+    if same:
+        basis = lambda scope: {k: v for k, v in scope["inputs"].items() if k != "reference-request"}
+        same = basis(old) == basis(packet)
+        if same:
+            prior_reference(root, previous)
+    ready, pending = {}, {}
+    for shot in packet["shots"]:
+        instructions = views.get(shot, {})
+        require(isinstance(instructions, dict) and "state" not in instructions and "previous" not in instructions,
+                "Preserve the frozen state and prior revision")
+        phase = "motion-phases" in plan
+        view = dict(role="motion" if phase else "color", state=states.get(shot, "neutral"))
+        view.update(instructions)
+        old_job = old.get("reference-production", {}).get(shot)
+        if same and shot not in views and old_job and old_job["scope"]["target_use"] == target:
+            ready[shot] = dict(id=old_job["id"], status="reuse", scope=old_job["scope"],
+                               image=previous["candidate"]["artifacts"][shot], prior_seal=previous["seal"])
+            continue
+        if stage == "clay":
+            source = packet["supplied"]["references"].get(shot)
+            require(source and not instructions.keys() & {"source", "role"}, "Use the accepted color shot for clay")
+            view["role"] = "clay"
+            if "reuse" not in view:
+                view["source"] = source
+            else:
+                saved = reference_resource("2d-reference-pack").consume(root, view["reuse"], reference_resource)
+                panels = [r["panel"] for r in saved["request"]["panels"] if r["panel"]["id"] == view.get("panel")]
+                require(panels and panels[0].get("color", {}).get("image") == source,
+                        f"Reopen clay paired with the current G1 image for {shot}")
+        elif view["role"] == "clay":
+            raise ValueError("Select the clay stage for a paired clay shot")
+        elif "issue" in view and old_job:
+            require(previous.get("candidate") and view.get("source") == previous["candidate"]["artifacts"][shot],
+                    f"Correct the exact previous view: {shot}")
+            view["previous"] = old_job["id"]
+        pending[shot] = view
+    if pending:
+        request = dict(schema=1, asset=state["asset"], target_use=target, style=style, views=pending)
+        ready.update(reference_resource("2d-reference-pack").route_views(root, request, reference_resource))
+    return ready
+
+
+def verify_reference_jobs(root, slot, packet, artifacts=None):
+    for shot, job in packet.get("reference-production", {}).items():
+        scope = job["scope"]
+        if job.get("source"):
+            load_pins(root, {"source": job["source"]})
+        if job["status"] != "reuse":
+            if artifacts is None and not source.with_name("2d-workflow.py").is_file():
+                raise ValueError("Restore the shared 2D production capability")
+            continue
+        load_pins(root, {"image": job["image"]})
+        if "prior_seal" in job:
+            previous = slot["history"][-1]
+            prior_reference(root, previous)
+            require(previous["seal"] == job["prior_seal"]
+                    and previous["candidate"]["artifacts"][shot] == job["image"], "Stale prior view")
+        else:
+            request = dict(schema=1, asset=scope["asset"], target_use=scope["target_use"], style=scope["style"],
+                           views={shot: scope["view"]})
+            current = reference_resource("2d-reference-pack").route_views(root, request, reference_resource)
+            require(current[shot] == job, f"Stale panel: {shot}")
+        if artifacts is not None:
+            require(artifacts.get(shot) == job["image"], f"Preserve the approved reuse of {shot}")
+
+
+def component_jobs(root, state, attempt):
+    packet = attempt["packet"]
+    pin = packet["inputs"].get("model-comparison")
+    if not pin:
+        require(not packet.get("requirements", {}).get("inventory"), "Missing model comparison")
+        return
+    request = read_pin(root, pin, "model-comparison")
+    require(request.get("selection", {}).get("asset") == state["asset"], "Match the reviewed asset")
+    require(set(request) == {"schema", "selection", "baseline", "approval", "reports"},
+            "Supply the reviewed comparison request")
+    approved = {name: state["stages"][name]["current"]["candidate"]["artifacts"]
+                for name in ("references", "clay")}
+    models, pins, inventory_kind, spec = reference_resource("2d-reference-pack").model_inputs(
+        root.resolve(strict=True), request, reference_resource, approved)
+    require(packet.get("requirements", {}).get("inventory", inventory_kind) == inventory_kind,
+            "The reviewed inventory must match the planned asset kind")
+    require(spec["views"].keys() <= set(packet["shots"]), "Plan all assembled views before modeling")
+    packet["assembly"] = spec
+    packet["model-evidence"] = pins
+    jobs = {}
+    garments = packet.get("garments", {})
+    if garments:
+        require(set(garments) == {key for key, model in models.items()
+                                  if model["measurements"].get("kind") == "garment"},
+                "Match each garment to a reviewed component")
+    for name, spec in models.items():
+        require(require_id(name), "Component requires a stable ID")
+        job = dict(spec, asset=state["asset"], target=state["target"], provider=packet["provider"],
+                   stage="blockout", producer=packet["producer"])
+        if name in garments:
+            job["garment"] = deepcopy(garments[name])
+        job_id = "model-" + digest(job)
+        jobs[name] = dict(id=job_id, packet=job, status="building")
+        history = state["stages"]["blockout"]["history"]
+        if history:
+            old = history[-1].get("components", {}).get(name)
+            if old and old["id"] == job_id and old.get("provider-operation", {}).get("state") == "delivered":
+                jobs[name] = deepcopy(old)
+    packet["model-jobs"] = {name: child["id"] for name, child in jobs.items()}
+    attempt["components"] = jobs
+
+
+def check_components(root, attempt):
+    packet = attempt["packet"]
+    if "model-comparison" not in packet["inputs"] or packet["stage"] != "blockout":
+        return
+    pins = packet.get("model-evidence")
+    children = attempt.get("components")
+    require(pins and children and packet.get("model-jobs") == {
+        key: child["id"] for key, child in children.items()}, "Restore the reviewed component set")
+    load_pins(root, {f"input-{i}": pin for i, pin in enumerate(pins)})
+    for name, child in children.items():
+        require(child["id"] == "model-" + digest(child["packet"]) and child["packet"]["component"] == name,
+                f"Restore the reviewed component: {name}")
+
+
+def select_job(attempt, request):
+    if "components" not in attempt:
+        require("component" not in request, "Unexpected component on a single model")
+        return attempt
+    key = request.get("component")
+    require(isinstance(key, str) and key in attempt["components"], "Select one reviewed component")
+    return attempt["components"][key]
+
+
 def patch(root, path, state, action, request):
     stage = request.get("stage")
     require(stage in state["plan"], "Stage is outside the selected plan")
@@ -592,6 +956,7 @@ def patch(root, path, state, action, request):
         require(current is not None and request.get("attempt") == current["id"]
                 and request.get("actor") == current["packet"]["producer"],
                 "Use the original provider attempt and producer")
+        current = select_job(current, request)
         if action == "provider-prepare":
             require(status == "building", "Provider preparation requires current approved predecessors")
             outcome = providers.prepare(root, state, current, request, workshop, load_pins)
@@ -605,8 +970,14 @@ def patch(root, path, state, action, request):
         workshop.atomic_record(path, state)
         return outcome
     if action == "begin":
+        if stage == "motion" and status == "stale" and "motion-evidence" in current["packet"]:
+            # Inspection summarizes drift. Explain the underlying input failure on a resume request.
+            motion_sources(root, state["asset"], state["plan"][stage], state["fixture"])
         if status == "building":
             require(request["actor"] == current["packet"]["producer"], "Original producer must reconcile the attempt")
+            if "model-comparison" in request:
+                require(current["packet"]["inputs"].get("model-comparison") == request["model-comparison"],
+                        "Reconcile a changed model comparison before resuming")
             return {"status": "existing", "attempt": current}
         require(status == "pending", "Reconcile, repair or revise the original attempt before beginning")
         require(all(stage_status(root, state, dep) == "accepted"
@@ -634,6 +1005,26 @@ def patch(root, path, state, action, request):
         packet = {"asset": state["asset"], "target": state["target"], "stage": stage, "producer": actor,
                   **deepcopy(scope), "predecessors": {dep: item["seal"] for dep, item in preds.items()},
                   "supplied": supplied}
+        garments = state["plan"]["references"]["requirements"].get("garments")
+        if garments and stage in ("blockout", "unity"):
+            packet["garments"] = deepcopy(garments)
+            if stage == "unity":
+                packet["garment-motion"] = preds["export"]["packet"]["export-inputs"]["motion"]
+        if stage == "motion":
+            evidence = motion_sources(root, state["asset"], scope, state["fixture"])
+            if evidence is not None:
+                packet["motion-evidence"] = evidence
+        if "model-comparison" in request:
+            require(stage == "blockout" and packet["inputs"].setdefault("model-comparison", request["model-comparison"])
+                    == request["model-comparison"], "Keep the planned comparison")
+        if stage == "export":
+            packet["export-inputs"] = {
+                "asset": state["asset"], "target": state["target"],
+                "geometry": state["stages"]["detail"]["current"]["candidate"]["artifacts"]["blend"],
+                "texture": supplied["texture"]["blend"],
+                "motion": supplied.get("motion", {}).get("clip"),
+                "clips": sorted(preds["motion"]["packet"]["requirements"]["clips"]) if "motion" in preds else [],
+                "inputs": packet["inputs"], "predecessors": packet["predecessors"]}
         if stage == "clay":
             reference = preds["references"]["packet"]["requirements"]
             if "motion-phases" in reference:
@@ -654,10 +1045,17 @@ def patch(root, path, state, action, request):
             packet["findings"] = previous.get("failures", [])
             if previous.get("review"):
                 packet["review"] = previous["review"]
+        if stage in ("references", "clay"):
+            packet["reference-production"] = reference_jobs(root, state, slot, packet)
         attempt = {"id": "attempt-" + uuid4().hex, "packet": packet, "status": "building"}
+        if stage == "blockout":
+            component_jobs(root, state, attempt)
+            if "model-comparison" in request:
+                # A late comparison becomes a plan input after the component checks pass.
+                scope["inputs"]["model-comparison"] = deepcopy(packet["inputs"]["model-comparison"])
         if stage == "blockout" and slot["history"]:
             prior = slot["history"][-1]
-            operation = prior.get("provider-operation")
+            operation = None if "components" in attempt else prior.get("provider-operation")
             frozen = ("provider", "target", "inputs", "supplied", "predecessors", "allowed", "protected", "shots", "requirements", "validation-rules")
             if (prior["status"] == "repair" and operation and operation["state"] == "delivered"
                     and all(prior["packet"].get(key) == packet.get(key) for key in frozen)):
@@ -745,7 +1143,12 @@ def patch(root, path, state, action, request):
                     route_unity_motion_repair(root, state, attempt, resolution)
             if "inputs" in resolution:
                 require(action != "repair", "Replan changed authority or source inputs explicitly")
+                require("model-comparison" not in attempt["packet"]["inputs"] or "model-comparison" in resolution["inputs"],
+                        "Retain the reviewed model inventory")
                 load_pins(root, resolution["inputs"])
+                if stage == "motion":
+                    updated = dict(state["plan"][stage], inputs=resolution["inputs"])
+                    motion_sources(root, state["asset"], updated, state["fixture"])
                 state["plan"][stage]["inputs"] = resolution["inputs"]
             if action == "revise" and stage == "references":
                 if "reference-style" in resolution:
@@ -773,8 +1176,82 @@ def patch(root, path, state, action, request):
     return outcome
 
 
+def batch_preview(root, run, request):
+    """Compare explicit fixture decisions without opening a stage writer or a receiver."""
+    require(set(request) <= {"schema", "stage", "receiver", "catalog", "variants", "consumed", "decision"}
+            and request.get("stage") == "references" and request.get("receiver") == "sandbox.preview",
+            "Use offline reference previews and the simulated receiver")
+    catalog = read_pin(root, request["catalog"], "catalog")
+    rows = catalog.get("members")
+    require(catalog.get("fixture") is True and isinstance(rows, list) and 2 <= len(rows) <= 3,
+            "Select a fixture with two or three current revisions")
+    current = {}
+    for member in rows:
+        require(isinstance(member, dict) and set(member) == {
+                    "variant", "revision", "stage", "receiver", "fixture", "review"}
+                and member["fixture"] is True and member["stage"] == request["stage"]
+                and member["receiver"] == request["receiver"] and require_id(member["variant"])
+                and require_id(member["revision"]) and member["variant"] not in current,
+                "Check the exact stage, receiver and variant membership")
+        review = read_pin(root, member["review"], "review")
+        require(review.get("fixture") is True and review.get("result") == "pass"
+                and all(review.get(k) == member[k] for k in ("variant", "revision", "stage", "receiver")),
+                "Refresh stale review evidence")
+        load_pins(root, {"preview": review["preview"]})
+        current[member["variant"]] = dict(member, preview=review["preview"])
+    names = request.get("variants", list(current))
+    require(isinstance(names, list) and names and all(require_id(k) and k in current for k in names)
+            and len(set(names)) == len(names), "Enumerate distinct current variants")
+    packet = dict(schema=1, fixture=True, run=run, stage=request["stage"], receiver=request["receiver"],
+                  catalog=request["catalog"], members=[current[k] for k in names])
+    key = digest(packet)
+    spent = request.get("consumed")
+    require(isinstance(spent, list) and all(workshop.matches(workshop.SHA, value) for value in spent)
+            and key not in spent, "Check the fixture replay history")
+    status = "pending"
+    if "decision" in request:
+        decision = request["decision"]
+        require(isinstance(decision, dict) and set(decision) == {"digest", "answer"}
+                and decision["digest"] == key and decision["answer"] in ("accept", "decline"),
+                "Show the changed packet and request a new decision")
+        status = "matched" if decision["answer"] == "accept" else "declined"
+    return dict(packet=packet, digest=key, status=status, authorized=False, advanced=False)
+
+
+def reference_resource(name):
+    module_spec = importlib.util.spec_from_file_location(name, source.with_name(name + ".py"))
+    module = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(module)
+    return module
+
+
 def execute(root, run, action, request):
     require(require_id(run), "Run requires an exact stable ID")
+    if action == "batch-preview":
+        return batch_preview(root, run, request)
+    if action in ("project", "compare", "movement", "renders", "reference-pack", "compare-references", "route-references"):
+        load = reference_resource
+        if action == "route-references":
+            return load("2d-reference-pack").route_views(root, request, load)
+        if action == "compare-references":
+            return load("2d-reference-pack").compare(root, request, load)
+        if action == "reference-pack":
+            return load("2d-reference-pack").consume(root, request, load)
+        if action == "renders":
+            return stage_checks.render_review(root, request, workshop, load)
+        if action == "project":
+            return load("3d-projection").project(root, request, workshop, stage_checks)
+        if action == "compare":
+            return load("3d-projection").compare(root, request, workshop, stage_checks, load)
+
+        def resolve(brief):
+            require(stage_checks.verified_pin(root, workshop, brief), "Stale movement brief")
+            record = workshop.read_record(workshop.rooted(root, brief["path"]), "movement brief")
+            require(record.get("motion") and load("2d-canon").resolve(
+                root, record["selection"], load("2d-sources")) == record, "Check current movement decisions")
+            return record
+
+        return stage_checks.movement(root, workshop, request, resolve)
     if action == "objects":
         spec = importlib.util.spec_from_file_location("object_editing", source.with_name("object-editing.py"))
         module = importlib.util.module_from_spec(spec)
@@ -787,16 +1264,20 @@ def execute(root, run, action, request):
     if action == "style":
         return project_style(root, request)
     path = workshop.rooted(root, f"{workshop.LOCAL}/stages/{run}.json")
-    if action in {"inspect", "next", "rules", "provider-handoff"}:
+    if action in {"inspect", "next", "rules", "provider-handoff", "model-job"}:
         state = workshop.read_record(path, "stage workflow")
-        if action == "provider-handoff":
+        if action in ("provider-handoff", "model-job"):
             stage = request.get("stage")
             require(stage in {"blockout", "texture"} and stage in state["plan"],
                     "Select the exact provider stage")
             require(stage_status(root, state, stage) == "building", "The provider handoff requires a current attempt")
             attempt = state["stages"][stage]["current"]
             require(request.get("attempt") == attempt["id"], "Use the exact provider attempt")
-            return providers.handoff(root, attempt, workshop, load_pins)
+            child = select_job(attempt, request)
+            if action == "model-job":
+                require(child is not attempt, "Select a decomposed model")
+                return dict(child["packet"], id=child["id"])
+            return providers.handoff(root, child, workshop, load_pins)
         if action == "rules":
             stage = request.get("stage")
             require(set(request) <= {"stage"} and (stage is None or stage in state["plan"]),

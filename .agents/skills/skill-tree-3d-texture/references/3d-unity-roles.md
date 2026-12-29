@@ -4,6 +4,12 @@
 
 Use an exact authorized project and versioned scene. Record scale anchors, placement slots, camera, light, exposure and scene compatibility. Preserve authored objects and clean temporary specimens after review. Treat a neutral fallback as a technical view.
 
+### Validate a connected location in Unity
+
+Apply the [location placement checks](3d-workflow.md#check-placement-throughout-location-development) to the saved scene after reopening it. Inspect world bounds with parent scaling applied, terrain and rock seams, route edge clearance, sightlines and vegetation exclusions. Cast against the actual supporting surfaces. Check both trunks and crowns against rock geometry. Reconcile grouped mesh ranges with the source instance count before filtering vegetation. Compare the support points, part sizes and visible proportions before and after each prefab swap. Capture a plan, a human scale view and approach views from the agreed camera heights.
+
+Bind the approved route, traveler, lighting and target budget to the scene and build. Exercise the normal input or navigation agent through each checkpoint. Measure ground support and swept clearance throughout motion. Check the intended destination, block the route and observe failure, then remove the obstruction and confirm recovery. Pair a daylight review with a fixed-camera sun toggle. Preserve the route capture, native test results and per-run CPU, GPU and frame measurements from the agreed target. Identify any missing metric and seek approval for a substitute before accepting performance.
+
 ### Source-bound lighting for Unity look review
 
 Use realtime lighting while establishing the look. In interiors, motivate local illumination with visible sources such as lanterns, candles or windows. Place point or spot `Light` components at fixtures according to the intended coverage. Record each source and light hierarchy path, color, intensity, range, shadow settings and receiving surfaces. Pair an emissive fixture material with a corresponding light when the fixture is meant to illuminate nearby geometry. For daylight exteriors, start with environment ambient light and a directional sun. Record the active quality level, pipeline asset and camera renderer, including additional-light and shadow support. [Unity lighting settings](https://docs.unity3d.com/6000.3/Documentation/Manual/lighting-window.html) · [URP asset settings](https://docs.unity3d.com/6000.3/Documentation/Manual/urp/universalrp-asset.html)
@@ -38,6 +44,43 @@ Compare current evidence with the accepted brief, requirements and exact revisio
 
 ## Unity asset delivery
 
+Follow the [delivery inventory evidence](3d-stages.md#delivery-inventory-evidence) contract. Rehearse conflicts, interrupted writes and recovery on disposable copies of the scoped receiver baseline. Keep injected edits away from the live project. Recheck the target and baseline before an authorized import. Report rehearsal evidence separately from native import and playback results.
+
 Resolve the accepted bundle and authorized receiver. Use a controlled fixture for rehearsal. Game delivery uses the exact authorized game checkout in an isolated worktree, with explicit write and dependency scope, target-specific capture and validation. Plan the initial and repeat import and validate live references within the selected receiver. Preserve unrelated changes and report baseline failures independently. Commit, publication and merge require applicable owner authority.
 
 For a gameplay-facing import, bind the stage and attempt, selected candidate and sealed source artifact to the exact target scene, instance and imported revision. Record the producer's observed coordinate, scale or marker and the receiver's binding, override or cue under the actual environment. Keep required checks, supplementary observations and unavailable native coverage explicit. When the accepted source still matches and a receiver override causes the difference, route to the Unity integrator. When the source fails, return to the earliest affected ArtWorkshop stage. Preserve unaffected stage evidence under the original pins.
+
+## Receiver and control import
+
+Check the accepted export and measured control import pins in the [stage contract](3d-stages.md). Repeat the import in the selected Unity target with the recorded settings. Inspect the hierarchy, dependency resolution, bind pose, clip events and sampled root motion. Retain the independent scene review and owner decision. A matched control import grants no delivery permission.
+
+## Select simulation per garment
+
+Declare optional `references.requirements.garments` during character breakdown. Map each reviewed garment ID to a baseline (`fixed` or `skinned`), named attachment zones and free zones. Leave free zones empty for fitted pieces. Approve references before geometry or performance evidence exists. Use the character inventory at blockout. Only the matching garment job receives the named zones. Keep rigid accessories outside the garment plan.
+
+```json
+{
+  "schema": 1,
+  "step": "cloth",
+  "garments": {
+    "cape": {"baseline": "skinned", "pins": ["shoulder"], "free": ["hem"]},
+    "shirt": {"baseline": "skinned", "pins": ["torso"], "free": []}
+  },
+  "trials": {}
+}
+```
+
+Save the example as `garments.json` in the workshop. Run `python3 3d-stages.py --root WORKSHOP --run outfit objects --input garments.json`. The read-only assessment returns a choice, fallback and reason per piece. A cape awaiting a separate mesh keeps the baseline. Never transfer garment settings to the body, shirt or equipment.
+
+Use the [Unity Cloth manual](https://docs.unity3d.com/6000.0/Documentation/Manual/class-Cloth.html). In an isolated Play Mode copy, start with the unchanged skinned renderer. Pass the explicit actor root, a separate eligible renderer, complete disjoint vertex groups, maximum distances in metres and the explicit body capsules to `SkillTreeClothStudy.Begin`. Use zero distance at attachments and positive limits in free regions. Inspect `Simulation` and dispose the study in a `using` block. Restore the original renderer and compare the baseline again. Cloth reacts only to assigned colliders. Check the entire motion for penetration, excessive stretch and motion after stopping.
+
+### Reopen paired evidence
+
+Add one trial per eligible garment under `trials`. Use path and SHA-256 pins relative to the workshop. Use schema 1 on every JSON record. Keep the following evidence.
+
+- Pin `mesh`, `motion`, `scene`, `camera`, `export` and `constraints` under `inputs`. Match the current export and the source clip when present. Record the piece ID in `piece`, the approved zone plan in `garment`, the same mesh pin, `separate: true`, vertex count in `vertices`, `max_distances_m` in vertex order, region-to-index maps in `pins` and `free`, and distinct capsule entries with `path` and `kind` under `colliders`.
+- Pin two records under `takes`, keyed by the baseline name and `cloth`. Repeat the exact inputs and record `mode`, `host` (PlayMode), `editor`, `fps`, `first`, `capture` pin and ordered `samples`. Record at least 24 matched samples at 24 Hz or faster. Each row gives maximum attachment error, free-edge displacement relative to skinning, maximum penetration and maximum frame displacement in millimetres. The study guardrails allow up to 2 mm at attachments and body contact and 100 mm per frame. Inspect both captures even when all guardrails pass.
+- Pin a `review` naming both current `takes`, the `reviewer` and the preferred mode in `preference`. Greater average drape alone cannot authorize simulation.
+- Freeze `hardware`, `visible` and `budget_ms` in `unity.requirements.garment-target` and repeat the same `target` in each trial. Omit unknown fields. Pin paired `players` by mode with matching `mode`, `inputs`, `target`, `host` (Player), distinct `build` pins, discarded frame count in `warmup` and ordered `frames_ms`. Warm up for at least 120 frames and measure at least 120 additional frames per build at the planned visible count. Compare the 95th percentile and report the change. Keep the baseline when visual gain or performance remains unverified or the simulated frame time exceeds budget.
+
+At Unity submission pin `garment-assessment` in technical observations. Include the current `scene` and `export` pins, the complete assessment request under `study` and the actual per-piece mode map under `installed`. Repeat the measured mode map under `garments` in the reopened scene receipt. Reopen every nested pin. Decode both movies against the declared clock. A standalone `fixture: true` request exercises synthetic controls only. A live stage always requires actual recordings. A changed mesh, motion, constraint, capture or build requires fresh evidence for the affected piece. To restore baseline behavior remove the trial, restore the renderer, update the installed map and submit the new scene evidence. Preserve unrelated choices.

@@ -424,13 +424,31 @@ def trusted_context(root, path, expected_hash, fixture, review_input):
 
 
 def accepted_stage(host, candidate, scope, stage, fingerprints):
-    expected = fingerprints.get(stage)
-    if expected is None:
+    if stage not in fingerprints:
         return None
-    rows = [row for row in entries(host.get("previous", []), "accepted stage history")
-            if row.get("status") == "accepted" and row.get("asset_id") == candidate["asset_id"]
-            and row.get("stage") == stage and row.get("scope_digest") == scope
-            and row.get("stage_fingerprint") == expected and workshop.matches(workshop.SHA, row.get("packet_digest"))]
+    rows = []
+    for row in entries(host.get("previous", []), "accepted stage history"):
+        if (row.get("status") != "accepted" or row.get("asset_id") != candidate["asset_id"]
+                or row.get("stage") != stage or row.get("scope_digest") != scope
+                or not workshop.matches(workshop.SHA, row.get("packet_digest"))):
+            continue
+        expected = fingerprints[stage]
+        if "workflow_artifacts" in row:
+            # Only the artifact set is stage-local. Recheck every shared dependency.
+            artifacts = row["workflow_artifacts"]
+            if (not workshop.matches(workshop.SHA, artifacts)
+                    or "workflow-artifacts" not in candidate["stage_inputs"][stage]):
+                continue
+            inputs = input_fingerprints(candidate)
+            current = candidate["stage"]
+            if (candidate["components"].get("workflow-artifacts") != inputs["workflow-artifacts"]
+                    or "workflow-artifacts" not in candidate["stage_inputs"].get(current, [])
+                    or (stage == current and inputs["workflow-artifacts"] != artifacts)):
+                continue
+            inputs["workflow-artifacts"] = artifacts
+            expected = stage_fingerprints(candidate, scope, inputs)[stage]
+        if row.get("stage_fingerprint") == expected:
+            rows.append(row)
     return rows[0] if len(rows) == 1 else None
 
 
@@ -450,6 +468,13 @@ def transition(root, document, host, fixture):
     if host is None:
         return {"status": "blocked", "reason": "Exact owner or accepted stage evidence is required"}
     orthographic = candidate.get("reference_workflow") == visual.ORTHOGRAPHIC_REFERENCE
+    if "workflow-artifacts" in candidate["dependencies"]:
+        return {"status": "blocked", "reason": "Stage artifacts must be a current component"}
+    if action in {*REFERENCE_GATES, *GATES} and "workflow-artifacts" in candidate["components"]:
+        handoff = {"clay-reference": ("G1", "G2"), "blockout": ("G2", "G3"),
+                   "detail": ("G3", "G4"), "final-import": ("G4", "G5")}
+        if stage not in handoff[action] or "workflow-artifacts" not in candidate["stage_inputs"].get(stage, []):
+            return {"status": "blocked", "reason": "The handoff requires current stage artifacts"}
     if action in REFERENCE_GATES:
         require(orthographic, "A declared neutral orthographic reference workflow is required")
         expected = REFERENCE_GATES[action]
