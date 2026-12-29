@@ -1030,7 +1030,175 @@ def unity_job(root, request, objects, workshop):
     return dict(job, payload=payload, digest=workshop.sha256(payload.encode()).hexdigest())
 
 
-OBJECT_OPERATIONS = {'unity': unity_job}
+def garment_plan(pieces, workshop):
+    require = workshop.require
+    require(isinstance(pieces, dict) and pieces, "Identify each garment")
+    for name, spec in pieces.items():
+        require(workshop.matches(workshop.ID, name) and named_map(spec, ("baseline", "pins", "free"))
+                and spec["baseline"] in ("fixed", "skinned"), "Describe the garment baseline")
+        zones = []
+        for field in ("pins", "free"):
+            names = spec[field]
+            require(isinstance(names, list) and all(workshop.matches(workshop.ID, s) for s in names),
+                    "Name the garment regions")
+            zones.extend(names)
+        require(spec["pins"] and len(set(zones)) == len(zones), "Garment regions must be disjoint")
+    return pieces
+
+
+def garment_target(target, require):
+    keys = ("hardware", "visible", "budget_ms")
+    require(isinstance(target, dict) and set(target) <= set(keys), "Unknown Player target field")
+    if target.get("hardware") is not None:
+        require(isinstance(target["hardware"], str) and target["hardware"].strip(), "Identify target hardware")
+    if target.get("visible") is not None:
+        require(type(target["visible"]) is int and target["visible"] > 0, "Invalid visible count")
+    if target.get("budget_ms") is not None:
+        require(number(target["budget_ms"]) and target["budget_ms"] > 0, "Invalid frame budget")
+    return [k for k in keys if target.get(k) is None]
+
+
+def garment_regions(name, spec, inputs, constraints, require):
+    count = constraints.get("vertices")
+    require(constraints.get("piece") == name and constraints.get("garment") == spec
+            and constraints.get("mesh") == inputs["mesh"] and constraints.get("separate") is True
+            and type(count) is int and count >= 3, "Use a separate matching garment mesh")
+    distances = constraints.get("max_distances_m")
+    require(isinstance(distances, list) and len(distances) == count, "Specify maximum movement per vertex")
+    seen = set()
+    for field in ("pins", "free"):
+        regions = constraints.get(field)
+        require(named_map(regions, spec[field]), "Bind every garment region")
+        for indices in regions.values():
+            require(isinstance(indices, list) and indices, "Empty garment region")
+            for i in indices:
+                require(type(i) is int and 0 <= i < count and i not in seen, "Invalid or repeated garment vertex")
+                require(number(distances[i]) and (distances[i] == 0 if field == "pins" else distances[i] > 0),
+                        "Pin fixed vertices and bound the free region")
+                seen.add(i)
+    require(len(seen) == count, "Unassigned garment vertices")
+    body = constraints.get("colliders")
+    require(isinstance(body, list) and body and all(named_map(c, ("path", "kind"))
+            and isinstance(c["path"], str) and c["path"].strip() and c["kind"] == "capsule" for c in body)
+            and len({c["path"] for c in body}) == len(body), "Assign explicit body capsules")
+
+
+def garment_trial(name, spec, trial, read, keep, require, verify):
+    require(bool(spec["free"]) and isinstance(trial, dict)
+            and {"inputs", "takes"} <= trial.keys() <= {"inputs", "takes", "review", "target", "players"},
+            "Only a separate free garment can enter a paired study")
+    inputs = trial["inputs"]
+    require(named_map(inputs, ("mesh", "motion", "scene", "camera", "constraints", "export")), "Match all study inputs")
+    for pin in inputs.values():
+        keep(pin)
+    garment_regions(name, spec, inputs, read(inputs["constraints"]), require)
+    baseline = spec["baseline"]
+    modes = (baseline, "cloth")
+    takes = trial["takes"]
+    require(named_map(takes, modes), "Compare the baseline and Cloth")
+    stats, clocks, captures = {}, set(), set()
+    for mode in modes:
+        take = read(takes[mode])
+        samples = take["samples"]
+        require(take["mode"] == mode and take["inputs"] == inputs and isinstance(take["editor"], str)
+                and take["editor"].strip() and type(take["first"]) is int and take["first"] >= 0
+                and number(take["fps"]) and take["fps"] >= 24 and isinstance(samples, list)
+                and len(samples) >= 24, "Unmatched garment playback")
+        require(take.get("host") == "PlayMode", "Require matched Play Mode captures")
+        clocks.add((take["editor"], take["fps"], take["first"], len(samples)))
+        keep(take["capture"])
+        verify(take["capture"], len(samples), take["fps"])
+        captures.add(take["capture"]["sha256"])
+        require(all(isinstance(row, list) and len(row) == 4 and all(number(x) and x >= 0 for x in row)
+                    for row in samples), "Record pin error, drape, penetration and motion in mm")
+        pin, drape, depth, step = zip(*samples)
+        require(number(sum(drape)), "Invalid garment displacement")
+        stats[mode] = dict(pin_mm=max(pin), drape_mm=sum(drape)/len(drape), depth_mm=max(depth),
+                           step_mm=max(step))
+    require(len(clocks) == 1 and len(captures) == 2, "Match clocks and capture both garment versions")
+    target = trial.get("target", {})
+    missing = garment_target(target, require)
+    result = dict(choice=baseline, fallback=baseline, measurements=stats, missing=missing)
+    preferred = False
+    if "review" in trial:
+        review = read(trial["review"])
+        require(review["takes"] == takes and isinstance(review["reviewer"], str) and review["reviewer"].strip()
+                and review["preference"] in modes, "Review both current garment captures")
+        preferred = review["preference"] == "cloth"
+    if "players" in trial:
+        require(not missing and named_map(trial["players"], modes), "Match both Player builds to a defined target")
+        builds, costs = set(), {}
+        for mode in modes:
+            player = read(trial["players"][mode])
+            frames = player["frames_ms"]
+            require(player["mode"] == mode and player["inputs"] == inputs and player["host"] == "Player"
+                    and player["target"] == target and type(player["warmup"]) is int and player["warmup"] >= 120
+                    and isinstance(frames, list) and len(frames) >= 120 and all(number(x) and x > 0 for x in frames),
+                    "Require warmed Player samples at the target count")
+            garment_target(player["target"], require)
+            keep(player["build"])
+            builds.add(player["build"]["sha256"])
+            costs[mode] = sorted(frames)[(95*len(frames)-1)//100]
+        require(len(builds) == 2, "Use distinct Player builds")
+        result.update(p95_ms=costs, delta_ms=costs["cloth"]-costs[baseline])
+    sim = stats["cloth"]
+    if any(row["pin_mm"] > 2 or row["depth_mm"] > 2 or row["step_mm"] > 100 for row in stats.values()):
+        reason = "unstable"
+    elif not preferred or sim["drape_mm"] <= stats[baseline]["drape_mm"]:
+        reason = "awaiting-review" if "review" not in trial else "no-benefit"
+    elif missing:
+        reason = "awaiting-target"
+    elif "players" not in trial:
+        reason = "awaiting-player"
+    elif costs["cloth"] > target["budget_ms"]:
+        reason = "over-budget"
+    else:
+        reason = "qualified"
+        result["choice"] = "cloth"
+    return dict(result, reason=reason)
+
+
+def cloth_study(root, request, objects, workshop, *, verify_media=True):
+    """Reopen all per-piece evidence. The returned pins participate in stage freshness."""
+    require = workshop.require
+    require(named_map(request, ("schema", "step", "garments", "trials")) and request["step"] == "cloth"
+            and request["schema"] == 1, "Supply the garment plan and trials")
+    plan = garment_plan(request["garments"], workshop)
+    trials = request["trials"]
+    require(isinstance(trials, dict) and trials.keys() <= plan.keys(), "Unknown garment")
+    pins, pieces = {}, {}
+
+    def keep(pin):
+        require(verified_pin(root, workshop, pin), "Missing or stale garment evidence")
+        pins["garment-" + str(len(pins))] = pin
+
+    def read(pin):
+        keep(pin)
+        return workshop.read_record(workshop.rooted(root, pin["path"]), "garment evidence")
+
+    def verify(pin, frames, fps):
+        if verify_media:
+            path = workshop.rooted(root, pin["path"])
+            require(path.suffix.lower() in MOTION_VIDEO_SUFFIXES and video_timing(path, frames, fps),
+                    "Decode both garment recordings on the measured clock")
+
+    for name, spec in plan.items():
+        if name in trials:
+            pieces[name] = garment_trial(name, spec, trials[name], read, keep, require, verify)
+        else:
+            pieces[name] = dict(choice=spec["baseline"], fallback=spec["baseline"],
+                                reason="awaiting-mesh" if spec["free"] else "fitted")
+    return dict(schema=1, pieces=pieces, evidence=pins)
+
+
+def cloth_operation(root, request, objects, workshop):
+    payload = dict(request)
+    fixture = payload.pop("fixture", False)
+    workshop.require(type(fixture) is bool, "Declare the study origin")
+    return dict(cloth_study(root, payload, objects, workshop, verify_media=not fixture), fixture=fixture)
+
+
+OBJECT_OPERATIONS = {'unity': unity_job, 'cloth': cloth_operation}
 
 
 def layout(root, request, objects, workshop):

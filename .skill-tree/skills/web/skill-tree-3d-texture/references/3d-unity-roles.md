@@ -53,3 +53,34 @@ For a gameplay-facing import, bind the stage and attempt, selected candidate and
 ## Receiver and control import
 
 Check the accepted export and measured control import pins in the [stage contract](3d-stages.md). Repeat the import in the selected Unity target with the recorded settings. Inspect the hierarchy, dependency resolution, bind pose, clip events and sampled root motion. Retain the independent scene review and owner decision. A matched control import grants no delivery permission.
+
+## Select simulation per garment
+
+Declare optional `references.requirements.garments` during character breakdown. Map each reviewed garment ID to a baseline (`fixed` or `skinned`), named attachment zones and free zones. Leave free zones empty for fitted pieces. Approve references before geometry or performance evidence exists. Use the character inventory at blockout. Only the matching garment job receives the named zones. Keep rigid accessories outside the garment plan.
+
+```json
+{
+  "schema": 1,
+  "step": "cloth",
+  "garments": {
+    "cape": {"baseline": "skinned", "pins": ["shoulder"], "free": ["hem"]},
+    "shirt": {"baseline": "skinned", "pins": ["torso"], "free": []}
+  },
+  "trials": {}
+}
+```
+
+Save the example as `garments.json` in the workshop. Run `python3 3d-stages.py --root WORKSHOP --run outfit objects --input garments.json`. The read-only assessment returns a choice, fallback and reason per piece. A cape awaiting a separate mesh keeps the baseline. Never transfer garment settings to the body, shirt or equipment.
+
+Use the [Unity Cloth manual](https://docs.unity3d.com/6000.0/Documentation/Manual/class-Cloth.html). In an isolated Play Mode copy, start with the unchanged skinned renderer. Pass the explicit actor root, a separate eligible renderer, complete disjoint vertex groups, maximum distances in metres and the explicit body capsules to `SkillTreeClothStudy.Begin`. Use zero distance at attachments and positive limits in free regions. Inspect `Simulation` and dispose the study in a `using` block. Restore the original renderer and compare the baseline again. Cloth reacts only to assigned colliders. Check the entire motion for penetration, excessive stretch and motion after stopping.
+
+### Reopen paired evidence
+
+Add one trial per eligible garment under `trials`. Use path and SHA-256 pins relative to the workshop. Use schema 1 on every JSON record. Keep the following evidence.
+
+- Pin `mesh`, `motion`, `scene`, `camera`, `export` and `constraints` under `inputs`. Match the current export and the source clip when present. Record the piece ID in `piece`, the approved zone plan in `garment`, the same mesh pin, `separate: true`, vertex count in `vertices`, `max_distances_m` in vertex order, region-to-index maps in `pins` and `free`, and distinct capsule entries with `path` and `kind` under `colliders`.
+- Pin two records under `takes`, keyed by the baseline name and `cloth`. Repeat the exact inputs and record `mode`, `host` (PlayMode), `editor`, `fps`, `first`, `capture` pin and ordered `samples`. Record at least 24 matched samples at 24 Hz or faster. Each row gives maximum attachment error, free-edge displacement relative to skinning, maximum penetration and maximum frame displacement in millimetres. The study guardrails allow up to 2 mm at attachments and body contact and 100 mm per frame. Inspect both captures even when all guardrails pass.
+- Pin a `review` naming both current `takes`, the `reviewer` and the preferred mode in `preference`. Greater average drape alone cannot authorize simulation.
+- Freeze `hardware`, `visible` and `budget_ms` in `unity.requirements.garment-target` and repeat the same `target` in each trial. Omit unknown fields. Pin paired `players` by mode with matching `mode`, `inputs`, `target`, `host` (Player), distinct `build` pins, discarded frame count in `warmup` and ordered `frames_ms`. Warm up for at least 120 frames and measure at least 120 additional frames per build at the planned visible count. Compare the 95th percentile and report the change. Keep the baseline when visual gain or performance remains unverified or the simulated frame time exceeds budget.
+
+At Unity submission pin `garment-assessment` in technical observations. Include the current `scene` and `export` pins, the complete assessment request under `study` and the actual per-piece mode map under `installed`. Repeat the measured mode map under `garments` in the reopened scene receipt. Reopen every nested pin. Decode both movies against the declared clock. A standalone `fixture: true` request exercises synthetic controls only. A live stage always requires actual recordings. A changed mesh, motion, constraint, capture or build requires fresh evidence for the affected piece. To restore baseline behavior remove the trial, restore the renderer, update the installed map and submit the new scene evidence. Preserve unrelated choices.

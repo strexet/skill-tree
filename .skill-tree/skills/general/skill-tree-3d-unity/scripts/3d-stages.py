@@ -222,8 +222,8 @@ def plan_for(root, request, *, new_run=True):
                 f"Visual stage requires distinct named shots: {stage}")
         requirements = row.get("requirements", {})
         require(isinstance(requirements, dict), "Stage requirements must be an object")
-        permitted = {"references": {"shot-states", "motion-phases"}, "motion": {"clips", "motion-contracts", "temporal-review", "bone-segments", "bone-length-exceptions"},
-                     "unity": {"controls", "unity-motion-review"},
+        permitted = {"references": {"shot-states", "motion-phases", "garments"}, "motion": {"clips", "motion-contracts", "temporal-review", "bone-segments", "bone-length-exceptions"},
+                     "unity": {"controls", "unity-motion-review", "garment-target"},
                      "blockout": {"protected-values", "inventory"}, "detail": {"protected-values"}}.get(stage, set())
         if stage in SURFACE_REVIEW:
             permitted.add("diagnostic-shots")
@@ -287,6 +287,16 @@ def plan_for(root, request, *, new_run=True):
                 require(stage_checks.unity_motion_scope(scope, clips, row["shots"])
                         and all(require_id(name) for name in scope["cases"]),
                         "Unity motion requires clips, scenario ranges, diagnostic views, regions and contact policy")
+    reference = plan["references"]["requirements"]
+    unity = plan.get("unity", {}).get("requirements", {})
+    if "garments" in reference:
+        stage_checks.garment_plan(reference["garments"], workshop)
+        if "blockout" in plan:
+            require(plan["blockout"].get("requirements", {}).get("inventory") == "character",
+                    "Model the reviewed garment inventory")
+    if "garment-target" in unity:
+        require("garments" in reference, "Declare garment zones at reference review")
+        stage_checks.garment_target(unity["garment-target"], require)
     scope = symmetry_scope(root, request, plan, new_run)
     if scope is not None:
         plan = deepcopy(plan)
@@ -612,6 +622,27 @@ def phase_takes(root, attempt, artifacts, observations, fixture):
     return None
 
 
+def review_garments(root, packet, artifacts, observations, *, verify_media=True):
+    pin = observations.get("garment-assessment")
+    report = read_pin(root, pin, "garment-assessment")
+    study = report["study"]
+    require(report["scene"] == artifacts["scene"] and report["export"] == packet["supplied"]["export"]["export"]
+            and study["garments"] == packet["garments"], "Restore the planned garments, scene and export")
+    outcome = stage_checks.cloth_study(root, study, None, workshop, verify_media=verify_media)
+    target = packet["requirements"].get("garment-target", {})
+    for trial in study["trials"].values():
+        require(trial["inputs"]["export"] == report["export"]
+                and (not packet.get("garment-motion") or packet["garment-motion"] == trial["inputs"]["motion"])
+                and trial["inputs"]["scene"] == artifacts["scene"] and trial.get("target", {}) == target,
+                "Match the reviewed scene and planned garment target")
+    scene = read_pin(root, observations.get("scene-receipt"), "scene-receipt")
+    require(scene["scene"] == report["scene"] and scene["export"] == report["export"]
+            and scene.get("garments") == report["installed"], "Reopen the installed garment modes")
+    require(report["installed"] == {k: v["choice"] for k, v in outcome["pieces"].items()},
+            "Restore the per-piece garment choices before Unity review")
+    return outcome["pieces"], {"garment-assessment": pin, **outcome["evidence"]}
+
+
 def submit(root, state, stage, attempt, request):
     candidate = request["candidate"]
     require(isinstance(candidate, dict) and set(candidate) == {"revision", "artifacts", "technical"},
@@ -664,6 +695,11 @@ def submit(root, state, stage, attempt, request):
     if "components" in attempt:
         observation_pins.update(stage_checks.verify_assembly(root, attempt, artifacts, check.get("observations", {}),
                                                            workshop, read_pin, load_pins, state["fixture"]))
+    if stage == "unity" and "garments" in packet:
+        choices, pins = review_garments(root, packet, artifacts, check.get("observations", {}),
+                                        verify_media=not state["fixture"])
+        attempt["garment-choices"] = choices
+        observation_pins.update(pins)
     if stage == "delivery" and analysis["preserved-overrides"]:
         observation_pins["receiver-baseline"] = packet["inputs"]["receiver-baseline"]
     if stage == "export" and analysis["round-trip"]:
@@ -860,10 +896,17 @@ def component_jobs(root, state, attempt):
     packet["assembly"] = spec
     packet["model-evidence"] = pins
     jobs = {}
+    garments = packet.get("garments", {})
+    if garments:
+        require(set(garments) == {key for key, model in models.items()
+                                  if model["measurements"].get("kind") == "garment"},
+                "Match each garment to a reviewed component")
     for name, spec in models.items():
         require(require_id(name), "Component requires a stable ID")
         job = dict(spec, asset=state["asset"], target=state["target"], provider=packet["provider"],
                    stage="blockout", producer=packet["producer"])
+        if name in garments:
+            job["garment"] = deepcopy(garments[name])
         job_id = "model-" + digest(job)
         jobs[name] = dict(id=job_id, packet=job, status="building")
         history = state["stages"]["blockout"]["history"]
@@ -962,6 +1005,11 @@ def patch(root, path, state, action, request):
         packet = {"asset": state["asset"], "target": state["target"], "stage": stage, "producer": actor,
                   **deepcopy(scope), "predecessors": {dep: item["seal"] for dep, item in preds.items()},
                   "supplied": supplied}
+        garments = state["plan"]["references"]["requirements"].get("garments")
+        if garments and stage in ("blockout", "unity"):
+            packet["garments"] = deepcopy(garments)
+            if stage == "unity":
+                packet["garment-motion"] = preds["export"]["packet"]["export-inputs"]["motion"]
         if stage == "motion":
             evidence = motion_sources(root, state["asset"], scope, state["fixture"])
             if evidence is not None:
