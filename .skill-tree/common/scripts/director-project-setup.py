@@ -511,11 +511,15 @@ def require_idle(root, name, queue, checkout):
                     runs[entry['plan_sha256'],assignment] = entry
 
 
-def pending_removal(root, name):
-    for file in D._safe_path(root, REMOVALS).glob(name+'.*.json'):
+def pending_removal(root, name, checkout=None):
+    for file in D._safe_path(root, REMOVALS).glob('*.json'):
         job, _ = D._read(root, file.relative_to(root).as_posix())
         if job.get('status') != 'removed':
-            return file
+            plan = job['plan']
+            if plan['project_id'] == name or checkout is not None and (
+                    plan['checkout'] == str(checkout) or checkout.is_dir()
+                    and str(D.WS.common_dir(checkout)) == plan['owner']['git_common_dir']):
+                return file
     return None
 
 
@@ -573,6 +577,8 @@ def removal_plan(root, name, cleanup, B, maintenance, registry):
         D._inspect_profile(checkout)
         verify_cleanup(checkout,files,partial=False)
     return {'project_id':name, 'checkout':str(checkout), 'queue_id':queue, 'revision':records['revision'],
+            'director_id':records['director_id'], 'repo_id':repo,
+            'source_area':records['areas']['skill-tree-source'], 'source_owner':bindings['queues'][observed['queue_id']],
             'basis':basis, 'owner':owner, 'directory':B.safe_directory(checkout), 'checkout_proof':D._setup_checkout_proof(checkout),
             'locator':str(D.WS.runtime_file(checkout)), 'locator_sha256':D.WF.file_hash(D.WS.runtime_file(checkout)),
             'queue_sha256':D.WF.file_hash(checkout/B.STATE), 'profile_sha256':D.WF.file_hash(checkout/B.PROFILE),
@@ -707,25 +713,35 @@ def apply_removal(root, plan, job, receipt, result, registry, maintenance, B):
     require_idle(root,name,queue,checkout)
     D._require(D._setup_checkout_proof(checkout) == plan['checkout_proof']
                and B.safe_directory(checkout) == plan['directory'], 'The project checkout changed during removal')
-    if basis == plan['basis']:
-        D._require(removal_plan(root,name,plan['cleanup_installation'],B,maintenance,registry) == plan,
-                   'The project changed. Review a new removal preview')
+    if basis == plan['basis'] or job and name in records['areas']:
+        current = removal_plan(root,name,plan['cleanup_installation'],B,maintenance,registry)
+        if job and job['status'] == 'prepared' and current['revision'] > plan['revision']:
+            # The confirmed operation may have stopped before registry publication.
+            # Recheck every selected identity, retaining unrelated registrations.
+            current.update(revision=plan['revision'],basis=plan['basis'])
+        D._require(current == plan, 'The project changed. Review a new removal preview')
         del records['areas'][name]
         del bindings['queues'][queue]
         records['revision'] += 1
-        writes = {D.REGISTRY:records, D.BINDINGS:bindings}
-        after = {path:D._digest(value) for path,value in writes.items()}
         if job is None:
             history = {path:D._read(root,path)[0] for path in plan['receipts']}
-            job = {'schema':1, 'status':'prepared', 'plan':plan, 'after':after, 'history':history}
+            job = {'schema':1, 'status':'prepared', 'plan':plan, 'history':history}
             D.WS.atomic(receipt,job,exclusive=True)
-        D._require(after == job['after'], 'The removal transaction changed')
         for path, digest in basis.items():
             registry.store.expect_unchanged(path,digest)
-        registry.store.commit({path:D.WF.dump(value) for path,value in writes.items()})
+        registry.store.commit({D.REGISTRY:D.WF.dump(records), D.BINDINGS:D.WF.dump(bindings)})
     else:
-        D._require(job and basis == job['after'] and name not in records['areas'] and queue not in bindings['queues'],
-                   'The Director registry changed during removal. Inspect the retained receipt')
+        # A committed detach may be followed by unrelated registry writes. Never
+        # publish the registry again or consume a newly bound checkout on resume.
+        D._require(job and records['revision'] > plan['revision'] and records['director_id'] == plan['director_id']
+                   and records['areas'].get('skill-tree-source') == plan['source_area']
+                   and bindings['queues'].get(plan['maintenance']['queue_id']) == plan['source_owner']
+                   and name not in records['areas'] and queue not in bindings['queues']
+                   and not any(area['queue_id'] == queue or area['repo_id'] == plan['repo_id']
+                               for area in records['areas'].values())
+                   and not any(owner['root'] == str(checkout) or owner['git_common_dir'] == plan['owner']['git_common_dir']
+                               for owner in bindings['queues'].values()),
+                   'The Director registration changed during removal. Inspect the retained receipt')
     if job['status'] == 'prepared':
         D._require(D._inspect_owner(checkout)[0] == queue and D.WF.file_hash(checkout/B.STATE) == plan['queue_sha256']
                    and D.WF.file_hash(checkout/B.PROFILE) == plan['profile_sha256']
@@ -816,7 +832,7 @@ def run(raw_root, command, request):
         D._require(D.WF.valid_id(requested_id, 'OP'), 'Select the exact setup operation ID')
         request = {key:value for key,value in request.items() if key != 'operation_id'}
     name, path, flavor = locations(root, request)
-    D._require(not pending_removal(root,name), 'Resume the pending project removal before setup')
+    D._require(not pending_removal(root,name,path), 'Resume the pending project removal before setup')
     validate_flavor(B, root, path, flavor)
     record = f'.skill-tree/artifacts/director/projects/{name}.json'
     previous, _ = D._read(root, record)
@@ -861,7 +877,7 @@ def run(raw_root, command, request):
         D._require(descriptor(root) == (settings, pkg), 'Director workspace descriptor changed during setup')
         D._require(require_coordinator(root, pkg) == owner, 'Director coordinator ownership changed before setup')
         require_prepared_coordinator(root, settings, B, owner)
-        D._require(not pending_removal(root,name), 'Resume the pending project removal before setup')
+        D._require(not pending_removal(root,name,path), 'Resume the pending project removal before setup')
         previous, _ = D._read(root, record)
         if previous:
             verify_choice(previous)

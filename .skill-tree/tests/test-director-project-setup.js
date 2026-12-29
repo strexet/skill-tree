@@ -1113,6 +1113,11 @@ test('Director removal needs the reviewed scope and preserves other owners acros
   assert.throws(() => remove(confirm(clean)),/injected removal stop/);
   delete env.FIXTURE_REMOVE_STOP;
   assert.throws(() => invoke('project-setup',choice),/removal/);
+  assert.throws(() => invoke('project-setup',{...choice,name:'replacement'}),/removal/);
+  const newcomer = invoke('project-setup',{name:'newcomer',kind:'new'});
+  const newlyRegistered = fs.readFileSync(path.join(home,relative,'newcomer.json'));
+  const interruptedRevision = JSON.parse(fs.readFileSync(registry)).revision;
+  assert.equal(interruptedRevision,keep.revision+2);
   const extra = path.join(base,'second-checkout');
   git(target,'worktree','add','--detach',extra,'HEAD');
   assert.throws(() => remove(confirm(clean)),/exclusive/);
@@ -1126,7 +1131,9 @@ test('Director removal needs the reviewed scope and preserves other owners acros
     assert.equal(fs.existsSync(file),false,file);
   assert.equal(data(home,'sources/skill-tree/.git/skill-tree-director-maintenance.json').projects.pipeline,undefined);
   assert.equal(JSON.parse(fs.readFileSync(bindings)).queues[setup.queue_id],undefined);
-  assert.equal(JSON.parse(fs.readFileSync(registry)).revision,keep.revision+1);
+  assert.equal(JSON.parse(fs.readFileSync(registry)).revision,interruptedRevision);
+  assert.deepEqual(fs.readFileSync(path.join(home,relative,'newcomer.json')),newlyRegistered);
+  assert.equal(data(newcomer.checkout,'.git/skill-tree-runtime.json').queue_id,newcomer.queue_id);
   assert.deepEqual(fs.readFileSync(neighbor),untouched);
   assert.equal(fs.readFileSync(path.join(target,'package.json'),'utf8'),'{}');
   const fresh = invoke('project-setup',choice);
