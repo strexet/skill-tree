@@ -192,3 +192,30 @@ def reopen_comparison(pin, root, provider, images, findings, sources, reopen):
                     and result == compare(root, request, provider, images, findings, sources, reopen),
                     "Use a current comparison for the exact candidate")
     return result
+
+
+def phase_page(root, output, panels, sources):
+    """Keep the original registered pixels and avoid live links in the review sheet."""
+    from base64 import b64encode
+    from html import escape
+    import tempfile
+    from pathlib import Path
+    dest = sources.local_path(root, output, "phase sheet")
+    sources.require(dest.suffix.lower() == ".html", "Select an HTML phase sheet")
+    page = ['<!doctype html><meta charset="utf-8"><title>Motion phases</title>',
+            '<style>body{font:16px system-ui}figure{display:inline-block;margin:1em}img{max-width:35vw}</style>',
+            '<h1>Motion phases</h1>']
+    for p in panels:
+        pin = p["accepted"]["image"]
+        raw = sources.file_path(root, pin["path"], "phase").read_bytes()
+        sources.require(sources.digest(raw) == pin["sha256"], "Stale panel")
+        mime = "png" if raw.startswith(b"\x89PNG") else "jpeg" if raw.startswith(b"\xff\xd8") else "webp"
+        label = escape(f'{p["time"]} s · {p["view"]} · {p["finish"]} · {p["duration"]} s')
+        page.append(f'<figure><img alt="{label}" src="data:image/{mime};base64,{b64encode(raw).decode()}">'
+                    f'<figcaption>{label}</figcaption></figure>')
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        path = Path(tmp) / "sheet"
+        path.write_text("\n".join(page), encoding="utf-8")
+        sources.publish_file(dest, path)
+    return sources.file_pin(root, output, "phase sheet")

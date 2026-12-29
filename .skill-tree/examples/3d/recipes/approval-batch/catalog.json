@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "fixture": true,
+  "members": [
+    {
+      "variant": "amber",
+      "revision": "r2",
+      "stage": "references",
+      "receiver": "sandbox.preview",
+      "fixture": true,
+      "review": {
+        "path": "amber.json",
+        "sha256": "e7fae77240869a2b129b0e970bd1054a138b4d1776a60b4692a17cd8a20e2c56"
+      }
+    },
+    {
+      "variant": "jade",
+      "revision": "r1",
+      "stage": "references",
+      "receiver": "sandbox.preview",
+      "fixture": true,
+      "review": {
+        "path": "jade.json",
+        "sha256": "aac8e23809357759f5ef0c1b25a0c799bf8400366d015ab4ad949fff9ad3640e"
+      }
+    }
+  ]
+}

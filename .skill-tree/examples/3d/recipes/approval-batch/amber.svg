@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="360" viewBox="0 0 320 360">
+  <title>Lantern amber r2</title>
+  <rect width="320" height="360" fill="#15212b"/>
+  <g stroke="#0a131b" stroke-width="5" stroke-linejoin="round">
+    <circle cx="160" cy="68" r="32" fill="none" stroke="#d39a52" stroke-width="8"/>
+    <path d="M92 136H228L211 263H109Z" fill="#ffda7e"/>
+    <path d="M92 135L109 263H126L116 135M228 135L211 263H194L204 135" fill="#d39a52"/>
+    <path d="M76 137L137 84H183L244 137Z M110 255H210L231 280H89Z" fill="#d39a52"/>
+    <path d="M127 139L160 85L193 139" fill="none"/>
+    <path d="M145 249Q128 212 161 173Q160 192 177 210Q190 235 173 249Z" fill="#fffdf3" stroke="none"/>
+  </g>
+  <text x="160" y="322" text-anchor="middle" fill="#edf4f6" font-family="sans-serif" font-size="17">Amber · r2</text>
+</svg>

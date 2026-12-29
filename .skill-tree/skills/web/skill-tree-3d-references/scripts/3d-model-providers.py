@@ -71,7 +71,13 @@ def prepare(root, state, attempt, request, workshop, load_pins):
                  "packet_sha256": workshop.digest(packet), "run": state["run"]}
     if operation == "generate":
         name = request.get("input")
-        clay = packet["supplied"]["clay"]
+        if "component" in packet:
+            require(request.get("component") == packet["component"] and not settings.get("texture", True),
+                    "Select only the reviewed component and geometry settings")
+            arguments.update(component=packet["component"], target=packet["target"])
+            clay = packet["clay"]
+        else:
+            clay = packet["supplied"]["clay"]
         require(isinstance(name, str) and name in clay and name != "clay",
                 "Select an approved clay view for the provider upload")
         pin = clay[name]
@@ -318,6 +324,8 @@ def handoff(root, attempt, workshop, load_pins):
 
 
 def assert_can_reset(attempt, require):
+    for child in attempt.get("components", {}).values():
+        assert_can_reset(child, require)
     operation = attempt.get("provider-operation")
     require(operation is None or ("claim" not in operation and operation["state"] not in UNSETTLED),
             "Reconcile the original provider operation before resetting this stage")
@@ -327,6 +335,15 @@ def verify_candidate(root, state, stage, attempt, artifacts, workshop, read_pin,
     require = workshop.require
     operation = attempt.get("provider-operation")
     provider = attempt["packet"].get("provider", LOCAL_PROVIDER)
+    if "components" in attempt:
+        if provider in EXTERNAL_PROVIDERS:
+            for name, child in attempt["components"].items():
+                result = child.get("provider-operation", {})
+                require(result.get("state") == "delivered" and
+                        artifacts.get("provider-glb-" + name) == result["artifacts"]["glb"],
+                        f"Bind the delivered GLB for {name}")
+                verify_glb(root, result["artifacts"]["glb"], workshop, load_pins)
+        return
     if (stage == "blockout" and provider in EXTERNAL_PROVIDERS) or operation is not None:
         require(operation and operation["state"] == "delivered", "Provider candidate requires a delivered result")
         require(artifacts.get("provider-glb") == operation["artifacts"]["glb"],

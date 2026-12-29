@@ -209,3 +209,124 @@ Use `--animate` with `action: checkpoint` and the normal generation inputs befor
 Changing delivery rate can reuse drawings at unchanged times with matching guides and bounds. Repeat playback review for the new timing. After interruption use `action: reopen` with the original session, dependencies and time. For a dispatched job without an outcome recover the original host result and record once. Never dispatch a second request to resolve uncertainty. A successful output still needs visual review.
 
 With `--recover-sequence` use `action: select`, a stable production name under `production`, and the accepted repair decision pin under `decision`. For subsequent changes supply the latest selection pin under `current`. Replay verifies original inputs, complete playback, independent observations and owner approval before switching. Keep the new selection pin. Repeat an interrupted selection with the same inputs to recover the receipt. Only the latest selection reports `active: true`. Use `action: rollback` with production and current to restore the previous approved sequence. Retain all referenced files for replay.
+
+### Motion phase sheets
+
+Run `--animate` with `action` set to `phases` and `step` set to `plan`. Use a frozen take with guided keys, the usual provider and limits, and optional `clay` set to true for paired panels. Count the entire set of panels in the call budget. Give each named orthographic camera in `views` a yaw in degrees, a positive scale in pixels per metre and an origin in canvas pixels. At zero yaw horizontal points along world X. Positive yaw rotates toward Z. World Y points up from the ground.
+
+Key `poses` by reduced rational time strings. Supply one set of named XYZ `markers` per phase including the eye and gaze target named `eye` and `gaze`. List grounded marker names in `contacts` and hidden names per camera in `hidden`. Add a complementary view when no camera shows a marker.
+
+Select `time`, `view` and `finish` (color or clay) for each prepare, claim, record and review step. Review color first. Include the finish property in each visual verdict and the clay-pair comparison for clay. The clay request uses the accepted color panel as a composition reference. Supply the pinned visual verdict and independently measured visible XY landmarks as `observed` during review. Inspect the candidate for flipped anatomy, finish and ground alignment. The half-pixel projection check compares supplied observations. The check cannot infer landmarks from artwork. Recheck all views of a corrected pose. Use step `sheet` with a new HTML `output` and save the manifest with `--save`. Sparse key sheets make no playback claim.
+
+### Reviewed phases for motion authoring
+
+Use a reference timeline with at least two guided keys. Match the project asset, subject and clip shot to the 3D plan. Set the contact guide to the sorted grounded limb IDs joined by commas without spaces or use `none` for flight. Keep a trajectory and a pose guide on every key. Use separate study panels for motion and neutral modeling.
+
+Save a schema 1 job with `action` set to `phases` and `step` set to `manifest`. Include the original session pin, views, poses, provider settings, budget and dependencies. Add a character `state` and stable `limbs` keyed by marker ID. A binding can use `{"side":"left","chain":"fore","anchor":"left-pad"}`. Keep the camera names and bindings fixed across the clip.
+
+Run `2d-workflow.py ROOT --animate --input phase-job.json --save phases.json`. The command reopens every reviewed projection and drawing. Show the complete phase sheet and timing to the owner. Record an explicit decision for the exact saved manifest before authoring. Sparse keys establish pose targets. Continuous playback requires separate evidence.
+
+### Reconstructible sprite sheets
+
+Reuse the complete reviewed playback request, including the frozen `session`, exact sequence, order, author, existing packet and independent visual verdict. Run `--animate` with `action` set to `sprites`, a new project-relative directory in `output` and a shared `pivot` in original canvas pixels from the top left. Use native lossless 8-bit PNG inputs with consistent color metadata. A sparse study needs complete reviewed exposures first.
+
+Read `manifest.json` in the output directory. Each exposure maps to a drawing index in `frames`. Each drawing record includes the original PNG, source pin, time and duration. Place the atlas rectangle at the recorded offset on a transparent canvas and add the offset to the trimmed pivot to recover the shared pivot. Follow the event times and loop flag without adding an endpoint. Run the same request with `verify` set to true to recheck the review, PNGs, mapping, decoded alpha and visible pixels.
+
+### Verified animation media
+
+Use the same complete, independently reviewed playback inputs as for sprite export. Run `--animate` with `action` set to `media`, a new output directory, `format` set to `gif` or `mp4` and an explicit Boolean `alpha`. Omit the sprite pivot. Install FFmpeg and FFprobe locally. The export checks encoder availability before writing.
+
+- GIF supports binary transparency, up to 255 visible colors and exact whole centisecond delays of at least two centiseconds. Use an approved preview rate that fits GIF timing.
+- MP4 uses lossless RGB H.264 with libx264rgb for opaque material. Request alpha only with GIF. Use the manifest loop flag for player repetition of MP4.
+- Both profiles require reviewed untagged lossless PNGs. The verifier compares presentation time, duration, alpha and visible RGB exactly for every exposure. The maximum expanded clip size is 128 MiB.
+
+Read the drawing map and codec in the manifest. Run the same request with `verify` set to true to decode the delivery again. Keep the previous revision when a capability, format or evidence check fails.
+
+### Optional movement decisions
+
+Use `--canon` with the selected character subject, work, continuity, period, branch, state and scene. Include the required movement names in both `properties` and `movement`. Choose posture, gait, pace, handedness, injury, equipment, grip, gesture or intent. Omit movement for an ordinary visual selection. Standalone animation requires no story records.
+
+Use supplied project visual facts or a `narrative-character-movement` record with work, continuity, period, branch, character, state, revision, facts and an optional scene. Require accepted decisions tied to the exact character and continuity. Use a scoped exception for a changed state. Keep observations and proposals separate. Never infer injury from personality. Save the resolution and use the same source records on resume. Resolve missing evidence and competing decisions before a required motion cue can enter a brief.
+
+### Apply movement to timed drawings
+
+Add optional `movement` rows to a timeline. Each row has inclusive `start`, exclusive `end`, a pinned saved canon resolution in `brief` and optional hard constraints in `locks`. Use whole drawing boundaries. Keep rows ordered without overlap. Select the same character as the timeline subject. Record the observable side, grip, support, gesture and timing in the accepted values. A conflicting lock requires a decision before dispatch.
+
+Review the movement property on generated poses. For playback, supply a pinned `movement` observation on each affected frame. Include the subject, image pin, frame time, independent reviewer and `observed` values keyed by the required movement names. Compare anatomical sides independently of camera direction. A successful drawing leaves story decisions unchanged. After a decision revision, freeze a new take and compare checkpoints to find the affected drawings and dependent review windows.
+
+## Send reviewed reference panels to 3D
+
+Use `2d-workflow.py ROOT --reference-pack --input request.json --save packet.json`. Set `asset`, `target_use` and an ordered `panels` array. Each entry holds `panel`, `visual` and `approval`. Register the accepted image through the source index and use exact project file pins for both decisions. The following example describes one panel.
+
+```json
+{
+  "id": "coat-front",
+  "part": "component",
+  "role": "color",
+  "instance": "coat",
+  "shot": "front",
+  "style": "realistic",
+  "camera": "front-ortho",
+  "scale": 1,
+  "framing": [0, 0, 512, 512],
+  "coordinates": "metres-y-up",
+  "pose": "neutral",
+  "side": "left",
+  "attachments": {"belt": [0, 1, 0]},
+  "landmarks": {"zip": [240, 66]},
+  "protected": ["outline"],
+  "changes": {},
+  "comparison": "matched",
+  "revision": "coat-r2",
+  "record_sha256": "<indexed record digest>",
+  "image": {"path": "coat.png", "sha256": "<image digest>"}
+}
+```
+
+Select `sample`, `complete`, `body`, `terrain`, `component` or `assembly` separately from the `concept`, `color`, `clay`, `motion` or `detail` role. Preserve realistic or stylized intent. Framing lists origin, width and height. Identify attachment points in three dimensions and landmarks in pixels. Use an empty attachment map for a freestanding subject.
+
+For clay include `color` with the exact color panel fields `id`, `revision`, `record_sha256` and `image`. Record one indexed input with role `color`, the color image path and the exact asset and color revision under `source_revision`. Match view, size and spatial fields. Inspect the modeled relief and the absence of painted features independently. Equal visible RGB channels alone cannot prove relief.
+
+Use the visual panel procedure from the production guide. The identity contains `asset`, `target_use`, `view` equal to shot, `revision`, `candidate_sha256` and `panel_sha256` from the exact panel serialized by `2d-sources.record_content`. Require every protected property. For clay add properties `relief` and `no-paint`. Record required changes by name as `applied` and include each corresponding `fix-<name>` property. A visual verdict cannot grant owner approval. Bind the actual whole-image decision to the same identity with `image_sha256` in place of `candidate_sha256`.
+
+Read `issues` by panel ID and shot on a correction response. Resolve an unmatched view before changing `comparison` to `matched`. Reopen changed evidence as a fresh packet and obtain a new decision on changed scope.
+
+### Prepare a populated location
+
+Add a `location` object to the packet request. Bind the approved concept panel with `part` set to `sample` and `inventory_sha256` computed over the location object with the panel serialization rules. Use a single metric frame with `coordinates` set to `xyz-up-y`, a three dimensional `origin`, positive `scale` in pixels per metre and `human_m` for a measured reference height.
+
+List `assets` by model ID. Declare `kind` as terrain, prop, vegetation, building or other. Record local `size` in XYZ order, a local `anchor`, the list of `observed` views and a `hidden` map of unseen views to assumptions. Supply neutral color sheets for `scene` as the complete composition, one bare terrain and every distinct component. Set `instance` to the sheet ID and `camera` to the shot. Use separate model IDs for variants. Add matched clay companions for modeling.
+
+Use top (XZ), front (XY) and side (ZY) views with landmark coordinates increasing along projected axes. Convert any screen inversion before recording points. Each view needs an `origin`. For isolated models include `span` at the opposite dimension corner and `mount` in the attachment map. On scene and terrain views mark every instance by ID at the intended placement and measured support respectively. On the scene plan add `yaw-<id>` one metre forward from the placement. Measure yaw in degrees from positive Z towards positive X.
+
+For each entry in `placements` provide `id`, `asset`, `purpose`, world `position` at the support point and `yaw`. List repeat runs in `groups` with ordered `ids` and consecutive straight line `distances` in metres. Include intermediate supports through turns. Review spacing along the actual path separately. Keep repeated placements distinct from model sheets.
+
+### Prepare a character for modeling
+
+Use `character` in place of `location`. Bind the character inventory digest to the approved sample through `inventory_sha256`. Supply `species` and `pose` as `humanoid` with `t-pose` or `quadruped` with `square`. Use the same `scale` in pixels per metre and the same Y-up frame and projections as for a location. Left means anatomical left at negative X. Forward is positive Z.
+
+Record neutral XYZ `points` for the head and paired supports. Name the humanoid pairs `left-shoulder`, `left-hand`, `left-foot` and matching right points. For a quadruped use left and right `fore` and `hind` pairs such as `left-fore`. Record approved asymmetric surface cues in `markings` and assumptions for occluded body regions in `hidden`. Use empty maps when absent.
+
+Index `parts` by ID. Give each garment, accessory or tool a matching `kind`, an XYZ `anchor`, a `side` of left, right, center or both, a positive `layer` numbered outwards from one and a `parent` of body or an inner part. List covered region names under `covers` and require additional views under `extra` for ambiguous fits. Use rear, mount or inner as applicable.
+
+Use `body` for the bare body instance, individual part IDs for isolated components and `outfit` for the assembly. Supply front, side and top color panels with named landmarks projected from the origin. Include the body points, a contact for every part, the full attachment map keyed by part and the approved markings on body and assembly. Use side `both` for both sheets. Isolated panels show the selected mount, corresponding side and an empty markings map. Supply extra rear, mount and inner modeling views as color panels so each can be paired with clay. Keep detail-only images for the assembled outfit or design. Inspect the actual attachment surface before modeling.
+
+### Compare the assembly with approved art
+
+Run `--compare-references` with schema 1 and the complete 3D packet selection in `selection`. Keep the original conceptual sample, measured targets and observations separate. Pin an approved `baseline` and an `approval` record. The whole-image approval identifies the asset, target use, original revision, image digest and `baseline_sha256`. Ask the owner about missing intent before recording differences.
+
+Set `kind` to character or location. Set `sample` to the digest of the complete concept entry including visual and approval pins. Identify one assembly panel as `design` and supply a numeric `silhouette` profile in agreed sample order. Record the series outcome under `series`. Use a matching detail view of the complete outfit or scene if the comparison remains unresolved. Resolve any actual series drift before comparison.
+
+For every other panel ID include an entry in `expected`. List the changed pose, camera, framing, scale and style fields under `permitted` with the exact `value` and a `reason` for each difference. Keep intrinsic measurements independent of presentation. Use `values` for a distinguishing `identity` description, positive named `dimensions`, paired `landmarks` in a common normalized frame, `fit` measurements and a `fixes` map covering earlier corrections. For characters inspect facial cues, proportions, layers and mounts. For locations inspect the terrain, landmark placements and support heights.
+
+Supply a `reports` map of separate pinned observations by ID. Include `id`, the complete row digest as `panel`, the baseline pin, a concrete `observation` and independently measured `values` in matching units and precision. Include the observed silhouette profile on the design view. Record digests using the panel serialization rules. Correct only the indicated views. Reopen accepted observations against unchanged panel and baseline digests. Equality of reported measurements cannot establish the accuracy of visual observations.
+
+### Route views from 3D
+
+Use `--route-references` with schema 1, asset, target use as `target_use`, a style object with the selected `mode` and a `views` map keyed by shot. Each view specifies a role and a pose or motion phase in `state`. Supply a pinned `source` for an image-led study. Use `issue` with the exact source for a correction or `inspect` for review. Select `reuse` with a complete schema 1 packet selection and an exact `panel` ID to reopen approved art. Retain the operation ID across interruption.
+
+Use the returned 2D session for the selected operation. Continue through normal brief, production, provider claim and review procedures. A prepared session grants no external call. Reuse an accepted image without submitting another job. Resolve missing capability and stale evidence before production.
+
+### Transparent sprite coverage
+
+An animated silhouette can move outside the regions tracked for markings and joints. For transparent sprites supply a separate `foreground` image pin on every sequence frame. Produce a grayscale matte at the same resolution from the original coverage pass. Match every alpha value including antialiased edges. Keep visible foreground and empty background in every matte. The background grid compares only shared empty pixels outside tracked features. Continue checking local markings, motion, limb identity and visibility. Missing coverage or a changed alpha sample blocks playback review. A shared mesh can reproduce a geometry error in both passes. Inspect the complete rendered sequence independently.

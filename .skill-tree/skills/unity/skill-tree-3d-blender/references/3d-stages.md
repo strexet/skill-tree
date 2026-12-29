@@ -109,6 +109,7 @@ blender --background candidate.blend --python-exit-code 2 --python scripts/3d-ne
 - The technical report has `schema: 1`, `attempt`, `stage`, the canonical SHA-256 of `candidate.artifacts` in `artifacts`, a boolean `checks` map, and structured `observations`. Use the named observations below. A technical result supplements native evidence and review. Preserve actual source and runner outputs in the workshop evidence.
 - `review` takes the current `stage`, `attempt`, and a separate `review` pin. The record has `schema: 1`, `reviewer`, `attempt`, the returned `candidate_digest` in `candidate`, and a `shots` object. Each shot records the exact candidate `artifact` pin, `result` and a concrete `observation`. Failed shots also identify `finding`, `region` and `expected`. An independent reviewer inspects every required candidate view before the coordinator presents the result.
 - `approve` takes the current `stage`, `attempt` and `trusted_host` pin for the actual observed approval. The candidate also pins `review-input` with the existing ArtWorkshop owner-decision contract. The review components and current stage inputs include `workflow-artifacts`, the canonical SHA-256 of candidate artifacts excluding `review-input`. The shared review verifier enforces the current G1, G2, G3, G4 or G5 decision against the exact displayed preview and prior approvals. Preserve host origin and the actual presentation record. A plan with `fixture: true` accepts fixture decisions only and provides no production evidence.
+- Keep each approved artifact set separate. The stage controller verifies the previous packet and fingerprint against the accepted graph and derives the artifact digest from the sealed predecessor. For portable review across different artifact sets, include `workflow_artifacts` on each applicable trusted `previous` entry. Use the approved digest of the named artifacts excluding `review-input`. The verifier recomputes the predecessor fingerprint with the approved digest and the current shared inputs. The current review packet and displayed preview remain unchanged.
 - `repair`, `reconcile` and `revise` take the current `stage`, `attempt` and a `resolution` with a named `method` and concrete `reason`. State repairs return to the same stage and keep previous findings. Reconciliation also requires the original actor and an `evidence` pin documenting the original attempt. Authorized revision or reconciliation can replace `inputs` with current pins. An unchanged finding after the same repair method requires a new diagnostic angle, a different scoped method, or an owner decision. Recheck any dependent stage whose predecessor seal changes. Reuse other accepted receipts.
 
 ## Model provider dispatch
@@ -155,6 +156,19 @@ Use stage inspection and the existing stage checks for the selected stage, attem
 | Unity | `playable-scene`, `scene-artifacts`. Pin a `scene-receipt` with scene, export and preview pins, exact target, open instructions, verified controls, open result and unresolved findings. Inspect the actual saved target scene and include an owner-accessible preview. |
 | Delivery | `preserved-overrides`. Record repeat import, verified rollback, conflict detection and preservation of local edits in the authorized receiver. |
 
+### Delivery inventory evidence
+
+Freeze a schema 1 record in the delivery input `receiver-baseline`. Include the exact `target`, the complete scoped `files` map of portable paths to SHA-256 values, a list of existing local `overrides` and a `destinations` map of receiver paths to supplied Unity artifact names. Include the approved `scene`. Keep overrides outside the managed paths and include an unrelated file as a preservation control.
+
+Use the primary `delivery` artifact for a schema 1 receipt with the same `target`, the ID in `attempt`, candidate `revision`, canonical digest of the full attempt packet in `packet`, conflict `outcome` of `conflict` and an `events` object. Each event records the complete `files` map and a sorted `changed` list measured against the preceding inventory. The first comparison uses the frozen baseline. Recompute added, removed and modified paths from the inventories.
+
+1. `import` writes the supplied bytes to their planned destinations. `repeat` must reproduce the same inventory.
+2. In an isolated rehearsal, `edit` changes one managed file. `conflict` leaves the edited bytes intact. `reset` undoes only the rehearsal edit.
+3. `rollback` restores the baseline. An interrupted write at `partial` must show a real incomplete change confined to managed paths. `recovery` restores the entire baseline again.
+
+Require a fresh rehearsal when the target, inputs, Unity predecessor or attempt changes. A legacy delivery with only success flags requires new evidence.
+
+
 Record visual failure reasons even when automated dimensions and hashes pass. A blocking discrepancy holds owner presentation. An intentional design change or additional write scope returns to the owner. Progress logs retain current revisions, failed attempts and approval references in the local run story when available.
 
 ## Surface continuity review
@@ -164,6 +178,27 @@ Smooth regions of a 3D model follow continuous contours in neutral and posed for
 New live blockout, detail and motion plans list at least two additional captures under `requirements.diagnostic-shots`. Each diagnostic ID belongs to the same stage's `shots` list. The list also keeps the planned presentation views. Diagnostic captures use distinct evidence. The independent reviewer records observations for every planned view before owner presentation. Add diagnostic views until the entire shape and occluded regions are covered. For organic forms, include an opposing or rear three-quarter view and a low, overhead or close view that exposes the surface at risk. Inspect the form in a neutral material, check the silhouette and repeat suspect views with grazing light. Compare with cavity or shadows disabled when shading may account for a suspicious line.
 
 For motion, inspect the evaluated surface through each complete clip at normal and reduced speed. Review both sides at matched local phases and inspect the poses immediately before and after maximum bend, contact, release and the loop seam. Capture subframes around a suspected transient defect. Use geometry, weights and intersection measurements to diagnose a flagged region. Exact screenshots, candidate hashes and pose or frame coordinates tie the observations to the current revision. A visible unintended defect in any diagnostic view fails the review, even when the standard presentation views or the numerical checks pass. Recheck the repaired area and the adjacent surface with the same cameras and lighting before accepting the new revision.
+
+### Clip sources and phase decisions
+
+For new live motion, key `requirements.motion-contracts` by every clip name. Each contract identifies the `subject` and character `state`. Pin a schema 1 record under `inputs.motion-sources`. Map every name under `clips` to the corresponding source record.
+
+- For the `animate` route include the exact `views` list and anatomical `limbs` in the contract. Supply `job`, `manifest`, `approval` and `host` pins in the source record. Use the reviewed Animate phase job and saved manifest. Match the clip name to the timeline shot. The elapsed time between the first and last native samples must equal the timeline duration.
+- For the `import` route supply the clip file pin under `source`, the exact `take`, written `provenance` and evidence `limitations`. Retain the native checks. An imported take carries no implicit phase approval.
+
+The schema 1 approval records `kind` as `motion-approval`, `origin` as `owner`, `answer` as `accept`, the exact `manifest` pin, the owner `quote` and a decision `reference`. The separate schema 1 host record contains `origin` set to `skill-tree-host`, the same `reference` and `manifest`, the `asset`, `clip` and `approval` pin. Only record an observed owner decision. Fixture mode uses the fixture origin and omits the host.
+
+Read `motion-evidence` from the motion packet. A changed panel, projection or decision blocks reuse. Reconcile a stale attempt with new pinned inputs or revise an accepted attempt. Keep neutral geometry and clay unchanged for a gait correction. Recheck dependent exports and target playback.
+
+### Compare authored and baked takes
+
+For a motion candidate using approved Animate phases, include different native files as `blend` and `baked-blend` artifacts. Pin the schema 1 measurement record under `observations.phase-takes`. Set `kind` to `phase-takes`, `origin` to `blender` for live work or `fixture` for recorded controls. Bind the exact `attempt` and candidate `clip` pin.
+
+Include every Animate clip in `clips`. Supply the canonical digest of the corresponding motion evidence under `schedule`. Use the same `subject`, `state`, orthographic `cameras` and temporal range under `clock`. Normalize measurements to metres with Y up on the fixed support plane `ground-y0-m` under `surface`. Include `authored` and `baked` in `takes`. Record each native `source` file pin, actual action name under `action` and ordered `samples`.
+
+Measure each quarter frame from start through end and every additional approved phase time. Use reduced rational seconds from the clip start under `time`. Include evaluated surface `markers` in XYZ, anatomical `bindings`, grounded limb IDs under `support` and measured skin landmarks in pixels under `visible` by view and marker. Require a complementary view of each limb. Match pose landmarks to two millimetres and projections to half a pixel. Measure planted displacement against the clip slip limit. Looping takes return to the original pose in the measured coordinate frame.
+
+Read `phase-finding` for the first affected source, interval and view. Inspect the authored take before repairing the bake. Preserve the native takes and repeat playback after repair. A four-frame-per-second Blender control matched on whole frames and deviated by 46.875 millimetres between frames. Additional subframe keys preserved the evaluated path on the sampled grid.
 
 ### Continuous playback evidence
 
@@ -210,3 +245,83 @@ Start the hold evidence after entry settling. Keep the sampled runtime value wit
 The agent compares matched references, evaluated Blender geometry and motion, and the Unity result for every blocking contact or playback finding. Locate the earliest failing source. Correct Unity import, root movement, phase matching, constraints or runtime deformers when the Blender source and references agree. Return to Blender motion, rigging or detail when the native evaluated source fails. Return to references when intended support, timing, direction or form is inconsistent or missing and prevents a correct source. Obtain an owner decision when the fix changes the intended design or exceeds authorized scope.
 
 For a failed Unity motion attempt, `repair.resolution.evidence` pins a `unity-motion-diagnosis` record. The record identifies the exact `attempt`, `candidate` digest, ordered `findings`, and `blender-stage` as `motion` or `detail`. The `unity`, `blender` and `references` records each contain the exact stage `artifact`, `result` of `pass` or `fail`, concrete `observation` and pinned `comparison`. The controller returns `return-to` and reopens the earliest failed stage. Dependent candidates become stale. Production requalifies changed stages and reruns the complete Unity checks before returning to owner review.
+
+### Check character movement
+
+Run `3d-stages.py --root PROJECT --run RUN movement --input job.json` before motion review and after import. A schema 1 job has named `clips`. Supply the character ID in `subject`, a pinned clip source, ordered samples and two target maps named `authored` and `imported`. Each map pairs anatomical IDs with unique host bindings. Include left-foot and right-foot for gait, plus the required hand anchor for any held prop. Each sample records time in seconds, phase, contact IDs and applicable prop and grip.
+
+Use an optional pinned 2D movement resolution in `brief`. Keep the referenced records available. Resolve an incompatible mapping before accepting the target. Preserve the returned per-clip revisions in `previous` on revision checks. Reopen only the listed clips and dependent playback evidence. Keep neutral anatomy separate.
+
+For comparison, supply `captures` keyed by clip and target. Pin each schema 1 report with host, clip, revision and ordered samples. Report the measured phase, time, host contacts, prop and anchor plus the observed movement values. Check both versions independently. The command checks supplied records and leaves native execution, creative approval and stage advancement separate.
+
+### Project evaluated landmarks
+
+Use `project` with a pinned schema 1 `capture` and an independently retained `expected` frame. Match the exact scene and cropped PNG pins, revision, target, clip, camera, sample time in seconds, host, scale in metres per unit, root position, mirror state, full frame size, crop and camera matrices. Supply crop X, Y, width and height in full-frame pixels from the top left. Use row-major matrices, column vectors and CPU clip depth from minus one to one.
+
+Key points by stable anatomy. For each joint, attachment or surface point retain a unique binding, evaluated local position, world matrix, visibility and final evaluation status. Blender sampling uses the evaluated dependency graph and render lens. In Unity collect camera fields and world rows from SkillTreeProjection at render time. For a skinned landmark use Surface with the final renderer and the reviewed vertex index. Report unavailable deformation as unevaluated. Keep root-relative measurements in metres with vertical Y. Retain the original anatomical IDs across mirrors and retargeting. Use separate observations to verify projected points. Continue to check every protected segment length.
+
+### Compare independent image tracks
+
+Use `compare` with `samples` and a pixel `tolerance`. Give each projection request a pinned schema 1 phase record with a phase name, a separate reference image, unique RGB marker colors keyed by anatomy, fixed camera control IDs and a scope matching the target, clip, time, camera and crop. Use diagnostic passes with isolated opaque markers. No predicted pixel guides marker search. An occluded, absent or disconnected marker needs a complementary angle at the same time and revision.
+
+Inspect projected, measured and intended coordinates and the two residuals. Supply a new HTML path in `packet` for paired crops. Keep the referenced files available. Camera markers support framing checks. Joint and surface markers distinguish rig and skin discrepancies. Compare Unity against a matched clean Blender control with the same phase pin before attributing a difference to runtime. Confirm suspected causes in the corresponding host.
+
+### Review rendered sequences
+
+Run `renders` with the shared playback sequence, pinned order, author, packet path and a pinned schema 1 capture. Identify the host, shot, case, camera, action, speed, base rate and scene pin. Keep the same order pin on the capture. Record the exact image, time and scene frame for every sample. Use normal speed or one quarter speed with a sample at each presentation time. Use clip for Blender and clip, held-blend, transition or interruption for Unity.
+
+Pin a report for each source stage in `checks`. Review reference, authored and baked results before runtime results for Unity. Each report names the same scene, order, host, shot, speed, camera, case and action plus the stage. Record pass or fail under results for contacts, geometry, skin, rig, blends and controls. Resolve the first failing stage and recapture the affected sequence. Require independent playback evidence before a passing comparison. Keep native stage review and creative decisions separate.
+
+## Control import for export
+
+Read the frozen `export-inputs` in the export packet. Inspect the accepted detail geometry, texture, optional motion, admitted inputs and clip names. Export once and import the exact saved bytes into an isolated control with pinned settings. Keep the receiver review separate.
+
+Set the technical observation `round-trip` to a pinned JSON receipt. Include the current `attempt`, exact `inputs` from `export-inputs`, candidate `export` pin, import `settings` file pin, `exporter` and `importer` names with versions and distinct `source` and `control` JSON pins. The source repeats inputs and exporter. The control repeats export, settings and importer. Use schema 1 on all three records.
+
+Supply a `measured` object on both observations. Compare the same coordinate basis in meters. Record the positive unit factor in `unit`, three positive scale components, a three component pivot and signed axis names in order. Use keys `scale`, `pivot` and `axes`. Record `dependencies` by stable name and content hash, `skin` as a weight hash or null and `bones` by stable name with unique `path` and a 16 component `bind` matrix.
+
+Map `clips` by admitted name. For every clip supply `duration` in seconds, ordered `events` with name and time, and ordered `samples` from zero through duration with at least one interior sample. Record time, three component root displacement and pose matrices for every bone in `time`, `root` and `pose`. Use empty maps for absent bones and clips. Unit factors, hashes, names, axes, membership and ordering must match exactly. Numeric measurements allow 0.00001 absolute error per component. Recreate evidence after an input or settings change.
+
+## Inspect a 2D reference packet
+
+Use `3d-stages.py --root ROOT --run RUN reference-pack --input selection.json`. Supply `schema: 1`, the exact `asset`, `target_use`, ordered panel IDs as `selectors` and a `packet` pin containing the path and SHA-256 digest of the saved 2D response. Keep paths relative to the same project root.
+
+The read reopens each indexed source, image, visual report and whole-image decision. A correction identifies the affected shot. Restore stale inputs or request a reviewed replacement from 2D. Keep concept, component, assembly, motion and supplemental views separate. A ready response preserves reviewed scope without granting G1, G2, modeling, provider or delivery authority.
+
+### Reconstruct a location
+
+For a ready location response read `layout.models` once per reusable geometry and `layout.instances` once per placement. Place the local anchor at the world position under the recorded yaw. Use the height ratio as a comparison aid. Preserve uncertain geometry as assumptions. The packet compares annotated plan and elevation coordinates to within one millionth of a metre for serialized values. Rounding precision provides no assurance of survey accuracy. Check actual footprint support, mesh intersections, approach clearance and scale against a human again on the blockout and after replacement.
+
+### Inspect character fit
+
+A ready character packet returns body and assembly view IDs plus isolated part views, parent relationships, layers and contacts under `character`. Correct a reported part and view before using the fitted model. The projected reference points establish the intended stance. Check the actual geometry separately and measure motion against the attachment frame after rigging.
+
+### Compare the assembled design
+
+Use `3d-stages.py --root ROOT --run RUN compare-references --input comparison.json` before G3 with the schema 1 comparison request described in the 2D reference procedure. Verify matched pose, framing, camera and scale for silhouette review. Preserve neutral modeling sheets when a supplemental design view is needed. A correction holds the affected component and shot. Recheck the packet, reports and dependent assembly after repair. A matched comparison grants no stage decision.
+
+### Route color and clay through 2D
+
+Both the coordinator and the focused reference operation use `route-references` for a standalone 2D view request. Stage `begin` records the same sessions in `reference-production` for planned G1 and G2 shots. Reopening a building attempt returns the original sessions. Keep provider execution under the normal 2D claim and recovery rules. Use the reviewed G1 source for every clay edit. Preserve G1 and G2 decisions and send only clay to geometry. Use accepted color for texture. Use Blender and Unity for native captures.
+
+Add an optional `reference-request` input pin to a reference or clay scope. The schema 1 record contains a `views` map of shot instructions and an optional `target_use`. Stage planning supplies state and default role. The frozen style selects realistic creation or stylization from a supplied source. For a revision, include the issue and exact prior image for each affected shot in the new request. Keep the approved packet and prior seal for unchanged shots. A change to effective style or other source inputs requires fresh review. Keep an existing approved stage readable without starting a new generation.
+
+### Dispatch individual model jobs
+
+Declare `inventory` in blockout requirements as `character` or `location` when planning a composite asset. New live humanoid and quadruped plans require a character inventory. Keep single props on the ordinary route. Include accepted component panel pins in the G1 and G2 artifact maps. Retain the complete local review even for a single image provider.
+
+Supply `model-comparison` as a pin to the comparison request in blockout inputs or at first blockout begin after G2. Reopen the current comparison and verify all component sheets before building. Use `model-job` with the exact stage, attempt and `component` ID to read the geometry handoff. Pass the selected measurements and clay only to the assigned modeler. Stage state and evidence pins remain local. Build a reusable model once for all placements.
+
+For an external model select the same component on provider preparation, claim, record and handoff. Select one reviewed clay shot by name and disable texture generation. Verify the estimate, account, settings, target and input before obtaining the normal exact owner authorization. A prepared component has no spending authority. Inspect the original operation after interruption and reconcile outstanding claims before changing inputs. Never resubmit a pending call. Keep all delivered model files with the assembly.
+
+### Verify a returned assembly
+
+For a composite blockout, include the `assembly` observation pin in the technical report. Preserve one stable result per model job and one addressable object per instance. A schema 1 result identifies the `component`, `job`, pinned `model`, distinct mesh data name in `mesh` and XYZ size in metres. Include the provider GLB pin, request digest and task ID for an external result. Reuse an unchanged result only for the same model job and measured dimensions. For a character supply width, height and depth in the approved front targets.
+
+Use the Blender assembly observation procedure from the authoring guide. Bind `attempt`, `blend`, `results` keyed by model, measured `objects` keyed by instance and matched `views` keyed by shot. For every planned front, side and top view compare the actual render against the approved reference with the same camera, scale and framing. Include both image pins as `render` and `reference` alongside the camera, scale, framing and independently recorded landmarks. Keep the prior sealed assembly available through revision. Recheck all dependent placements after changing a shared model.
+
+### Following a walking subject
+
+For an Animate clip in a constant-speed tracking shot, enter the signed ground-plane displacement as `travel-m` in the motion contract. Repeat the same pair of X and Z metres in the clip evidence. Measure displacement from the source gait or the planned movement. Keep the two camera projections and the loop pose relative to the subject. Measure planted displacement in ground coordinates by adding the corresponding fraction of the full travel to every observed pad. Continue the same plant across a loop boundary. Omit both fields for a stationary camera. A changing speed or a curved path needs separately measured ground positions.
+
+Compare the displayed subject with the expected pose and adjacent frames after a manual engine update. Hold the sampled time while the skin refreshes, verify the clock again and then capture. Use the bound clip length and reject nonfinite durations. Keep held diagnostic capture separate from real-time performance measurements.

@@ -103,10 +103,21 @@ def review(root, request, report, session, times, end, rate, load, sources):
         slots = session["animation"]["frames"]
         require(order["revision"] == session["animation"]["revision"] and len(slots) == len(times),
                 "Require a complete playback timeline")
+        for i, slot in enumerate(slots):
+            time = session["animation"]["slots"][slot]["time"]
+            cue = session["animation"].get("movement", {}).get(time)
+            if not cue:
+                continue
+            note = load("2d-findings").json_record(root, frames[i].get("movement"), "movement observation", sources)
+            reviewer = note.get("reviewer")
+            require(sources.identifier(reviewer) and reviewer.strip().casefold() != request["author"].strip().casefold()
+                    and note.get("subject") == cue["subject"] and note.get("image") == ordered[i]["image"]
+                    and note.get("time") == ordered[i]["time"] and note.get("observed") == cue["expected"],
+                    f"Review movement at exposure {i} against the selected anatomical cues")
         for i in range(1, len(slots)):
             if slots[i] == slots[i-1]:
                 require(ordered[i]["image"] == ordered[i-1]["image"], "Changed held exposure")
-    label = "2D exposures"
+    label = request.get("render_label", "2D exposures")
     if "samples" in request:
         trace = load("2d-findings").json_record(root, request["samples"], "render samples", sources)
         require(trace["order"] == request["order"] and sources.identifier(trace["renderer"])
@@ -135,7 +146,7 @@ def review(root, request, report, session, times, end, rate, load, sources):
     if "clip" in request:
         verify_clip(root, request["clip"], hashes, rate, size, load, sources)
     data = dict(label=" / ".join([scope["shot"], scope["view"], scope["layer"], str(rate)+" fps", label]),
-                rate=float(rate), frames=entries, loop=seq["loop"], keys=list(seq["identities"]),
+                rate=float(rate), frames=entries, loop=seq["loop"], keys=sorted(seq["identities"]),
                 images=[item[1] for item in library.values()])
     content = PLAYER.replace("PAYLOAD", json.dumps(data).replace("<", "\\u003c")).encode()
     path = sources.local_path(root, request["packet"], "review packet")
@@ -147,6 +158,8 @@ def review(root, request, report, session, times, end, rate, load, sources):
     identity = dict(**scope, revision=report["revision"], order=request["order"], packet=packet,
                     clip=request.get("clip"), samples=request.get("samples"), author=request["author"],
                     coverage=len(entries), source=label)
+    if "render_capture" in request:
+        identity["render_capture"] = request["render_capture"]
     visual = load("2d-art-review").sequence_verdict(root, request, identity, panels, load("2d-findings"), sources)
     report.update(review_identity=identity, panels=panels, visual=visual, owner="unreviewed",
                   presentation=report["technical"] == "pass" and visual["status"] == "passed")
@@ -165,3 +178,179 @@ def review_revision(root, directory, source, revision, visual, router, load, sou
         request["visual"] = visual
     result = load("2d-tracks").inspect(root, request, router, load, sources)
     return request, result
+
+
+def verify_media(raw, manifest, drawings, images, sources):
+    """Check all delivered exposures against the reviewed source, including both sides of a loop."""
+    require = sources.require
+    fmt = manifest["format"]
+    args = ["-protocol_whitelist", "pipe", "-f", "gif" if fmt == "gif" else "mov", "-i", "pipe:0"]
+    result = json.loads(images.run_decoder(["ffprobe", "-v", "error", *args, "-show_entries",
+        "stream=codec_name,width,height,time_base:frame=pts,duration", "-of", "json"], raw, "media timing"))
+    frames = result.get("frames", [])
+    require(len(result.get("streams", [])) == 1 and len(frames) == len(manifest["frames"]),
+            "Wrong exposure coverage or duplicate endpoint")
+    stream = result["streams"][0]
+    require(stream.get("codec_name") == ("gif" if fmt == "gif" else "h264")
+            and [stream.get("width"), stream.get("height")] == manifest["canvas"], "Wrong format or canvas")
+    if fmt == "gif":
+        require((b"NETSCAPE2.0\x03\x01\x00\x00" in raw) == manifest["loop"], "Wrong GIF loop setting")
+    tick, period = Fraction(stream["time_base"]), Fraction(manifest["frame_duration"])
+    require(period * len(frames) == Fraction(manifest["duration"]), "Wrong clip duration")
+    for i, frame in enumerate(frames):
+        require(frame.get("pts", -1)*tick == period*i and frame.get("duration", -1)*tick == period,
+                "Unexpected frame timestamp or duration")
+    decoded = images.run_decoder(["ffmpeg", "-v", "error", "-xerror", "-threads", "1", *args,
+                "-frames:v", str(len(frames)), "-fps_mode", "passthrough", "-pix_fmt", "rgba",
+                "-threads", "1", "-f", "rawvideo", "pipe:1"], raw, "delivered frames")
+    size = len(drawings[0])
+    require(len(decoded) == size*len(frames), "Missing decoded frames")
+    for i, index in enumerate(manifest["frames"]):
+        source, actual = drawings[index], decoded[i*size:(i+1)*size]
+        if source != actual:
+            require(source[3::4] == actual[3::4] and all(source[k-3:k] == actual[k-3:k]
+                    for k in range(3, size, 4) if source[k]), f"Changed pixels or alpha at exposure {i}")
+
+
+def compare_phase_takes(schedule, evidence, slip_limit, expected_span, digest, travel=None):
+    """Report the earliest faulty source and elapsed interval in a pair of recorded takes."""
+    from math import cos, dist, isfinite, radians, sin
+
+    def vector(value, n):
+        return isinstance(value, list) and len(value) == n and all(
+            type(x) in (float, int) and isfinite(x) and abs(x) < 1e9 for x in value)
+
+    def project(xyz, camera):
+        x, y, z = xyz
+        angle = radians(camera["yaw"])
+        u, v = camera["origin"]
+        return (u + camera["scale"]*(x*cos(angle) + z*sin(angle)), v - camera["scale"]*y)
+
+    def fault(reason, marker=None):
+        return dict(clip=schedule["clip"], stage=stage, view=view, interval=[str(previous), str(t)],
+                    marker=marker, reason=reason)
+
+    stage, view = "authored", "all"
+    t = previous = Fraction(0)
+    try:
+        if (evidence["schedule"] != digest(schedule) or evidence["state"] != schedule["state"]
+                or evidence["subject"] != schedule["subject"] or evidence["surface"] != "ground-y0-m"
+                or digest(evidence["cameras"]) != digest(schedule["views"])):
+            return fault("scope")
+        if travel is None:
+            if "travel-m" in evidence:
+                return fault("trajectory")
+            travel = [0, 0]
+        elif not vector(travel, 2) or not vector(evidence.get("travel-m"), 2) or travel != evidence["travel-m"]:
+            return fault("trajectory")
+        span = evidence["clock"]
+        if (expected_span is not None and digest(span) != digest(expected_span)
+                or type(span["start"]) is not int or type(span["end"]) is not int
+                or type(span["fps"]) not in (int, float) or span["fps"] <= 0
+                or span["loop"] is not schedule["loop"]):
+            return fault("clock")
+        fps = Fraction(str(span["fps"]))
+        duration = Fraction(schedule["duration"])
+        count = (span["end"] - span["start"]) * 4
+        if not 0 < count <= 400000 or count != 4*fps*duration:
+            return fault("clock")
+        phases = {Fraction(x["time"]): x for x in schedule["phases"]}
+        panels = {(Fraction(p["time"]), p["view"]): p for p in schedule["panels"] if p["finish"] == "color"}
+        # Also sample approved keys off the quarter-frame grid. Never infer a drawing between them.
+        times = sorted({Fraction(i, 4)/fps for i in range(count+1)} | phases.keys())
+        limbs = schedule["limbs"]
+        names = phases[0]["pose"]["markers"].keys()
+        views = schedule["views"]
+        takes = evidence["takes"]
+        for stage in ("authored", "baked"):
+            t = previous = Fraction(0)
+            view = "all"
+            if stage not in takes or not isinstance(takes[stage], dict):
+                return fault("missing-take")
+            take = takes[stage]
+            samples = take["samples"]
+            if not isinstance(take["action"], str) or not take["action"].strip() or not isinstance(samples, list):
+                return fault("take")
+            plants = {}
+            for i, t in enumerate(times):
+                view = "all"
+                if i >= len(samples) or samples[i]["time"] != str(t):
+                    return fault("timing")
+                row = samples[i]
+                markers, visible, support = row["markers"], row["visible"], row["support"]
+                if (markers.keys() != names or visible.keys() != views.keys()
+                        or not all(vector(p, 3) for p in markers.values())
+                        or not isinstance(support, list) or set(support) - limbs.keys()
+                        or len(set(support)) != len(support)):
+                    return fault("coverage")
+                phase_time = 0 if t == duration and span["loop"] else t
+                phase = phases.get(phase_time)
+                seen = set()
+                for view in sorted(views):
+                    points = visible[view]
+                    panel = panels[phase_time, view] if phase else None
+                    if not points or points.keys() - names or panel and points.keys() != panel["observed"].keys():
+                        return fault("visibility")
+                    for name, point in points.items():
+                        seen.add(name)
+                        if name in limbs and row["bindings"].get(name) != limbs[name]:
+                            return fault("identity", name)
+                        if not vector(point, 2) or dist(point, project(markers[name], views[view])) > .5:
+                            return fault("skin", name)
+                        if panel and dist(point, panel["observed"][name]) > .5:
+                            return fault("projection", name)
+                view = "all"
+                if row["bindings"] != limbs or not limbs.keys() <= seen:
+                    return fault("unresolved-identity")
+                if phase and set(support) != set(phase["contacts"]):
+                    return fault("support")
+                if stage == "baked" and set(support) != set(takes["authored"]["samples"][i]["support"]):
+                    return fault("support-transfer")
+                for name, point in markers.items():
+                    view = next((v for v in sorted(views) if name in visible[v]), "all")
+                    if name in limbs:
+                        if point[1] < -.002 or (name in support and abs(point[1]) > .002):
+                            return fault("ground", name)
+                        if name in support:
+                            # The camera follows the subject. Measure planted feet in the ground frame.
+                            foot = [x + delta * float(t / duration) for x, delta in zip(point[::2], travel)]
+                            if dist(foot, plants.setdefault(name, foot)) > slip_limit:
+                                return fault("slide", name)
+                        else:
+                            plants.pop(name, None)
+                    if phase and dist(point, phase["pose"]["markers"][name]) > .002:
+                        return fault("pose", name)
+                    if stage == "baked":
+                        original = takes["authored"]["samples"][i]
+                        if dist(point, original["markers"][name]) > .002:
+                            return fault("transfer", name)
+                    if (span["loop"] and t == duration and name in support
+                            and dist(plants[name], [x + d for x, d in zip(
+                                samples[0]["markers"][name][::2], travel)]) > slip_limit):
+                        return fault("seam-slide", name)
+                    if span["loop"] and t == duration and dist(point, samples[0]["markers"][name]) > .002:
+                        return fault("seam", name)
+                previous = t
+            if len(samples) != len(times):
+                return fault("timing")
+            if span["loop"]:
+                # A continuous plant crossing the seam uses the original touchdown
+                # as its reference, including the first samples of the next cycle.
+                previous = Fraction(0)
+                continuing = dict(plants)
+                for row, t in zip(samples, times):
+                    if not continuing or t == duration:
+                        break
+                    for name in sorted(continuing):
+                        if name not in row["support"]:
+                            del continuing[name]
+                            continue
+                        point = row["markers"][name]
+                        ground = [x + d * (1 + float(t/duration)) for x, d in zip(point[::2], travel)]
+                        if dist(continuing[name], ground) > slip_limit:
+                            view = next(v for v in sorted(views) if name in row["visible"][v])
+                            return fault("seam-slide", name)
+                    previous = t
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError, ArithmeticError):
+        return fault("malformed")
+    return None

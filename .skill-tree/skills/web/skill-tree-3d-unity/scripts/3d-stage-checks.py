@@ -6,7 +6,6 @@ from pathlib import Path
 import subprocess
 
 LOCK_SECTIONS = {"geometry", "uv", "weights", "rig", "pose", "animation", "material_assignments"}
-ROUND_TRIP = {"scale", "axes", "pivot", "skin", "animation", "dependencies"}
 MOTION_VIEWS = {"left", "right", "underside", "oblique"}
 MOTION_SAMPLE_STEP = {"normal": 4, "slow": 1}
 MOTION_VIDEO_SUFFIXES = {".mkv", ".mov", ".mp4", ".webm"}
@@ -693,10 +692,145 @@ def verified_scene(root, workshop, artifacts, observations, packet):
     return {"playable-scene": valid, "scene-artifacts": valid and receipt.get("unresolved") == []}
 
 
-def preserved_delivery(observations):
-    return (observations.get("rollback") is True and observations.get("repeat_import") is True
-            and observations.get("local_edits_preserved") is True
-            and observations.get("conflict_detected") is True)
+def preserved_delivery(root, packet, candidate, report, workshop):
+    """Replay inventory differences without touching the receiver."""
+    baseline = packet['inputs'].get('receiver-baseline')
+    receipt = candidate['artifacts']['delivery']
+    try:
+        if not (verified_pin(root, workshop, baseline) and verified_pin(root, workshop, receipt)):
+            return False
+        plan = workshop.read_record(workshop.rooted(root, baseline['path']), 'receiver baseline')
+        proof = workshop.read_record(workshop.rooted(root, receipt['path']), 'delivery receipt')
+        if (plan.get('target') != packet['target'] or proof.get('target') != packet['target']
+                or proof.get('packet') != workshop.digest(packet) or proof.get('attempt') != report['attempt']
+                or proof.get('revision') != candidate['revision'] or proof.get('outcome') != 'conflict'):
+            return False
+        before, destinations = plan['files'], plan['destinations']
+        overrides = set(workshop.text_list(plan['overrides'], 'receiver overrides'))
+        if not isinstance(before, dict) or not isinstance(destinations, dict):
+            return False
+        owned = set(destinations)
+        workshop.portable_paths(sorted(owned | before.keys()), 'receiver files')
+        if (not overrides or not overrides <= before.keys() or overrides & owned
+                or not before.keys() - owned - overrides or 'scene' not in destinations.values()
+                or not all(workshop.matches(workshop.SHA, value) for value in before.values())):
+            return False
+        supplied = packet['supplied']['unity']
+        installed = before.copy()
+        for path, key in destinations.items():
+            source = supplied[key]
+            if not verified_pin(root, workshop, source):
+                return False
+            installed[path] = source['sha256']
+        events = proof['events']
+        steps = ('import', 'repeat', 'edit', 'conflict', 'reset', 'rollback', 'partial', 'recovery')
+        if not named_map(events, steps) or before == installed:
+            return False
+        previous = before
+        for step in steps:
+            entry = events[step]
+            files = entry['files']
+            if (not isinstance(files, dict) or not all(workshop.matches(workshop.SHA, v) for v in files.values())
+                    or entry['changed'] != workshop.inventory_changes(previous, files)):
+                return False
+            if step == 'edit':
+                # Modify one imported file, with neither its original nor its delivered bytes.
+                changed = entry['changed']
+                if len(changed) != 1 or changed[0] not in owned or changed[0] not in files:
+                    return False
+                if files[changed[0]] == before.get(changed[0]):
+                    return False
+            elif step == 'partial':
+                # An interrupted write may leave a prefix of a file or a subset of the import.
+                if (not entry['changed'] or files == installed or not set(entry['changed']) <= owned
+                        or not set(entry['changed']) <= files.keys()):
+                    return False
+            else:
+                expected = {'conflict': previous, 'rollback': before, 'recovery': before}.get(step, installed)
+                if files != expected:
+                    return False
+            previous = files
+        return True
+    except (OSError, KeyError, TypeError, ValueError):
+        return False
+
+
+def import_measurements(row, clips, workshop):
+    """Validate both observations before applying a component-wise tolerance."""
+    def vector(v, n=3):
+        return isinstance(v, list) and len(v) == n and all(map(number, v))
+
+    def text(v):
+        return isinstance(v, str) and bool(v.strip())
+
+    if not named_map(row, ('unit', 'scale', 'axes', 'pivot', 'dependencies', 'skin', 'bones', 'clips')):
+        return False
+    axes, deps, bones = row['axes'], row['dependencies'], row['bones']
+    if not (number(row['unit']) and row['unit'] > 0 and vector(row['scale']) and min(row['scale']) > 0
+            and vector(row['pivot']) and isinstance(axes, list) and len(axes) == 3
+            and all(a in ('X', 'Y', 'Z', '-X', '-Y', '-Z') for a in axes)
+            and {a[-1] for a in axes} == set('XYZ')
+            and isinstance(deps, dict) and all(text(k) and workshop.matches(workshop.SHA, v) for k, v in deps.items())
+            and isinstance(bones, dict) and named_map(row['clips'], clips)):
+        return False
+    if row['skin'] is not None and not (bones and workshop.matches(workshop.SHA, row['skin'])):
+        return False
+    paths = set()
+    for name, binding in bones.items():
+        if not (text(name) and named_map(binding, ('path', 'bind')) and text(binding['path'])
+                and binding['path'] not in paths and vector(binding['bind'], 16)):
+            return False
+        paths.add(binding['path'])
+    for clip in row['clips'].values():
+        if not (named_map(clip, ('duration', 'events', 'samples')) and number(clip['duration'])
+                and clip['duration'] > 0 and isinstance(clip['events'], list)
+                and isinstance(clip['samples'], list) and len(clip['samples']) >= 3):
+            return False
+        for event in clip['events']:
+            if not (named_map(event, ('time', 'name')) and text(event['name']) and number(event['time'])
+                    and 0 <= event['time'] <= clip['duration']):
+                return False
+        times = []
+        for sample in clip['samples']:
+            if not (named_map(sample, ('time', 'root', 'pose')) and number(sample['time'])
+                    and vector(sample['root']) and named_map(sample['pose'], bones)
+                    and all(vector(m, 16) for m in sample['pose'].values())):
+                return False
+            times.append(sample['time'])
+        if times != sorted(set(times)) or times[0] != 0 or times[-1] != clip['duration']:
+            return False
+    return True
+
+
+def import_parity(left, right):
+    if isinstance(left, dict):
+        return (isinstance(right, dict) and left.keys() == right.keys()
+                and all(import_parity(v, right[k]) for k, v in left.items()))
+    if isinstance(left, list):
+        return (isinstance(right, list) and len(left) == len(right)
+                and all(import_parity(a, b) for a, b in zip(left, right)))
+    if number(left):
+        return number(right) and abs(left-right) <= .00001
+    return left == right
+
+
+def control_import(root, packet, artifact, report, workshop):
+    receipt = load_observation(root, workshop, report.get('observations', {}).get('round-trip'))
+    scope = packet.get('export-inputs')
+    if not (scope and receipt.get('attempt') == report['attempt'] and receipt.get('inputs') == scope
+            and receipt.get('export') == artifact
+            and all(isinstance(receipt.get(k), str) and receipt[k].strip() for k in ('exporter', 'importer'))
+            and verified_pin(root, workshop, receipt.get('settings'))):
+        return False
+    source = load_observation(root, workshop, receipt.get('source'))
+    control = load_observation(root, workshop, receipt.get('control'))
+    if (source.get('inputs') != scope or source.get('exporter') != receipt['exporter']
+            or control.get('export') != artifact or control.get('settings') != receipt['settings']
+            or control.get('importer') != receipt['importer'] or receipt['source'] == receipt['control']):
+        return False
+    a, b = source.get('measured'), control.get('measured')
+    return (all(import_measurements(row, scope['clips'], workshop) for row in (a, b))
+            and a['unit'] == b['unit'] and import_parity(a, b))
 
 
 def evaluate(root, stage, packet, candidate, report, workshop, *, verify_media=True):
@@ -745,8 +879,7 @@ def evaluate(root, stage, packet, candidate, report, workshop, *, verify_media=T
             results.update(dict.fromkeys(gaps, False))
         return results
     if stage == "export":
-        result = observations.get("round-trip")
-        return {"round-trip": named_map(result, ROUND_TRIP) and all(value is True for value in result.values())}
+        return {"round-trip": control_import(root, packet, artifacts["export"], report, workshop)}
     if stage == "unity":
         result = verified_scene(root, workshop, artifacts, observations, packet)
         if "unity-motion-review" in packet["requirements"]:
@@ -759,7 +892,7 @@ def evaluate(root, stage, packet, candidate, report, workshop, *, verify_media=T
             result["unity-animation-scope"] = receipt.get("animated") is False
         return result
     if stage == "delivery":
-        return {"preserved-overrides": preserved_delivery(observations)}
+        return {"preserved-overrides": preserved_delivery(root, packet, candidate, report, workshop)}
     raise ValueError(f"No observation policy for {stage}")
 
 
@@ -897,7 +1030,175 @@ def unity_job(root, request, objects, workshop):
     return dict(job, payload=payload, digest=workshop.sha256(payload.encode()).hexdigest())
 
 
-OBJECT_OPERATIONS = {'unity': unity_job}
+def garment_plan(pieces, workshop):
+    require = workshop.require
+    require(isinstance(pieces, dict) and pieces, "Identify each garment")
+    for name, spec in pieces.items():
+        require(workshop.matches(workshop.ID, name) and named_map(spec, ("baseline", "pins", "free"))
+                and spec["baseline"] in ("fixed", "skinned"), "Describe the garment baseline")
+        zones = []
+        for field in ("pins", "free"):
+            names = spec[field]
+            require(isinstance(names, list) and all(workshop.matches(workshop.ID, s) for s in names),
+                    "Name the garment regions")
+            zones.extend(names)
+        require(spec["pins"] and len(set(zones)) == len(zones), "Garment regions must be disjoint")
+    return pieces
+
+
+def garment_target(target, require):
+    keys = ("hardware", "visible", "budget_ms")
+    require(isinstance(target, dict) and set(target) <= set(keys), "Unknown Player target field")
+    if target.get("hardware") is not None:
+        require(isinstance(target["hardware"], str) and target["hardware"].strip(), "Identify target hardware")
+    if target.get("visible") is not None:
+        require(type(target["visible"]) is int and target["visible"] > 0, "Invalid visible count")
+    if target.get("budget_ms") is not None:
+        require(number(target["budget_ms"]) and target["budget_ms"] > 0, "Invalid frame budget")
+    return [k for k in keys if target.get(k) is None]
+
+
+def garment_regions(name, spec, inputs, constraints, require):
+    count = constraints.get("vertices")
+    require(constraints.get("piece") == name and constraints.get("garment") == spec
+            and constraints.get("mesh") == inputs["mesh"] and constraints.get("separate") is True
+            and type(count) is int and count >= 3, "Use a separate matching garment mesh")
+    distances = constraints.get("max_distances_m")
+    require(isinstance(distances, list) and len(distances) == count, "Specify maximum movement per vertex")
+    seen = set()
+    for field in ("pins", "free"):
+        regions = constraints.get(field)
+        require(named_map(regions, spec[field]), "Bind every garment region")
+        for indices in regions.values():
+            require(isinstance(indices, list) and indices, "Empty garment region")
+            for i in indices:
+                require(type(i) is int and 0 <= i < count and i not in seen, "Invalid or repeated garment vertex")
+                require(number(distances[i]) and (distances[i] == 0 if field == "pins" else distances[i] > 0),
+                        "Pin fixed vertices and bound the free region")
+                seen.add(i)
+    require(len(seen) == count, "Unassigned garment vertices")
+    body = constraints.get("colliders")
+    require(isinstance(body, list) and body and all(named_map(c, ("path", "kind"))
+            and isinstance(c["path"], str) and c["path"].strip() and c["kind"] == "capsule" for c in body)
+            and len({c["path"] for c in body}) == len(body), "Assign explicit body capsules")
+
+
+def garment_trial(name, spec, trial, read, keep, require, verify):
+    require(bool(spec["free"]) and isinstance(trial, dict)
+            and {"inputs", "takes"} <= trial.keys() <= {"inputs", "takes", "review", "target", "players"},
+            "Only a separate free garment can enter a paired study")
+    inputs = trial["inputs"]
+    require(named_map(inputs, ("mesh", "motion", "scene", "camera", "constraints", "export")), "Match all study inputs")
+    for pin in inputs.values():
+        keep(pin)
+    garment_regions(name, spec, inputs, read(inputs["constraints"]), require)
+    baseline = spec["baseline"]
+    modes = (baseline, "cloth")
+    takes = trial["takes"]
+    require(named_map(takes, modes), "Compare the baseline and Cloth")
+    stats, clocks, captures = {}, set(), set()
+    for mode in modes:
+        take = read(takes[mode])
+        samples = take["samples"]
+        require(take["mode"] == mode and take["inputs"] == inputs and isinstance(take["editor"], str)
+                and take["editor"].strip() and type(take["first"]) is int and take["first"] >= 0
+                and number(take["fps"]) and take["fps"] >= 24 and isinstance(samples, list)
+                and len(samples) >= 24, "Unmatched garment playback")
+        require(take.get("host") == "PlayMode", "Require matched Play Mode captures")
+        clocks.add((take["editor"], take["fps"], take["first"], len(samples)))
+        keep(take["capture"])
+        verify(take["capture"], len(samples), take["fps"])
+        captures.add(take["capture"]["sha256"])
+        require(all(isinstance(row, list) and len(row) == 4 and all(number(x) and x >= 0 for x in row)
+                    for row in samples), "Record pin error, drape, penetration and motion in mm")
+        pin, drape, depth, step = zip(*samples)
+        require(number(sum(drape)), "Invalid garment displacement")
+        stats[mode] = dict(pin_mm=max(pin), drape_mm=sum(drape)/len(drape), depth_mm=max(depth),
+                           step_mm=max(step))
+    require(len(clocks) == 1 and len(captures) == 2, "Match clocks and capture both garment versions")
+    target = trial.get("target", {})
+    missing = garment_target(target, require)
+    result = dict(choice=baseline, fallback=baseline, measurements=stats, missing=missing)
+    preferred = False
+    if "review" in trial:
+        review = read(trial["review"])
+        require(review["takes"] == takes and isinstance(review["reviewer"], str) and review["reviewer"].strip()
+                and review["preference"] in modes, "Review both current garment captures")
+        preferred = review["preference"] == "cloth"
+    if "players" in trial:
+        require(not missing and named_map(trial["players"], modes), "Match both Player builds to a defined target")
+        builds, costs = set(), {}
+        for mode in modes:
+            player = read(trial["players"][mode])
+            frames = player["frames_ms"]
+            require(player["mode"] == mode and player["inputs"] == inputs and player["host"] == "Player"
+                    and player["target"] == target and type(player["warmup"]) is int and player["warmup"] >= 120
+                    and isinstance(frames, list) and len(frames) >= 120 and all(number(x) and x > 0 for x in frames),
+                    "Require warmed Player samples at the target count")
+            garment_target(player["target"], require)
+            keep(player["build"])
+            builds.add(player["build"]["sha256"])
+            costs[mode] = sorted(frames)[(95*len(frames)-1)//100]
+        require(len(builds) == 2, "Use distinct Player builds")
+        result.update(p95_ms=costs, delta_ms=costs["cloth"]-costs[baseline])
+    sim = stats["cloth"]
+    if any(row["pin_mm"] > 2 or row["depth_mm"] > 2 or row["step_mm"] > 100 for row in stats.values()):
+        reason = "unstable"
+    elif not preferred or sim["drape_mm"] <= stats[baseline]["drape_mm"]:
+        reason = "awaiting-review" if "review" not in trial else "no-benefit"
+    elif missing:
+        reason = "awaiting-target"
+    elif "players" not in trial:
+        reason = "awaiting-player"
+    elif costs["cloth"] > target["budget_ms"]:
+        reason = "over-budget"
+    else:
+        reason = "qualified"
+        result["choice"] = "cloth"
+    return dict(result, reason=reason)
+
+
+def cloth_study(root, request, objects, workshop, *, verify_media=True):
+    """Reopen all per-piece evidence. The returned pins participate in stage freshness."""
+    require = workshop.require
+    require(named_map(request, ("schema", "step", "garments", "trials")) and request["step"] == "cloth"
+            and request["schema"] == 1, "Supply the garment plan and trials")
+    plan = garment_plan(request["garments"], workshop)
+    trials = request["trials"]
+    require(isinstance(trials, dict) and trials.keys() <= plan.keys(), "Unknown garment")
+    pins, pieces = {}, {}
+
+    def keep(pin):
+        require(verified_pin(root, workshop, pin), "Missing or stale garment evidence")
+        pins["garment-" + str(len(pins))] = pin
+
+    def read(pin):
+        keep(pin)
+        return workshop.read_record(workshop.rooted(root, pin["path"]), "garment evidence")
+
+    def verify(pin, frames, fps):
+        if verify_media:
+            path = workshop.rooted(root, pin["path"])
+            require(path.suffix.lower() in MOTION_VIDEO_SUFFIXES and video_timing(path, frames, fps),
+                    "Decode both garment recordings on the measured clock")
+
+    for name, spec in plan.items():
+        if name in trials:
+            pieces[name] = garment_trial(name, spec, trials[name], read, keep, require, verify)
+        else:
+            pieces[name] = dict(choice=spec["baseline"], fallback=spec["baseline"],
+                                reason="awaiting-mesh" if spec["free"] else "fitted")
+    return dict(schema=1, pieces=pieces, evidence=pins)
+
+
+def cloth_operation(root, request, objects, workshop):
+    payload = dict(request)
+    fixture = payload.pop("fixture", False)
+    workshop.require(type(fixture) is bool, "Declare the study origin")
+    return dict(cloth_study(root, payload, objects, workshop, verify_media=not fixture), fixture=fixture)
+
+
+OBJECT_OPERATIONS = {'unity': unity_job, 'cloth': cloth_operation}
 
 
 def layout(root, request, objects, workshop):
@@ -998,3 +1299,292 @@ def scene_study(root, request, objects, workshop):
 
 
 OBJECT_OPERATIONS['study'] = scene_study
+
+
+def movement(root, workshop, request, resolve):
+    """Review supplied target-specific playback observations without advancing a stage."""
+    require = workshop.require
+    def seconds(value):
+        try:
+            return Fraction(str(value))
+        except (ZeroDivisionError, ValueError) as error:
+            raise ValueError("Invalid playback time") from error
+
+    clips, previous = request.get("clips"), request.get("previous", {})
+    captures = request.get("captures")
+    require(isinstance(clips, dict) and clips and isinstance(previous, dict), "Select clip revisions")
+    require(captures is None or named_map(captures, clips), "Incomplete clip coverage")
+    revisions, expectations = {}, {}
+    for key, clip in clips.items():
+        require(key.strip() and verified_pin(root, workshop, clip["source"]), "Missing clip source")
+        require(isinstance(clip["subject"], str) and clip["subject"].strip(), "Name the character")
+        cues = {}
+        if "brief" in clip:
+            brief = resolve(clip["brief"])
+            require(brief["selection"]["subject"]["id"] == clip["subject"], "Wrong movement subject")
+            cues = {k: row["value"] for k, row in brief["motion"].items()}
+        expectations[key] = cues
+        revisions[key] = workshop.digest([key, clip, cues])
+        targets, samples = clip["targets"], clip["samples"]
+        require(named_map(targets, ("authored", "imported")), "Supply both target mappings")
+        require(isinstance(samples, list) and samples, "Choose timed phases")
+        if captures is not None:
+            require(named_map(captures[key], targets), "Missing authored or imported capture")
+        for host, rig in targets.items():
+            require(isinstance(rig, dict) and rig and all(isinstance(v, str) and v.strip() for v in rig.values())
+                    and len({v.strip().casefold() for v in rig.values()}) == len(rig), "Ambiguous target mapping")
+            actual = None
+            if captures is not None:
+                pin = captures[key][host]
+                require(verified_pin(root, workshop, pin), "Stale playback capture")
+                data = workshop.read_record(workshop.rooted(root, pin["path"]), "playback")
+                require(data["host"] == host and data["clip"] == key and data["revision"] == revisions[key],
+                        "Wrong playback revision, clip or target")
+                actual = data["samples"]
+                require(isinstance(actual, list) and len(actual) == len(samples), "Incomplete phase evidence")
+            prior = -1
+            for i, phase in enumerate(samples):
+                time = seconds(phase["time"])
+                require(time > prior and time >= 0 and isinstance(phase["phase"], str) and phase["phase"].strip(),
+                        "Select ordered nonnegative phase times")
+                prior = time
+                contacts = phase["contacts"]
+                require(isinstance(contacts, list) and len(set(contacts)) == len(contacts) and
+                        set(contacts) <= rig.keys(), "Missing contact mapping")
+                grip = cues.get("grip", phase.get("grip"))
+                anchor = None
+                if phase.get("prop"):
+                    require(grip in ("left", "right") and grip + "-hand" in rig,
+                            "Resolve grip and prop anchor mapping")
+                    require(phase.get("grip", grip) == grip, "Conflicting grip constraint")
+                    anchor = rig[grip + "-hand"]
+                if "gait" in cues:
+                    require({"left-foot", "right-foot"} <= rig.keys(), "Resolve the anatomical gait mapping")
+                if actual is None:
+                    continue
+                row = actual[i]
+                require(row["phase"] == phase["phase"] and seconds(row["time"]) == time,
+                        "Wrong playback phase or time")
+                require(row.get("observed") == cues and row["contacts"] == [rig[k] for k in contacts],
+                        f"Check movement and contacts for {host} {key} at {time}")
+                require(row.get("prop") == phase.get("prop") and row.get("anchor") == anchor,
+                        f"Wrong prop anchor for {host} {key} at {time}")
+    reopen = sorted(k for k in previous.keys() | revisions.keys() if previous.get(k) != revisions.get(k))
+    return dict(status="planned" if captures is None else "checked", revisions=revisions,
+                expectations=expectations, reopen=reopen, native=False)
+
+
+def render_review(root, request, workshop, load):
+    """Review supplied captures independently of native stage advancement."""
+    require = workshop.require
+
+    def read(pin, label):
+        require(verified_pin(root, workshop, pin), f"Missing or changed {label}")
+        return workshop.read_record(workshop.rooted(root, pin["path"]), label)
+
+    trace = read(request["capture"], "render capture")
+    host, case, seq = trace["host"], trace["case"], request["sequence"]
+    require(host in ("blender", "unity") and case in (["clip"] if host == "blender" else
+            ["clip", "held-blend", "transition", "interruption"]), "Unknown capture case")
+    require(verified_pin(root, workshop, trace["scene"]), "Stale scene")
+    require(trace["camera"] == seq["view"] and trace["shot"] == seq["shot"] and request["order"] == trace["order"]
+            and isinstance(trace["action"], str) and trace["action"].strip(), "Wrong camera, order or action")
+    seconds = load("2d-animation").rational
+    speed, rate = seconds(trace["speed"]), seconds(trace["base_rate"])
+    require(speed in (1, Fraction(1, 4)) and rate == seconds(seq["rate"]), "Check playback speed and rate")
+    samples = trace["samples"]
+    require(isinstance(samples, list) and len(samples) == len(seq["frames"]) and samples, "Incomplete capture")
+    for i, (sample, frame) in enumerate(zip(samples, seq["frames"])):
+        require(sample["image"] == frame["image"] and seconds(sample["time"]) == seconds(frame["time"])
+                and seconds(sample["scene_frame"]) == i*speed, "Wrong scene sample, time or image")
+    stages = ["reference", "authored", "baked"] + (["runtime"] if host == "unity" else [])
+    checks = trace["checks"]
+    require(named_map(checks, stages), "Missing stage results")
+    first = None
+    for stage in stages:
+        evidence = read(checks[stage], stage)
+        require(evidence["stage"] == stage and all(evidence[k] == trace[k] for k in
+                ("scene", "order", "case", "action", "speed", "camera", "shot", "host")), "Wrong stage evidence")
+        results = evidence["results"]
+        require(named_map(results, ("contacts", "geometry", "skin", "rig", "blends", "controls"))
+                and all(v in ("pass", "fail") for v in results.values()), "Incomplete stage checks")
+        if "fail" in results.values() and first is None:
+            first = stage
+    playback = {k: request[k] for k in ("author", "packet", "order", "sequence", "visual", "clip") if k in request}
+    playback.update(action="review", render_capture=request["capture"],
+                    render_label=f'{host} {case} {trace["action"]} at {speed} speed')
+    report = load("2d-tracks").inspect(root, playback, None, load, load("2d-sources"))
+    if first is None and (report["technical"] != "pass" or report["visual"]["status"] == "failed"):
+        first = "recapture"
+    report["presentation"] = first is None and report["presentation"]
+    report.update(technical="pass" if report["presentation"] else "blocked", return_to=first,
+                  native=False, recapture=first is not None, owner="unreviewed")
+    return report
+
+
+def physics_playback(root, job, objects, workshop):
+    """Compare reopened scenes at aligned simulation steps against a reviewed actor map."""
+    from math import dist
+    require = workshop.require
+    for key in ('source', 'candidate', 'capture'):
+        objects.pinned(root, job.get(key), key)
+    raw = (root/job['capture']['path']).read_bytes()
+    require(workshop.sha256(raw).hexdigest() == job['capture']['sha256'], 'Refresh changed capture')
+    data = json.loads(raw)
+    require(isinstance(data, dict) and data.get('playMode') is True, 'Record actual Play Mode evidence')
+    dt, tolerance = objects.vector([job.get('dt'), job.get('tolerance')], 2, 'simulation limits')
+    require(dt > 0 and tolerance >= 0 and objects.text(job.get('version')) and objects.text(job.get('action'))
+            and all(data.get(k) == job[k] for k in ('source', 'candidate', 'version', 'dt', 'action'))
+            and job['source']['path'] != job['candidate']['path'], 'Refresh scene and simulation identity')
+    steps = job.get('steps')
+    require(isinstance(steps, list) and len(steps) >= 3 and all(type(s) is int and s >= 0 for s in steps)
+            and sorted(set(steps)) == steps, 'Specify ordered simulation steps')
+    origins, actors, consumers = (job.get(k) for k in ('origins', 'actors', 'links'))
+    require(all(isinstance(m, dict) and m and all(map(objects.text, m)) for m in (origins, actors, consumers))
+            and all(map(objects.text, consumers.values())), 'Review rigs and consumers')
+    for pos in origins.values():
+        objects.vector(pos, 3, 'origin')
+    for actor in actors.values():
+        require(isinstance(actor, dict) and objects.text(actor.get('from')) and actor['from'] in origins,
+                'Identify the original rig')
+        objects.vector(actor.get('root'), 3, 'placement')
+    added, removed = actors.keys()-origins.keys(), origins.keys()-actors.keys()
+    moved = {k for k in origins.keys() & actors.keys() if origins[k] != actors[k]['root']}
+    action = job['action']
+    require(all(actors[k]['from'] == k for k in origins.keys() & actors.keys())
+            and (len(added), len(removed)) == {'move': (0, 0), 'rearrange': (0, 0), 'copy': (1, 0),
+                'delete': (0, 1), 'replace': (1, 1)}.get(action)
+            and (len(moved) >= 2 if action == 'rearrange' else len(moved) == int(action == 'move')),
+            'Reconcile the edit and surviving actors')
+
+    def frames(run, role):
+        require(isinstance(run, dict) and run.get('scene') == job[role], 'Refresh reopened scene identity')
+        rows = run.get('frames')
+        require(isinstance(rows, list) and all(isinstance(row, dict) and type(row.get('step')) is int
+                for row in rows) and [r['step'] for r in rows] == steps, 'Match simulation steps')
+        for row in rows:
+            require(all(isinstance(row.get(k), dict) for k in ('links', 'rigs', 'unrelated')),
+                    'Capture links, actors and unchanged neighbors')
+        return rows
+
+    before = frames(data.get('before'), 'source')
+    restored = frames(data.get('restored'), 'source')
+    require(isinstance(data.get('trials'), list) and len(data['trials']) >= 2, 'Repeat Play Mode playback')
+    trials = [frames(run, 'candidate') for run in data['trials']]
+    issues, maximum = [], 0.
+    positions = ('root', 'limb', 'attachment')
+    bindings = ('joint', 'link', 'target')
+    for i, original in enumerate(before):
+        require(original['rigs'].keys() == origins.keys() and original['links'].keys() == consumers.keys()
+                and original['unrelated'] and all(map(objects.text, original['links'].values())),
+                'Capture the entire baseline')
+        for k, body in original['rigs'].items():
+            require(isinstance(body, dict) and all(objects.text(body.get(f)) and body[f] != 'null' for f in bindings)
+                    and body.get('contact') is True, 'Establish constrained rigs and stable support')
+            for field in positions:
+                objects.vector(body.get(field), 3, field)
+            require(dist(body['root'], origins[k]) <= tolerance, 'Check original root placement')
+        for run, row in [('restore', restored[i]), *[(str(j), rows[i]) for j, rows in enumerate(trials)]]:
+            restore = run == 'restore'
+
+            def issue(name, field):
+                issues.append(dict(run=run, object=name, step=steps[i], field=field))
+
+            def compare(name, field, actual, expected):
+                nonlocal maximum
+                if actual is None:
+                    issue(name, field)
+                    return
+                error = dist(objects.vector(actual, 3, field), expected)
+                maximum = max(maximum, error)
+                if error > tolerance:
+                    issue(name, field)
+
+            for field, expected in [('links', original['links'] if restore else consumers),
+                                    ('unrelated', original['unrelated'])]:
+                for name in sorted(row[field].keys() | expected.keys()):
+                    if name not in expected or name not in row[field]:
+                        issue(name, field)
+                    elif field == 'links':
+                        if row[field][name] != expected[name]:
+                            issue(name, field)
+                    else:
+                        compare(name, field, row[field][name], objects.vector(expected[name], 3, field))
+            expected = origins if restore else actors
+            for name in sorted(row['rigs'].keys() | expected.keys()):
+                body = row['rigs'].get(name)
+                if name not in expected or not isinstance(body, dict):
+                    issue(name, 'rig')
+                    continue
+                ref = original['rigs'][name if restore else actors[name]['from']]
+                for field in bindings:
+                    if body.get(field) != ref[field]:
+                        issue(name, field)
+                if body.get('contact') is not True:
+                    issue(name, 'contact')
+                for field in positions:
+                    value = ref[field] if restore or field != 'root' else actors[name]['root']
+                    compare(name, field, body.get(field), value)
+                    if not restore and run != '0':
+                        first = trials[0][i]['rigs'].get(name)
+                        if isinstance(first, dict) and first.get(field) is not None:
+                            compare(name, 'repeat-'+field, body.get(field), first[field])
+    for name in origins:
+        require(any(row['rigs'][name]['limb'] != before[0]['rigs'][name]['limb'] for row in before[1:]),
+                'Capture animated limb motion')
+    return dict(verified=not issues, issues=issues, action=action, version=data['version'], steps=steps,
+                capture=job['capture'], trials=len(trials), maxDrift=maximum, tolerance=tolerance, promoted=False)
+
+
+OBJECT_OPERATIONS['physics'] = physics_playback
+
+
+def verify_assembly(root, attempt, artifacts, observations, workshop, read_pin, load_pins, fixture):
+    """Verify local part receipts and the actual assembled object observations together."""
+    require = workshop.require
+    spec = attempt["packet"]["assembly"]
+    pins = {"assembly": observations.get("assembly")}
+    report = read_pin(root, pins["assembly"], "assembly")
+    require(report.get("origin") in ({"fixture", "blender"} if fixture else {"blender"})
+            and report.get("attempt") == attempt["id"] and report.get("blend") == artifacts["blend"]
+            and named_map(report.get("objects"), spec["objects"]) and named_map(report.get("views"), spec["views"])
+            and named_map(report.get("results"), attempt["components"]), "Restore the complete current assembly")
+
+    def matched(a, b):
+        return (isinstance(a, list) and len(a) == len(b)
+                and all(number(x) and abs(x-y) <= 1e-5 for x, y in zip(a, b)))
+
+    meshes, identities = {}, set()
+    for i, (name, child) in enumerate(attempt["components"].items()):
+        result_pin = report["results"][name]
+        receipt = read_pin(root, result_pin, "component-result")
+        mesh = receipt.get("mesh")
+        require(receipt.get("component") == name and receipt.get("job") == child["id"]
+                and isinstance(mesh, str) and mesh.strip() and mesh not in meshes.values()
+                and matched(receipt.get("size"), spec["sizes"][name]), f"Stale, merged or resized model {name}")
+        pins[f"result-{i}"] = result_pin
+        pins[f"model-{i}"] = receipt.get("model")
+        if "provider-operation" in child:
+            operation = child["provider-operation"]
+            require(receipt.get("glb") == operation["artifacts"]["glb"]
+                    and receipt.get("request_sha256") == operation["request_sha256"]
+                    and receipt.get("task_id") == operation["task_id"], f"Wrong external model for {name}")
+        meshes[name] = mesh
+    load_pins(root, pins)
+    for name, expected in spec["objects"].items():
+        row = report["objects"][name]
+        key = expected["component"]
+        require(named_map(row, {*expected, "object", "mesh", "job", "size", "contact"})
+                and all(row[k] == expected[k] for k in ("component", "layer", "parent"))
+                and type(row["layer"]) is int and row["mesh"] == meshes[key]
+                and row["job"] == attempt["components"][key]["id"]
+                and isinstance(row["object"], str) and row["object"].strip() and row["object"] not in identities
+                and matched(row["size"], spec["sizes"][key]) and matched(row["position"], expected["position"])
+                and matched(row["contact"], expected["position"]) and number(row["yaw"])
+                and abs((row["yaw"] - expected["yaw"] + 180) % 360 - 180) <= 1e-4,
+                f"Resolve placement, contact, layer or mount on {name}")
+        identities.add(row["object"])
+    for shot, view in spec["views"].items():
+        require(shot in artifacts and report["views"][shot] == dict(view, render=artifacts[shot]),
+                f"Restore matching assembly observations for {shot}")
+    return pins

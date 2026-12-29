@@ -1,0 +1,1376 @@
+{
+  "labels": [
+    [
+      "mirror",
+      false
+    ],
+    [
+      "crossing",
+      false
+    ],
+    [
+      "long",
+      true
+    ],
+    [
+      "crossing",
+      true
+    ],
+    [
+      "silhouette",
+      false
+    ],
+    [
+      "mirror",
+      true
+    ],
+    [
+      "occlusion",
+      false
+    ],
+    [
+      "occlusion",
+      true
+    ],
+    [
+      "long",
+      false
+    ],
+    [
+      "animal",
+      false
+    ],
+    [
+      "animal",
+      true
+    ],
+    [
+      "silhouette",
+      true
+    ]
+  ],
+  "annotation": {
+    "seconds": 24,
+    "cases": {
+      "10": {
+        "decision": "swap",
+        "first": 6,
+        "last": 8,
+        "recovered": true,
+        "note": "The rear limb has blue and the front limb red at 6 to 8. They revert at 9."
+      },
+      "11": {
+        "decision": "swap",
+        "first": 6,
+        "last": 8,
+        "recovered": true,
+        "note": "The dark limb has blue and the lighter limb red at 6 to 8. They revert at 9."
+      },
+      "00": {
+        "decision": "clean",
+        "first": null,
+        "last": null,
+        "recovered": true,
+        "note": "Crossing changes the side of each endpoint. Blue stays on the lighter limb."
+      },
+      "01": {
+        "decision": "clean",
+        "first": null,
+        "last": null,
+        "recovered": true,
+        "note": "Blue follows the lighter limb through a crossing and back. The other tip is partly hidden near 8."
+      },
+      "02": {
+        "decision": "swap",
+        "first": 30,
+        "last": 32,
+        "recovered": true,
+        "note": "The lighter crossing limb ends in red from 30 through 32 and blue again at 33."
+      },
+      "03": {
+        "decision": "swap",
+        "first": 6,
+        "last": 8,
+        "recovered": true,
+        "note": "The lighter limb carries red at 6 and 7 and still has a red tip at 8 despite overlap. Blue returns at 9."
+      },
+      "04": {
+        "decision": "clean",
+        "first": null,
+        "last": null,
+        "recovered": true,
+        "note": "Both tips keep their original limb colors throughout the stride."
+      },
+      "05": {
+        "decision": "swap",
+        "first": 6,
+        "last": 8,
+        "recovered": true,
+        "note": "After the change in stance the lighter limb has red at 6 to 8. At 9 it has blue again in the same stance."
+      },
+      "06": {
+        "decision": "clean",
+        "first": null,
+        "last": null,
+        "recovered": true,
+        "note": "The cover hides the dark limb tip at 4 and 5. Blue remains on the lighter limb and red reappears on the dark limb."
+      },
+      "07": {
+        "decision": "swap",
+        "first": 6,
+        "last": 8,
+        "recovered": true,
+        "note": "After the cover clears, blue is on the dark limb and red on the lighter limb through 8. Original colors return at 9."
+      },
+      "08": {
+        "decision": "clean",
+        "first": null,
+        "last": null,
+        "recovered": true,
+        "note": "Across all three crossing sequences blue follows the lighter limb. Brief overlaps obscure parts of the dark tip."
+      },
+      "09": {
+        "decision": "clean",
+        "first": null,
+        "last": null,
+        "recovered": true,
+        "note": "Red stays on the rear limb and blue on the front limb."
+      }
+    }
+  },
+  "results": [
+    {
+      "shot": "00",
+      "kind": "mirror",
+      "method": "pixels",
+      "fault": false,
+      "frames": 12,
+      "digest": "15245fc9c858a53ec37d64ba2faa09c1f4d37d925616c692cd6b6ba69066c3e9",
+      "missed": 0,
+      "false_alarm": 1,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 6,
+      "detected": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "elapsed_ns": 751333
+    },
+    {
+      "shot": "00",
+      "kind": "mirror",
+      "method": "pose",
+      "fault": false,
+      "frames": 12,
+      "digest": "15245fc9c858a53ec37d64ba2faa09c1f4d37d925616c692cd6b6ba69066c3e9",
+      "missed": 0,
+      "false_alarm": 1,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 2,
+      "detected": [
+        6,
+        7
+      ],
+      "elapsed_ns": 689375
+    },
+    {
+      "shot": "00",
+      "kind": "mirror",
+      "method": "projection",
+      "fault": false,
+      "frames": 12,
+      "digest": "15245fc9c858a53ec37d64ba2faa09c1f4d37d925616c692cd6b6ba69066c3e9",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 0,
+      "detected": [],
+      "elapsed_ns": 496875
+    },
+    {
+      "shot": "00",
+      "kind": "mirror",
+      "method": "review",
+      "fault": false,
+      "frames": 12,
+      "digest": "15245fc9c858a53ec37d64ba2faa09c1f4d37d925616c692cd6b6ba69066c3e9",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "01",
+      "kind": "crossing",
+      "method": "pixels",
+      "fault": false,
+      "frames": 12,
+      "digest": "c4dcf810bff54bb259339cd5f704fc9358a9522698c521277092e56ba9c809d8",
+      "missed": 0,
+      "false_alarm": 1,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 9,
+      "detected": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "elapsed_ns": 941209
+    },
+    {
+      "shot": "01",
+      "kind": "crossing",
+      "method": "pose",
+      "fault": false,
+      "frames": 12,
+      "digest": "c4dcf810bff54bb259339cd5f704fc9358a9522698c521277092e56ba9c809d8",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 0,
+      "detected": [],
+      "elapsed_ns": 732667
+    },
+    {
+      "shot": "01",
+      "kind": "crossing",
+      "method": "projection",
+      "fault": false,
+      "frames": 12,
+      "digest": "c4dcf810bff54bb259339cd5f704fc9358a9522698c521277092e56ba9c809d8",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 0,
+      "detected": [],
+      "elapsed_ns": 526584
+    },
+    {
+      "shot": "01",
+      "kind": "crossing",
+      "method": "review",
+      "fault": false,
+      "frames": 12,
+      "digest": "c4dcf810bff54bb259339cd5f704fc9358a9522698c521277092e56ba9c809d8",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "02",
+      "kind": "long",
+      "method": "pixels",
+      "fault": true,
+      "frames": 60,
+      "digest": "3319a7dd37926b465bafbcc9dac5597266a524457a3a90737f0913f0e8ad2bbc",
+      "missed": 1,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 1,
+      "review_frames": 41,
+      "detected": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        25,
+        26,
+        27,
+        28,
+        29,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59
+      ],
+      "elapsed_ns": 2846875
+    },
+    {
+      "shot": "02",
+      "kind": "long",
+      "method": "pose",
+      "fault": true,
+      "frames": 60,
+      "digest": "3319a7dd37926b465bafbcc9dac5597266a524457a3a90737f0913f0e8ad2bbc",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 3,
+      "detected": [
+        30,
+        31,
+        32
+      ],
+      "elapsed_ns": 3127875
+    },
+    {
+      "shot": "02",
+      "kind": "long",
+      "method": "projection",
+      "fault": true,
+      "frames": 60,
+      "digest": "3319a7dd37926b465bafbcc9dac5597266a524457a3a90737f0913f0e8ad2bbc",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 3,
+      "detected": [
+        30,
+        31,
+        32
+      ],
+      "elapsed_ns": 2751167
+    },
+    {
+      "shot": "02",
+      "kind": "long",
+      "method": "review",
+      "fault": true,
+      "frames": 60,
+      "digest": "3319a7dd37926b465bafbcc9dac5597266a524457a3a90737f0913f0e8ad2bbc",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 60,
+      "detected": [
+        30,
+        31,
+        32
+      ],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "03",
+      "kind": "crossing",
+      "method": "pixels",
+      "fault": true,
+      "frames": 12,
+      "digest": "3cee0936af79fd2304ec45eccd0a782b60362d6e08d6c0a2b3b37a8fba5c3d94",
+      "missed": 1,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 6,
+      "detected": [
+        3,
+        4,
+        5,
+        9,
+        10,
+        11
+      ],
+      "elapsed_ns": 967875
+    },
+    {
+      "shot": "03",
+      "kind": "crossing",
+      "method": "pose",
+      "fault": true,
+      "frames": 12,
+      "digest": "3cee0936af79fd2304ec45eccd0a782b60362d6e08d6c0a2b3b37a8fba5c3d94",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 3,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": 511125
+    },
+    {
+      "shot": "03",
+      "kind": "crossing",
+      "method": "projection",
+      "fault": true,
+      "frames": 12,
+      "digest": "3cee0936af79fd2304ec45eccd0a782b60362d6e08d6c0a2b3b37a8fba5c3d94",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 3,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": 491750
+    },
+    {
+      "shot": "03",
+      "kind": "crossing",
+      "method": "review",
+      "fault": true,
+      "frames": 12,
+      "digest": "3cee0936af79fd2304ec45eccd0a782b60362d6e08d6c0a2b3b37a8fba5c3d94",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "04",
+      "kind": "silhouette",
+      "method": "pixels",
+      "fault": false,
+      "frames": 12,
+      "digest": "d5fd64ef2f3829c54c72ce36b2e5f8e1aca6779e9d6d57807f853998f8bde29c",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 0,
+      "detected": [],
+      "elapsed_ns": 500833
+    },
+    {
+      "shot": "04",
+      "kind": "silhouette",
+      "method": "pose",
+      "fault": false,
+      "frames": 12,
+      "digest": "d5fd64ef2f3829c54c72ce36b2e5f8e1aca6779e9d6d57807f853998f8bde29c",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 0,
+      "detected": [],
+      "elapsed_ns": 537916
+    },
+    {
+      "shot": "04",
+      "kind": "silhouette",
+      "method": "projection",
+      "fault": false,
+      "frames": 12,
+      "digest": "d5fd64ef2f3829c54c72ce36b2e5f8e1aca6779e9d6d57807f853998f8bde29c",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 0,
+      "detected": [],
+      "elapsed_ns": 496125
+    },
+    {
+      "shot": "04",
+      "kind": "silhouette",
+      "method": "review",
+      "fault": false,
+      "frames": 12,
+      "digest": "d5fd64ef2f3829c54c72ce36b2e5f8e1aca6779e9d6d57807f853998f8bde29c",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "05",
+      "kind": "mirror",
+      "method": "pixels",
+      "fault": true,
+      "frames": 12,
+      "digest": "27ae82f7e37499ff516c537a97d62daae0316863f95e511f5d19710fec3d55fc",
+      "missed": 1,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 3,
+      "detected": [
+        9,
+        10,
+        11
+      ],
+      "elapsed_ns": 498334
+    },
+    {
+      "shot": "05",
+      "kind": "mirror",
+      "method": "pose",
+      "fault": true,
+      "frames": 12,
+      "digest": "27ae82f7e37499ff516c537a97d62daae0316863f95e511f5d19710fec3d55fc",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 1,
+      "detected": [
+        8
+      ],
+      "elapsed_ns": 504584
+    },
+    {
+      "shot": "05",
+      "kind": "mirror",
+      "method": "projection",
+      "fault": true,
+      "frames": 12,
+      "digest": "27ae82f7e37499ff516c537a97d62daae0316863f95e511f5d19710fec3d55fc",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 3,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": 490125
+    },
+    {
+      "shot": "05",
+      "kind": "mirror",
+      "method": "review",
+      "fault": true,
+      "frames": 12,
+      "digest": "27ae82f7e37499ff516c537a97d62daae0316863f95e511f5d19710fec3d55fc",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "06",
+      "kind": "occlusion",
+      "method": "pixels",
+      "fault": false,
+      "frames": 12,
+      "digest": "04f2a31439a38ee5dcfdb3562fda0d685b114cc9bac63bc397d2778b63a8f8b6",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 2,
+      "review_frames": 2,
+      "detected": [],
+      "elapsed_ns": 541375
+    },
+    {
+      "shot": "06",
+      "kind": "occlusion",
+      "method": "pose",
+      "fault": false,
+      "frames": 12,
+      "digest": "04f2a31439a38ee5dcfdb3562fda0d685b114cc9bac63bc397d2778b63a8f8b6",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 2,
+      "review_frames": 2,
+      "detected": [],
+      "elapsed_ns": 493417
+    },
+    {
+      "shot": "06",
+      "kind": "occlusion",
+      "method": "projection",
+      "fault": false,
+      "frames": 12,
+      "digest": "04f2a31439a38ee5dcfdb3562fda0d685b114cc9bac63bc397d2778b63a8f8b6",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 2,
+      "review_frames": 2,
+      "detected": [],
+      "elapsed_ns": 479084
+    },
+    {
+      "shot": "06",
+      "kind": "occlusion",
+      "method": "review",
+      "fault": false,
+      "frames": 12,
+      "digest": "04f2a31439a38ee5dcfdb3562fda0d685b114cc9bac63bc397d2778b63a8f8b6",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "07",
+      "kind": "occlusion",
+      "method": "pixels",
+      "fault": true,
+      "frames": 12,
+      "digest": "7731fc097d773f1c595cce5db2e1d48c24501fa6359b361d3faaa56b1378707c",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 2,
+      "review_frames": 5,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": 498666
+    },
+    {
+      "shot": "07",
+      "kind": "occlusion",
+      "method": "pose",
+      "fault": true,
+      "frames": 12,
+      "digest": "7731fc097d773f1c595cce5db2e1d48c24501fa6359b361d3faaa56b1378707c",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 2,
+      "review_frames": 5,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": 495292
+    },
+    {
+      "shot": "07",
+      "kind": "occlusion",
+      "method": "projection",
+      "fault": true,
+      "frames": 12,
+      "digest": "7731fc097d773f1c595cce5db2e1d48c24501fa6359b361d3faaa56b1378707c",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 2,
+      "review_frames": 5,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": 476333
+    },
+    {
+      "shot": "07",
+      "kind": "occlusion",
+      "method": "review",
+      "fault": true,
+      "frames": 12,
+      "digest": "7731fc097d773f1c595cce5db2e1d48c24501fa6359b361d3faaa56b1378707c",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "08",
+      "kind": "long",
+      "method": "pixels",
+      "fault": false,
+      "frames": 60,
+      "digest": "1eabe9af3922bdeb7aff26ea68b607ec33ba9da263d3a308c0994be6bea9b791",
+      "missed": 0,
+      "false_alarm": 1,
+      "recovered": 0,
+      "unresolved": 1,
+      "review_frames": 44,
+      "detected": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59
+      ],
+      "elapsed_ns": 2441917
+    },
+    {
+      "shot": "08",
+      "kind": "long",
+      "method": "pose",
+      "fault": false,
+      "frames": 60,
+      "digest": "1eabe9af3922bdeb7aff26ea68b607ec33ba9da263d3a308c0994be6bea9b791",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 0,
+      "detected": [],
+      "elapsed_ns": 2480959
+    },
+    {
+      "shot": "08",
+      "kind": "long",
+      "method": "projection",
+      "fault": false,
+      "frames": 60,
+      "digest": "1eabe9af3922bdeb7aff26ea68b607ec33ba9da263d3a308c0994be6bea9b791",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 0,
+      "detected": [],
+      "elapsed_ns": 2517250
+    },
+    {
+      "shot": "08",
+      "kind": "long",
+      "method": "review",
+      "fault": false,
+      "frames": 60,
+      "digest": "1eabe9af3922bdeb7aff26ea68b607ec33ba9da263d3a308c0994be6bea9b791",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 60,
+      "detected": [],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "09",
+      "kind": "animal",
+      "method": "pixels",
+      "fault": false,
+      "frames": 12,
+      "digest": "63dc2d5cd913a98d8995fc2360c387380fb0090a880536a927059c3cad563488",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 0,
+      "detected": [],
+      "elapsed_ns": 505708
+    },
+    {
+      "shot": "09",
+      "kind": "animal",
+      "method": "pose",
+      "fault": false,
+      "frames": 12,
+      "digest": "63dc2d5cd913a98d8995fc2360c387380fb0090a880536a927059c3cad563488",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 0,
+      "detected": [],
+      "elapsed_ns": 506417
+    },
+    {
+      "shot": "09",
+      "kind": "animal",
+      "method": "projection",
+      "fault": false,
+      "frames": 12,
+      "digest": "63dc2d5cd913a98d8995fc2360c387380fb0090a880536a927059c3cad563488",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 0,
+      "detected": [],
+      "elapsed_ns": 487208
+    },
+    {
+      "shot": "09",
+      "kind": "animal",
+      "method": "review",
+      "fault": false,
+      "frames": 12,
+      "digest": "63dc2d5cd913a98d8995fc2360c387380fb0090a880536a927059c3cad563488",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "10",
+      "kind": "animal",
+      "method": "pixels",
+      "fault": true,
+      "frames": 12,
+      "digest": "ca849458a0acd50b264ae4cd538e91c91f67c73e73bc67840f3780a19906d43f",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 3,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": 501958
+    },
+    {
+      "shot": "10",
+      "kind": "animal",
+      "method": "pose",
+      "fault": true,
+      "frames": 12,
+      "digest": "ca849458a0acd50b264ae4cd538e91c91f67c73e73bc67840f3780a19906d43f",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 3,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": 505083
+    },
+    {
+      "shot": "10",
+      "kind": "animal",
+      "method": "projection",
+      "fault": true,
+      "frames": 12,
+      "digest": "ca849458a0acd50b264ae4cd538e91c91f67c73e73bc67840f3780a19906d43f",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 3,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": 490208
+    },
+    {
+      "shot": "10",
+      "kind": "animal",
+      "method": "review",
+      "fault": true,
+      "frames": 12,
+      "digest": "ca849458a0acd50b264ae4cd538e91c91f67c73e73bc67840f3780a19906d43f",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "11",
+      "kind": "silhouette",
+      "method": "pixels",
+      "fault": true,
+      "frames": 12,
+      "digest": "8e7d51af481ba1f59356794d413f62761ac7e45760ab148d719189e1f0a34e1b",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 3,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": 498416
+    },
+    {
+      "shot": "11",
+      "kind": "silhouette",
+      "method": "pose",
+      "fault": true,
+      "frames": 12,
+      "digest": "8e7d51af481ba1f59356794d413f62761ac7e45760ab148d719189e1f0a34e1b",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 3,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": 500791
+    },
+    {
+      "shot": "11",
+      "kind": "silhouette",
+      "method": "projection",
+      "fault": true,
+      "frames": 12,
+      "digest": "8e7d51af481ba1f59356794d413f62761ac7e45760ab148d719189e1f0a34e1b",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 3,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": 487167
+    },
+    {
+      "shot": "11",
+      "kind": "silhouette",
+      "method": "review",
+      "fault": true,
+      "frames": 12,
+      "digest": "8e7d51af481ba1f59356794d413f62761ac7e45760ab148d719189e1f0a34e1b",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": null
+    }
+  ],
+  "second": {
+    "pairs": [
+      {
+        "seconds": 3,
+        "cases": {
+          "00": {
+            "decision": "swap",
+            "first": 6,
+            "last": 11,
+            "recovered": false
+          },
+          "05": {
+            "decision": "clean",
+            "first": null,
+            "last": null,
+            "recovered": true
+          }
+        }
+      },
+      {
+        "seconds": 4,
+        "cases": {
+          "02": {
+            "decision": "swap",
+            "first": 30,
+            "last": 32,
+            "recovered": true
+          },
+          "08": {
+            "decision": "clean",
+            "first": null,
+            "last": null,
+            "recovered": true
+          }
+        }
+      },
+      {
+        "seconds": 3,
+        "cases": {
+          "09": {
+            "decision": "clean",
+            "first": null,
+            "last": null,
+            "recovered": true
+          },
+          "10": {
+            "decision": "swap",
+            "first": 6,
+            "last": 8,
+            "recovered": true
+          }
+        }
+      },
+      {
+        "seconds": 3,
+        "cases": {
+          "07": {
+            "decision": "swap",
+            "first": 6,
+            "last": 8,
+            "recovered": true
+          },
+          "06": {
+            "decision": "clean",
+            "first": null,
+            "last": null,
+            "recovered": true
+          }
+        }
+      },
+      {
+        "seconds": 3,
+        "cases": {
+          "01": {
+            "decision": "clean",
+            "first": null,
+            "last": null,
+            "recovered": true
+          },
+          "03": {
+            "decision": "swap",
+            "first": 6,
+            "last": 8,
+            "recovered": true
+          }
+        }
+      },
+      {
+        "seconds": 3,
+        "cases": {
+          "11": {
+            "decision": "swap",
+            "first": 6,
+            "last": 8,
+            "recovered": true
+          },
+          "04": {
+            "decision": "clean",
+            "first": null,
+            "last": null,
+            "recovered": true
+          }
+        }
+      }
+    ]
+  },
+  "second_results": [
+    {
+      "shot": "00",
+      "kind": "mirror",
+      "method": "review",
+      "fault": false,
+      "frames": 12,
+      "digest": "15245fc9c858a53ec37d64ba2faa09c1f4d37d925616c692cd6b6ba69066c3e9",
+      "missed": 0,
+      "false_alarm": 1,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "01",
+      "kind": "crossing",
+      "method": "review",
+      "fault": false,
+      "frames": 12,
+      "digest": "c4dcf810bff54bb259339cd5f704fc9358a9522698c521277092e56ba9c809d8",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "02",
+      "kind": "long",
+      "method": "review",
+      "fault": true,
+      "frames": 60,
+      "digest": "3319a7dd37926b465bafbcc9dac5597266a524457a3a90737f0913f0e8ad2bbc",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 60,
+      "detected": [
+        30,
+        31,
+        32
+      ],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "03",
+      "kind": "crossing",
+      "method": "review",
+      "fault": true,
+      "frames": 12,
+      "digest": "3cee0936af79fd2304ec45eccd0a782b60362d6e08d6c0a2b3b37a8fba5c3d94",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "04",
+      "kind": "silhouette",
+      "method": "review",
+      "fault": false,
+      "frames": 12,
+      "digest": "d5fd64ef2f3829c54c72ce36b2e5f8e1aca6779e9d6d57807f853998f8bde29c",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "05",
+      "kind": "mirror",
+      "method": "review",
+      "fault": true,
+      "frames": 12,
+      "digest": "27ae82f7e37499ff516c537a97d62daae0316863f95e511f5d19710fec3d55fc",
+      "missed": 1,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "06",
+      "kind": "occlusion",
+      "method": "review",
+      "fault": false,
+      "frames": 12,
+      "digest": "04f2a31439a38ee5dcfdb3562fda0d685b114cc9bac63bc397d2778b63a8f8b6",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "07",
+      "kind": "occlusion",
+      "method": "review",
+      "fault": true,
+      "frames": 12,
+      "digest": "7731fc097d773f1c595cce5db2e1d48c24501fa6359b361d3faaa56b1378707c",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "08",
+      "kind": "long",
+      "method": "review",
+      "fault": false,
+      "frames": 60,
+      "digest": "1eabe9af3922bdeb7aff26ea68b607ec33ba9da263d3a308c0994be6bea9b791",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 60,
+      "detected": [],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "09",
+      "kind": "animal",
+      "method": "review",
+      "fault": false,
+      "frames": 12,
+      "digest": "63dc2d5cd913a98d8995fc2360c387380fb0090a880536a927059c3cad563488",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 0,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "10",
+      "kind": "animal",
+      "method": "review",
+      "fault": true,
+      "frames": 12,
+      "digest": "ca849458a0acd50b264ae4cd538e91c91f67c73e73bc67840f3780a19906d43f",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": null
+    },
+    {
+      "shot": "11",
+      "kind": "silhouette",
+      "method": "review",
+      "fault": true,
+      "frames": 12,
+      "digest": "8e7d51af481ba1f59356794d413f62761ac7e45760ab148d719189e1f0a34e1b",
+      "missed": 0,
+      "false_alarm": 0,
+      "recovered": 1,
+      "unresolved": 0,
+      "review_frames": 12,
+      "detected": [
+        6,
+        7,
+        8
+      ],
+      "elapsed_ns": null
+    }
+  ]
+}

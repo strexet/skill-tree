@@ -1,0 +1,112 @@
+{
+  "labels": "2467cd40cdacef0a50336e7091df9ca2192aa285904111ffba342f2afd2d71dd",
+  "captures": "0748f7642e83b973f67c12582a61402f240c6905c9b6a4706e0494144c88fd89",
+  "cases": {
+    "swap": {
+      "first": [
+        "tracks",
+        "side",
+        "LF",
+        14,
+        "identity"
+      ],
+      "after": null,
+      "seconds": 0.1859252501744777,
+      "verified": true
+    },
+    "return": {
+      "first": [
+        "tracks",
+        "front-three-quarter",
+        "RF",
+        7,
+        "identity"
+      ],
+      "after": null,
+      "seconds": 0.19355679210275412,
+      "verified": true
+    },
+    "occlusion": {
+      "first": null,
+      "after": null,
+      "seconds": 0.1434601249638945,
+      "verified": true
+    },
+    "tail": {
+      "first": null,
+      "after": null,
+      "seconds": 0.15165562485344708,
+      "verified": true
+    },
+    "seam": {
+      "first": [
+        "baked",
+        "front-three-quarter",
+        "LF",
+        24.0,
+        "projection"
+      ],
+      "after": null,
+      "seconds": 0.06009275000542402,
+      "verified": true
+    },
+    "delay": {
+      "first": [
+        "unity",
+        "all",
+        "LF",
+        12,
+        "playback"
+      ],
+      "after": null,
+      "seconds": 0.0450956670101732,
+      "verified": true
+    }
+  },
+  "scope": "r017 local captures, 24 Hz, zero-based frames, one event per case. Seconds measure offline review of each original capture before repair.",
+  "fixture": "Separate paired controls exercise track, phase, score and trace checks. No editor claim.",
+  "provider": "No requests",
+  "fees": 0,
+  "uploads": 0,
+  "retries": 0,
+  "owner": {
+    "asymmetry": "approved",
+    "keys": "approved",
+    "playback": "approved",
+    "receipt": "4e271ddd91094a14f9128b16c774b0a2bd36d1ec1f11fa3c7817a4e452f69657"
+  },
+  "master": "77f5b6d3149df3eb4d31cb5006b344454a7e731f7171f85b9c14dbe2811f20eb",
+  "tracks": {
+    "seconds": 67.628651,
+    "frames": 288,
+    "changed": "Assignments only",
+    "restored": "Both shots and views, 24/24"
+  },
+  "blender": {
+    "seconds": 321.9159457683563,
+    "samples_per_take": 97,
+    "changed": [
+      96
+    ],
+    "restored": [],
+    "FBX": "No broken export",
+    "jump_mm": 14.999985694885254
+  },
+  "unity": {
+    "seconds": 48.38058686256409,
+    "captures_seconds": [
+      28.06298065185547,
+      20.25127124786377
+    ],
+    "FBX": "caf49f167304b763b943656614a7743fcbff88f7e3f52f775102b4ba086a9d61",
+    "host": "Unity Editor Play Mode 6000.3.27f2",
+    "max_error_mm": 17.473544175456304,
+    "identical_after": 75
+  },
+  "events": {
+    "detected": 4,
+    "clean": 2,
+    "false_alarms": 0,
+    "missed": 0
+  }
+}

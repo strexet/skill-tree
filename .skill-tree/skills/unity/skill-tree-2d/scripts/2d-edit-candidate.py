@@ -985,3 +985,118 @@ def edit_objects(root, request, load, objects):
 
 
 OBJECT_OPERATIONS['edit'] = edit_objects
+
+
+def reveal(root, job, load, objects):
+    """Expose the previously hidden subset of a translated subject on a clean plate."""
+    sources, pixels, images = (load('2d-'+k) for k in ('sources', 'pixels', 'images'))
+    require = sources.require
+    require(set(job) <= {'step', 'intent', 'plate', 'silhouette', 'foreground', 'allow', 'lock',
+                         'layer', 'reference', 'approval', 'inference', 'consent'}, 'Unknown reveal input')
+    intent = job.get('intent')
+    require(isinstance(intent, dict) and intent.get('step', 'plan') == 'plan', 'Supply a placement intent')
+    plan = objects.operate(root, intent)
+    require(len(plan['edits']) == 1 and len(plan['objects']) == 1, 'Select one subject')
+    edit, subject = plan['edits'][0], plan['objects'][0]
+    require(edit['action'] == 'move' and edit['exact'] and not edit['effects'], 'Select an exact move')
+    facts, base = pixels.exact_input(root, plan['source'], 'source', images, sources)
+    require(base['pixel_format'] == 'rgba', 'Use native RGBA plates')
+    width, height = base['size']
+    w, h = subject['size']
+    x, y = edit['origin']
+    u, v = edit['target']
+    require(0 <= min(x, u) and max(x, u)+w <= width and 0 <= min(y, v) and max(y, v)+h <= height,
+            'Keep the top left anchor and whole subject in bounds')
+    links = []
+
+    def linked(pin, label):
+        objects.pinned(root, pin, label)
+        links.append(pin)
+        return pin
+
+    def image(pin, label, size):
+        meta, decoded = pixels.exact_input(root, linked(pin, label), label, images, sources)
+        pixels.check_representation(facts, meta, label, sources)
+        require(decoded['size'] == size, 'Align the '+label)
+        return decoded['pixels']
+
+    def mask(key, size):
+        return pixels.read_mask(root, linked(job.get(key), key), key, size, images, sources)[1]
+
+    plate = image(job.get('plate'), 'plate', base['size'])
+    front, allow = (mask(k, base['size']) for k in ('foreground', 'allow'))
+    lock = mask('lock', base['size']) if 'lock' in job else bytes(len(front))
+    require(set(front) <= {0, 255}, 'Mark opaque foreground coverage')
+    shape = mask('silhouette', [w, h])
+    require(any(shape), 'Select a subject silhouette')
+    methods = set(job) & {'reference', 'layer', 'inference'}
+    require(len(methods) <= 1, 'Select one recovery method')
+    method = next(iter(methods), None)
+    permission = objects.digest({k: val for k, val in job.items() if k not in ('consent', 'approval')})
+    donor = None
+    require(('consent' not in job or method == 'inference') and ('approval' not in job or method == 'reference'),
+            'Bind permission to one method')
+    if method:
+        selected = job[method]
+        require(isinstance(selected, dict) and selected.get('id') == edit['id']
+                and selected.get('revision') == plan['revision'], 'Match subject identity and revision')
+        donor = image(selected.get('image'), method, [w, h])
+        if method == 'reference':
+            require(job.get('approval') == permission, 'Bind reference approval to the current reveal digest '+permission)
+        if method == 'inference':
+            if 'consent' in job:
+                require(job['consent'] == permission, 'Refresh inference consent')
+            else:
+                donor = None
+    maps = {k: bytearray(w*h) for k in ('observed', 'recovered', 'inferred', 'unresolved')}
+    canvas = bytearray(base['pixels'])
+    stamps = []
+    matched = 0
+    for i, alpha in enumerate(shape):
+        if not alpha:
+            continue
+        a = (y+i//w)*width+x+i%w
+        b = (v+i//w)*width+u+i%w
+        visible = base['pixels'][4*a:4*a+4]
+        sample = donor[4*i:4*i+4] if donor else None
+        if not front[a]:
+            require(allow[a] == 255 and not lock[a], 'Cleanup outside scope or locked')
+            canvas[4*a:4*a+4] = plate[4*a:4*a+4]
+            if sample and method != 'inference':
+                check = bytearray(plate[4*a:4*a+4])
+                sources.over_rgba(check, 0, sample)
+                require(sample[3] == alpha and check == visible, 'Visible texture conflicts with donor identity')
+                matched += 1
+            if alpha == 255:
+                sample = visible
+            elif method != 'layer':
+                sample = None
+        if front[b]:
+            continue
+        require(allow[b] == 255 and not lock[b], 'Destination outside scope or locked')
+        if not sample or sample[3] != alpha:
+            maps['unresolved'][i] = 255
+            continue
+        label = 'observed' if not front[a] else 'inferred' if method == 'inference' else 'recovered'
+        maps[label][i] = 255
+        stamps.append((b, sample))
+    counts = {k: raw.count(255) for k, raw in maps.items()}
+    require(sum(counts.values()), 'The entire subject remains hidden')
+    require(not counts['recovered'] or matched, 'No visible sample confirms donor identity')
+    masks = {k: pixels.object_export(root, load, dict(base, size=[w, h]), m, k, True) for k, m in maps.items()}
+    result = dict(counts=counts, maps=masks, permission=permission, promoted=False)
+    if counts['unresolved']:
+        return dict(result, status='review')
+    for b, sample in stamps:
+        sources.over_rgba(canvas, 4*b, sample)
+    output = pixels.object_export(root, load, base, canvas, 'reveal')
+    record = sources.local_path(root, sources.INDEX+'/objects/'+objects.digest(job)+'.json', 'reveal')
+    sources.publish_record(record, dict(job=job, maps=masks, counts=counts))
+    metadata = sources.file_pin(root, record.relative_to(root).as_posix(), 'provenance')
+    preview = dict(step='preview', intent=intent, order=[edit['id']], links=links,
+                   uncertain=['inferred'] if counts['inferred'] else [], outputs=[output, metadata, *masks.values()])
+    review = objects.operate(root, preview)
+    return dict(result, preview=preview, digest=review['digest'], output=output, status='preview')
+
+
+OBJECT_OPERATIONS['reveal'] = reveal

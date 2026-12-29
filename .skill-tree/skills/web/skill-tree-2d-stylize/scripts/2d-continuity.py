@@ -118,7 +118,19 @@ def crop(image, box):
     return [pixel(image, x+(2*i+1)*w//32, y+(2*j+1)*h//32) for j in range(16) for i in range(16)]
 
 
-def background(frame, row, image):
+def sprite_coverage(root, frame, image, images, sources):
+    """Compare every alpha sample against a pinned foreground coverage pass."""
+    _, matte = images.image(root, frame["foreground"], "foreground", sources)
+    sources.require(matte["size"] == image["size"] and matte["pixel_format"] == "gray"
+                    and image["pixel_format"] in ("rgba", "ya8"), "Match a grayscale matte to an alpha sprite")
+    coverage = matte["pixels"]
+    sources.require(0 in coverage and any(coverage), "Require foreground and transparent background")
+    stride = 4 if image["pixel_format"] == "rgba" else 2
+    sources.require(coverage == image["pixels"][stride-1::stride], "Sprite alpha differs from foreground coverage")
+    return coverage
+
+
+def background(frame, row, image, coverage=None):
     w, h = image["size"]
     ox, oy = frame["camera"]
     scale = frame.get("scale", 1)
@@ -129,6 +141,7 @@ def background(frame, row, image):
             x = round(i*max(w/32, 1)*scale + ox)
             y = round(j*max(h/32, 1)*scale + oy)
             if (0 <= x < w and 0 <= y < h
+                    and (coverage is None or coverage[y*w+x] == 0)
                     and not any(l <= x < r and t <= y < b for l, t, r, b in boxes)):
                 result[i, j] = pixel(image, x, y)
     return result
@@ -155,7 +168,7 @@ def compare_regions(a, b, flags):
         yield "shape", ratio, tolerance
 
 
-def appearance(root, seq, rows, report, images, sources, finding):
+def appearance(root, seq, rows, report, images, sources, finding, *, sprites=False):
     frames, issues = seq["frames"], report["findings"]
     baseline, previous, cache = {}, {}, {}
     backdrop = initial = last_pixels = None
@@ -201,7 +214,18 @@ def appearance(root, seq, rows, report, images, sources, finding):
         if moving and image["pixels"] == last_pixels and "hold" not in flags:
             issues.append(finding(seq, "frozen", None, i-1, i))
         last_pixels = image["pixels"]
-        samples = background(frame, row, image)
+        coverage = None
+        if sprites and "foreground" not in frames[0]:
+            stride = {"rgba": 4, "ya8": 2}.get(image["pixel_format"])
+            if stride:
+                alpha = image["pixels"][stride-1::stride]
+                sources.require(alpha.count(255) == len(alpha), "Provide coverage for every transparent sprite")
+        if "foreground" in frames[0]:
+            sources.require("foreground" in frame, "Provide coverage for every sprite")
+            coverage = sprite_coverage(root, frame, image, images, sources)
+        else:
+            sources.require("foreground" not in frame, "Provide coverage for every sprite")
+        samples = background(frame, row, image, coverage)
         for ref in (backdrop, initial):
             if ref is None:
                 continue

@@ -185,7 +185,7 @@ def route(root, request, focused_operation=None, saved=None):
                 require(previous == indexed, "Saved indexed revision changed")
         response["revision_inputs"] = indexed
     if operation == "animate" and "timeline" in intent:
-        response["animation"] = load_resource("2d-animation").compile_timeline(root, response, sources)
+        response["animation"] = load_resource("2d-animation").compile_timeline(root, response, sources, load_resource)
         require(saved is None or saved == response, "Saved animation timeline changed")
     return response
 
@@ -240,6 +240,9 @@ def run_operation(argv=None):
     modes.add_argument("--recover-sequence", action="store_true")
     modes.add_argument("--review-sequence", action="store_true")
     modes.add_argument("--animate", action="store_true")
+    modes.add_argument("--route-references", action="store_true")
+    modes.add_argument("--compare-references", action="store_true")
+    modes.add_argument("--reference-pack", action="store_true")
     modes.add_argument("--series", action="store_true")
     modes.add_argument("--concepts", action="store_true")
     modes.add_argument("--objects", action="store_true")
@@ -256,7 +259,22 @@ def run_operation(argv=None):
             return load_resource("2d-brief").open_brief(
                 root, {}, saved, None, route, load_resource("2d-canon").resolve, sources, load_resource)
 
-        if args.objects:
+        if args.route_references:
+            require(not (args.operation or args.resume), "Use exact reference views")
+            response = load_resource("2d-reference-pack").route_views(root, request, load_resource)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "reference sessions"), response)
+        elif args.compare_references:
+            require(not (args.operation or args.resume), "Select comparison separately")
+            response = load_resource("2d-reference-pack").compare(root, request, load_resource)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "comparison output"), response)
+        elif args.reference_pack:
+            require(not (args.operation or args.resume), "Reopen panels through their exact revision selectors")
+            response = load_resource("2d-reference-pack").produce(root, request, sources, load_resource)
+            if args.save:
+                sources.publish_record(local_path(root, args.save, "reference packet"), response)
+        elif args.objects:
             require(not (args.operation or args.resume or args.save), "Use a separate object request")
             objects = load_resource("object-editing")
             step = request.get("step", "plan")

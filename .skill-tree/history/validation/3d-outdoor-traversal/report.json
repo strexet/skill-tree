@@ -1,0 +1,1036 @@
+{
+  "task": "T-31181e7f-c5c9-44d1-ad0c-8d0c2428df4e",
+  "run": "WR-75dd3cb0-6e44-4cbc-aeef-8eb9f5fd328f",
+  "status": "passed",
+  "stage": "Connected location validation in the isolated Unity sandbox",
+  "qualified": true,
+  "source": {
+    "base_commit": "932ecaac8f36677da8b4af0a26d04a4d2c4eaad4",
+    "brief_sha256": "260c4eac921e33a7a217fce9f1826583541a3a73cbe9632496f6ac5f82625442",
+    "sandbox": "skill-tree-sandbox",
+    "isolated_copy": true,
+    "original_verified_files": 384,
+    "original_manifest_sha256": "10d43734cff9e5f3f31bec9d2f8bbc9334babc87723d0761231889d608f726f2",
+    "project_sha256": {
+      "Packages/manifest.json": "28c2d41ae2506f3d5576cc66a048d26ae6124b0267a8714585f7a35cb03c07a1",
+      "Packages/packages-lock.json": "a517f072ea38327611b57a4c71beea158fb11cb2f8c4e16772cd43d2b8a5ec8d",
+      "ProjectSettings/ProjectVersion.txt": "7c1a2e48fa28ef903c975ca421ab4c9c1aac3c8d11d0cc385694911006b9ce7a",
+      "ProjectSettings/QualitySettings.asset": "600bee1dd55cc67dbdfdcf320395635175c0e762760a8504cceaa080a18a4eba",
+      "ProjectSettings/GraphicsSettings.asset": "15ff4127a0f261f15321f24c6a6b5c82e1f5a306ad32fd399eac3e3c46c723c9"
+    },
+    "draft_root": "Assets/StationDraft",
+    "draft_files_sha256": {
+      "Editor/StationDraft.cs": "766f42103aaab744d073d6f8c060d06f65dcd75f34058268d4ee7d26260003d6",
+      "Editor/StationDraft.cs.meta": "41426d51a94f0921cc1a504848c58b2527ef818902721f4a787d71b799f5cf5c",
+      "Editor.meta": "c362ccb629b270d77bea3cec52f93f902012c89e180f88c8b1c5f66c6798ba55",
+      "Geometry/M263D49.mat": "b93cdd86ebec78ac33e50384deff819e5d3201b42a28a218abd6420db32f6646",
+      "Geometry/M263D49.mat.meta": "d2bd526328e8a192165c0654c521905bd64f0371f239b70a8063036ba9983e0f",
+      "Geometry/M293F4C.mat": "20c39a159fed22d39c6bed6f08644550173c2f404bc2f978188d1abb1f9e5906",
+      "Geometry/M293F4C.mat.meta": "9b6e0d1cda8970ea7bec481e3baeef76f632613aa19f94f2b369a0d75d18a3eb",
+      "Geometry/M324954.mat": "25aa774f160869c4783d27a7bc18ba1fdfc962f47b7c5f8870ba6aa502adc56c",
+      "Geometry/M324954.mat.meta": "5a0e2584966ee1062b7d5a15481c32d6af777f9ecf570a671d6093e0e81594a0",
+      "Geometry/M334B60.mat": "591d93fe3702f7bc8facb24b3e1fa02c42d39ea52854865b15210575c5e823dd",
+      "Geometry/M334B60.mat.meta": "603034facdb34a158e4c08dc46bb42683e5e2ec0201f3eae29ee0740e0dc67cc",
+      "Geometry/M344852.mat": "80a6976168647fc8adfa0b1eea24ddd8501d9c641454f56afa7a517e371cf6b1",
+      "Geometry/M344852.mat.meta": "a47533bb020de2bf0679c4510655a025aa9a19771bf3a4d2402b07fdea886d69",
+      "Geometry/M354653.mat": "9cec6ccaeee75b3bcf0f764bf0e7b62320b4eade4b781547b2f37819b0b9a43f",
+      "Geometry/M354653.mat.meta": "2b3956b3be0d8d9b7bb833ac3609d5d14bd0f8d3eb8d93288a4bac1a03ed0599",
+      "Geometry/M36495A.mat": "d68b366321daa7cbadf44bbcc602a30d9b1ce07dab77fc8fce98d53a62a08cd5",
+      "Geometry/M36495A.mat.meta": "8b5adfa73842637678d449ab4b89790973918c199f5827e34f3c5f1ae87d65a0",
+      "Geometry/M384652.mat": "278e6c2045142ea438351187d7a36433f5825e671a7cbfd4134d6fb76bf50b79",
+      "Geometry/M384652.mat.meta": "c5063f3be3a8dd0575b0923aa782e495783c8071a62077a78eec205a3c9494c7",
+      "Geometry/M384D62.mat": "7103a4ad04d30e2e8544c296aa24bcbe3a8c9cf803709bed5d29247477aeb7f5",
+      "Geometry/M384D62.mat.meta": "0cec1217a381bcf93104556d7383108d27e418176a01673a3ff883ee3e4e8b43",
+      "Geometry/M3F6064.mat": "83dc1df30a13076fe2e6b65712642a1fcc4ee02e007626bc9136859db70df98b",
+      "Geometry/M3F6064.mat.meta": "3160c9b79b465b7ab7720c68cf882ea703ceae5e3771429d98dee5a687638693",
+      "Geometry/M455552.mat": "f296a13e39ffd174af76d2f4116871c2a486de24827918974e7df292deefe6c4",
+      "Geometry/M455552.mat.meta": "9b1c387275b7fac2d1a5959a25b51a5156fcc4ff8b51843a4ffcb530a8d8e027",
+      "Geometry/M557572.mat": "67af382f2bb7857aed3441396ae62d8bc7098338ccc9ebddfff5e156e44e5b37",
+      "Geometry/M557572.mat.meta": "577b66d2937310edbca737e49e6a36cf8fe39fe6dd015285bb98e37107759d2d",
+      "Geometry/M566675.mat": "f90b2d10211a1b081a11384f55dca24e35bc3e11bbe31f8852223fef5531e8ae",
+      "Geometry/M566675.mat.meta": "ef7ed079f97739cec8713bc26adae6ec62f475648abe8727f1ff493f1cabb948",
+      "Geometry/M637481.mat": "42b54d1f795571cc0d23d0132937d0a7461268c5c9c05b51c32aa306bda01365",
+      "Geometry/M637481.mat.meta": "b364c31bce2d70d0d82908faade727b43e72930369630ea0d13ae61edcd1f43e",
+      "Geometry/M64737C.mat": "8b38e59e9e43ca1137530d113fe737379232ad27f64e7bc2d9f767399be996f1",
+      "Geometry/M64737C.mat.meta": "35bd68c217a319ce92b01f64874e0d67bad496aa4f247f1bf309b1e0cdc678b2",
+      "Geometry/M647D74.mat": "b96522e4dbd077c3b3269603a3eafe75ef0dd50a930ea4e22fc063fa88fa6306",
+      "Geometry/M647D74.mat.meta": "90cecee3644e9b1a5638d1db9a07767959f2e5e56c9bd694e337f0841eeb3870",
+      "Geometry/M798891.mat": "5d2ca6c2ab8f603bcc525d3106c86d028672b8a78a43202f23069a57f244e2b8",
+      "Geometry/M798891.mat.meta": "4db35008567f23fa31e2cf588d759dd7ed960e4c4c86b08c04b517a6f7446359",
+      "Geometry/M849694.mat": "090f7d56f6c14d79d21aa7336f11fc5c43f00631f75fc72a568a8111aef0383b",
+      "Geometry/M849694.mat.meta": "b65508f90d13595502983cbde898200f330d73e725f44f77440729c591fb59ee",
+      "Geometry/M8E9BA2.mat": "9780146463aa6380d682b9389db5b1e8efe6b93dfb781c072758f428ecb5145e",
+      "Geometry/M8E9BA2.mat.meta": "6dbe086536c18123c0e5c35bc6170cb7e4c49fdf0a3abda84c7dcd4e9d5db793",
+      "Geometry/M9DAAA6.mat": "05b3952a0915365993f5fb9d26f4d6c21abfc8d17d1f88cd0383d63fe3065db4",
+      "Geometry/M9DAAA6.mat.meta": "d8f9450b6b2226f19a7cc4c5060ec6d0a21f9cb181a7c79952154a8f51668628",
+      "Geometry/MABBBC3.mat": "9c662988e245866c45ad84a97dba2752595001fc2e042c6abed771714414297f",
+      "Geometry/MABBBC3.mat.meta": "50a9878b4dd9a5ff30b4dd8005dee1704c188a6b21fd12ba93d116884dd7458b",
+      "Geometry/MC5C6C1.mat": "4902ad63b1fac3121231ea86507f13f58faf7d77a77677536f28478f9f9a33a9",
+      "Geometry/MC5C6C1.mat.meta": "72b81c45dbf83d8659aaf21f36da40ae5422eb8ad109a05600221948986667d5",
+      "Geometry/MCBAF89.mat": "7d523b8b6c8d04c0dd0f231bc3040eb1d94500b132d360c8955cb218d41d1e43",
+      "Geometry/MCBAF89.mat.meta": "9d4f5b7b15d78f70cd3cac35b8eafde17d0459b95bcaddc7d8c3ada788ea2fa9",
+      "Geometry/ME1E3DF.mat": "2baab248a7326d59c30339eb784b0cd21d1357f2419f96bfc5aa1426bfafd556",
+      "Geometry/ME1E3DF.mat.meta": "b5654d9d8bdfe92f56ba5765e281ff8d226d85876da8761ae64f8931e826ed0b",
+      "Geometry/ME2E0DA.mat": "026139e1302721538668b32c9c73a4a9ecd7b3097517d3bc3c30cc4051d599a8",
+      "Geometry/ME2E0DA.mat.meta": "80451ebea179bf91436fd38c48033872025f58dd04ce4c03b5ffbd75dfe2ca6c",
+      "Geometry/ME3D0AB.mat": "158d46b3b1710fd6b99a98f640b52bbfb88a6b0b38b933903cf15bd2f430de5a",
+      "Geometry/ME3D0AB.mat.meta": "a093aee3d39627aeaad6c9fee50f66674b258206e62d24ece42fae204b953867",
+      "Geometry/ME5632B.mat": "aea67aa970ce10c1b049e9483b46fcfd9eb11f183a19ea3d166e1a669c3fa294",
+      "Geometry/ME5632B.mat.meta": "b836adc3d84f88ac11cefba9064a32e2c325220eafb77c8240d8e7387f426002",
+      "Geometry/MED742E.mat": "a3e1f8ef8c97eae482e3c411befdd156146beec01dfe9590f18fd84104a0b7b9",
+      "Geometry/MED742E.mat.meta": "80ed81a47e0bd12cd4704fcbeccedb6ed9e83a11ebdb79c5510d89821a1c0eb1",
+      "Geometry/MEF7228.mat": "44bdaf7803ac1a165d0664b097e90a9437b1ca0ef77daeea8f17da00074d88cf",
+      "Geometry/MEF7228.mat.meta": "4267c44511e20cbaa56de59249979fa24897b3972eddf866bd16538eb214d7a9",
+      "Geometry/MF5EFE1.mat": "f9b2a7651741af49a51764f34f35dca96f3a85caeabc90c2dca1412b859d9f0c",
+      "Geometry/MF5EFE1.mat.meta": "be5723fa604b4c1ca56a0dca931e5a06be0f909df826b42eeac46cc44e2f6036",
+      "Geometry/MF6F4ED.mat": "8449512bc1c1e19a922e1ed57192691d71fc1cfd31ad23ea32e3a6038b95a69b",
+      "Geometry/MF6F4ED.mat.meta": "9899caba37aa4e5f9d6c7b9b1d06ec72d9e531a91eb87057982833431bb1a3f4",
+      "Geometry/MFB7822.mat": "31a755fc8064a6053c0e2b7cec548cbfc4f94caf26cf9f83d1787e566cf75cc3",
+      "Geometry/MFB7822.mat.meta": "421f12f4c5120fea6739d1c45f383a4a707bb9f6388200ae99c0bffcc6f63f9e",
+      "Geometry/MFF8A28.mat": "00a5de63c8175576066e04925d64a014263c9852bd01ea9f948f6bd70fa37f89",
+      "Geometry/MFF8A28.mat.meta": "84b4e1a18337bd90e06a54709cd1896dd1f2cff89f3cd7e502bee01a64d55820",
+      "Geometry/MFFF3D2.mat": "4bded503107a8348b9d59fa401868f609d7323b046e33848eed9ccfaf0173153",
+      "Geometry/MFFF3D2.mat.meta": "d8bdcdaec01aa3241a85bc5aab76153d68b840ef6f3f0d3e494153ced177aedd",
+      "Geometry/MFFF4CB.mat": "0a720f536863ca495c68c0b9d38773300df1426dd794ce8e28619d8fc6809ea6",
+      "Geometry/MFFF4CB.mat.meta": "599edee3aa714c8eb332632f9464da48332f0e5473309f8e664468d192696b29",
+      "Geometry/MFFF9E5.mat": "fa94654b316de265c6c3bec9e53b05a80fcb26e181754bc432df5fc87d02760e",
+      "Geometry/MFFF9E5.mat.meta": "c8ef9011fe1f74001c7fb3ab0f1a4bf130b9da6cf94c2ab0a782ac349a9b330b",
+      "Geometry/Mesh0.asset": "e6e3daa4119a4b50f4796b562cbad741a35a845545eaabe6c3f15b7b637dd7ed",
+      "Geometry/Mesh0.asset.meta": "bebec3178a83313c4803faa14b43ce07aecb2a528e13337d31ab6162e3fad463",
+      "Geometry/Mesh1.asset": "5a2c4664dfbcf99e86040ce130dc8cbb9b137e88ac61fe61ab19cc6215bd468c",
+      "Geometry/Mesh1.asset.meta": "064d1d930924e1ca3b09b76bc2bf9543542c50045eab85d54eb4e821b1453903",
+      "Geometry/Mesh2.asset": "4893f3e6834b07ff7ceb56c64f1ffe76a437369ddeaac61356d7756d6630c90d",
+      "Geometry/Mesh2.asset.meta": "1455258471af3d9ddd2ba210849c79324adcfa29c811f2ec6166d98d01810e04",
+      "Geometry/Mesh3.asset": "96b8be9e170b0975183d76dc391ccc12b4ee292134a3051771aaf4e709a073b9",
+      "Geometry/Mesh3.asset.meta": "609d66d5c9cb9f79e7b0614de5814afa2c801a67d648e4c9da3e96ef61667601",
+      "Geometry/Mesh4.asset": "30ef8204fe5ce273a3bd86419d471b59e6313661a35f3032a12b6fb969fb38a1",
+      "Geometry/Mesh4.asset.meta": "fe5df0de472ae7765aec8c8e0dc4fc1a6ed6868f186d3510a9b72aa9c403d14b",
+      "Geometry.meta": "e1bf9c4691324b3df5cdc44cf304dd82abb0444d9bd45605eb5173db782dd668",
+      "Ridge.unity": "14140f926ef4bbd9444cb1e10a7f80e1c69ebf0a8bae063e422c0842ca831395",
+      "Ridge.unity.meta": "b3b757685cc23f2245a48fe5c88ccb3230919906cb4d3e12d3b35e623d04c57e"
+    },
+    "original_attempt_sha256": {
+      "Bend.png": "96245168f1c8cdb90001b58e5639922092ff7bd9ec1a7b985d2c1595cad5b45b",
+      "Entrance.png": "19696e07d2ece0da7bb720bd5360e28b7ef38777cc22e37b0fed43d85cd093d9",
+      "Map.png": "cba76cc3fe26b2cec703955b0c57221b88375b54748165572630301da6359aa9",
+      "Overview.png": "62dc864102d3fe88f455bc3d8d005c7ce2bd1a90265b1a433aa721f9ff9f1a82",
+      "Rocks.png": "ef1e660f3e5747c0b5ed73c47adbfc4e2648b8b3d5b66954095782cd214d28ff",
+      "StationDraft.cs": "0d927307780a41887aa4f939746f8ac3ade6b22e2561b3295d938d9a19a2d227"
+    },
+    "qualified_assets_sha256": {
+      "Bedding.asset": "6a3a05e16da2976ca41c07cbac18ca4cf139b60f15cccfa7a7d5a3bb1ddd9073",
+      "Bedding.asset.meta": "9e8d17fa0ae886be0ab2a828252d857f1db7c6792194005e4b5a8c946a110f54",
+      "Canopy0.asset": "66113343f5fd5b4fa92ac7c87c569cefcd8640e2265302d9bb3e4dd5f7d2b80a",
+      "Canopy0.asset.meta": "fa747a1f99bd9c89f3bbfacb88cc57feb0d3b0445f48e86fef1b289497d427d1",
+      "Canopy1.asset": "c0e6756f643a12c211f75252f15557c7b963831f232a09b7c710db48a61f9e16",
+      "Canopy1.asset.meta": "3905e9dbfd97df349f3e83a21f519ef45b02da86abcedd29f1e238accf191b33",
+      "Canopy2.asset": "f474eb475380cdff1a96c6d0d64562f52eb7561e28501f0ec868960564d7fb73",
+      "Canopy2.asset.meta": "dbcc7ceb7f25690852b60a3e8f4579cce70406793ada141c119586c8c8579fd7",
+      "Edit/CanopyTests.cs": "632667eb1614720bdc580b4c363f0ca6d86349384f316cdc3efb747e668fa0ad",
+      "Edit/CanopyTests.cs.meta": "0246288b1ece5778d320805221c2bdd42137413412b6a724d1db4ad4d31d7ca5",
+      "Edit/PlacementTests.cs": "068d71a6e52be291a544922c1e5c917e6562e7cc525c3d41cde676bac3928af0",
+      "Edit/PlacementTests.cs.meta": "32840b01fbf42fb2ea2b161b1bec9d349c67563c2b8b731828c0fb04415b637b",
+      "Edit/Ridge.Edit.asmdef": "fa7f197f3df699c2253c35e19717fc652da6062b1c5ec3c35cb8d8bf1ea81bb7",
+      "Edit/Ridge.Edit.asmdef.meta": "61ac208cf856734d0ce45e2b68ea2ff7ee8f6713d225df51198aaaccfaa325f7",
+      "Edit.meta": "9de8f189410becb16f80cb4bf8406ce8ad2f46f4c39ed58b5abfd5aef7ec41e0",
+      "Editor/Packing.cs": "2ea2b03979f63b4e41e01d1ee58703aca4e1faaed8a96f0fa536dcd003a9db19",
+      "Editor/Packing.cs.meta": "f353a58d5bb4a37f65cc64ceea2b328cd2656f12e1d031dd96b7373c536ec2a0",
+      "Editor/RidgeBuild.cs": "74f94dba82b9645e58e2ee3f19b4ab3ff6d23e5faba52df54ff6619c435c116c",
+      "Editor/RidgeBuild.cs.meta": "4ad63e8bd7ac0e432e588c7bba56a7a9567bb7b8b4b5f892fd0ffe283d79f18d",
+      "Editor/StationDraft.cs": "766f42103aaab744d073d6f8c060d06f65dcd75f34058268d4ee7d26260003d6",
+      "Editor/StationDraft.cs.meta": "41426d51a94f0921cc1a504848c58b2527ef818902721f4a787d71b799f5cf5c",
+      "Editor.meta": "c362ccb629b270d77bea3cec52f93f902012c89e180f88c8b1c5f66c6798ba55",
+      "Geometry/M263D49.mat": "b93cdd86ebec78ac33e50384deff819e5d3201b42a28a218abd6420db32f6646",
+      "Geometry/M263D49.mat.meta": "d2bd526328e8a192165c0654c521905bd64f0371f239b70a8063036ba9983e0f",
+      "Geometry/M293F4C.mat": "20c39a159fed22d39c6bed6f08644550173c2f404bc2f978188d1abb1f9e5906",
+      "Geometry/M293F4C.mat.meta": "9b6e0d1cda8970ea7bec481e3baeef76f632613aa19f94f2b369a0d75d18a3eb",
+      "Geometry/M324954.mat": "25aa774f160869c4783d27a7bc18ba1fdfc962f47b7c5f8870ba6aa502adc56c",
+      "Geometry/M324954.mat.meta": "5a0e2584966ee1062b7d5a15481c32d6af777f9ecf570a671d6093e0e81594a0",
+      "Geometry/M334B60.mat": "591d93fe3702f7bc8facb24b3e1fa02c42d39ea52854865b15210575c5e823dd",
+      "Geometry/M334B60.mat.meta": "603034facdb34a158e4c08dc46bb42683e5e2ec0201f3eae29ee0740e0dc67cc",
+      "Geometry/M344852.mat": "80a6976168647fc8adfa0b1eea24ddd8501d9c641454f56afa7a517e371cf6b1",
+      "Geometry/M344852.mat.meta": "a47533bb020de2bf0679c4510655a025aa9a19771bf3a4d2402b07fdea886d69",
+      "Geometry/M354653.mat": "9cec6ccaeee75b3bcf0f764bf0e7b62320b4eade4b781547b2f37819b0b9a43f",
+      "Geometry/M354653.mat.meta": "2b3956b3be0d8d9b7bb833ac3609d5d14bd0f8d3eb8d93288a4bac1a03ed0599",
+      "Geometry/M36495A.mat": "d68b366321daa7cbadf44bbcc602a30d9b1ce07dab77fc8fce98d53a62a08cd5",
+      "Geometry/M36495A.mat.meta": "8b5adfa73842637678d449ab4b89790973918c199f5827e34f3c5f1ae87d65a0",
+      "Geometry/M384652.mat": "278e6c2045142ea438351187d7a36433f5825e671a7cbfd4134d6fb76bf50b79",
+      "Geometry/M384652.mat.meta": "c5063f3be3a8dd0575b0923aa782e495783c8071a62077a78eec205a3c9494c7",
+      "Geometry/M384D62.mat": "7103a4ad04d30e2e8544c296aa24bcbe3a8c9cf803709bed5d29247477aeb7f5",
+      "Geometry/M384D62.mat.meta": "0cec1217a381bcf93104556d7383108d27e418176a01673a3ff883ee3e4e8b43",
+      "Geometry/M3F6064.mat": "83dc1df30a13076fe2e6b65712642a1fcc4ee02e007626bc9136859db70df98b",
+      "Geometry/M3F6064.mat.meta": "3160c9b79b465b7ab7720c68cf882ea703ceae5e3771429d98dee5a687638693",
+      "Geometry/M455552.mat": "f296a13e39ffd174af76d2f4116871c2a486de24827918974e7df292deefe6c4",
+      "Geometry/M455552.mat.meta": "9b1c387275b7fac2d1a5959a25b51a5156fcc4ff8b51843a4ffcb530a8d8e027",
+      "Geometry/M557572.mat": "67af382f2bb7857aed3441396ae62d8bc7098338ccc9ebddfff5e156e44e5b37",
+      "Geometry/M557572.mat.meta": "577b66d2937310edbca737e49e6a36cf8fe39fe6dd015285bb98e37107759d2d",
+      "Geometry/M566675.mat": "f90b2d10211a1b081a11384f55dca24e35bc3e11bbe31f8852223fef5531e8ae",
+      "Geometry/M566675.mat.meta": "ef7ed079f97739cec8713bc26adae6ec62f475648abe8727f1ff493f1cabb948",
+      "Geometry/M637481.mat": "42b54d1f795571cc0d23d0132937d0a7461268c5c9c05b51c32aa306bda01365",
+      "Geometry/M637481.mat.meta": "b364c31bce2d70d0d82908faade727b43e72930369630ea0d13ae61edcd1f43e",
+      "Geometry/M64737C.mat": "8b38e59e9e43ca1137530d113fe737379232ad27f64e7bc2d9f767399be996f1",
+      "Geometry/M64737C.mat.meta": "35bd68c217a319ce92b01f64874e0d67bad496aa4f247f1bf309b1e0cdc678b2",
+      "Geometry/M647D74.mat": "b96522e4dbd077c3b3269603a3eafe75ef0dd50a930ea4e22fc063fa88fa6306",
+      "Geometry/M647D74.mat.meta": "90cecee3644e9b1a5638d1db9a07767959f2e5e56c9bd694e337f0841eeb3870",
+      "Geometry/M798891.mat": "5d2ca6c2ab8f603bcc525d3106c86d028672b8a78a43202f23069a57f244e2b8",
+      "Geometry/M798891.mat.meta": "4db35008567f23fa31e2cf588d759dd7ed960e4c4c86b08c04b517a6f7446359",
+      "Geometry/M849694.mat": "090f7d56f6c14d79d21aa7336f11fc5c43f00631f75fc72a568a8111aef0383b",
+      "Geometry/M849694.mat.meta": "b65508f90d13595502983cbde898200f330d73e725f44f77440729c591fb59ee",
+      "Geometry/M8E9BA2.mat": "9780146463aa6380d682b9389db5b1e8efe6b93dfb781c072758f428ecb5145e",
+      "Geometry/M8E9BA2.mat.meta": "6dbe086536c18123c0e5c35bc6170cb7e4c49fdf0a3abda84c7dcd4e9d5db793",
+      "Geometry/M9DAAA6.mat": "05b3952a0915365993f5fb9d26f4d6c21abfc8d17d1f88cd0383d63fe3065db4",
+      "Geometry/M9DAAA6.mat.meta": "d8f9450b6b2226f19a7cc4c5060ec6d0a21f9cb181a7c79952154a8f51668628",
+      "Geometry/MABBBC3.mat": "9c662988e245866c45ad84a97dba2752595001fc2e042c6abed771714414297f",
+      "Geometry/MABBBC3.mat.meta": "50a9878b4dd9a5ff30b4dd8005dee1704c188a6b21fd12ba93d116884dd7458b",
+      "Geometry/MC5C6C1.mat": "4902ad63b1fac3121231ea86507f13f58faf7d77a77677536f28478f9f9a33a9",
+      "Geometry/MC5C6C1.mat.meta": "72b81c45dbf83d8659aaf21f36da40ae5422eb8ad109a05600221948986667d5",
+      "Geometry/MCBAF89.mat": "7d523b8b6c8d04c0dd0f231bc3040eb1d94500b132d360c8955cb218d41d1e43",
+      "Geometry/MCBAF89.mat.meta": "9d4f5b7b15d78f70cd3cac35b8eafde17d0459b95bcaddc7d8c3ada788ea2fa9",
+      "Geometry/ME1E3DF.mat": "2baab248a7326d59c30339eb784b0cd21d1357f2419f96bfc5aa1426bfafd556",
+      "Geometry/ME1E3DF.mat.meta": "b5654d9d8bdfe92f56ba5765e281ff8d226d85876da8761ae64f8931e826ed0b",
+      "Geometry/ME2E0DA.mat": "026139e1302721538668b32c9c73a4a9ecd7b3097517d3bc3c30cc4051d599a8",
+      "Geometry/ME2E0DA.mat.meta": "80451ebea179bf91436fd38c48033872025f58dd04ce4c03b5ffbd75dfe2ca6c",
+      "Geometry/ME3D0AB.mat": "158d46b3b1710fd6b99a98f640b52bbfb88a6b0b38b933903cf15bd2f430de5a",
+      "Geometry/ME3D0AB.mat.meta": "a093aee3d39627aeaad6c9fee50f66674b258206e62d24ece42fae204b953867",
+      "Geometry/ME5632B.mat": "aea67aa970ce10c1b049e9483b46fcfd9eb11f183a19ea3d166e1a669c3fa294",
+      "Geometry/ME5632B.mat.meta": "b836adc3d84f88ac11cefba9064a32e2c325220eafb77c8240d8e7387f426002",
+      "Geometry/MED742E.mat": "a3e1f8ef8c97eae482e3c411befdd156146beec01dfe9590f18fd84104a0b7b9",
+      "Geometry/MED742E.mat.meta": "80ed81a47e0bd12cd4704fcbeccedb6ed9e83a11ebdb79c5510d89821a1c0eb1",
+      "Geometry/MEF7228.mat": "44bdaf7803ac1a165d0664b097e90a9437b1ca0ef77daeea8f17da00074d88cf",
+      "Geometry/MEF7228.mat.meta": "4267c44511e20cbaa56de59249979fa24897b3972eddf866bd16538eb214d7a9",
+      "Geometry/MF5EFE1.mat": "f9b2a7651741af49a51764f34f35dca96f3a85caeabc90c2dca1412b859d9f0c",
+      "Geometry/MF5EFE1.mat.meta": "be5723fa604b4c1ca56a0dca931e5a06be0f909df826b42eeac46cc44e2f6036",
+      "Geometry/MF6F4ED.mat": "8449512bc1c1e19a922e1ed57192691d71fc1cfd31ad23ea32e3a6038b95a69b",
+      "Geometry/MF6F4ED.mat.meta": "9899caba37aa4e5f9d6c7b9b1d06ec72d9e531a91eb87057982833431bb1a3f4",
+      "Geometry/MFB7822.mat": "31a755fc8064a6053c0e2b7cec548cbfc4f94caf26cf9f83d1787e566cf75cc3",
+      "Geometry/MFB7822.mat.meta": "421f12f4c5120fea6739d1c45f383a4a707bb9f6388200ae99c0bffcc6f63f9e",
+      "Geometry/MFF8A28.mat": "00a5de63c8175576066e04925d64a014263c9852bd01ea9f948f6bd70fa37f89",
+      "Geometry/MFF8A28.mat.meta": "84b4e1a18337bd90e06a54709cd1896dd1f2cff89f3cd7e502bee01a64d55820",
+      "Geometry/MFFF3D2.mat": "4bded503107a8348b9d59fa401868f609d7323b046e33848eed9ccfaf0173153",
+      "Geometry/MFFF3D2.mat.meta": "d8bdcdaec01aa3241a85bc5aab76153d68b840ef6f3f0d3e494153ced177aedd",
+      "Geometry/MFFF4CB.mat": "0a720f536863ca495c68c0b9d38773300df1426dd794ce8e28619d8fc6809ea6",
+      "Geometry/MFFF4CB.mat.meta": "599edee3aa714c8eb332632f9464da48332f0e5473309f8e664468d192696b29",
+      "Geometry/MFFF9E5.mat": "fa94654b316de265c6c3bec9e53b05a80fcb26e181754bc432df5fc87d02760e",
+      "Geometry/MFFF9E5.mat.meta": "c8ef9011fe1f74001c7fb3ab0f1a4bf130b9da6cf94c2ab0a782ac349a9b330b",
+      "Geometry/Mesh0.asset": "e6e3daa4119a4b50f4796b562cbad741a35a845545eaabe6c3f15b7b637dd7ed",
+      "Geometry/Mesh0.asset.meta": "bebec3178a83313c4803faa14b43ce07aecb2a528e13337d31ab6162e3fad463",
+      "Geometry/Mesh1.asset": "5a2c4664dfbcf99e86040ce130dc8cbb9b137e88ac61fe61ab19cc6215bd468c",
+      "Geometry/Mesh1.asset.meta": "064d1d930924e1ca3b09b76bc2bf9543542c50045eab85d54eb4e821b1453903",
+      "Geometry/Mesh2.asset": "4893f3e6834b07ff7ceb56c64f1ffe76a437369ddeaac61356d7756d6630c90d",
+      "Geometry/Mesh2.asset.meta": "1455258471af3d9ddd2ba210849c79324adcfa29c811f2ec6166d98d01810e04",
+      "Geometry/Mesh3.asset": "96b8be9e170b0975183d76dc391ccc12b4ee292134a3051771aaf4e709a073b9",
+      "Geometry/Mesh3.asset.meta": "609d66d5c9cb9f79e7b0614de5814afa2c801a67d648e4c9da3e96ef61667601",
+      "Geometry/Mesh4.asset": "30ef8204fe5ce273a3bd86419d471b59e6313661a35f3032a12b6fb969fb38a1",
+      "Geometry/Mesh4.asset.meta": "fe5df0de472ae7765aec8c8e0dc4fc1a6ed6868f186d3510a9b72aa9c403d14b",
+      "Geometry.meta": "e1bf9c4691324b3df5cdc44cf304dd82abb0444d9bd45605eb5173db782dd668",
+      "Landing.asset": "d44b8dfd0f860ba374c21403de80fdb46eff2d283ac9088b4c29bb4e162b0275",
+      "Landing.asset.meta": "6575ef264160c64c71532568ca44cd3f7e25cc1eac9ebe04792bac09e7ffc1f3",
+      "Play/Ridge.Play.asmdef": "f946ddab7ce66de6f251a2666b0de161cf838b7cc85ad1abb370fcea204fcc4b",
+      "Play/Ridge.Play.asmdef.meta": "cc915c33d368db33d83e85cc5e40c0a103717639b0a315b94746a36f8d7e9f9f",
+      "Play/WalkingTests.cs": "9777e17f36c3f94f961961de88a1c637aa4a19ddd4acdd23e67132c58c2f045f",
+      "Play/WalkingTests.cs.meta": "44d4e8403f9ea7073017fdd7b05c1ba37005c6764790272a375a13a532259d9b",
+      "Play.meta": "4691c0079db41e8aeecbc263390387537f6490ea0bb0fd3631cf1b7b40801a0d",
+      "Qualified.unity": "41af5ca850902e4b995114b375500cc855637e5f8f51d54b2b72d5cbc34a6f20",
+      "Qualified.unity.meta": "479c1d096233be6ce0f1a5f5f360681a8fa631f99bd6103e792ca27fb0ccafb4",
+      "Ridge.unity": "14140f926ef4bbd9444cb1e10a7f80e1c69ebf0a8bae063e422c0842ca831395",
+      "Ridge.unity.meta": "b3b757685cc23f2245a48fe5c88ccb3230919906cb4d3e12d3b35e623d04c57e",
+      "Runtime/Ridge.Runtime.asmdef": "86254878869996d5360aa938c665727f31eb9da22a8ec1508abff7ee88bf35d8",
+      "Runtime/Ridge.Runtime.asmdef.meta": "9b9dd9142a6cd70363954835cb15341bdcadb3a7e4daded30783c83abcff5b52",
+      "Runtime/RidgeWalk.cs": "01dc58deffad51d5be88c747585f4a5b2a0601982fcd00ab35cffe51b1642bca",
+      "Runtime/RidgeWalk.cs.meta": "ee00ca5fcb7c9a2c6ba3d6f1a1c0f212bad604414a09cfdcb82fd1ad540bbd2b",
+      "Runtime.meta": "b62f71d309723aa3b46967f527b63f9295cf7ee950f20ca2c19ef028473979cc"
+    },
+    "configuration_sha256": {
+      "Packages/manifest.json": "28c2d41ae2506f3d5576cc66a048d26ae6124b0267a8714585f7a35cb03c07a1",
+      "Packages/packages-lock.json": "a517f072ea38327611b57a4c71beea158fb11cb2f8c4e16772cd43d2b8a5ec8d",
+      "ProjectSettings/ProjectVersion.txt": "7c1a2e48fa28ef903c975ca421ab4c9c1aac3c8d11d0cc385694911006b9ce7a",
+      "ProjectSettings/QualitySettings.asset": "600bee1dd55cc67dbdfdcf320395635175c0e762760a8504cceaa080a18a4eba",
+      "ProjectSettings/GraphicsSettings.asset": "c5e4cea4e106ebe19cc9d801a05f26317fd01661cfae490d0aefef5e8e6d9ea5",
+      "ProjectSettings/EditorBuildSettings.asset": "37d4d65befafaa423ab6a5f452358e2a6379ecccf480a670177156f6082af8e1",
+      "ProjectSettings/TagManager.asset": "23fc56b484aa3d7edf5914cd3591f7a823ccef5e3f3496f8a51f30388ead63dc",
+      "ProjectSettings/ProjectSettings.asset": "e225c0983d7fa51179f9bc4edd9782c4bbeaefa32de0ded50e65d3d37a068f06",
+      "ProjectSettings/EditorSettings.asset": "32d6a9be4c9aa9795a96bd951820a2d9be1bfefab82ed05a5db111af0863938f",
+      "Assets/Settings/PC_Renderer.asset": "3d0b01d8ded3327263b6690be128a3de58d17c514943ae42fe743a3e084a9c79",
+      "ProjectSettings/NavMeshAreas.asset": "80106cfa7e6181a1928b142c075f3e510d527441e3d79bc83590e4ac91e7cd66",
+      "Assets/Settings/PC_RPAsset.asset": "75fb318e3ac78922fdac28e8e847b23f6b016730fb99c0f5a156d71a5adbb075"
+    }
+  },
+  "host": {
+    "system": "macOS 27.0",
+    "chip": "Apple M1 Max",
+    "unity": "6000.3.27f2 (22188f149405)",
+    "cli": "1.4.0 isolated",
+    "graphics": "Metal",
+    "quality": "PC / PC_RPAsset",
+    "packages": {
+      "render-pipelines.universal": "17.3.0",
+      "ai.navigation": "2.0.9",
+      "test-framework": "1.6.0"
+    }
+  },
+  "preview": {
+    "method": "StationDraft.Build in batch Editor, seed 2712. Saved and reopened Ridge.unity.",
+    "size": [
+      1440,
+      810
+    ],
+    "views": {
+      "Person": {
+        "eye": "-1.18, 1.24, -4.05",
+        "look_at": "-1.18, 0.98, 0.00",
+        "sha256": "a142a7acba2327b886b6d53a503bac4bd8fe9f9ca08e7a920467552f01bb7aa1"
+      },
+      "Scale": {
+        "eye": "-0.95, 1.25, -3.85",
+        "look_at": "-1.07, 0.97, 0.10",
+        "sha256": "d316046fbda970e3d87b82ded737323334f187db1b52bb808c9c3034c9a39c8f"
+      },
+      "Shoulder": {
+        "eye": "1.00, 3.93, 20.00",
+        "look_at": "4.50, 5.51, 33.00",
+        "sha256": "bd011376ba014dfff4edf3632a3dd0a4ab215e75766bdb01a6edab9d726f2a61"
+      },
+      "Approach": {
+        "eye": "9.40, 5.75, 36.00",
+        "look_at": "18.00, 7.10, 48.00",
+        "sha256": "d3993a27f4b01d7b6108b738cc1a4ca5316c57dcb19ae02c593ccb4886f8b5b3"
+      },
+      "Overview": {
+        "eye": "45.00, 37.00, -12.00",
+        "look_at": "7.00, 4.81, 25.00",
+        "sha256": "b830fc3af8fc8c2deccbc90806f969d789e4463b1b013996ecfdffc2cbe9ddf0"
+      },
+      "Entrance": {
+        "eye": "0.00, 1.84, 1.30",
+        "look_at": "1.70, 4.71, 21.00",
+        "sha256": "814e241e28984c02c3b2786c01e054f09d605dfde924bc154aaf7d44065e586c"
+      },
+      "Bend": {
+        "eye": "0.10, 4.39, 24.00",
+        "look_at": "17.00, 9.50, 48.00",
+        "sha256": "fb51425e27b199266694c0c46c836f1feafa8e8c9a82d4d6a1c7c329908d75be"
+      },
+      "Rocks": {
+        "eye": "6.38, 5.35, 32.50",
+        "look_at": "18.00, 9.20, 48.00",
+        "sha256": "0817c09327266e390caeee0a03d6587c1b13a313dacd47ec778bed947b523eee"
+      },
+      "Map": {
+        "eye": "52.00, 70.00, 6.00",
+        "look_at": "7.00, 3.81, 25.00",
+        "sha256": "4fa66e62040dab1c5444597cbcbe9f2e77e843a316c4d11e81376fc8ebca0ca0"
+      }
+    },
+    "expected": "Clear visual corridor, bend with readable station and threshold. Minimum conservative rock envelope offset from centerline 1.6 m.",
+    "actual": "Revised trail lamps. Saved and reloaded the draft in the Editor. From the bend the mast, dome and entrance are visible. All seven lamps sit on the left shoulder uphill. The rock envelope offset lower bound is 1.744 m at reported precision. The Person view uses a temporary 1.80 m mannequin in place of the scale capsule.",
+    "limitations": "Daylight geometry and relative scale only. No active lamp lights, illuminance tests, collision, walking or performance claim."
+  },
+  "proposal": {
+    "direction": "Stylized alpine valley, daytime sun, conifers, rocky walls and a uniform row of low trail lamps with orange bands.",
+    "purpose": "Verify an ordinary walker can follow the marked ascent, cross the narrow passage and reach the station approach.",
+    "scale": "1 Unity unit per metre",
+    "route": "Valley entrance, bend, rocky threshold, station approach. Waypoints unchanged.",
+    "terrain_xyz_m": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        2.7,
+        24
+      ],
+      [
+        9,
+        4.05,
+        36
+      ],
+      [
+        18,
+        5.4,
+        48
+      ]
+    ],
+    "trail_lift_m": 0.044,
+    "nominal_width_m": 3.2,
+    "distance_m": 54.273,
+    "rise_m": 5.4,
+    "traveler": "One NavMeshAgent, height 1.80 m, radius 0.35 m, speed 1.50 m/s",
+    "ideal_seconds": 36.18,
+    "target": "Standalone macOS Player on Apple M1 Max, Metal, URP PC, 1920x1080, 60 fps",
+    "budget": "After warm-up, each of three complete traversals must have p95 frame, CPU and GPU times each <=16.67 ms. Missing metrics require explicit owner review of any substitute."
+  },
+  "pending": [],
+  "decision": {
+    "approved": true,
+    "evidence": "Да, утверждаю макет и параметры тестирования. Продолжай Full Cycle. Revised lamp layout, route, one walker, macOS M1 Max 1080p 60 fps, p95 frame, CPU and GPU each <=16.67 ms on each of three warm traversals. Apply all five placement checks in the general development workflow. Preview report sha256 e45edb46d2734348c743835738b77f6daf0113b65f7902fd14e6cb45db00c960",
+    "question": "Approve the revised trail lamp layout, the same daylight alpine route with one walking agent and the M1 Max 1080p 60 fps three-run p95 budget for the sandbox tests, or specify changes?",
+    "original_approval_sha256": "e53e5f41fd836d74baf3fcc12a7ed794b515fe27d694dbe68f279101f28b5532"
+  },
+  "lamp_review": {
+    "previous_report_sha256": "5c20e0df312986f166bc24736382a1f64304aa8d662a756c0c3d0336cfb2507b",
+    "before": "Five proxies, top heights above design plane 2.27, 2.37, 1.62, 1.62 and 2.72 m. First two 24 m apart in plan, paired posts inside the path at the threshold. Inconsistent side and scale.",
+    "trial": "Lamp 5 had an overlapping rock bounding box on the first uniform layout. Leveled the left shoulder crossfall and moved two boulders laterally.",
+    "trial_sha256": "76973264d06b810d2b5d852b8faa246bedb283664f2cbfc3866b2cbafc6764f2",
+    "design": "Seven low bollards. Anchor at ground center. Left edge uphill. Step 9 m along the offset polyline in plan, 8.6508 m direct chord across the turn. All measurements in metres. Renderer world bounding boxes after scene reload. Base height sampled on actual terrain triangles. Distances to rock bounds are conservative.",
+    "dimensions_m": {
+      "visible_height": 1.1,
+      "shaft_diameter": 0.125,
+      "hood_diameter": 0.2,
+      "base_diameter": 0.22,
+      "anchor_to_edge": 0.5
+    },
+    "measured": [
+      {
+        "index": 1.0,
+        "x": -2.1,
+        "y": 0.0,
+        "z": 0.0,
+        "height": 1.1,
+        "diameter": 0.22,
+        "axisToEdge": 0.5,
+        "bodyToEdge": 0.39,
+        "baseError": 0.0,
+        "rockGapMin": 8.3321,
+        "spacingPlan": 0.0
+      },
+      {
+        "index": 2.0,
+        "x": -2.1,
+        "y": 1.0125,
+        "z": 9.0,
+        "height": 1.1,
+        "diameter": 0.22,
+        "axisToEdge": 0.5,
+        "bodyToEdge": 0.39,
+        "baseError": 0.0,
+        "rockGapMin": 0.4335,
+        "spacingPlan": 9.0
+      },
+      {
+        "index": 3.0,
+        "x": -2.1,
+        "y": 2.025,
+        "z": 18.0,
+        "height": 1.1,
+        "diameter": 0.22,
+        "axisToEdge": 0.5,
+        "bodyToEdge": 0.39,
+        "baseError": 0.0,
+        "rockGapMin": 1.9774,
+        "spacingPlan": 9.0
+      },
+      {
+        "index": 4.0,
+        "x": -0.72,
+        "y": 2.9858,
+        "z": 26.54,
+        "height": 1.1,
+        "diameter": 0.22,
+        "axisToEdge": 0.5,
+        "bodyToEdge": 0.39,
+        "baseError": 0.0,
+        "rockGapMin": 1.35,
+        "spacingPlan": 8.6508
+      },
+      {
+        "index": 5.0,
+        "x": 4.68,
+        "y": 3.7958,
+        "z": 33.74,
+        "height": 1.1,
+        "diameter": 0.22,
+        "axisToEdge": 0.5,
+        "bodyToEdge": 0.39,
+        "baseError": 0.0,
+        "rockGapMin": 0.34,
+        "spacingPlan": 9.0
+      },
+      {
+        "index": 6.0,
+        "x": 10.08,
+        "y": 4.6058,
+        "z": 40.94,
+        "height": 1.1,
+        "diameter": 0.22,
+        "axisToEdge": 0.5,
+        "bodyToEdge": 0.39,
+        "baseError": 0.0,
+        "rockGapMin": 3.6987,
+        "spacingPlan": 9.0
+      },
+      {
+        "index": 7.0,
+        "x": 15.48,
+        "y": 5.4,
+        "z": 48.14,
+        "height": 1.1,
+        "diameter": 0.22,
+        "axisToEdge": 0.5,
+        "bodyToEdge": 0.39,
+        "baseError": 0.0,
+        "rockGapMin": 9.0153,
+        "spacingPlan": 9.0
+      }
+    ],
+    "measurements_sha256": "616d8b85db9fa1ddec2cd2d43aa063b6906666cd2041e31efb92701313aa74ac",
+    "unchanged": "Compared 51 weather station hierarchy transforms, 4 waypoints and 16 trail inlays. Trail mesh byte-identical.",
+    "handoff": "Use the revised terrain contact anchors and dimensions as the proposed graybox baseline. Check final model bounds, pivot, ground contact, edge spacing, walker scale and rock separation again after replacement. Do not copy transforms from the superseded layout or assume a production pivot or unit scale."
+  },
+  "workflow": {
+    "common/references/3d-workflow.md": "904e6e7848be9a70c873a3f6b0d4e6d2da6ac56f82b7d14ba6ddb95a83f3cabf",
+    "common/references/3d-unity-roles.md": "c9259de6b355242b04e993f5f25eb95070933ca1f24fdbc10cf5bd00ed2a28c7",
+    "domains/unity/development.md": "c2c0791c307eff781834c6ebacca356548dd5a0581b38c71eb45f8fe8449389a"
+  },
+  "review": {
+    "control": "Approved draft anchors, scale, support and placement logic apply throughout planning, authoring, import and replacement. Reopen the selected scene and repeat checks in world space.",
+    "groups": [
+      [
+        "Weather outpost",
+        "Goal landmark and access",
+        "Station approach ends at the path marker. The landing joins the foundation. The route does not enter the building."
+      ],
+      [
+        "Trail and inlays",
+        "Center and heading along the ascent",
+        "Fixed four stops. Terrain and trail use separate colliders. Check against an agent with 0.35 m radius."
+      ],
+      [
+        "Lamps",
+        "Wayfinding and visible verge",
+        "Use the seven anchors in lamp_review. Check the upright diffuser sightline from the adjacent path point. Daylight only."
+      ],
+      [
+        "Rock clusters",
+        "Valley walls and threshold",
+        "Interlocking boulders and ground burial are intentional. Keep the route and lamp envelopes free."
+      ],
+      [
+        "Conifers",
+        "Irregular framing outside the trail",
+        "Exclude rock volumes and keep trunks and canopies away from the travel corridor."
+      ]
+    ],
+    "faults": [
+      "doubled height",
+      "moved into route",
+      "occluded lens",
+      "shifted by one metre",
+      "floating socket",
+      "embedded in rock",
+      "trunk on trail",
+      "centimetre model with a lens pivot and nonuniform distortion",
+      "canopy bounding volume inside boulder"
+    ],
+    "swap": "A six-piece test replacement uses centimetres and an offset lens pivot. Raw placement and unit-only correction both fail. Converting units and compensating the pivot matches individual dimensions and the whole envelope. Horizontal stretch then fails.",
+    "limitations": "The replacement is a test asset. Production assets need the same checks. Visual purpose and framing still require judgment.",
+    "corrections": [
+      "Closed the side of the raised trail with an embedded edge and seated the center inlays. Added a one metre landing to meet the foundation without extending the walk.",
+      "Two-tier crowns have 42 vertices per tree. A first filter assumed 63 and stopped on correspondence. A second stopped because three boulders were under the trail group. Preserved world transforms and verified 308 boulders together.",
+      "Filtered out 181 of 268 candidates using crown and trunk bounds against rock colliders and accepted trees. Conservative rejection includes possible contact. Actual measured trunk overlap count before filtering was 100. Retained all seven lamp anchors and the same station."
+    ],
+    "views": "From entrance through turn, exposed passage and station approach the foreground remains open. The lamp row stays on the left and the dome, mast and doorway resolve after turning. The sparser tree backdrop is visible. The Player review uses the actual agent camera. No production model acceptance."
+  },
+  "initial_native": {
+    "scene_sha256": "4ea173647b353dfdc8fea47e326f1a76cd05530f3c90beca769058b915a0cae4",
+    "controls": [
+      {
+        "result": "pass",
+        "expected": 8,
+        "passed": 8,
+        "skipped": 0,
+        "log_sha256": "d4d5a36b983807bb05a6e29adabba757ed90caa4ef8b6eb5b635272dd04cb6d3",
+        "nunit_sha256": "919296f5bd10dbf5a08f246ae86ef03596b18faa2ac7d9c730533f09220a2700",
+        "start": "2026-12-27 03:57:14Z",
+        "duration_s": 3.9662579,
+        "cases": [
+          "RidgeChecks.PlacementTests.GroundContactRejectsFloatingSocket",
+          "RidgeChecks.PlacementTests.MeasuredHumanScaleRejectsTallPost",
+          "RidgeChecks.PlacementTests.PitchRejectsShiftAlongShoulder",
+          "RidgeChecks.PlacementTests.ReplacementRebindsPivotAndUnitsAndRejectsDistortion",
+          "RidgeChecks.PlacementTests.SeparationRejectsEmbeddedPost",
+          "RidgeChecks.PlacementTests.WalkingCorridorRejectsTree",
+          "RidgeChecks.PlacementTests.WayfindingRejectsOccludedLens",
+          "RidgeChecks.PlacementTests.WayfindingRejectsPostInWalkingLane"
+        ],
+        "observations": []
+      },
+      {
+        "result": "pass",
+        "expected": 1,
+        "passed": 1,
+        "skipped": 0,
+        "log_sha256": "518905ec87b2eb3ff18bd51a817d1c5f4f84ec878328fc11653abd0b83d75178",
+        "nunit_sha256": "6fffb9a21ffda0260e69cbc844b2b76ac3fb94c5f5e3e31ea096bec8f5ec759a",
+        "start": "2026-12-27 03:57:46Z",
+        "duration_s": 28.4061242,
+        "cases": [
+          "RidgeChecks.WalkingTests.TraversalBlockedAndRestored"
+        ],
+        "observations": [
+          "ROUTE blocked=False ray=False path=PathComplete start=(0.00, 0.04, 0.00)",
+          "ROUTE complete length=54.22081 samples=53054 lateral=0.02402311 vertical=0.02200031 end=(17.97, 5.45, 47.96)",
+          "ROUTE blocked=True ray=True path=PathPartial start=(0.00, 0.04, 0.00)",
+          "ROUTE obstacle stop (1.24, 1.31, 11.12)",
+          "ROUTE blocked=False ray=False path=PathComplete start=(0.00, 0.04, 0.00)",
+          "ROUTE complete length=54.21946 samples=46935 lateral=0.02393882 vertical=0.02200031 end=(17.97, 5.45, 47.96)"
+        ]
+      }
+    ],
+    "gap": "Extra inspection found 100 of 268 trunk proxies with a centerline sample inside a rock despite the clear trail. This layout is superseded.",
+    "lighting": {
+      "path": {
+        "box": [
+          610,
+          680,
+          80,
+          40
+        ],
+        "on": 193.753,
+        "off": 123
+      },
+      "cliff_shadow": {
+        "box": [
+          805,
+          630,
+          40,
+          44
+        ],
+        "on": 137.259,
+        "off": 123
+      },
+      "sky": {
+        "box": [
+          650,
+          70,
+          100,
+          80
+        ],
+        "on": 210,
+        "off": 210
+      }
+    },
+    "level0_sha256": "5cd48aed02374a2a948f1878c07472a1fe613dc0e2230025e6947f8de866cd8e",
+    "profiling": {
+      "pass1-frames": {
+        "frames": 30465,
+        "seconds": 37.0183,
+        "fps": 822.97,
+        "timing_stamps": 30465,
+        "passed": true,
+        "frameMs": {
+          "p95": 1.37796,
+          "missing": 0,
+          "above": 0,
+          "maximum": 13.64067
+        },
+        "cpuMs": {
+          "p95": 1.37333,
+          "missing": 0,
+          "above": 0,
+          "maximum": 13.53771
+        },
+        "gpuMs": {
+          "p95": 2.38813,
+          "missing": 0,
+          "above": 0,
+          "maximum": 13.25775
+        }
+      },
+      "pass2-frames": {
+        "frames": 29684,
+        "seconds": 37.0176,
+        "fps": 801.89,
+        "timing_stamps": 29684,
+        "passed": true,
+        "frameMs": {
+          "p95": 1.42338,
+          "missing": 0,
+          "above": 2,
+          "maximum": 32.331
+        },
+        "cpuMs": {
+          "p95": 1.41583,
+          "missing": 0,
+          "above": 2,
+          "maximum": 32.39263
+        },
+        "gpuMs": {
+          "p95": 2.41771,
+          "missing": 0,
+          "above": 0,
+          "maximum": 16.52663
+        }
+      },
+      "pass3-frames": {
+        "frames": 29365,
+        "seconds": 37.0183,
+        "fps": 793.26,
+        "timing_stamps": 29365,
+        "passed": true,
+        "frameMs": {
+          "p95": 1.45862,
+          "missing": 0,
+          "above": 2,
+          "maximum": 17.45362
+        },
+        "cpuMs": {
+          "p95": 1.45113,
+          "missing": 0,
+          "above": 2,
+          "maximum": 17.38588
+        },
+        "gpuMs": {
+          "p95": 2.42288,
+          "missing": 0,
+          "above": 2,
+          "maximum": 18.34487
+        }
+      }
+    },
+    "role": "Superseded diagnostic build. Not used for final performance acceptance."
+  },
+  "controls": [
+    {
+      "result": "pass",
+      "expected": 9,
+      "passed": 9,
+      "skipped": 0,
+      "log_sha256": "53624b9005ae6d672c1814b2f534adc9868e5e479e2d19661979264f06862ba8",
+      "nunit_sha256": "d938ab448ba031bd1055ccb2fa06e17ff3e088ee49d3adc4f55c3ecf1fc30f03",
+      "start": "2026-12-27 04:07:08Z",
+      "duration_s": 3.9109604,
+      "cases": [
+        "RidgeChecks.CanopyTests.SavedVegetationHasNoRockIntrusion",
+        "RidgeChecks.PlacementTests.GroundContactRejectsFloatingSocket",
+        "RidgeChecks.PlacementTests.MeasuredHumanScaleRejectsTallPost",
+        "RidgeChecks.PlacementTests.PitchRejectsShiftAlongShoulder",
+        "RidgeChecks.PlacementTests.ReplacementRebindsPivotAndUnitsAndRejectsDistortion",
+        "RidgeChecks.PlacementTests.SeparationRejectsEmbeddedPost",
+        "RidgeChecks.PlacementTests.WalkingCorridorRejectsTree",
+        "RidgeChecks.PlacementTests.WayfindingRejectsOccludedLens",
+        "RidgeChecks.PlacementTests.WayfindingRejectsPostInWalkingLane"
+      ],
+      "observations": [
+        "RIDGE canopy checked 87"
+      ]
+    },
+    {
+      "result": "pass",
+      "expected": 1,
+      "passed": 1,
+      "skipped": 0,
+      "log_sha256": "a55fc0b86883533954e95f5432cf751b8135809e065686ecedbe54e6644024d7",
+      "nunit_sha256": "ed1aaabdc493f4bfd759853905435796d66dff613b60385438624689da3e31c6",
+      "start": "2026-12-27 04:08:00Z",
+      "duration_s": 28.5531434,
+      "cases": [
+        "RidgeChecks.WalkingTests.TraversalBlockedAndRestored"
+      ],
+      "observations": [
+        "ROUTE blocked=False ray=False path=PathComplete start=(0.00, 0.04, 0.00)",
+        "ROUTE complete length=54.21915 samples=47632 lateral=0.02420645 vertical=0.02199984 end=(17.97, 5.45, 47.96)",
+        "ROUTE blocked=True ray=True path=PathPartial start=(0.00, 0.04, 0.00)",
+        "ROUTE obstacle stop (1.24, 1.31, 11.12)",
+        "ROUTE blocked=False ray=False path=PathComplete start=(0.00, 0.04, 0.00)",
+        "ROUTE complete length=54.21915 samples=44758 lateral=0.02405025 vertical=0.02199984 end=(17.97, 5.45, 47.96)"
+      ]
+    }
+  ],
+  "native": {
+    "scene": "Assets/StationDraft/Qualified.unity",
+    "profile": "Sandbox unity-editmode and unity-playmode, batch Editor with RidgeChecks filter, isolated copy",
+    "geometry": {
+      "rocks": {
+        "count": 308,
+        "floating": 0,
+        "submerged": 0,
+        "highest_bottom": -0.6648
+      },
+      "rocksNear": {
+        "count": 20,
+        "floating": 0,
+        "submerged": 0,
+        "highest_bottom": -0.7288
+      },
+      "trees": {
+        "count": 87,
+        "floating": 0,
+        "submerged": 0,
+        "highest_bottom": -0.2443
+      },
+      "treesNear": {
+        "count": 0,
+        "floating": 0,
+        "submerged": 0,
+        "highest_bottom": null
+      },
+      "min_foliage_vertex_lateral_bound": 4.111307907104492,
+      "min_trunk_lateral_bound": 4.711157820000001,
+      "road_clearance": 0.039754629135131836,
+      "foundation_support": [
+        -0.14130494553833017,
+        0.32000008146972725
+      ]
+    },
+    "sun": {
+      "path": {
+        "box": [
+          610,
+          680,
+          80,
+          40
+        ],
+        "on": 193.753,
+        "off": 123
+      },
+      "cliff_shadow": {
+        "box": [
+          805,
+          630,
+          40,
+          44
+        ],
+        "on": 137.259,
+        "off": 123
+      },
+      "sky": {
+        "box": [
+          650,
+          70,
+          100,
+          80
+        ],
+        "on": 210,
+        "off": 210
+      }
+    },
+    "sun_sha256": {
+      "Off.png": "a23f37576bd595eb6e7cbdeb00b2fd192f88a5f36be90d976d57839129cab2df",
+      "On.png": "a5440668b1fcb7f6bedd9e47d7f1e2e65d86e55bc2913d9c0ab999b4dd05f30e"
+    },
+    "lighting": "Morning sun, directional, intensity 1.28, soft shadows and trilight ambient. Fixed camera at bend. Paired 8-bit gray means on the path, in the rock shadow and in an unchanged sky region.",
+    "navigation": "Unity NavMesh built from the trail and landing with a 0.04 m voxel, 0.35 m radius and 1.8 m agent height. Physics capsule sweeps and downward surface checks each step. A box collider and excluded nav area interrupt the route. Rebuild and traverse after removal.",
+    "expected": "Reach each point within 0.055 m in plan, no capsule collision and no loss of floor. Blocked control must stop short of the barrier with a partial path. Repeat full walk after restoration. PlayMode runs at 3x simulation speed. Player runs at normal speed.",
+    "coverage": "Ground sampling on the saved terrain for all 308 transformed boulders and 87 trunks. Solid masks include rock, lamp, trunk, building and obstruction colliders. The assigned footprint joins and interlocking rocks are intentional. The checks do not certify every possible off-route motion.",
+    "observation": "All eligible placements passed after reopening. The exact path is complete, partial at the obstruction, then complete after removal. Sun toggle changes the trail and its shadow, with the sky region held fixed. No night lighting claim."
+  },
+  "rendering": {
+    "host": "6000.3.27f2 Metal Apple M1 Max 1920x1080 PC_RPAsset PC timing=True",
+    "build_tree_sha256": "9fa3ae6413d49d042f5d34ae91fabbbe5b3ad368c4e89b66b0a5841e34b8447d",
+    "player_sha256": "6f7c25ecd602eac5b24fac8115b9615055cf12717ff5d7d6ea8b3da8db6be73e",
+    "method": "One full warm traversal with route captures, then three ordinary walks with 90 preroll frames each. No screenshots during measurement. Wall intervals and Unity FrameTimingManager CPU/GPU timings in milliseconds. Nearest-rank p95 for each run. Missing and repeated data reviewed separately.",
+    "measurements": {
+      "pass1-frames": {
+        "frames": 30787,
+        "seconds": 37.0186,
+        "fps": 831.66,
+        "timing_stamps": 30787,
+        "passed": true,
+        "frameMs": {
+          "p95": 1.35371,
+          "missing": 0,
+          "above": 0,
+          "maximum": 7.84458
+        },
+        "cpuMs": {
+          "p95": 1.35133,
+          "missing": 0,
+          "above": 0,
+          "maximum": 7.77217
+        },
+        "gpuMs": {
+          "p95": 2.37362,
+          "missing": 0,
+          "above": 0,
+          "maximum": 3.72363
+        }
+      },
+      "pass2-frames": {
+        "frames": 30818,
+        "seconds": 37.0175,
+        "fps": 832.53,
+        "timing_stamps": 30818,
+        "passed": true,
+        "frameMs": {
+          "p95": 1.3605,
+          "missing": 0,
+          "above": 0,
+          "maximum": 6.8155
+        },
+        "cpuMs": {
+          "p95": 1.35708,
+          "missing": 0,
+          "above": 0,
+          "maximum": 6.78721
+        },
+        "gpuMs": {
+          "p95": 2.37267,
+          "missing": 0,
+          "above": 0,
+          "maximum": 3.71525
+        }
+      },
+      "pass3-frames": {
+        "frames": 30550,
+        "seconds": 37.0181,
+        "fps": 825.27,
+        "timing_stamps": 30550,
+        "passed": true,
+        "frameMs": {
+          "p95": 1.3575,
+          "missing": 0,
+          "above": 2,
+          "maximum": 18.26083
+        },
+        "cpuMs": {
+          "p95": 1.35704,
+          "missing": 0,
+          "above": 2,
+          "maximum": 18.21871
+        },
+        "gpuMs": {
+          "p95": 2.37125,
+          "missing": 0,
+          "above": 3,
+          "maximum": 20.61025
+        }
+      }
+    },
+    "raw_sha256": {
+      "host.txt": "1a729df1ab0fa6d1906174e3f58634a6593677ff8de095fe1d9ff35f56070455",
+      "pass1-frames.csv": "21ea6a4253b52ae8fc4df06164515d056104884c128a3d6b4f16e69e72630a60",
+      "pass1-path.csv": "46fb1a2d3d88851f1fcba93777091979335f3907b178d1acf931247f5cadc501",
+      "pass1.txt": "8c40d237aafaf9ff7675f8912e9083d1322dda878ee1d2b2a95270f9630ee3c0",
+      "pass2-frames.csv": "abd4c333e3a6e1da0adcba0ff71a8734f08b5c0e0964ade0fa5f093706007d50",
+      "pass2-path.csv": "173c6365f3896beb5b2f9bf4ab247ee867b42fe04ff800a9b8f5c25fc1a87d98",
+      "pass2.txt": "9d63c4b2ab4a161a0da5869407986dc3911d020c332ac160e80d3bf00e156390",
+      "pass3-frames.csv": "fe7c1c0305a70291942045f29af476742b691183a2a37c9ab646c85431b27472",
+      "pass3-path.csv": "e97e63ee7333623088b3e98b97dcefc86b1d94cc6360d986e057b837ffd23f88",
+      "pass3.txt": "425d2b89f4c313bacdd1f60919ffbb5ddc5cd0bb554a0cee65c64fb24f901eb9",
+      "pid": "e42cae0a502759bd4c0cf529c7109b69755911ddabc00955d94b409764245963",
+      "player.sha256": "bcaf4b73f8bef58bb38ce63eac1f776810b58517f9bd549953e29ba99086bd22",
+      "walk-00.png": "4e1cfc82e7bbefc94cf170114626486382e13e0193ce372eb916ec69063e6213",
+      "walk-01.png": "f976f220a5471477cbac07cbf8ee20f2c29e73b4e97be40a4a338243ce504b40",
+      "walk-02.png": "9e2dcf42e3a612689b8128368e3f8ada0472b8ad9762344bdb511416f9c6a0b7",
+      "walk-03.png": "4182efe56aa19f9cfa1d15927086129f7fd3a0a4283955d22a9b46ee04eea831",
+      "walk-04.png": "70200bc994235fb2e145c6337ba418e6afc0f2c12dd376cf2c9f9ef455f4b052",
+      "walk-05.png": "fd42e0b124d44e48baf7345a1be71e71059a26959e1c17c3d3b0472562e74752",
+      "walk-06.png": "9c951e45ddf6339d238bd9001e0b68437a8c019d099f5240355969e3ca6f0534",
+      "walk-07.png": "8e950c5c8e9956ac17f75018554559683c46ea914acbb93ac60b4a0f478b8be8",
+      "walk-08.png": "b56cde07383bc5d67d7d8fef0fa76c06fe9990ccc6b73e2d140784fe674a0407",
+      "walk-09.png": "a772bd2175f452a68c518bcb3ccf3ac255f57695dc045a56ef2a669c97357a8e",
+      "warm-path.csv": "a2f82025fb455d5d017fad78185d1c3d9a2095d6de2af568cbc7ecbf1f273280",
+      "warm.txt": "b74e57648b65a2877951dca66aa1c4d449cb94740d9967e4b004156cce0482f4"
+    },
+    "actual": [
+      "True (0.0000, 0.0440, 0.0000) (17.9671, 5.4535, 47.9562) 30570 54.2096 0.0233 0.0220 37.019 1920 1080",
+      "True (0.0000, 0.0440, 0.0000) (17.9673, 5.4536, 47.9564) 30787 54.2100 0.0240 0.0220 37.019 1920 1080",
+      "True (0.0000, 0.0440, 0.0000) (17.9671, 5.4535, 47.9561) 30818 54.2094 0.0240 0.0220 37.017 1920 1080",
+      "True (0.0000, 0.0440, 0.0000) (17.9673, 5.4536, 47.9565) 30550 54.2100 0.0240 0.0220 37.018 1920 1080"
+    ],
+    "log_sha256": "14718698cbb67e60b0d10bd0b47183c1fa1c3f9f6893a1d2bb8a031f02883c1f",
+    "build_log_sha256": "599b01a0e0214b62cfe62ff0098b272fe6f3e9ef3a0059817d69f6717d197914",
+    "qualification": "Uncapped standalone macOS window with VSync off. Tested frame-time budget, not physical display refresh. No extrapolation to other scenes, assets or devices.",
+    "walk_frames": [
+      "walk-00.png",
+      "walk-01.png",
+      "walk-02.png",
+      "walk-03.png",
+      "walk-04.png",
+      "walk-05.png",
+      "walk-06.png",
+      "walk-07.png",
+      "walk-08.png",
+      "walk-09.png"
+    ]
+  },
+  "final_run": "02",
+  "artifacts": {
+    "private": "Raw NUnit, console, captures, project and timing series kept locally in the isolated run.",
+    "controls_sha256": {
+      "audit.py": "cc5dbec39331152e2b420cf5e02011bb2c0918227cdaafb632c28a8e5156d5d0",
+      "support.py": "803b735d0927288fd326e4c4b445931a2fa02f771ede44b863e1f69993f0fcbd",
+      "performance.py": "3b4df300203113e89bc064be9e14cf050bda08907ed5d3ec380fcb4c560179a9",
+      "lighting.py": "8f8d48a989d6ba4da2401d713887b993e9a62412b38196be7987052f970cafb6",
+      "test.sh": "69c37aab8fc6ec7919773d51acab9be2a30900120b7b5724186a14770b3269d9",
+      "player.sh": "441c4640ad300cbe0618f68ba3cb019417d887d42626ae18d17ea6f8c1e2ae3d",
+      "build.sh": "a2a01c0865c77db2c82ac043c2e0ebe79078ccc003d50c9f7f97e72b79c8188e",
+      "pre-audit.log": "db677804245c3f0b96ac96dcb55e1939f4a154c853786a8c1db57af35a5c5e59",
+      "after-audit.log": "2c2b5f0d80ac681bf0cba810b8df214ef487af4598ead87f062ad041752ce754"
+    },
+    "revision": "9fa3ae6413d49d042f5d34ae91fabbbe5b3ad368c4e89b66b0a5841e34b8447d",
+    "test_logs_sha256": {
+      "stages.log": "7c94f01a17c1a5a6922c6b9d4162994424c2b64b7589c257fe75b2e72adcce59",
+      "module.log": "f829f1574a660bbc8503d5eed996409f4e4b59657eb323d2ddd5f48148aa378e",
+      "install.log": "5a3d46f3aadd22436a1a340a1861770b8efc35057006a8a817e691db6be89df1",
+      "checked.log": "5cdf56041d9ea343e873d8ddba53670d395d8a7fc5b0a69e648c30fb45dfe17f"
+    },
+    "scene_attempts": [
+      {
+        "attempt": 1,
+        "log_sha256": "ceda6a9f42143d54bf761a5630101abb339350e00a889f1e99981882852c69ca",
+        "result": "initial passed"
+      },
+      {
+        "attempt": 2,
+        "log_sha256": "17cf12944f1b4ae5e274e7562fce3ea8308cf4193b8ae8ee5c32836d51c78ef3",
+        "result": "rejected incorrect canopy stride"
+      },
+      {
+        "attempt": 3,
+        "log_sha256": "edae2e44da3d9a4d11a6642fab593ba4e217f0d0ead9a1a39d9ae77ac0c3b655",
+        "result": "rejected incomplete rock inventory"
+      },
+      {
+        "attempt": 4,
+        "log_sha256": "6154da39aee58a278d5cf8c8ea384bee3c3da9ac5c21d00d3c30829adcea93dc",
+        "result": "corrected scene passed"
+      }
+    ],
+    "inventory_source_sha256": "f0f49a89316b534a41179c5d8da6aa4261a47e4eb716fda6e64f647b1c363197"
+  },
+  "placement": {
+    "identity": "Qualified.unity Transform file ID, hierarchy path and serialized local rotation, position and scale. Resolve composed transforms in the scene. The scale of a primitive can differ from the size of its mesh.",
+    "table_sha256": "449737d81be6a7a16ab8b80268d2d8d6c358d375946fcdf78203560e589d022f",
+    "groups": {
+      "Weather outpost": {
+        "instances": 51,
+        "support": "Foundation on slope, intentional embedded base",
+        "rule": "Station body 8 x 3.6 x 5 m, entrance faces the approach. Roof, mast, dome and glazing are structural attachments.",
+        "transform_set_sha256": "60fefb460fd68b67d48c7866596d2ab2b01853e52a8cc477c3763bb7057fe0d2"
+      },
+      "Trail lamp ": {
+        "instances": 49,
+        "support": "Ground socket at accepted anchor",
+        "rule": "Seven roots and six components per root. Sizes and ordered offsets in lamp_review.",
+        "transform_set_sha256": "3e8fc837da324f4da181f66d41d9e3398e2aece57d6b3fa936275c2e12692833"
+      },
+      "/Boulder": {
+        "instances": 308,
+        "support": "Interlocking hillside outcrops",
+        "rule": "Protect the 3.2 m path and lamp envelopes.",
+        "transform_set_sha256": "2b6fe306157004a0fee316ca1fb763be49e94533a9a6b053889483a3e20355f6"
+      },
+      "/Trunk": {
+        "instances": 87,
+        "support": "Roots embedded in sampled terrain",
+        "rule": "Paired two-tier crowns and no bounding intrusion into rock volumes.",
+        "transform_set_sha256": "3b42f1dae97533078e0ada4b0a1ace3e967715352421383e8fde9f669ddbbef3"
+      },
+      "Guide inlay": {
+        "instances": 16,
+        "support": "Inlaid into the trail mesh",
+        "rule": "Follow the centerline at 3 m in Z on each segment.",
+        "transform_set_sha256": "df5dfdcd65bdfdf3cc0fadeb21b409eee9c188258429309299dd8d65ffccb179"
+      },
+      "Waypoint": {
+        "instances": 4,
+        "support": "Terrain datum with offset to walking surface",
+        "rule": "Follow the agreed ordered stops.",
+        "transform_set_sha256": "eecfc39178d964f62143d9324fa0708af8f00de91f39d945501e0acd73ce46f3"
+      }
+    }
+  }
+}

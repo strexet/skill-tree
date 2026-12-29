@@ -1,0 +1,8 @@
+{
+  "swap": ["tracks", "side", "LF", 14, "identity"],
+  "return": ["tracks", "front-three-quarter", "RF", 7, "identity"],
+  "seam": ["baked", "front-three-quarter", "LF", 24, "projection"],
+  "delay": ["unity", "all", "LF", 12, "playback"],
+  "occlusion": null,
+  "tail": null
+}

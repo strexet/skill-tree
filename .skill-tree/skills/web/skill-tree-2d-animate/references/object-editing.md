@@ -153,3 +153,45 @@ with tempfile.TemporaryDirectory() as tmp:
         assert hashlib.sha256((root/source["path"]).read_bytes()).hexdigest() == source["sha256"]
         print(action, "restored")
 ```
+
+## Inspect lighting after a move
+
+Send `step=lighting` through either objects command. For `original`, `reference` and `candidate`, supply the same `view` name and a pinned `image` with `path` and `sha256`. Use matched RGB plates at the same size, camera and exposure. Choose an independent corrected reference that includes planned changes such as a warmer key light. Set `light` to `single` only for one dominant source. On a baked scene, include `bake.scene` and `bake.lighting` with the current scene revision and the scene revision from the light bake.
+
+Set `anchor` to the new contact point in pixels. Provide four `zones` as left, top, width and height in pixels. Mark visible ground under the previous shadow in `source`, the new footprint edge in `contact`, the shadow on the receiving surface in `cast` and a matched unshadowed surface in `neighbor`. Keep object faces out of all four regions.
+
+Review the measured luma and warnings. Default cues include a 0.06 luma shift at contact or on the ground, 30 degrees of cast drift and changes in shadow spread or normalized edge contrast. Texture and shape can affect the softness estimates. Mixed light, stylized plates, color differences, transparency and weak casts need visual review. Rerender missing references before comparison. The report never edits the plates or grants approval.
+
+## Inspect swept 3D motion
+
+Use the 3D objects command with `step=sweep`, pinned `scene` and `capture` files, a nonnegative penetration `tolerance` in meters and an optional `support` list of allowed name pairs. The capture JSON repeats the exact scene pin and supplies the time `interval` in seconds, boolean `loop`, named `bodies` and ordered `samples`. For each body supply `shape=box` and three fixed world axis half extents in `half`. For each sample supply `time`, world `centers` by name and an `error` bound per participant in meters for the next segment. Include both endpoints and the closing segment for loops.
+
+Use zero error only for linear translation. For a rotating limb, track a fixed box proxy at the tip and bound the arc deviation. Leave the bound absent for unknown deformation or mark `gap=true`. Inspect `gaps` even if another segment proves a hit. Subdivide uncertain intervals with fresh host observations. Reopen the repaired scene and recapture before checking again.
+
+For linear motion the report gives contact entry, exit, duration and peak separation depth. Penetration above tolerance overrides support permission. For bounded curves each segment reports outer entry and exit, inner limits in `firstUpper` and `lastLower`, and an error radius for peak depth. Treat duration as an upper bound. The checks cover only the declared proxy geometry.
+
+## Verify Unity playback
+
+Save each candidate with the Unity scene adapter and reopen the saved file in an isolated matching Editor. Use Play Mode with identical starting conditions and simulation steps. Record the original, two or more candidate runs and the restored original. Keep the Editor logs private.
+
+Call the 3D objects command with `step=physics`. Pin `source`, `candidate` and `capture`. Supply the edit `action`, Editor `version`, fixed `dt` in seconds, ordered `steps` after warmup and a distance `tolerance` in meters. Provide the original world root positions in `origins` by rig name. In `actors`, map each surviving name to the original rig in `from` and the planned world position in `root`. Supply expected consumer targets in `links` including an explicit string for a cleared link.
+
+The JSON capture repeats the scene pins, action, version and time step. Include `playMode=true`, runs in `before`, `trials` and `restored`, and the reopened `scene` pin and ordered `frames` per run. Each frame has a `step`, observed `links`, `unrelated` neighbor positions and named `rigs`. For each rig record the world `root`, local `limb` and `attachment` positions, joint endpoint in `joint`, animation path in `target`, referenced limb in `link` and measured boolean support `contact`.
+
+Choose at least three samples with visible limb motion, fixed roots and expected support. Review every issue by run, object, step and field. The report checks sampled values. Verify the capture method and contact events in the host before accepting playback.
+
+## Reveal hidden detail in 2D
+
+Use `step=reveal` with a single move `intent` and top left pixel anchors. Pin the full clean background `plate`, binary `foreground` with all opaque occluders, writable `allow` and optional `lock` masks. Supply the complete local alpha `silhouette` at subject size. Keep the foreground above the old and new positions.
+
+Inspect the returned local maps for `observed`, `recovered`, `inferred` and `unresolved` samples. A source pixel behind an occluder needs recovery only when visible at the destination. For a retained `layer`, include the subject `id`, source `revision` and aligned local RGBA `image` pin. The visible composite must match. Mixed edges require the original layer.
+
+Use the same fields under `reference` for an aligned donor or `inference` for a proposed fill. Request explicit approval for the reference or consent to infer only the exposed gaps. Bind `approval` or `consent` to the SHA-256 of the current request without either authorization field. Use compact sorted JSON with ASCII escapes. A digest identifies the request. Only an owner decision grants permission. Never submit unresolved pixels for application. Review the pinned maps and candidate together before using the existing apply, cancel or rollback command.
+
+## Inspect fine edges and transmission in 2D
+
+Use `step=matte` and `material` of `hair`, `fur`, `fabric` or `glass`. Pin an opaque RGBA `source`, a native grayscale alpha `mask` and a binary editable `scope`. Include the uncertain edge on both sides of the initial outline. Locked samples retain the initial extraction.
+
+Prefer a retained straight RGBA `layer` with the matching clean `background`. Otherwise supply the clean background and a registered `pair` with another flattened `source` and contrasting clean `background`. The two observations must differ only in the background and use the same sample space. The solver estimates coverage from the color differences and removes background color. With a single plate, review the estimate and supply a grayscale `correction` to replace changed alpha samples. Rerun from the pinned source.
+
+Inspect `cutout`, `mask`, `dark`, `light` and `uncertainty`. White uncertainty marks weak evidence such as low coverage, single plate estimates, mismatched composites or glass. A refracting surface needs a new render or separate review. An optional held out `truth` layer measures lost pixels, false opacity, mean alpha error and mean worst channel error on partial edges over black and white in byte units. Reject a contaminated or opaque extraction for exact use. No report grants artistic approval.

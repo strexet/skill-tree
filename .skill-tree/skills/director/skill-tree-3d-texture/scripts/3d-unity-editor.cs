@@ -170,4 +170,142 @@ public static class SkillTreeSceneEdit
         }
     }
 }
+
+// Capture after animation and skin evaluation at the same instant as Camera.Render.
+public static class SkillTreeProjection
+{
+    static string Number(float n) => n.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+    public static string Point(Vector3 v) => $"[{Number(v.x)},{Number(v.y)},{Number(v.z)}]";
+    public static string Rows(Matrix4x4 m)
+    {
+        var rows = new List<string>();
+        for (int i = 0; i < 4; ++i)
+            rows.Add($"[{Number(m[i,0])},{Number(m[i,1])},{Number(m[i,2])},{Number(m[i,3])}]");
+        return "[" + string.Join(",", rows) + "]";
+    }
+
+    public static Vector3 Surface(SkinnedMeshRenderer skin, int vertex)
+    {
+        var baked = new Mesh();
+        try
+        {
+            skin.BakeMesh(baked, false);
+            if (vertex < 0 || vertex >= baked.vertexCount)
+                throw new ArgumentOutOfRangeException(nameof(vertex));
+            return baked.vertices[vertex];
+        }
+        finally { Object.DestroyImmediate(baked); }
+    }
+
+    public static string CameraFields(Camera camera)
+    {
+        return "\"view\":" + Rows(camera.worldToCameraMatrix) +
+               ",\"projection\":" + Rows(camera.projectionMatrix);
+    }
+}
+
+// One reversible Play Mode trial on a dedicated skinned garment.
+// Indices refer to the read-only mesh. Do not guess a mapping after Cloth welds a seam.
+public sealed class SkillTreeClothStudy : IDisposable
+{
+    readonly SkinnedMeshRenderer garment;
+    readonly bool updateOffscreen;
+    readonly Bounds bounds;
+    public Cloth Simulation { get; private set; }
+
+    SkillTreeClothStudy(SkinnedMeshRenderer garment)
+    {
+        this.garment = garment;
+        updateOffscreen = garment.updateWhenOffscreen;
+        bounds = garment.localBounds;
+    }
+
+    public static SkillTreeClothStudy Begin(Transform actor, SkinnedMeshRenderer garment, bool separate, bool fitted,
+        int[] pinned, int[] free, float[] maxDistances, CapsuleCollider[] body)
+    {
+        if (!Application.isPlaying || !actor || !separate || fitted || !garment || !garment.enabled ||
+            garment.transform == actor || !garment.transform.IsChildOf(actor) ||
+            !garment.gameObject.activeInHierarchy || EditorUtility.IsPersistent(garment) ||
+            garment.GetComponents<Renderer>().Length != 1 || garment.GetComponent<Cloth>())
+            throw new InvalidOperationException("Select an active, separate, unfitted skinned garment without Cloth in Play Mode.");
+
+        var mesh = garment.sharedMesh;
+        if (!mesh || !mesh.isReadable || mesh.vertexCount < 3 || !garment.rootBone ||
+            !garment.rootBone.IsChildOf(actor) || garment.bones.Length == 0 ||
+            garment.bones.Length != mesh.bindposes.Length ||
+            garment.bones.Any(bone => !bone || !bone.IsChildOf(actor)))
+            throw new InvalidOperationException("Use a readable garment bound to the current character.");
+        if (body == null || body.Length == 0 || body.Distinct().Count() != body.Length ||
+            body.Any(c => !c || !c.enabled || !c.gameObject.activeInHierarchy ||
+                !c.transform.IsChildOf(actor) || c.transform.IsChildOf(garment.transform) ||
+                !(c.radius > 0) || !(c.height > 0)))
+            throw new ArgumentException("Supply distinct, active body capsules on the same character.", nameof(body));
+
+        int count = mesh.vertexCount;
+        if (maxDistances == null || maxDistances.Length != count || pinned == null || free == null ||
+            pinned.Length == 0 || free.Length == 0 || pinned.Length + free.Length != count)
+            throw new ArgumentException("Supply a distance per vertex and complete pinned and free zones.");
+        var seen = new bool[count];
+        var coefficients = new ClothSkinningCoefficient[count];
+        void Zone(int[] indices, bool fixedEdge)
+        {
+            foreach (int i in indices)
+            {
+                if (i < 0 || i >= count || seen[i])
+                    throw new ArgumentException("Each garment vertex must occur exactly once.");
+                float distance = maxDistances[i];
+                if (float.IsNaN(distance) || float.IsInfinity(distance) ||
+                    (fixedEdge ? distance != 0f : distance <= 0f))
+                    throw new ArgumentException("Use zero for pinned and finite positive metres for free vertices.");
+                seen[i] = true;
+                coefficients[i].maxDistance = distance;
+                coefficients[i].collisionSphereDistance = float.MaxValue;
+            }
+        }
+        Zone(pinned, true);
+        Zone(free, false);
+
+        var trial = new SkillTreeClothStudy(garment);
+        try
+        {
+            var cloth = trial.Simulation = garment.gameObject.AddComponent<Cloth>();
+            if (!cloth || cloth.coefficients.Length != count)
+                throw new InvalidOperationException("Cloth particles do not match the garment vertex count.");
+            cloth.coefficients = coefficients;
+            cloth.capsuleColliders = body;
+            cloth.useGravity = true;
+            cloth.useTethers = true;
+            cloth.enableContinuousCollision = true;
+            cloth.damping = .28f;
+            cloth.stretchingStiffness = 1f;
+            cloth.bendingStiffness = .22f;
+            cloth.clothSolverFrequency = 120f;
+            var applied = cloth.coefficients;
+            if (applied.Length != count || !cloth.capsuleColliders.SequenceEqual(body) ||
+                applied.Where((c, i) => c.maxDistance != maxDistances[i]).Any())
+                throw new InvalidOperationException("Cloth failed to retain the planned constraints or body capsules.");
+            return trial;
+        }
+        catch
+        {
+            trial.Restore();
+            throw;
+        }
+    }
+
+    public void Restore()
+    {
+        if (!Simulation) return;
+        Simulation.enabled = false;
+        Object.DestroyImmediate(Simulation);
+        Simulation = null;
+        if (garment)
+        {
+            garment.updateWhenOffscreen = updateOffscreen;
+            garment.localBounds = bounds;
+        }
+    }
+
+    public void Dispose() => Restore();
+}
 #endif

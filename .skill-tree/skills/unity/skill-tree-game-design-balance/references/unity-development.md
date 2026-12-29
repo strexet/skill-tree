@@ -14,6 +14,12 @@ Warm-Editor iteration preserves lifecycle acceptance. Disabled domain reload req
 
 Performance fixes identify the changed hot path, representative workload and actual allocation/timing/resource assertions. Record first-failure evidence and investigate flakiness instead of retrying until Green. Editor timing never qualifies mobile release performance; development-Player and release-Player results remain distinct. Mutation experiments use authorized isolated UTF/harness execution with guaranteed restoration, never an unrequested generated-solution build.
 
+## Verify location layout and traversal
+
+Use the approved traveler and reference views when checking a location in the Editor. Record dimensions relative to a person, the purpose and access of each placement, repeat spacing or distribution, ground contact and intersection results. Compare the imported replacement with the accepted proxy in world space after unit and pivot conversion. Recheck the route and placement rules after changes. Keep project values with the scene.
+
+Use focused EditMode controls that detect wrong scale, lost access or visibility, misplaced repeats, invalid surface contact, overlap and distorted replacements. Restore the original scene after each control. In PlayMode record the actual traversal, obstruction failure and restored pass. For a rendering budget retain raw timings for each warmed Player run with the device, resolution, quality, graphics API and exact build. Separate capture overhead from measured runs. Apply the agreed statistic to each required metric and run. Report missing samples and failed thresholds.
+
 ## Organize feature assets
 
 Keep a prefab and dedicated feature assets together within the project's established layout. Create only the subfolders the feature needs. Keep types and UI controls used across features with the shared owner. Preserve script assembly membership. Check the nearest assembly definition or assembly reference before moving scripts within authorized scope. Preserve the `.meta` files for moved files and folders so existing GUID references and import settings survive.

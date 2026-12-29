@@ -28,7 +28,11 @@ For modular environments, start from a measured plan and stable module and insta
 
 ## Character motion
 
+For reviewed Animate clips [compare both native takes](3d-stages.md#compare-authored-and-baked-takes) on the same clock, including contacts between keys and the seam. Inspect the skin and rigid attachments from complementary angles.
+
 Complete the [continuous playback gate](3d-stages.md#continuous-playback-evidence) before submitting a live motion candidate. Review fixed left, right, underside and oblique views at both speeds through the loop boundary. A visible deformation that appears for a single frame or subframe blocks presentation.
+
+Use the [clip source contract](3d-stages.md#clip-sources-and-phase-decisions) at motion planning. Reopen approved phases and check the elapsed time, support IDs, pose and trajectory in each required view. Keep the approved neutral model separate. Record imported take limits before authoring.
 
 Identify the exact rig type, rest pose, locomotion or interaction objective and root-motion policy. Reuse, adapt or author a clip with explicit contacts, transitions, bounds and attachment checks. Preserve baked curve provenance and confirm complete cycle evidence on the intended target before acceptance. Follow the [ventral body continuity review](3d-stages.md#ventral-body-continuity-in-motion) for skinned organic creatures.
 
@@ -55,3 +59,17 @@ Derive quadruped walk and trot contact schedules from species-specific continuou
 ## Author a gameplay-facing cue or anchor
 
 Use the selected gameplay brief to identify the player action and the asset trait the player must be able to see, reach or interact with. Name the exact camera, view or clip, relevant starting state, acceptance threshold and compatible units. Review dimensions, silhouettes or anchors during the earliest applicable geometry stage. Review a timed contact or signal on the relevant evaluated motion clip before export. Preserve the verified source position, timing and link to the protected requirement in the candidate handoff.
+
+## Fit from separate reference sheets
+
+Reopen the character reference packet before modeling. Compare the unobstructed body and equipped assembly on the same origin. Check hidden region assumptions against the observed boundaries of the clothing. Keep each component addressable and fit from inner layers outwards. Inspect asymmetric markings on the intended anatomical side and keep the neutral support landmarks symmetric. Resolve ambiguous contacts with mounting, inner or rear views. A rigid attachment such as a belt case follows the reviewed parent frame through the entire motion. Exclude rigid pieces from cloth simulation and inspect multiple angles during playback.
+
+## Split a composite blockout
+
+Select a location or character inventory at planning. Retain the full approved decomposition in local review. Use one `model-job` handoff per distinct terrain, body, object or item of equipment. Preserve independent IDs for variants. Use separate transforms for repeated instances. Keep artistic comparisons and color panels outside the geometry job. Check component identity again before importing a returned model.
+
+## Observe a neutral assembly in Blender
+
+Work on a copy. Use the reviewed support or mount as the pivot for each upright mesh. Give each mesh object an `occurrence_id`, a `component` ID, a `model_job` ID, an integer `layer` and the component result digest in `result_sha256`. Use the actual parent object for each attachment. Include one child empty with `support` set to the occurrence ID at the measured contact. Share mesh data for repeated models. Keep different models distinct.
+
+Run `blender -b --factory-startup --python-exit-code 2 --python scripts/3d-provider-blender.py -- assembly ROOT request.json workshop-local/observed.json`. Provide schema 1, the attempt ID, exact blend pin, component result pins under `results` and matched render observations under `views`. The reader measures the active scene and converts Blender coordinates to X, Z and negative Y in metres. Position and size tolerance is 0.01 mm and yaw tolerance is 0.0001 degree. The reader measures markers and object transforms. Inspect the actual surfaces for intersections and review the reported image landmarks independently.

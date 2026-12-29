@@ -145,8 +145,113 @@ def plan(root, request, scene):
     return dict(result, digest=digest(result))
 
 
+def lighting(root, job, scene):
+    """Compare matched plates. The corrected plate encodes the intended design."""
+    from math import hypot, sqrt, acos, degrees
+    from importlib.util import module_from_spec, spec_from_file_location
+    spec = spec_from_file_location('plates', Path(__file__).with_name('2d-images.py'))
+    images = module_from_spec(spec)
+    spec.loader.exec_module(images)
+    plates, pins = {}, {}
+    view = size = None
+    for role in ('original', 'reference', 'candidate'):
+        plate = job.get(role)
+        require(isinstance(plate, dict) and text(plate.get('view')), 'Identify the view')
+        view = view or plate['view']
+        require(plate['view'] == view, 'Match the view across all plates')
+        pin = pins[role] = plate.get('image')
+        raw = images.bounded_bytes(pinned(root, pin, role), role)
+        require(sha256(raw).hexdigest() == pin['sha256'], 'Refresh changed plate')
+        row = plates[role] = images.decode(raw, role)
+        size = size or row['size']
+        require(row['size'] == size and row['pixel_format'] in ('rgb24', 'rgba'),
+                'Match RGB plate sizes')
+    anchor = vector(job.get('anchor'), 2, 'contact point')
+    zones = job.get('zones')
+    require(isinstance(zones, dict) and set(zones) == {'source', 'contact', 'cast', 'neighbor'},
+            'Mark source, contact, cast and neighbor zones')
+    for key, rect in zones.items():
+        x, y, w, h = zones[key] = vector(rect, 4, key, True)
+        require(min(x, y) >= 0 and min(w, h) > 0 and x+w <= size[0] and y+h <= size[1],
+                'Use visible zones')
+    uncertain, issues = [], []
+    if job.get('light') != 'single':
+        uncertain.append('light-model')
+    if any((p['color'], p['embedded_profile'], p['color_chunks']) !=
+           (plates['reference']['color'], plates['reference']['embedded_profile'],
+            plates['reference']['color_chunks']) for p in plates.values()):
+        uncertain.append('color-mismatch')
+
+    def measure(plate):
+        pixels, channels = plate['pixels'], 4 if plate['alpha'] else 3
+
+        def samples(region):
+            left, top, width, height = zones[region]
+            for y in range(top, top+height):
+                for x in range(left, left+width):
+                    i = (size[0]*y+x)*channels
+                    if channels == 4 and pixels[i+3] != 255 and 'transparency' not in uncertain:
+                        uncertain.append('transparency')
+                    yield x+.5, y+.5, (.2126*pixels[i]+.7152*pixels[i+1]+.0722*pixels[i+2])/255
+
+        result = {k: sum(s[2] for s in samples(k))/(v[2]*v[3]) for k, v in zones.items()}
+        mass = sx = sy = radial = peak = gradient = 0.
+        previous = {}
+        for x, y, value in samples('cast'):
+            weight = max(0., result['neighbor']-value)
+            if x > zones['cast'][0]+.5:
+                gradient = max(gradient, abs(weight-previous[x-1]))
+            if x in previous:
+                gradient = max(gradient, abs(weight-previous[x]))
+            previous[x] = weight
+            peak = max(peak, weight)
+            mass += weight
+            sx += weight*x
+            sy += weight*y
+            radial += weight*(x*x+y*y)
+        if mass:
+            sx, sy = sx/mass, sy/mass
+        return dict(result, peak=peak, edge=gradient/peak if peak else 0.,
+                    direction=[sx-anchor[0], sy-anchor[1]] if mass else [0, 0],
+                    spread=sqrt(max(0., radial/mass-sx*sx-sy*sy)) if mass else 0.)
+
+    metrics = {k: measure(v) for k, v in plates.items()}
+    old, ref, new = metrics.values()
+    if abs(new['neighbor']-ref['neighbor']) > .06:
+        issues.append('neighbor')
+    if ref['source']-new['source'] > .06:
+        issues.append('residual' if ref['source']-old['source'] > .04 else 'source-darkening')
+    if new['contact']-ref['contact'] > .06:
+        issues.append('contact')
+    if abs(new['cast']-ref['cast']) > .05 or abs(new['peak']-ref['peak']) > .12:
+        issues.append('intensity')
+    a, b = ref['direction'], new['direction']
+    angle = None
+    if min(ref['peak'], new['peak']) < .06 or min(hypot(*a), hypot(*b)) < .5:
+        uncertain.append('weak-cast')
+    else:
+        cosine = sum(x*y for x, y in zip(a, b))/(hypot(*a)*hypot(*b))
+        angle = degrees(acos(max(-1., min(1., cosine))))
+        if angle > 30:
+            issues.append('direction')
+        if (abs(new['spread']-ref['spread']) > max(.35, .2*ref['spread'])
+                or abs(new['edge']-ref['edge']) > .25):
+            issues.append('softness')
+    if 'bake' in job:
+        bake = job['bake']
+        require(scene and isinstance(bake, dict) and text(bake.get('scene')) and text(bake.get('lighting')),
+                'Identify scene and lighting revisions')
+        if bake['scene'] != bake['lighting']:
+            issues.append('stale-bake')
+    return dict(view=view, images=pins, zones=zones, anchor=anchor, metrics=metrics, angleDegrees=angle,
+                issues=issues, uncertainty=uncertain, confidence='low' if uncertain else 'relative',
+                status='review' if issues or uncertain else 'checked', approved=False)
+
+
 def operate(root, request, scene=False):
     require(isinstance(request, dict), 'Provide an object edit request')
+    if request.get('step') == 'lighting':
+        return lighting(root, request, scene)
     if request.get("step") in ("preview", "apply", "cancel", "rollback"):
         return revision(root, request, scene)
     require(request.get('step', 'plan') == 'plan', 'Unknown object editing step')

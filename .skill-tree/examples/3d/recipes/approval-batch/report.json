@@ -1,0 +1,187 @@
+{
+  "checkpoint": {
+    "question": "Continue with individual decisions or select the exact sandbox trial?",
+    "receiver": "sandbox.preview",
+    "scope": [
+      "amber r2",
+      "jade r1"
+    ],
+    "stage": "references",
+    "subset": "Enumerate again and request a new decision"
+  },
+  "environment": {
+    "machine": "arm64",
+    "os": "Darwin",
+    "python": "3.15.2"
+  },
+  "experiment": {
+    "batch": {
+      "advanced": false,
+      "authorized": false,
+      "digest": "523971abf6af4af603ee037ae8b786556c8016173737f9d19913c2024e43dda9",
+      "packet": {
+        "catalog": {
+          "path": "catalog.json",
+          "sha256": "1fb3011360c1239665fc6ae7bf89156c76c66ff1bcc9de5a7694681ab253ebb0"
+        },
+        "fixture": true,
+        "members": [
+          {
+            "fixture": true,
+            "preview": {
+              "path": "amber.svg",
+              "sha256": "b848b6f076408696478ae861eface44c888cf81beb34adbf5b5d62f7d5a66b47"
+            },
+            "receiver": "sandbox.preview",
+            "review": {
+              "path": "amber.json",
+              "sha256": "e7fae77240869a2b129b0e970bd1054a138b4d1776a60b4692a17cd8a20e2c56"
+            },
+            "revision": "r2",
+            "stage": "references",
+            "variant": "amber"
+          },
+          {
+            "fixture": true,
+            "preview": {
+              "path": "jade.svg",
+              "sha256": "049d2d0bc1159645f6f9f39f262a1580abf13bd0b19ce14740c8b1e32685f81d"
+            },
+            "receiver": "sandbox.preview",
+            "review": {
+              "path": "jade.json",
+              "sha256": "aac8e23809357759f5ef0c1b25a0c799bf8400366d015ab4ad949fff9ad3640e"
+            },
+            "revision": "r1",
+            "stage": "references",
+            "variant": "jade"
+          }
+        ],
+        "receiver": "sandbox.preview",
+        "run": "lantern",
+        "schema": 1,
+        "stage": "references"
+      },
+      "status": "pending"
+    },
+    "individual": [
+      "ca6ed989b7cde33e13986245f081d3c0e1f11951e1cd13fb5faf5b1cff8f7027",
+      "34425b06ebf86ccce30d12b0b90eb31399a4cf07944d949bf65eb673a0168cdc"
+    ],
+    "outcomes": {
+      "all": {
+        "actual": "matched",
+        "expected": "matched",
+        "unchanged": true
+      },
+      "amber": {
+        "actual": "pending",
+        "expected": "pending",
+        "unchanged": true
+      },
+      "amber-decision": {
+        "actual": "matched",
+        "expected": "matched",
+        "unchanged": true
+      },
+      "decline": {
+        "actual": "declined",
+        "expected": "declined",
+        "unchanged": true
+      },
+      "duplicate": {
+        "actual": "rejected",
+        "expected": "rejected",
+        "unchanged": true
+      },
+      "enumerate": {
+        "actual": "pending",
+        "expected": "pending",
+        "unchanged": true
+      },
+      "foreign": {
+        "actual": "rejected",
+        "expected": "rejected",
+        "unchanged": true
+      },
+      "jade": {
+        "actual": "pending",
+        "expected": "pending",
+        "unchanged": true
+      },
+      "jade-decision": {
+        "actual": "matched",
+        "expected": "matched",
+        "unchanged": true
+      },
+      "membership": {
+        "actual": "rejected",
+        "expected": "rejected",
+        "unchanged": true
+      },
+      "missing-review": {
+        "actual": "rejected",
+        "expected": "rejected",
+        "unchanged": true
+      },
+      "order": {
+        "actual": "rejected",
+        "expected": "rejected",
+        "unchanged": true
+      },
+      "permission": {
+        "actual": "rejected",
+        "expected": "rejected",
+        "unchanged": true
+      },
+      "receiver": {
+        "actual": "rejected",
+        "expected": "rejected",
+        "unchanged": true
+      },
+      "replay": {
+        "actual": "rejected",
+        "expected": "rejected",
+        "unchanged": true
+      },
+      "single-as-batch": {
+        "actual": "rejected",
+        "expected": "rejected",
+        "unchanged": true
+      },
+      "stage": {
+        "actual": "rejected",
+        "expected": "rejected",
+        "unchanged": true
+      },
+      "stale-preview": {
+        "actual": "rejected",
+        "expected": "rejected",
+        "unchanged": true
+      },
+      "stale-revision": {
+        "actual": "rejected",
+        "expected": "rejected",
+        "unchanged": true
+      }
+    }
+  },
+  "omissions": [
+    "No real owner decision",
+    "No permission to deliver to a receiver",
+    "No stage changes"
+  ],
+  "schema": 1,
+  "sources": {
+    "common/references/3d-workflow.md": "904e6e7848be9a70c873a3f6b0d4e6d2da6ac56f82b7d14ba6ddb95a83f3cabf",
+    "common/scripts/3d-stages.py": "86eafeececdecab9cf824d5b5f98bb310758d25121f334487fd08456da456a70",
+    "common/scripts/3d-workshop.py": "0bf95aa9b619a2e8b3f3ea9edfb4a17445f89bddc764d06d826a20f8f7f76de8",
+    "examples/3d/recipes/approval-batch/amber.json": "e7fae77240869a2b129b0e970bd1054a138b4d1776a60b4692a17cd8a20e2c56",
+    "examples/3d/recipes/approval-batch/amber.svg": "b848b6f076408696478ae861eface44c888cf81beb34adbf5b5d62f7d5a66b47",
+    "examples/3d/recipes/approval-batch/catalog.json": "1fb3011360c1239665fc6ae7bf89156c76c66ff1bcc9de5a7694681ab253ebb0",
+    "examples/3d/recipes/approval-batch/jade.json": "aac8e23809357759f5ef0c1b25a0c799bf8400366d015ab4ad949fff9ad3640e",
+    "examples/3d/recipes/approval-batch/jade.svg": "049d2d0bc1159645f6f9f39f262a1580abf13bd0b19ce14740c8b1e32685f81d",
+    "examples/3d/recipes/approval-batch/request.json": "fe549e7288cdacfef7f36ece7fc231fa264f2c23ece9aefa3c6eb3dccec38760",
+    "tests/test-asset-batch-approval-fixture.py": "0f81da9351d506714780c52ae1a3efdf949b0f9e7f971dd007788cb5d5cd119d"
+  }
+}

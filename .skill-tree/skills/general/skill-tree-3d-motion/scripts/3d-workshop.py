@@ -116,6 +116,11 @@ def portable_paths(value, label):
     return paths
 
 
+def inventory_changes(before, after):
+    """Return all added, removed and modified paths in stable order."""
+    return sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
+
+
 def reference(row):
     require(isinstance(row, dict) and matches(ID, row.get("id")) and matches(REVISION, row.get("revision")),
             "Records require a stable ID and revision")
