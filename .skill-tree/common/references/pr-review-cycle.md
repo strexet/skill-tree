@@ -292,3 +292,7 @@ For SSH public key denial, check repository access with the authorized key in a 
 ### Local documentation during target synchronization
 
 The protected canonical fast-forward checks incoming unstaged Markdown edits directly under `.skill-tree/documents/`. The queue stays outside reconciliation. Only plain tracked text with compatible modes and a clean three-way merge qualifies. Git updates the index to the approved target. Local edits remain unstaged. Verified navigation rebuilds after document restoration. Staged edits, unsafe files and overlaps require inspection. A concurrent change can leave original copies under the reported private Git directory. Compare the originals, current working files and target before resuming observation of the same merge.
+
+### Writer contention
+
+Preserve the lock and the original response after a bounded wait. An observed process ID can change ownership. After release inspect the journal and refresh the original provider snapshot. Follow the exact recovery handoff and retain confirmed results. Never repeat a provider write to recover a local receipt.

@@ -13,16 +13,16 @@
     "references/run-workspaces.md": "ec566621f77a7d5f6ecc4f9aca14400efe2e256bfff6b738cb86bdd90513a2c8",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",
     "references/whats-next.md": "28f34d267d08fdecf08ccd4d182af4a17e8307c84165010eb65250a2b18921bb",
-    "references/workflow-metadata.md": "95b466416df93224dcac299323e4b79d6105b5971d95a1981fd563408bd87cba",
+    "references/workflow-metadata.md": "e7bd66217a15b9410c58b50e375e4010d973089a8766c79b6ab95dfe8b12462b",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/decision-orchestration.py": "25638752c8b67ab869bba34c5ac02c0aafc7946d73ada8fe07c8b68b31843136",
     "scripts/parallel-preview.py": "de4214cc5966cf222a69519d98c176d3abf3da30de27da896331177997fa2842",
-    "scripts/run-workspaces.py": "c45207c84ff30e4c22304b85fea42f36b7b4ad5b53264c1837ae977912c78884",
+    "scripts/run-workspaces.py": "7bff895ce4503610a701f26fc2ba6846af8a698d254af6c15fed7b7dbfb2ded3",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/whats-next.py": "4c13e2dd796ac5682bd42e555d6d2023c658aaa214bd126f36924b13934232df",
-    "scripts/workflow-state.py": "bb3c4280e91d854494d02cb4b2b151e9bb3bf644f510a44463a4eaa4e4041a70"
+    "scripts/workflow-state.py": "0b296ea01a8564f5f1446f24482478f258b76f1ad91b6e4993eeeb5b3c13b9e7"
   },
   "schema": 1
 }

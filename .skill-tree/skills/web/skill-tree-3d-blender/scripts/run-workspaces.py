@@ -2280,6 +2280,43 @@ def release_observed_lock():
             del trace['depth']
 
 
+def lock_owner_hint(path):
+    """Report a bounded observation only. A missing process cannot authorize takeover."""
+    unknown = 'Owner unverified.'
+    if not hasattr(os, 'O_NOFOLLOW'):
+        return unknown
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return unknown
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, 'rb') as stream:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                return unknown
+            raw = stream.read(1025)
+            if len(raw) > 1024:
+                return unknown
+            owner = json.loads(raw)
+        if not isinstance(owner, dict):
+            return unknown
+        host, pid = owner.get('host'), owner.get('pid')
+        if (not isinstance(host, str) or not re.fullmatch(r'[\w.-]{1,253}', host)
+                or type(pid) is not int or not 0 < pid < 2**31):
+            return unknown
+        status = 'remote process unverified'
+        if host == socket.gethostname():
+            try:
+                os.kill(pid, 0)
+                status = 'active PID'
+            except PermissionError:
+                status = 'PID present with restricted access'
+            except ProcessLookupError:
+                status = 'PID no longer visible'
+        return f'Observed owner {host} PID {pid} ({status}).'
+    except (OSError, ValueError, RecursionError):
+        return unknown
+
+
 def acquire_metadata_lock(path, *, wait_seconds):
     trace = _writer_trace.get()
     if trace is not None:
@@ -2330,7 +2367,9 @@ def publication_lock(root, remote, target, *, wait_seconds=0):
     try:
         fd = acquire_metadata_lock(path, wait_seconds=wait_seconds)
     except FileExistsError as exc:
-        raise PublicationLockBusy('Publication/merge lock exists; inspect owner before explicit recovery') from exc
+        raise PublicationLockBusy('Publication/merge lock exists. ' + lock_owner_hint(path) +
+                                  ' Keep the lock. Inspect the publication journal and provider state '
+                                  'after release. Never repeat provider writes.') from exc
     try:
         os.write(fd, json.dumps({'pid': os.getpid(), 'host': socket.gethostname()}).encode()); os.close(fd)
         if update_writer_blocked(owner):

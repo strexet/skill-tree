@@ -4907,7 +4907,7 @@ def publication_lock_handoff(command, publication_id, snapshot):
     return dict(publication_id=publication_id, command='observe' if merged else command,
                 snapshot_digest=digest(snapshot), next='snapshot',
                 guidance=('Keep the lock and original receipt. After release, refresh the exact PR snapshot. '
-                          'Verify the journal, head, target, base, checks and discussions. '
+                          'Verify the journal, head, target, base, checks and discussions. Keep accepted results. '
                           'Retry only the same local step once for unchanged evidence. '
                           'Stop on renewed contention or drift. Never repeat provider writes.'))
 
