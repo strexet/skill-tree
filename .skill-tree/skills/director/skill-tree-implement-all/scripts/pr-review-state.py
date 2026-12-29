@@ -305,6 +305,14 @@ def parameters(current_branch, payload, *, root=None, prior=None):
         result['authorization']=retarget_pr_authorization(grant)
     return result
 
+class ProviderHostMismatch(ReviewError):
+    def __init__(self, message):
+        super().__init__(message + '. Provider and remote hosts differ. Verify the repository and host. '
+                         'For an SSH alias, remove per-command SSH overrides and use the normal '
+                         'OpenSSH configuration with a scoped SSH agent. Refresh preflight and '
+                         'inspect the existing PR before retrying confirmation.')
+
+
 def github_remote(url, *, root=None):
     match = re.fullmatch(r'(?:https://|ssh://git@|git@)([\w.-]+)[/:]([\w.-]+/[\w.-]+?)(?:\.git)?', url)
     if not match:
@@ -361,6 +369,8 @@ def merge_repository(root, record, snapshot):
             raise ReviewError('Prepare the fresh merge on the exact open PR and verified repository remote')
         configured = provider
     retained=scope.get('base_repository',provider[1])
+    if configured[0] != provider[0]:
+        raise ProviderHostMismatch('Prepare the fresh merge on the exact open PR repository and hostname')
     if configured!=provider or not isinstance(retained,str) or retained.lower()!=provider[1]:
         raise ReviewError('Prepare the fresh merge on the exact open PR repository and hostname')
     return provider[1]
@@ -818,6 +828,11 @@ def review_location(store, snapshot, finding):
         raise ReviewError('Actionable finding requires a current changed-file location or a PR metadata surface')
 
 
+def contributed_findings(record):
+    return {item['id'] for receipt in record.get('review_plugin_contributions', {}).values()
+            for item in receipt['findings']}
+
+
 def reviewed(record,snapshot,payload,*,store=None):
     record=inspected(record,snapshot,payload)
     if record['status']=='merged':return record
@@ -839,6 +854,22 @@ def reviewed(record,snapshot,payload,*,store=None):
             raise ReviewError(str(error)) from error
     enabled = enabled_development_policies(store)
     observed, notes = policy_findings(store, snapshot, payload.get('development_policy_observations', []), enabled)
+    # A substantiated plugin contribution changes the review scope without moving the Git head.
+    submission = digest({'snapshot': review_key(snapshot), 'request': payload,
+                         'contributions': record.get('review_plugin_contributions', {})})
+    pass_id = payload.get('pass_id', submission)
+    reviewer = payload.get('reviewer', launches or 'unrecorded')
+    if 'reviewer' in payload and not (isinstance(reviewer, str) and reviewer.strip()):
+        raise ReviewError('A named PR reviewer requires a nonempty identity')
+    if 'pass_id' in payload and not (isinstance(pass_id, str) and pass_id.strip()
+            and isinstance(payload.get('reviewer'), str) and reviewer.strip() and payload.get('evidence')):
+        raise ReviewError('A distinct review pass requires a stable pass ID, reviewer and evidence')
+    prior = next((row for row in record.get('rounds', []) if row.get('pass_id') == pass_id), None)
+    if prior and (prior.get('submission') != submission or prior != record.get('review')):
+        raise ReviewError('A recorded PR pass cannot be changed or replayed over a later review')
+    originals = contributed_findings(record)
+    originals.update(item['id'] for row in record.get('rounds', []) for item in row.get('findings', [])
+                     if item.get('status') != 'verified-fixed' and 'id' in item)
     ledger=record.setdefault('findings',{})
     findings=deepcopy(payload.get('findings',[]))
     for finding in findings:
@@ -855,6 +886,8 @@ def reviewed(record,snapshot,payload,*,store=None):
             raise ReviewError('Actionable finding requires location, cause, consequence and severity')
         if finding.get('status') in {'verified-fixed','dismissed'} and (finding.get('verified_head')!=snapshot['head'] or not finding.get('verification_evidence')):
             raise ReviewError('Fixed finding requires current-head verification evidence')
+        if finding.get('status') == 'verified-fixed' and finding['id'] not in originals:
+            raise ReviewError('Record the original review pass before fixing a finding')
         if finding.get('status')=='dismissed' and not finding.get('dismissal_reason'):
             raise ReviewError('Dismissed finding requires an evidence-backed reason')
         ledger[finding['id']]=deepcopy(finding)
@@ -871,7 +904,12 @@ def reviewed(record,snapshot,payload,*,store=None):
         record['review']['role_launches'] = launches
     if notes:
         record['review']['development_policy_notes'] = notes
-    record['rounds']=record.get('rounds',[])+[deepcopy(record['review'])]
+    record['review'].update(stage='publication', pass_id=pass_id, submission=submission,
+                            sequence=len(record.get('rounds', [])) + int(not prior), reviewer=reviewer)
+    if not prior:
+        record.setdefault('rounds', []).append(deepcopy(record['review']))
+    elif prior != record['review']:
+        raise ReviewError('The retained findings changed. Record a fresh PR review pass.')
     if 'final_validation' in record:
         state = record['final_validation']
         if unresolved:
@@ -2183,6 +2221,8 @@ def handoff_provider_scope(checkout, checked):
 def handoff_provider_policy(policy, host, base, target):
     fields = {'host', 'repository', 'target_branch', 'reference',
               'required_check_names', 'approvals_required'}
+    if isinstance(policy, dict) and 'host' in policy and policy['host'] != host:
+        raise ProviderHostMismatch('Inspect the required checks and approvals for the exact GitHub repository and target')
     if (not isinstance(policy, dict) or set(policy) != fields
             or (policy['host'], policy['repository'], policy['target_branch']) != (host, base, target)
             or not isinstance(policy['reference'], str) or not policy['reference'].strip()
@@ -4019,6 +4059,8 @@ def guard_creation_observation(record, snapshot):
 def verify_creation_repository(root, record, pull):
     try:
         merge_repository(root, {**record, 'pr': pull}, {'pr': pull})
+    except ProviderHostMismatch as error:
+        raise ProviderHostMismatch('PR creation requires the canonical provider PR URL and verified repository') from error
     except ReviewError as error:
         raise ReviewError('PR creation requires the canonical provider PR URL and verified repository') from error
 
@@ -4365,14 +4407,130 @@ def overlay_receipt(head):
     return '.skill-tree/history/profile-overlays/'+head+'.json'
 
 
+def incoming_documents(preparation):
+    return {p for p in preparation['incoming']
+            if re.fullmatch(r'\.skill-tree/documents/[A-Za-z0-9][A-Za-z0-9_.-]*\.md', p)
+            and Path(p).name.lower() != 'future.md'}
+
+
+def document_changes(root, preparation):
+    candidates = incoming_documents(preparation)
+    if not candidates:
+        return {}
+    dirty = ws.local_git_paths(root, 'diff', '--name-only', '--no-renames', '-z', '--')
+    plans = {}
+    for name in sorted(candidates & dirty):
+        path = _profile_path(root, name)
+        reason = 'Incoming path has a tracked worktree collision: ' + name
+        if (not path.is_file() or path.stat().st_nlink != 1
+                or stat.S_IMODE(path.stat().st_mode) != 0o644
+                or ws.local_git(root, 'diff', '--cached', '--quiet', '--', name, accepted=(0, 1)).returncode):
+            raise ReviewError(reason)
+        local = _regular_input(path, name, 4 * 1024 * 1024)
+        conversion = ws.local_git_text(root, 'config', '--get', '--default=false', 'core.autocrlf')
+        if conversion.lower() not in ('false', 'input', '0', 'off', 'no'):
+            raise ReviewError(reason)
+        for source in ((), ('--source=' + preparation['source_head'],)):
+            attrs = ws.local_git(root, 'check-attr', *source, '-z', 'filter', 'working-tree-encoding',
+                                 'eol', 'ident', 'crlf', 'text', '--', name).stdout.split(b'\0')[2::3]
+            disabled = (b'unspecified', b'unset')
+            if len(attrs) != 6 or any(value not in disabled for value in attrs[:-1]):
+                raise ReviewError(reason)
+            if attrs[-1] not in disabled:
+                eol = ws.local_git_text(root, 'config', '--get', '--default=native', 'core.eol')
+                if eol.lower() != 'lf' and not (eol.lower() == 'native' and os.linesep == '\n'):
+                    raise ReviewError(reason)
+                if local is None or b'\r' in local:
+                    raise ReviewError(reason)
+        versions = []
+        for ref in ('target_head', 'source_head'):
+            head = preparation[ref]
+            entry = ws.local_git_text(root, 'ls-tree', '-l', head, '--', name)
+            if not entry.startswith('100644 blob ') or int(entry.split()[3]) > 4 * 1024 * 1024:
+                raise ReviewError(reason)
+            versions.append(ws.local_git(root, 'show', head + ':' + name).stdout)
+        base, incoming = versions
+        for data in (local, base, incoming):
+            if data is None or b'\0' in data or re.search(rb'^(?:<{7}|>{7}|={7}$)', data, re.M):
+                raise ReviewError(reason)
+            data.decode('utf-8')
+        if local == base:
+            continue
+        merged = ws.merge_document_bytes(root, local, base, incoming)
+        if merged is None:
+            raise ReviewError(reason)
+        plans[path] = (local, base, incoming, merged, stat.S_IMODE(path.stat().st_mode))
+    return plans
+
+
+def replace_document(root, path, expected, content, mode):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
+        temporary = Path(file.name)
+        try:
+            file.write(content)
+            file.flush()
+            os.fchmod(file.fileno(), mode)
+            os.fsync(file.fileno())
+            if (_profile_input(root, path.relative_to(root).as_posix()) != expected
+                    or path.stat().st_nlink != 1 or stat.S_IMODE(path.stat().st_mode) != mode):
+                raise ReviewError('Document changed during synchronization: ' + path.name)
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+@contextmanager
+def document_checkout_overlay(root, preparation, plans):
+    if not plans:
+        yield
+        return
+    git_dir = ws.local_git_text(root, 'rev-parse', '--absolute-git-dir')
+    backup = Path(tempfile.mkdtemp(prefix='skill-tree-documents-', dir=git_dir))
+    swapped = []
+    try:
+        for path, (local, *_) in plans.items():
+            with (backup / path.name).open('xb') as copy:
+                copy.write(local)
+                copy.flush()
+                os.fsync(copy.fileno())
+        for path, (local, base, _, _, mode) in plans.items():
+            replace_document(root, path, local, base, mode)
+            swapped.append(path)
+        yield
+    finally:
+        try:
+            observed = ws.local_git_text(root, 'rev-parse', '--verify', preparation['target_ref'])
+            if observed not in (preparation['target_head'], preparation['source_head']):
+                raise ReviewError('Target moved during document synchronization')
+            failures = []
+            for path in reversed(swapped):
+                local, base, incoming, merged, mode = plans[path]
+                try:
+                    if observed == preparation['target_head']:
+                        replace_document(root, path, base, local, mode)
+                    else:
+                        replace_document(root, path, incoming, merged, mode)
+                except (ValueError, OSError) as exc:
+                    failures.append(exc)
+            if failures:
+                raise failures[0]
+        except (ValueError, OSError, ws.RunError) as error:
+            raise ReviewError('Inspect concurrent document changes. Originals retained at ' + str(backup)) from error
+        for path in plans:
+            (backup / path.name).unlink(missing_ok=True)
+        backup.rmdir()
+
+
 @contextmanager
 def protected_overlays(store, workflow, preparation):
     from contextlib import ExitStack
     root=store.root
     before,after=preparation['target_head'],preparation['source_head']
     with ExitStack() as cleanup, ExitStack() as stack:
-        if NAVIGATION_PATH in preparation['incoming']:
+        plans = document_changes(root, preparation)
+        if NAVIGATION_PATH in preparation['incoming'] or plans:
             stack.enter_context(navigation_checkout_overlay(store,workflow,preparation))
+        stack.enter_context(document_checkout_overlay(root, preparation, plans))
         if PROFILE_PATH not in preparation['incoming']:
             yield
             return
@@ -4438,7 +4596,8 @@ def restore_observed_overlay(store, carrier, result):
 
 
 def apply_checked_out_target(root, worktree, writer, preparation):
-    if (not any(p in preparation['incoming'] for p in (NAVIGATION_PATH,PROFILE_PATH)) or ws.canonical(root) != worktree
+    if (not (incoming_documents(preparation) or {NAVIGATION_PATH, PROFILE_PATH}.intersection(preparation['incoming']))
+            or ws.canonical(root) != worktree
             or not (worktree/'.skill-tree/documents/future.md').is_file()):
         ws.run_local_merge(worktree, writer, preparation, fast_forward=True)
         return
@@ -4763,7 +4922,7 @@ def publication_lock_handoff(command, publication_id, snapshot):
     return dict(publication_id=publication_id, command='observe' if merged else command,
                 snapshot_digest=digest(snapshot), next='snapshot',
                 guidance=('Keep the lock and original receipt. After release, refresh the exact PR snapshot. '
-                          'Verify the journal, head, target, base, checks and discussions. '
+                          'Verify the journal, head, target, base, checks and discussions. Keep accepted results. '
                           'Retry only the same local step once for unchanged evidence. '
                           'Stop on renewed contention or drift. Never repeat provider writes.'))
 
@@ -4790,7 +4949,7 @@ def wait_for_publication_installation(store, wf, command):
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command',choices=['parameters','preflight','snapshot','focused-feedback','prepare-handoff','prepare-review-round','init','observe','review','ready','receipt-read','merge-gate','merge-denial-preview','publication-recovery-preview','creation-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
+    parser.add_argument('command',choices=['parameters','preflight','snapshot','focused-feedback','prepare-handoff','prepare-review-round','init','observe','review','ready','receipt-read','review-history','merge-gate','merge-denial-preview','publication-recovery-preview','creation-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
     parser.add_argument('root',type=Path);parser.add_argument('--input',type=Path,required=True);parser.add_argument('--publication-id')
     parser.add_argument('--compact-receipts',type=Path,metavar='DIR',
                         help='Return compact readiness and retain the complete readiness output in DIR.')
@@ -4870,6 +5029,18 @@ def dispatch(args):
             result=creation_recovery_preview(root,args.publication_id,payload)
         elif args.command=='publication-recovery-preview':
             result=publication_recovery_preview(root,args.publication_id,payload)
+        elif args.command=='review-history':
+            carrier = _review_path(ws.canonical(root).joinpath, args.publication_id)
+            raw = _regular_input(carrier, 'Publication receipts', 16 * 1024 * 1024)
+            if not raw or payload:
+                raise ReviewError('Review history requires an existing publication ID and empty input object')
+            record = json.loads(raw)
+            if record.get('publication_id') != args.publication_id:
+                raise ReviewError('Review history requires the exact retained publication')
+            helper = owned_module('pr_history', Path(__file__).with_name('decision-orchestration.py'))
+            rows = record.get('rounds', [])
+            result = dict(helper.review_history(rows, contributed_findings(record)),
+                          publication_id=args.publication_id, passes=rows)
         elif args.command=='merge-denial-preview':
             carrier = _review_path(ws.canonical(root).joinpath,args.publication_id)
             raw = _regular_input(carrier,'Publication receipts',16*1024*1024)

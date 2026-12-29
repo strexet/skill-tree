@@ -781,7 +781,9 @@ class Store:
         try:
             fd = workspaces.acquire_metadata_lock(path, wait_seconds=wait_seconds)
         except FileExistsError as exc:
-            raise WriterLockBusy('Writer lock exists; verify owner PID/host before explicit lock removal') from exc
+            raise WriterLockBusy('Writer lock exists. ' + workspaces.lock_owner_hint(path) +
+                                 ' Keep the lock. Inspect the queue, checkpoint and receipts after release. '
+                                 'Retry only an unaccepted transition with current guards.') from exc
         try:
             os.write(fd,dump({'pid':os.getpid(),'host':socket.gethostname()}).encode());os.close(fd)
             check_installation_lock(self)
@@ -11487,7 +11489,11 @@ def mark_implemented(store,payload):
             gap = required_completed_gap(store,context,completed,task['depends_on'])
             if gap:
                 result.update(checks=[],revalidation_required=gap,next_action='advance',
-                              guidance='Run advance with the same run ID to review the due prerequisite before validating this task.')
+                              guidance=('Run advance with the same run ID before consumer validation or completion. '
+                                        'Follow the selected prerequisite checks and source review. '
+                                        'Use accept-revalidation with the reviewed prerequisite ID, then '
+                                        'advance again until the controller selects consumer ' + task['id'] +
+                                        '. Refresh consumer evidence before completion.'))
         baseline=entry.get('task_git_baseline')
         if baseline is not None:
             if entry.get('task_git_attempt'):
@@ -14731,6 +14737,9 @@ def orchestration_action(store,command,payload):
                     raise WorkflowError('Timeline requires distinct exact '+key.replace('_',' '))
             if 'orchestration_ids' in payload:
                 result=helper.timing_timeline(store,payload['orchestration_ids'])
+                result['incomplete_review_history'] = [
+                    row['orchestration_id'] for row in result['orchestrations']
+                    if row['review_history']['lower_bound']]
             else:
                 result={'orchestrations':[],'actor_overlaps':[]}
             if 'run_ids' in payload:

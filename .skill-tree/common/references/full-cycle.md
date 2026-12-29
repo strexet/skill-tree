@@ -177,6 +177,12 @@ Use `worker-handoff` with `{"action":"wave-preview"}` from the coordinator. Crea
 
 Record each checked worker commit and artifact using `record`. After observing host cleanup, use `close-worker` to release reserved resources. Provide `cleanup_evidence` with kind `host-worker-terminated`, a traceable host event, the original worker ID, slot, generation and result digest. Resource release also verifies departure of the bound group. A genuinely unused assignment may supply `host-worker-unused` with no bound runner or result. Set `retry: true` after a failed or cancelled worker, preserve the original evidence and request a new wave preview. Review the exact worker commit, changed tree and task definition. Advance to the selected task and begin the normal leaf before `incorporate`. Supply the current coordinator head, `result_sha256` and exact worker review ID with the worker identity, slot and generation. The coordinator checks and reviews the incorporated result through the ordinary leaf acceptance and commits the accepted task. Resume an interrupted incorporation with the same request. Use `supersede-worker` with the original cleanup digest when inputs drift after cleanup and before incorporation. After acceptance, advance the wave. Finish through the original Full Cycle publication.
 
+## Recheck prerequisites before consumer validation
+
+Inspect the complete `implemented` response before preparing a consumer check or recording a review. When `next_action` equals `advance`, the empty checks list signals a hold. Keep the same run and checkout. Run `advance` and follow the current selection even when the due prerequisite changes. Review required source changes and the results of due checks. Use `accept-revalidation` for the selected completed task, then repeat `advance`. Resume consumer validation only after the controller selects the consumer again. Inspect current evidence before `complete`.
+
+When a queue or publication writer remains busy after the bounded wait, keep the lock. After release inspect the checkpoint, original receipts and current selection. Resume only the outstanding transition. Preserve accepted results.
+
 ## Review and merge one PR
 
 For a negative control, select the final fixture inputs and execution route before `prepare-check`. Run the selected control against the original behavior. Record the observed failure with `record-check` only for the matching attempt and inputs. A fixture edit or route change requires a fresh attempt and fresh evidence.

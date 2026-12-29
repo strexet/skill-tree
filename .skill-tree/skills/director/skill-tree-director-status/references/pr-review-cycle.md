@@ -182,6 +182,10 @@ For an existing-PR handoff with changed Git identities, complete round preparati
 
 Review the entire current diff and relevant context. Inspect existing reviews, inline comments, discussions and CI results. Give each actionable finding a cause, consequence, severity and one exact location. Use a changed path and positive integer line for a source line. For an entire file, such as a binary image, supply `{"surface":"whole-file","path":"button.png"}` without a line. To review a commit message use `surface` set to `commit-message` and `commit` set to one full lowercase commit ID reachable from the reviewed head and absent from the base history. The commit location requires a checkout with complete history and excludes file fields. For a PR title or body use `pr-title` or `pr-description` alone as the surface and cite the edited text when verifying a fix. Prefer inline review comments for findings; an API limitation permits a PR comment containing exact location. Do not manufacture findings to force an iteration. Self-review remains self-review and never substitutes for independent approval.
 
+Submit `review` before fixes with a stable `pass_id`, named `reviewer`, current findings and `evidence`. Reuse the same ID only for an exact retry. Each new inspection after fixes or on the same candidate needs a fresh ID. Preserve earlier findings and submit current verification evidence against the same finding IDs. Provider comments, inline replies and COMMENTED entries can change the snapshot. Count only recorded full passes.
+
+Read historical counts with `pr-review-state.py review-history <root> --publication-id <id> --input <empty-object.json>`. Supply an empty JSON object. The result reports distinct retained passes, warnings and a lower bound flag. Inspect older aggregate notes without inferring missing passes.
+
 The `review` object can include optional `role_launches` for the reviewer and final-reviewer that actually ran, using the [completion launch shape](workflow-metadata.md). The publication round keeps the records. Invalid records fail before the findings change.
 
 In Claude Code, launch the independent reviewer through the Agent tool with `subagent_type` set to `skill-tree-reviewer` and the final review with `skill-tree-final-reviewer`. The installed role agent files in `.claude/agents` fix the tool allowlist, model and effort of each role. A hidden installation and an installation without the role agent files keep the general-purpose Agent launch with the same sealed role input. Other hosts keep the host-specific reviewer launch.
@@ -280,3 +284,15 @@ For a registered Full Cycle, initialize from the exact run checkout with `full_c
 After writer or publication contention, preserve both locks. Wait for the holder to finish. Refresh the exact snapshot and compare the journal, PR, source and target commits, policy, checks and discussions. Retry the same local review or merge gate once only on an unchanged pair. For a merged PR resume `observe` only. Stop on renewed contention or drift. After a snapshot transport failure repeat only the read once. For an unavailable branch-pair lookup inspect all PR states on the exact repositories and branches before resuming the prepared operation. Never repeat a provider write with an unknown outcome.
 
 For a deleted intermediate target with pending local synchronization, supply `successor_target` with `branch` and full `head` to `observe` alongside a fresh merged snapshot and the original publication ID. Require the original repository, PR, source and merge, an absent remote target and matching local and remote successor heads containing the merge. Preserve the PR identity. No branch creation, checkout update or profile maintenance accompanies successor verification.
+
+### GitHub transport recovery
+
+For SSH public key denial, check repository access with the authorized key in a scoped SSH agent. For a provider host mismatch, compare the remote and repository with the provider. OpenSSH alias verification requires normal SSH configuration. Per-command transport overrides can prevent alias inspection. Leave global settings unchanged. Refresh preflight and inspect the existing PR and refs before retrying confirmation. Keep review and merge on hold while the PR base differs from the verified branch.
+
+### Local documentation during target synchronization
+
+The protected canonical fast-forward checks incoming unstaged Markdown edits directly under `.skill-tree/documents/`. The queue stays outside reconciliation. Only plain tracked text with compatible modes and a clean three-way merge qualifies. Git updates the index to the approved target. Local edits remain unstaged. Verified navigation rebuilds after document restoration. Staged edits, unsafe files and overlaps require inspection. A concurrent change can leave original copies under the reported private Git directory. Compare the originals, current working files and target before resuming observation of the same merge.
+
+### Writer contention
+
+Preserve the lock and the original response after a bounded wait. An observed process ID can change ownership. After release inspect the journal and refresh the original provider snapshot. Follow the exact recovery handoff and retain confirmed results. Never repeat a provider write to recover a local receipt.

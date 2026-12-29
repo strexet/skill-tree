@@ -583,12 +583,14 @@ class ReviewCycleTests(IsolatedGitFixture):
         finding={'id':'F-1','path':'src/main.py','line':4,'cause':'The source is stale.',
                  'consequence':'The result is wrong.','severity':'P1','status':'verified-fixed',
                  'verified_head':self.snapshot['head'],'verification_evidence':['original-review.json']}
-        previous=pr.reviewed(self.record,self.snapshot,self.review(findings=[finding]))
+        original={key:finding[key] for key in ('id','path','line','cause','consequence','severity')}
+        first=pr.reviewed(self.record,self.snapshot,self.review(findings=[original]))
+        previous=pr.reviewed(first,self.snapshot,self.review(findings=[finding]))
         for change in [{'head':'d'*40},{'base_oid':'e'*40}]:
             with self.subTest(change=change),patch.dict(self.snapshot,change):
                 omitted=pr.reviewed(previous,self.snapshot,self.review())
                 self.assertEqual(omitted['findings']['F-1']['status'],'open')
-                self.assertEqual(omitted['rounds'][0]['findings'],[finding])
+                self.assertEqual(omitted['rounds'][1]['findings'],[finding])
                 with self.assertRaisesRegex(pr.ReviewError,'actionable finding'):pr.ready(omitted,self.snapshot)
     def test_merged_pr_with_new_source_head_does_not_get_reused(self):
         provider=pr.GitHub('/unused','owner/repo');merged={'number':1,'state':'closed','merged_at':'2026-11-03','head':{'ref':'feature/example','sha':'old','repo':{'full_name':'owner/repo'}},'base':{'ref':'develop'}}

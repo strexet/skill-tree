@@ -302,6 +302,11 @@ def run_git_command(command, args, *, accepted=(0,), timeout=45, **options):
     code = result.returncode
     if code in accepted:
         return result
+    if (args[:1] in (('fetch',), ('ls-remote',), ('push',), ('clone',))
+            and 'Permission denied (publickey' in str(result.stderr)):
+        raise GitCommandError(f'Git {git_action(args)} failed with exit code {code}. SSH public key denied. '
+                              'Verify access with a scoped SSH agent and inspect remote refs before retrying.',
+                              returncode=code)
     reason = f'exit code {code}'
     if code < 0:
         try:
@@ -2275,6 +2280,43 @@ def release_observed_lock():
             del trace['depth']
 
 
+def lock_owner_hint(path):
+    """Report a bounded observation only. A missing process cannot authorize takeover."""
+    unknown = 'Owner unverified.'
+    if not hasattr(os, 'O_NOFOLLOW'):
+        return unknown
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return unknown
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, 'rb') as stream:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                return unknown
+            raw = stream.read(1025)
+            if len(raw) > 1024:
+                return unknown
+            owner = json.loads(raw)
+        if not isinstance(owner, dict):
+            return unknown
+        host, pid = owner.get('host'), owner.get('pid')
+        if (not isinstance(host, str) or not re.fullmatch(r'[\w.-]{1,253}', host)
+                or type(pid) is not int or not 0 < pid < 2**31):
+            return unknown
+        status = 'remote process unverified'
+        if host == socket.gethostname():
+            try:
+                os.kill(pid, 0)
+                status = 'active PID'
+            except PermissionError:
+                status = 'PID present with restricted access'
+            except ProcessLookupError:
+                status = 'PID no longer visible'
+        return f'Observed owner {host} PID {pid} ({status}).'
+    except (OSError, ValueError, RecursionError):
+        return unknown
+
+
 def acquire_metadata_lock(path, *, wait_seconds):
     trace = _writer_trace.get()
     if trace is not None:
@@ -2325,7 +2367,9 @@ def publication_lock(root, remote, target, *, wait_seconds=0):
     try:
         fd = acquire_metadata_lock(path, wait_seconds=wait_seconds)
     except FileExistsError as exc:
-        raise PublicationLockBusy('Publication/merge lock exists; inspect owner before explicit recovery') from exc
+        raise PublicationLockBusy('Publication/merge lock exists. ' + lock_owner_hint(path) +
+                                  ' Keep the lock. Inspect the publication journal and provider state '
+                                  'after release. Never repeat provider writes.') from exc
     try:
         os.write(fd, json.dumps({'pid': os.getpid(), 'host': socket.gethostname()}).encode()); os.close(fd)
         if update_writer_blocked(owner):
@@ -3373,6 +3417,18 @@ def local_unchanged_file(root, relative):
     # Read the blob identity without refreshing the index or running Git filters.
     current = local_git(root, 'hash-object', '--no-filters', '--', relative).stdout.strip()
     return current == indexed
+
+
+def merge_document_bytes(root, local, base, incoming):
+    """Check a three-way text merge without writing Git objects, index or tracked files."""
+    with tempfile.TemporaryDirectory() as folder:
+        paths = []
+        for name, content in [('local', local), ('base', base), ('incoming', incoming)]:
+            path = Path(folder) / name
+            path.write_bytes(content)
+            paths.append(path)
+        result = local_git(root, 'merge-file', '-p', '--', *paths, accepted=range(128))
+        return result.stdout if result.returncode == 0 else None
 
 
 def local_incoming(root, target_head, source_head):
