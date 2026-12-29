@@ -56,3 +56,7 @@ Each accepted task has one scoped commit. The final controller frame reviews the
 ## Previously recorded local integration
 
 Use the original run, prepared source and target, expected ordered parents and expected tree to reconcile an exact historical merge already present on the target. Keep the immutable implementation receipt, target admission, validation and retained run scope distinct from a provider publication. A prepared attempt with an unchanged target preserves the review evidence for the pull request route. The local controller does not advance the target from a historical preparation.
+
+### Review evidence across stages
+
+Record each task and controller review before starting a fix. Use separate stable pass IDs and reviewer identities for distinct passes, including repeated checks on the same candidate. Retain the same pass ID for a retry. Attach the findings and evidence to the exact candidate. Keep plan decisions and PR passes separate from implementation counts. Follow the review history contract in [workflow metadata](workflow-metadata.md).

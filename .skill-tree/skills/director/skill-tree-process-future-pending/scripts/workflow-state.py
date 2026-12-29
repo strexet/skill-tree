@@ -14731,6 +14731,9 @@ def orchestration_action(store,command,payload):
                     raise WorkflowError('Timeline requires distinct exact '+key.replace('_',' '))
             if 'orchestration_ids' in payload:
                 result=helper.timing_timeline(store,payload['orchestration_ids'])
+                result['incomplete_review_history'] = [
+                    row['orchestration_id'] for row in result['orchestrations']
+                    if row['review_history']['lower_bound']]
             else:
                 result={'orchestrations':[],'actor_overlaps':[]}
             if 'run_ids' in payload:

@@ -168,6 +168,7 @@ def timing_timeline(store,orchestration_ids):
         waits,actors=_actor_timing(frame)
         frames.append({'orchestration_id':value,'run_id':frame['context'].get('run_id'),
                        'context_id':frame['context']['id'],'phase':frame['phase'],'phase_intervals':phases,
+                       'review_history':frame_history(frame),
                        'wait_intervals':waits,'actor_intervals':actors,'critical_path':critical})
     work=[row for frame in frames for row in frame['actor_intervals']
           if row['actor'] and row['pickup_to_finish']['status']=='measured']
@@ -582,7 +583,7 @@ def current_round(frame):
 def frame_reviews(frame):
     """Every review round once.
 
-    Each review history entry names the round; a review replacing a current review with the same obligations keeps the
+    Each review history entry names the round; a correction without a fresh pass ID and with the same obligations keeps the
     round. Reviews recorded before rounds existed count once per reviewed identity and findings.
     """
     recorded={};digests=set();legacy=[]
@@ -592,11 +593,58 @@ def frame_reviews(frame):
             recorded.setdefault(detail['recorded_review']['round'],detail['recorded_review']);digests.add(detail['recorded_review'].get('digest'))
         legacy+=[detail.get('previous_review'),detail.get('review')]
     legacy.append(frame.get('review'))
-    rounds=dict(recorded)
+    rounds=deepcopy(recorded)
+    by_digest = {r.get('digest'): r for r in rounds.values()}
+    for review in legacy:
+        if isinstance(review, dict) and review.get('digest') in by_digest:
+            row = by_digest[review['digest']]
+            for field in ('identity', 'findings', 'reference'):
+                if field in review:
+                    row.setdefault(field, deepcopy(review[field]))
     for review in legacy:
         if isinstance(review,dict) and review.get('digest') not in digests and 'identity' in review and 'findings' in review:
             rounds.setdefault(digest({'identity':review['identity'],'findings':review['findings']}),review)
+    # Resolution events belong to the attempted pass, even after a fix clears the frame.
+    for event in frame['history']:
+        detail = event.get('detail') or {}
+        if 'resolution_round' in detail and detail['resolution_round'] in rounds:
+            row = rounds[detail['resolution_round']]
+            row.setdefault('resolutions', {})[detail['finding_id']] = deepcopy(detail['resolution'])
     return list(rounds.values())
+
+
+AGGREGATE_NOTE = re.compile(
+    r'\b(?:[2-9]|[1-9]\d+|two|three|four|five|six|seven|eight|nine|ten|multiple|several|несколько|два|три|четыре|пять)'
+    r'\s+(?:(?:review|reviewed|ревью)\s+)?(?:passes|rounds|heads|раунд\w*|проход\w*)\b', re.I)
+
+
+def review_history(rows):
+    """Report only retained passes. Text can lower confidence, never increase the count."""
+    warnings = set()
+    seen = set()
+    for index, row in enumerate(rows, 1):
+        if row.get('sequence', index) != index:
+            warnings.add('sequence-gap')
+        if (not row.get('stage') or not row.get('reviewer') or row.get('reviewer') == 'unrecorded'
+                or not (row.get('identity') or (row.get('head') and row.get('base_oid')))
+                or not (row.get('reference') or row.get('evidence'))):
+            warnings.add('incomplete-provenance')
+        note = json.dumps([row.get('reference'), row.get('evidence')], ensure_ascii=False)
+        if (AGGREGATE_NOTE.search(note) or len(set(re.findall(
+                r'\b(?:head|commit)\s*[:=]?\s*([0-9a-f]{7,64})\b', note, re.I))) > 1):
+            warnings.add('aggregate-note')
+        key = row.get('round') or row.get('pass_id') or digest(row)
+        if key in seen:
+            warnings.add('duplicate-pass')
+        seen.add(key)
+    return {'recorded': len(seen), 'lower_bound': bool(warnings), 'warnings': sorted(warnings)}
+
+
+def frame_history(frame):
+    rows = frame_reviews(frame)
+    plans = [event['detail']['plan_review'] for event in frame['history']
+             if (event.get('detail') or {}).get('plan_review')]
+    return dict(review_history(rows), plan_reviews=plans, passes=rows)
 
 
 def role_outcomes(store,task_id,launches=()):
@@ -681,6 +729,11 @@ def mutate(store,command,payload):
                 frame['acceptance']=deepcopy(updated['acceptance']);obligation=digest({'semantics':frame['context']['semantic_fingerprint'],'question':decision['question'],'purpose':frame['question_purpose'],'plan':frame['plan']['digest'] if frame['question_purpose']=='plan' else None,'review':review_obligations(frame) if frame['question_purpose']=='finding-resolution' else None,'finding':decision['context'].get('finding_digest'),'answer':updated['acceptance']['answer']})
                 if obligation not in frame['accepted_obligations']:frame['accepted_obligations'].append(obligation);progress(frame)
                 detail={'decision_id':decision['id'],'acceptance_digest':updated['acceptance']['digest']}
+                if frame['question_purpose'] == 'plan':
+                    receipt = updated['acceptance']
+                    detail['plan_review'] = dict(stage='plan', candidate=frame['plan']['digest'],
+                        reviewer=receipt.get('actor') or receipt['origin'], decision_id=decision['id'],
+                        answer=receipt['answer'], evidence=receipt['digest'], rationale=receipt.get('rationale'))
             elif command=='research':
                 clear_decision(store,frame);require(frame['phase']=='research' and text(payload.get('reference')),'Research evidence is required before drafting a plan');frame.update(phase='plan',research_reference=payload['reference']);progress(frame)
             elif command=='plan':
@@ -722,8 +775,21 @@ def mutate(store,command,payload):
                 findings=payload.get('findings');require(isinstance(findings,list) and all(isinstance(v,dict) and text(v.get('id')) and text(v.get('description')) and isinstance(v.get('digest'),str) and dg.SHA.fullmatch(v['digest']) for v in findings) and len({v['id'] for v in findings})==len(findings) and text(payload.get('review_id')) and text(payload.get('reference')),'A current full review requires exact findings and actual evidence')
                 review={'id':payload['review_id'],'identity':current,'findings':deepcopy(findings),'reference':payload['reference']}
                 if 'role_launches' in payload:review['role_launches']=role_launches(payload['role_launches'],('reviewer',))
+                explicit = 'pass_id' in payload
+                if explicit:
+                    require(text(payload['pass_id']) and text(payload.get('reviewer')),
+                            'A distinct review pass requires a stable pass ID and reviewer')
+                    review.update(pass_id=payload['pass_id'], reviewer=payload['reviewer'])
                 # Launch records are metadata like the reference: a resubmitted review with other launch data stays the same round.
                 review['digest']=digest({k:v for k,v in review.items() if k not in {'reference','role_launches'}})
+                if explicit:
+                    previous_pass = next((r for r in frame_reviews(frame) if r.get('pass_id') == review['pass_id']), None)
+                    if previous_pass:
+                        require(previous_pass['digest'] == review['digest']
+                                and previous_pass['reference'] == review['reference']
+                                and (frame['review'] or {}).get('digest') == review['digest'],
+                                'A recorded review pass cannot be changed or replayed over a later review')
+                        return deepcopy(frame)
                 carried = deferred_findings(frame)
                 revised = set()
                 for finding in findings:
@@ -745,19 +811,22 @@ def mutate(store,command,payload):
                         and not (frame['phase'] == 'ready' and required)):
                     return deepcopy(frame)
                 meaningful = not frame['review'] or digest({'identity':current,'findings':findings}) != review_obligations(frame)
+                new_round = meaningful or explicit
+                round_id = (digest({'identity': current, 'findings': findings, 'revision': frame['revision']})
+                            if new_round else current_round(frame))
+                recorded = dict(deepcopy(review), round=round_id, stage=frame['context']['kind'],
+                                sequence=len(frame_reviews(frame)) + int(new_round))
+                recorded.setdefault('reviewer', review.get('role_launches') or 'unrecorded')
                 detail = {'previous_review': deepcopy(frame['review']),
                           'previous_resolutions': deepcopy(frame['resolutions']),
-                          # The round survives plan replacement and resume paths that clear the current review.
-                          # A replaced review with unchanged obligations keeps the round; every other review starts one.
-                          'recorded_review': {'round': (current_round(frame) if not meaningful
-                                                        else digest({'identity': current, 'findings': findings,
-                                                                     'revision': frame['revision']})),
-                                              **{key: deepcopy(review[key]) for key in ('id', 'digest', 'role_launches') if key in review}}}
+                          'recorded_review': recorded}
                 frame.update(review=review, resolutions={}, question_decision_id=None,
                              question_context=None, acceptance=None, prepared_actor=None)
                 frame['phase'] = 'resolution' if open_findings(store, frame) else 'ready'
                 if meaningful:
                     progress(frame)
+                if new_round and frame['phase'] == 'resolution':
+                    failure(frame, 'review-findings', round_id)
             elif command=='resolve':
                 clear_decision(store, frame)
                 fresh_plan(store, frame)
@@ -798,6 +867,8 @@ def mutate(store,command,payload):
                             and previous['evidence'] == resolution['evidence'],
                             'A settled finding cannot be overwritten within the current review')
                     return deepcopy(frame)
+                detail.update(resolution_round=current_round(frame), finding_id=finding_id,
+                              resolution=deepcopy(resolution))
                 frame['resolutions'][finding_id] = resolution
                 frame['deferred_findings'] = deferred
                 pending = {row['id'] for row in open_findings(store, frame)}

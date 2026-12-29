@@ -849,6 +849,17 @@ def reviewed(record,snapshot,payload,*,store=None):
             raise ReviewError(str(error)) from error
     enabled = enabled_development_policies(store)
     observed, notes = policy_findings(store, snapshot, payload.get('development_policy_observations', []), enabled)
+    submission = digest({'snapshot': review_key(snapshot), 'request': payload})
+    pass_id = payload.get('pass_id', submission)
+    reviewer = payload.get('reviewer', launches or 'unrecorded')
+    if 'reviewer' in payload and not (isinstance(reviewer, str) and reviewer.strip()):
+        raise ReviewError('A named PR reviewer requires a nonempty identity')
+    if 'pass_id' in payload and not (isinstance(pass_id, str) and pass_id.strip()
+            and isinstance(payload.get('reviewer'), str) and reviewer.strip() and payload.get('evidence')):
+        raise ReviewError('A distinct review pass requires a stable pass ID, reviewer and evidence')
+    prior = next((row for row in record.get('rounds', []) if row.get('pass_id') == pass_id), None)
+    if prior and (prior.get('submission') != submission or prior != record.get('review')):
+        raise ReviewError('A recorded PR pass cannot be changed or replayed over a later review')
     ledger=record.setdefault('findings',{})
     findings=deepcopy(payload.get('findings',[]))
     for finding in findings:
@@ -865,6 +876,10 @@ def reviewed(record,snapshot,payload,*,store=None):
             raise ReviewError('Actionable finding requires location, cause, consequence and severity')
         if finding.get('status') in {'verified-fixed','dismissed'} and (finding.get('verified_head')!=snapshot['head'] or not finding.get('verification_evidence')):
             raise ReviewError('Fixed finding requires current-head verification evidence')
+        if ('pass_id' in payload and finding.get('status') == 'verified-fixed'
+                and not any(item.get('id') == finding['id'] for row in record.get('rounds', [])
+                            for item in row.get('findings', []))):
+            raise ReviewError('Record the original review pass before fixing a finding')
         if finding.get('status')=='dismissed' and not finding.get('dismissal_reason'):
             raise ReviewError('Dismissed finding requires an evidence-backed reason')
         ledger[finding['id']]=deepcopy(finding)
@@ -881,7 +896,12 @@ def reviewed(record,snapshot,payload,*,store=None):
         record['review']['role_launches'] = launches
     if notes:
         record['review']['development_policy_notes'] = notes
-    record['rounds']=record.get('rounds',[])+[deepcopy(record['review'])]
+    record['review'].update(stage='publication', pass_id=pass_id, submission=submission,
+                            sequence=len(record.get('rounds', [])) + int(not prior), reviewer=reviewer)
+    if not prior:
+        record.setdefault('rounds', []).append(deepcopy(record['review']))
+    elif prior != record['review']:
+        raise ReviewError('The retained findings changed. Record a fresh PR review pass.')
     if 'final_validation' in record:
         state = record['final_validation']
         if unresolved:
@@ -4914,7 +4934,7 @@ def wait_for_publication_installation(store, wf, command):
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command',choices=['parameters','preflight','snapshot','focused-feedback','prepare-handoff','prepare-review-round','init','observe','review','ready','receipt-read','merge-gate','merge-denial-preview','publication-recovery-preview','creation-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
+    parser.add_argument('command',choices=['parameters','preflight','snapshot','focused-feedback','prepare-handoff','prepare-review-round','init','observe','review','ready','receipt-read','review-history','merge-gate','merge-denial-preview','publication-recovery-preview','creation-recovery-preview','operation','block','hook-attach','inspection','review-reconcile','plugin-findings','profile-maintenance','final-validation'])
     parser.add_argument('root',type=Path);parser.add_argument('--input',type=Path,required=True);parser.add_argument('--publication-id')
     parser.add_argument('--compact-receipts',type=Path,metavar='DIR',
                         help='Return compact readiness and retain the complete readiness output in DIR.')
@@ -4994,6 +5014,17 @@ def dispatch(args):
             result=creation_recovery_preview(root,args.publication_id,payload)
         elif args.command=='publication-recovery-preview':
             result=publication_recovery_preview(root,args.publication_id,payload)
+        elif args.command=='review-history':
+            carrier = _review_path(ws.canonical(root).joinpath, args.publication_id)
+            raw = _regular_input(carrier, 'Publication receipts', 16 * 1024 * 1024)
+            if not raw or payload:
+                raise ReviewError('Review history requires an existing publication ID and empty input object')
+            record = json.loads(raw)
+            if record.get('publication_id') != args.publication_id:
+                raise ReviewError('Review history requires the exact retained publication')
+            helper = owned_module('pr_history', Path(__file__).with_name('decision-orchestration.py'))
+            rows = record.get('rounds', [])
+            result = dict(helper.review_history(rows), publication_id=args.publication_id, passes=rows)
         elif args.command=='merge-denial-preview':
             carrier = _review_path(ws.canonical(root).joinpath,args.publication_id)
             raw = _regular_input(carrier,'Publication receipts',16*1024*1024)
