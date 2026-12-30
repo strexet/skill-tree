@@ -1710,6 +1710,26 @@ def physics_playback(root, job, objects, workshop):
 OBJECT_OPERATIONS['physics'] = physics_playback
 
 
+def neutral_fit(targets, measured):
+    """Only a measured surface separation can disambiguate a projected overlap."""
+    if not named_map(measured, targets):
+        return "inspect missing body or equipment"
+    for part, shots in targets.items():
+        if not named_map(measured[part], shots):
+            return f"inspect missing calibration for {part}"
+        for shot, target in shots.items():
+            row = measured[part][shot]
+            if (not isinstance(row, dict) or row.get("target") != target
+                    or type(row.get("overlap")) is not bool
+                    or not all(number(row.get(k)) for k in ("mount_mm", "clearance_mm"))):
+                return f"inspect depth and references for {part}/{shot}"
+            if abs(row["mount_mm"]) > .01:
+                return f"restore mount on {part}/{shot}"
+            if row["clearance_mm"] < 0:
+                return f"collision outside mount on {part}/{shot}"
+    return None
+
+
 def verify_assembly(root, attempt, artifacts, observations, workshop, read_pin, load_pins, fixture):
     """Verify local part receipts and the actual assembled object observations together."""
     require = workshop.require
@@ -1755,6 +1775,9 @@ def verify_assembly(root, attempt, artifacts, observations, workshop, read_pin, 
                 and abs((row["yaw"] - expected["yaw"] + 180) % 360 - 180) <= 1e-4,
                 f"Resolve placement, contact, layer or mount on {name}")
         identities.add(row["object"])
+    if "neutral-fit" in spec and (not fixture or "neutral-fit" in report):
+        issue = neutral_fit(spec["neutral-fit"], report.get("neutral-fit"))
+        require(issue is None, issue or "Inspect neutral fit")
     for shot, view in spec["views"].items():
         require(shot in artifacts and report["views"][shot] == dict(view, render=artifacts[shot]),
                 f"Restore matching assembly observations for {shot}")

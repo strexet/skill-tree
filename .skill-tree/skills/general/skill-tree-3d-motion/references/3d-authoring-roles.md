@@ -73,3 +73,16 @@ Select a location or character inventory at planning. Retain the full approved d
 Work on a copy. Use the reviewed support or mount as the pivot for each upright mesh. Give each mesh object an `occurrence_id`, a `component` ID, a `model_job` ID, an integer `layer` and the component result digest in `result_sha256`. Use the actual parent object for each attachment. Include one child empty with `support` set to the occurrence ID at the measured contact. Share mesh data for repeated models. Keep different models distinct.
 
 Run `blender -b --factory-startup --python-exit-code 2 --python scripts/3d-provider-blender.py -- assembly ROOT request.json workshop-local/observed.json`. Provide schema 1, the attempt ID, exact blend pin, component result pins under `results` and matched render observations under `views`. The reader measures the active scene and converts Blender coordinates to X, Z and negative Y in metres. Position and size tolerance is 0.01 mm and yaw tolerance is 0.0001 degree. The reader measures markers and object transforms. Inspect the actual surfaces for intersections and review the reported image landmarks independently.
+
+### Neutral mounting before rigging
+
+For each accessory, tool or separate mount, copy the approved body, part and outfit
+references from the assembly packet into the calibrated Blender study. Keep the approved
+scale, body proportions and socket. Measure on evaluated surfaces in front, side and top
+views and inspect any additional close views. Record `neutral-fit` in the assembly report
+by part and shot. Include the exact `target` from the packet, projected `overlap` as a
+boolean, signed `mount_mm` separation at the planned support (within 0.01 mm) and minimum
+signed `clearance_mm` everywhere else. Exclude only the intended contact patch.
+Inspect the sleeve against both pouch and flap. If depth is uncertain, request inspection
+and withhold acceptance. Repeat all projections after adjusting the arms or mount.
+Neutral clearance leaves animated motion review outstanding.
