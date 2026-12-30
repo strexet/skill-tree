@@ -157,6 +157,8 @@ class ParallelReadyPreviewTests(unittest.TestCase):
         generated = '.skill-tree/skills/general/sample/scripts/sample.py'
         self.write_json(preview.RESOURCE_MAP, {'sample': {'scripts': {'sample.py': 'common/scripts/sample.py'}}})
         self.write_json('.skill-tree/config/repository.json', {'schema': 1, 'role': 'source', 'recipes': {
+            'runtime-reader': {'lane': 'static', 'argv': ['read', '--file=source-proof.json'],
+                               'runtime_inputs': {'paths': [scope], 'git': 'unused'}, 'input_paths': []},
             'fixture-browser': {'lane': 'browser', 'argv': ['fixture-browser', '--file=runtime.txt'],
                                 'runtime_inputs': {'paths': [], 'git': 'unused'}, 'input_paths': ['prior.config']},
         }})
@@ -178,6 +180,8 @@ class ParallelReadyPreviewTests(unittest.TestCase):
         finished = self.task('Accepted source', 200, [scope, 'only-declared.py'], reads=['shared-read.py'],
                              recipe='fixture-browser')
         independent = self.task('Independent Ready work', 190, ['independent.py'], reads=['unrelated-read.py'])
+        reader = self.task('Reads reviewed files at runtime', 185, ['reader.py'],
+                           reads=['unrelated-read.py'], recipe='runtime-reader')
         writing = self.task('Writes completed source', 180, [scope], reads=['unrelated-read.py'])
         reading = self.task('Writes accepted check input', 170, ['shared-read.py'], reads=['unrelated-read.py'])
         generated_write = self.task('Writes reviewed package output', 160, [generated], reads=['unrelated-read.py'])
@@ -257,6 +261,23 @@ class ParallelReadyPreviewTests(unittest.TestCase):
         self.assertIn(runtime, released['selected_ids'])
         self.assertNotIn(writing, released['selected_ids'])
         self.assertNotIn(recipe_write, released['selected_ids'])
+        # A stale browser check keeps its provenance and still protects runtime-only readers.
+        reviewed = worktree / scope
+        saved = reviewed.read_bytes()
+        try:
+            reviewed.write_bytes(saved + b'changed')
+            stale = selection()
+            self.assertIn(independent, stale['selected_ids'])
+            with self.subTest(provenance='browser'):
+                self.assertEqual([r['basis'] for row in stale['deferred'] if row['id'] == writing
+                                  for r in row['reasons'] if r['kind'] == 'review-validation-stale'], ['completion'])
+            with self.subTest(reader='runtime'):
+                self.assertNotIn(reader, stale['selected_ids'])
+                reasons = next(row['reasons'] for row in stale['deferred'] if row['id'] == reader)
+                self.assertEqual({r['paths'][0] for r in reasons if r['kind'] == 'input-write-overlap'
+                                  and r['task_id'] == finished}, {scope, 'source-proof.json'})
+        finally:
+            reviewed.write_bytes(saved)
         policies = [root / '.skill-tree/worktree-profile.json' for root in (self.root, worktree)]
         policy_bytes = [path.read_bytes() for path in policies]
         try:
@@ -419,6 +440,11 @@ class ParallelReadyPreviewTests(unittest.TestCase):
         case.setUp()
         wf = delivery['wf']
         run = case.start_reviewed_controller('next')
+        config = case.source / '.skill-tree/config/repository.json'
+        data = json.loads(config.read_text())
+        data['recipes'] = {'static-inspection': {'lane': 'static', 'input_paths': [],
+                                                 'runtime_inputs': {'paths': [], 'git': 'unused'}}}
+        config.write_text(json.dumps(data))
         case.accept_scoped_source(case.tid, relative='output.txt')
         independent = case.task('Separate work', touch='other.py')
         shared = case.task('Changes check source', touch='source.py')

@@ -156,9 +156,14 @@ def generated_outputs(root):
 def validation_scope(store, task, resources, checked_recipes=None):
     checks, reads, exclusive = [], set(), set()
     for check in workflow.check_specs(task):
-        recipe = (workflow.recipe_for(store, check)[0] if checked_recipes is None
-                  else checked_recipes[check['id']])
-        paths = check['sources'] + recipe.get('input_paths', [])
+        if checked_recipes is None:
+            recipe, _, recipe_inputs = workflow.recipe_basis(store, check)
+            runtime_paths = recipe_inputs.get('runtime_inputs', {}).get('paths', {})
+        else:
+            # Completed scopes already include inputs verified in the owning checkout.
+            recipe = checked_recipes[check['id']]
+            runtime_paths = ()
+        paths = [*check['sources'], *recipe.get('input_paths', []), *runtime_paths]
         reads.update(checked_path(store.source_root, path) for path in paths)
         lane = recipe['lane']
         check_resources = []
@@ -590,8 +595,8 @@ def review_validation(view, state, run, task, outcome):
             inputs.add(workflow.CHECK_SELECTION_POLICY)
         if recipe.get('runtime_inputs') or recipe['lane'] in workflow.PRODUCT_LANES:
             # Core includes file-valued argv options alongside declared runtime paths.
-            _, environment, basis = workflow.recipe_basis(view, check)
-            inputs.update(basis.get('runtime_inputs', {}).get('paths', {}))
+            _, environment, recipe_inputs = workflow.recipe_basis(view, check)
+            inputs.update(recipe_inputs.get('runtime_inputs', {}).get('paths', {}))
             if recipe['lane'] in workflow.PRODUCT_LANES:
                 for ref in sessions[environment]['identity_evidence']:
                     inputs.add(ref if isinstance(ref, str) else ref['path'])
