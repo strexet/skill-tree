@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "271492ab37662b1e9447381d8648d9bb78e846c43e3570eebb5c7c8f02a13b3b",
+  "identity": "43b1c67aaaf88b95940a558621feb6e3307cd1f01d0c0815e8e527b9528e764a",
   "operation": "skill-tree-3d-references",
   "operations": {
     "skill-tree-2d": {
@@ -3842,7 +3842,7 @@
     "SKILL.md": "fdfff30302f6d5cd8991aa23991f20efd6d9dae213aac1f06e3b2480ee2160ea",
     "agents/openai.yaml": "e2a25bb9373543cf06b6e0954672110b3e54a6d682c1e99b8fb756b021a2089d",
     "references/3d-authoring-roles.md": "0d7fa2e2fa06c4f25689503f18e8b188046a127b955177440568a34b3944bb6b",
-    "references/3d-stages.md": "3431403e228d416e3156f3da168199d9c4bde24e7bd7074aa562905caf55c4a9",
+    "references/3d-stages.md": "2cb94897b83532356d2a4015572c99450d73241edcb49edc316630e4f5b9ce16",
     "references/3d-unity-roles.md": "02bc3b3b7edec3a7c0edf069298a42831417f6602a4b3e3367e3fb3014fe0550",
     "references/3d-workflow.md": "904e6e7848be9a70c873a3f6b0d4e6d2da6ac56f82b7d14ba6ddb95a83f3cabf",
     "references/3d-workshop-roles.md": "22607b28fd6303000d10bf3763fb54835e75d61097599939b71e9fe74e83ba5d",
@@ -3884,7 +3884,7 @@
     "scripts/3d-review/review.py": "cfbb29119058ce9f4731e685d880edc42cd105b1249bfe10bd2aab376aa3f598",
     "scripts/3d-review/visual.py": "03495e7240539b83ad853f6bf1d971b7352ef4c7ba5994df0206f989cdc6d3c7",
     "scripts/3d-stage-checks.py": "0de5b0e19d1de8f9ec14ae7ec35249a245f5ab849979cf1286d21d13d758ebae",
-    "scripts/3d-stages.py": "86eafeececdecab9cf824d5b5f98bb310758d25121f334487fd08456da456a70",
+    "scripts/3d-stages.py": "eb8999527fdd8e00179e012aa29856d5e7161eed575dab483f7716d2ec5ded52",
     "scripts/3d-texture-snapshot.py": "8d2e0ec890ffb405ab082d7d019aba8e6ebe175f5019f1cfcf842839be236ee6",
     "scripts/3d-unity-editor.cs": "028aa60ec95562b26ee336aef5636a4df8df93adc911ff14a41e38b0282d2d3e",
     "scripts/3d-validation-rules.py": "c4b811479ef613bb9f2cecd994bde02e60b97b5d686004c9bcbdd7743757ec29",
