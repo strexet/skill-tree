@@ -65,6 +65,44 @@ class WhatsNextTests(unittest.TestCase):
         return {path.relative_to(self.project): path.read_bytes()
                 for path in self.project.rglob('*') if path.is_file()}
 
+    def test_compact_standalone_preserves_holds_and_limits(self):
+        root = self.project.resolve()
+        ws = workflow.workspaces
+        ws.local_git_text(root,'init','-b','develop')
+        ws.local_git_text(root,'-c','user.name=Fixture','-c','user.email=test@example.invalid',
+                          '-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null','commit','--allow-empty','-m','Initial')
+        ws.setup(self.store,{})
+        before = self.snapshot()
+        self.assertIn('Core',entry.compact_context(root))
+        self.assertEqual(before,self.snapshot())
+        self.assertIn('timeout',entry.compact_context(root,timeout=0.0001))
+        with patch.object(entry.workflow,'file_hash',return_value='stale'):
+            self.assertIn('incomplete',entry.compact_read(root))
+        (root/'.skill-tree/config/repository.json').unlink()
+        self.assertIn('incomplete',entry.compact_context(root))
+        self.store.state.write_bytes(b' '*(16*1024*1024+1))
+        self.assertIn('incomplete',entry.compact_context(root))
+
+    def test_compact_question_limits_reviewer_and_hides_raw_input(self):
+        runs = {'run':dict(workspace=dict(branch='feature/check'))}
+        record = dict(scope=dict(project='project',branch='feature/check',run_id='run',request_sha256='a'*64),
+                      deadline='2099-12-30T00:00:00+00:00',
+                      responsibility='coordinator', eligible=['private-actor'],excluded=['private-merger'],
+                      source='director-question',release_condition='SECRET')
+        director = workflow.owned_module('compact_fixture',CORE/'common/scripts/director-state.py')
+        line = entry.compact_hold(director,record,dict(status='absent'),'project','develop',runs)
+        self.assertIn('eligible coordinator',line)
+        self.assertIn('excluded merger',line)
+        self.assertIn('checked result',line)
+        self.assertNotIn('private',line)
+        self.assertNotIn('SECRET',line)
+        for deadline in ('2001-01-01T00:00:00Z',None,'2099-01-01'):
+            expired = entry.compact_hold(director,dict(record,deadline=deadline),dict(status='absent'),'project','develop',runs)
+            self.assertIn('eligible none',expired)
+            self.assertIn('deadline expired or unverified',expired)
+        rules = dict(status='current',selected=['project'],projects={},defaults=dict(prohibit=['answer'],exclude=[]))
+        self.assertIn('eligible none',entry.compact_hold(director,record,rules,'project','develop',runs))
+
     def test_owner_review_requires_recent_provider_and_both_current_refs(self):
         from datetime import datetime, timedelta, timezone
         pr = workflow.owned_module('owner_pr_fixture',CORE/'common/scripts/pr-review-state.py')

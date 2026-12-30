@@ -21,11 +21,12 @@
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/decision-orchestration.py": "45020e6a3ad25c02195d910872e5bf3c449fec23c2db0032d8305e67f306c219",
+    "scripts/director-state.py": "4bcf5739f110018bfd1f40c9e188b027c7610e0205b766daa207bc39148cc597",
     "scripts/inspect-unity-repository.py": "794230aca0f338a9d5a6ce7dd62df2016c9d13fb9622174429f9188225fb78e9",
     "scripts/parallel-preview.py": "df3fd058d14d129194617005dc5e10e3a3095c99465ea947cbd12e8ec4119371",
     "scripts/run-workspaces.py": "407a3ea29526cb92c6e19fe14efbfaf1186858933972d41830b57fbcfaaad2da",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
-    "scripts/whats-next.py": "e58c82af50c794b8ef1f9d34f1cab99d19de7895febdb442b9da6cd4575569ac",
+    "scripts/whats-next.py": "03c65d98ea07cf37fbcd06b5a432b34d6e9ee2e62645fae91f9d21c426680be2",
     "scripts/workflow-state.py": "e72b5daa10b1816c1d8da5a7f0144c672c326e4f8f4c59f0a69b9a0b82a970e5"
   },
   "schema": 1

@@ -62,6 +62,53 @@ class DirectorStatusTests(unittest.TestCase):
                                    'local_base_authorization': 'Disposable Director status control authorizes local base.',
                                    'worktree': str(path)})
 
+    def test_compact_registered_pause_rules_and_incomplete_context(self):
+        source = self.base/'maintenance'
+        self.init_repo(source)
+        self.register({**self.request, 'areas':[self.area('project','general',self.repo,'.'),
+                       self.area('maintenance','source-maintenance',source,'.skill-tree')]})
+        pause = WS.pause_file(self.repo,1)
+        pause.parent.mkdir(parents=True, exist_ok=True)
+        pause.write_text(json.dumps(dict(schema=1,generation=1,phase='held',reason='SECRET',request_sha256='a'*64)))
+        def context():
+            before = self.snapshot(self.base)
+            result = subprocess.run([os.sys.executable,'-I','-B',str(CORE/'common/scripts/whats-next.py'),
+                                    str(self.repo),'--compact-context','--director-root',str(self.parent)],
+                                    timeout=6,capture_output=True,check=True)
+            self.assertEqual(self.snapshot(self.base),before)
+            self.assertLessEqual(len(result.stdout),2048)
+            self.assertNotIn(b'SECRET',result.stdout)
+            self.assertTrue(result.stdout.startswith(b'PAUSED'))
+            return result.stdout.decode()
+        self.assertIn('Director menu',context())
+        rules = self.parent/DIRECTOR.OWNER_RULES
+        rules.write_text(json.dumps(dict(schema=1,projects={'project':dict(branches={'develop':dict(
+            prohibit=['merge'],exclude=['coordinator','secret'])})})))
+        view = context()
+        self.assertIn('prohibited merge',view)
+        self.assertIn('excluded coordinator',view)
+        self.assertNotIn('secret',view)
+        rules.write_text('{'*33000)
+        self.assertIn('incomplete',context())
+        rules.unlink()
+        linked = self.base.parent/(self.base.name+'-outside')
+        self.git(self.repo,'worktree','add','-b','feature/related',str(linked),'HEAD')
+        self.addCleanup(shutil.rmtree,linked)
+        marker = self.base/DIRECTOR.DIRECTOR_HOME
+        marker.mkdir(parents=True)
+        (marker/'workspace.json').write_text('{"schema":1,"kind":"director-workspace"}')
+        for relative in (DIRECTOR.REGISTRY,DIRECTOR.BINDINGS):
+            (marker/relative).parent.mkdir(parents=True,exist_ok=True)
+            shutil.copyfile(self.parent/relative,marker/relative)
+        observed = subprocess.check_output([os.sys.executable,'-I','-B',str(CORE/'common/scripts/whats-next.py'),
+                                            str(linked),'--compact-context'],timeout=6)
+        self.assertTrue(observed.startswith(b'PAUSED'))
+        self.assertIn(b'Director menu',observed)
+        self.assertNotIn(b'incomplete',observed)
+        shutil.rmtree(marker)
+        (self.parent/DIRECTOR.BINDINGS).unlink()
+        self.assertIn('incomplete',context())
+
     def test_workspace_discovery_distinguishes_links_clones_and_unknown_activity(self):
         self.register()
         linked = self.base/'project-other'

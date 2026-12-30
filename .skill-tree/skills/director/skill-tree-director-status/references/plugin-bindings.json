@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "32cc9a652680ba7c773e3e988c8a4deeed4a8855f02136a86ec79ba5696e55ec",
+  "identity": "4ab224ce8bb189142202f47f3c364f135d28d96553114fdf1ccae2568ba79a54",
   "operation": "skill-tree-director-status",
   "operations": {
     "skill-tree-2d": {
@@ -3844,7 +3844,7 @@
     "references/decision-governance.md": "c6017e08eea80d63fd7a416887fe01638f9b3a4fca546d1d1f2fffecc183ea13",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/director-capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
-    "references/director-workflow.md": "44d1176152b246db2af641d5d26d917c5218d7581d50eb2971f5bb7bf7d14bdf",
+    "references/director-workflow.md": "b75a429e5c88bf7ae022048d87ad0031003e8b180c995b05fdcdf72b8c4cf325",
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
     "references/future-workflow.md": "826c37ef0ee73394fc0fa9be4863cbf8522f1fcaf55e826d7e407ac2f3f90da5",
     "references/history-retention.md": "e1d3c3f0a876441b6fbfecaf4394ae6216cf735905205ee5549a0846fb72aedb",
@@ -3889,7 +3889,7 @@
     "scripts/runtime/common/scripts/run-workspaces.py": "407a3ea29526cb92c6e19fe14efbfaf1186858933972d41830b57fbcfaaad2da",
     "scripts/runtime/common/scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/runtime/common/scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
-    "scripts/runtime/common/scripts/whats-next.py": "e58c82af50c794b8ef1f9d34f1cab99d19de7895febdb442b9da6cd4575569ac",
+    "scripts/runtime/common/scripts/whats-next.py": "03c65d98ea07cf37fbcd06b5a432b34d6e9ee2e62645fae91f9d21c426680be2",
     "scripts/runtime/common/scripts/workflow-state.py": "e72b5daa10b1816c1d8da5a7f0144c672c326e4f8f4c59f0a69b9a0b82a970e5",
     "scripts/runtime/config/claude-models.json": "3343db3186baeb6bd2b86969f2ce3823edf0556eb85419622d0da1b2a74f3d06",
     "scripts/runtime/lib/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",

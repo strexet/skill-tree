@@ -442,3 +442,9 @@ The downloader fetches a shallow filtered main tree, verifies the pinned commit,
 ### Retargeting boundary for an independently registered Core run
 
 The Core `run-retarget-preview`, `run-retarget-apply` and `run-retarget-reconcile-*` operations act on one exact independently registered undelivered remote run. A Director dispatch and a wave assignment retain the original dispatch workspace, target, authority and ownership bindings. The Core retarget transition rejects dispatched Director runs, wave runs, reviewed local delivery and unresolved handoffs. Do not retry a blocked retarget by rewriting the assignment, replacing the launch base or supplying an ordinary project default. Invoke the owning recovery flow for any unsupported dispatch or independently approved replacement. No Director handoff acquires publication or merge authority from Core reconciliation metadata alone.
+
+## Restore context after compaction
+
+Run the installed What’s Next helper with `python3 -I -B scripts/whats-next.py <checkout> --compact-context`. For an external registered checkout, add `--director-root <director>`. A shared workspace marker selects the Director menu. The menu requires a verified whole project and status access. A standalone checkout uses Core. The canonical queue fingerprint distinguishes projects without exposing paths.
+
+An open project pause comes first. The helper checks local ownership, queue snapshots, profile identity, reader digests and current branch restrictions. The response summarizes recorded responsibilities, restricted roles and release evidence. Named actors stay private. Inspect the original records before acting. A three-second worker deadline, oversized inputs, missing records or conflicting observations preserve every hold. The response fits 2048 bytes. Restored context grants no authority.

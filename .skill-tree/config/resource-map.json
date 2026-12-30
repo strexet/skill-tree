@@ -2194,6 +2194,7 @@
       "validate-document-rules.py": "common/scripts/validate-document-rules.py",
       "build-candidate.py": "common/scripts/build-candidate.py",
       "workflow-state.py": "common/scripts/workflow-state.py",
+      "director-state.py": "common/scripts/director-state.py",
       "whats-next.py": "common/scripts/whats-next.py"
     }
   }

@@ -5,6 +5,9 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import os
+import signal
+import stat
 import subprocess
 import sys
 
@@ -324,6 +327,223 @@ def _queue_view(store, *, run_id=None, orchestration_id=None, full=False, select
     return result
 
 
+# Keep the hook language independent of queue prose, paths and named actors.
+CONTEXT_LIMIT = 2048
+HOLD = 'HOLD. Context incomplete. Verify original records and preserve every hold.'
+ROLES = {'coordinator','owner','merger','external','executor','reviewer'}
+
+
+def compact_hold(director, row, rules, project, branch, runs):
+    scope = row['scope']
+    run_id = scope.get('run_id')
+    if run_id:
+        branch = (runs.get(run_id,{}).get('workspace') or {}).get('branch')
+    actor = row['responsibility']
+    if actor not in ('owner','coordinator','external'):
+        actor = 'unknown'
+    question = row['source']=='director-question'
+    bot = question and bool(scope.get('request_sha256'))
+    release = ('verify bot request, question and checked result digests' if bot else
+               'answer the current question before its deadline' if question else
+               'verify external evidence' if actor=='external' else
+               'reconcile prerequisite' if actor=='coordinator' else 'inspect original record')
+    current = True
+    if question:
+        try:
+            deadline = director.datetime.fromisoformat(row['deadline'])
+            current = (deadline.tzinfo is not None and deadline.utcoffset().total_seconds()==0
+                       and deadline>director.datetime.now(director.timezone.utc))
+        except (ValueError,TypeError,KeyError):
+            current = False
+        if not current:
+            release = 'deadline expired or unverified. Reconcile the original question'
+    excluded = set(row['excluded']) & ROLES
+    if bot:
+        excluded.add('merger')
+    if len(set(row['excluded']) - ROLES) > int(bot):
+        excluded.add('named actors')
+    eligible = []
+    if (current and branch and actor!='unknown' and row['eligible'] and actor not in excluded
+            and not set(row['eligible']).intersection(row['excluded'])
+            and scope.get('project',project)==project and scope.get('branch',branch)==branch):
+        # The bot grant lists actor IDs in coordinator, owner order. Never
+        # promote a fallback after the recorded reviewer loses eligibility.
+        candidates = [actor]
+        if bot and actor=='coordinator' and len(row['eligible'])==2:
+            candidates.append('owner')
+        eligible = director.restrict_actors(rules,project,branch,'answer' if question else 'resume',candidates)
+        if actor not in eligible or rules.get('status')=='current' and any(
+                name in compact_limits(rules,project,branch)['exclude'] for name in row['eligible']):
+            eligible = []
+    return (f'HOLD. Responsible {actor}. eligible {", ".join(eligible) or "none"}. '
+            f'excluded {", ".join(sorted(excluded)) or "unspecified"}. Release evidence requires {release}.')
+
+
+def compact_limits(rules, project, branch):
+    limits = rules['projects'].get(project,rules['defaults'])
+    branches = limits.get('branches',{})
+    if branches and not branch:
+        raise ValueError()
+    return branches.get(branch,limits)
+
+
+def compact_file(path, maximum=2**20):
+    if path.resolve()!=path:
+        raise ValueError()
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode) or info.st_size>maximum:
+        raise ValueError()
+    return info.st_dev,info.st_ino,info.st_ctime_ns,info.st_size
+
+
+def compact_profile(director, root):
+    relative = '.skill-tree/installation/profile.json'
+    if not compact_file(root/relative,4<<20):
+        if not compact_file(root/'.skill-tree/config/repository.json'):
+            raise ValueError()
+        return director._inspect_profile(root)
+    profile, digest = director._read(root,relative)
+    outputs = {row['name']:row['files'] for row in profile['destinations'].values()}
+    payload = dict(flavor=profile['flavor'],environment_id=profile['environment_id'],
+                   source_digests=profile['source_digests'],output_digests=outputs)
+    identity = workflow.digest((json.dumps(payload,ensure_ascii=False,indent=2,sort_keys=True)+'\n').encode())
+    if (profile['project_root']!=str(root) or profile['format']!='skill-tree-profile'
+            or profile['schema']!=1 or profile['identity']!=identity or not outputs):
+        raise ValueError()
+    for name in ('workflow-state.py','run-workspaces.py','director-state.py','whats-next.py'):
+        helper = Path(__file__).with_name(name)
+        if workflow.file_hash(helper)!=profile['source_digests']['common/scripts/'+name]:
+            raise ValueError()
+    return digest
+
+
+def compact_read(checkout, home=None, *, report_pause=False):
+    pause = None
+    route = 'Check the project route.'
+    try:
+        director = workflow.owned_module('compact_director',Path(__file__).with_name('director-state.py'))
+        ws = director.WS
+        checkout = Path(checkout).absolute()
+        if checkout.resolve(strict=True)!=checkout:
+            raise ValueError()
+        def discover(*roots):
+            return {p/director.DIRECTOR_HOME for base in roots for p in (base,*base.parents)
+                    if (p/director.DIRECTOR_HOME).exists() or (p/director.DIRECTOR_HOME).is_symlink()}
+        markers = discover(checkout)
+        if home or markers:
+            route = 'Open the Director menu and verify the selected project.'
+        common = director._checkout_common(checkout)
+        if not compact_file(common/'skill-tree-runtime.json'):
+            raise ValueError()
+        root = ws.canonical(checkout)
+        if root!=checkout:
+            ws.linked_registration(root,checkout)
+        directory = root/ws.PAUSE_HISTORY
+        if directory.exists():
+            latest = max(directory.glob('*.json'),default=None)
+            if latest:
+                compact_file(latest)
+        pause = ws.project_pause(root)
+        if report_pause and pause:
+            print("PAUSED",file=sys.stderr,flush=True)
+        markers |= discover(root)
+        if home or markers:
+            route = 'Open the Director menu and verify the selected project.'
+            home = Path(home).absolute() if home else next(iter(markers))
+            if markers and markers!={home}:
+                raise ValueError()
+        for name in ('.skill-tree/documents/future.md','.skill-tree/documents/future.json',
+                     '.skill-tree/history/task-outcomes.jsonl'):
+            compact_file(root/name,16<<20)
+        profile = compact_profile(director,root)
+        store = workflow.Store(root,route_queue=False,neutral=True)
+        text, stamp = workflow.force_process_snapshot(store)
+        state = store.load(text)
+        locator,repo,owner = director._inspect_git_owner(checkout)
+        queue = state['run_registry']['queue_id']
+        if not workflow.valid_id(queue,'Q') or queue!=locator['queue_id'] or owner['root']!=str(root):
+            raise ValueError()
+        def current_branch():
+            return ws.local_git_text(checkout,'symbolic-ref','--short','HEAD')
+        branch = current_branch()
+        project, rules = None,dict(status='absent')
+        lines = []
+        if home:
+            for name in (director.REGISTRY,director.BINDINGS,'workspace.json'):
+                compact_file(home/name)
+            service = director.DirectorRegistry(home)
+            registry,bindings,revision = service._load()
+            if bindings['queues'][queue]!=owner:
+                raise ValueError()
+            project, = [name for name,area in registry['areas'].items() if area['queue_id']==queue and
+                        area['scope']=='.' and name==area['id'] and area['repo_id']==repo
+                        and 'status' in area['allowed_effects']]
+            rules = director.owner_rules(home,[project])
+            if rules['status']=='current':
+                limits = compact_limits(rules,project,branch)
+                excluded = set(limits['exclude'])
+                if 'eligible' in limits:
+                    excluded.update(ROLES-set(limits['eligible']))
+                labels = sorted(excluded & ROLES) + (['named actors'] if excluded-ROLES else [])
+                lines.append('Current rules. prohibited '+(', '.join(limits['prohibit']) or 'none listed')+
+                             '. excluded '+(', '.join(labels) or 'none listed')+
+                             ('. Role allowlist applies.' if 'eligible' in limits else '.'))
+            elif rules['status']!='absent':
+                raise ValueError()
+            else:
+                lines.append('Optional owner rules absent.')
+        else:
+            route = 'Open Core What’s Next for the canonical project.'
+        lines.insert(0,'Canonical queue '+workflow.digest(queue.encode())[:12]+'.')
+        blockers = workflow.queue_blockers(state)
+        lines.extend(compact_hold(director,row,rules,project,branch,state['run_registry']['runs'])
+                     for row in blockers[:10])
+        if (markers!=discover(checkout,root) or len(blockers)>10 or workflow.file_hash(store.future)!=stamp['source_hash']
+                or workflow.file_hash(store.state)!=stamp['index_hash'] or ws.project_pause(root)!=pause
+                or profile!=compact_profile(director,root) or branch!=current_branch()
+                or director._inspect_git_owner(checkout)!=(locator,repo,owner)
+                or home and (service._load()[2]!=revision or director.owner_rules(home,[project])!=rules)):
+            raise ValueError()
+        result = '\n'.join(['PAUSED. Preserve project hold.' if pause else 'No open project pause observed.',
+                           route,*lines,'Advisory only. Preserve holds. No approval, dispatch, merge or release authority.'])
+        if len(result.encode())>=CONTEXT_LIMIT:
+            raise ValueError()
+        return result
+    except Exception:
+        return ('PAUSED. ' if pause else '')+HOLD+' '+route
+
+
+def compact_context(project, home=None, *, timeout=3):
+    argv = [sys.executable,'-I','-B','-S',str(Path(__file__).absolute()),str(project),'--compact-worker']
+    if home:
+        argv.extend(['--director-root',str(home)])
+    env = {k:v for k,v in os.environ.items() if k in ('PATH','SYSTEMROOT','LANG','TMPDIR')}
+    env.update(GIT_OPTIONAL_LOCKS='0',GIT_NO_LAZY_FETCH='1',GIT_ALLOW_PROTOCOL='',
+               GIT_CONFIG_GLOBAL=os.devnull,GIT_CONFIG_NOSYSTEM='1',GIT_TERMINAL_PROMPT='0')
+    try:
+        with subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                              env=env,start_new_session=True) as child:
+            try:
+                raw,_ = child.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired as error:
+                if os.name=='posix':
+                    try:
+                        os.killpg(child.pid,signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                else:
+                    child.kill()
+                return ('PAUSED. ' if b'PAUSED' in (error.stderr or b'') else '')+HOLD+' Worker timeout.'
+            if child.returncode==0 and 0<len(raw)<=CONTEXT_LIMIT:
+                return raw.decode().strip()
+    except (OSError,ValueError):
+        pass
+    return HOLD
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('project', type=Path)
@@ -331,7 +551,17 @@ def main(argv=None):
     parser.add_argument('--orchestration-id')
     parser.add_argument('--full', action='store_true')
     parser.add_argument('--task', help='Show an exact task ID or title even below the preview')
+    parser.add_argument('--director-root',type=Path)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--compact-context',action='store_true')
+    modes.add_argument('--compact-worker',action='store_true',help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.compact_context or args.compact_worker:
+        print(compact_read(args.project,args.director_root,report_pause=True) if args.compact_worker
+              else compact_context(args.project,args.director_root))
+        return 0
+    if args.director_root:
+        parser.error('Use --director-root with --compact-context')
     try:
         result = inspect(args.project.resolve(), run_id=args.run_id, orchestration_id=args.orchestration_id,
                          full=args.full, selected=args.task)
