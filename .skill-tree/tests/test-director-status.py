@@ -62,6 +62,33 @@ class DirectorStatusTests(unittest.TestCase):
                                    'local_base_authorization': 'Disposable Director status control authorizes local base.',
                                    'worktree': str(path)})
 
+    def test_reconcile_requires_explicit_route_evidence(self):
+        module = WF.owned_module('status_evidence', CORE/'common/scripts/director-workspace-audit.py')
+        rid = WF.identity('WR')
+        route = {'run_id': rid, 'audit_coverage': 'outside-director-assignment'}
+        area = dict(id='game', repo_id='a'*64, queue_id='queue', scope='.')
+        task = WF.identity('T')
+        spec = dict(id='start', area=area, child=dict(task_id=task), authority_ref='owner')
+        run = dict(id=rid, admitted_task_ids=[task], started_at=WF.now(), workspace=dict(base_branch='develop'))
+        claim = dict(selector={}, assignment_id='start', run_id=rid, plan_sha256='c'*64, authority_ref='owner',
+                     task_ids=[task], started_at=run['started_at'], target='develop', reference='private owner decision')
+        def check(data):
+            with patch.object(DIRECTOR, '_plan_helper') as planner:
+                planner.return_value.frozen.return_value = ({'assignments': [spec]}, 'c'*64)
+                return module.route_row(DIRECTOR, self.director, area, run, 'develop', route, data)['code']
+        for decision, result in [('authorized', 'authorized-direct'), ('exception', 'plan-exception'),
+                                 ('denied', 'unauthorized-start'), ('project-handoff', 'origin-unknown')]:
+            claim['decision'] = decision
+            data = {rid: dict(claim=claim, evidence_sha256=DIRECTOR._digest(claim))}
+            self.assertEqual(check(data), result)
+            with patch.dict(claim, run_id=WF.identity('WR')):
+                data[rid]['evidence_sha256'] = DIRECTOR._digest(claim)
+                self.assertEqual(check(data), 'origin-unknown')
+        self.assertEqual(check({}), 'origin-unknown')
+        self.assertEqual(check({rid: {'decision': 'denied'}}), 'origin-unknown')
+        route['audit_coverage'] = 'director-assignment'
+        self.assertEqual(check({}), 'verified-dispatch')
+
     def test_stalled_parent_requires_separate_proof_of_idle_work(self):
         parent = {'phase': 'running', 'director_run_id': WF.identity('DR'),
                   'assignments': {str(i): {'dispatches': {}} for i in range(6)},

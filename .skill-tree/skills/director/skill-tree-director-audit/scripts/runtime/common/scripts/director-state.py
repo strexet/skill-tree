@@ -1401,7 +1401,7 @@ class DirectorRegistry:
     def status(self, payload=None):
         """Project current areas and explicit assignment references without taking any writer lock."""
         payload = {} if payload is None else payload
-        _object(payload, set(), {'assignments', 'project_work', 'area_ids', 'activity'})
+        _object(payload, set(), {'assignments', 'project_work', 'area_ids', 'activity', 'reconcile'})
         activity = _activity_options(payload.get('activity', {}))
         requests = payload.get('assignments', [])
         _require(isinstance(requests, list), 'Assignments require an exact list')
@@ -1459,7 +1459,13 @@ class DirectorRegistry:
             if shared:
                 projection['overlapping_resource_assignments'] = shared
                 projection['prerequisites'].append('assignment-resource-overlap')
-        return {
+        extra = {}
+        if 'reconcile' in payload:
+            from types import SimpleNamespace
+            audit = WF.owned_module('project_audit', Path(__file__).with_name('director-workspace-audit.py'))
+            extra['reconciliation'] = audit.reconcile(SimpleNamespace(**globals()), self, registry,
+                                                       list(areas.values()), bindings, payload['reconcile'])
+        return {**extra,
             'schema': 1, 'director_id': registry['director_id'], 'registry_revision': registry['revision'],
             'areas': result_areas, 'assignments': projections, 'resource_holders': resources,
             'parents': self._parent_activity({**registry, 'areas': areas}, queues, activity),
@@ -1587,7 +1593,7 @@ class DirectorRegistry:
                 parent_id = parent['director_run_id']
                 if (parent['schema'] != 1 or not WF.valid_id(parent_id, 'DR') or path.stem != parent_id.lower()
                         or parent['director_id'] != registry['director_id']
-                        or parent['phase'] not in {'running', 'paused', 'cancelled'}):
+                        or parent['phase'] not in {'running', 'paused', 'cancelled', 'completed'}):
                     continue
                 matching = [(name, start) for name, state in parent['assignments'].items()
                             if (start := state['dispatches'].get('start', {})).get('status') == 'recorded'

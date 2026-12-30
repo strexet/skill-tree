@@ -2,6 +2,31 @@
 
 Director coordinates related Skill Tree areas from one Codex conversation. The parent workspace owns a project objective, exact cross-area assignments, assignment dependencies and a review record. Narrative owns canon, art owns approved references and models, Unity owns game implementation and tests, and an optional public area owns published material. The source maintenance area owns Skill Tree implementation tasks. Each area retains the applicable Skill Tree queue, authorizations, runtime bindings and acceptance rules.
 
+## Reconcile a project with Git and PR evidence
+
+Select exactly one whole project with status and audit access. Add the same optional `reconcile` block to status with `area_ids` or workspace audit with `project_ids`. The resulting `reconciliation` is separate from the documentation verdict. For example, the following status request explicitly authorizes one provider refresh.
+
+```json
+{
+  "area_ids": ["game"],
+  "reconcile": {
+    "repository": "example/game",
+    "target": "develop",
+    "since": "2026-12-24T00:00:00Z",
+    "until": "2026-12-30T00:00:00Z",
+    "provider_read": true,
+    "refresh": true,
+    "require_trailers": true
+  }
+}
+```
+
+The GitHub adapter reads the verified origin and checks the target around a maximum of five pages of 100 PRs. No request repeats on a timer. For offline comparison replace `refresh` with an authorized connector `snapshot`. Repeat the exact four scope fields and supply `complete`, `tip`, `observed_at` and `pulls`. Each pull carries a positive `number`, full `head`, `created_at`, `updated_at` and nullable `merged_at` and `merge` commit. The interval includes both ends. The snapshot must cover the end of the interval. Reconciliation compares the supplied observations and the local target, without inferring intermediate PR edits. Historical head or target changes need historical provider evidence.
+
+Coverage is limited to intervals under 93 days, 500 first-parent commits and 1,000 local publication records. Required task trailers apply to non-merge commits. A missing provider page, unavailable credentials, shallow history or a changed target leaves the verdict unknown. Inspect each discrepancy even when coverage is partial. An external commit does not prove a reviewed PR.
+
+Optional `routes` uses exact run IDs. Each entry supplies a `claim` and the corresponding Director digest `evidence_sha256`. Include the frozen plan `selector`, `plan_sha256`, `assignment_id`, `authority_ref`, `run_id`, ordered `task_ids`, `started_at`, `target`, private owner evidence `reference` and `decision` of `authorized`, `denied` or `exception`. The report identifies caller-supplied evidence separately from verified dispatch. The report confers no authority. A project handoff alone leaves origin unknown. No reconciliation changes refs, publications, assignments or queues.
+
 ## Observe parent progress
 
 Workspace status includes `parents` for frozen assignments within the selected status and audit areas. Parent discovery precedes the twenty-row child limit. Use a row's `audit` object to inspect the parent timeline, including when no child was dispatched.
