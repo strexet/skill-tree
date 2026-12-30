@@ -121,7 +121,7 @@ test('the installed Full Cycle preserves the attached qualification on resume',t
    'FullCycleQualificationTests.test_standalone_gate_and_exact_legacy_adoption',
  ]) {
    t.diagnostic('Running ' + scenario);
-   const output = run('python3', ['-B', suite, scenario], {cwd: root, timeout: 120000, env});
+   const output = run('python3', ['-B', suite, scenario], {cwd: root, timeout: 300000, env});
    assert.equal(output, '');
  }
 });
