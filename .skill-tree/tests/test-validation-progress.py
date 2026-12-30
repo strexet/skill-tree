@@ -217,7 +217,7 @@ class ValidationProgressTests(unittest.TestCase):
         self.assertIn('execution deadline',result['next_action'])
         self.assertNotIn('Repair',result['next_action'])
         self.assertEqual(evidence['path'],'.skill-tree/artifacts/check-runner-diagnostics/'+result['attempt_id'].lower()+'.json')
-        path=self.store.root/evidence['path']
+        path=self.store.source_root/evidence['path']
         raw=path.read_bytes()
         self.assertEqual(wf.digest(raw),evidence['sha256'])
         report=json.loads(raw)
@@ -323,15 +323,15 @@ class ValidationProgressTests(unittest.TestCase):
             result=wf.run_check(self.store,request)
         self.assertEqual(result['status'],'reconciliation-required')
         self.assertNotIn('deadline_diagnostic_error',result)
-        path=self.store.root/('.skill-tree/artifacts/check-runner-diagnostics/'+result['attempt_id'].lower()+'.json')
+        path=self.store.source_root/('.skill-tree/artifacts/check-runner-diagnostics/'+result['attempt_id'].lower()+'.json')
         self.assertTrue(result['deadline_expired'])
-        self.assertEqual(result['deadline_diagnostic'],{'path':str(path.relative_to(self.store.root)),
+        self.assertEqual(result['deadline_diagnostic'],{'path':str(path.relative_to(self.store.source_root)),
                                                         'sha256':wf.digest(path.read_bytes())})
         report=json.loads(path.read_bytes())
         self.assertEqual(report['origin']['attempt_id'],result['attempt_id'])
         self.assertTrue(report['output'].startswith('late deadline marker\n'))
         _,receipt=self.reconcile_fixture_deadline(tid,{**result,'observation':{
-            'deadline_diagnostic':{'path':str(path.relative_to(self.store.root)),'sha256':wf.digest(path.read_bytes())}}})
+            'deadline_diagnostic':{'path':str(path.relative_to(self.store.source_root)),'sha256':wf.digest(path.read_bytes())}}})
         self.assertEqual(receipt['deadline_diagnostic']['sha256'],wf.digest(path.read_bytes()))
 
     def test_timed_out_attempt_cannot_recover_a_retained_result(self):

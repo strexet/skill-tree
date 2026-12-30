@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "9c7a29e8ab59aeb748b6b7706db70a8d4fc16e3f4d94c38f0d58f5744baa2f84",
+  "identity": "3a09fcb54110ddac573e141482816cf8d57089e44829756e0846622f81654f01",
   "operation": "skill-tree-3d-references",
   "operations": {
     "skill-tree-2d": {
@@ -3855,9 +3855,9 @@
     "references/pending-task-intake.md": "27690de0cad782bb71ba1a42d8d4e470cfa5644de545ccda82fc605e2870fd17",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "da3967122c1bdd1ab421e8b8fcbe076f8520e1960e40840b7dece5ca652e327a",
-    "references/run-workspaces.md": "ec566621f77a7d5f6ecc4f9aca14400efe2e256bfff6b738cb86bdd90513a2c8",
+    "references/run-workspaces.md": "3ee3986e590f549e562f413a4979bb09f03bb986f4f40037cff676e1bf2fcb4b",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",
-    "references/workflow-metadata.md": "e7bd66217a15b9410c58b50e375e4010d973089a8766c79b6ab95dfe8b12462b",
+    "references/workflow-metadata.md": "ee920470b26480ea380199a9cbbb69289a2959106854b0a89a1d0df019d065ba",
     "scripts/2d-animation.py": "0dbcac1bbe6c33a9fce397d42058be86f8e28bc2af7b58b012256dec4f73bf86",
     "scripts/2d-art-review.py": "28579971c4c97b5d33e31d9e2bb5ccf524a4894408d2eaff4a0ad119c6922f57",
     "scripts/2d-brief.py": "96f5f22c63311594e4ce9e83ad70f6861470ca2d487f05536cb8a3b7170fb3be",
@@ -3904,10 +3904,10 @@
     "scripts/plugin-registry.js": "7aefa14eab27e35d9687842e1d2ed0b2b5fc52c8dad4ccb1c0c6fa71ecdf7005",
     "scripts/plugin-runtime.js": "62caaa416cb4f375fef45edb71c1cbe3b2f9c0acb734a95e0b9099470cf6c8a5",
     "scripts/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
-    "scripts/run-workspaces.py": "7bff895ce4503610a701f26fc2ba6846af8a698d254af6c15fed7b7dbfb2ded3",
+    "scripts/run-workspaces.py": "2606687dec08f196a5f45a33a84e69a802624a28e86fdf28e481d763e1d72313",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
-    "scripts/workflow-state.py": "0b296ea01a8564f5f1446f24482478f258b76f1ad91b6e4993eeeb5b3c13b9e7"
+    "scripts/workflow-state.py": "0b8dedf6b6ed42f8648c5b16a37ef4784b2f6ce127516011aedf9554a2e0efd3"
   },
   "packages": {},
   "parameter_defaults": {},

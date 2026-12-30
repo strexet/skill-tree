@@ -88,8 +88,12 @@ class Client(unittest.TestCase):
         argv = [sys.executable, '-I', '-B', self.cli, op, '--project', self.root]
         if review:
             argv += ['--reviewed', review]
-        result = subprocess.run(argv, input=json.dumps(data), text=True, env=self.env, cwd=self.root,
-                                capture_output=True, timeout=14)
+        timeout = getattr(self, 'apply_timeout', 14) if op == 'apply' else 14
+        try:
+            result = subprocess.run(argv, input=json.dumps(data), text=True, env=self.env, cwd=self.root,
+                                    capture_output=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self.fail(f'Claude fixture {op} timed out after {timeout}s')
         self.assertEqual(result.returncode, 2 if error else 0, (result.stderr + result.stdout)[:380])
         self.assertEqual(result.stderr, '')
         self.assertNotIn('diagnostic-must-not-leak', result.stdout)

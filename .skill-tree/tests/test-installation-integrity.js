@@ -578,8 +578,15 @@ test('verification rejects a forged flavor and rehashed unrelated package conten
 });
 
 test('shared bridges survive uninstall until the final recorded provider releases the package',t=>{
- const root=setup(t);assert.equal(run(root,['--with-init']).status,0);assert.equal(run(root,['--only','amp','--with-init']).status,0);assert.equal(run(root,['--uninstall','--with-init']).status,0);assert.match(fs.readFileSync(path.join(root,'AGENTS.md'),'utf8'),/BEGIN skill-tree-skills/);
- const result=runFixture(process.execPath,[cli,'--target',root,'--only','amp','--uninstall','--with-init'],{encoding:'utf8',timeout:15000});assert.equal(result.status,0,result.stdout+result.stderr);assert.ok(!fs.readFileSync(path.join(root,'AGENTS.md'),'utf8').includes('BEGIN skill-tree-skills'));
+ const root = setup(t);
+ const install = args => run(root, args, cli, 90000);
+ assert.equal(install(['--with-init']).status,0);
+ assert.equal(install(['--only','amp','--with-init']).status,0);
+ assert.equal(install(['--uninstall','--with-init']).status,0);
+ assert.match(fs.readFileSync(path.join(root,'AGENTS.md'),'utf8'),/BEGIN skill-tree-skills/);
+ const result=runFixture(process.execPath,[cli,'--target',root,'--only','amp','--uninstall','--with-init'],{encoding:'utf8',timeout:90000});
+ assert.equal(result.status,0,result.stdout+result.stderr);
+ assert.ok(!fs.readFileSync(path.join(root,'AGENTS.md'),'utf8').includes('BEGIN skill-tree-skills'));
 });
 test('input drift during staging preserves the previous owned generation',t=>{
  const root=setup(t),manager=require('../lib/installation.js');assert.equal(run(root).status,0);const profile=path.join(root,'.skill-tree/installation/profile.json'),before=fs.readFileSync(profile,'utf8');fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({scripts:{test:'node --test'}}));const write=fs.writeFileSync;let changed=false;

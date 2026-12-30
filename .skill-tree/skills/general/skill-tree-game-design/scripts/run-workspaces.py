@@ -1662,7 +1662,7 @@ def registered_worktrees(root):
     return registrations
 
 
-def cleanup_checkout(root, registry, run, original):
+def registered_controller_checkout(root, registry, run, original=None):
     locator, owner, origin, registration = cleanup_worktree_owner(root,registry,run)
     move = verified_move_chain(run,owner)
     current_path_sha = locator_path_sha256(origin)
@@ -1702,7 +1702,12 @@ def cleanup_checkout(root, registry, run, original):
         raise RunError('The original Git worktree ownership marker is unavailable or changed')
     if any(field == b'locked' or field.startswith(b'locked ') for field in registrations[path]):
         raise RunError('The selected Git worktree is locked')
-    if Path.cwd().resolve().is_relative_to(path):
+    return path
+
+
+def cleanup_checkout(root, registry, run, original):
+    path = registered_controller_checkout(root, registry, run, original)
+    if path is not None and Path.cwd().resolve().is_relative_to(path):
         raise RunError('Retry cleanup from outside the selected worktree')
     return path
 
