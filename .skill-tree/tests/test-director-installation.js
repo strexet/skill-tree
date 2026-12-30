@@ -157,8 +157,18 @@ test('Director lists the exact closure, dry-run is byte-neutral, and the owned p
     { cwd: unrelated }))).owner_rules;
   assert.equal(observe().status, 'absent');
   const source = write(selected, rule, '{"schema":1,"style":"detailed"}');
+  const decision = 'skill-tree-director-decide';
+  const decisionRoot = path.join(unrelated,decision);
+  fs.cpSync(path.join(project, AGENTS, decision),decisionRoot,{recursive:true});
+  const questions = () => JSON.parse(pass(spawn(PYTHON,
+    ['-B',path.join(decisionRoot,'scripts/director-entry.py'),'questions',selected],{cwd:unrelated})));
   const snapshot = installation.treeHash(directory, 'selected');
   assert.equal(observe().style, 'detailed');
+  const result = questions();
+  assert.equal(result.style,'detailed');
+  assert.equal(result.owner_count,0);
+  assert.deepEqual(result.questions,[]);
+  assert.deepEqual(questions(),result);
   assert.equal(installation.treeHash(directory, 'selected'), snapshot);
   fs.unlinkSync(source);
   fs.symlinkSync(path.join(unrelated, rule), source);

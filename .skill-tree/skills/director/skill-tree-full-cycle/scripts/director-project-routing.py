@@ -19,7 +19,7 @@ CORE_TASK_ROUTES = {
 }
 DIRECTOR_ROUTES = {
     'skill-tree-director-audit': ('workspace-audit', 'audit'),
-    'skill-tree-director-decide': ('run-status', None),
+    'skill-tree-director-decide': ('questions', 'status'),
     'skill-tree-director-install': ('preview', None),
     'skill-tree-director-intake': ('objective-preview', 'intake'),
     'skill-tree-director-plan': ('plan-preview', 'preview'),
@@ -737,6 +737,8 @@ def _preview(D, root, workspace, settings, profile, products, request):
         summary.update(execution='director', entry=package_entry(D, root, settings, profile, skill), command=command)
         if command == 'objective-preview':
             summary.update(intake_guidance())
+        if command=='questions' and chosen is None:
+            return dict(summary,status='preview',input={},limitations=[])
         if operation == 'workspace-status':
             D._require(chosen is None, 'Use status to select an exact project')
         workspace_scope = (command in {'workspace-audit', 'project-menu', 'project-preview'} or
@@ -751,7 +753,9 @@ def _preview(D, root, workspace, settings, profile, products, request):
         if denied:
             return {**summary, 'project':project, 'status':'prerequisite',
                     'limitations':[f'director-{effect}-not-authorized']}
-        if command == 'status':
+        if command=='questions':
+            summary['input'] = {'area_ids':[project['id']]}
+        elif command == 'status':
             summary['input'] = {'area_ids':[project['id']], 'project_work':{'area_id':project['id']}}
         elif command == 'workspace-audit':
             summary['input'] = {'project_ids':[project['id']]}

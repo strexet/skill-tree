@@ -413,7 +413,7 @@
     "sections": [
       {
         "id": "operation",
-        "text": "Use scripts/director-entry.py decide-open with the exact child run, recipient, options and blocked action. Resolve verified facts and approved defaults internally. Director product decisions use Manual mode. Use decide-answer only for an actual matching owner response. Preserve original attempts and matching child checkpoints after waits. Read the [Director contract](references/director-workflow.md)."
+        "text": "Use scripts/director-entry.py questions for read-only owner questions and pending confirmations. Use scripts/director-entry.py decide-open with the exact child run, recipient, options and blocked action. Resolve verified facts and approved defaults internally. Director product decisions use Manual mode. Use decide-answer with disposition propose for a coordinator recommendation awaiting confirmation. Only an actual matching owner response can answer an owner question. Preserve original attempts and matching child checkpoints after waits. Read the [Director contract](references/director-workflow.md)."
       }
     ]
   },

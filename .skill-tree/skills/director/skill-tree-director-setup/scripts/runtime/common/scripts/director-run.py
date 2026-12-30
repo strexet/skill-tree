@@ -2980,17 +2980,162 @@ class DirectorRun:
                     responsibility=role, eligible=actors, excluded=excluded, release_condition=requirement,
                     deadline=question['deadline'], next_action='Check the bot request' if coordinator else 'Request the addressed decision')
 
-    def open_question(self, payload):
-        fields = {'assignment_id', 'question_id', 'attempt_id', 'child_run_id', 'task_id', 'start_receipt_sha256',
+    @staticmethod
+    def _question_fields():
+        return {'assignment_id', 'question_id', 'attempt_id', 'child_run_id', 'task_id', 'start_receipt_sha256',
                   'recipient', 'requester', 'key', 'options', 'recommendation', 'affected_areas', 'blocked_action', 'deadline'}
+
+    def _verify_question(self, state, spec, question):
+        fields = self._question_fields() | ({'issue','sources','costs','bot_request_sha256'} & question.keys())
+        content = {key:question[key] for key in fields}
+        D._require(content['assignment_id']==spec['id'] and question['authority_ref']==spec['authority_ref']
+                   and question['question_sha256']==D._digest(dict(content,authority_ref=spec['authority_ref'],
+                            director_run_id=state['director_run_id'],plan_sha256=state['plan_sha256'])),
+                   'Restore the original question content')
+        if 'proposal' in question:
+            D._require(any(row.get('event')=='question-proposed' and row.get('question_id')==question['question_id']
+                           and row.get('attempt_id')==question['attempt_id']
+                           and row.get('proposal_sha256')==D._digest(question['proposal']) for row in state['timeline']),
+                       'Verify the recorded proposal')
+
+    def questions(self, payload):
+        """Project existing decisions without starting or recovering an effect."""
+        D._object(payload,set(),{'director_run_id','area_ids'})
+        registry,_,revision = self.registry._load()
+        D._require(registry,'Register Director areas before reading questions')
+        visible = {key for key,area in registry['areas'].items() if 'status' in area['allowed_effects']}
+        if 'area_ids' in payload:
+            chosen = set(D._tokens(payload['area_ids'],'Question areas'))
+            D._require(chosen<=visible,'Select status-enabled areas')
+            visible = chosen
+        rules = D.owner_rules(self.registry.root,sorted(visible))
+        style = rules.get('style','standard')
+        scope = self.registry.root
+        if 'director_run_id' in payload:
+            files = [D._safe_path(scope,run_path(payload['director_run_id']))]
+        else:
+            files = sorted(D._safe_path(scope,DIRECTORY.rstrip('/')).glob('dr-*.json'))
+        rows, resolved, gaps = [],{},0
+        now = datetime.now(timezone.utc)
+        for file in files:
+            try:
+                rid = file.stem.upper()[:3]+file.stem[3:]
+                _,state,sha = self._load(rid)
+                D._require(state['director_id']==registry['director_id'],'Director identity changed')
+                if state['phase'] not in ('running','paused'):
+                    continue
+                plan = self._plan_for(state)
+                specs = {spec['id']:spec for spec in plan['assignments']}
+                staged, delivered = [],[]
+                for name,assignment in state['assignments'].items():
+                    spec = specs[name]
+                    project = spec['area']['id']
+                    if project not in visible:
+                        continue
+                    area = registry['areas'][project]
+                    D._require(all(area[key]==spec['area'][key] for key in ('queue_id','repo_id','scope')),
+                               'Verify the original question area')
+                    for qid,question in assignment['questions'].items():
+                        self._verify_question(state,spec,question)
+                        D._require(question['question_id']==qid,'Verify the original question')
+                        if not set(question['affected_areas'])<=visible:
+                            gaps+=1
+                            continue
+                        if question['phase']=='delivered':
+                            D._require(question['delivery']['answer']==question['answer'],'Verify delivered answer')
+                            delivered.append(question['answer']['origin'])
+                            continue
+                        status = 'unavailable'
+                        try:
+                            self.current_plan(plan)
+                            root = self._area_for_run(state,spec)
+                            ctx = self._question_context(state,spec,question)
+                            observed = self._question_call(root,ctx,'director-question-observe')
+                            D._require(observed['hold'] and observed['hold']==question['hold'],'Question hold changed')
+                            if question['phase']=='answer-recorded':
+                                if observed['waiting'] and not observed['release']:
+                                    status = 'awaiting-delivery'
+                                elif not observed['waiting'] and (observed['release'] or {}).get('answer')==question['answer']:
+                                    status = 'awaiting-acknowledgement'
+                            elif question['phase']=='waiting' and observed['waiting'] and not observed['release']:
+                                if state['phase']=='running':
+                                    self._question_call(root,ctx,'director-question-check')
+                                blocker = self._question_blocker(state,spec,question,root)
+                                D._require(all(question['blocker'][k]==v for k,v in blocker.items()),
+                                           'Refresh the blocker evidence')
+                                if now>=_deadline(question['deadline']):
+                                    status = 'expired'
+                                elif state['phase']=='paused':
+                                    status = 'paused'
+                                elif question.get('default') and self.verify_pin(question['default']['pin']):
+                                    status = 'approved-default'
+                                elif blocker['responsibility']!='owner':
+                                    status = 'coordinator-check'
+                                elif question.get('proposal'):
+                                    status = 'pending-confirmation'
+                                else:
+                                    status = 'open'
+                        except (ValueError,TypeError,KeyError,OSError,TimeoutExpired):
+                            status = 'unavailable'
+                        if status=='unavailable':
+                            gaps+=1
+                        staged.append(QUESTIONS.detail(state,name,project,question,sha,status,style))
+                _same_guard(self._load(rid)[2],sha)
+                rows.extend(staged)
+                for origin in delivered:
+                    resolved[origin] = resolved.get(origin,0)+1
+            except (ValueError,TypeError,KeyError,OSError,TimeoutExpired):
+                gaps+=1
+        D._require(self.registry._load()[2]==revision,'Refresh the changed question registry')
+        return dict(questions=rows,owner_count=sum(row['owner_action'] for row in rows),resolved=resolved,
+                    coverage='partial' if gaps else 'current',unavailable=gaps,style=style,rules=rules['status'])
+
+    def _propose(self, state, spec, question, root, payload, sha):
+        name = spec['id']
+        actor = payload['coordinator']
+        D._require(actor['actor']==state['director_id'] and actor['actor']!=question['recipient']
+                   and 'bot_request_sha256' not in question and not question.get('default')
+                   and 'check_evidence' not in payload and question['phase']=='waiting' and state['phase']=='running'
+                   and payload['choice'] in self._option_ids(question['options']),
+                   'Propose one option for a waiting owner decision as the original coordinator')
+        _check_before_deadline(question)
+        proposal = dict(choice=payload['choice'],actor=actor['actor'],reference=actor['reference'],
+                        request_sha256=D._digest(payload))
+        if question.get('proposal'):
+            D._require(question['proposal']==proposal,'Review the existing pending confirmation')
+            return dict(status='pending-confirmation',proposal=proposal,run_sha256=sha)
+        _same_guard(sha,payload['expected_run_sha256'])
+        ctx = self._question_context(state,spec,question)
+        self._question_call(root,ctx,'director-question-check')
+        with self.store.lock(local_delivery=dict(kind='director-question-proposal',sha256=D._digest(proposal))):
+            rel,state,current = self._load(state['director_run_id'])
+            _same_guard(current,sha)
+            q = state['assignments'][name]['questions'][question['question_id']]
+            _check_before_deadline(q)
+            self._question_call(root,ctx,'director-question-check')
+            q['proposal'] = proposal
+            _question_event(state,'question-proposed',name,q,proposal_sha256=D._digest(proposal))
+            return dict(status='pending-confirmation',proposal=proposal,run_sha256=self._write(rel,state,sha))
+
+    def open_question(self, payload):
+        fields = self._question_fields()
         if 'bot_request_sha256' in payload:
             fields.add('bot_request_sha256')
             D._require(D._sha(payload['bot_request_sha256']), 'Provide the exact bot request')
+        fields.update({'issue','sources','costs'} & payload.keys())
         D._object(payload, GUARD | fields)
         question = {key: payload[key] for key in fields}
         for key, kind in (('question_id', 'DQ'), ('attempt_id', 'DA'), ('child_run_id', 'WR'), ('task_id', 'T')):
             D._require(D.WF.valid_id(question[key], kind), 'Use the exact question, attempt and child identities')
         option_ids = self._option_ids(question['options'])
+        def valid(value):
+            return isinstance(value,str) and value.strip() and len(value)<=512
+        sources = question.get('sources',[])
+        costs = question.get('costs',{})
+        D._require(('issue' not in question or valid(question['issue']))
+                   and isinstance(sources,list) and len(sources)<=16 and all(valid(value) for value in sources)
+                   and isinstance(costs,dict) and costs.keys()<=option_ids and all(valid(value) for value in costs.values()),
+                   'Use short question references and known option costs')
         D._require(question['recommendation'] in option_ids and all(D._token(question[key]) for key in ('recipient', 'requester', 'key'))
                    and D._sha(question['start_receipt_sha256']) and isinstance(question['blocked_action'], str)
                    and question['blocked_action'].strip(), 'Question requires options, recommendation and exact scope')
@@ -3090,6 +3235,9 @@ class DirectorRun:
         D._require(question is not None and all(question[key] == payload[key] for key in
                    ('question_sha256', 'attempt_id', 'child_run_id')),
                    'Use the exact original question, attempt and child run')
+        self._verify_question(state,spec,question)
+        if actor_type=='coordinator' and payload['disposition']=='propose':
+            return self._propose(state,spec,question,root,payload,sha)
         if actor_type == 'owner':
             D._require(owner['actor'] == question['recipient'] == state['owner']['actor'],
                        'Answer did not come from the addressed owner recipient')
@@ -3221,6 +3369,8 @@ def run(registry, planner, command, payload, *, compact_receipts=None):
         child = D.WF.Store(Path(payload['checkout']), neutral=True)
         target = _managed_target(child.root, payload.get('target_branch'))
         return engine.managed_selection(child, payload['queue_id'], target, payload.get('task_ids'))
+    if command == 'questions':
+        return engine.questions(payload)
     if command == 'run-status':
         return engine.status(payload, compact_receipts=compact_receipts)
     methods = {'update-reconcile': engine.reconcile_completed, 'run-start': engine.start, 'run-dispatch': engine.dispatch, 'run-release-child': engine.release_child,

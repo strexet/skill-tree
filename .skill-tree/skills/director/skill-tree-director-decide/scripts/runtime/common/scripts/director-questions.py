@@ -232,3 +232,30 @@ def handle(store, command, payload, *, verify_parent=None):
         wf.validate_run(run)
         store.save(text, state, {relative: wf.dump(evidence)}, update_navigation=False)
         return evidence
+
+
+def detail(state, name, project, question, sha, status, style):
+    blocker = question.get('blocker',{})
+    options = [dict(option,cost=question.get('costs',{}).get(option['id'],'unknown'))
+               for option in question['options']]
+    labels = ('question_id','question_sha256','attempt_id','child_run_id','task_id','recipient','requester',
+              'key','affected_areas','deadline','blocked_action','recommendation')
+    result = {key:question[key] for key in labels}
+    result.update(director_run_id=state['director_run_id'],assignment_id=name,project=project,
+                  state=status,issue=question.get('issue',question['blocked_action']),options=options,
+                  sources=dict(references=question.get('sources',[]),start=question['start_receipt_sha256'],
+                               hold=(question.get('hold') or {}).get('receipt_sha256')),
+                  responsibility=blocker.get('responsibility','unknown'),eligible=blocker.get('eligible',[]),
+                  release_condition=blocker.get('release_condition','unknown'),expected_run_sha256=sha,
+                  owner_action=status in ('open','pending-confirmation'))
+    if question.get('proposal'):
+        result['proposal'] = question['proposal']
+    if question.get('answer'):
+        result['answer'] = question['answer']
+    if status=='approved-default':
+        result['approved_choice'] = question['default']['choice']
+    if style!='compact':
+        result.update(authority_ref=question['authority_ref'],first_observed=blocker.get('first_observed'))
+    if style=='detailed':
+        result.update(plan_sha256=state['plan_sha256'],blocker=blocker)
+    return result

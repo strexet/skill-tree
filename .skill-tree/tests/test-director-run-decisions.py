@@ -615,6 +615,57 @@ module.handle(store, 'director-question-check', json.loads(Path(request).read_te
                          [('run-started', 'running'), ('run-paused', 'paused'), ('run-resumed', 'running'),
                           ('run-cancelled', 'cancelled')])
 
+    def questions(self, **payload):
+        area = dict(self.plan['assignments'][0]['area'],allowed_effects=['status'])
+        registry = dict(director_id='pilot',areas=dict(art=area))
+        with patch.object(self.registry,'_load',return_value=(registry,None,{})):
+            return self.run.questions(payload)
+
+    def test_questions_preserve_paused_holds(self):
+        self.start_child()
+        q = self.ask()
+        self.run.lifecycle('run-pause',dict(director_run_id=self.parent_id,expected_run_sha256=q['run_sha256']))
+        checkpoint = self.child_checkpoint()
+        report = self.questions()
+        self.assertEqual(report['questions'][0]['state'],'paused')
+        self.assertEqual(report['owner_count'],0)
+        self.assertEqual(checkpoint,self.child_checkpoint())
+
+    def test_questions_proposal_is_not_a_release_and_reads_do_not_write(self):
+        self.start_child()
+        q = self.ask(issue='Choose the grip',sources=['art-reference'],
+                     costs={'hand':'one day'})['question']
+        before = self.child_checkpoint()
+        opened = self.questions()['questions'][0]
+        self.assertEqual(opened['state'],'open')
+        self.assertEqual(opened['options'][1]['cost'],'unknown')
+        self.assertEqual(opened['eligible'],['petr'])
+        request = self.response(q,disposition='propose')
+        del request['owner']
+        request['coordinator'] = dict(actor='pilot',reference='estimate')
+        with self.assertRaises(ValueError):
+            self.run.answer(dict(request,coordinator=dict(actor='another',reference='estimate')))
+        proposal = self.run.answer(request)
+        self.assertEqual(proposal,self.run.answer(request))
+        self.assertEqual(before,self.child_checkpoint())
+        with self.assertRaises(ValueError):
+            self.run.answer(dict(request,choice='belt'))
+        path = self.registry.root/RUN.run_path(self.parent_id)
+        original = (path.read_bytes(),self.child().state.read_bytes())
+        payload = dict(director_run_id=self.parent_id)
+        details = self.questions(**payload)
+        self.assertEqual(details,self.questions(**payload))
+        self.assertEqual(original,(path.read_bytes(),self.child().state.read_bytes()))
+        self.assertEqual(details['owner_count'],1)
+        self.assertEqual(details['questions'][0]['state'],'pending-confirmation')
+        self.assertEqual(details['questions'][0]['proposal']['choice'],'hand')
+        self.assertIsNotNone(self.child_checkpoint()['stop_reason'])
+        self.run.answer(self.response(q,choice='belt'))
+        answer = self.questions()
+        self.assertEqual(answer['owner_count'],0)
+        self.assertEqual(answer['questions'],[])
+        self.assertEqual(answer['resolved'],{'owner':1})
+
     def test_approved_default_uses_exact_fact_and_no_owner_question(self):
         pin = {'area_id': 'art', 'record_id': 'approved-grip', 'revision': 'r1',
                'sha256': 'a' * 64, 'role': 'attachment', 'status': 'verified'}
@@ -628,6 +679,8 @@ module.handle(store, 'director-question-check', json.loads(Path(request).read_te
         response = self.ask()
         self.assertEqual(response['status'], 'delivered')
         self.assertEqual(response['delivery']['answer']['origin'], 'approved-default')
+        self.assertEqual(self.questions()['resolved'],{'approved-default':1})
+        self.assertEqual(self.questions()['owner_count'],0)
         self.assertEqual(response['delivery']['child_run_id'], self.child_run)
         self.assertIsNone(self.child_checkpoint()['stop_reason'])
 
@@ -638,6 +691,8 @@ module.handle(store, 'director-question-check', json.loads(Path(request).read_te
         with patch.object(RUN, 'datetime') as clock:
             clock.now.return_value = datetime(2100, 1, 1, tzinfo=timezone.utc)
             clock.fromisoformat.side_effect = datetime.fromisoformat
+            self.assertEqual(self.questions()['questions'][0]['state'],'expired')
+            self.assertEqual(self.questions()['owner_count'],0)
             with self.assertRaisesRegex(ValueError, 'expired'):
                 self.run.answer(self.response(question))
         self.assertEqual(self.child_checkpoint(), real_checkpoint)
@@ -656,6 +711,9 @@ module.handle(store, 'director-question-check', json.loads(Path(request).read_te
             with self.assertRaisesRegex(ConnectionError, 'Lost reply'):
                 self.run.answer(response)
         child_before_replay = self.child_checkpoint()
+        observed = self.questions()
+        self.assertEqual(observed['owner_count'],0)
+        self.assertEqual(observed['questions'][0]['state'],'awaiting-acknowledgement')
         result = self.run.answer(response)
         self.assertEqual(result['delivery']['child_run_id'], self.child_run)
         self.assertEqual(child_before_replay, self.child_checkpoint())

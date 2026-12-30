@@ -2062,7 +2062,7 @@ def _overlap(first, second):
 
 PARENT_EVENTS = {'run-started', 'run-paused', 'run-resumed', 'run-cancelled', 'workers-changed',
               'implement-all-frontier', 'child-released', 'dispatch-prepared', 'dispatch-invoking',
-              'dispatch-recorded', 'dispatch-failed', 'question-prepared', 'question-held', 'answer-recorded',
+              'dispatch-recorded', 'dispatch-failed', 'question-prepared', 'question-held', 'question-proposed', 'answer-recorded',
               'answer-delivered', 'question-failed', 'assignment-completed', 'queue-effects-completed',
               'batch-queue-effects-completed', 'batch-run-completed', 'run-completed'}
 PARENT_EVENTS.update('supervision-' + name for name in (
@@ -2677,7 +2677,7 @@ def _claude_guard_decision(service, project_id, guard_binding):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=sorted({'claude-guard-settings', 'claude-guard-pretool', 'project-menu', 'project-route', 'project-capture-error', 'project-storage-prepare', 'project-storage-verify', 'project-init', 'project-preview', 'project-setup', 'project-remove', 'setup-preview', 'setup-apply', 'setup-bootstrap', 'setup-status', 'rebind-preview', 'rebind', 'status', 'dispatch-intent'} | OBJECTIVE_COMMANDS | PLAN_COMMANDS | RUN_COMMANDS
-        | {'profile-refresh-preview','profile-refresh-apply','receipt-read'}))
+        | {'profile-refresh-preview','profile-refresh-apply','receipt-read','questions'}))
     parser.add_argument('root', type=Path)
     parser.add_argument('--input', type=Path)
     parser.add_argument('--project-id')
@@ -2735,6 +2735,8 @@ def dispatch_cli(args, payload=None):
         elif args.command in PLAN_COMMANDS:
             _require(args.input is not None, '--input is required for Director plan operations')
             result = _plan_helper(director).run(args.command, payload)
+        elif args.command == 'questions':
+            result = _run_helper(director,'questions',{} if payload is None else payload)
         elif args.command in RUN_COMMANDS:
             _require(args.input is not None, '--input is required for Director run and decision operations')
             if args.compact_receipts is None:
