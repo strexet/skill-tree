@@ -470,7 +470,8 @@ def preview(D, root, workspace, settings, profile, products, request):
     target = result.get('target_branch')
     grant = checkpoint = None
     mode = 'ready' if ids else 'fresh'
-    ready_scope = (result.get('full_cycle') or {}).get('start', {}).get('ready_scope')
+    cycle = result.get('full_cycle') or {}
+    ready_scope = cycle.get('ready_scope') or cycle.get('start',{}).get('ready_scope')
     source = review.get('original_request')
     remaining = list(ids)
     if mode == 'ready':
@@ -732,6 +733,16 @@ def _preview(D, root, workspace, settings, profile, products, request):
                 launch = cycle['start']
                 launch['director_ready'] = D.WF.ready_director_route(Path(root),project['id'],launch['ready_scope'])
             result.update(ready_summary(cycle), full_cycle=cycle, delivery_requires='explicit-owner-pr-grant')
+            if mode=='director' and cycle['mode']=='all':
+                store = D.WF.Store(Path(project['checkout']),route_queue=False,neutral=True)
+                group = D.WF.ready_group(store,project,selection['task_ids'],cycle['target_branch'])
+                D._require(group['core_scope']==cycle['start']['ready_scope'],'Refresh the original Ready group')
+                cycle.pop('start')
+                cycle['ready_scope'] = group['ready_scope']
+                result.update(execution='director-assignment',delivery_requires='frozen-assignment-grant',
+                              director_assignment=dict(area_id=project['id'],role=project['role'],capability='core-task',
+                                  workspace='recorded-worktree',effects=['launch'],target_branch=cycle['target_branch'],
+                                  write_paths=group['write_paths'],resources=group['resources'],child=dict(ready_group=group)))
             if mode == 'director' and cycle['mode'] == 'next' and not cycle['required_dependency_ids']:
                 result['director_assignment'] = {'task_id':cycle['selector'], 'target_branch':cycle['target_branch'],
                                                  'full_cycle_delivery':True, 'delivery_requires':'frozen-assignment-grant'}

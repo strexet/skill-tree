@@ -480,6 +480,8 @@ class DirectorRun:
                    'Director launch requires the complete selected dependency scope')
         authority = {}
         for name in chosen:
+            D._require('ready_group' not in assignments[name]['child'],
+                       'The Ready group requires guarded directed delivery before launch')
             authority[name] = D._tokens(payload['authority'][name], 'Director run effects')
             D._require(set(authority[name]) <= set(assignments[name]['effects']).intersection(EFFECTS.values()),
                        'Director launch authority exceeds the selected assignment scope')

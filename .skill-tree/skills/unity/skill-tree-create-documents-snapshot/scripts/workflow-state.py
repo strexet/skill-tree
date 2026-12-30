@@ -3690,6 +3690,67 @@ def _ready_cycle(store, text, state, task_ids, target, *, own_run=None):
     return {**view,'start':start}
 
 
+def ready_group(store, area, ordered_roots, target, *, own_run=None):
+    """One exact Director assignment. Core retains its normal priority ordering."""
+    if (not isinstance(ordered_roots,list) or len(ordered_roots)<2 or not isinstance(target,str) or not target
+            or not area.get('id') or area.get('scope')!='.' or not {'preview','launch'}<=set(area.get('allowed_effects',[]))
+            or store.root!=workspaces.canonical(store.root) or workspaces.repo_id(store.root)!=area.get('repo_id')):
+        raise WorkflowError('Select multiple Ready roots in one exact registered project')
+    text = store.text()
+    state = store.load(text)
+    target = workspaces.integration_branch(store.root,target)
+    view = _ready_cycle(store,text,state,ordered_roots,target,own_run=own_run)
+    if view['queue_id']!=area.get('queue_id'):
+        raise WorkflowError('The Ready group belongs to another queue')
+    planner = owned_module('director_group_scope',Path(__file__).with_name('parallel-preview.py'))
+    outputs = planner.generated_outputs(store.root)
+    resources = planner.named_resources(store.root)
+    tasks = parse(text)
+    by_id = {task['id']:task for task in tasks}
+    completed = {row['task_id']:row for row in store.outcomes() if row['disposition']=='completed'}
+    peers,holds = planner.peer_holds(store,state,tasks,completed,outputs,resources,own=own_run)
+    claims = state['run_registry']['claims']
+    members = {}
+    paths,inputs,keys = set(),set(),set()
+    for tid in view['task_ids']+view['required_dependency_ids']:
+        task = by_id[tid]
+        progress = state['task_progress'].get(tid)
+        if progress and (not own_run or progress.get('run_id')!=own_run):
+            raise WorkflowError('Ready group member already in progress '+tid)
+        item = planner.describe(store,task,outputs,resources)
+        holds.extend(item['reasons'])
+        holds.extend(row for row in planner.dependency_holds(store,item,completed,state['task_progress'],claims)
+                     if row['kind']!='dependency-incomplete')
+        for peer in peers:
+            holds.extend(planner.conflicts(item,peer))
+        members[tid] = digest(task['body'].encode())
+        paths.update(planner.writes(item)+item['binding_manifests'])
+        inputs.update(item['check_inputs']+item['prerequisite_inputs'])
+        keys.update(item['exclusive_resources'])
+    if holds:
+        raise WorkflowError('Resolve Ready group scope conflicts before freeze: '+holds[0]['kind'])
+    if any(not re.fullmatch(r'[a-z0-9][a-z0-9:/._-]*',key) for key in keys):
+        raise WorkflowError('Select stable Core resource identities for the Ready group')
+    if any(key in keys and (not own_run or row['run_id']!=own_run)
+           for key,row in state['run_registry']['resources'].items()):
+        raise WorkflowError('Ready group exclusive resource is occupied')
+    group = dict(project_id=area['id'],repo_id=area['repo_id'],queue_id=view['queue_id'],
+                 queue_sha256=view['queue_sha256'],target_branch=target,ordered_roots=list(ordered_roots),
+                 task_ids=view['task_ids'],required_dependency_ids=view['required_dependency_ids'],
+                 completed_dependency_ids=view['completed_dependency_ids'],core_scope=view['start']['ready_scope'],
+                 members=members,write_paths=sorted(paths),check_inputs=sorted(inputs),resources=sorted(keys))
+    if store.text()!=text or store.load()!=state:
+        raise WorkflowError('Refresh the changed Ready group')
+    return dict(group,ready_scope=digest(dump(group).encode()))
+
+
+def verify_ready_group(store, area, group, *, own_run=None):
+    if not isinstance(group,dict) or ready_group(store,area,group.get('ordered_roots'),group.get('target_branch'),
+                                                own_run=own_run)!=group:
+        raise WorkflowError('Refresh the original Ready group and reviewed scope')
+    return group
+
+
 def ready_cycle_preview(store, request):
     if (not isinstance(request,dict) or 'task_ids' not in request or set(request)-{'task_ids','target_branch'}
             or 'target_branch' in request and not isinstance(request['target_branch'],str)
@@ -3711,6 +3772,8 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
     if workspaces.update_request(store.root):
         raise InstallationLockBusy('An update is draining the queue. Defer new work')
     dispatch,options=child_dispatch('start',workspace or {},start_context={'mode':mode,'selector':selector,'limits':limits})
+    if mode=='all' and 'director_ready' in options:
+        raise WorkflowError('A grouped Director launch requires the original frozen assignment')
     if 'executor_request' in options and 'director_ready' not in options:
         raise WorkflowError('Executor requests require the exact Director Ready route')
     requested_resume=options.get('resume_run_id')

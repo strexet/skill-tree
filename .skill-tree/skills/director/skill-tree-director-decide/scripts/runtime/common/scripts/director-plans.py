@@ -185,6 +185,11 @@ def compile_child_batch(child, effects, core=None):
 
 def compile_child(candidate, child, effects, resolve_child, core=None):
     require(isinstance(child, dict), 'Child selection requires existing task or bounded intake')
+    if 'ready_group' in child:
+        fields(child,{'ready_group'})
+        require(effects==['launch'] and resolve_child(deepcopy(candidate),deepcopy(child))==child,
+                'Recheck the original Ready group')
+        return deepcopy(child)
     if 'pending_items' in child:
         fields(child,{'pending_items'})
         rows=child['pending_items']
@@ -242,16 +247,26 @@ def compile_assignment(areas, request, resolve_area, resolve_pin, resolve_child,
     if 'intake_before_processing' in request:
         assignment['intake_before_processing'] = distinct(
             request['intake_before_processing'], 'early intake prerequisites', token, at_least_one=True)
+    def resource_key(value):
+        if isinstance(request['child'],dict) and 'ready_group' in request['child']:
+            return isinstance(value,str) and re.fullmatch(r'[a-z0-9][a-z0-9:/._-]*',value)
+        return token(value)
     assignment.update(
         area=area,
         write_paths=distinct(request['write_paths'], 'write paths', path),
-        resources=distinct(request['resources'], 'resource keys', token),
+        resources=distinct(request['resources'], 'resource keys', resource_key),
         child=compile_child(candidate, request['child'], effects, resolve_child, core),
         pins=[pin for _, pin in sorted(zip(pin_ids, pins), key=lambda pair: pair[0])],
         depends_on=distinct(request['depends_on'], 'dependencies', token),
         effects=effects,
         stop_rules=distinct(request['stop_rules'], 'stop rules', text, at_least_one=True),
     )
+    group = assignment['child'].get('ready_group')
+    if group:
+        require(assignment.get('target_branch')==group['target_branch'] and request.get('target_branch')==group['target_branch']
+                and assignment['capability']=='core-task' and assignment['workspace']=='recorded-worktree'
+                and assignment['resources']==group['resources'] and assignment['write_paths']==group['write_paths'],
+                'Bind the Ready group to the exact qualified target, writes and resources')
     return assignment
 
 
@@ -288,6 +303,8 @@ def ordered_assignments(assignments):
                 for item in assignments if {'task_id', 'intake_batch_id'} & item['child'].keys()]
     children.extend((item['area']['queue_id'],row['task_id']) for item in assignments
                     for row in item['child'].get('pending_items',[]))
+    children.extend((item['area']['queue_id'],tid) for item in assignments
+                    for tid in item['child'].get('ready_group',{}).get('members',{}))
     require(len(set(children)) == len(children), 'An exact child task can have only one assignment in this plan')
     for assignment in assignments:
         require(set(assignment['depends_on']) <= identities.keys(),

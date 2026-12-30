@@ -68,9 +68,23 @@ class ReadyRoutingTests(unittest.TestCase):
             route(task_ids=[first])
         product['queue_id'] = fixture.external_queue
         view = route(task_ids=[third, second])
-        self.assertEqual(view['execution'], 'project-skill')
-        self.assertNotIn('director_assignment', view)
-        cycle = view['full_cycle']
+        self.assertEqual(view['execution'], 'director-assignment')
+        self.assertNotIn('start',view['full_cycle'])
+        assignment = view['director_assignment']
+        group = assignment['child']['ready_group']
+        self.assertEqual(group['ordered_roots'],[third,second])
+        self.assertEqual(group['required_dependency_ids'],[first])
+        self.assertEqual(view['full_cycle']['ready_scope'],group['ready_scope'])
+        self.assertEqual(view,route(task_ids=[third,second]))
+        self.assertEqual(F.snapshot(root / F.QUEUE, root / F.STATE), saved)
+        spec = dict(assignment,id='game-run',check='scope-check',authority_ref='fixture-owner',pins=[],
+                    depends_on=[],expected_result='Complete the reviewed group.',stop_rules=['Stop on changed inputs.'])
+        frozen = fixture.freeze(None,assignments=[spec])
+        fixture.director('run-start',dict(frozen,director_run_id=F.identity('DR'),assignment_ids=['game-run'],
+                         authority={'game-run':['launch']},approved_defaults=[],
+                         owner=dict(actor='owner',kind='owner-message',reference='group-start')),error='group')
+        self.assertEqual(F.snapshot(root / F.QUEUE, root / F.STATE), saved)
+        cycle = route(task_ids=[third,second],route='direct')['full_cycle']
         self.assertEqual(cycle['mode'], 'all')
         self.assertEqual(set(cycle['task_ids']), {third, second})
         self.assertEqual(cycle['required_dependency_ids'], [first])

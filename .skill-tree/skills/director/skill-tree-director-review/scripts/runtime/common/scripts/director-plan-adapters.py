@@ -145,6 +145,14 @@ class PlanSources:
     def child_task(self, area, child):
         root = self.root(area)
         store = self.D.WF.Store(root, route_queue=False, neutral=True)
+        if 'ready_group' in child:
+            group = self.D.WF.verify_ready_group(store,area,child['ready_group'])
+            for queue,binding in self.bindings['queues'].items():
+                if queue!=area['queue_id'] and group['resources']:
+                    peer = self.D.WF.Store(Path(binding['root']),route_queue=False,neutral=True)
+                    self.D._require(not set(group['resources']).intersection(peer.load()['run_registry']['resources']),
+                                    'Ready group resources overlap another registered project')
+            return {'ready_group':group}
         task_id = child['task_id']
         tasks = self.D.WF.parse(store.text())
         task = next((record for record in tasks if record['id'] == task_id), None)
@@ -349,8 +357,11 @@ class DirectorPlans:
             for item in plan['assignments']:
                 area = registry['areas'][item['area']['id']]
                 task_id = item['child'].get('task_id', '')
-                assignments[item['id']] = {'area': self.O._area_identity(area),
-                                           'task_ids': [task_id] if self.D.WF.valid_id(task_id, 'T') else []}
+                group = item['child'].get('ready_group')
+                ids = [task_id] if self.D.WF.valid_id(task_id, 'T') else []
+                if group:
+                    ids = group['task_ids'] + group['required_dependency_ids']
+                assignments[item['id']] = {'area': self.O._area_identity(area), 'task_ids': ids}
             pin = {name: request[name] for name in ('plan_id', 'plan_revision', 'objective_revision', 'objective_sha256')}
             pin.update(plan_sha256=preview['sha256'], assignments=assignments, frozen=deepcopy(plan))
             existing = ledger['plans'].get(key)
