@@ -21,7 +21,46 @@ public static class SkillTreeSceneEdit
         public float[] origin, target;
         public Pin[] pins;
         public Placement[] placements;
+        public Instance[] inventory;
         public string[] resolve;
+    }
+
+    [Serializable] class Instance
+    {
+        public string id, role, mesh;
+        public float[] bounds;
+        public int vertices, tiers, perTier;
+        public string[] trunks;
+    }
+
+    static string LocalKey(Object obj)
+    {
+        var key = GlobalObjectId.GetGlobalObjectIdSlow(obj);
+        return key.targetObjectId + "/" + key.targetPrefabId;
+    }
+
+    static void CheckInventory(Scene scene, Instance[] inventory)
+    {
+        Require(inventory != null && inventory.Length > 0, "Review the complete world inventory");
+        var all = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<Renderer>(true))
+                       .ToDictionary(r => LocalKey(r));
+        foreach (var row in inventory)
+        {
+            Require(all.TryGetValue(row.id, out var renderer), "Missing or duplicate renderer " + row.id);
+            all.Remove(row.id);
+            var mesh = renderer is SkinnedMeshRenderer skin ? skin.sharedMesh :
+                       renderer.GetComponent<MeshFilter>()?.sharedMesh;
+            Require(mesh && Id(mesh) == row.mesh, "Unresolved mesh " + row.id);
+            var bounds = renderer.bounds;
+            Require(Vector3.Distance(bounds.min, Point(row.bounds)) <= .00001f &&
+                    Vector3.Distance(bounds.max, Point(row.bounds.Skip(3).ToArray())) <= .00001f,
+                    "Unexpected world bounds " + row.id);
+            if (row.role == "canopy")
+                Require(mesh.vertexCount == row.vertices && row.vertices > 0 &&
+                        row.vertices == (long)row.tiers * row.perTier * row.trunks.Length,
+                        "Check generator layout " + row.id);
+        }
+        Require(all.Count == 0, "Unlisted renderer in scene");
     }
 
     static void Require(bool valid, string message)
@@ -133,7 +172,9 @@ public static class SkillTreeSceneEdit
                     Require(Vector3.Distance(t.position, Point(p.target)) < .00001f, "Unresolved parent transform");
                 }
                 Check(job);
+                CheckInventory(scene, job.inventory);
                 Require(EditorSceneManager.SaveScene(scene, job.destination, true), "Cannot save layout");
+                CheckInventory(EditorSceneManager.OpenScene(job.destination, OpenSceneMode.Single), job.inventory);
                 return;
             }
             var source = roots.Single(o => Id(o) == job.occurrence);

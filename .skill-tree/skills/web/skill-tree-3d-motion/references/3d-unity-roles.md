@@ -113,3 +113,17 @@ Keep child offsets when transforming the centre. Compare depth in millimetres at
 within 0.001 mm and report the closest particle, collider and elapsed time per take.
 A depth over 2 mm retains the baseline. Sampled clearance cannot establish continuous
 collision safety or replace matched Player budget checks.
+
+### Saved layout inventory
+
+For Unity layout supply `inventory` covering all mesh renderers, including inactive objects
+and obstacles parented under a trail. Each row uses renderer `id` (targetObjectId/targetPrefabId
+within the pinned scene), global `mesh` ID, `role` and expected final world `bounds` as minimum
+XYZ followed by maximum XYZ. Classify each blocking volume as rock or obstacle and every
+lamp as lamp. Split unsupported renderer types for inspection before saving.
+Each canopy declares measured `vertices`, generator `tiers`, `perTier` vertex count and ordered
+`trunks` IDs matched by position to generator groups. The ridge uses two tiers of 21 vertices.
+Never infer stride from the first tree. Each trunk belongs to exactly one group.
+Reopen the saved candidate. Record the candidate pin as `observations.scene`, a fresh
+`inventory` and `lamps` keyed by lamp ID then every obstacle ID. Record true only after
+clearance and the eye-to-diffuser sightline both pass. Preserve approved pitch and dimensions.

@@ -1372,6 +1372,59 @@ def cloth_operation(root, request, objects, workshop):
 OBJECT_OPERATIONS = {'unity': unity_job, 'cloth': cloth_operation}
 
 
+def location_issue(plan, reopened=None, probes=None):
+    """Compare final world-space records keyed by local scene and prefab IDs."""
+    def index(rows):
+        if not isinstance(rows, list) or not rows:
+            return "missing inventory"
+        result, trunks = {}, []
+        for row in rows:
+            if not isinstance(row, dict) or not all(isinstance(row.get(k), str) and row[k].strip()
+                                                    for k in ("id", "role", "mesh")):
+                return "missing instance"
+            key, box = row["id"], row.get("bounds")
+            if key in result:
+                return f"duplicate {key}"
+            if (not isinstance(box, list) or len(box) != 6 or not all(map(number, box))
+                    or any(a > b for a, b in zip(box, box[3:]))):
+                return f"invalid bounds {key}"
+            result[key] = row
+            if row["role"] == "canopy":
+                group = row.get("trunks")
+                if (not isinstance(group, list) or not group or not all(isinstance(g, str) for g in group)
+                        or not all(type(row.get(k)) is int and row[k] > 0 for k in ("tiers", "perTier", "vertices"))
+                        or row["vertices"] != len(group)*row["tiers"]*row["perTier"]):
+                    return f"tree grouping {key}"
+                trunks.extend(group)
+        if sorted(trunks) != sorted(k for k, v in result.items() if v["role"] == "trunk"):
+            return "tree identity"
+        return result
+
+    expected = index(plan)
+    if isinstance(expected, str):
+        return expected
+    if reopened is None:
+        return None
+    actual = index(reopened)
+    if isinstance(actual, str):
+        return actual
+    if actual.keys() != expected.keys():
+        return "missing or extra instance"
+    for key, row in expected.items():
+        current = actual[key]
+        if any(row.get(k) != current.get(k) for k in ("role", "mesh", "tiers", "perTier", "vertices", "trunks")):
+            return f"changed instance {key}"
+        if any(abs(a-b) > 1e-5 for a, b in zip(row["bounds"], current["bounds"])):
+            return f"changed bounds {key}"
+    rocks = {k for k, v in actual.items() if v["role"] in ("rock", "obstacle")}
+    for key, row in actual.items():
+        if row["role"] == "lamp":
+            checks = probes.get(key) if isinstance(probes, dict) else None
+            if not named_map(checks, rocks) or any(v is not True for v in checks.values()):
+                return f"lamp visibility or clearance {key}"
+    return None
+
+
 def layout(root, request, objects, workshop):
     require = workshop.require
     host = request.get('host')
@@ -1408,6 +1461,10 @@ def layout(root, request, objects, workshop):
             pins.append(pin)
     data = dict(action='layout', host=host, up='Z' if host == 'blender' else 'Y', units=units,
                 editor=editor, pins=pins, placements=placements, destination=destination, revision=plan['revision'])
+    if host == 'unity':
+        issue = location_issue(request.get('inventory'))
+        require(issue is None, issue or 'Check inventory')
+        data['inventory'] = request['inventory']
     payload = json.dumps(data, sort_keys=True, separators=(',', ':'))
     fingerprint = workshop.sha256(payload.encode()).hexdigest()
     require(request.get('reviewed', fingerprint) == fingerprint, 'Review stale layout')
@@ -1417,6 +1474,10 @@ def layout(root, request, objects, workshop):
         objects.pinned(root, request.get('candidate'), 'saved candidate')
         if request['candidate']['path'] != destination or request.get('reviewed') != fingerprint:
             issues.append('review')
+        if host == 'unity':
+            issue = location_issue(data['inventory'], obs.get('inventory') or [], obs.get('lamps'))
+            if issue or obs.get('scene') != request['candidate']:
+                issues.append(issue or 'stale inventory')
         for key in ('support', 'clearance', 'navigation', 'visibility', 'shadows', 'reflections'):
             if obs.get(key) is not True:
                 issues.append(key)
