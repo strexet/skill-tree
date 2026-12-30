@@ -272,8 +272,10 @@ class ParallelReadyPreviewTests(unittest.TestCase):
         try:
             changed_scope = selection()
             self.assertNotIn(recipe_write, changed_scope['selected_ids'])
-            self.assertTrue(any(row['kind']=='review-scope-unverified'
+            self.assertIn(independent, changed_scope['selected_ids'])
+            self.assertTrue(any(row['kind']=='review-validation-stale' and row['run_id']==run['id']
                                 and 'do not match completed validation' in row['detail']
+                                and row['clear']==preview.REVIEW_HOLD_CLEAR
                                 for item in changed_scope['deferred'] if item['id']==recipe_write
                                 for row in item['reasons']))
         finally:
@@ -329,6 +331,7 @@ class ParallelReadyPreviewTests(unittest.TestCase):
             invalid = selection()
             self.assertNotIn(independent, invalid['selected_ids'])
             self.assertTrue(any(row['task_id']==finished and row['kind']=='review-scope-unverified'
+                                and row['run_id']==run['id'] and row['clear']==preview.REVIEW_HOLD_CLEAR
                                 for row in next(item for item in invalid['deferred']
                                                 if item['id']==independent)['reasons']))
         finally:
@@ -344,6 +347,86 @@ class ParallelReadyPreviewTests(unittest.TestCase):
         self.assertEqual(merged['delivery']['status'], 'merged')
         retired = preview.preview(neutral, 1, [writing])
         self.assertEqual(retired['selected_ids'], [writing])
+
+    def test_review_commits_after_completion_use_accepted_revalidation(self):
+        delivery = runpy.run_path(str(Path(__file__).with_name('test-local-delivery.py')))
+        fixture = delivery['LocalDeliveryTests']('test_intake_and_processing_after_finish_leave_the_run_unchanged_and_cleanup_allowed')
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        wf = delivery['wf']
+        run = fixture.start_reviewed_controller('next')
+        fixture.accept_scoped_source(fixture.tid)
+        independent = fixture.task('Independent Ready work', touch='independent.py')
+        overlapping = fixture.task('Writes reviewed source', touch='source.py')
+        fixed = fixture.task('Writes a review-fix file', touch='fix.py')
+        upstream = fixture.task('Writes a base-branch file', touch='upstream.py')
+        neutral = workflow.Store(fixture.root, allow_unselected=True, neutral=True)
+
+        def reasons(result, task_id):
+            return next(item['reasons'] for item in result['deferred'] if item['id'] == task_id)
+
+        def stale_holds(result):
+            return [row for item in result['deferred'] for row in item['reasons']
+                    if row['kind'].startswith('review-')]
+
+        current = preview.preview(neutral, 12)
+        self.assertEqual(stale_holds(current), [])
+        self.assertEqual(set(current['selected_ids']), {independent, fixed, upstream})
+        self.assertTrue(any(row['kind'] == 'write-overlap' and row['run_id'] == run['id']
+                            for row in reasons(current, overlapping)))
+
+        # A base merge and a review fix land on the PR after completion.
+        (fixture.launch / 'upstream.py').write_text('base = 1\n')
+        fixture.git(fixture.launch, 'add', 'upstream.py')
+        fixture.git(fixture.launch, 'commit', '-m', 'Advance the base branch')
+        fixture.git(fixture.source, 'merge', '--no-edit', 'release/example')
+        (fixture.source / 'source.py').write_text('value = 2\n')
+        (fixture.source / 'fix.py').write_text('fixed = True\n')
+        fixture.git(fixture.source, 'add', 'source.py', 'fix.py')
+        fixture.git(fixture.source, 'commit', '-m', 'Address review findings')
+
+        held = preview.preview(neutral, 12)
+        self.assertEqual(set(held['selected_ids']), {independent, upstream},
+                         'Stale validation holds only tasks that overlap the run scope')
+        for task_id in (overlapping, fixed):
+            stale = [row for row in reasons(held, task_id) if row['kind'] == 'review-validation-stale']
+            self.assertEqual(len(stale), 1, reasons(held, task_id))
+            self.assertEqual({key: stale[0][key] for key in ('task_id', 'run_id', 'basis', 'clear')},
+                             {'task_id': fixture.tid, 'run_id': run['id'], 'basis': 'completion',
+                              'clear': preview.REVIEW_HOLD_CLEAR})
+            self.assertIn('do not match completed validation', stale[0]['detail'])
+        self.assertNotIn('review-scope-unverified', {row['kind'] for row in stale_holds(held)})
+        self.assertIn('review-validation-stale', held['parallel']['holds'])
+        self.assertIn(run['id'], held['parallel']['holds']['review-validation-stale']['blocker_ids'])
+
+        # In-run revalidation of the new head becomes the validation baseline.
+        handoff = wf.advance(fixture.selected)
+        self.assertEqual(handoff['task_id'], fixture.tid)
+        self.assertTrue(handoff['completed_contract'])
+        request = {'task_id': fixture.tid, 'check_id': 'behavior'}
+        attempt = wf.prepare_check(fixture.selected, request)
+        wf.record_check(fixture.selected, {**request, 'attempt_id': attempt['attempt_id'], 'result': 'pass',
+            'classification': 'executed-control', 'actual_lane': 'static',
+            'environment_identity': attempt['environment_identity'], 'evidence': ['report.json'],
+            'assertions': [{'assertion': 'Preserve scoped source behavior.', 'result': 'pass'}],
+            'cleanup': 'The fixture starts no product process.'})
+        self.assertEqual(wf.accept_revalidation(fixture.selected, {'task_id': fixture.tid})['phase'], 'revalidated')
+
+        revalidated = preview.preview(neutral, 12)
+        self.assertEqual(stale_holds(revalidated), [])
+        self.assertEqual(set(revalidated['selected_ids']), {independent, upstream})
+        for task_id, path in ((overlapping, 'source.py'), (fixed, 'fix.py')):
+            self.assertTrue(any(row['kind'] == 'write-overlap' and row['run_id'] == run['id']
+                                and row['paths'] == [path, path] for row in reasons(revalidated, task_id)),
+                            reasons(revalidated, task_id))
+
+        # A later review commit makes the accepted revalidation stale again.
+        (fixture.source / 'fix.py').write_text('fixed = False\n')
+        (fixture.source / 'source.py').write_text('value = 3\n')
+        fixture.git(fixture.source, 'commit', '-am', 'Address another review finding')
+        again = preview.preview(neutral, 12)
+        self.assertEqual(set(again['selected_ids']), {independent, upstream})
+        self.assertEqual({row['basis'] for row in stale_holds(again)}, {'revalidation'})
 
     def test_director_declared_resources_bound_batch_without_losing_other_candidates(self):
         first = self.task('Resource owner', 300, ['first.py'])

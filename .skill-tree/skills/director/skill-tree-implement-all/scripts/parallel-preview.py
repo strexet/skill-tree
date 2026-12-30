@@ -484,6 +484,32 @@ def controller_review_inputs(store, state, selected):
     return observed, checkouts
 
 
+REVIEW_HOLD_CLEAR = ('Revalidate the reviewed run in place with advance, prepare-check, record-check and '
+                     'accept-revalidation, or merge its PR and run record-external-delivery.')
+
+
+class StaleReviewValidation(ValueError):
+    """The accepted validation no longer matches the current recipe or inputs."""
+
+
+def accepted_review_results(run, outcome):
+    """Return the latest accepted validation of a completed task and the record that holds it."""
+    revalidated = (run.get('revalidated_checks') or {}).get(outcome['task_id'])
+    if revalidated:
+        return revalidated, 'revalidation'
+    return outcome.get('check_results', []), 'completion'
+
+
+def later_review_paths(root, commit, head):
+    """List paths changed by the run branch's own commits after the scoped commit, without base merges."""
+    raw = workspaces.local_git(root, 'log', '--first-parent', '--no-merges', '--format=', '--name-only',
+                               '--no-renames', '-z', commit + '..' + head, '--').stdout
+    try:
+        return {path for path in raw.decode('utf-8').split('\0') if path}
+    except UnicodeError as error:
+        raise ValueError('Review commits require unambiguous UTF-8 Git paths') from error
+
+
 def completed_check_recipe(view, run, task, check, result):
     recipe, environment = workflow.recipe_for(view, check)
     sources = workflow.fingerprints(view, check['sources'])
@@ -493,7 +519,8 @@ def completed_check_recipe(view, run, task, check, result):
         # Reconstruct the accepted check identity from its recorded session and artifacts.
         session = result.get('execution_sessions', {}).get(environment)
         if not session:
-            raise ValueError('The current recipe and inputs do not match completed validation session: ' + check['id'])
+            raise StaleReviewValidation(
+                'The current recipe and inputs do not match completed validation session: ' + check['id'])
         fields = ('tool_identity', 'fixture_identity', 'build_identity', 'save_service_isolation', 'editor_version')
         identity = {field: session[field] for field in fields if field in session}
         identity['evidence'] = [workflow.evidence_pointer(view, ref, required=True)
@@ -503,7 +530,7 @@ def completed_check_recipe(view, run, task, check, result):
     key = workflow.digest(workflow.dump({'check': executable, 'recipe': recipe, 'sources': sources,
         'environment': environment, 'group': workflow.group_fingerprint(view, task, {'active_run': run})}).encode())
     if (key, workflow.task_signature(task)) != (result['key'], result['definition']):
-        raise ValueError('The current recipe and inputs do not match completed validation: ' + check['id'])
+        raise StaleReviewValidation('The current recipe and inputs do not match completed validation: ' + check['id'])
     return recipe
 
 
@@ -537,29 +564,40 @@ def completed_review_scope(store, run, outcome, view, checkout, outputs):
     if (workflow.task_signature(task) != outcome.get('validation_signature')
             or checks != outcome.get('validation_plan')):
         raise ValueError('The removed task validation contract differs from the completed outcome')
-    results = outcome.get('check_results', [])
+    later = later_review_paths(root, commit, checkout['head'])
+    results, basis = accepted_review_results(run, outcome)
     registered = {item['check']['id']: item for item in results}
     if len(results) != len(checks) or registered.keys() != {check['id'] for check in checks}:
         raise ValueError('The completed outcome lacks exact validation results for the review scope')
-    checked_recipes = {}
+    checked_recipes, stale, prior_inputs = {}, None, set()
     for check in checks:
         item = registered[check['id']]
         result = item['result']
         if item['check'] != check or result['result'] != 'pass':
             raise ValueError('The completed outcome lacks a matching passing validation result')
-        checked_recipes[check['id']] = completed_check_recipe(view, run, task, check, result)
+        try:
+            checked_recipes[check['id']] = completed_check_recipe(view, run, task, check, result)
+        except StaleReviewValidation as error:
+            # The verified Git scope still bounds the hold. The review checkout's current recipe and
+            # the queue checkout's recipe together stand in for the unknown accepted recipe inputs.
+            stale = stale or str(error)
+            checked_recipes[check['id']] = workflow.recipe_for(view, check)[0]
+            try:
+                prior_inputs.update(workflow.recipe_for(store, check)[0].get('input_paths', []))
+            except (OSError, ValueError):
+                pass
     scope = describe(view, task, outputs, (), checked_recipes=checked_recipes)
     if scope['reasons']:
         raise ValueError(scope['reasons'][0]['detail'])
-    scope['touch'] = sorted(set(scope['touch']) | {checked_path(root, path) for path in actual})
+    scope['touch'] = sorted(set(scope['touch']) | {checked_path(root, path) for path in actual | later})
     scope['check_inputs'] = sorted(set(scope['check_inputs']) | {
-        checked_path(root, path) for path in outcome['source_fingerprints']
+        checked_path(root, path) for path in (*outcome['source_fingerprints'], *prior_inputs)
     })
     scope['generated_consumers'] = {
         source: sorted(consumers) for source, consumers in sorted(outputs.items())
         if any(overlap(source, path) for path in scope['touch'])
     }
-    return scope, task
+    return scope, task, {'basis': basis, 'results': results, 'stale': stale}
 
 
 def schedule(store, roots, decision):
@@ -706,6 +744,7 @@ def preview(store, workers, selectors=(), *, declared_resources=None):
     review_inputs, review_checkouts = controller_review_inputs(store, state, reviewing)
     review_scopes = []
     review_checks = []
+    stale_reviews = []
     for run_id, (run, task_ids, finished) in reviewing.items():
         for task_id in task_ids:
             outcome = completed.get(task_id, {})
@@ -721,18 +760,24 @@ def preview(store, workers, selectors=(), *, declared_resources=None):
                 peer_outputs = relevant['outputs']
                 combined_outputs = {path: outputs.get(path, set()) | peer_outputs.get(path, set())
                                     for path in outputs.keys() | peer_outputs.keys()}
-                scope, task = completed_review_scope(store, run, outcome, view, found_checkout, combined_outputs)
-                review_checks.append((view, run, task, outcome['check_results']))
-                if claims.get(task_id) == run_id and task_id not in progress:
-                    del claims[task_id]
+                scope, task, validation = completed_review_scope(store, run, outcome, view, found_checkout,
+                                                                 combined_outputs)
+                if validation['stale'] is None:
+                    review_checks.append((view, run, task, validation['results']))
+                    if claims.get(task_id) == run_id and task_id not in progress:
+                        del claims[task_id]
+                elif not finished:
+                    stale_reviews.append((view, run, outcome, found_checkout, combined_outputs, dict(scope)))
                 if not finished:
-                    review_scopes.append((run_id, task_id, scope, None))
+                    review_scopes.append({'run_id': run_id, 'task_id': task_id, 'scope': scope,
+                                          'stale': validation['stale'], 'basis': validation['basis']})
             except (KeyError, OSError, ValueError) as error:
                 if not finished:
-                    review_scopes.append((run_id, task_id, None, str(error)))
-    for _, _, scope, _ in review_scopes:
-        if scope is not None:
-            dependency_holds(store, scope, completed, progress, claims)
+                    review_scopes.append({'run_id': run_id, 'task_id': task_id, 'scope': None,
+                                          'detail': str(error)})
+    for review in review_scopes:
+        if review['scope'] is not None:
+            dependency_holds(store, review['scope'], completed, progress, claims)
     pending_holds = {}
     for task in tasks:
         if task['queue'] == 'Pending Queue' and task['relation'] in {'blocker', 'subtask'}:
@@ -782,12 +827,17 @@ def preview(store, workers, selectors=(), *, declared_resources=None):
                 reasons.append({'kind': 'active-scope-unverified', 'task_id': active_id})
             else:
                 reasons.extend(conflicts(item, scope))
-        for review_run, review_task, scope, error in review_scopes:
-            if scope is None:
-                reasons.append({'kind': 'review-scope-unverified', 'task_id': review_task,
-                                'run_id': review_run, 'detail': error})
-            elif review_task != task_id:
-                reasons.extend({**reason, 'run_id': review_run} for reason in conflicts(item, scope))
+        for review in review_scopes:
+            hold = {'task_id': review['task_id'], 'run_id': review['run_id']}
+            if review['scope'] is None:
+                reasons.append({'kind': 'review-scope-unverified', **hold, 'detail': review['detail'],
+                                'clear': REVIEW_HOLD_CLEAR})
+            elif review['task_id'] != task_id:
+                overlaps = [{**reason, 'run_id': review['run_id']} for reason in conflicts(item, review['scope'])]
+                if overlaps and review['stale']:
+                    reasons.append({'kind': 'review-validation-stale', **hold, 'basis': review['basis'],
+                                    'detail': review['stale'], 'clear': REVIEW_HOLD_CLEAR})
+                reasons.extend(overlaps)
         for other in selected:
             reasons.extend(conflicts(item, other))
         if not reasons and len(selected) == workers:
@@ -809,6 +859,11 @@ def preview(store, workers, selectors=(), *, declared_resources=None):
         for view, run, task, results in review_checks:
             for item in results:
                 completed_check_recipe(view, run, task, item['check'], item['result'])
+        for view, run, outcome, found_checkout, combined_outputs, scope in stale_reviews:
+            # A stale baseline must still yield the same bounded scope.
+            again, _, validation = completed_review_scope(store, run, outcome, view, found_checkout, combined_outputs)
+            if validation['stale'] is None or again != scope:
+                raise ValueError('The stale review scope changed')
     except (KeyError, OSError, ValueError) as error:
         raise ValueError('Controller review validation inputs changed during preview. Retry.') from error
     if controller_review_inputs(store, state, reviewing)[0] != review_inputs:
