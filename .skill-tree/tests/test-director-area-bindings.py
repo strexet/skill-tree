@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 CORE = Path(__file__).resolve().parents[1]
@@ -103,6 +104,83 @@ class DirectorAreaBindingTests(unittest.TestCase):
         return subprocess.run(['python3', '-B', str(entry or CORE/'common/scripts/director-state.py'),
                                command, str(root), '--input', str(input_path)],
                               capture_output=True, text=True, timeout=45)
+
+    def test_owner_rules_narrow_authority_and_refresh_by_digest(self):
+        self.register()
+        alias = self.base/'alias'
+        alias.symlink_to(self.parent)
+        path = self.parent / '.skill-tree-owner.json'
+        self.assertEqual(self.director.status()['owner_rules']['status'], 'absent')
+        self.assertFalse(path.exists())
+        rules = dict(schema=1, style='compact', exclude=['bot'], prohibit=['publish'],
+                     projects={'story': {'eligible': ['coordinator', 'owner'], 'branches': {'develop': {
+                         'exclude': ['coordinator'], 'prohibit': ['merge']}}}, 'art': {'exclude': ['private-bot']}})
+        path.write_text(json.dumps(rules))
+        before = self.snapshot(self.parent)
+        self.assertEqual(DIRECTOR.DirectorRegistry(alias).status()['owner_rules']['status'], 'unavailable')
+        result = self.director.status({'area_ids': ['story']})['owner_rules']
+        self.assertEqual(result['status'], 'current')
+        self.assertNotIn('private-bot', json.dumps(result))
+        self.assertEqual(before, self.snapshot(self.parent))
+        def evaluate(projection, actors, branch='develop', effect='answer'):
+            return DIRECTOR.restrict_actors(projection, 'story', branch, effect, actors)
+        self.assertEqual(evaluate(result, ['owner', 'coordinator', 'bot']), ['owner'])
+        self.assertEqual(evaluate(result, ['owner'], 'topic'), ['owner'])
+        self.assertEqual(evaluate(result, ['owner'], effect='merge'), [])
+        self.assertEqual(evaluate(result, ['owner'], 'topic', 'publish'), [])
+        self.assertEqual(evaluate(result, []), [])
+        path.write_text(json.dumps(dict(rules, style='detailed')))
+        changed = self.director.status({'owner_rules_sha256': result['sha256']})['owner_rules']
+        self.assertEqual(changed['status'], 'changed')
+        self.assertEqual(evaluate(changed, ['owner']), [])
+        self.assertEqual(self.director.status()['owner_rules']['style'], 'detailed')
+        for raw, outcome in [('{"schema":1,"schema":1}', 'malformed'), ('{"schema":true}', 'malformed'),
+                             ('x'*32769, 'malformed'), ('{"schema":1,"style":"shell"}', 'malformed'),
+                             (json.dumps(dict(rules, eligible=['bot'])), 'contradictory'),
+                             ('{"schema":1,"projects":{"story":{"branches":{"../escape":{}}}}}', 'malformed')]:
+            path.write_text(raw)
+            projection = DIRECTOR.owner_rules(self.parent, ['story', 'art'])
+            self.assertEqual(projection['status'], outcome)
+            self.assertEqual(evaluate(projection, ['owner']), [])
+        path.unlink()
+        self.assertEqual(DIRECTOR.owner_rules(self.parent, ['story'], result['sha256'])['status'], 'changed')
+        path.symlink_to(self.repo/'story/source.txt')
+        self.assertEqual(DIRECTOR.owner_rules(self.parent, ['story'])['status'], 'unavailable')
+
+    def test_owner_rules_shared_folder_and_routing_agree(self):
+        service = self.parent/DIRECTOR.DIRECTOR_HOME
+        service.mkdir(parents=True)
+        (service/'workspace.json').write_text(json.dumps(dict(schema=1, kind='director-workspace')))
+        (self.parent/DIRECTOR.OWNER_RULES).write_text(json.dumps(dict(schema=1, style='compact')))
+        (service/DIRECTOR.OWNER_RULES).write_text(json.dumps(dict(schema=1, style='detailed')))
+        routing = WF.owned_module('owner_rules_route', CORE/'common/scripts/director-project-routing.py')
+        with patch.object(routing, '_preview', return_value={'project': self.story, 'status': 'prerequisite'}):
+            route = routing.preview(DIRECTOR, service, self.parent, {}, {}, [self.story, self.art], {})
+        self.assertEqual(route['status'], 'prerequisite')
+        self.assertEqual(route['owner_rules'], DIRECTOR.owner_rules(self.parent, ['story']))
+        self.assertEqual(route['owner_rules']['style'], 'compact')
+        with patch.object(routing, '_preview', return_value={'project': self.story, 'status': 'preview', 'entry': 'unsafe'}):
+            for raw, reason in [('{"schema":1,"prohibit":["direct"]}', 'owner-prohibition'),
+                                ('{', 'verify-owner-rules')]:
+                (self.parent/DIRECTOR.OWNER_RULES).write_text(raw)
+                route = routing.preview(DIRECTOR, service, self.parent, {}, {}, [self.story], {'route': 'direct'})
+                self.assertEqual(route['status'], 'prerequisite')
+                self.assertNotIn('entry', route)
+                self.assertIn(reason, route['limitations'])
+        (service/'workspace.json').unlink()
+        self.assertEqual(DIRECTOR.owner_rules(service, ['story'])['status'], 'unavailable')
+
+    def test_owner_rules_use_one_registered_location_for_linked_worktrees(self):
+        linked = self.base/'linked'
+        self.git(self.repo, 'worktree', 'add', '-b', 'test/rules', str(linked))
+        for root, style in [(self.repo, 'compact'), (linked, 'detailed')]:
+            (root/'.skill-tree-owner.json').write_text(json.dumps(dict(schema=1, style=style)))
+        result = DIRECTOR.owner_rules(linked, ['story'])
+        self.assertEqual(result['style'], 'compact')
+        self.assertEqual(result, DIRECTOR.owner_rules(self.repo, ['story']))
+        alias = self.base/'alias'
+        alias.symlink_to(self.repo)
+        self.assertEqual(DIRECTOR.owner_rules(alias, ['story'])['status'], 'unavailable')
 
     def test_guided_preview_pins_all_placements_without_creating_project_files(self):
         request = self.guided_request()

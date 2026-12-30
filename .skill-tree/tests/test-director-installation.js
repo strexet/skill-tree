@@ -147,6 +147,22 @@ test('Director lists the exact closure, dry-run is byte-neutral, and the owned p
   const status = invoke();
   assert.equal(status.status, 2, status.stdout + status.stderr);
   assert.match(status.stdout, /Register Director areas before requesting status/);
+  const selected = path.join(directory, 'selected');
+  write(selected, '.skill-tree/director/registry.json', JSON.stringify({
+    schema: 1, director_id: 'rules-probe', revision: 1, areas: {},
+  }));
+  const rule = '.skill-tree-owner.json';
+  write(unrelated, rule, '{"schema":1,"style":"compact"}');
+  const observe = () => JSON.parse(pass(spawn(PYTHON, ['-B', executable, 'status', selected],
+    { cwd: unrelated }))).owner_rules;
+  assert.equal(observe().status, 'absent');
+  const source = write(selected, rule, '{"schema":1,"style":"detailed"}');
+  const snapshot = installation.treeHash(directory, 'selected');
+  assert.equal(observe().style, 'detailed');
+  assert.equal(installation.treeHash(directory, 'selected'), snapshot);
+  fs.unlinkSync(source);
+  fs.symlinkSync(path.join(unrelated, rule), source);
+  assert.equal(observe().status, 'unavailable');
   const modified = 'scripts/runtime/common/scripts/director-state.py';
   const sentinel = path.join(unrelated, 'tamper-ran');
   write(isolated, modified, `from pathlib import Path\nPath(${JSON.stringify(sentinel)}).touch()\n`);

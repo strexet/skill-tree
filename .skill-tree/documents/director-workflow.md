@@ -2,6 +2,31 @@
 
 Director coordinates related Skill Tree areas from one Codex conversation. The parent workspace owns a project objective, exact cross-area assignments, assignment dependencies and a review record. Narrative owns canon, art owns approved references and models, Unity owns game implementation and tests, and an optional public area owns published material. The source maintenance area owns Skill Tree implementation tasks. Each area retains the applicable Skill Tree queue, authorizations, runtime bindings and acceptance rules.
 
+## Read owner preferences
+
+The owner can place one optional UTF-8 JSON file named `.skill-tree-owner.json` in the shared folder containing `.skill-tree/.director`, or in the registered standalone Director root. A linked checkout uses the verified canonical workspace. Director never creates, rewrites or executes the file. The file must be regular, at most 32 KiB and free of links and duplicate keys.
+
+```json
+{
+  "schema": 1,
+  "style": "compact",
+  "exclude": ["bot"],
+  "prohibit": ["direct"],
+  "projects": {
+    "game": {
+      "eligible": ["owner", "coordinator"],
+      "branches": {
+        "develop": {"prohibit": ["merge"], "exclude": ["coordinator"]}
+      }
+    }
+  }
+}
+```
+
+Use `standard`, `compact` or `detailed` for style. Required labels and approvals always apply. Global, registered project and exact branch scopes accept `eligible`, `exclude` and `prohibit`. Use lowercase portable actor and project tokens. Prohibitions name intake, process, launch, adopt, install, commit, publish, schedule, answer, merge, direct, resume, release or pr. Child scopes intersect eligibility and accumulate exclusions and prohibitions. No preference supplies an actor, an approval or a grant. Resolve repository and host restrictions first.
+
+Status and project route previews return `owner_rules` with a relative source, SHA-256 digest when available, and facts for the selected scope. Parent question and recovery readers must use the same projection. An absent optional file preserves the existing gates. Malformed, contradictory, unavailable or changed inputs hold decisions that depend on the rules. Pass a previous digest as `owner_rules_sha256` to status to detect an edit or removal. Read again and review the current scope before applying refreshed restrictions.
+
 ## Reconcile a project with Git and PR evidence
 
 Select exactly one whole project with status and audit access. Add the same optional `reconcile` block to status with `area_ids` or workspace audit with `project_ids`. The resulting `reconciliation` is separate from the documentation verdict. For example, the following status request explicitly authorizes one provider refresh.

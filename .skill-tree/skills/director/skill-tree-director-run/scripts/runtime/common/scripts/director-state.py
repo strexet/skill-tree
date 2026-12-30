@@ -457,6 +457,133 @@ def director_workspace(root):
     return None
 
 
+OWNER_RULES = '.skill-tree-owner.json'
+RULE_EFFECTS = WRITE_EFFECTS | {'answer', 'merge', 'direct', 'resume', 'release', 'pr'}
+
+
+class RuleConflict(ValueError):
+    pass
+
+
+def _rule_root(root):
+    root = Path(root).absolute()
+    _require(root.resolve(strict=True) == root and root.is_dir(), 'Use a canonical Director root')
+    workspace = director_workspace(root)
+    if workspace:
+        descriptor, _ = _read(root, 'workspace.json')
+        _require(descriptor['schema'] == 1 and descriptor['kind'] == 'director-workspace',
+                 'Verify the installed Director workspace')
+    else:
+        workspace = root
+    marker = workspace / '.git'
+    _require(not marker.is_symlink(), 'Ambiguous Git root')
+    if marker.is_file():
+        _, _, owner = _inspect_git_owner(workspace)
+        canonical = Path(owner['root'])
+        _require(canonical != workspace and canonical.resolve(strict=True) == canonical, 'Ambiguous linked root')
+        WS.linked_registration(canonical, workspace)
+        return canonical
+    _require(not marker.exists() or marker.is_dir(), 'Invalid Git marker')
+    return workspace
+
+
+def _rule_fields(pairs):
+    result = dict(pairs)
+    _require(len(result) == len(pairs), 'Duplicate rule field')
+    return result
+
+
+def _rule_limits(item, parent):
+    fields = {k: _tokens(item[k], k) for k in ('eligible', 'exclude', 'prohibit') if k in item}
+    _require(all(len(token) <= 64 for values in fields.values() for token in values)
+             and set(fields.get('prohibit', [])) <= RULE_EFFECTS, 'Invalid rule value')
+    if set(fields.get('eligible', [])) & (set(fields.get('exclude', [])) | set(parent.get('exclude', []))):
+        raise RuleConflict()
+    result = {k: sorted(set(parent.get(k, [])) | set(fields.get(k, []))) for k in ('exclude', 'prohibit')}
+    if 'eligible' in parent or 'eligible' in fields:
+        allowed = set(parent.get('eligible', fields.get('eligible', [])))
+        result['eligible'] = sorted(allowed.intersection(fields.get('eligible', allowed)) - set(result['exclude']))
+    return result
+
+
+def _normalize_rules(data, selected):
+    fields = {'eligible', 'exclude', 'prohibit'}
+    _object(data, {'schema'}, fields | {'style', 'projects'})
+    _require(type(data['schema']) is int and data['schema'] == 1 and isinstance(data.get('projects', {}), dict)
+             and data.get('style', 'standard') in ('standard', 'compact', 'detailed'), 'Invalid owner rules')
+    defaults = _rule_limits(data, {})
+    projects = {}
+    for name, project in data.get('projects', {}).items():
+        _require(_token(name) and len(name) <= 64 and isinstance(project, dict)
+                 and isinstance(project.get('branches', {}), dict), 'Invalid project')
+        _object(project, set(), fields | {'branches'})
+        limits = _rule_limits(project, defaults)
+        branches = {}
+        for branch, rule in project.get('branches', {}).items():
+            _require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,199}', branch) and '..' not in branch
+                     and all(part and not part.startswith('.') and not part.endswith(('.', '.lock'))
+                             for part in branch.split('/')), 'Invalid branch')
+            _object(rule, set(), fields)
+            branches[branch] = _rule_limits(rule, limits)
+        if name in selected:
+            projects[name] = {**limits, 'branches': branches}
+    return dict(schema=1, style=data.get('style', 'standard'), defaults=defaults, projects=projects,
+                selected=sorted(selected))
+
+
+def owner_rules(root, selected, expected=None):
+    """Read optional workspace preferences without trusting child paths or granting effects."""
+    result = {'source': OWNER_RULES, 'sha256': None, 'status': 'unavailable'}
+    try:
+        directory = _rule_root(root)
+        path = directory / OWNER_RULES
+        try:
+            before = path.lstat()
+        except FileNotFoundError:
+            return {**result, 'status': 'absent' if expected is None else 'changed'}
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+            return result
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
+            if not os.path.samestat(before, os.fstat(stream.fileno())):
+                return {**result, 'status': 'changed'}
+            raw = stream.read(32769)
+        after = path.lstat()
+        if (not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns
+                or before.st_size != after.st_size):
+            return {**result, 'status': 'changed'}
+    except (ValueError, KeyError, TypeError, OSError, AttributeError, subprocess.TimeoutExpired):
+        return result
+    if len(raw) > 32768:
+        return {**result, 'status': 'malformed'}
+    result['sha256'] = hashlib.sha256(raw).hexdigest()
+    if expected is not None and result['sha256'] != expected:
+        return {**result, 'status': 'changed'}
+    try:
+        data = json.loads(raw.decode('utf-8'), object_pairs_hook=_rule_fields)
+        return {**result, **_normalize_rules(data, selected), 'status': 'current'}
+    except RuleConflict:
+        return {**result, 'status': 'contradictory'}
+    except (ValueError, TypeError, RecursionError):
+        return {**result, 'status': 'malformed'}
+
+
+def restrict_actors(rules, project, branch, effect, eligible):
+    """Apply preferences only after repository, host and explicit authority checks."""
+    if rules['status'] == 'absent':
+        return list(eligible)
+    if rules['status'] != 'current' or project not in rules['selected'] or effect not in RULE_EFFECTS:
+        return []
+    limits = rules['projects'].get(project, rules['defaults'])
+    branches = limits.get('branches', {})
+    if branches and not branch:
+        return []
+    limits = branches.get(branch, limits)
+    if effect in limits['prohibit']:
+        return []
+    return [actor for actor in eligible if actor not in limits['exclude']
+            and ('eligible' not in limits or actor in limits['eligible'])]
+
+
 def _validate_scope_paths(areas, observed, service=None):
     _require(sum(area['role'] == 'source-maintenance' for area in areas) == 1,
              'Register one canonical Skill Tree source-maintenance area')
@@ -976,7 +1103,8 @@ class DirectorRegistry:
     """Keep portable declarations and machine-local queue bindings in the parent writer."""
 
     def __init__(self, root):
-        self.root = Path(root).resolve()
+        self.rules_root = Path(root).absolute()
+        self.root = self.rules_root.resolve()
         self.store = DirectorStore(self.root, route_queue=False, neutral=True)
 
     def _load(self):
@@ -1401,7 +1529,8 @@ class DirectorRegistry:
     def status(self, payload=None):
         """Project current areas and explicit assignment references without taking any writer lock."""
         payload = {} if payload is None else payload
-        _object(payload, set(), {'assignments', 'project_work', 'area_ids', 'activity', 'reconcile'})
+        _object(payload, set(), {'assignments', 'project_work', 'area_ids', 'activity', 'reconcile', 'owner_rules_sha256'})
+        _require('owner_rules_sha256' not in payload or _sha(payload['owner_rules_sha256']), 'Use the previous rules digest')
         activity = _activity_options(payload.get('activity', {}))
         requests = payload.get('assignments', [])
         _require(isinstance(requests, list), 'Assignments require an exact list')
@@ -1468,6 +1597,8 @@ class DirectorRegistry:
         return {**extra,
             'schema': 1, 'director_id': registry['director_id'], 'registry_revision': registry['revision'],
             'areas': result_areas, 'assignments': projections, 'resource_holders': resources,
+            'owner_rules': owner_rules(self.rules_root, [name for name, item in areas.items() if 'status' in item['allowed_effects']],
+                                       payload.get('owner_rules_sha256')),
             'parents': self._parent_activity({**registry, 'areas': areas}, queues, activity),
             'project_work': self._project_work({**registry, 'areas':areas}, queues, payload.get('project_work')),
             'available_independent': [entry['id'] for entry in projections

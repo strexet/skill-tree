@@ -444,6 +444,47 @@ def intake_guidance():
 
 
 def preview(D, root, workspace, settings, profile, products, request):
+    result = _preview(D, root, workspace, settings, profile, products, request)
+    selected = result['project']['id'] if 'project' in result else request.get('project_id')
+    scope = [item['id'] for item in products if 'status' in item['allowed_effects']
+             and ('project' not in result and selected is None or item['id'] == selected)]
+    rules = D.owner_rules(root, scope)
+    result = {**result, 'owner_rules': rules}
+    if rules['status'] == 'absent' or result.get('status') != 'preview':
+        return result
+    operation = request.get('operation') or result.get('candidate_operation')
+    task = CORE_TASK_ROUTES.get(operation, operation)
+    effects = set(result.get('required_effects', []))
+    if task in TASK_ROUTES:
+        effects.add(TASK_ROUTES[task][1])
+    if operation == 'skill-tree-full-cycle':
+        effects.update(('launch', 'pr', 'publish', 'merge'))
+        if 'task_ids' not in request and 'task_ids' not in result:
+            effects.update(('intake', 'process'))
+    if operation in ('profile-refresh', 'package-update'):
+        effects.add('install')
+    if request.get('route') == 'direct':
+        effects.add('direct')
+    if not effects:
+        return result
+    reason = None
+    if rules['status'] != 'current' or (selected and selected not in scope):
+        reason = 'verify-owner-rules'
+    else:
+        limits = rules['projects'].get(selected, rules['defaults'])
+        branches = limits.get('branches', {})
+        target = request.get('target_branch') or result.get('target_branch') or (result.get('full_cycle') or {}).get('target_branch')
+        if effects.intersection(limits['prohibit']) or effects.intersection(branches.get(target, {}).get('prohibit', [])):
+            reason = 'owner-prohibition'
+        elif not target and any(effects.intersection(row['prohibit']) for row in branches.values()):
+            reason = 'verify-owner-branch'
+    if reason:
+        return {'status': 'prerequisite', 'route': result.get('route'), 'operation': operation,
+                'owner_rules': rules, 'limitations': [*result.get('limitations', []), reason]}
+    return result
+
+
+def _preview(D, root, workspace, settings, profile, products, request):
     if isinstance(request, dict) and 'request_text' in request:
         core, _ = installed_operations(D, root)
         return recommend_request(D, workspace, products, core, request)
