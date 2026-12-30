@@ -333,3 +333,9 @@ For every live Unity receiver with a motion review, including imported clips, su
 ### Validation dependency changes
 
 The stage snapshot records the applicable evaluation branches, reachable local helpers, module declarations and effective configuration. Dynamic resolution conservatively tracks the complete evaluator source. An unrelated delivery helper change preserves accepted references. Review the first stale stage and reconcile the changed inputs before replaying affected descendants. A legacy snapshot without a scoped fingerprint requires revalidation. Preserve the previous record for inspection.
+
+### Visible pose clock
+
+In every live Unity motion trace include `pose-clock` with the bound clip length in `seconds` and ordered `samples` at each quarter-frame tick through the endpoint. Use `SkillTreeProjection.PoseTime` with the actual clip. Record unwrapped relative normalized `time`, hold the pose until the next engine frame and record `refreshed`. Use `RefreshedFrame` to check the clock and record the increasing `engine` frame number. Capture all cameras before advancing the pose.
+
+Each sample supplies `tick` and `views` keyed by planned camera role. Record the registered `shot`, evaluated `projected` marker and independently observed `visible` marker from the decoded slow frame in top-left pixel coordinates. Choose a visible surface feature for the whole interval per camera. Missing coverage requires recapture. A mismatch above two pixels or an adjacent pose closer by more than half a pixel invalidates the sample. Equal adjacent poses are valid during a hold.

@@ -184,6 +184,21 @@ public static class SkillTreeProjection
         return "[" + string.Join(",", rows) + "]";
     }
 
+    public static double PoseTime(AnimationClip clip, int tick, int firstTick, int fps)
+    {
+        if (!clip || !(clip.length > 0) || float.IsInfinity(clip.length) || fps <= 0 || tick < firstTick)
+            throw new ArgumentException("Bind a finite clip and a valid sample interval.");
+        return (tick - (double)firstTick) / (4.0 * fps) / clip.length;
+    }
+
+    // Sample after yielding a frame with animation time held, before the first camera renders.
+    public static int RefreshedFrame(int evaluatedFrame, double expected, double observed)
+    {
+        if (Time.frameCount <= evaluatedFrame || !(Math.Abs(expected - observed) <= 0.0001))
+            throw new InvalidOperationException("The evaluated pose has not reached the camera frame.");
+        return Time.frameCount;
+    }
+
     public static Vector3 Surface(SkinnedMeshRenderer skin, int vertex)
     {
         var baked = new Mesh();

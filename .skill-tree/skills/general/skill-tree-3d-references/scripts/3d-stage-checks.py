@@ -536,6 +536,57 @@ def valid_blend_intervals(scope, pure):
     return covered == {case for case, row in scope["cases"].items() if row["kind"] == "hold"}
 
 
+def pose_clock_failure(clock, span, views):
+    """Match post-skin landmarks against the same camera at each quarter-frame tick."""
+    if not named_map(clock, {"seconds", "samples"}):
+        return "missing-clock"
+    seconds, rows = clock["seconds"], clock["samples"]
+    first, last = span["start"] * 4, span["end"] * 4
+    if not number(seconds) or seconds <= 0 or span["fps"] <= 0:
+        return "duration"
+    if not isinstance(rows, list) or len(rows) != last-first+1:
+        return "missing-samples"
+    previous = -1
+    for tick, row in enumerate(rows, first):
+        if (not isinstance(row, dict) or type(row.get("tick")) is not int or row["tick"] != tick
+                or type(row.get("engine")) is not int or row["engine"] <= previous):
+            return f"all/{tick}/engine"
+        previous = row["engine"]
+        # The clock is unwrapped relative to the beginning of this planned interval.
+        expected = (tick-first) / (4 * span["fps"]) / seconds
+        if not number(expected) or any(not number(row.get(k)) or abs(row[k]-expected) > 1e-4
+                                       for k in ("time", "refreshed")):
+            return f"all/{tick}/clock"
+        if not named_map(row.get("views"), views):
+            return f"all/{tick}/missing-camera"
+        for role, shot in views.items():
+            observation = row["views"][role]
+            if (not isinstance(observation, dict) or observation.get("shot") != shot
+                    or any(not isinstance(observation.get(k), list) or len(observation[k]) != 2
+                           or not all(map(number, observation[k])) for k in ("visible", "projected"))):
+                return f"{role}/{tick}/missing-landmark"
+    for i, row in enumerate(rows):
+        neighbors = [j for j in (i-1, i+1) if 0 <= j < len(rows)]
+        if span["loop"] and len(rows) > 2:
+            if i == 0:
+                neighbors.append(len(rows)-2)
+            elif i == len(rows)-1:
+                neighbors.append(1)
+        for role, observation in row["views"].items():
+            x, y = observation["visible"]
+
+            def error(index):
+                u, v = rows[index]["views"][role]["projected"]
+                return hypot(u-x, v-y)
+
+            current = error(i)
+            if any(error(j) <= 2 and error(j)+0.5 < current for j in neighbors):
+                return f"{role}/{i+first}/adjacent-pose"
+            if current > 2:
+                return f"{role}/{i+first}/mismatch"
+    return None
+
+
 def unity_motion_checks(root, workshop, artifacts, observations, packet, *, verify_media):
     scope = packet["requirements"]["unity-motion-review"]
     capture = load_observation(root, workshop, observations.get("unity-motion-capture"))
@@ -561,6 +612,12 @@ def unity_motion_checks(root, workshop, artifacts, observations, packet, *, veri
             media = (trace.get("kind") == "unity-motion-trace" and trace.get("scene") == artifacts["scene"]
                      and trace.get("case") == case)
             if media:
+                clock = trace.get("pose-clock")
+                if verify_media or clock is not None:
+                    fault = pose_clock_failure(clock, scope["ranges"][case], scope["views"])
+                    if fault:
+                        result[f"unity-recapture-{case}/{fault}"] = False
+                        result["unity-motion-capture"] = False
                 failure = contact_failure(trace.get("frames"), scope["ranges"][case], scope["cases"][case]["contact"])
                 if failure:
                     category, reason, patch, tick = failure

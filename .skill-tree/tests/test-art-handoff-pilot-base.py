@@ -13,6 +13,30 @@ bake = runpy.run_path(str(here.with_name("test-art-handoff-bake.py")))
 stages = bake["stages"]
 
 
+class PoseClock(unittest.TestCase):
+    def test_comparison(self):
+        check = getattr(stages.stage_checks, "pose_clock_failure", None)
+        self.assertIsNotNone(check, "Check visible motion after skin evaluation")
+        span = {"fps": 24, "start": 0, "end": 1, "loop": True}
+        views = {"side": "left", "front": "near"}
+        points = [0, 3, 3, 6, 0]
+        rows = [dict(tick=i, engine=i + 10, time=i/4, refreshed=i/4,
+                     views={v: {"shot": shot, "projected": [x, 7], "visible": [x, 7]}
+                            for v, shot in views.items()}) for i, x in enumerate(points)]
+        capture = {"seconds": 1/24, "samples": rows}
+        self.assertIsNone(check(capture, span, views))
+        for bad in (0, float("inf"), float("nan"), -1, None):
+            self.assertTrue(check(dict(capture, seconds=bad), span, views))
+        for attr, value in (("engine", 11), ("refreshed", 0), ("time", 1), ("views", {})):
+            wrong = deepcopy(capture)
+            wrong["samples"][2][attr] = value
+            self.assertTrue(check(wrong, span, views))
+        rows[-1]["views"]["front"]["visible"] = [6, 7]
+        self.assertEqual(check(capture, span, views), "front/4/adjacent-pose")
+        rows[-1]["views"]["front"]["visible"] = [23, 7]
+        self.assertEqual(check(capture, span, views), "front/4/mismatch")
+
+
 class Pilot(unittest.TestCase):
     def setUp(self):
         self.runner = bake["Bake"]()
