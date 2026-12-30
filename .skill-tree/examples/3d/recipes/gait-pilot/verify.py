@@ -1,5 +1,7 @@
 """Reopen the measured gait on disk. A portable receipt does not authorize or qualify a host."""
+from datetime import datetime
 from fractions import Fraction
+import re
 from hashlib import sha256
 import json
 from math import dist, isfinite
@@ -99,6 +101,70 @@ def inspect_receipt(record):
     validate_alignment(record["alignment"])
 
 
+def utc(value):
+    date = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    require(date.tzinfo is not None, "Missing launch time zone")
+    return date.timestamp()
+
+
+def classify_launch(launch, log, xml, capture_times=()):
+    start = launch["started"]
+    end = start + launch["elapsed"]
+    require(isfinite(start) and isfinite(end) and start < end, "Invalid launch window")
+    warnings = re.findall(r"ILPPTrigger: Can't find file [^\s]*ilpp\.sock-[\w-]+", log)
+    if xml is None:
+        return "startup-interrupted" if len(warnings) >= 2 else "missing-result"
+    run = ElementTree.fromstring(xml)
+    cases = run.findall(".//test-case")
+    require(run.tag == "test-run" and run.get("total") == "1" and len(cases) == 1
+            and cases[0].get("fullname") == "R017Walk.Capture", "Wrong Play Mode result")
+    case = cases[0]
+    require(start-1 <= utc(case.get("start-time")) <= utc(case.get("end-time")) <= end,
+            "Stale XML result")
+    if run.get("result") != "Passed" or case.get("result") != "Passed" or launch["exit_code"] != 0:
+        return "test-failed"
+    require(all(start <= stamp <= end for stamp in capture_times), "Stale capture")
+    return "passed-with-warning" if warnings else "passed"
+
+
+def verify_launch(unity, item, receipt=None):
+    k = item["attempt"]
+    launch = unity/f"launch-{k}.json"
+    require(digest(launch) == item["receipt"], "Stale launch")
+    data = read(launch)
+    folder = unity/f"take-{k}"
+    args = data["args"]
+    log_file = folder/"unity.log"
+    xml = folder/"result.xml"
+    require(data["attempt"] == k and data["exit_code"] == item["status"]
+            and data["test"] == digest(folder/"source.cs")
+            and Path(data["environment"]["GAIT_RECEIVER_OUT"]).name == folder.name
+            and Path(args[args.index("-logFile")+1]).parts[-2:] == (folder.name, log_file.name)
+            and Path(args[args.index("-testResults")+1]).parts[-2:] == (folder.name, xml.name),
+            "Wrong launch or output directory")
+    pins = item["evidence"]
+    for path in (log_file, xml, folder/"trace.csv"):
+        key = f"{folder.name}/{path.name}"
+        if path.exists() or key in pins:
+            require(pins.get(key) == digest(path), "Changed launch evidence")
+    log = log_file.read_text(encoding="utf-8", errors="replace")
+    date = re.search(r"^Date:\s+(\S+)", log, re.M)
+    require(date and data["started"]-1 <= utc(date[1]) <= data["started"]+data["elapsed"]
+            and "COMMAND LINE ARGUMENTS:\n"+"\n".join(args[3:]) in log, "Stale Editor log")
+    status = classify_launch(data, log, xml.read_bytes() if xml.exists() else None)
+    if status.startswith("passed"):
+        require("Saving results to: "+args[args.index("-testResults")+1] in log
+                and "Test run completed. Exiting with code 0 " in log, "Missing current test completion")
+        frames = [folder/view/f"{i:02}.png" for view in (*VIEWS, "underside") for i in range(25)]
+        require((folder/"trace.csv").is_file() and all(path.is_file() for path in frames), "Missing capture")
+        if receipt is not None:
+            require(receipt["launch"] == data and receipt["attempt"] == k and all(
+                digest(path) == receipt["pins"][path.relative_to(folder).as_posix()] for path in frames),
+                "Stale capture identity")
+        classify_launch(data, log, xml.read_bytes(), [p.stat().st_mtime for p in frames+[folder/"trace.csv"]])
+    return status
+
+
 def verify(root):
     root = root.resolve(strict=True)
     record = read(HERE / "receipt.json")
@@ -144,9 +210,10 @@ def verify(root):
             and runtime["direct"]["fbx"] == proof["artifacts"]["clip"]["sha256"]
             and runtime["direct"]["export"]["source"] == proof["artifacts"]["baked-blend"]["sha256"],
             "Unmatched native import")
-    cases = ElementTree.parse(take/"result.xml").findall(".//test-case")
-    require(len(cases) == 1 and cases[0].get("fullname") == "R017Walk.Capture"
-            and cases[0].get("result") == "Passed", "Missing Play Mode test")
+    launches = read(root/"unity/summary.json")["attempts"]
+    for native in (runtime, read(root/"unity/catalog/receipt.json")):
+        selected, = [item for item in launches if item["attempt"] == native["attempt"]]
+        require(verify_launch(root/"unity", selected, native).startswith("passed"), "Missing Play Mode test")
     alignment = read(take/"alignment.json")
     require(record["alignment"] == alignment, "Substituted camera report")
     validate_alignment(alignment)

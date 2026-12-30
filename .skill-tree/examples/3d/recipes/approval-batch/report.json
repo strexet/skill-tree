@@ -173,9 +173,9 @@
   ],
   "schema": 1,
   "sources": {
-    "common/references/3d-workflow.md": "904e6e7848be9a70c873a3f6b0d4e6d2da6ac56f82b7d14ba6ddb95a83f3cabf",
-    "common/scripts/3d-stages.py": "86eafeececdecab9cf824d5b5f98bb310758d25121f334487fd08456da456a70",
-    "common/scripts/3d-workshop.py": "0bf95aa9b619a2e8b3f3ea9edfb4a17445f89bddc764d06d826a20f8f7f76de8",
+    "common/references/3d-workflow.md": "42e89965a2a25af3c778e5cc2bd52445d6fb58822d963162b779c680be8bcb6f",
+    "common/scripts/3d-stages.py": "3c6eeabea28e1f29a3a5e3ba4e1bbd81b5547c5d65c2539f988a5ecc98e34a93",
+    "common/scripts/3d-workshop.py": "febe37e0d2904d349d111ef23862afa0a9be1e344d9b6c5f4f71bde5ecb90213",
     "examples/3d/recipes/approval-batch/amber.json": "e7fae77240869a2b129b0e970bd1054a138b4d1776a60b4692a17cd8a20e2c56",
     "examples/3d/recipes/approval-batch/amber.svg": "b848b6f076408696478ae861eface44c888cf81beb34adbf5b5d62f7d5a66b47",
     "examples/3d/recipes/approval-batch/catalog.json": "1fb3011360c1239665fc6ae7bf89156c76c66ff1bcc9de5a7694681ab253ebb0",

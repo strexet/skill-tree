@@ -13,6 +13,98 @@ bake = runpy.run_path(str(here.with_name("test-art-handoff-bake.py")))
 stages = bake["stages"]
 
 
+class Startup(unittest.TestCase):
+    def test_isolated_launches(self):
+        classify = runpy.run_path(str(recipe/"verify.py")).get("classify_launch")
+        self.assertTrue(callable(classify))
+        launch = dict(attempt=2, started=100, elapsed=4, exit_code=0)
+        warning = "ILPPTrigger: Can't find file /tmp/ilpp.sock-test"
+        xml = ('<test-run result="Passed" total="1"><test-case fullname="R017Walk.Capture" '
+               'result="Passed" start-time="1970-01-01T00:01:41Z" end-time="1970-01-01T00:01:42Z"/>'
+               '</test-run>')
+        self.assertEqual(classify(launch, warning+" Retrying."+warning, None), "startup-interrupted")
+        self.assertEqual(classify(launch, warning, None), "missing-result")
+        self.assertEqual(classify(launch, warning, xml), "passed-with-warning")
+        self.assertEqual(classify(launch, "", xml), "passed")
+        self.assertEqual(classify(launch, "", xml.replace("Passed", "Failed")), "test-failed")
+        with self.assertRaisesRegex(ValueError, "Stale"):
+            classify(dict(launch, started=110), "", xml)
+        with self.assertRaisesRegex(ValueError, "Stale"):
+            classify(launch, "", xml, [99])
+
+
+class PoseClock(unittest.TestCase):
+    def test_hold_duration(self):
+        check = stages.stage_checks
+        span = dict(fps=24, start=0, end=48, loop=True)
+        views = {"side": "left"}
+        samples = [dict(tick=i, engine=i, time=i/96, refreshed=i/96,
+                        views={"side": dict(shot="left", projected=[4, 7], visible=[4, 7])}) for i in range(193)]
+        clock = dict(seconds=1, samples=samples)
+        hold = dict(basis="weight", samples=[dict(tick=i, phases=[i/96]*2, value=.5) for i in range(193)])
+        self.assertTrue(check.settled_blend(hold, span, .5, "weight"))
+        self.assertEqual(check.pose_clock_failure(clock, span, views), "loop-duration")
+        self.assertIsNone(check.pose_clock_failure(clock, span, views, kind="hold"))
+        samples[-1]["refreshed"] = 1
+        self.assertIn("clock", check.pose_clock_failure(clock, span, views, kind="hold"))
+
+    def test_decoded_viewport(self):
+        import hashlib
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            movie = root/"video.mkv"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=16x16:r=24",
+                            "-frames:v", "1", "-c:v", "ffv1", str(movie)], check=True)
+            clip = {"views": {"left": {"slow": {"video": {"path": movie.name}}}}}
+            pixels = bytes([0, 0, 0, 255])*256
+            view = dict(projected=[3, 5], visible=[3, 5], rgba_sha256=hashlib.sha256(pixels).hexdigest())
+            clock = dict(samples=[dict(tick=0, views={"left": view})])
+            check = stages.stage_checks.rendered_clock
+            self.assertIsNone(check(root, stages.workshop, clip, clock))
+            part = dict(projected=[15, 15], visible=[15, 15])
+            clock["samples"][0]["attachments"] = {"case": dict(views={"left": part})}
+            self.assertIsNone(check(root, stages.workshop, clip, clock))
+            for key in ("projected", "visible"):
+                for point in ([16, 5], [2, 16], [-1, 0]):
+                    part[key] = point
+                    self.assertEqual(check(root, stages.workshop, clip, clock), "left/0/equipment/case")
+                part[key] = [15, 15]
+            clock["samples"][0]["attachments"]["case"]["views"]["left"] = None
+            self.assertIsNone(check(root, stages.workshop, clip, clock))
+            view["visible"][0] = 16
+            self.assertEqual(check(root, stages.workshop, clip, clock), "left/0/render")
+            view.update(visible=[3, 5], rgba_sha256="a"*64)
+            self.assertEqual(check(root, stages.workshop, clip, clock), "left/0/render")
+
+    def test_comparison(self):
+        check = getattr(stages.stage_checks, "pose_clock_failure", None)
+        self.assertIsNotNone(check, "Check visible motion after skin evaluation")
+        span = {"fps": 24, "start": 0, "end": 1, "loop": True}
+        views = {"side": "left", "front": "near"}
+        points = [0, 3, 3, 6, 0]
+        rows = [dict(tick=i, engine=i + 10, time=i/4, refreshed=i/4,
+                     views={v: {"shot": shot, "projected": [x, 7], "visible": [x, 7]}
+                            for v, shot in views.items()}) for i, x in enumerate(points)]
+        capture = {"seconds": 1/24, "samples": rows}
+        self.assertIsNone(check(capture, span, views))
+        for bad in (0, float("inf"), float("nan"), -1, None):
+            self.assertTrue(check(dict(capture, seconds=bad), span, views))
+        self.assertEqual(check(dict(capture, seconds=2), span, views), "loop-duration")
+        offscreen = deepcopy(capture)
+        offscreen["samples"][0]["views"]["side"].update(visible=[-1, 0], projected=[-1, 0])
+        self.assertIn("side/0", check(offscreen, span, views))
+        for attr, value in (("engine", 11), ("refreshed", 0), ("time", 1), ("views", {})):
+            wrong = deepcopy(capture)
+            wrong["samples"][2][attr] = value
+            self.assertTrue(check(wrong, span, views))
+        rows[-1]["views"]["front"]["visible"] = [6, 7]
+        self.assertEqual(check(capture, span, views), "front/4/adjacent-pose")
+        rows[-1]["views"]["front"]["visible"] = [23, 7]
+        self.assertEqual(check(capture, span, views), "front/4/mismatch")
+
+
 class Pilot(unittest.TestCase):
     def setUp(self):
         self.runner = bake["Bake"]()

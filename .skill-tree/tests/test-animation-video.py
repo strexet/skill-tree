@@ -45,6 +45,38 @@ class Media(base["Export"]):
                         visual=base["base"]["Playback"].note(self, review),
                         output="media", format="gif" if gif else "mp4", alpha=gif)
 
+    def test_comparison(self):
+        self.take(24, 4, 1)
+        load = workflow["load_resource"]
+        self.assertTrue(hasattr(load("2d-playback"), "verify_comparison"))
+        expected = [0, 1, 0, 1, 0, 0, 1, 1]
+        colors = [[255, 0, 0, 255], [0, 130, 0, 255]]
+        refs = [self.pin(f"tile{i}.png", self.png(40, 16, [
+            ([0, 0, 20, 16], colors[i]), ([20, 0, 40, 16], [20+i*200]*3+[255])])) for i in (0, 1)]
+        def review(name, order, swap=False):
+            for j, index in enumerate(order):
+                path = self.root / f"pos{j}.png"
+                path.write_bytes((self.root/refs[index]["path"]).read_bytes())
+            cmd = ["ffmpeg", "-v", "error", "-framerate", "24", "-i", str(self.root/"pos%d.png")]
+            if swap:
+                cmd.extend(["-vf", "hflip"])
+            movie = self.root / (name+".mp4")
+            subprocess.run([*cmd, "-c:v", "libx264rgb", "-crf", "0", "-movflags", "faststart", str(movie)], check=True)
+            data = dict(movie=self.pin(movie.name, movie.read_bytes()), order=self.options["order"],
+                        panels={"left": [0, 0, 20, 16], "right": [20, 0, 20, 16]}, references=refs, exposures=expected)
+            result = self.check(self.seq, "review", **dict(self.options, packet=name+".html",
+                                comparison=self.pin(name+".json", data)))
+            self.assertEqual(result["review_identity"]["comparison"]["movie"], data["movie"])
+        review("normal", expected)
+        for name, sequence in (("freeze", [0]*8), ("shift", expected[1:]+[0]), ("swap", expected)):
+            with self.assertRaisesRegex(ValueError, "left.*exposure"):
+                review(name, sequence, name == "swap")
+            self.assertTrue((self.root/(name+".mp4")).exists())
+        (self.root/"tile1.png").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "Changed"):
+            self.check(self.seq, "review", **dict(self.options, packet="again.html",
+                       comparison=workflow["sources"].file_pin(self.root, "normal.json", "comparison")))
+
     def test_video(self):
         self.take(24, 12, 2)
         report = self.invoke()

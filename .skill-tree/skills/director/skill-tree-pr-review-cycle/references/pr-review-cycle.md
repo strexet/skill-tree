@@ -277,6 +277,12 @@ For a fresh linked publication, run preflight in the native source checkout. Pas
 
 A tracked profile collision permits only the verified project_root overlay. Synchronization retains the root intent, records the observed merged delivery and restores the local root after order completion. Retry observation with the same publication after interruption. Preserve staged or unrelated profile edits.
 
+### Reconcile a reviewed local controller after a target integration
+
+When the reviewed local head was the first parent of an integration with the approved target, ordinary exact-head attachment stays unchanged. To link an already merged and locally synchronized publication, run `observe` with the original `--publication-id`. Supply only a fresh merged provider `snapshot` and `reconcile_run_id` naming the retained reviewed controller. Use the canonical queue or that controller's registered checkout.
+
+The reconciliation helper verifies the unique source owner, original controller receipt and review, every admitted task commit, the approved target, qualified PR review and provider merge. The second parent must be the reviewed PR base. The integration tree must match Git's merge. Only reproducible digest regeneration in navigation and package bindings may resolve conflicts. Other source changes require fresh review. Missing evidence, a different checkout, duplicate linkage or an ambiguous owner stops reconciliation. The original review remains attached to the original head. Reconciliation does not push, merge, synchronize a branch, refresh a profile or remove a worktree.
+
 ### Recover a blocked publication
 
 For a registered Full Cycle, initialize from the exact run checkout with `full_cycle_run_id`. Reserve explicit `source_checkout` for standalone linked sources. Keep the publication ID and operation key across retries.

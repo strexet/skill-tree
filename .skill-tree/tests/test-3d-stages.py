@@ -547,6 +547,61 @@ class ArtStages(unittest.TestCase):
         self.assertEqual(snapshot["stages"]["detail"], "accepted")
         self.assertIn("detail", [step.get("return-to") for step in snapshot["steps"] if step["stage"] == "texture"])
 
+    def test_external_stage_entry_points(self):
+        rules = stages.validation_rules
+        from unittest.mock import patch
+        raw = (SCRIPT.parent/"3d-stage-checks.py").read_bytes()
+        original = Path.read_bytes
+        for stage, name in (("blockout", "neutral_fit"), ("motion", "temporal_review"),
+                            ("unity", "particle_clearance"), ("unity", "rendered_clock")):
+            before = rules.implementation(stage, {})
+            unrelated = rules.implementation("texture", {})
+            edited = raw.replace(b"def "+name.encode()+b"(", b"def "+name.encode()+b"(mutation, ")
+            with patch.object(Path, "read_bytes", lambda p: edited if p.name == "3d-stage-checks.py" else original(p)):
+                self.assertNotEqual(before, rules.implementation(stage, {}), name)
+                self.assertEqual(unrelated, rules.implementation("texture", {}), name)
+
+    def test_scoped_evaluator_revision(self):
+        rules = stages.validation_rules
+        with TemporaryDirectory() as td:
+            folder = Path(td)
+            src = SCRIPT.parent
+            for name in ("3d-validation-rules.py", "3d-stage-checks.py"):
+                (folder/name).write_bytes((src/name).read_bytes())
+            with patch.object(rules, "__file__", str(folder/"3d-validation-rules.py")):
+                self.init(goal="references")
+                attempt = self.submit(self.begin("references"), self.references())
+                self.review(attempt)
+                self.approve(attempt)
+                def status():
+                    return self.call("inspect")["stages"]["references"]
+                checks = folder/"3d-stage-checks.py"
+                original = checks.read_text()
+                checks.write_text(original.replace("def preserved_delivery(", "def renamed_delivery("))
+                self.assertEqual(status(), "accepted")
+                checks.write_text(original.replace("def biological_lengths(", "def renamed_lengths("))
+                self.assertEqual(status(), "accepted")
+                for name in ("named_map", "consistent_views"):
+                    lines = original.splitlines(True)
+                    pos = next(i for i, line in enumerate(lines) if line.startswith("def "+name+"("))
+                    lines.insert(pos+1, "    return False\n")
+                    checks.write_text("".join(lines))
+                    self.assertEqual(status(), "stale")
+                checks.write_text(original)
+                self.assertEqual(status(), "accepted")
+
+    def test_legacy_rule_snapshot_needs_revalidation(self):
+        self.init(goal="references")
+        attempt = self.submit(self.begin("references"), self.references())
+        self.review(attempt)
+        self.approve(attempt)
+        state = self.call("inspect")["state"]
+        packet = state["stages"]["references"]["current"]["packet"]
+        previous = packet["validation-rules"].pop("implementation-scope")
+        self.assertEqual(stages.stage_status(self.root, state, "references"), "stale")
+        packet["validation-rules"]["implementation-scope"] = previous
+        self.assertEqual(stages.stage_status(self.root, state, "references"), "accepted")
+
     def test_effective_rules_show_order_and_advisory_outcome(self):
         name = "consistent-views"
         self.configure_rules(

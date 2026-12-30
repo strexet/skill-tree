@@ -556,6 +556,16 @@ def model_inputs(root, request, load, approved):
     return models, [dict(path=p, sha256=h) for p, h in sorted(evidence.items())], kind, spec
 
 
+def fit_targets(character):
+    """Match the three calibrated references used for each neutral fit measurement."""
+    return {name: {shot: dict(body=character["body"][shot], separate=part["views"][shot],
+                              assembly=character["assembly"][shot], scale=character["scale"],
+                              anchor=part["anchor"], parent=part["parent"], pose=character["pose"])
+                   for shot in PLANES}
+            for name, part in character["parts"].items()
+            if part["kind"] in ("accessory", "tool") or "mount" in part["extra"]}
+
+
 def assembly_spec(packet, inventory, baseline, sources):
     """Keep approved assembly annotations out of geometry producer requests."""
     objects, sizes = {}, {}
@@ -584,4 +594,7 @@ def assembly_spec(packet, inventory, baseline, sources):
              for row in packet["request"]["panels"] if (v := row["panel"])["role"] == "color"
              and v["instance"] == name and v["part"] == role and v["shot"] in PLANES}
     sources.require(views.keys() == PLANES.keys(), "Match all neutral assembly views")
-    return dict(objects=objects, views=views, sizes=sizes)
+    spec = dict(objects=objects, views=views, sizes=sizes)
+    if "character" in packet and (targets := fit_targets(packet["character"])):
+        spec["neutral-fit"] = targets
+    return spec

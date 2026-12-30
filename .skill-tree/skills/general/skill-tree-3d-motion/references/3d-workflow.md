@@ -143,3 +143,20 @@ Run `python3 scripts/3d-stages.py --root RECIPE --run lantern batch-preview --in
 Show every variant, revision and evidence digest in order. The packet digest uses the workshop SHA-256 serialization with sorted keys, compact UTF-8 JSON and preserved array order. The default packet includes every entry. To compare individual decisions or a subset, supply the ordered names in `variants` and show the new digest before requesting a fresh decision. A fixture `decision` contains that digest and an `answer` of `accept` or `decline`.
 
 Supply the fixture replay history as a list of digests in `consumed`. The command reads the list without recording a decision or changing the stage or receiver. Preserve declined packets in the external history. Keep any receiver authorization in a separate record. Require an explicit owner decision on the scope of a sandbox trial before a real run.
+
+### Vegetation and the saved layout
+
+Freeze the seed, human scale, repeat intervals and route at proxy review. Give each
+trunk, canopy and lamp a placement `reason`, measured `support` and approved `proxy`
+world bounds in metres. Require terrain contact at each trunk base. Keep ground distinct
+from rocks and other forbidden obstacles. Recheck full approved envelopes on substitution.
+For each canopy include `groups` in trunk order. Each group records world `bounds` over
+all transformed tier vertices. Use readable static meshes. Match every group to a trunk
+by generator position before review. Include off-path volumes in both inventories.
+
+Use world boxes by default. A rotated rectangular obstacle may declare `axes` as three
+orthogonal world half-axis vectors measured from the actual box with matching bounds.
+Reject unsupported shapes pending inspection. Conservative envelope contact including
+grazing blocks automatic acceptance. Inspect actual surfaces before authorizing a revision.
+Keep unaffected instances fixed. Repeat the seed and recheck the full reopened inventory,
+ground, access route, lighting visibility, intervals and dimensions after a local repair.

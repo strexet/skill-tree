@@ -343,6 +343,12 @@ def stage_status(root, state, stage):
                 return "stale"
         if stage == "unity":
             review = current["packet"].get("requirements", {}).get("unity-motion-review")
+            if review and current["status"] == "accepted" and not state["fixture"]:
+                pins = current.get("proof", {})
+                owner = current.get("owner", {})
+                if (not {"motion-input", "motion-host", "trusted-host", "review-input"} <= pins.keys()
+                        or not owner.get("motion") or owner.get("evidence") != digest(pins)):
+                    return "stale"
             if review and not stage_checks.unity_motion_scope(review, {}, current["packet"]["shots"]):
                 return "stale"
         if stage == "motion" and ("motion-evidence" in current["packet"]
@@ -472,6 +478,31 @@ def owner_proof(root, state, stage, attempt, request):
         require(proof == {"origin": "fixture", "candidate": attempt["candidate_digest"], "answer": "accept"},
                 "Fixture approval must match this candidate")
         return proof, {}
+    primary = attempt["candidate"]["artifacts"]["review-input"]
+    proof, evidence = owner_stage_proof(root, state, stage, attempt, APPROVAL[stage],
+                                        primary, request["trusted_host"])
+    pins = {"review-input": primary, "trusted-host": request["trusted_host"], **evidence}
+    if stage == "unity" and attempt["packet"]["requirements"].get("unity-motion-review"):
+        document = request.get("motion_review_input")
+        host = request.get("motion_trusted_host")
+        require(document and host, "Animated Unity acceptance requires the G6 packet and trusted host")
+        motion, evidence = owner_stage_proof(root, state, stage, attempt, "G6", document, host)
+        pins.update({"motion-input": document, "motion-host": host, **evidence})
+        proof = dict(proof, motion=motion, evidence=digest(pins))
+    return proof, pins
+
+
+def motion_intervals(scope, checks, primary):
+    requested = {(case["sequence"][0], scope["ranges"][key]["start"], scope["ranges"][key]["end"])
+                 for key, case in scope["cases"].items() if case["kind"] == "clip"}
+    approved = {(row["id"], row["start"], row["end"]) for check in checks
+                if check["kind"] == "motion" and check["required"] and check["producer"] == "unity"
+                and check["environment_id"] == primary and check["motion"]["coverage"] == "full"
+                for row in check["motion"]["clips"]}
+    return bool(requested) and requested == approved
+
+
+def owner_stage_proof(root, state, stage, attempt, gate, review_input, host):
     package_review = source.parent / "3d-review" / "review.py"
     review_script = package_review if package_review.is_file() else (
         source.parents[2] / "examples/3d/workshop/review/review.py")
@@ -482,19 +513,25 @@ def owner_proof(root, state, stage, attempt, request):
         review_spec.loader.exec_module(review)
     finally:
         sys.path.remove(str(review_script.parent))
-    review_input = attempt["candidate"]["artifacts"]["review-input"]
-    host = request["trusted_host"]
     pins = {"review-input": review_input, "trusted-host": host}
     load_pins(root, pins)
     doc = workshop.read_record(workshop.rooted(root, review_input["path"]), "review input")
     candidate = doc["candidate"]
     require(doc["operation"] == "owner-decision" and candidate["asset_id"] == state["asset"]
             and candidate["revision"] == attempt["candidate"]["revision"]
-            and candidate["stage"] == APPROVAL[stage] and candidate["target"] == state["target"],
+            and candidate["stage"] == gate and candidate["target"] == state["target"],
             "Approval refers to a different stage candidate")
     require(candidate["components"].get("workflow-artifacts") == workflow_artifacts(attempt)
             and "workflow-artifacts" in candidate["stage_inputs"][candidate["stage"]],
             "Owner packet does not bind the exact stage artifacts")
+    if gate == "G6":
+        cases = attempt["packet"]["requirements"]["unity-motion-review"]["cases"]
+        required_clips = {row["sequence"][0] for row in cases.values() if row["kind"] == "clip"}
+        require(motion_intervals(attempt["packet"]["requirements"]["unity-motion-review"],
+                                 doc["checks"], review.assignment(candidate)[1]),
+                "Motion approval must match each full receiver interval")
+        require(required_clips and required_clips == set(candidate.get("required_clips", ())),
+                "Motion approval must cover every receiver clip")
     context = review.trusted_context(root, host["path"], host["sha256"], False, review_input["path"])
     required = {"clay": ("references",), "blockout": ("clay",), "texture": ("clay", "blockout"),
                 "unity": ("clay", "blockout", "texture")}.get(stage, ())
@@ -518,7 +555,20 @@ def owner_proof(root, state, stage, attempt, request):
                 is matches[0], "Approved predecessor inputs changed or history is ambiguous")
     proof = review.transition(root, doc, context, False)
     require(proof["status"] == "owner-decision-verified", proof.get("reason", "Owner approval remains open"))
-    return proof, pins
+    evidence = {}
+    if stage == "unity":
+        for i, row in enumerate([doc["agent_review"], *doc["evidence"]]):
+            for field in ("artifact", "receipt", "binding", "request"):
+                if field + "_path" in row:
+                    evidence[f"{gate.lower()}-{field}-{i}"] = {"path": row[field + "_path"],
+                                                        "sha256": row[field + "_sha256"]}
+        if "presentation" in context:
+            preview = context["presentation"].get("preview")
+            if preview:
+                evidence[gate.lower() + "-preview"] = {key: preview[key] for key in ("path", "sha256")}
+        if evidence:
+            load_pins(root, evidence)
+    return proof, evidence
 
 
 def read_pin(root, pin, name):
@@ -729,7 +779,8 @@ def submit(root, state, stage, attempt, request):
         if stage == "texture" and attempt.get("provider-operation") and "surface-only" in failed:
             attempt["return-to"] = "detail"
         attempt["motion_findings"] = sorted(name for name in attempt["failures"]
-                                             if name.startswith(("technical-unity-contact-", "technical-unity-hold-")))
+                                             if name.startswith(("technical-unity-contact-", "technical-unity-hold-",
+                                                                 "technical-unity-equipment-")))
     elif stage in VISUAL:
         attempt["status"] = "review"
     elif stage in APPROVAL:

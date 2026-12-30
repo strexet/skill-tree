@@ -78,6 +78,28 @@ class Character(base["Workshop"]):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 pack.character(a, b, sources)
 
+    def test_clearance(self):
+        plan, panels = self.build()
+        data = pack.character(plan, panels, sources)
+        check = runpy.run_path(str(Path(__file__).resolve().parents[1] /
+                                  "common/scripts/3d-stage-checks.py")).get("neutral_fit")
+        self.assertTrue(callable(check))
+        spec = pack.fit_targets(data)
+        rows = {k: {shot: dict(target=target, mount_mm=0, clearance_mm=2, overlap=True)
+                    for shot, target in views.items()} for k, views in spec.items()}
+        self.assertIsNone(check(spec, rows))
+        for field, value, reason in (("clearance_mm", -1, "collision"), ("clearance_mm", None, "inspect"),
+                                     ("mount_mm", 5, "mount")):
+            copy = deepcopy(rows)
+            copy["case"]["front"][field] = value
+            self.assertIn(reason, check(spec, copy))
+        for key in ("scale", "anchor", "body"):
+            copy = deepcopy(rows)
+            del copy["case"]["side"]["target"][key]
+            self.assertIn("inspect", check(spec, copy))
+        del rows["case"]["top"]
+        self.assertIn("inspect", check(spec, rows))
+
     def test_quadruped(self):
         self.assertTrue(hasattr(pack, "character"))
         plan, panels = self.build(True)
