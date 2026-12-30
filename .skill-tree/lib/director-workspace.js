@@ -64,7 +64,12 @@ function launcherText(location, guidance = routing.workflowGuidance, prior = fal
 }
 
 function priorLaunchers(location) {
-  return [routing.workflowGuidance, routing.priorWorkflowGuidance, []].map(guidance => launcherText(location, guidance, true));
+  // Compare exact owned generations only. Keep protection for edits to any other line.
+  const prior = [routing.priorWorkflowGuidance, []];
+  return [
+    ...prior.map(guidance => launcherText(location, guidance)),
+    ...[routing.workflowGuidance, ...prior].map(guidance => launcherText(location, guidance, true))
+  ];
 }
 
 function workspacePath(location) {
