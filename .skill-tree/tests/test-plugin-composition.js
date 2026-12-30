@@ -2,6 +2,7 @@
 // Requirements-led composition fixtures. These tests never claim native plugin execution.
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process');
+const {installationTimeouts,runFixture}=require('./fixture-process.js');
 const composer=require('../lib/composer.js'),installation=require('../lib/installation.js');
 const lifecycle=require('../lib/plugin-lifecycle.js'),registry=require('../lib/plugin-registry.js'),bindings=require('../lib/plugin-bindings.js');
 const core=path.resolve(__dirname,'..'),operations=require('../templates/operations.json');
@@ -139,9 +140,8 @@ test('composition installation list and dry-run never execute an upstream helper
  installation.refresh(f.root,core);
  for(const args of [['--list'],['--dry-run','--all','--target',f.root,'--flavor','general']]){
   // Planning every provider composes all packages under concurrent repository tests.
-  const timeout=args[0]==='--dry-run'?90000:30000;
-  const command=spawnSync('node',[path.join(core,'bin/install.js'),...args],{encoding:'utf8',timeout});
-  assert.ifError(command.error);
+  const timeout=args[0]==='--dry-run'?installationTimeouts.providerMatrix:installationTimeouts.cli;
+  const command=runFixture(process.execPath,[path.join(core,'bin/install.js'),...args],{encoding:'utf8',timeout});
   assert.equal(command.status,0,command.stdout+command.stderr);
  }
  assert.equal(fs.existsSync(f.originals.editor.marker),false);
