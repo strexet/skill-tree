@@ -444,6 +444,62 @@ def intake_guidance():
 
 
 def preview(D, root, workspace, settings, profile, products, request):
+    if not isinstance(request,dict) or not {'destination','owner_exception'} & request.keys():
+        return _route(D,root,workspace,settings,profile,products,request)
+    raw = request.get('destination')
+    D._require(isinstance(raw,str) and raw and '\x00' not in raw and '..' not in Path(raw).parts,
+               'Select a destination checkout')
+    path = workspace/raw
+    operation = request.get('operation')
+    mode = request.get('route','director')
+    D._require(isinstance(operation,str) and mode in ('director','direct'),'Select a known destination operation')
+    view = dict(status='prerequisite',operation=operation,route=mode)
+    service = D.DirectorRegistry(root)
+    registry,bindings,revision = service._load()
+    try:
+        item = D.destination_identity(workspace,path,registry,bindings)
+    except (ValueError,OSError,RuntimeError,subprocess.TimeoutExpired):
+        return dict(view,limitations=['verify-destination-identity'])
+    if item['queue_id']:
+        matches = [p for p in products if p['queue_id']==item['queue_id'] and p['state']=='available'
+                   and request.get('project_id',p['id'])==p['id']]
+        D._require(len(matches)==1 and 'owner_exception' not in request,
+                   'Select the original registered destination and project')
+        selected = dict(request,project_id=matches[0]['id'])
+        selected.pop('destination')
+        result = _route(D,root,workspace,settings,profile,products,selected)
+    else:
+        core,_ = installed_operations(D,root)
+        D._require(operation in TASK_ROUTES or operation in core or operation=='project-read',
+                   'Select an installed direct project operation')
+        scope = D._digest([str(workspace),item,operation,'direct'])
+        if 'owner_exception' not in request:
+            return dict(view,limitations=['unregistered-destination'],command='project-preview',
+                        registration=dict(kind='existing',path=str(path)),exception_scope=scope)
+        D._object(request,{'operation','route','destination','owner_exception'})
+        grant = request['owner_exception']
+        D._object(grant,{'kind','actor','reference','scope'})
+        D._require(mode=='direct' and grant['kind']=='owner-message' and D._token(grant['actor'])
+                   and isinstance(grant['reference'],str) and grant['reference'].strip() and grant['scope']==scope,
+                   'Confirm the exact direct destination exception with the owner')
+        rules = D.owner_rules(root,[])
+        effect = TASK_ROUTES.get(CORE_TASK_ROUTES.get(operation,operation),(None,None))[1]
+        limits = rules.get('defaults',{})
+        effects = {effect,'direct'}
+        if operation=='skill-tree-full-cycle':
+            effects.update(('intake','process','launch','publish','merge','pr'))
+        if (rules['status'] not in ('absent','current') or effects.intersection(limits.get('prohibit',[]))
+                or any(effects.intersection(row.get('prohibit',[])) for row in limits.get('branches',{}).values())):
+            return dict(view,limitations=['verify-owner-rules'])
+        result = dict(view,status='preview',execution='direct-handoff',destination=str(path),
+                      exception_scope=scope,owner_sha256=D._digest(grant),owner_rules=rules,
+                      limitations=['owner-scoped-work-only','no-director-effects'])
+    D._require(service._load()[2]==revision and D.destination_identity(workspace,path,registry,bindings)==item,
+               'Refresh the changed destination')
+    return result
+
+
+def _route(D, root, workspace, settings, profile, products, request):
     if not isinstance(request, dict) or 'executor_review' not in request:
         return _owner_preview(D, root, workspace, settings, profile, products, request)
     route = dict(request)
@@ -687,6 +743,8 @@ def _preview(D, root, workspace, settings, profile, products, request):
                            operation == 'workspace-status') and chosen is None
         if workspace_scope:
             selectors = {'area_ids':[item['id'] for item in products if 'status' in item['allowed_effects']]} if command == 'status' else {}
+            if operation=='workspace-status':
+                selectors['workspace_discovery'] = True
             return {**summary, 'status':'preview', 'projects':products, 'input':selectors, 'limitations':[]}
         project = project_for(D, workspace, products, chosen)
         denied = effect is not None and effect not in project['allowed_effects']

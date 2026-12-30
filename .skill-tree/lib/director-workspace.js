@@ -47,7 +47,7 @@ function previousLauncherText(location, home) {
   ].join("\n");
 }
 
-function launcherText(location, guidance = routing.workflowGuidance) {
+function launcherText(location, guidance = routing.workflowGuidance, prior = false) {
   return [
     "---", "name: skill-tree-director",
     "description: Route project requests through the registered Skill Tree Director workspace.",
@@ -55,7 +55,8 @@ function launcherText(location, guidance = routing.workflowGuidance) {
     "Use the workspace menu to discover registered projects, or route a known operation directly through Setup.", "", "```sh",
     `python3 -B "${location}" project-menu ${directorFolder}`, "```", "",
     "Run `project-route` with the requested operation or installed skill ID before inspecting project files or queues. Even a simple README lookup requires `project-read` and the checkout chosen by Director. Use `discovery` for capabilities. An unnamed request uses the co-located project when one is registered.",
-    "Use the returned entry, command, input and project scope. Grouped task dispatch requires one exact task per authorized assignment. Use direct Core only on an explicit owner request.",
+    prior ? "Use the returned entry, command, input and project scope. Grouped task dispatch requires one exact task per authorized assignment. Use direct Core only on an explicit owner request." :
+    "Before the first change in a destination repository, pass its exact checkout as `destination` to `project-route`. Stop on an unknown identity. For unregistered work, offer project-preview or ask for an owner exception limited to the direct operation and current checkout. Use the returned entry, command, input and project scope. Use direct Core only on an explicit owner request.",
     ...guidance,
     "To connect a project, use `project-preview` with `kind` (existing or new), `name`, and optional `path` and `flavor`. Use `project-setup` with the same approved request.",
     ""
@@ -63,7 +64,7 @@ function launcherText(location, guidance = routing.workflowGuidance) {
 }
 
 function priorLaunchers(location) {
-  return [launcherText(location, routing.priorWorkflowGuidance), launcherText(location, [])];
+  return [routing.workflowGuidance, routing.priorWorkflowGuidance, []].map(guidance => launcherText(location, guidance, true));
 }
 
 function workspacePath(location) {

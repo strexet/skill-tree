@@ -62,6 +62,44 @@ class DirectorStatusTests(unittest.TestCase):
                                    'local_base_authorization': 'Disposable Director status control authorizes local base.',
                                    'worktree': str(path)})
 
+    def test_workspace_discovery_distinguishes_links_clones_and_unknown_activity(self):
+        self.register()
+        linked = self.base/'project-other'
+        self.git(self.repo,'worktree','add','--detach',str(linked),'HEAD')
+        clone = self.base/'project-copy'
+        self.git(self.base,'clone','--local',str(self.repo),str(clone))
+        self.git(clone,'remote','set-url','origin','https://fixture:secret@invalid.test/local')
+        hidden = self.base/'node_modules'
+        hidden.mkdir()
+        self.init_repo(hidden/'not-a-project')
+        self.init_repo(clone/'nested')
+        (self.base/'alias').symlink_to(self.repo)
+        (self.base/'unknown/.git').mkdir(parents=True)
+        slot = self.repo/'.git/worktrees/malformed'
+        slot.mkdir()
+        os.mkfifo(slot/'commondir')
+        (self.base/'invalid').mkdir()
+        (self.base/'invalid/.git').write_text('gitdir: '+str(slot))
+        (self.base/'outside').mkdir()
+        (self.base/'outside/.git').write_text('gitdir: /unrelated/secret')
+        before = self.snapshot(self.base)
+        with patch.object(DIRECTOR,'director_workspace',return_value=self.base):
+            scan = self.director.status()['registration']
+            self.assertEqual(scan['coverage'],'partial')
+            self.assertEqual([item['destination'] for item in scan['warnings']],['project-copy'])
+            self.assertEqual(scan['warnings'][0]['head'],self.git(clone,'rev-parse','HEAD')[:12])
+            self.assertGreaterEqual(scan['unknown'],3)
+            self.assertNotIn(str(self.base),json.dumps(scan))
+            self.assertNotIn('secret',json.dumps(scan))
+            self.assertNotIn('registration',self.director.status({'area_ids':['story']}))
+            later = self.director.status({'activity':{'now':'2099-01-01T00:00:00Z'}})['registration']
+            self.assertFalse(later['warnings'])
+            with patch.object(DIRECTOR,'_destination_git',side_effect=subprocess.TimeoutExpired('git',1)):
+                unavailable = self.director.status()['registration']
+                self.assertFalse(unavailable['warnings'])
+                self.assertGreater(unavailable['unknown'],0)
+        self.assertEqual(before,self.snapshot(self.base))
+
     def test_blocker_projection_preserves_legacy_uncertainty_and_wait_evidence(self):
         now = '2026-12-30T00:05:00+00:00'
         rid, tid = WF.identity('WR'), WF.identity('T')

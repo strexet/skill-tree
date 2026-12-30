@@ -24,6 +24,14 @@ Use the shared root profile for areas in the same repository. External areas ret
 
 Read the [capability pins](director-capabilities.json). Accepted Narrative snapshots and representative fixture adapters retain separate identities. Unintegrated ArtWorkshop and logs adapters remain visible prerequisites. A source or fixture observation does not admit an unverified adapter.
 
+## Check destination registration
+
+Before the first change in another repository, include the exact checkout as `destination` on `project-route`. Use the workspace root, a direct child or an existing registered path. A registered destination selects the canonical queue by Git common directory and repository identity. Verify the selected project and branch. A linked checkout shares registration. A separate clone needs separate registration even with identical commits.
+
+Stop on unknown identity. For an unregistered destination, offer `project-preview` with the returned registration fields and an owner-selected project name. Apply `project-setup` only after approval. An owner can instead select direct work for one operation at the current checkout and commit. Repeat the operation and destination with `route` set to `direct` and `owner_exception` containing `kind` set to `owner-message`, actor, reference and the returned `exception_scope` as `scope`. The direct handoff grants no Director effects. Recheck after changes. Registration previews and status never install, register, publish or mutate a queue.
+
+Use the input from `workspace-status` to read `registration`. Discovery checks local HEAD commits from the last 24 hours at the workspace root and immediate children. Hidden children, linked directory shortcuts, dependency and build folders and deeper repositories are outside coverage. The scan inspects at most 128 entries and 24 repositories within a four-second Git budget. Unavailable evidence increases the unknown count. A warning identifies a recent commit present in a separate repository. Attribution and uncommitted activity require separate evidence. Focused status skips discovery.
+
 ## Review the executor plan
 
 Use `project-route` for `skill-tree-full-cycle` with a registered `project_id`. Add an `executor_review` object for a read-only comparison. Supply the original fresh request in `executor_review.original_request`, an exact Ready selection via `task_ids`, or the existing `resume_run_id` inside the review for continuation. The comparison returns no launch command.

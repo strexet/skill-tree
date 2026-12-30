@@ -19,6 +19,7 @@ import stat
 import subprocess
 import sys
 import unicodedata
+from time import monotonic
 
 
 PROJECT_PAUSE_COMMANDS = {'project-pause', 'project-pause-status', 'project-pause-ack', 'project-resume-preview', 'project-resume'}
@@ -1128,6 +1129,129 @@ try {
 """
 
 
+DISCOVERY_EXCLUDED = {'node_modules','vendor','dist','build','target','library','temp','packages','__pycache__'}
+
+
+def _destination_git(path, deadline, *args):
+    remaining = deadline - monotonic()
+    _require(remaining > 0, 'Workspace discovery budget exhausted')
+    env = dict(WS.local_git_environment(),GIT_ALLOW_PROTOCOL='',GIT_NO_LAZY_FETCH='1',GIT_OPTIONAL_LOCKS='0',
+               GIT_TERMINAL_PROMPT='0',GIT_NO_REPLACE_OBJECTS='1')
+    result = subprocess.run(['git','-C',str(path),'-c','core.fsmonitor=false',*args],
+                            env=env,capture_output=True,timeout=min(remaining,1.0))
+    _require(result.returncode==0 and len(result.stdout)<=65536, 'Local Git evidence unavailable')
+    return os.fsdecode(result.stdout).strip()
+
+
+def _destination_root(workspace, path):
+    return (path==workspace or path.parent==workspace and not path.name.startswith('.')
+            and path.name.casefold() not in DISCOVERY_EXCLUDED)
+
+
+def _git_pointer(path):
+    info = path.lstat()
+    _require(stat.S_ISREG(info.st_mode) and info.st_size<=4096,'Invalid worktree link')
+    with os.fdopen(os.open(path,os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK),'rb') as stream:
+        _require(os.path.samestat(info,os.fstat(stream.fileno())),'Worktree pointer changed')
+        data = stream.read(4097)
+    _require(len(data)==info.st_size,'Worktree pointer changed')
+    return data.decode().strip()
+
+
+def destination_identity(workspace, path, registry, bindings, deadline=None):
+    """Match physical ownership before treating a similar checkout as registered."""
+    deadline = monotonic()+3 if deadline is None else deadline
+    owners = (bindings or {}).get('queues',{})
+    areas = (registry or {}).get('areas',{})
+    known = {Path(value['git_common_dir']):key for key,value in owners.items()}
+    roots = {Path(value['root']) for value in owners.values()}
+    _require(path.is_absolute() and (_destination_root(workspace,path) or path in roots)
+             and path.resolve(strict=True)==path and path.is_dir(), 'Select an exact workspace destination')
+    marker = path/'.git'
+    _require(not marker.is_symlink(),'Unsupported repository marker')
+    common = marker
+    if marker.is_file():
+        line = _git_pointer(marker)
+        _require(line.startswith('gitdir: '),'Invalid worktree link')
+        slot = path/line[8:]
+        common = slot.parent.parent
+        _require(common.name=='.git' and slot.parent.name=='worktrees'
+                 and (common in known or _destination_root(workspace,common.parent))
+                 and slot.resolve(strict=True)==slot and _git_pointer(slot/'commondir')=='../..'
+                 and _git_pointer(slot/'gitdir')==str(marker),
+                 'Unverified worktree link')
+    _require(common.is_dir() and not (common/'commondir').exists() and not (common/'objects').is_symlink()
+             and not (common/'objects/info/alternates').exists(), 'Unverified Git directory')
+    layout = _destination_git(path,deadline,'rev-parse','--path-format=absolute','--show-toplevel','--git-common-dir','HEAD')
+    _require(layout.splitlines()[:2]==[str(path),str(common)] and len(layout.splitlines())==3,
+             'Repository root differs from the destination')
+    head = layout.splitlines()[2]
+    _require(re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}',head),'Missing local commit')
+    identity = hashlib.sha256(_destination_git(path,deadline,'rev-list','--max-parents=0',head).encode()).hexdigest()
+    info = common.stat()
+    key = known.get(common)
+    matches = [area for area in areas.values() if area['queue_id']==key]
+    if key:
+        owner = owners[key]
+        _require(matches and all(area['repo_id']==identity for area in matches)
+                 and (owner['device'],owner['inode'])==(info.st_dev,info.st_ino),'Restore the registered identity')
+    else:
+        _require(not any(area['queue_id'] not in owners for area in areas.values())
+                 and path not in roots and not any((o['device'],o['inode'])==(info.st_dev,info.st_ino)
+                                                   for o in owners.values()),'Review incomplete registration')
+    return dict(queue_id=key,head=head,identity=_digest([str(path),str(common),info.st_dev,info.st_ino,identity,head]))
+
+
+def workspace_registration(workspace, registry, bindings, now):
+    result = dict(coverage='bounded',unknown=0,warnings=[],scope='root-and-immediate-projects',
+                  max_entries=128,max_repositories=24,window_seconds=86400,observed=0)
+    if workspace is None:
+        return dict(result,coverage='unknown',unknown=1)
+    deadline = monotonic()+4
+    candidates = [workspace]
+    try:
+        with os.scandir(workspace) as entries:
+            for index,entry in enumerate(entries):
+                if index>=result['max_entries'] or monotonic()>=deadline:
+                    result['coverage']='partial'
+                    break
+                path = Path(entry.path)
+                if _destination_root(workspace,path) and entry.is_dir(follow_symlinks=False):
+                    candidates.append(path)
+    except OSError:
+        result['unknown']+=1
+    count = 0
+    for path in sorted(candidates):
+        if count>=result['max_repositories'] or monotonic()>=deadline:
+            result['coverage']='partial'
+            break
+        try:
+            try:
+                (path/'.git').lstat()
+            except FileNotFoundError:
+                continue
+            count+=1
+            item = destination_identity(workspace,path,registry,bindings,deadline)
+            if item['queue_id']:
+                result['observed']+=1
+                continue
+            stamp = int(_destination_git(path,deadline,'log','-1','--no-show-signature','--format=%ct',item['head'],'--'))
+            age = now.timestamp()-stamp
+            _require(age>=0,'Check local clock')
+            result['observed']+=1
+            if age<=result['window_seconds']:
+                name = '.' if path==workspace else path.name
+                if not re.fullmatch(r'[a-zA-Z0-9_.-]{1,80}',name):
+                    name = 'repository-'+item['identity'][:12]
+                result['warnings'].append(dict(destination=name,head=item['head'][:12],committed_at=stamp,
+                                               action='project-preview',reason='unregistered-recent-commit'))
+        except (ValueError,TypeError,KeyError,OSError,RuntimeError,subprocess.TimeoutExpired):
+            result['unknown']+=1
+    if result['unknown']:
+        result['coverage']='partial'
+    return result
+
+
 class DirectorRegistry:
     """Keep portable declarations and machine-local queue bindings in the parent writer."""
 
@@ -1599,12 +1723,27 @@ class DirectorRegistry:
     def status(self, payload=None):
         """Project current areas and explicit assignment references without taking any writer lock."""
         payload = {} if payload is None else payload
-        _object(payload, set(), {'assignments', 'project_work', 'area_ids', 'activity', 'reconcile', 'owner_rules_sha256'})
+        _object(payload, set(), {'assignments', 'project_work', 'area_ids', 'activity', 'reconcile', 'owner_rules_sha256', 'workspace_discovery'})
         _require('owner_rules_sha256' not in payload or _sha(payload['owner_rules_sha256']), 'Use the previous rules digest')
         activity = _activity_options(payload.get('activity', {}))
         requests = payload.get('assignments', [])
         _require(isinstance(requests, list), 'Assignments require an exact list')
         registry, bindings, _ = self._load()
+        scan = payload.get('workspace_discovery',not {'project_work','area_ids','assignments','reconcile'} & payload.keys())
+        _require(type(scan) is bool and (not scan or not {'project_work','assignments','reconcile'} & payload.keys()),
+                 'Use discovery only for workspace status')
+        if scan and 'area_ids' in payload:
+            expected = {key for key,item in (registry or {}).get('areas',{}).items()
+                        if item['scope']=='.' and item['role']!='source-maintenance' and 'status' in item['allowed_effects']}
+            _require(set(_tokens(payload['area_ids'],'Status area IDs'))==expected,'Select the whole workspace')
+        workspace = director_workspace(self.root)
+        registration = {}
+        if scan and workspace is not None:
+            now = _utc(activity['now'])
+            _require(now is not None,'Select a valid workspace observation time')
+            registration['registration'] = workspace_registration(workspace,registry,bindings,now)
+            if not registry:
+                return dict(registration,schema=1,areas=[],assignments=[],parents=[],blockers=[],status='unregistered')
         _require(registry is not None, 'Register Director areas before requesting status')
         areas = registry['areas']
         owners = (bindings or {}).get('queues', {})
@@ -1666,7 +1805,7 @@ class DirectorRegistry:
             audit = WF.owned_module('project_audit', Path(__file__).with_name('director-workspace-audit.py'))
             extra['reconciliation'] = audit.reconcile(SimpleNamespace(**globals()), self, registry,
                                                        list(areas.values()), bindings, payload['reconcile'])
-        return {**extra,
+        return {**extra, **registration,
             'schema': 1, 'director_id': registry['director_id'], 'registry_revision': registry['revision'],
             'areas': result_areas, 'assignments': projections, 'resource_holders': resources,
             'owner_rules': owner_rules(self.rules_root, [name for name, item in areas.items() if 'status' in item['allowed_effects']],
