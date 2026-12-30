@@ -1372,6 +1372,77 @@ def cloth_operation(root, request, objects, workshop):
 OBJECT_OPERATIONS = {'unity': unity_job, 'cloth': cloth_operation}
 
 
+def vegetation_overlap(bounds, center, axes):
+    """Closed world envelope versus an oriented obstacle, including grazing."""
+    def dot(u, v):
+        return sum(a*b for a, b in zip(u, v))
+
+    def cross(a, b):
+        return tuple(a[i-2]*b[i-1]-a[i-1]*b[i-2] for i in range(3))
+
+    world = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+    extent = [(b-a)/2 for a, b in zip(bounds, bounds[3:])]
+    delta = [a+r-c for a, r, c in zip(bounds, extent, center)]
+    for axis in (*world, *axes, *(cross(a, b) for a in axes for b in world)):
+        radius = sum(abs(dot(axis, v)) for v in axes) + sum(abs(x)*r for x, r in zip(axis, extent))
+        if abs(dot(axis, delta)) > radius + 1e-9:
+            return False
+    return True
+
+
+def vegetation_issue(rows):
+    """Run after identity and grouping checks, first on proposed then reopened geometry."""
+    def valid(box):
+        return (isinstance(box, list) and len(box) == 6 and all(map(number, box))
+                and all(x < y for x, y in zip(box, box[3:])))
+
+    def matches(a, b):
+        return valid(a) and valid(b) and all(abs(x-y) <= 1e-5 for x, y in zip(a, b))
+
+    obstacles = []
+    for row in rows:
+        if row["role"] not in ("obstacle", "rock", "lamp"):
+            continue
+        box = row["bounds"]
+        half = [(b-a)/2 for a, b in zip(box, box[3:])]
+        center = [a+r for a, r in zip(box, half)]
+        axes = row.get("axes", [[half[i] if i == j else 0 for j in range(3)] for i in range(3)])
+        if (not valid(box) or not isinstance(axes, list) or len(axes) != 3
+                or not all(isinstance(v, list) and len(v) == 3 and all(map(number, v))
+                           and hypot(*v) > 0 for v in axes)
+                or any(abs(sum(x*y for x, y in zip(u, v))) > 1e-5*hypot(*u)*hypot(*v)
+                       for i, u in enumerate(axes) for v in axes[:i])
+                or any(abs(sum(map(abs, column))-r) > 1e-5 for column, r in zip(zip(*axes), half))):
+            return f"unsupported obstacle {row['id']}"
+        obstacles.append((row["id"], center, axes))
+
+    for row in rows:
+        key, role = row["id"], row["role"]
+        if role not in ("trunk", "canopy", "lamp"):
+            continue
+        if not isinstance(row.get("reason"), str) or not row["reason"].strip() or row.get("support") is not True:
+            return f"restore placement reason and support {key}"
+        if not matches(row["bounds"], row.get("proxy")):
+            return f"review changed proxy proportions or spacing {key}"
+        if role == "lamp":
+            continue
+        volumes = [(key, row["bounds"])]
+        if role == "canopy":
+            groups = row.get("groups")
+            if (not isinstance(groups, list) or len(groups) != len(row["trunks"])
+                    or not all(isinstance(g, dict) and valid(g.get("bounds")) for g in groups)):
+                return f"unsupported canopy groups {key}"
+            volumes = [(name, g["bounds"]) for name, g in zip(row["trunks"], groups)]
+            union = [(min if i < 3 else max)(b[i] for _, b in volumes) for i in range(6)]
+            if not matches(union, row["bounds"]):
+                return f"incomplete canopy {key}"
+        for tree, box in volumes:
+            for obstacle, center, axes in obstacles:
+                if vegetation_overlap(box, center, axes):
+                    return f"review {role} {tree} against {obstacle}"
+    return None
+
+
 def location_issue(plan, reopened=None, probes=None):
     """Compare final world-space records keyed by local scene and prefab IDs."""
     def index(rows):
@@ -1412,7 +1483,7 @@ def location_issue(plan, reopened=None, probes=None):
         return "missing or extra instance"
     for key, row in expected.items():
         current = actual[key]
-        if any(row.get(k) != current.get(k) for k in ("role", "mesh", "tiers", "perTier", "vertices", "trunks")):
+        if any(row.get(k) != current.get(k) for k in ("role", "mesh", "tiers", "perTier", "vertices", "trunks", "axes", "proxy", "reason")):
             return f"changed instance {key}"
         if any(abs(a-b) > 1e-5 for a, b in zip(row["bounds"], current["bounds"])):
             return f"changed bounds {key}"
@@ -1464,6 +1535,8 @@ def layout(root, request, objects, workshop):
     if host == 'unity':
         issue = location_issue(request.get('inventory'))
         require(issue is None, issue or 'Check inventory')
+        issue = vegetation_issue(request['inventory'])
+        require(issue is None, issue or 'Check vegetation')
         data['inventory'] = request['inventory']
     payload = json.dumps(data, sort_keys=True, separators=(',', ':'))
     fingerprint = workshop.sha256(payload.encode()).hexdigest()
@@ -1476,6 +1549,8 @@ def layout(root, request, objects, workshop):
             issues.append('review')
         if host == 'unity':
             issue = location_issue(data['inventory'], obs.get('inventory') or [], obs.get('lamps'))
+            if not issue:
+                issue = vegetation_issue(obs['inventory'])
             if issue or obs.get('scene') != request['candidate']:
                 issues.append(issue or 'stale inventory')
         for key in ('support', 'clearance', 'navigation', 'visibility', 'shadows', 'reflections'):

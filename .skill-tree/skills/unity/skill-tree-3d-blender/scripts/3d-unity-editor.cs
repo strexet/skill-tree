@@ -25,12 +25,14 @@ public static class SkillTreeSceneEdit
         public string[] resolve;
     }
 
+    [Serializable] class Group { public float[] bounds; }
     [Serializable] class Instance
     {
         public string id, role, mesh;
         public float[] bounds;
         public int vertices, tiers, perTier;
         public string[] trunks;
+        public Group[] groups;
     }
 
     static string LocalKey(Object obj)
@@ -56,9 +58,25 @@ public static class SkillTreeSceneEdit
                     Vector3.Distance(bounds.max, Point(row.bounds.Skip(3).ToArray())) <= .00001f,
                     "Unexpected world bounds " + row.id);
             if (row.role == "canopy")
+            {
                 Require(mesh.vertexCount == row.vertices && row.vertices > 0 &&
                         row.vertices == (long)row.tiers * row.perTier * row.trunks.Length,
                         "Check generator layout " + row.id);
+                Require(renderer is MeshRenderer && mesh.isReadable && row.groups.Length == row.trunks.Length,
+                        "Capture readable static canopy groups");
+                var points = mesh.vertices;
+                int stride = row.tiers * row.perTier;
+                for (int i = 0; i < row.groups.Length; ++i)
+                {
+                    var group = new Bounds(renderer.transform.TransformPoint(points[i * stride]), Vector3.zero);
+                    for (int j = 1; j < stride; ++j)
+                        group.Encapsulate(renderer.transform.TransformPoint(points[i * stride + j]));
+                    var box = row.groups[i].bounds;
+                    Require(Vector3.Distance(group.min, Point(box)) <= .00001f &&
+                            Vector3.Distance(group.max, Point(box.Skip(3).ToArray())) <= .00001f,
+                            "Stale tree volume " + row.trunks[i]);
+                }
+            }
         }
         Require(all.Count == 0, "Unlisted renderer in scene");
     }
