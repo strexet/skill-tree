@@ -233,10 +233,54 @@ def role_profiles(project):
     return {'state': 'invalid', 'reason': 'Role profile status unavailable', 'warnings': []}
 
 
+def duration(run, history):
+    from datetime import datetime
+    from statistics import median
+    samples = {}
+    def signature(row):
+        return row.get('implementation_operation'),len(row['snapshot']),len(row['required_ids'])
+    for row in history:
+        if (row['id']==run['id'] or row['phase']!='completed' or not row.get('implementation_operation')
+                or signature(row)!=signature(run) or row.get('partial_work')):
+            continue
+        try:
+            start,end = [datetime.fromisoformat(row[k].replace('Z','+00:00')) for k in ('started_at','finished_at')]
+            if start.tzinfo and end.tzinfo and end>start:
+                samples[row['id']] = int((end-start).total_seconds())
+        except (ValueError,TypeError,KeyError,AttributeError):
+            continue
+    if len(samples)<2:
+        return dict(state='unknown',samples=len(samples))
+    return dict(state='observed',median_seconds=median(samples.values()),samples=len(samples),
+                basis='same operation and root and dependency counts including waits')
+
+
+def owner_queue(store):
+    """Use the verified canonical store selected by Director, including shared roots."""
+    view = _queue_view(store,full=True,owner=True)
+    state = store.load()
+    runs = state.get('run_registry',{}).get('runs',{})
+    active = view.get('workflows',[])
+    for item in active:
+        if item.get('run_id') in runs:
+            item['duration'] = duration(runs[item['run_id']],runs.values())
+    future = view['future']
+    next_step = future['recommendation'] if not active else dict(
+        action='select-workflow' if len(active)>1 else active[0]['next_action'],
+        runs=[item.get('run_id') for item in active])
+    return dict(next=next_step,frontier=({key:future['tasks'][0][key] for key in ('id','display_title')}
+                if future['tasks'] and not active else None),active=active,parallel=view['parallel'],
+                duration=active[0].get('duration',dict(state='unknown')) if len(active)==1 else dict(state='unknown'))
+
+
 def inspect(project, *, run_id=None, orchestration_id=None, full=False, selected=None):
     if (project / '.skill-tree/.director').is_dir():
         raise workflow.WorkflowError('Select the registered project through Director first')
     store = workflow.Store(project, allow_unselected=True, neutral=True)
+    return _queue_view(store,run_id=run_id,orchestration_id=orchestration_id,full=full,selected=selected)
+
+
+def _queue_view(store, *, run_id=None, orchestration_id=None, full=False, selected=None, owner=False):
     text, snapshot = workflow.force_process_snapshot(store)
     state = store.load(text)
     tasks = workflow.parse(text)
@@ -271,7 +315,8 @@ def inspect(project, *, run_id=None, orchestration_id=None, full=False, selected
         result['workflows'] = workflows
     if result['view'] == 'future' or full or selected:
         result['future'] = future_view(tasks, state, completed, full=full, selected=selected, names=names)
-    result['role_profiles'] = role_profiles(store.root)
+    if not owner:
+        result['role_profiles'] = role_profiles(store.root)
     result['parallel'] = workflow.parallel_status(store)
     if (workflow.file_hash(store.future) != snapshot['source_hash']
             or workflow.file_hash(store.state) != snapshot['index_hash']):

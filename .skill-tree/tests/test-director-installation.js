@@ -169,6 +169,16 @@ test('Director lists the exact closure, dry-run is byte-neutral, and the owned p
   assert.equal(result.owner_count,0);
   assert.deepEqual(result.questions,[]);
   assert.deepEqual(questions(),result);
+  const ownerStatus = () => JSON.parse(pass(spawn(PYTHON,['-B',executable,'owner-status',selected],{cwd:unrelated})));
+  const report = ownerStatus();
+  assert.equal(report.questions.command,'questions');
+  assert.deepEqual(report.questions.input,{});
+  assert.equal(report.questions.owner_count,result.owner_count);
+  assert.equal(report.questions.coverage,result.coverage);
+  assert.deepEqual(report.parallel,[]);
+  assert.deepEqual(report.owner_actions,{questions:[],reviews:[]});
+  assert.deepEqual(report.route_warnings,[]);
+  assert.deepEqual(ownerStatus(),report);
   assert.equal(installation.treeHash(directory, 'selected'), snapshot);
   fs.unlinkSync(source);
   fs.symlinkSync(path.join(unrelated, rule), source);

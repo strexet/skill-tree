@@ -3466,6 +3466,57 @@ def ready(record,snapshot,*,store=None):
     record['ci']='not-configured' if not checks else 'required-checks-passed'
     record['status']='pr-ready';return record
 
+def owner_review(root, run, record, observation, now, *, source=None):
+    """No provider access. Require fresh evidence against the local publication and both refs."""
+    snapshot = observation['snapshot']
+    observed = datetime.fromisoformat(observation['observed_at'].replace('Z','+00:00'))
+    scope = record['identity']
+    delivery = run['delivery']
+    pr = record['pr']
+    review = record.get('review') or {}
+    validation = record.get('final_validation')
+    if (not observed.tzinfo or not 0<=(now-observed).total_seconds()<=300
+            or run['phase']!='completed' or run.get('stop_reason') or run.get('director_question_hold')
+            or delivery.get('status')!='pr-ready' or record.get('status')!='pr-ready'
+            or scope!=identity(snapshot) or pr!=snapshot.get('pr') or pr!=delivery.get('pr')
+            or not pr.get('id') or type(pr.get('number')) is not int or pr['number']<1
+            or record.get('same_repository') is not True or snapshot.get('same_repository') is not True
+            or not all(scope.get(k)==run['workspace'].get(k) for k in ('remote','repo_id','remote_id'))
+            or scope['source_branch']!=run['workspace']['branch']
+            or scope['target_branch']!=delivery['authorization']['target_branch']
+            or delivery['authorization']!=record.get('authorization') or delivery['authorization'].get('pr') is not True
+            or snapshot.get('state')!='OPEN' or snapshot.get('draft') is not False
+            or snapshot.get('mergeable')!='MERGEABLE' or snapshot.get('checks_known') is not True
+            or snapshot.get('required_checks_missing')!=[] or not isinstance(snapshot.get('checks'),list)
+            or any(c.get('required') and c.get('status')!='success' for c in snapshot['checks'])
+            or unresolved_discussions(snapshot) or review.get('unresolved') or unresolved_findings(record,snapshot)
+            or any(review.get(k)!=scope[k] for k in ('head','base_oid','target_branch'))
+            or record.get('ci') not in ('not-configured','required-checks-passed')
+            or (record.get('inspection') if validation else review).get('key')!=review_key(snapshot)
+            or record.get('final_qualification') and not validation
+            or validation and (validation.get('phase')!='qualified'
+                               or validation.get('code_review')!=final_validation_candidate(record,snapshot))):
+        raise ReviewError('Refresh the original reviewed PR and checks')
+    if validation:
+        if source is None or source.root!=root or source.run_id!=run['id']:
+            raise ReviewError('Verify the reviewed validation checkout')
+        require_group_validation(source,record)
+    remote = ws.local_git_text(root,'remote','get-url','--',scope['remote'])
+    host, name = github_remote(remote)
+    if (hashlib.sha256(remote.encode()).hexdigest()!=scope['remote_id']
+            or pr['url'].lower()!=f"https://{host}/{name}/pull/{pr['number']}"
+            or not re.fullmatch(r'https://[\w.-]+/[\w.-]+/[\w.-]+/pull/[1-9][0-9]*',pr['url'],re.ASCII)):
+        raise ReviewError('Verify the canonical review link')
+    for key,branch in [('head','source_branch'),('base_oid','target_branch')]:
+        ref = 'refs/remotes/'+scope['remote']+'/'+scope[branch]
+        if ws.local_git_text(root,'rev-parse','--verify',ref+'^{commit}')!=scope[key]:
+            raise ReviewError('Refresh the current review pair')
+    if ws.local_git_text(root,'rev-parse','--verify','refs/heads/'+scope['source_branch']+'^{commit}')!=scope['head']:
+        raise ReviewError('Verify the reviewed source branch')
+    return dict(number=pr['number'],url=pr['url'],head=scope['head'],base=scope['base_oid'],
+                observed_at=observation['observed_at'],action='review')
+
+
 def merge_gate(record,snapshot,*,store=None):
     record=ready(record,snapshot,store=store)
     if record['status']=='merged':return record
@@ -3756,7 +3807,7 @@ class GitHub:
     def pull_view(self, number):
         repo = self.host + '/' + self.repository if self.host else self.repository
         return self.gh('pr','view',number,'--repo',repo,'--json',
-                       'id,number,url,state,headRefOid,headRefName,baseRefOid,baseRefName,mergeable,mergedAt,reviewDecision,mergeCommit,statusCheckRollup,changedFiles,isCrossRepository,headRepository,headRepositoryOwner')
+                       'id,number,url,state,headRefOid,headRefName,baseRefOid,baseRefName,mergeable,mergedAt,reviewDecision,mergeCommit,statusCheckRollup,changedFiles,isDraft,isCrossRepository,headRepository,headRepositoryOwner')
 
     def base_change_message(self, raw, context):
         observed, selected = raw.get('baseRefOid'), context['base_oid']
@@ -3871,7 +3922,8 @@ class GitHub:
             if expected_pr is not None and (not isinstance(name, str) or not isinstance(status, str)):
                 raise ReviewError('Provider check identity or status is unavailable')
             checks.append({'name':name,'status':'success' if status=='SUCCESS' else status.lower(),'required':name in required})
-        return {**context, **({'provider_merged_at': raw['mergedAt']} if raw['state'] == 'MERGED' and raw.get('mergedAt') else {}),
+        return {**context, **({'draft':raw['isDraft']} if type(raw.get('isDraft')) is bool else {}),
+                **({'provider_merged_at': raw['mergedAt']} if raw['state'] == 'MERGED' and raw.get('mergedAt') else {}),
                 'head':raw['headRefOid'],'base_oid':raw['baseRefOid'],'candidate_objects_required':True,'changed_files':[f['filename'] for f in files],'pr':{'id':raw['id'],'number':raw['number'],'url':raw['url']},'state':raw['state'],'merge_commit':(raw.get('mergeCommit') or {}).get('oid'),'mergeable':raw['mergeable'],'reviews':reviews,'comments':comments+inline,'threads':threads,'checks':checks,'checks_known':policy.get('checks_known') is True,'required_checks_missing':sorted(required-{c['name'] for c in checks}),'approvals_known':policy.get('approvals_known') is True,'approvals_required':policy.get('approvals_required',True),'approved':raw.get('reviewDecision')=='APPROVED','same_repository':raw.get('isCrossRepository') is False}
     def merge(self, number, head, method, *, reviewed, require_exact_pair=False):
         if not isinstance(reviewed, dict) or type(require_exact_pair) is not bool:

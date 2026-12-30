@@ -1252,6 +1252,144 @@ def workspace_registration(workspace, registry, bindings, now):
     return result
 
 
+def owner_summary(status, questions, selection, projects, reviews, gaps):
+    blockers = {}
+    for item in status['blockers']:
+        blockers.setdefault(item['responsibility'],[]).append(item)
+    rows = [item for item in questions['questions'] if item['owner_action']]
+    if questions['style']!='detailed':
+        rows = [{key:value for key,value in item.items() if key in
+                 ('issue','question_id','project','assignment_id','state','blocked_action','deadline','recipient')}
+                for item in rows]
+    warnings = [warning for project in projects for warning in project.get('route_warnings',[])]
+    for parent in status['parents']:
+        if parent['stalled']:
+            warnings.append(dict(kind='stalled-parent',run=parent['director_run_id']))
+    for queue in status['project_work']:
+        for run in queue['runs']:
+            if run['audit_coverage']!='director-assignment':
+                warnings.append(dict(kind=run['audit_coverage'],run=run['run_id']))
+        if queue.get('total_runs',0)>len(queue['runs']):
+            gaps.append('older-route-history')
+    if questions['coverage']!='current':
+        gaps.append('question-evidence')
+    registration = status.get('registration',dict(coverage='unknown',warnings=[]))
+    if registration['coverage']!='bounded':
+        gaps.append('workspace-registration')
+    if status['owner_rules']['status'] not in ('absent','current'):
+        gaps.append('owner-rules')
+    return dict(style=questions['style'],coverage='partial' if gaps else 'current',gaps=sorted(set(gaps)),
+                questions=dict(operation='skill-tree-director-decide',command='questions',input=selection,
+                               coverage=questions['coverage'],owner_count=questions['owner_count']),
+                owner_actions=dict(questions=rows,reviews=reviews),blockers=blockers,
+                parallel=[dict(row,areas=project['areas']) for project in projects if project['state']=='observed'
+                          for row in project.get('active',[]) if not row.get('stop_reason') and not row.get('route_held')
+                          and row.get('phase') not in ('blocked','paused','completed')],
+                projects=projects,parents=status['parents'],route_warnings=warnings,registration=registration,
+                reconciliation=status.get('reconciliation',dict(coverage='not-requested')))
+
+
+def owner_source(root, run):
+    source = WF.Store(root,run_id=run['id'])
+    WS.ensure_workspace(source,run)
+    return source
+
+
+def owner_status(director, payload):
+    _object(payload,set(),{'area_ids','observations','reconcile'})
+    registry,bindings,revision = director._load()
+    _require(registry,'Register Director areas before reading owner status')
+    selection = {k:payload[k] for k in ('area_ids',) if k in payload}
+    areas = registry['areas']
+    selected = _tokens(selection['area_ids'],'Status areas') if selection else sorted(
+        name for name,area in areas.items() if 'status' in area['allowed_effects'])
+    _require(all(name in areas and 'status' in areas[name]['allowed_effects'] for name in selected),
+             'Select only visible status areas')
+    observations = payload.get('observations',{})
+    _require(isinstance(observations,dict) and all(WF.valid_id(key,'WR') for key in observations),
+             'Key provider observations by the original run ID')
+    what = WF.owned_module('director_owner_next',Path(__file__).with_name('whats-next.py'))
+    pr = WF.owned_module('director_owner_review',Path(__file__).with_name('pr-review-state.py'))
+    def parents():
+        return {p.name:WF.file_hash(_safe_path(director.root,'.skill-tree/director/runs/'+p.name))
+                for p in _safe_path(director.root,'.skill-tree/director/runs').glob('dr-*.json')}
+    original = parents()
+    rules = owner_rules(director.root,selected)
+    now = datetime.now(timezone.utc)
+    queues = {}
+    for name in selected:
+        area = areas[name]
+        if area['scope']=='.' and area['role']!='source-maintenance':
+            queues.setdefault(area['queue_id'],[]).append(name)
+    projects,reviews,gaps,checks = [],[],[],[]
+    for queue_id,names in queues.items():
+        row = dict(areas=names,queue_id=queue_id,state='unavailable')
+        projects.append(row)
+        try:
+            binding = bindings['queues'][queue_id]
+            root = Path(binding['root'])
+            queue,repo,owner = _inspect_owner(root)
+            _require((queue,owner)==(queue_id,binding) and all(areas[n]['repo_id']==repo for n in names),
+                     'Refresh project identity')
+            store = WF.Store(root,route_queue=False,neutral=True)
+            _,stamp = WF.force_process_snapshot(store)
+            pause = WS.project_pause(root)
+            state = store.load()
+            _require(state['run_registry']['queue_id']==queue_id,'Refresh canonical queue')
+            view = what.owner_queue(store)
+            checks.append((store,stamp,pause))
+            if pause:
+                view.update(next=None,frontier=None,pause={k:pause.get(k) for k in ('generation','reason','phase')})
+            row.update(view,state='paused' if pause else 'observed',route_warnings=[])
+            for current in row['active']:
+                run = state['run_registry']['runs'].get(current.get('run_id'))
+                if not pause and run and (run.get('director_route') or run.get('director_ready')):
+                    try:
+                        WF.guard_director_route(owner_source(root,run),run,'implement')
+                    except (ValueError,TypeError,KeyError,AttributeError,OSError,subprocess.TimeoutExpired):
+                        row['route_warnings'].append(dict(kind='verify-current-route',run=run['id']))
+                        current['route_held'] = True
+                        current['next_action'] = 'Review the current Director route'
+                        row['next'] = dict(action='review-route',run=run['id'])
+            runs = state['run_registry']['runs']
+            for rid,run in runs.items():
+                delivery = run.get('delivery',{})
+                if pause or delivery.get('status')!='pr-ready':
+                    continue
+                try:
+                    path = delivery['publication']
+                    match = re.fullmatch(r'\.skill-tree/history/publications/pub-([0-9a-f]{32})\.json',path)
+                    _require(match,'Verify the publication identity')
+                    record,sha = _read(root,path)
+                    _require(record['publication_id']==match[1],'Verify the retained publication')
+                    _require(not any(item.get('run_id')==rid and item.get('route_held') for item in row['active']),
+                             'Review the current Director route')
+                    source = owner_source(root,run)
+                    WF.guard_director_route(source,run,'publish',target=record['identity']['target_branch'])
+                    link = pr.owner_review(root,run,record,observations[rid],now,source=source)
+                    _require(_read(root,path)[1]==sha,'Refresh the changed publication')
+                    reviews.append(dict(link,areas=names,run_id=rid))
+                except (ValueError,TypeError,KeyError,AttributeError,OSError,subprocess.TimeoutExpired):
+                    gaps.append('pr-evidence-'+names[0])
+        except (ValueError,TypeError,KeyError,AttributeError,OSError,subprocess.TimeoutExpired):
+            gaps.append('project-'+names[0])
+    request = dict(area_ids=selected,workspace_discovery=False)
+    if 'reconcile' in payload:
+        _require(isinstance(payload['reconcile'],dict) and not payload['reconcile'].get('refresh'),
+                 'Use retained evidence or an explicit snapshot for the owner report')
+        request.update(reconcile=payload['reconcile'],workspace_discovery=False)
+    status = director.status(request)
+    if not selection:
+        status['registration'] = workspace_registration(director_workspace(director.root),registry,bindings,now)
+    questions = _run_helper(director,'questions',selection)
+    for store,stamp,pause in checks:
+        _require(WF.force_process_snapshot(store)[1]==stamp and WS.project_pause(store.root)==pause,
+                 'Refresh the changed project snapshot')
+    _require(director._load()[2]==revision and original==parents() and rules==owner_rules(director.root,selected),
+             'Refresh the changed workspace snapshot')
+    return owner_summary(status,questions,selection,projects,reviews,gaps)
+
+
 class DirectorRegistry:
     """Keep portable declarations and machine-local queue bindings in the parent writer."""
 
@@ -2677,7 +2815,7 @@ def _claude_guard_decision(service, project_id, guard_binding):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=sorted({'claude-guard-settings', 'claude-guard-pretool', 'project-menu', 'project-route', 'project-capture-error', 'project-storage-prepare', 'project-storage-verify', 'project-init', 'project-preview', 'project-setup', 'project-remove', 'setup-preview', 'setup-apply', 'setup-bootstrap', 'setup-status', 'rebind-preview', 'rebind', 'status', 'dispatch-intent'} | OBJECTIVE_COMMANDS | PLAN_COMMANDS | RUN_COMMANDS
-        | {'profile-refresh-preview','profile-refresh-apply','receipt-read','questions'}))
+        | {'profile-refresh-preview','profile-refresh-apply','receipt-read','questions','owner-status'}))
     parser.add_argument('root', type=Path)
     parser.add_argument('--input', type=Path)
     parser.add_argument('--project-id')
@@ -2735,6 +2873,8 @@ def dispatch_cli(args, payload=None):
         elif args.command in PLAN_COMMANDS:
             _require(args.input is not None, '--input is required for Director plan operations')
             result = _plan_helper(director).run(args.command, payload)
+        elif args.command == 'owner-status':
+            result = owner_status(director,{} if payload is None else payload)
         elif args.command == 'questions':
             result = _run_helper(director,'questions',{} if payload is None else payload)
         elif args.command in RUN_COMMANDS:

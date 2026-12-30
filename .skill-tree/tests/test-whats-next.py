@@ -65,6 +65,163 @@ class WhatsNextTests(unittest.TestCase):
         return {path.relative_to(self.project): path.read_bytes()
                 for path in self.project.rglob('*') if path.is_file()}
 
+    def test_owner_review_requires_recent_provider_and_both_current_refs(self):
+        from datetime import datetime, timedelta, timezone
+        pr = workflow.owned_module('owner_pr_fixture',CORE/'common/scripts/pr-review-state.py')
+        ws = workflow.workspaces
+        def git(*args):
+            return ws.local_git_text(self.project,*args)
+        git('init','-b','develop')
+        def commit(message):
+            git('-c','user.name=Fixture','-c','user.email=test@example.invalid',
+                '-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null','commit','--allow-empty','-m',message)
+            return git('rev-parse','HEAD')
+        base = commit('Initial fixture')
+        git('switch','-c','feature/update')
+        (self.project/'checked.txt').write_text('Reviewed')
+        git('add','checked.txt')
+        head = commit('Reviewed change')
+        url = 'https://github.com/example/project.git'
+        git('remote','add','origin',url)
+        for ref,oid in [('develop',base),('feature/update',head)]:
+            git('update-ref','refs/remotes/origin/'+ref,oid)
+        scope = dict(repo_id=ws.repo_id(self.project),remote='origin',remote_id=hashlib.sha256(url.encode()).hexdigest(),
+                     head=head,source_branch='feature/update',base_oid=base,target_branch='develop')
+        pull = dict(number=4,url='https://github.com/example/project/pull/4',id='fixture')
+        authority = dict(pr=True,target_branch='develop')
+        snapshot = dict(scope,pr=pull,state='OPEN',draft=False,mergeable='MERGEABLE',same_repository=True,
+                        checks_known=True,checks=[],required_checks_missing=[],threads=[])
+        review = dict(key=pr.review_key(snapshot),head=head,base_oid=base,target_branch='develop')
+        record = dict(identity=scope,status='pr-ready',pr=pull,same_repository=True,ci='not-configured',
+                      authorization=authority,review=review)
+        run = dict(phase='completed',delivery=dict(status='pr-ready',pr=pull,authorization=authority),
+                   workspace=dict(scope,branch=scope['source_branch']))
+        now = datetime.now(timezone.utc)
+        def observe(snap,at=now):
+            return pr.owner_review(self.project,run,record,dict(snapshot=snap,observed_at=at.isoformat()),now)
+        self.assertEqual(observe(snapshot)['url'],pull['url'])
+        provider = pr.GitHub(self.project,'example/project')
+        with patch.object(provider,'gh',return_value={}) as gh:
+            provider.pull_view(4)
+            self.assertIn('isDraft',gh.call_args.args[-1].split(','))
+        with self.assertRaises(ValueError):
+            observe(dict(snapshot,draft=None))
+        with patch.dict(record,final_qualification=dict(run_id='child')):
+            with self.assertRaises(ValueError):
+                observe(snapshot)
+        for change in (dict(head=base),dict(base_oid=head),dict(draft=True),dict(state='CLOSED'),
+                       dict(checks_known=False),dict(pr=dict(pull,url='https://elsewhere.test/pull/4'))):
+            with self.assertRaises(ValueError):
+                observe(dict(snapshot,**change))
+        with self.assertRaises(ValueError):
+            observe(snapshot,now-timedelta(minutes=6))
+        git('switch','develop')
+        ws.setup(self.store,{})
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        linked = Path(temp.name).resolve()/'linked'
+        git('worktree','add',str(linked),'feature/update')
+        run['id'] = workflow.identity('WR')
+        ws.activate_worktree_locator(self.project,ws.runtime(self.project),run['id'],linked)
+        director = workflow.owned_module('linked_owner_director',CORE/'common/scripts/director-state.py')
+        source = director.owner_source(self.project.resolve(),run)
+        self.assertEqual(source.source_root,linked)
+        snapshot.update(changed_files=['checked.txt'])
+        record.update(inspection=dict(key=pr.review_key(snapshot)))
+        check = dict(id='final',argv=['python3','-V'])
+        validation = dict(phase='qualified',checks=[check],definition_sha256='1'*64,attempts={},
+                          evidence_root='.skill-tree/artifacts/review')
+        record['final_validation'] = validation
+        validation['code_review'] = pr.final_validation_candidate(record,snapshot)
+        _,registration = ws.verified_pr_source_worktree(source.root,str(linked),'feature/update',head)
+        checkout = pr.digest(dict(path=str(linked),registration=registration['checkout']))
+        attempt = validation['attempts']['success'] = dict(candidate=validation['code_review'],checkout=checkout,status='passed')
+        proof = pr.final_validation_result_path(validation,'success',check['id'])
+        with (ws.common_dir(self.project)/'info/exclude').open('a') as excludes:
+            excludes.write('\n/.skill-tree/artifacts/review/\n')
+        artifact = linked/proof
+        artifact.parent.mkdir(parents=True,exist_ok=True)
+        raw = json.dumps(dict(pr.final_validation_result_template('success',attempt,check),exit_code=0,output='fixture'))
+        artifact.write_text(raw)
+        attempt['results'] = [dict(id=check['id'],exit_code=0,evidence=dict(path=proof,sha256=hashlib.sha256(raw.encode()).hexdigest()))]
+        def verified():
+            return pr.owner_review(source.root,run,record,dict(snapshot=snapshot,observed_at=now.isoformat()),now,source=source)
+        self.assertEqual(verified()['url'],pull['url'])
+        artifact.write_text('broken')
+        with self.assertRaises(ValueError):
+            verified()
+        artifact.write_text(raw)
+        git('update-ref','refs/remotes/origin/develop',head)
+        with self.assertRaises(ValueError):
+            verified()
+
+    def test_owner_workspace_compares_queue_and_suppresses_paused_next_step(self):
+        director = workflow.owned_module('workspace_status_fixture',CORE/'common/scripts/director-state.py')
+        ws = workflow.workspaces
+        self.add('Follow verified queue order',99)
+        root = self.project.resolve()
+        ws.local_git_text(root,'init','-b','develop')
+        ws.local_git_text(root,'-c','user.name=Fixture','-c','user.email=test@example.invalid',
+                          '-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null','commit','--allow-empty','-m','Initial')
+        ws.setup(self.store,{})
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        service = director.DirectorRegistry(Path(temporary.name).resolve())
+        qid,repo,owner = director._inspect_owner(root)
+        area = dict(id='project',queue_id=qid,scope='.',role='general',repo_id=repo,allowed_effects=['status'])
+        reg = dict(schema=1,director_id='review',revision=1,areas={'project':area})
+        bindings = dict(schema=1,director_id='review',queues={qid:owner})
+        for path,value in [(director.REGISTRY,reg),(director.BINDINGS,bindings)]:
+            file = service.root/path
+            file.parent.mkdir(parents=True,exist_ok=True)
+            file.write_text(json.dumps(value))
+        expected = entry.inspect(root)['future']['recommendation']
+        original = self.snapshot()
+        report = director.owner_status(service,{})
+        self.assertEqual(report['projects'][0]['next'],expected)
+        with patch.object(director.WS,'project_pause',return_value=dict(generation=1,phase='paused',reason='hold')):
+            paused = director.owner_status(service,{})
+            self.assertIsNone(paused['projects'][0]['next'])
+            self.assertEqual(paused['projects'][0]['state'],'paused')
+        self.assertEqual(original,self.snapshot())
+
+    def test_owner_status_shares_next_order_and_separates_responsibility(self):
+        leaf = self.add('Low priority prerequisite',5)
+        root = self.add('Current release',130,[leaf])
+        before = self.snapshot()
+        core = entry.inspect(self.project,full=True)
+        self.assertEqual(core['future']['recommendation']['task_id'],root)
+        view = entry.owner_queue(self.store)
+        self.assertEqual(view['next'],core['future']['recommendation'])
+        self.assertEqual(view['frontier']['id'],leaf)
+        self.assertEqual(view['duration']['state'],'unknown')
+        self.assertEqual(self.snapshot(),before)
+        director = workflow.owned_module('owner_director',CORE/'common/scripts/director-state.py')
+        questions = dict(owner_count=1,coverage='current',style='standard',rules='absent',
+                         questions=[dict(owner_action=True,state='pending-confirmation'),
+                                    dict(owner_action=False,state='coordinator-check')])
+        blockers = [dict(responsibility='coordinator'),dict(responsibility='owner')]
+        status = dict(blockers=blockers,parents=[],project_work=[],owner_rules=dict(status='absent'))
+        report = director.owner_summary(status,questions,{},[],[],[])
+        self.assertEqual(report['questions']['owner_count'],1)
+        self.assertEqual(len(report['owner_actions']['questions']),1)
+        self.assertEqual(report['blockers']['coordinator'],blockers[:1])
+        self.assertEqual(report['questions']['command'],'questions')
+        self.assertEqual(report['questions']['input'],{})
+        projects = [dict(state='observed',areas=['test'],active=[dict(run_id='one'),dict(run_id='two'),
+                                                                    dict(run_id='held',route_held=True)]),
+                    dict(state='paused',areas=['other'],active=[dict(run_id='paused')])]
+        report = director.owner_summary(status,questions,{},projects,[],[])
+        self.assertEqual([row['run_id'] for row in report['parallel']],['one','two'])
+
+    def test_owner_timing_requires_comparable_observed_runs(self):
+        run = dict(id='active',snapshot=['first'],required_ids=[],implementation_operation='implement-all')
+        previous = dict(run,phase='completed',started_at='2026-01-02T03:04:05Z',finished_at='2026-01-02T03:06:05Z')
+        self.assertEqual(entry.duration(run,[dict(previous,id='one')])['state'],'unknown')
+        samples = [dict(previous,id='one'),dict(previous,id='two'),dict(previous,id='three',snapshot=['a','b'])]
+        self.assertEqual(entry.duration(run,samples)['median_seconds'],120)
+        self.assertEqual(entry.duration(run,samples)['samples'],2)
+
     def test_compact_full_and_exact_lookup_share_root_and_dependency_order(self):
         leaf = self.add('Shared low-priority prerequisite', 10)
         left = self.add('First required branch', 50, [leaf])
