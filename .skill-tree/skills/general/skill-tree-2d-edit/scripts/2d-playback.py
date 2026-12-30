@@ -4,6 +4,82 @@ from fractions import Fraction
 import json
 
 
+def verify_comparison(root, spec, rate, load, sources):
+    """Match decoded half-scale RGB tiles to pinned uncompressed composite exposures."""
+    from math import dist, sqrt
+
+    images, findings = load("2d-images"), load("2d-findings")
+    require = sources.require
+    order, refs, panels = spec["exposures"], spec["references"], spec["panels"]
+    require(isinstance(refs, list) and refs and isinstance(order, list) and order
+            and all(type(i) is int and 0 <= i < len(refs) for i in order)
+            and set(order) == set(range(len(refs))) and isinstance(panels, dict) and len(panels) >= 2,
+            "Match comparison panels and exposure positions")
+    movie = spec["movie"]
+    findings.pinned(root, movie, "comparison movie", sources)
+    raw, _ = images.pinned_bytes(root, movie, "comparison", sources)
+    args = ["-protocol_whitelist", "pipe", "-i", "pipe:0"]
+    probe = json.loads(images.run_decoder(["ffprobe", "-v", "error", *args, "-select_streams", "v",
+                       "-show_entries", "stream=width,height,time_base:frame=pts,duration", "-of", "json"],
+                       raw, "comparison clock"))
+    require(len(probe["streams"]) == 1 and len(probe["frames"]) == len(order), "Comparison coverage")
+    stream = probe["streams"][0]
+    width, height = stream["width"], stream["height"]
+    tick = Fraction(stream["time_base"])
+    for i, frame in enumerate(probe["frames"]):
+        require(frame["pts"]*tick == i/rate and frame["duration"]*tick == 1/rate,
+                f"Comparison time at exposure {i}")
+    stride = width*height*3//4
+    require(width % 2 == height % 2 == 0 and stride*len(order) <= 256*1024*1024,
+            "Use even dimensions and a bounded comparison")
+    regions = {}
+    for key, rect in panels.items():
+        require(isinstance(rect, list) and len(rect) == 4 and all(type(x) is int and x % 2 == 0 for x in rect),
+                "Use even panel coordinates")
+        x, y, w, h = rect
+        require(min(x, y) >= 0 and min(w, h) > 0 and x+w <= width and y+h <= height
+                and rect not in regions.values(), "Check panel bounds")
+        regions[key] = rect
+
+    def decode(data, count):
+        pixels = images.run_decoder(["ffmpeg", "-v", "error", "-xerror", "-threads", "1", *args,
+            "-map", "0:v:0", "-vf", "scale=iw/2:ih/2:flags=area", "-frames:v", str(count),
+            "-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], data, "comparison")
+        require(len(pixels) == count*stride, "Incomplete comparison pixels")
+        return pixels
+
+    def tile(pixels, offset, rect):
+        x, y, w, h = rect
+        start = offset*stride + 3*x//2
+        return b"".join(pixels[i:i+3*w//2] for i in
+                        (start + j*width*3//2 for j in range(y//2, (y+h)//2)))
+
+    library = {key: [] for key in regions}
+    for ref in refs:
+        findings.pinned(root, ref, "comparison source", sources)
+        data, _ = images.pinned_bytes(root, ref, "comparison source", sources)
+        require(data.startswith(images.SIGNATURE) and int.from_bytes(data[16:20], "big") == width
+                and int.from_bytes(data[20:24], "big") == height, "Match PNG composite dimensions")
+        decoded = decode(data, 1)
+        for key, rect in regions.items():
+            library[key].append(tile(decoded, 0, rect))
+    movie_bytes = decode(raw, len(order))
+    peak = 0
+    for i, index in enumerate(order):
+        for key, rect in regions.items():
+            target = library[key][index]
+            actual = tile(movie_bytes, i, rect)
+            error = dist(actual, target)
+            rms = error/sqrt(len(target))
+            # The sampled distance is a lower bound. Resolve close candidates on every channel.
+            match = rms <= 5 and not any(
+                other != target and dist(actual[::17], other[::17]) <= error and dist(actual, other) <= error
+                for other in library[key])
+            require(match, f"Comparison {movie['sha256']} panel {key} at exposure {i} expected source {index}")
+            peak = max(peak, rms)
+    return dict(movie=movie, panels=len(panels), exposures=len(order), peak_rgb_rmse=round(peak, 4))
+
+
 def verify_clip(root, pin, frames, rate, size, load, sources):
     images = load("2d-images")
     path = load("2d-findings").pinned(root, pin, "clip", sources)
@@ -143,6 +219,11 @@ def review(root, request, report, session, times, end, rate, load, sources):
         index, _, digest = library[pin["sha256"]]
         hashes.append(digest)
         entries.append(dict(img=index, time=f["time"], boxes={o["id"]: o["region"] for o in f["observations"]}))
+    comparison = None
+    if "comparison" in request:
+        spec = load("2d-findings").json_record(root, request["comparison"], "comparison", sources)
+        require(spec["order"] == request["order"], "Comparison belongs to another review")
+        comparison = dict(verify_comparison(root, spec, rate, load, sources), manifest=request["comparison"])
     if "clip" in request:
         verify_clip(root, request["clip"], hashes, rate, size, load, sources)
     data = dict(label=" / ".join([scope["shot"], scope["view"], scope["layer"], str(rate)+" fps", label]),
@@ -158,6 +239,8 @@ def review(root, request, report, session, times, end, rate, load, sources):
     identity = dict(**scope, revision=report["revision"], order=request["order"], packet=packet,
                     clip=request.get("clip"), samples=request.get("samples"), author=request["author"],
                     coverage=len(entries), source=label)
+    if comparison:
+        identity["comparison"] = comparison
     if "render_capture" in request:
         identity["render_capture"] = request["render_capture"]
     visual = load("2d-art-review").sequence_verdict(root, request, identity, panels, load("2d-findings"), sources)
