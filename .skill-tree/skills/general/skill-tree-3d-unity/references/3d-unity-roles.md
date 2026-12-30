@@ -84,3 +84,20 @@ Add one trial per eligible garment under `trials`. Use path and SHA-256 pins rel
 - Freeze `hardware`, `visible` and `budget_ms` in `unity.requirements.garment-target` and repeat the same `target` in each trial. Omit unknown fields. Pin paired `players` by mode with matching `mode`, `inputs`, `target`, `host` (Player), distinct `build` pins, discarded frame count in `warmup` and ordered `frames_ms`. Warm up for at least 120 frames and measure at least 120 additional frames per build at the planned visible count. Compare the 95th percentile and report the change. Keep the baseline when visual gain or performance remains unverified or the simulated frame time exceeds budget.
 
 At Unity submission pin `garment-assessment` in technical observations. Include the current `scene` and `export` pins, the complete assessment request under `study` and the actual per-piece mode map under `installed`. Repeat the measured mode map under `garments` in the reopened scene receipt. Reopen every nested pin. Decode both movies against the declared clock. A standalone `fixture: true` request exercises synthetic controls only. A live stage always requires actual recordings. A changed mesh, motion, constraint, capture or build requires fresh evidence for the affected piece. To restore baseline behavior remove the trial, restore the renderer, update the installed map and submit the new scene evidence. Preserve unrelated choices.
+
+### Mounted equipment during playback
+
+For equipped characters freeze an `attachments` map under `unity-motion-review` before capture.
+Each stable part ID declares `kind` (rigid, articulated or deforming) and nonnegative maxima
+`mm`, `degrees`, `slide`, `depth` and `pixels`. Use SocketError with the approved socket-local
+mount for rigid pieces, the hinge for articulated trim and the pinned seam for fabric.
+Measure sliding along the support and penetration into the body in millimetres. Measure
+articulation against the planned hinge travel. Keep free cloth motion separate from mount drift.
+
+For every pose-clock sample record the same `attachments` IDs with measured mm, degrees,
+slide, depth, a stable `lod` and `views` keyed by left, right, oblique, front, rear and close.
+For each view pair the evaluated `projected` point with the independently decoded `visible`
+point in pixels. Use null for occlusion. Require coverage at every tick and across all roles.
+Resolve detail switches by pinning and replaying each level. If only pixels jump, inspect
+batching and skin refresh before adjusting weights. Inspect runtime contact failures separately.
+After repair replay every affected camera at both normal and slow speeds.

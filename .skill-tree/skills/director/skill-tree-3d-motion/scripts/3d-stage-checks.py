@@ -471,8 +471,12 @@ def plant_intervals(contact, span):
 
 def unity_motion_scope(scope, clips, shots):
     fields = {"views", "ranges", "cases", "regions", "rigs"}
-    if (not isinstance(scope, dict) or not fields <= set(scope) <= fields | {"blend-holds"}
+    if (not isinstance(scope, dict) or not fields <= set(scope) <= fields | {"blend-holds", "attachments"}
             or not isinstance(scope["cases"], dict)):
+        return False
+    if "attachments" in scope and (not attachment_spec(scope["attachments"])
+                                   or not isinstance(scope.get("views"), dict)
+                                   or not GEAR_VIEWS <= scope["views"].keys()):
         return False
     cases = scope["cases"]
     playback = {k: scope[k] for k in ("views", "ranges", "rigs", "regions")}
@@ -587,6 +591,67 @@ def pose_clock_failure(clock, span, views):
     return None
 
 
+GEAR_VIEWS = {"left", "right", "front", "rear", "oblique", "close"}
+
+
+def attachment_spec(parts):
+    limits = {"mm", "degrees", "slide", "depth", "pixels"}
+    return isinstance(parts, dict) and bool(parts) and all(
+        key.strip() and named_map(spec, limits | {"kind"})
+        and spec["kind"] in ("rigid", "articulated", "deforming")
+        and all(number(spec[f]) and spec[f] >= 0 for f in limits)
+        for key, spec in parts.items())
+
+
+def attachment_failure(parts, samples):
+    """Separate evaluated socket/contact errors from visibility and rendering errors."""
+    if not attachment_spec(parts) or not samples:
+        return "missing-contract"
+    seen = {key: set() for key in parts}
+    detail, previous = {}, {}
+    for row in samples:
+        tick = row["tick"]
+        if not named_map(row.get("attachments"), parts):
+            return f"coverage/{tick}"
+        for key, spec in parts.items():
+            value = row["attachments"][key]
+            prefix = f"{key}/{tick}/"
+            if not isinstance(value, dict) or not named_map(value.get("views"), GEAR_VIEWS):
+                return prefix+"coverage"
+            lod = value.get("lod")
+            if not isinstance(lod, str) or not lod.strip() or detail.setdefault(key, lod) != lod:
+                return prefix+"detail"
+            for field, failure in (("mm", "rig"), ("degrees", "rig"), ("slide", "sliding"),
+                                   ("depth", "penetration")):
+                if not number(value.get(field)) or value[field] < 0:
+                    return prefix+"measurement"
+                if value[field] > spec[field]:
+                    return prefix+failure
+            visible = 0
+            for role, view in value["views"].items():
+                if view is None:
+                    previous.pop((key, role), None)
+                    continue
+                if (not named_map(view, {"projected", "visible"})
+                        or any(not isinstance(p, list) or len(p) != 2 or not all(map(number, p))
+                               for p in view.values())):
+                    return prefix+"coverage/"+role
+                seen[key].add(role)
+                visible += 1
+                residual = tuple(x-y for x, y in zip(view["visible"], view["projected"]))
+                prior = previous.get((key, role), residual)
+                if (hypot(*residual) > spec["pixels"]
+                        or hypot(*(x-y for x, y in zip(residual, prior))) > spec["pixels"]):
+                    return prefix+"capture/"+role
+                previous[key, role] = residual
+            if not visible:
+                return prefix+"occluded"
+    for key, roles in seen.items():
+        if roles != GEAR_VIEWS:
+            return f"{key}/coverage/{min(GEAR_VIEWS-roles)}"
+    return None
+
+
 def unity_motion_checks(root, workshop, artifacts, observations, packet, *, verify_media):
     scope = packet["requirements"]["unity-motion-review"]
     capture = load_observation(root, workshop, observations.get("unity-motion-capture"))
@@ -613,11 +678,16 @@ def unity_motion_checks(root, workshop, artifacts, observations, packet, *, veri
                      and trace.get("case") == case)
             if media:
                 clock = trace.get("pose-clock")
-                if verify_media or clock is not None:
+                if verify_media or clock is not None or "attachments" in scope:
                     fault = pose_clock_failure(clock, scope["ranges"][case], scope["views"])
                     if fault:
                         result[f"unity-recapture-{case}/{fault}"] = False
                         result["unity-motion-capture"] = False
+                    elif "attachments" in scope or any("attachments" in r for r in clock["samples"]):
+                        fault = attachment_failure(scope.get("attachments"), clock["samples"])
+                        if fault:
+                            result[f"unity-equipment-{case}/{fault}"] = False
+                            result["unity-motion-capture"] = False
                 failure = contact_failure(trace.get("frames"), scope["ranges"][case], scope["cases"][case]["contact"])
                 if failure:
                     category, reason, patch, tick = failure

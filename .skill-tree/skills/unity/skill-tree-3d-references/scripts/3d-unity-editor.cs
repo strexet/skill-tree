@@ -199,6 +199,13 @@ public static class SkillTreeProjection
         return Time.frameCount;
     }
 
+    public static Vector2 SocketError(Transform socket, Transform mount, Vector3 rest, Quaternion rotation)
+    {
+        Vector3 expected = socket.TransformPoint(rest);
+        return new Vector2(1000f * Vector3.Distance(expected, mount.position),
+                           Quaternion.Angle(socket.rotation * rotation, mount.rotation));
+    }
+
     public static Vector3 Surface(SkinnedMeshRenderer skin, int vertex)
     {
         var baked = new Mesh();
