@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "75a934da3c6f4460f01219a1c1fcd813bc3cac6448191aef7ea242be11511a09",
+  "identity": "da833a0820e10d7f23b7580f05a3a534708300f132cea86786e7408d071b8053",
   "operation": "skill-tree-process-future-pending",
   "operations": {
     "skill-tree-2d": {
@@ -3860,7 +3860,7 @@
     "scripts/decision-orchestration.py": "45020e6a3ad25c02195d910872e5bf3c449fec23c2db0032d8305e67f306c219",
     "scripts/director-dispatch.py": "f8652134ebf05f98cf61c9a0175ac5acc86256b565b8819c2c81153ba4236e56",
     "scripts/package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
-    "scripts/parallel-preview.py": "e653b4ee540f38019776b3b7e146b3f4c99cd431e5f304fefc98804710004b0b",
+    "scripts/parallel-preview.py": "4f3d73333938b2d11ec6e25c200fbb33c4d6aa915c1afe2a055258959c1774bd",
     "scripts/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
     "scripts/plugin-composition.js": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835",
     "scripts/plugin-hooks.js": "dee31bf6df4e69991883baa5a36c2de3d57348d2e6493effc481d20858fee550",
@@ -3876,7 +3876,7 @@
     "scripts/validate-future-document.py": "54647bb7dc7b7ec670d29a2f395b3bee53b90ff37bc646ce5d3aa98d562518d5",
     "scripts/workflow-focus.py": "ddbc5bb3d73c0043e7a0ca3712a57261b2204543db15ec23c889cba0c1100385",
     "scripts/workflow-review.py": "e3415e8bb85a4f07952b1a375551fa6286caf6b89a9c9adbc328f6a8fe2291b5",
-    "scripts/workflow-state.py": "0b8dedf6b6ed42f8648c5b16a37ef4784b2f6ce127516011aedf9554a2e0efd3",
+    "scripts/workflow-state.py": "b0b88d87a474bb09cbde078932ce8e0c455d753fbca87c74bd43b89b8d4b8e81",
     "scripts/workflow-usage.py": "178895c5a9fb08d2f8bca006dce5c857c416acaf7a9906771dc3f2fca5224611"
   },
   "packages": {},

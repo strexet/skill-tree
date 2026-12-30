@@ -427,6 +427,10 @@ def dependency_holds(store, candidate, completed, progress, claims):
             if current and current == expected:
                 inputs.update(current)
                 continue
+            delivered = workflow.merged_delivery_sources(store, store.load(), completed[dependency])
+            if delivered:
+                inputs.update(delivered)
+                continue
             kind = 'dependency-source-unverified'
         reasons.append({'kind': kind, 'task_id': dependency})
     candidate['prerequisite_inputs'] = sorted(inputs)
