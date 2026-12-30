@@ -12478,10 +12478,22 @@ def retained_local_check_deadline(store, origin, binding, attempt):
     if not attempt.get('local_launch') or not binding:
         return None
     path=local_check_deadline_path(attempt)
+    # The canonical receipt participates in the queue writer's read set.
+    # Older attempts have only this receipt. Never substitute different local bytes.
     try:
-        raw=read_check_artifact(store.root,path,LOCAL_CHECK_DEADLINE_LIMIT)
+        raw = read_check_artifact(store.root, path, LOCAL_CHECK_DEADLINE_LIMIT)
     except (OSError,WorkflowError):
         return None
+    if store.source_root != store.root:
+        try:
+            local = read_check_artifact(store.source_root, path, LOCAL_CHECK_DEADLINE_LIMIT)
+        except FileNotFoundError:
+            pass
+        except (OSError, WorkflowError) as error:
+            raise WorkflowError('The original local check deadline diagnostic changed') from error
+        else:
+            if local != raw:
+                raise WorkflowError('The original local check deadline diagnostic changed')
     identity=local_check_deadline_identity(origin,binding['process_group'],attempt)
     if parse_local_check_deadline(raw,identity) is not None:
         return {'path':path,'sha256':digest(raw)}
@@ -12496,13 +12508,20 @@ def persist_local_check_deadline(store, selection, attempt, process_group, repor
     document=parse_local_check_deadline(report,local_check_deadline_identity(origin,process_group,attempt))
     if document is None:
         return 'The original runner sent an incomplete or invalid deadline diagnostic.',None
-    try:
-        reference=local_check_output(store.root,local_check_deadline_path(attempt),document)
-    except FileExistsError:
-        reference=retained_local_check_deadline(store,origin,{'process_group':process_group},attempt)
-        return (None,reference) if reference else ('The retained deadline diagnostic differs from the original attempt.',None)
-    except (OSError,WorkflowError) as error:
-        return str(error),None
+    path = local_check_deadline_path(attempt)
+    encoded = dump(document).encode()
+    reference = {'path':path, 'sha256':digest(encoded)}
+    # Keep the canonical immutable copy even if the linked checkout disappears.
+    # A replay can finish a missing copy but cannot replace an existing file.
+    for root in dict.fromkeys((store.root, store.source_root)):
+        try:
+            try:
+                local_check_output(root, path, document)
+            except FileExistsError:
+                if read_check_artifact(root, path, LOCAL_CHECK_DEADLINE_LIMIT) != encoded:
+                    return 'The retained deadline diagnostic differs from the original attempt.',None
+        except (OSError,WorkflowError) as error:
+            return str(error),None
     return None,reference
 
 
@@ -12770,6 +12789,40 @@ def local_wait_reference(observation, attempt, deadline):
     return reference
 
 
+def local_check_deadline_limit(store, check, recipe, profile):
+    """Only the admitted Python suite can opt into a longer local run."""
+    name = check['recipe_id']
+    default = 3600
+    if name != 'script-test-py':
+        return default
+    declared = profile.get('recipes', {}).get(name, {})
+    for spec in (declared, recipe):
+        if (spec.get('lane') != 'unit' or spec.get('argv') != ['npm', 'run', 'test:py']
+                or 'package.json' not in spec.get('input_paths', ())):
+            return default
+    expected = profile.get('inputs', {}).get('package.json')
+    if not expected:
+        return default
+    try:
+        raw = binding_path(store.source_root, 'package.json').read_bytes()
+        if digest(raw) != expected:
+            return default
+        command = json.loads(raw)['scripts']['test:py']
+    except (OSError, KeyError, TypeError, ValueError):
+        return default
+    if (isinstance(command, str) and command.strip()
+            and digest(command.encode()) == declared.get('command_digest') == recipe.get('command_digest')):
+        return 7200
+    return default
+
+
+def validate_local_check_window(remaining, reserve, limit):
+    if remaining > limit:
+        raise WorkflowError(f'The selected local check allows at most {limit} seconds including cleanup')
+    if type(reserve) not in {int,float} or not 0 < reserve < remaining:
+        raise WorkflowError('Supply local execution authorization and a deadline with a positive cleanup reserve')
+
+
 def run_check(store,payload):
     selection_keys={'task_id','check_id','action'}
     if (not isinstance(payload,dict) or not valid_id(payload.get('task_id'),'T')
@@ -12884,17 +12937,19 @@ def run_check(store,payload):
                                else 'Continue current task validation.'}
     local_check_selected(store,state,task,check)
     launch_plan=local_check_launch(store,state,check,recipe,snapshot,profile_path,profile_hash)
+    limit = local_check_deadline_limit(store, check, recipe, profile)
     launch_sha256=digest(dump({'run_id':store.run_id,**selection,'launch':launch_plan}).encode())
     if action=='inspect':
         return {**handoff,'status':'due','requirements':requirements,'launch_sha256':launch_sha256,
+                'max_deadline_seconds':limit,
                 'next_action':'Run this exact local check with a deadline and cleanup reserve.'}
     if 'expected_launch_sha256' in payload and payload['expected_launch_sha256']!=launch_sha256:
         raise WorkflowError('The inspected local check or its inputs changed before launch')
     deadline=check_runner_timestamp(payload['deadline_utc'])
     reserve=payload['cleanup_seconds']
     remaining=(deadline-datetime.now(timezone.utc)).total_seconds()
-    if (type(reserve) not in {int,float} or not 0<reserve<remaining<=3600
-            or not isinstance(payload['authorization'],str) or not payload['authorization'].strip()):
+    validate_local_check_window(remaining, reserve, limit)
+    if not isinstance(payload['authorization'],str) or not payload['authorization'].strip():
         raise WorkflowError('Supply local execution authorization and a deadline with a positive cleanup reserve')
     launch={'assertion':check['assertion'],'cheaper_evidence_insufficient':'An executed check supplies current task evidence.',
             'authorization':payload['authorization'],'project_root':str(store.source_root),
