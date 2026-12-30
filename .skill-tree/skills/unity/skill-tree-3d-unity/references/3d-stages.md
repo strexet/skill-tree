@@ -325,3 +325,23 @@ Use the Blender assembly observation procedure from the authoring guide. Bind `a
 For an Animate clip in a constant-speed tracking shot, enter the signed ground-plane displacement as `travel-m` in the motion contract. Repeat the same pair of X and Z metres in the clip evidence. Measure displacement from the source gait or the planned movement. Keep the two camera projections and the loop pose relative to the subject. Measure planted displacement in ground coordinates by adding the corresponding fraction of the full travel to every observed pad. Continue the same plant across a loop boundary. Omit both fields for a stationary camera. A changing speed or a curved path needs separately measured ground positions.
 
 Compare the displayed subject with the expected pose and adjacent frames after a manual engine update. Hold the sampled time while the skin refreshes, verify the clock again and then capture. Use the bound clip length and reject nonfinite durations. Keep held diagnostic capture separate from real-time performance measurements.
+
+### Animated Unity approval
+
+For every live Unity receiver with a motion review, including imported clips, submit the G5 appearance decision through `trusted_host` and the G6 motion document and host pins through `motion_review_input` and `motion_trusted_host` in the same approval request. Bind both packets to the exact workflow artifacts, target and revision. List all primary clips under `required_clips`. One explicit answer covering both displayed previews can supply two scoped host receipts. Technical playback alone cannot authorize delivery. Changed evidence requires fresh review. Static receivers keep the appearance gate. Blender-only technical review remains separate.
+
+### Validation dependency changes
+
+The stage snapshot records the applicable evaluation branches, reachable local helpers, module declarations and effective configuration. Dynamic resolution conservatively tracks the complete evaluator source. An unrelated delivery helper change preserves accepted references. Review the first stale stage and reconcile the changed inputs before replaying affected descendants. A legacy snapshot without a scoped fingerprint requires revalidation. Preserve the previous record for inspection.
+
+### Visible pose clock
+
+In every live Unity motion trace include `pose-clock` with the bound clip length in `seconds` and ordered `samples` at each quarter-frame tick through the endpoint. Use `SkillTreeProjection.PoseTime` with the actual clip. Record unwrapped relative normalized `time`, hold the pose until the next engine frame and record `refreshed`. Use `RefreshedFrame` to check the clock and record the increasing `engine` frame number. Capture all cameras before advancing the pose.
+
+Each sample supplies `tick` and `views` keyed by planned camera role. Record the registered `shot`, evaluated `projected` marker and independently observed `visible` marker from the decoded slow frame in top-left pixel coordinates. Include the frame hash as `rgba_sha256` from FFmpeg framehash with RGBA and passthrough timestamps. One loop must span the bound clip duration. Choose a visible surface feature for the whole interval per camera. Missing coverage requires recapture. A mismatch above two pixels or an adjacent pose closer by more than half a pixel invalidates the sample. Equal adjacent poses are valid during a hold.
+
+Before reviewing movement, bind the isolated launch, Editor log, exact Play Mode case,
+XML times, output hashes and capture times to the same attempt. Keep original timestamps
+when relocating evidence. Evaluate a retry independently in a fresh directory.
+Missing results with repeated ILPPTrigger socket errors block capture at startup.
+A passing test still requires camera alignment and motion review.

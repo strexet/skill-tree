@@ -330,3 +330,18 @@ Use the returned 2D session for the selected operation. Continue through normal 
 ### Transparent sprite coverage
 
 An animated silhouette can move outside the regions tracked for markings and joints. For transparent sprites supply a separate `foreground` image pin on every sequence frame. Produce a grayscale matte at the same resolution from the original coverage pass. Match every alpha value including antialiased edges. Keep visible foreground and empty background in every matte. The background grid compares only shared empty pixels outside tracked features. Continue checking local markings, motion, limb identity and visibility. Missing coverage or a changed alpha sample blocks playback review. A shared mesh can reproduce a geometry error in both passes. Inspect the complete rendered sequence independently.
+
+### Exported comparison panels
+
+Supply a pinned `comparison` JSON record during animation review. Bind the same approved
+`order` pin, the delivered `movie` pin, full-size PNG composite `references` pins and an
+`exposures` list of zero-based reference indices on the playback clock. Repeat indices for
+authored holds and repeat full ranges for loops. Declare `panels` by unique name with
+even left, top, width and height in original pixels. Cover each picture and exclude
+changing legends or playback counters. Freeze the panel layout and sources before encoding.
+
+Review decodes half-size RGB with area filtering. Each tile must have root mean square
+channel error at most 5 on a 255 scale and match the intended source more closely than
+any distinct alternative. Identical source tiles allow holds. Keep failed movies unchanged
+and diagnose the reported movie digest, panel, exposure and expected source index.
+The decoded movie limit is 256 MiB at review scale. Use separate review records for longer cuts.

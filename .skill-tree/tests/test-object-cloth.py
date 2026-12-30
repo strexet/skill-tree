@@ -61,6 +61,10 @@ class Garments(unittest.TestCase):
             data = dict(host="PlayMode", mode=mode, inputs=deepcopy(self.inputs), fps=30, first=0,
                         capture=self.pin(["playback", mode]), editor="6000.3.27f2",
                         samples=[[drift, 25, clip, step] if sim else [0, 0, 0, 2] for _ in range(32)])
+            x = .2 - (clip if sim else 0)/1000
+            data["geometry"] = [dict(frame=i, particles=[[0, 2, 0], [x, .04, 0], [2, 0, 0]],
+                                     capsules={"Actor/Back": [[0, .04, 0], [0, .7, 0], .2]})
+                                for i in range(32)]
             if sim and mismatched:
                 data["inputs"]["camera"] = self.pin("other")
             takes[mode] = self.pin(data)
@@ -68,6 +72,46 @@ class Garments(unittest.TestCase):
         self.trial_data["players"] = {m: self.pin(dict(mode=m, inputs=self.inputs, target=self.target,
             build=self.pin(["build", m]), host="Player", warmup=120, frames_ms=[elapsed if m == "cloth" else 10]*120))
             for m in takes}
+
+    def test_body_clock_and_threshold(self):
+        self.trial()
+        self.refresh(clip=2)
+        self.assertEqual(self.call()["cape"]["choice"], "cloth")
+        self.trial_data.pop("review")
+        takes = self.trial_data["takes"]
+        row = json.loads((self.root/takes["cloth"]["path"]).read_bytes())
+        row["geometry"][0]["capsules"]["Actor/Back"] = [[10, .04, 0], [10, .7, 0], .2]
+        row["samples"][0][2] = 0
+        takes["cloth"] = self.pin(row)
+        self.call(error=True)
+
+    def test_sampled_depth(self):
+        self.trial()
+        self.refresh(clip=3)
+        result = self.call()["cape"]
+        self.assertEqual(result["choice"], "skinned")
+        stats = result["measurements"]["cloth"]
+        self.assertIn("worst", stats)
+        self.assertEqual(stats["worst"]["particle"], 1)
+        self.assertAlmostEqual(stats["depth_mm"], 3)
+        trial = self.trial_data
+        trial.pop("review")
+        take = json.loads((self.root/trial["takes"]["cloth"]["path"]).read_bytes())
+        for fault in ("zero", "stale", "missing", "incomplete", "capsule"):
+            broken = deepcopy(take)
+            row = broken["geometry"][-1]
+            if fault == "zero":
+                broken["samples"][-1][2] = 0
+            elif fault == "stale":
+                row["frame"] = 0
+            elif fault == "missing":
+                del broken["geometry"]
+            elif fault == "incomplete":
+                row["particles"].pop()
+            else:
+                row["capsules"].clear()
+            trial["takes"]["cloth"] = self.pin(broken)
+            self.call(error=True)
 
     def test_reference_and_blockout(self):
         result = self.call()

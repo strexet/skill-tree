@@ -53,6 +53,37 @@ class Approvals(unittest.TestCase):
                     previous=[dict(row(k), status='accepted') for k in ('G3', 'G4')])
         return doc, host
 
+    def test_primary_motion_interval(self):
+        doc, _ = self.packet("G6")
+        scope = dict(cases={"walk": dict(kind="clip", sequence=["step"])},
+                     ranges={"walk": dict(start=0, end=3)})
+        self.assertTrue(stages.motion_intervals(scope, doc["checks"], "studio"))
+        scope["ranges"]["walk"]["end"] = 6
+        self.assertFalse(stages.motion_intervals(scope, doc["checks"], "studio"))
+
+    def test_motion_binding(self):
+        from unittest.mock import patch
+        root = self.c.root
+        attempt = dict(packet={"requirements": {"unity-motion-review": {
+            "cases": {"walk": {"kind": "clip", "sequence": ["step"]}}}}},
+            candidate={"artifacts": {"review-input": self.c.artifact({"stage": "appearance"})}})
+        state = dict(fixture=False)
+        request = dict(trusted_host=self.c.artifact({"host": "appearance"}))
+        self.assertTrue(hasattr(stages, 'owner_stage_proof'), 'Verify both stage decisions')
+        def verify(root, state, stage, attempt, gate, document, host):
+            return {"packet_digest": gate}, {}
+        with patch.object(stages, "owner_stage_proof", side_effect=verify):
+            with self.assertRaises(ValueError):
+                stages.owner_proof(root, state, "unity", attempt, request)
+            request.update(motion_trusted_host=self.c.artifact({"host": "motion"}),
+                           motion_review_input=self.c.artifact({"stage": "motion"}))
+            proof, pins = stages.owner_proof(root, state, "unity", attempt, request)
+            self.assertEqual(proof["motion"]["packet_digest"], "G6")
+            self.assertEqual(pins["motion-host"], request["motion_trusted_host"])
+            self.assertEqual(pins["motion-input"], request["motion_review_input"])
+            attempt["packet"]["requirements"].clear()
+            self.assertNotIn("motion", stages.owner_proof(root, state, "unity", attempt, request)[0])
+
     def test_contextual_decisions(self):
         packets = {stage: self.packet(stage) for stage in ['G5', 'G6']}
         for stage, (doc, host) in packets.items():

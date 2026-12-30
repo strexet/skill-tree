@@ -28,6 +28,9 @@ def submission(art, attempt, revision, previous=None, changed=None):
     views = {name: dict(row, render=artifacts[name]) for name, row in spec["views"].items()}
     report = dict(origin="fixture", attempt=attempt["id"], blend=artifacts["blend"],
                   results=results, objects=objects, views=views)
+    if "neutral-fit" in spec:
+        report["neutral-fit"] = {name: {s: dict(target=t, overlap=True, mount_mm=0, clearance_mm=3)
+                                        for s, t in shots.items()} for name, shots in spec["neutral-fit"].items()}
     return report, artifacts
 
 
@@ -52,6 +55,11 @@ class Assembly(unittest.TestCase):
             report, artifacts = submission(art, attempt, "r1")
             def submit(value, revision):
                 return art.submit(attempt, dict(protected={}, assembly=art.artifact(value)), revision, artifacts)
+            if actor:
+                bad = deepcopy(report)
+                bad["neutral-fit"]["case"]["front"]["clearance_mm"] = -2
+                with self.assertRaisesRegex(ValueError, "collision"):
+                    submit(bad, "r1")
             key = "case" if actor else "east"
             peer = "wand" if actor else "tree"
             for name, fault in (

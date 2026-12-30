@@ -363,8 +363,11 @@ def observe_assembly(root, request_rel, receipt_rel):
                               position=point(world.translation), contact=point(marker), yaw=degrees(rotation.z),
                               size=[size.x*factor, size.z*factor, size.y*factor], layer=obj.get("layer"), parent=parent)
     require(observed and pin(workshop, root, blend) == request["blend"], "Missing or changed assembly")
-    workshop.atomic_record(receipt, dict(schema=1, origin="blender", attempt=request["attempt"], blend=request["blend"],
-                                         objects=observed, results=request["results"], views=request["views"]))
+    report = dict(schema=1, origin="blender", attempt=request["attempt"], blend=request["blend"],
+                  objects=observed, results=request["results"], views=request["views"])
+    if "neutral-fit" in request:
+        report["neutral-fit"] = request["neutral-fit"]
+    workshop.atomic_record(receipt, report)
     print(json.dumps({"assembly": pin(workshop, root, receipt)}))
 
 

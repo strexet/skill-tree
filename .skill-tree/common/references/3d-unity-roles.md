@@ -84,3 +84,71 @@ Add one trial per eligible garment under `trials`. Use path and SHA-256 pins rel
 - Freeze `hardware`, `visible` and `budget_ms` in `unity.requirements.garment-target` and repeat the same `target` in each trial. Omit unknown fields. Pin paired `players` by mode with matching `mode`, `inputs`, `target`, `host` (Player), distinct `build` pins, discarded frame count in `warmup` and ordered `frames_ms`. Warm up for at least 120 frames and measure at least 120 additional frames per build at the planned visible count. Compare the 95th percentile and report the change. Keep the baseline when visual gain or performance remains unverified or the simulated frame time exceeds budget.
 
 At Unity submission pin `garment-assessment` in technical observations. Include the current `scene` and `export` pins, the complete assessment request under `study` and the actual per-piece mode map under `installed`. Repeat the measured mode map under `garments` in the reopened scene receipt. Reopen every nested pin. Decode both movies against the declared clock. A standalone `fixture: true` request exercises synthetic controls only. A live stage always requires actual recordings. A changed mesh, motion, constraint, capture or build requires fresh evidence for the affected piece. To restore baseline behavior remove the trial, restore the renderer, update the installed map and submit the new scene evidence. Preserve unrelated choices.
+
+### Mounted equipment during playback
+
+For equipped characters freeze an `attachments` map under `unity-motion-review` before capture.
+Each stable part ID declares `kind` (rigid, articulated or deforming) and nonnegative maxima
+`mm`, `degrees`, `slide`, `depth` and `pixels`. Use SocketError with the approved socket-local
+mount for rigid pieces, the hinge for articulated trim and the pinned seam for fabric.
+Measure sliding along the support and penetration into the body in millimetres. Measure
+articulation against the planned hinge travel. Keep free cloth motion separate from mount drift.
+
+For a pure looping clip match one full period. For a held blend keep the clock unwrapped
+through the entire hold and measure at least two cycles for each looping contributor.
+
+For every pose-clock sample record the same `attachments` IDs with measured mm, degrees,
+slide, depth, a stable `lod` and `views` keyed by left, right, oblique, front, rear and close.
+For each view pair the evaluated `projected` point with the independently decoded `visible`
+point in pixels. Both points must fall inside that camera’s decoded frame.
+Use null for occlusion. Require coverage at every tick and across all roles.
+Resolve detail switches by pinning and replaying each level. If only pixels jump, inspect
+batching and skin refresh before adjusting weights. Inspect runtime contact failures separately.
+After repair replay every affected camera at both normal and slow speeds.
+
+### Sampled garment clearance
+
+Include `geometry` in each pinned take alongside the depth summaries. Each entry contains
+an integer `frame` starting at `first`, `particles` in constraint vertex order and a `capsules`
+map keyed by every planned body path. Record each capsule as two sphere centres followed by
+radius. Use WorldCapsule after pose evaluation and transform garment points into the same
+world space in metres. Reject sheared rigs or unknown particle mappings before capture.
+Keep child offsets when transforming the centre. Compare depth in millimetres at each frame
+within 0.001 mm and report the closest particle, collider and elapsed time per take.
+A depth over 2 mm retains the baseline. Sampled clearance cannot establish continuous
+collision safety or replace matched Player budget checks.
+
+### Saved layout inventory
+
+For Unity layout supply `inventory` covering all mesh renderers, including inactive objects
+and obstacles parented under a trail. Each row uses renderer `id` (targetObjectId/targetPrefabId
+within the pinned scene), global `mesh` ID, `role` and expected final world `bounds` as minimum
+XYZ followed by maximum XYZ. Classify each blocking volume as rock or obstacle and every
+lamp as lamp. Use ground and nonblocking only for verified exceptions. Check oriented
+half-axes against the local X, Y and Z axes of the associated BoxCollider in order.
+Use tight transformed vertex bounds for each canopy and the full stand. Split unsupported renderer types for inspection before saving.
+Each canopy declares measured `vertices`, generator `tiers`, `perTier` vertex count and ordered
+`trunks` IDs matched by position to generator groups. The ridge uses two tiers of 21 vertices.
+Never infer stride from the first tree. Each trunk belongs to exactly one group.
+For each group record the apex world coordinates X and Z in metres as `apexXZ`. For upright
+tiered crowns the highest transformed vertex of every tier must match that point and
+the trunk renderer’s horizontal centre within 0.00001 m, before saving and after reopening.
+Overlapping crowns still need distinct trunk matches. Hold unsupported layouts for inspection.
+Reopen the saved candidate. Record the candidate pin as `observations.scene`, a fresh
+`inventory` and `lamps` keyed by lamp ID then every obstacle ID. Record true only after
+clearance and the eye-to-diffuser sightline both pass. Preserve approved pitch and dimensions.
+
+For retained outdoor controls use the shared objects `replay` step and one explicit study
+folder. Pin source scenes, assets and samples, native Editor logs and XML, then the prior
+measurements and Player series. Check all groups before reading the reports. Recompute the
+measurements against the verified relative paths. Keep original results immutable.
+
+### Interrupted Play Mode capture
+
+Use a fresh numbered take directory for each isolated launch. Save the command, source
+digest, UTC start, elapsed time, exit code, output directory and Editor log. Set a bounded
+wait before launching. On timeout collect available diagnostics once and preserve the
+failed take. Leave the live Editor, caches and game project untouched. Repeated missing
+ILPPTrigger socket messages without current XML indicate a startup interruption.
+Record the cause as unconfirmed. A process sample only describes the sampled instant.
+A current failing test has a separate verdict. Preserve recovered warnings on a passing run.

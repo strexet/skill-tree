@@ -21,7 +21,111 @@ public static class SkillTreeSceneEdit
         public float[] origin, target;
         public Pin[] pins;
         public Placement[] placements;
+        public Instance[] inventory;
+        public Orientation[] oriented;
         public string[] resolve;
+    }
+
+    [Serializable] class Orientation { public string id; public float[] vectors; }
+    [Serializable] class Group { public float[] bounds, apexXZ; }
+    [Serializable] class Instance
+    {
+        public string id, role, mesh;
+        public float[] bounds;
+        public int vertices, tiers, perTier;
+        public string[] trunks;
+        public Group[] groups;
+    }
+
+    static string LocalKey(Object obj)
+    {
+        var key = GlobalObjectId.GetGlobalObjectIdSlow(obj);
+        return key.targetObjectId + "/" + key.targetPrefabId;
+    }
+
+    static void CheckInventory(Scene scene, Instance[] inventory, Orientation[] oriented)
+    {
+        Require(inventory != null && inventory.Length > 0, "Review the complete world inventory");
+        var rotations = oriented.ToDictionary(o => o.id);
+        var all = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<Renderer>(true))
+                       .ToDictionary(r => LocalKey(r));
+        var centers = inventory.Where(t => t.role == "trunk").ToDictionary(t => t.id, t =>
+        {
+            var c = all[t.id].bounds.center;
+            return new Vector2(c.x, c.z);
+        });
+        var trunks = new HashSet<string>(centers.Keys);
+        foreach (var row in inventory)
+        {
+            Require(all.TryGetValue(row.id, out var renderer), "Missing or duplicate renderer " + row.id);
+            all.Remove(row.id);
+            var mesh = renderer is SkinnedMeshRenderer skin ? skin.sharedMesh :
+                       renderer.GetComponent<MeshFilter>()?.sharedMesh;
+            Require(mesh && Id(mesh) == row.mesh, "Unresolved mesh " + row.id);
+            var bounds = renderer.bounds;
+            if (rotations.TryGetValue(row.id, out var obb))
+            {
+                var collider = renderer.GetComponent<BoxCollider>();
+                Require(collider && collider.enabled && collider.gameObject.activeInHierarchy &&
+                        Vector3.Distance(collider.transform.TransformPoint(collider.center), bounds.center) <= .00001f,
+                        "Check oriented obstacle centre " + row.id);
+                for (int j = 0; j < 3; j++)
+                {
+                    Vector3 local = Vector3.zero;
+                    local[j] = collider.size[j] / 2;
+                    var actual = collider.transform.TransformVector(local);
+                    Require(Vector3.Distance(actual, Point(obb.vectors.Skip(3*j).ToArray())) <= .00001f,
+                            "Stale obstacle orientation " + row.id);
+                }
+                rotations.Remove(row.id);
+            }
+            if (row.role == "canopy")
+            {
+                Require(mesh.vertexCount == row.vertices && row.vertices > 0 &&
+                        row.vertices == (long)row.tiers * row.perTier * row.trunks.Length,
+                        "Check generator layout " + row.id);
+                Require(renderer is MeshRenderer && mesh.isReadable && row.groups.Length == row.trunks.Length,
+                        "Capture readable static canopy groups");
+                var points = mesh.vertices;
+                int stride = row.tiers * row.perTier;
+                bounds = new Bounds(renderer.transform.TransformPoint(points[0]), Vector3.zero);
+                for (int i = 0; i < row.groups.Length; ++i)
+                {
+                    var key = row.trunks[i];
+                    Require(trunks.Remove(key), "Missing or duplicate trunk " + key);
+                    var anchor = row.groups[i].apexXZ;
+                    Require(anchor != null && anchor.Length == 2, "Capture canopy anchor " + key);
+                    var group = new Bounds(renderer.transform.TransformPoint(points[i * stride]), Vector3.zero);
+                    for (int tier = 0; tier < row.tiers; ++tier)
+                    {
+                        int start = i * stride + tier * row.perTier;
+                        var apex = renderer.transform.TransformPoint(points[start]);
+                        group.Encapsulate(apex);
+                        for (int j = 1; j < row.perTier; ++j)
+                        {
+                            var point = renderer.transform.TransformPoint(points[start + j]);
+                            group.Encapsulate(point);
+                            if (point.y > apex.y) apex = point;
+                        }
+                        var measured = new Vector2(apex.x, apex.z);
+                        Require(Vector2.Distance(measured, centers[key]) <= .00001f &&
+                                centers.Values.Count(c => Vector2.Distance(measured, c) <= .00001f) == 1 &&
+                                Vector2.Distance(measured, new Vector2(anchor[0], anchor[1])) <= .00001f,
+                                "Mismatched canopy anchor " + key);
+                    }
+                    bounds.Encapsulate(group);
+                    var box = row.groups[i].bounds;
+                    Require(Vector3.Distance(group.min, Point(box)) <= .00001f &&
+                            Vector3.Distance(group.max, Point(box.Skip(3).ToArray())) <= .00001f,
+                            "Stale tree volume " + row.trunks[i]);
+                }
+            }
+            Require(Vector3.Distance(bounds.min, Point(row.bounds)) <= .00001f &&
+                    Vector3.Distance(bounds.max, Point(row.bounds.Skip(3).ToArray())) <= .00001f,
+                    "Unexpected world bounds " + row.id);
+        }
+        Require(all.Count == 0 && rotations.Count == 0 && trunks.Count == 0,
+                "Unlisted renderer, obstacle or unmatched trunk in scene");
     }
 
     static void Require(bool valid, string message)
@@ -133,7 +237,9 @@ public static class SkillTreeSceneEdit
                     Require(Vector3.Distance(t.position, Point(p.target)) < .00001f, "Unresolved parent transform");
                 }
                 Check(job);
+                CheckInventory(scene, job.inventory, job.oriented);
                 Require(EditorSceneManager.SaveScene(scene, job.destination, true), "Cannot save layout");
+                CheckInventory(EditorSceneManager.OpenScene(job.destination, OpenSceneMode.Single), job.inventory, job.oriented);
                 return;
             }
             var source = roots.Single(o => Id(o) == job.occurrence);
@@ -182,6 +288,28 @@ public static class SkillTreeProjection
         for (int i = 0; i < 4; ++i)
             rows.Add($"[{Number(m[i,0])},{Number(m[i,1])},{Number(m[i,2])},{Number(m[i,3])}]");
         return "[" + string.Join(",", rows) + "]";
+    }
+
+    public static double PoseTime(AnimationClip clip, int tick, int firstTick, int fps)
+    {
+        if (!clip || !(clip.length > 0) || float.IsInfinity(clip.length) || fps <= 0 || tick < firstTick)
+            throw new ArgumentException("Bind a finite clip and a valid sample interval.");
+        return (tick - (double)firstTick) / (4.0 * fps) / clip.length;
+    }
+
+    // Sample after yielding a frame with animation time held, before the first camera renders.
+    public static int RefreshedFrame(int evaluatedFrame, double expected, double observed)
+    {
+        if (Time.frameCount <= evaluatedFrame || !(Math.Abs(expected - observed) <= 0.0001))
+            throw new InvalidOperationException("The evaluated pose has not reached the camera frame.");
+        return Time.frameCount;
+    }
+
+    public static Vector2 SocketError(Transform socket, Transform mount, Vector3 rest, Quaternion rotation)
+    {
+        Vector3 expected = socket.TransformPoint(rest);
+        return new Vector2(1000f * Vector3.Distance(expected, mount.position),
+                           Quaternion.Angle(socket.rotation * rotation, mount.rotation));
     }
 
     public static Vector3 Surface(SkinnedMeshRenderer skin, int vertex)
@@ -291,6 +419,21 @@ public sealed class SkillTreeClothStudy : IDisposable
             trial.Restore();
             throw;
         }
+    }
+
+    public static void WorldCapsule(CapsuleCollider body, out Vector3 a, out Vector3 b, out float radius)
+    {
+        if (!body || !body.enabled || !body.gameObject.activeInHierarchy)
+            throw new InvalidOperationException("Missing active body capsule.");
+        var t = body.transform;
+        int axis = body.direction;
+        var scale = t.lossyScale;
+        var direction = t.rotation * (axis == 0 ? Vector3.right : axis == 1 ? Vector3.up : Vector3.forward);
+        radius = body.radius * Mathf.Max(Mathf.Abs(scale[(axis + 1) % 3]), Mathf.Abs(scale[(axis + 2) % 3]));
+        var extent = direction * Mathf.Max(0, .5f * body.height * Mathf.Abs(scale[axis]) - radius);
+        Vector3 center = t.TransformPoint(body.center);
+        a = center - extent;
+        b = center + extent;
     }
 
     public void Restore()
