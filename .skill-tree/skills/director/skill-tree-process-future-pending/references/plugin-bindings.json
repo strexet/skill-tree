@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "d4b4c0c957220f5dd8c142e0abc381a66879b84d32d3edae31013b271bc6f28f",
+  "identity": "c4a8a47eedf9c520fab36df0822e04967417c77496d71654a4d824e780804870",
   "operation": "skill-tree-process-future-pending",
   "operations": {
     "skill-tree-2d": {
@@ -3860,7 +3860,7 @@
     "scripts/decision-orchestration.py": "45020e6a3ad25c02195d910872e5bf3c449fec23c2db0032d8305e67f306c219",
     "scripts/director-dispatch.py": "f8652134ebf05f98cf61c9a0175ac5acc86256b565b8819c2c81153ba4236e56",
     "scripts/package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
-    "scripts/parallel-preview.py": "e653b4ee540f38019776b3b7e146b3f4c99cd431e5f304fefc98804710004b0b",
+    "scripts/parallel-preview.py": "dfdf6b927ff4ae90aace102f146900e09487bda7cc85b7952451bc4facff907b",
     "scripts/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
     "scripts/plugin-composition.js": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835",
     "scripts/plugin-hooks.js": "dee31bf6df4e69991883baa5a36c2de3d57348d2e6493effc481d20858fee550",
