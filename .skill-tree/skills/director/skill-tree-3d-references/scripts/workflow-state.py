@@ -6900,6 +6900,58 @@ def controller_review_identity(store):
     return candidate
 
 
+def require_reviewed_outcomes(run, outcomes):
+    tasks = set(run['admitted_task_ids'])
+    rows = [row for row in outcomes if row.get('run_id') == run['id']]
+    if (not tasks or tasks != set(run['completed_ids']) or tasks != set(run['completion_refs'])
+            or len(rows) != len(tasks) or {row['task_id'] for row in rows} != tasks):
+        raise WorkflowError('Require exactly one outcome per reviewed task')
+    for row in rows:
+        commit = row.get('task_git_commit', {}).get('commit')
+        if (row['id'] != run['completion_refs'][row['task_id']] or row['disposition'] != 'completed'
+                or not backlog_commit_id(commit) or row.get('commits') != [commit]):
+            raise WorkflowError('Verify the completed task and its original scoped commit')
+
+
+def require_reviewed_receipt(store, run):
+    """Check the immutable completion evidence, without replaying a live controller."""
+    delivery = run['delivery']
+    path = _delivery_receipt_path(run)
+    raw = store.owned(path).read_bytes()
+    if digest(raw) != delivery.get('reviewed_run_receipt_sha256'):
+        raise WorkflowError('Verify the original reviewed completion receipt')
+    store.expect_unchanged(path, digest(raw))
+    frozen = json.loads(raw)
+    if (any(run.get(key) != frozen.get(key) for key in
+            ('id', 'workspace', 'reviewed_local_delivery', 'admitted_task_ids', 'completed_ids', 'completion_refs'))
+            or frozen['delivery'] != {k:v for k,v in delivery.items() if k != 'reviewed_run_receipt_sha256'}):
+        raise WorkflowError('The completed run differs from its frozen review')
+    reviewed = delivery['reviewed_source']
+    launch = run['reviewed_local_delivery']['launch']
+    workspace = run['workspace']
+    head = reviewed['identity']['head']
+    if not backlog_commit_id(head) or launch['head'] != workspace['base_commit']:
+        raise WorkflowError('Require the exact launch and reviewed commits')
+    tree = workspaces.local_git_text(store.root, 'rev-parse', head+'^{tree}')
+    identity = dict(head=head, base_oid=launch['head'], source_digest=digest(tree.encode()))
+    source = dict(repository=workspace['repo_id'], source_ref='refs/heads/'+workspace['branch'],
+                  source_head=head, source_tree=tree)
+    scope = dict(kind='controller', run_id=run['id'], task_ids=run['admitted_task_ids'])
+    helper = owned_module('frozen_review', Path(__file__).with_name('decision-orchestration.py'))
+    try:
+        frame = helper.read(store, reviewed['review_id'])
+        if (frame['orchestration_hash'] != reviewed['review_hash'] or frame['phase'] != 'ready'
+                or frame['identity'] != identity or reviewed['identity'] != identity or reviewed['source'] != source
+                or reviewed['target_ref'] != launch['ref'] or reviewed['review_scope'] != scope
+                or any(frame['context'].get(k) != v for k,v in scope.items())
+                or not frame['checks']['passed'] or helper.open_findings(store, frame)):
+            raise WorkflowError('Require the original clean controller review on the exact source')
+    except helper.OrchestrationError as error:
+        raise WorkflowError(str(error)) from error
+    require_reviewed_outcomes(run, store.outcomes())
+    return head
+
+
 def freeze_reviewed_controller(store, payload):
     inspected=store.load()['active_run']
     if inspected['delivery']['implementation']!='completed':
