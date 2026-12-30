@@ -21,7 +21,8 @@ import sys
 import unicodedata
 
 
-RUN_COMMANDS = {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
+PROJECT_PAUSE_COMMANDS = {'project-pause', 'project-pause-status', 'project-pause-ack', 'project-resume-preview', 'project-resume'}
+RUN_COMMANDS = PROJECT_PAUSE_COMMANDS | {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
                 'run-complete-assignment', 'run-supervise', 'run-advance-all', 'verify-intake',
                 'decide-open', 'decide-answer'}
 RUN_PATH = re.compile(r'\.skill-tree/director/runs/dr-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json\Z')
@@ -1356,6 +1357,21 @@ class DirectorRegistry:
                  and WS.runtime(checkout)['queue_id']==area['queue_id'], 'Reconcile the registered project identity')
         return store, dict(project_id=project_id,queue_id=area['queue_id'],repo_id=area['repo_id'])
 
+    def pause_parents(self, queue_id):
+        parents = {}
+        for file in sorted(_safe_path(self.root,'.skill-tree/director/runs').glob('dr-*.json')):
+            state,sha = _read(self.root,file.relative_to(self.root).as_posix())
+            for assignment,row in state['assignments'].items():
+                start = row['dispatches'].get('start',{})
+                if start.get('route',{}).get('identity',{}).get('queue_id')!=queue_id:
+                    continue
+                rid = (start.get('result') or {}).get('id')
+                if rid:
+                    _require(rid not in parents,'Reconcile competing parent assignments')
+                    parents[rid] = dict(phase=state['phase'],parent=state['director_run_id'],
+                                        assignment=assignment,sha256=sha)
+        return parents
+
     def pause_agents(self, queue_id):
         agents = {}
         for file in sorted(_safe_path(self.root,'.skill-tree/director/runs').glob('dr-*.json')):
@@ -2560,7 +2576,7 @@ def dispatch_cli(args, payload=None):
             _require(isinstance(payload, dict) and 'receipt' in payload, 'Select the original compact result')
             print(WF.read_output_receipt(payload['receipt']), end='')
             return 0
-        if args.command.startswith('project-'):
+        if args.command.startswith('project-') and args.command not in PROJECT_PAUSE_COMMANDS:
             result = _project_setup_helper().run(args.root, args.command, payload)
             print(WF.dump(result), end='')
             return 0

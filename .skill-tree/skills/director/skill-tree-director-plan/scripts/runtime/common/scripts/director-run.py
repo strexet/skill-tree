@@ -14,7 +14,8 @@ import sys
 
 
 DIRECTORY = '.skill-tree/director/runs/'
-COMMANDS = {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
+PROJECT_PAUSE_COMMANDS = {'project-pause', 'project-pause-status', 'project-pause-ack', 'project-resume-preview', 'project-resume'}
+COMMANDS = PROJECT_PAUSE_COMMANDS | {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
             'run-complete-assignment', 'run-supervise', 'run-advance-all', 'decide-open', 'decide-answer'}
 EFFECTS = {'intake': 'intake', 'process': 'process', 'start': 'launch'}
 SELECTOR = {'objective_id', 'plan_id', 'plan_revision'}
@@ -164,6 +165,11 @@ class ResourceUnavailable(ValueError):
 def project_checkpoint(store, agents=None):
     helper = D.WF.owned_module('project_pause_activity',Path(__file__).with_name('update-coordination.py'))
     view = helper.project_snapshot(store,D.WF)
+    for pid,row in view['publications'].items():
+        D._require(re.fullmatch('[a-f0-9]{32}',pid),'Restore the original publication identity')
+        raw = json.loads(store.owned('.skill-tree/history/publications/pub-'+pid+'.json').read_bytes())
+        D._require(helper.digest(raw)==row['checkpoint'],'Publication changed during observation')
+        row.update(pr_id=(raw.get('pr') or {}).get('id'),base=raw['identity'].get('base_oid') or row['base'])
     if agents:
         for key,row in agents.items():
             if row.get('terminal'):
@@ -260,6 +266,138 @@ def acknowledge_pause(store, request, *, agents=None):
             record.setdefault('acknowledgement_history',[]).append(prior)
         record['acknowledgements'][key] = receipt
         store.commit({relative:D.WF.dump(record)})
+        return receipt
+
+
+def _pause_duration(record):
+    end = record.get('release',{}).get('released_at') or D.WF.now()
+    return max(0,int((_deadline(end)-_deadline(record['requested_at'])).total_seconds()))
+
+
+def _continuation(store, route, record, agents, observations, binding, parents):
+    parallel = D.WF.parallel_status(store)
+    D._require('immediate_ids' in parallel,'Reconcile parallel preview before releasing the project')
+    current = project_checkpoint(store,agents)
+    status = pause_status(record,current)
+    D._require(status['status']=='checkpointed','Confirm the current checkpoints and reconcile pending effects')
+    D._require(isinstance(observations,dict) and set(observations)=={
+        key for key,row in current['publications'].items() if row['number'] is not None},
+        'Supply one current provider observation per open PR')
+    publications = {}
+    if current['publications']:
+        pr = D.WF.owned_module('project_pause_pr',Path(__file__).with_name('pr-review-state.py'))
+        for key,row in current['publications'].items():
+            publications[key] = pr.pause_comparison(row,observations.get(key),record['captured_at'])
+    steps = {}
+    for key,row in {**current['runs'],**current['workers']}.items():
+        rid = row.get('run_id',key)
+        run = current['runs'].get(rid,{})
+        blocker = next((b for b in current['blockers'] if b['scope'].get('run_id')==rid or
+                        (row.get('task_id') and b['scope'].get('task_id')==row['task_id'])),{})
+        parent = parents.get(rid,{}).get('phase',row.get('parent_phase'))
+        held = bool(run.get('held') or blocker or run.get('phase') in ('paused','blocked','waiting')
+                    or parent in ('paused','blocked','cancelled'))
+        steps[key] = dict(held=held,parent_phase=parent,actor=blocker.get('responsibility') or row.get('actor') or 'coordinator',
+            next_action=blocker.get('next_action') or ('Inspect the separate hold' if held else
+                        run.get('next_action') or 'Review the original run checkpoint'),
+            release_condition=blocker.get('release_condition') or ('Resolve the separate hold' if held else
+                        'Verify the existing scope and admission before continuing'),
+            checkpoint=row['checkpoint'],task_id=row.get('task_id'),role=row.get('role','controller'))
+    original = record['snapshot']
+    plan = dict(route=route,binding_sha256=binding,generation=record['generation'],reason=record['reason'],
+                request_sha256=record['request_sha256'],release_actor=record['release_actor'],
+                release_condition=record['release_condition'],acknowledgements=record['acknowledgements'],
+                checkpoints=status,steps=steps,publications=publications,parallel=parallel,
+                independent_ids=parallel['immediate_ids'],blockers=current['blockers'],
+                original_sha256=D._digest(original),current_sha256=D._digest(current),
+                changes=sorted(key for key in current if current[key]!=original.get(key)),
+                dispatched=False)
+    return dict(plan,plan_sha256=D._digest(plan),duration_seconds=_pause_duration(record))
+
+
+def project_action(registry, command, payload):
+    D._require(isinstance(payload,dict) and D._token(payload.get('project_id')),'Select one registered project')
+    project = payload['project_id']
+    store,route = registry.pause_scope(project)
+    def binding():
+        rules = D.owner_rules(registry.root,[project])
+        runs = store.load()['run_registry']['runs'].values()
+        branches = {run.get('workspace',{}).get('branch') for run in runs if not run.get('finished_at')}
+        actor = record['release_actor']
+        for branch in branches or {D.WS.checked_out_branch(store.root)['ref'].removeprefix('refs/heads/')}:
+            limits = rules.get('projects',{}).get(project,rules.get('defaults',{}))
+            limits = limits.get('branches',{}).get(branch,limits)
+            for effect in ('release','resume'):
+                D._require('owner' in D.restrict_actors(rules,project,branch,effect,['owner'])
+                           and actor not in limits.get('exclude',[]),
+                           'Recheck the current owner rules for release and resume')
+        return D._digest([registry._load()[2],rules,registry.pause_parents(route['queue_id'])])
+    def agents():
+        return registry.pause_agents(route['queue_id'])
+    def latest():
+        record = D.WS.pause_record(store.root)
+        D._require(not record or all(record[k]==v for k,v in route.items()),'Reconcile the original project route')
+        return record
+    record = latest()
+    if command=='project-pause-status':
+        D._object(payload,{'project_id'})
+        if not record:
+            return dict(route=route,phase='available',next_generation=1)
+        state = dict(route=route,**{k:record[k] for k in ('generation','phase','release_actor','release_condition',
+                                                       'reason','requested_at')},duration_seconds=_pause_duration(record))
+        if record['phase']=='held':
+            current = project_checkpoint(store,agents())
+            state.update(pause_status(record,current),publications=current['publications'])
+        elif record['phase']=='released':
+            state.update(next_generation=record['generation']+1,release=record['release'])
+        else:
+            state.update(status='pending')
+        return state
+    if command=='project-pause':
+        D._require(all(payload.get(k)==v for k,v in route.items()),'Confirm the selected queue and project')
+        return pause_project(store,payload,agents=agents())
+    D._require(record and type(payload.get('generation')) is int and payload['generation']==record['generation'],
+               'Select the current project pause generation')
+    if command=='project-pause-ack':
+        return acknowledge_pause(store,{k:v for k,v in payload.items() if k!='project_id'},agents=agents())
+    fields = {'project_id','generation','observations'}
+    if command=='project-resume-preview':
+        D._object(payload,fields)
+        D._require(record['phase']=='held','Inspect the held project pause')
+        current_binding = binding()
+        plan = _continuation(store,route,record,agents(),payload['observations'],current_binding,
+                             registry.pause_parents(route['queue_id']))
+        D._require(current_binding==binding(),'Project route changed during preview')
+        return plan
+    D._object(payload,fields|{'expected_plan_sha256','condition_evidence','owner'})
+    owner = _host_owner(payload['owner'])
+    D._require(command=='project-resume' and owner['actor']==record['release_actor']
+               and D._token(payload['condition_evidence']) and D._sha(payload['expected_plan_sha256']),
+               'Require the named release actor and current plan and condition evidence')
+    key = D._digest(payload)
+    relative = D.WS.pause_file(store.root,record['generation']).relative_to(store.root).as_posix()
+    with store.lock(local_delivery=dict(kind='project-resume',sha256=key)):
+        store.owned(relative)
+        held = latest()
+        D._require(held and held['generation']==record['generation'] and held['request_sha256']==record['request_sha256'],
+                   'Project generation changed during release')
+        if held['phase']=='released':
+            D._require(held['release']['request_sha256']==key,'Another release owns the checkpoint')
+            return held['release']
+        D._require(held['phase']=='held','Reconcile the interrupted project pause')
+        current_binding = binding()
+        checked,identity = registry.pause_scope(project)
+        D._require(checked.root==store.root and identity==route,'Recheck the registered project route')
+        plan = _continuation(store,route,held,agents(),payload['observations'],current_binding,
+                             registry.pause_parents(route['queue_id']))
+        D._require(plan['plan_sha256']==payload['expected_plan_sha256'] and current_binding==binding()
+                   and plan['current_sha256']==D._digest(project_checkpoint(store,agents())),
+                   'Inspect the changed continuation plan before release')
+        receipt = dict(request_sha256=key,released_at=D.WF.now(),owner=owner,plan=plan,
+                       condition_evidence=payload['condition_evidence'],dispatched=False)
+        held.update(phase='released',release=receipt)
+        plan['duration_seconds'] = _pause_duration(held)
+        store.commit({relative:D.WF.dump(held)})
         return receipt
 
 
@@ -2902,6 +3040,8 @@ class DirectorRun:
 
 def run(registry, planner, command, payload, *, compact_receipts=None):
     """Production bindings reuse registered plan and canonical owner sources."""
+    if command in PROJECT_PAUSE_COMMANDS:
+        return project_action(registry,command,payload)
     source_adapter = D.WF.owned_module('director_plan_runtime', Path(__file__).with_name('director-plan-adapters.py'))
     handoff_adapter = D.WF.owned_module('director_handoff_runtime', Path(__file__).with_name('director-handoff.py'))
     handoffs = handoff_adapter.DirectorHandoffs(registry, planner)

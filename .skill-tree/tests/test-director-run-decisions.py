@@ -250,6 +250,81 @@ class RunDecisionTests(unittest.TestCase):
         self.assertIn(key,status['terminal'])
         self.assertNotIn(key,status['pending'])
 
+    def test_project_resume_preserves_holds_and_rechecks_publication(self):
+        self.start_child()
+        self.ask()
+        def direct(request):
+            return {k:v for k,v in request.items() if k!='director_dispatch'}
+        pending = WF.intake(self.child(),dict(direct(self.fixture.pending()),title='Review the second path'))
+        proposal = direct(self.fixture.process_request(pending['id']))
+        proposal['tasks'][0]['title'] = 'Check another path'
+        other = WF.process(self.child(),proposal)['created_ids'][0]
+        second = WF.start(self.child(),'next',other,None,direct(self.fixture.start_request('second')))
+        WF.checkpoint(WF.Store(self.fixture.base/'second',second['id']),dict(phase='blocked',stop_reason='Separate pause'))
+        pid = 'f'*32
+        path = self.fixture.root/'.skill-tree/history/publications'/('pub-'+pid+'.json')
+        path.parent.mkdir(parents=True,exist_ok=True)
+        publication = dict(publication_id=pid,identity=dict(head='a'*40,base_oid='b'*40,target_branch='develop'),
+                           pr=dict(number=43,id='PR_sample'),status='pr-ready',operations={})
+        path.write_text(WF.dump(publication))
+        pause = self.project_pause()
+        route = {key:pause[key] for key in ('project_id','repo_id','queue_id')}
+        def call(command,request):
+            with patch.object(self.registry,'pause_scope',return_value=(self.child(),route)):
+                return RUN.run(self.registry,None,command,request)
+        original = self.child().state.read_bytes()
+        record = call('project-pause',pause)
+        scope = dict(project_id='art',generation=1)
+        request = dict(scope,observations={})
+        with self.assertRaises(ValueError):
+            call('project-resume-preview',request)
+        for key,checkpoint in record['pending'].items():
+            call('project-pause-ack',dict(scope,participant=key,checkpoint=checkpoint,
+                                          actor='executor',reference='stopped'))
+        with self.assertRaises(ValueError):
+            call('project-resume-preview',request)
+        observed = dict(checkpoint=record['pending'][pid],number=43,pr_id='PR_sample',head='c'*40,base='d'*40,
+                        target='develop',state='OPEN',checks='pending',observed_at=WF.now(),reference='provider-read')
+        request['observations'][pid] = observed
+        preview = call('project-resume-preview',request)
+        self.assertIn(pid,preview['publications'])
+        self.assertTrue(preview['publications'][pid]['changed'])
+        self.assertEqual(preview['publications'][pid]['checks'],'pending')
+        self.assertEqual(preview['steps'][self.child_run]['actor'],'owner')
+        self.assertTrue(preview['steps'][second['id']]['held'])
+        self.assertIn('independent_ids',preview)
+        release = dict(request,owner=dict(pause['owner'],reference='resume-authority'),
+                       condition_evidence='plan-reviewed',expected_plan_sha256=preview['plan_sha256'])
+        for change in (dict(generation=2),dict(owner=dict(release['owner'],actor='worker')),
+                       dict(observations={pid:dict(observed,head='e'*40)}),dict(expected_plan_sha256='0'*64)):
+            with self.assertRaises(ValueError):
+                call('project-resume',dict(release,**change))
+            self.assertEqual(WS.project_pause(self.worktree)['phase'],'held')
+        rules = self.fixture.parent/DIRECTOR.OWNER_RULES
+        for limit in (dict(prohibit=['release']),dict(exclude=['petr']),dict(exclude=['owner'])):
+            rules.write_text(WF.dump(dict(schema=1,projects=dict(art=limit))))
+            with self.assertRaises(ValueError):
+                call('project-resume',release)
+        rules.write_text(WF.dump(dict(schema=1,eligible=['owner','coordinator'])))
+        with self.assertRaises(ValueError):
+            call('project-resume',release)
+        release.update(expected_plan_sha256=call('project-resume-preview',request)['plan_sha256'])
+        view = self.run.status({'director_run_id':self.parent_id})
+        self.run.lifecycle('run-pause',dict(director_run_id=self.parent_id,expected_run_sha256=view['run_sha256']))
+        with self.assertRaises(ValueError):
+            call('project-resume',release)
+        updated = call('project-resume-preview',request)
+        self.assertEqual(updated['steps'][self.child_run]['parent_phase'],'paused')
+        release.update(expected_plan_sha256=updated['plan_sha256'])
+        result = call('project-resume',release)
+        self.assertEqual(call('project-resume',release),result)
+        self.assertIsNone(WS.project_pause(self.worktree))
+        self.assertEqual(self.child().state.read_bytes(),original)
+        self.assertEqual(path.read_text(),WF.dump(publication))
+        call('project-pause',dict(pause,generation=2))
+        with self.assertRaises(ValueError):
+            call('project-resume',release)
+
     def test_owner_releases_child(self):
         self.check_release(False)
 

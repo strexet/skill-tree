@@ -657,7 +657,9 @@ def availability(store, state, tasks, selected, deferred):
 
 
 def snapshot(store):
-    if any((store.base / name).exists() for name in ('.writer-lock', '.transaction.json')):
+    own_release = (getattr(store,'_writer_active',False)
+                   and (getattr(store,'_local_delivery',None) or {}).get('kind')=='project-resume')
+    if (store.base/'.transaction.json').exists() or (not own_release and (store.base/'.writer-lock').exists()):
         raise ValueError('Queue writer or recovery in progress. Retry the preview after reconciliation.')
     root = store.source_root
     head = workspaces.git(root, 'rev-parse', 'HEAD') if workspaces.common_dir(root) else None

@@ -18,7 +18,7 @@
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/decision-orchestration.py": "45020e6a3ad25c02195d910872e5bf3c449fec23c2db0032d8305e67f306c219",
-    "scripts/parallel-preview.py": "de4214cc5966cf222a69519d98c176d3abf3da30de27da896331177997fa2842",
+    "scripts/parallel-preview.py": "df3fd058d14d129194617005dc5e10e3a3095c99465ea947cbd12e8ec4119371",
     "scripts/run-workspaces.py": "daeec1e317c9d70fe5adab1004b1491382d516c529eece9193132b602c5a726b",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/whats-next.py": "ca46655cb9ebe4aa1b73aaa5a3d6145b75b31b2517bab3da8d6da775f00d0520",

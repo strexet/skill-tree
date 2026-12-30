@@ -381,7 +381,7 @@ test('guided bootstrap applies only the reviewed projects and resumes a partial 
   git(existing, 'worktree', 'add', '-b', 'linked-existing', alias);
   fs.mkdirSync(path.join(existing, 'notes'));
   const area = (id, role, project, flavor) => ({
-    id, role, capabilities: ['review-source'], allowed_effects: ['status'], project,
+    id, role, capabilities: ['review-source'], allowed_effects: id === 'existing' ? ['status', 'preview', 'launch'] : ['status'], project,
     ...(flavor ? { source: approvedSource, flavor } : {}),
   });
   const request = {
@@ -504,10 +504,52 @@ test('guided bootstrap applies only the reviewed projects and resumes a partial 
   assert.match(moved.stdout, /Symlink in approved setup destination/);
   fs.unlinkSync(web);
   fs.renameSync(web + '-moved', web);
-  fs.appendFileSync(path.join(root, '.skill-tree/documents/project.md'), 'New project work.\n');
+  const projectDocument = path.join(root, '.skill-tree/documents/project.md');
+  const projectBytes = fs.readFileSync(projectDocument);
+  fs.appendFileSync(projectDocument, 'New project work.\n');
   const changed = invoke('setup-bootstrap', input);
   assert.equal(changed.status, 2);
   assert.match(changed.stdout, /setup file identity changed/);
+  // Register the exact prepared area, then remove access to the setup source.
+  fs.writeFileSync(projectDocument, projectBytes);
+  const scope = {director_id: request.director_id, prepared_preview_sha256: preview.preview_sha256};
+  const registration = JSON.parse(pass(invoke('setup-preview', scope)));
+  pass(invoke('setup-apply', {...scope, expected_preview_sha256: registration.preview_sha256}));
+  const operation = 'skill-tree-director-run';
+  const isolated = path.join(directory, 'detached', operation);
+  fs.cpSync(path.join(root, AGENTS, operation), isolated, {recursive: true});
+  fs.renameSync(source, source + '-offline');
+  const route = (command, value) => {
+    const input = write(directory, 'pause-request.json', JSON.stringify(value));
+    return JSON.parse(pass(spawn(PYTHON, ['-B', path.join(isolated, 'scripts/director-entry.py'),
+      command, root, '--input', input], {cwd: isolated})));
+  };
+  const selection = {project_id: 'existing'};
+  const available = route('project-pause-status', selection);
+  assert.equal(available.route.queue_id, queue);
+  const owner = {kind: 'owner-message', actor: 'owner', reference: 'pause-request'};
+  const generation = available.next_generation;
+  const held = route('project-pause', {...available.route, generation, owner,
+    reason: 'Observe other work', release_actor: 'owner', release_condition: 'Review the handoff'});
+  const status = route('project-pause-status', selection);
+  assert.equal(status.release_actor, 'owner');
+  assert.equal(status.release_condition, 'Review the handoff');
+  assert.ok(Number.isInteger(status.duration_seconds) && status.duration_seconds >= 0);
+  assert.equal(status.requested_at, held.requested_at);
+  assert.ok(status.pending[run.id]);
+  route('project-pause-ack', {...selection, generation, participant: run.id,
+    checkpoint: status.pending[run.id], actor: 'executor', reference: 'stopped'});
+  const inspect = {...selection, generation, observations: {}};
+  const plan = route('project-resume-preview', inspect);
+  assert.equal(plan.steps[run.id].held, true);
+  const release = {...inspect, owner: {...owner, reference: 'release-request'},
+    condition_evidence: 'handoff-reviewed', expected_plan_sha256: plan.plan_sha256};
+  const receipt = route('project-resume', release);
+  assert.equal(receipt.dispatched, false);
+  assert.deepEqual(route('project-resume', release), receipt);
+  assert.equal(route('project-pause-status', selection).duration_seconds, receipt.plan.duration_seconds);
+  assert.deepEqual(preserve.map(relative => read(existing, relative)), previous);
+
 });
 
 test('claude-code routing names every role agent and refreshes owned blocks without --with-init', t => {

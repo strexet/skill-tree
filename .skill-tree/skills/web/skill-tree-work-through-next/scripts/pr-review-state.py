@@ -4070,6 +4070,30 @@ def verify_creation_repository(root, record, pull):
         raise ReviewError('PR creation requires the canonical provider PR URL and verified repository') from error
 
 
+def pause_comparison(row, observed, captured_at):
+    """Compare a scoped host observation without changing the publication or its gates."""
+    if row['number'] is None:
+        return dict(checkpoint=row['checkpoint'],actor='coordinator',next_action='Inspect publication preparation',
+                    release_condition='Verify separate publication authority',checks='unknown',changed=None)
+    fields = {'checkpoint','number','pr_id','head','base','target','state','checks','observed_at','reference'}
+    if (not isinstance(observed,dict) or set(observed)!=fields or observed['checkpoint']!=row['checkpoint']
+            or type(observed['number']) is not int or observed['number']!=row['number']
+            or not row.get('pr_id') or observed['pr_id']!=row['pr_id']
+            or not all(isinstance(observed[k],str) and observed[k].strip() for k in ('reference','target','observed_at'))
+            or observed['checks'] not in ('passed','pending','failed','unknown')
+            or observed['state'] not in ('OPEN','MERGED','CLOSED')
+            or not all(re.fullmatch(r'[0-9a-f]{40}(?:[0-9a-f]{24})?',str(observed[k])) for k in ('head','base'))):
+        raise ReviewError('Inspect the exact PR and checkpoint before project release')
+    when = datetime.fromisoformat(observed['observed_at'])
+    if (not when.tzinfo or when<datetime.fromisoformat(captured_at)
+            or not 0 <= (datetime.now(timezone.utc)-when).total_seconds() <= 300):
+        raise ReviewError('Refresh the PR observation for the current project pause')
+    changed = observed['state']!='OPEN' or any(row[k]!=observed[k] for k in ('head','base','target'))
+    return dict(observed,changed=changed,actor='coordinator',
+                next_action='Reconcile the changed PR' if changed else 'Review required checks and existing grants',
+                release_condition='Require current review, checks and separate delivery authorization')
+
+
 def publication_operation(root, record, snapshot, key, request, result=None):
     existing = record.get('operations',{}).get(key)
     if not existing or (result is None and existing.get('result') is None):
