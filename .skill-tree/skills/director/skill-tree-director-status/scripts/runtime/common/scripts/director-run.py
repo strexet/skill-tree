@@ -222,7 +222,7 @@ class DirectorRun:
     def start(self, payload):
         D._require(not D.WS.update_request(self.store.root), 'A coordinated update is waiting for Director checkpoints')
         D._object(payload, SELECTOR | {'director_run_id', 'plan_sha256', 'assignment_ids', 'owner', 'authority',
-                                      'approved_defaults'}, {'release_assignments', 'process_spec_sha256', 'supervision', 'implement_all', 'delivery'})
+                                      'approved_defaults'}, {'bot_checks', 'release_assignments', 'process_spec_sha256', 'supervision', 'implement_all', 'delivery'})
         owner = _host_owner(payload['owner'])
         supervision = payload.get('supervision')
         if 'supervision' in payload:
@@ -256,6 +256,16 @@ class DirectorRun:
             if set(early).intersection(chosen):
                 D._require(spec['id'] in chosen and all('process' in authority[key] for key in early),
                            'Select the original dependent batch intake and each prerequisite process effect together')
+        bot_checks = payload.get('bot_checks',{})
+        D._require(isinstance(bot_checks,dict) and bot_checks.keys() <= authority.keys(), 'Select the bot assignment')
+        for name, grant in bot_checks.items():
+            D._object(grant,{'project','branch','request_sha256','coordinator','merger','owner'})
+            D._require('launch' in authority[name] and grant['project']==assignments[name]['area']['id']
+                       and _host_owner(grant['owner'])['actor']==owner['actor'] and grant['owner']['kind']=='owner-message'
+                       and D._token(grant['coordinator']) and D._token(grant['merger'])
+                       and grant['coordinator'] != grant['merger'] and grant['coordinator'] != owner['actor']
+                       and D._sha(grant['request_sha256']) and _supervision_text(grant['branch']),
+                       'Bind the bot check to the owner, branch and separate reviewer')
         defaults = self._defaults(payload['approved_defaults'], chosen, assignments)
         process_specs = payload.get('process_spec_sha256', {})
         D._require(isinstance(process_specs, dict) and set(process_specs) == {name for name in chosen if 'process' in authority[name]}
@@ -317,6 +327,8 @@ class DirectorRun:
                      'process_spec_sha256': process_specs,
                      'assignments': {aid: {'dispatches': {}, 'questions': {}, 'blocker': None} for aid in chosen},
                      'start_sha256': operation['sha256']}
+            if bot_checks:
+                state['bot_checks'] = deepcopy(bot_checks)
             if release:
                 state['release_assignments']=release
             if delivery:
@@ -835,6 +847,10 @@ class DirectorRun:
                             'next': effect if state['phase'] == 'running' and not (waits or deps or current['blocker']
                                                                                 or current.get('completed')
                                                                                 or (effect == 'start' and resource_waits)) else None}
+            if waits:
+                status[name]['blockers'] = [D.WF.blocker_view(q['blocker']) if q.get('blocker') else
+                    D.WF.run_blocker(dict(id=q['child_run_id'],current_task_id=q['task_id'],phase='blocked',
+                                         director_question_hold=q)) for q in waits]
             intake = status[name]['dispatches'].get('intake')
             if intake and 'wrapper_sha256' not in intake:
                 # Project the two identities for historical runs without modifying their replay keys.
@@ -2516,7 +2532,8 @@ class DirectorRun:
     def _question_context(self, state, spec, question):
         fields = ('question_id', 'attempt_id', 'child_run_id', 'task_id', 'start_receipt_sha256', 'question_sha256')
         return {**{key: question[key] for key in fields}, 'director_run_id': state['director_run_id'],
-                'director_dispatch': self._envelope(state, spec)}
+                'director_dispatch': self._envelope(state, spec),
+                **({'blocker':question['blocker']} if 'blocker' in question else {})}
 
     def _verify_parent_answer(self, context, answer):
         _, state, _ = self._load(context['director_run_id'])
@@ -2526,6 +2543,11 @@ class DirectorRun:
         D._require(state['phase'] == 'running' and question and question['phase'] == 'answer-recorded'
                    and question['answer'] == answer and self._question_context(state, spec, question) == context,
                    'Exact durable parent answer or current Director authority is unavailable')
+        if 'bot_request_sha256' in question:
+            _check_before_deadline(question)
+            current = self._question_blocker(state,spec,question,self._area_for_run(state,spec))
+            D._require(answer['actor'] in current['eligible'] and current['scope']==question['blocker']['scope'],
+                       'Review current bot check eligibility before releasing the hold')
 
     def _question_call(self, root, context, command, answer=None):
         store = D.WF.Store(root, run_id=context['child_run_id'])
@@ -2548,9 +2570,54 @@ class DirectorRun:
                     self._write(relative, latest, sha)
             raise
 
+    def _question_blocker(self, state, spec, question, root):
+        coordinator = None
+        owner = state['owner']['actor']
+        excluded = []
+        scope = dict(run_id=question['child_run_id'], task_id=question['task_id'], project=spec['area']['id'],
+                     assignment=spec['id'], question_id=question['question_id'], attempt_id=question['attempt_id'])
+        requirement = 'Answer the exact current question before the deadline'
+        if question.get('bot_request_sha256') is not None:
+            grant = state.get('bot_checks',{}).get(spec['id'])
+            D._require(question['options']==[{'id':'checked','label':'Bot request verified'},
+                                            {'id':'pending','label':'Keep the check open'}]
+                       and question['blocked_action']=='Check the recorded bot request'
+                       and question['affected_areas']==[scope['project']],
+                       'A bot check cannot authorize another decision')
+            D._require(grant and question['key']=='bot-human-check' and not question.get('default')
+                       and grant['request_sha256']==question['bot_request_sha256'],
+                       'The bot request needs a matching scoped owner exception')
+            child = D.WF.Store(root,neutral=True).load()['run_registry']['runs'][question['child_run_id']]
+            branch = child['workspace']['branch']
+            D._require(branch == grant['branch'], 'The bot check branch changed')
+            rules = D.owner_rules(self.registry.root,[scope['project']])
+            D._require(rules['status'] in ('current','absent'), 'Review current bot check rules')
+            eligible = D.restrict_actors(rules, scope['project'], branch, 'answer', ['coordinator','owner'])
+            excluded.append(grant['merger'])
+            if rules['status']=='current':
+                limits = rules['projects'].get(scope['project'],rules['defaults'])
+                limits = limits.get('branches',{}).get(branch,limits)
+                excluded.extend(value for value in limits['exclude'] if value not in excluded)
+            coordinator = grant['coordinator']
+            scope.update(branch=branch,request_sha256=grant['request_sha256'], grant_sha256=D._digest(grant))
+            actors = [actor for role,actor in (('coordinator',coordinator),('owner',owner))
+                      if role in eligible and actor not in excluded]
+            excluded.extend(actor for actor in (owner,coordinator) if actor not in actors and actor not in excluded)
+            D._require(actors, 'No eligible reviewer for the bot check')
+            requirement = 'Provide the exact bot request, question and checked result digests'
+        else:
+            actors = [owner]
+        role = 'coordinator' if coordinator in actors else 'owner'
+        return dict(scope=scope, source='director-question', source_sha256=question['question_sha256'],
+                    responsibility=role, eligible=actors, excluded=excluded, release_condition=requirement,
+                    deadline=question['deadline'], next_action='Check the bot request' if coordinator else 'Request the addressed decision')
+
     def open_question(self, payload):
         fields = {'assignment_id', 'question_id', 'attempt_id', 'child_run_id', 'task_id', 'start_receipt_sha256',
                   'recipient', 'requester', 'key', 'options', 'recommendation', 'affected_areas', 'blocked_action', 'deadline'}
+        if 'bot_request_sha256' in payload:
+            fields.add('bot_request_sha256')
+            D._require(D._sha(payload['bot_request_sha256']), 'Provide the exact bot request')
         D._object(payload, GUARD | fields)
         question = {key: payload[key] for key in fields}
         for key, kind in (('question_id', 'DQ'), ('attempt_id', 'DA'), ('child_run_id', 'WR'), ('task_id', 'T')):
@@ -2588,11 +2655,17 @@ class DirectorRun:
             D._require(all(entry['phase'] == 'delivered' for entry in assignment['questions'].values()),
                        'Resolve the one open question before adding another')
             _same_guard(sha, payload['expected_run_sha256'])
-            self._question_call(root, self._question_context(state, spec, question), 'director-question-preflight')
             default = state['approved_defaults'].get(name, {}).get(question['key'])
             if default and (default['choice'] not in option_ids or not self.verify_pin(default['pin'])):
                 default = None
+            if 'bot_request_sha256' in question:
+                D._require(not any(q.get('bot_request_sha256') == question['bot_request_sha256']
+                                   for q in assignment['questions'].values()), 'Bot check already owns an exact attempt')
+                default = None
             question.update(phase='preparing', authority_ref=spec['authority_ref'], default=default)
+            blocker = self._question_blocker(state,spec,question,root)
+            question['blocker'] = dict(blocker, first_observed=D.WF.now())
+            self._question_call(root, self._question_context(state, spec, question), 'director-question-preflight')
             owner = {'kind': 'director-question-open', 'question_sha256': question['question_sha256']}
             with self.store.lock(local_delivery=owner):
                 rel, state, sha = self._load(run_id)
@@ -2630,19 +2703,44 @@ class DirectorRun:
         return ids
 
     def answer(self, payload):
-        fields = {'assignment_id', 'question_id', 'question_sha256', 'attempt_id', 'child_run_id', 'choice', 'disposition', 'owner'}
-        D._object(payload, GUARD | fields)
+        actor_type = 'coordinator' if 'coordinator' in payload else 'owner'
+        fields = {'assignment_id', 'question_id', 'question_sha256', 'attempt_id', 'child_run_id', 'choice', 'disposition', actor_type}
+        D._object(payload, GUARD | fields, {'check_evidence'})
         run_id, name, qid = (payload[key] for key in ('director_run_id', 'assignment_id', 'question_id'))
         _, state, sha = self._load(run_id)
         spec = self._assignment(state, name)
         root = self._area_for_run(state, spec)
-        owner = _host_owner(payload['owner'])
+        owner = payload[actor_type]
+        if actor_type == 'coordinator':
+            D._object(owner,{'actor','reference'})
+            D._require(D._token(owner['reference']) and D._token(owner['actor']), 'Provide the coordinator evidence')
+        else:
+            _host_owner(owner)
         question = state['assignments'][name]['questions'].get(qid)
         D._require(question is not None and all(question[key] == payload[key] for key in
                    ('question_sha256', 'attempt_id', 'child_run_id')),
                    'Use the exact original question, attempt and child run')
-        D._require(owner['actor'] == question['recipient'] == state['owner']['actor'],
-                   'Answer did not come from the addressed owner recipient')
+        if actor_type == 'owner':
+            D._require(owner['actor'] == question['recipient'] == state['owner']['actor'],
+                       'Answer did not come from the addressed owner recipient')
+        if 'bot_request_sha256' in question:
+            proof = payload.get('check_evidence')
+            grant = state['bot_checks'][name]
+            D._object(proof, {'request_sha256','question_sha256','result_sha256'})
+            D._require(proof['request_sha256']==question['bot_request_sha256'] and D._sha(proof['result_sha256'])
+                       and proof['question_sha256']==question['question_sha256']
+                       and (actor_type=='owner' or owner['actor']==grant['coordinator'])
+                       and owner['actor'] in question['blocker']['eligible'] and owner['actor'] != grant['merger'],
+                       'Match the reviewer and exact bot check evidence')
+            D._require(payload['choice']=='checked' or payload['disposition']=='decline',
+                       'Keep the hold until the bot check is verified')
+            if question['phase']=='waiting':
+                current = self._question_blocker(state,spec,question,root)
+                D._require(owner['actor'] in current['eligible'] and current['scope']==question['blocker']['scope'],
+                           'Review current bot check eligibility')
+            owner = {**owner,'check_evidence':proof}
+        else:
+            D._require(actor_type == 'owner' and 'check_evidence' not in payload, 'Owner-only decision required')
         if question['phase'] not in {'answer-recorded', 'delivered'}:
             _same_guard(sha, payload['expected_run_sha256'])
             D._require(state['phase'] == 'running', 'Director run must be running before accepting an answer')
@@ -2653,7 +2751,7 @@ class DirectorRun:
             return {'status': 'waiting', 'question': question, 'run_sha256': sha}
         D._require(payload['disposition'] == 'answer' and payload['choice'] in self._option_ids(question['options']),
                    'Choose exactly one of the recorded question options')
-        answer = {'choice': payload['choice'], 'origin': 'owner', 'actor': owner['actor'],
+        answer = {'choice': payload['choice'], 'origin': actor_type, 'actor': owner['actor'],
                   'authority_ref': spec['authority_ref'], 'evidence_sha256': D._digest(owner)}
         return self._deliver(run_id, name, qid, sha, spec, root, answer, owner)
 
@@ -2678,7 +2776,7 @@ class DirectorRun:
                 _check_before_deadline(question)
                 question.update(phase='answer-recorded', answer=answer, answered_at=D.WF.now())
                 if owner is not None:
-                    question['owner_evidence'] = owner
+                    question[answer['origin'] + '_evidence'] = owner
                 _question_event(state, 'answer-recorded', name, question, origin=answer['origin'])
                 sha = self._write(rel, state, sha)
         delivery = self._question_handoff(state, spec, question, root, 'director-question-release', answer)

@@ -21,8 +21,8 @@
     "scripts/parallel-preview.py": "de4214cc5966cf222a69519d98c176d3abf3da30de27da896331177997fa2842",
     "scripts/run-workspaces.py": "7bff895ce4503610a701f26fc2ba6846af8a698d254af6c15fed7b7dbfb2ded3",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
-    "scripts/whats-next.py": "4c13e2dd796ac5682bd42e555d6d2023c658aaa214bd126f36924b13934232df",
-    "scripts/workflow-state.py": "e6c874ebf72573efbaf3c818a9ef63e7352b23e87894849c965917f1a7f27715"
+    "scripts/whats-next.py": "ca46655cb9ebe4aa1b73aaa5a3d6145b75b31b2517bab3da8d6da775f00d0520",
+    "scripts/workflow-state.py": "95d4dc68e4ae24a9c770027449c8e7036be7cbd359fa9894045200779dde9cc0"
   },
   "schema": 1
 }

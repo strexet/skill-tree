@@ -62,6 +62,28 @@ class DirectorStatusTests(unittest.TestCase):
                                    'local_base_authorization': 'Disposable Director status control authorizes local base.',
                                    'worktree': str(path)})
 
+    def test_blocker_projection_preserves_legacy_uncertainty_and_wait_evidence(self):
+        now = '2026-12-30T00:05:00+00:00'
+        rid, tid = WF.identity('WR'), WF.identity('T')
+        run = dict(id=rid, current_task_id=tid, phase='blocked', stop_reason='Please ask the owner')
+        state = dict(run_registry=dict(runs={rid:run},queue_id=WF.identity('Q')),tasks=[],task_progress={})
+        original = json.dumps(state)
+        legacy = WF.run_blocker(run, at=now)
+        self.assertEqual((legacy['eligible'],legacy['age_seconds'],legacy['responsibility']), ([],None,'unknown'))
+        self.assertEqual(json.dumps(state),original)
+        for actor in ('external','coordinator'):
+            run['checkpoint_wait'] = dict(responsibility=actor, first_observed='2026-12-30T00:00:00Z',
+                source_sha256='a'*64,release_condition='Confirm the recorded result', stop_sha256=WF.digest(WF.dump(run['stop_reason']).encode()))
+            core = WF.queue_blockers(state,at=now)
+            self.assertEqual(core, DIRECTOR.queue_blockers({'status':'ready','state':state},now))
+            self.assertEqual(core[0]['age_seconds'],300)
+            self.assertEqual(core[0]['responsibility'],actor)
+            self.assertTrue(core[0]['next_action'])
+            self.assertNotIn('owner',core[0]['eligible'])
+        run['stop_reason'] = 'Different hold'
+        self.assertEqual(WF.run_blocker(run)['responsibility'],'unknown')
+        self.assertEqual(DIRECTOR.queue_blockers({'status':'unavailable'},now),[])
+
     def test_reconcile_requires_explicit_route_evidence(self):
         module = WF.owned_module('status_evidence', CORE/'common/scripts/director-workspace-audit.py')
         rid = WF.identity('WR')
@@ -252,6 +274,38 @@ class DirectorStatusTests(unittest.TestCase):
         self.assertEqual(direct['audit_coverage'], 'outside-director-assignment')
         self.assertEqual(self.director.status({'project_work':{'area_id':'project', 'run_id':run['id']}})['project_work'][0]['runs'], view[0]['runs'])
         self.assertEqual((self.snapshot(self.parent), self.snapshot(self.repo)), before)
+
+    def test_recorded_external_wait_reaches_project_and_core_views(self):
+        task = self.task(self.repo, 'Observe the external result')
+        run = self.run_fixture(self.repo, task, self.base / 'external-wait')
+        source = self.base / 'maintenance-source'
+        self.init_repo(source)
+        self.register({**self.request, 'areas':[self.area('project','general',self.repo,'.'),
+            self.area('maintenance','source-maintenance',source,'.skill-tree')]})
+        store = WF.Store(self.repo,run['id'])
+        wait = dict(responsibility='external',source_sha256='e'*64,release_condition='Confirm provider status')
+        stop = dict(phase='blocked',stop_reason='Provider pending',wait_evidence=wait)
+        WF.checkpoint(store,stop)
+        before = store.state.read_bytes()
+        with self.assertRaises(ValueError):
+            WF.checkpoint(store,dict(stop,wait_evidence=dict(wait,responsibility='coordinator')))
+        view = self.director.status()['blockers']
+        self.assertEqual(len(view),1)
+        self.assertEqual(view[0]['responsibility'],'external')
+        self.assertEqual(view[0]['scope']['task_id'],task)
+        tool = WF.owned_module('next_projection',CORE/'common/scripts/whats-next.py')
+        self.assertEqual(tool.inspect(self.repo,run_id=run['id'])['blockers'][0]['source_sha256'],'e'*64)
+        self.assertEqual(store.state.read_bytes(),before)
+        resume = dict(phase=view[0]['prior_phase'],stop_reason=None)
+        release = dict(actor='external',wait_sha256=view[0]['wait_sha256'],result_sha256='f'*64)
+        for bad in (resume,dict(resume,release_wait=dict(release,actor='owner')),
+                    dict(resume,release_wait=dict(release,wait_sha256='0'*64))):
+            with self.assertRaises(ValueError):
+                WF.checkpoint(store,bad)
+        self.assertEqual(store.state.read_bytes(),before)
+        released = WF.checkpoint(store,dict(resume,release_wait=release))
+        self.assertEqual(released['wait_receipts'][0]['actor'],'external')
+        self.assertEqual(self.director.status()['blockers'],[])
 
     def test_standalone_outcome_retains_task_and_outcome_without_a_run(self):
         task_id, outcome_id = WF.identity('T'), WF.identity('O')

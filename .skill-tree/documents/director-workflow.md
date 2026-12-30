@@ -20,6 +20,16 @@ Status retains the accepted revision and any advisory warning. Use `reporting_no
 
 After `run-pause`, inspect `run-status` for each remaining executor and the matching `resume_plan`. Review the current checkpoints, including launches awaiting confirmation. For `run-resume` pass the exact approved mapping of assignment IDs to reviewed proposals as `executor_plans` with the current run digest. A changed checkpoint requires a new review. A resumed executor keeps the original launch receipt. A queue-only assignment has no executor proposal. An explicit direct Core request remains separate.
 
+## Identify the person who can release a hold
+
+Inspect `blockers` in Director status, the assignment in `run-status` or the Core What's Next view. Check the queue and task scope, source digest, first observation, age in seconds, responsible party, eligible and excluded actors, release condition and next action. An unknown legacy hold needs investigation. A long wait never transfers responsibility to the owner.
+
+For a new blocked Core checkpoint, optional `wait_evidence` records a `responsibility` of `coordinator` or `external`, the `source_sha256` of the observed evidence and a short `release_condition`. To release the wait, restore the recorded `prior_phase`, clear the stop reason and pass `release_wait` with the exact `actor`, `wait_sha256` and `result_sha256`. A checkpoint classification describes a wait and grants no right to change a task, release a decision or merge.
+
+A bot request for human review can have a scoped exception. In `run-start` supply `bot_checks` keyed by assignment with the exact `project`, child `branch`, bot `request_sha256`, separate `coordinator` and `merger` identities and an explicit `owner` message reference. For `decide-open` use `key` equal to `bot-human-check` with the matching `bot_request_sha256`. Select only the approved project. Set `blocked_action` to `Check the recorded bot request` and use the exact ordered options `[{"id":"checked","label":"Bot request verified"},{"id":"pending","label":"Keep the check open"}]`. Keep the original owner recipient. The merge actor is excluded. Workspace restrictions can narrow the recipients.
+
+For `decide-answer`, provide the ordinary owner evidence or a `coordinator` object with the named actor and evidence reference. Include `check_evidence` with the exact `question_sha256`, `request_sha256` and `result_sha256` of the check. Keep the original child, question and attempt. Only `checked` releases the specific question. Decline with a null choice to keep the check open. Manual acceptance and merge permissions remain separate.
+
 ## Read owner preferences
 
 The owner can place one optional UTF-8 JSON file named `.skill-tree-owner.json` in the shared folder containing `.skill-tree/.director`, or in the registered standalone Director root. A linked checkout uses the verified canonical workspace. Director never creates, rewrites or executes the file. The file must be regular, at most 32 KiB and free of links and duplicate keys.

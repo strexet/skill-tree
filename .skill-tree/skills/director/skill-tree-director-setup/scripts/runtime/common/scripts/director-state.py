@@ -1614,7 +1614,9 @@ class DirectorRegistry:
             if shared:
                 projection['overlapping_resource_assignments'] = shared
                 projection['prerequisites'].append('assignment-resource-overlap')
-        extra = {}
+        visible = {area['queue_id'] for area in areas.values() if 'status' in area['allowed_effects'] and area['scope']=='.'}
+        extra = {'blockers':[entry for key, queue in queues.items() if key in visible
+                             for entry in queue_blockers(queue,activity['now'])]}
         if 'reconcile' in payload:
             from types import SimpleNamespace
             audit = WF.owned_module('project_audit', Path(__file__).with_name('director-workspace-audit.py'))
@@ -1806,6 +1808,8 @@ class DirectorRegistry:
             prerequisites.append(status + '-child-reference')
         if status == 'blocked':
             prerequisites.append('recorded-child-stop')
+            if run and run.get('current_task_id') == child.get('task_id'):
+                projection['blocker'] = WF.run_blocker(run)
         holders = {resource: [owner for owner in resources.get(resource, [])
                               if (owner['queue_id'], owner['run_id']) != (area['queue_id'], child['run_id'])]
                    for resource in request.get('resources', [])}
@@ -2031,6 +2035,10 @@ def _eligible_work(director, parent, sha, pending, queues):
         return {'eligible': count, 'holds': holds, 'identity': _digest(evidence)}
     except ACTIVITY_ERRORS:
         return None
+
+
+def queue_blockers(queue, at):
+    return WF.queue_blockers(queue['state'],at=at) if queue['status']=='ready' else []
 
 
 def _status_queue(queue_id, binding):

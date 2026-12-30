@@ -183,6 +183,71 @@ class RunDecisionTests(unittest.TestCase):
         self.assertIsNone(resumed['stop_reason'])
         self.assertEqual(dirty.read_bytes(), b'Keep partial work.')
 
+    def bot_question(self):
+        grant = dict(project='art', branch=self.fixture.start_request()['branch'], coordinator='supervisor',
+                     merger='publisher', request_sha256='e'*64,
+                     owner=dict(self.launch['owner'],reference='bot-exception'))
+        self.launch['bot_checks'] = {'lantern':grant}
+        self.start_child()
+        with self.assertRaisesRegex(ValueError,'another decision'):
+            self.ask(key='bot-human-check',bot_request_sha256=grant['request_sha256'])
+        return self.ask(key='bot-human-check', bot_request_sha256=grant['request_sha256'],
+                        blocked_action='Check the recorded bot request',recommendation='checked',
+                        options=[dict(id='checked',label='Bot request verified'),
+                                 dict(id='pending',label='Keep the check open')])['question']
+
+    def test_bot_check_requires_the_exact_non_merging_actor_and_evidence(self):
+        question = self.bot_question()
+        proof = dict(request_sha256='e'*64, result_sha256='f'*64, question_sha256=question['question_sha256'])
+        response = self.response(question, check_evidence=proof,choice='checked')
+        response.pop('owner')
+        response['coordinator'] = dict(actor='supervisor', reference='proof')
+        before = self.child_checkpoint()
+        blocker = WF.run_blocker(before)
+        self.assertEqual(blocker['eligible'], ['supervisor','petr'])
+        self.assertEqual(blocker['excluded'], ['publisher'])
+        for bad in (dict(response,coordinator=dict(actor='publisher',reference='proof')),
+                    dict(response,check_evidence={}), dict(response,check_evidence=dict(proof,request_sha256='1'*64))):
+            with self.assertRaises(ValueError):
+                self.run.answer(bad)
+            self.assertEqual(self.child_checkpoint(), before)
+        answer = self.run.answer(response)
+        self.assertEqual(answer['delivery']['answer']['origin'], 'coordinator')
+        self.assertEqual(self.run.answer(response)['delivery'], answer['delivery'])
+        self.assertIsNone(WF.run_blocker(self.child_checkpoint()))
+        other = self.ask()['question']
+        self.assertEqual(WF.run_blocker(self.child_checkpoint())['eligible'], ['petr'])
+        forged = self.response(other, coordinator=response['coordinator'], check_evidence=proof)
+        forged.pop('owner')
+        with self.assertRaises(ValueError):
+            self.run.answer(forged)
+        self.assertEqual(self.run.answer(self.response(other))['status'], 'delivered')
+
+    def test_bot_release_rechecks_named_exclusion_after_interruption(self):
+        question = self.bot_question()
+        proof = dict(request_sha256='e'*64,result_sha256='f'*64,question_sha256=question['question_sha256'])
+        response = self.response(question,check_evidence=proof,choice='checked')
+        response.pop('owner')
+        response['coordinator'] = dict(actor='supervisor',reference='proof')
+        with patch.object(self.run,'_question_handoff',side_effect=ValueError('interrupted')):
+            with self.assertRaisesRegex(ValueError,'interrupted'):
+                self.run.answer(response)
+        before = self.child_checkpoint()
+        with patch.object(DIRECTOR,'owner_rules',return_value=dict(status='current',selected=['art'],projects={},
+                defaults=dict(exclude=['supervisor'],prohibit=[]))):
+            with self.assertRaisesRegex(ValueError,'eligibility'):
+                self.run.answer(response)
+        self.assertEqual(self.child_checkpoint(),before)
+        self.assertEqual(self.run.answer(response)['status'],'delivered')
+
+    def test_owner_can_provide_the_matching_bot_check(self):
+        question = self.bot_question()
+        proof = dict(request_sha256='e'*64, result_sha256='f'*64, question_sha256=question['question_sha256'])
+        with self.assertRaises(ValueError):
+            self.run.answer(self.response(question))
+        reply = self.run.answer(self.response(question,check_evidence=proof,choice='checked'))
+        self.assertEqual(reply['delivery']['answer']['origin'], 'owner')
+
     def test_wrong_actor_attempt_and_child_run_leave_checkpoint_and_owner_wait(self):
         self.start_child()
         question = self.ask()['question']

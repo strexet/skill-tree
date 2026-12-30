@@ -257,6 +257,10 @@ def inspect(project, *, run_id=None, orchestration_id=None, full=False, selected
     workflows = active_runs if run_id else active_runs + standalone
     result = {'project': str(store.root), 'canonical_queue': str(store.future),
               'source_hash': snapshot['source_hash']}
+    blockers = workflow.queue_blockers(state)
+    if blockers:
+        result['blockers'] = blockers if full else blockers[:TOP_LIMIT]
+        result['total_blockers'] = len(blockers)
     if orchestration_id:
         result.update(view='workflow', orchestration=orchestration_view(store, orchestration_id, names))
     elif workflows:

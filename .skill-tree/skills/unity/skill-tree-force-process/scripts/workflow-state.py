@@ -1172,6 +1172,9 @@ def validate_run(run):
         if type(budget['limit_seconds']) not in {int,float} or budget['limit_seconds']<=0:raise WorkflowError('Selected-task budget limit must be positive')
         if type(budget['used_seconds']) not in {int,float} or budget['used_seconds']<0:raise WorkflowError('Selected-task budget usage must be non-negative')
         if not isinstance(budget['rationale'],str) or not budget['rationale'].strip():raise WorkflowError('Selected-task budget requires a concrete rationale')
+    if run.get('checkpoint_wait') and (run.get('phase')!='blocked'
+            or run['checkpoint_wait']['stop_sha256']!=digest(dump(run.get('stop_reason')).encode())):
+        raise WorkflowError('Preserve the active checkpoint wait until release')
     if not isinstance(run['phase'],str) or (run['stop_reason'] is not None and not isinstance(run['stop_reason'],str)):raise WorkflowError('Corrupt checkpoint phase/reason')
     for key in ['partial_work','history_refs']:
         if key in run and (not isinstance(run[key],list) or any(not isinstance(v,str) for v in run[key])):raise WorkflowError('Corrupt checkpoint references')
@@ -4393,8 +4396,103 @@ def advance(store):
             result['wave']=worker_handoff(store,{'action':'wave-preview'})
         store.save(text,state);return result
 
+def blocker_view(record, *, at=None):
+    """Project one hold without inferring release authority from free text."""
+    age = None
+    try:
+        start = datetime.fromisoformat(record['first_observed'].replace('Z','+00:00'))
+        end = datetime.fromisoformat((at or now()).replace('Z','+00:00'))
+        if start.tzinfo and end.tzinfo and end >= start:
+            age = int((end-start).total_seconds())
+    except (AttributeError, KeyError, TypeError, ValueError):
+        pass
+    return {**record, 'age_seconds':age, 'uncertain':age is None or record['responsibility']=='unknown'}
+
+
+def run_blocker(run, *, at=None):
+    marker = run.get('director_question_hold') or {}
+    stop = run.get('stop_reason')
+    if not (stop or marker or run.get('phase') == 'blocked'):
+        return None
+    if marker.get('blocker'):
+        return blocker_view(marker['blocker'],at=at)
+    scope = dict(run_id=run.get('id'),task_id=run.get('stop_task_id') or run.get('current_task_id'))
+    stop_hash = digest(dump(stop).encode())
+    wait = run.get('checkpoint_wait') or {}
+    if not marker and wait.get('stop_sha256') == stop_hash and wait.get('responsibility') in ('external','coordinator'):
+        actor = wait['responsibility']
+        return blocker_view(dict(scope=scope, source='checkpoint', source_sha256=wait['source_sha256'],
+            wait_sha256=wait.get('wait_sha256'), prior_phase=wait.get('prior_phase'),
+            responsibility=actor, first_observed=wait['first_observed'], eligible=[actor], excluded=[],
+            release_condition=wait['release_condition'], next_action='Observe the external result' if actor=='external'
+            else 'Reconcile the recorded prerequisite'),at=at)
+    return blocker_view(dict(scope=scope,source='director-question' if marker else 'checkpoint',
+        source_sha256=marker.get('question_sha256',stop_hash),responsibility='unknown',eligible=[],excluded=[],
+        first_observed=None,release_condition=None,next_action='Inspect the original hold and identify release authority'),at=at)
+
+
+def queue_blockers(state, *, at=None):
+    registry = state.get('run_registry') or {}
+    runs = list(registry.get('runs',{}).values())
+    if not runs and state.get('active_run'):
+        runs = [state['active_run']]
+    result = [record for run in runs if (record := run_blocker(run,at=at))]
+    covered = {row['scope'].get('task_id') for row in result}
+    tasks = {item['id']:item for item in state.get('tasks',[]) if item.get('status')=='Blocked'}
+    for tid, progress in state.get('task_progress',{}).items():
+        if progress.get('stage')=='blocked':
+            tasks[tid] = progress
+    for tid, task in tasks.items():
+        if tid not in covered:
+            entry = run_blocker(dict(id=task.get('run_id'),current_task_id=tid,phase='blocked',
+                                     stop_reason=task.get('stop_reason') or task.get('status')), at=at)
+            entry['source'] = 'task'
+            result.append(entry)
+    return [{**row,'queue_id':registry.get('queue_id')} for row in result]
+
+
+def checkpoint_wait(run,payload):
+    # Classification is descriptive. Existing release guards still own the hold.
+    stop = payload.get('stop_reason',run.get('stop_reason'))
+    prior = run.get('checkpoint_wait')
+    if 'release_wait' in payload:
+        release = payload['release_wait']
+        if (not prior or 'wait_evidence' in payload or run.get('director_question_hold') or stop is not None
+                or set(payload)-{'release_wait','stop_reason','phase','next_action'}
+                or payload.get('phase')!=prior['prior_phase'] or not isinstance(release,dict)
+                or set(release)!={'actor','wait_sha256','result_sha256'}
+                or release['actor']!=prior['responsibility'] or release['wait_sha256']!=prior['wait_sha256']
+                or prior['stop_sha256']!=digest(dump(run.get('stop_reason')).encode())
+                or not isinstance(release['result_sha256'],str) or not re.fullmatch('[a-f0-9]{64}',release['result_sha256'])):
+            raise WorkflowError('Match the original checkpoint wait, actor and release evidence')
+        run.setdefault('wait_receipts',[]).append(dict(release,wait=prior,recorded_at=now()))
+        del run['checkpoint_wait']
+        return
+    if prior and (stop!=run['stop_reason'] or payload.get('phase',run['phase'])!=run['phase']):
+        raise WorkflowError('Provide the checkpoint wait release evidence before resuming')
+    if 'wait_evidence' in payload:
+        value = payload['wait_evidence']
+        if (not stop or payload.get('phase',run['phase'])!='blocked' or run.get('director_question_hold')
+                or run.get('stop_reason') and not run.get('checkpoint_wait')
+                or not isinstance(value,dict) or set(value)!={'responsibility','source_sha256','release_condition'}
+                or value['responsibility'] not in ('coordinator','external')
+                or not isinstance(value['source_sha256'],str) or not re.fullmatch('[a-f0-9]{64}',value['source_sha256'])
+                or not prior and run['phase'] not in ('implement','validate')
+                or not isinstance(value['release_condition'],str) or not value['release_condition'].strip()
+                or len(value['release_condition'])>512):
+            raise WorkflowError('Classify only a new checkpoint wait with a scoped source and release condition')
+        prior = run.get('checkpoint_wait',{})
+        record = dict(value,stop_sha256=digest(dump(stop).encode()),first_observed=prior.get('first_observed',now()))
+        record['prior_phase'] = prior.get('prior_phase',run['phase'])
+        record['wait_sha256'] = digest(dump([run['id'],run.get('current_task_id'),record]).encode())
+        if prior and record != prior:
+            raise WorkflowError('Preserve the original active wait evidence')
+        run['checkpoint_wait'] = record
+
+
+
 def checkpoint(store,payload):
-    allowed={'phase','partial_work','stop_reason','next_action','validation_consumed','task_budget_used_seconds','history_refs'}
+    allowed={'release_wait','wait_evidence','phase','partial_work','stop_reason','next_action','validation_consumed','task_budget_used_seconds','history_refs'}
     if set(payload)-allowed:raise WorkflowError('Checkpoint contains unsupported fields')
     with store.lock():
         text=store.text();state=store.load(text);run=state['active_run']
@@ -4405,6 +4503,7 @@ def checkpoint(store,payload):
             raise WorkflowError('Complete the verified initial worktree profile before changing the checkpoint phase or stop')
         if run.get('director_question_hold') and any(key in payload and payload[key]!=run.get(key) for key in ('phase','stop_reason','next_action')):
             raise WorkflowError('A Director question holds this checkpoint; use the exact Director answer handoff')
+        checkpoint_wait(run,payload)
         consumed=payload.get('validation_consumed',{})
         if not isinstance(consumed,dict):raise WorkflowError('Invalid consumed validation counters')
         for k,v in consumed.items():
@@ -4416,7 +4515,7 @@ def checkpoint(store,payload):
             if budget is None:raise WorkflowError('No selected-task budget exists')
             if type(used) not in {int,float} or used<budget['used_seconds']:raise WorkflowError('Selected-task budget usage cannot decrease')
             budget['used_seconds']=used
-        run.update({k:v for k,v in payload.items() if k not in {'validation_consumed','task_budget_used_seconds'}});validate_run(run);store.save(text,state);return run
+        run.update({k:v for k,v in payload.items() if k not in {'release_wait','wait_evidence','validation_consumed','task_budget_used_seconds'}});validate_run(run);store.save(text,state);return run
 
 REVIEW_PHASE_STEPS={
     're-review':'record a review of the current identity with orchestration-review',
