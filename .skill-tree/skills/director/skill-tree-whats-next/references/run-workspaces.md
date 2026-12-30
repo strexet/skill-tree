@@ -62,6 +62,8 @@ Controller helpers called from any bound worktree route queue/index/history muta
 
 ## Concurrency and publication
 
+A wave assigns eligible fresh work before retries. A generation counts uses of a slot. A retry can move to another slot while the failed attempt remains in the original slot history. If a reader observes a queue or checkpoint change during progress validation, repeat the read. A stable invalid checkpoint requires inspection.
+
 Run the installed helper from the package directory for both actions on the same registered checkout. Acquire the resource before use with `{"resource":"stand/local","purpose":"Run local checks"}` in `claim.json`. Save the returned token privately. After stopping all owned processes, release with `{"resource":"stand/local","release":true,"token":"<returned token>"}` in `release.json`. Use the actual token and preserve the original resource and run. A busy resource requires owner inspection before cleanup.
 
 ```sh

@@ -671,15 +671,21 @@ def snapshot(store):
     }
 
 
-def preview(store, workers, selectors=(), *, declared_resources=None):
+def preview(store, workers, selectors=(), *, declared_resources=None, observation=None):
     declared_resources = declared_resources or {}
     before = snapshot(store)
     store.verify_future_integrity()
     text = store.text()
     if workflow.digest(text.encode()) != before['queue_sha256']:
         raise ValueError('Queue changed while reading the preview. Retry.')
-    state = store.load(text)
-    tasks = workflow.parse(text)
+    if observation is None:
+        state = store.load(text)
+        tasks = workflow.parse(text)
+    else:
+        tasks, state, generation = observation
+        if (state['source_hash'] != before['queue_sha256'] or
+                generation != [before[k] for k in ('queue_sha256', 'state_sha256', 'outcomes_sha256')]):
+            raise ValueError('Queue changed before parallel analysis. Retry.')
     by_id = {task['id']: task for task in tasks}
     prioritized = [task for task in tasks if task['queue'] == READY_QUEUE]
     exact = set(selectors)

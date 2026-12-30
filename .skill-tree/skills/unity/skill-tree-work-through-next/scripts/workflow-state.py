@@ -1001,7 +1001,8 @@ class Store:
         value={'format':FORMAT,'source_hash':digest(text.encode()),'schema':2,'tasks':task_index(tasks),'active_run':None,'task_progress':{}}
         self.owned('.skill-tree/documents/future.json')
         if self.state.exists():
-            old=json.loads(self.state.read_text())
+            checkpoint = self.state.read_bytes()
+            old=json.loads(checkpoint)
             if old.get('format')!=FORMAT or old.get('schema') not in {2,3} or not isinstance(old.get('tasks'),list) or 'active_run' not in old: raise WorkflowError('Unsupported checkpoint; reinstall and run explicit setup')
             if old['schema']==3 and not old.get('run_registry'):raise WorkflowError('Schema 3 requires the run registry; explicit recovery required')
             if old['schema']==2 and old.get('run_registry'):raise WorkflowError('Unfinalized run registry requires explicit workspace-setup confirm_queue_id')
@@ -1017,7 +1018,14 @@ class Store:
             else:value=workspaces.project(self,value)
             for retained in historical_runs(value.get('run_registry',{})).values():validate_run(retained)
             value['task_progress']=old.get('task_progress')
-            validate_progress(value,tasks,self.completed_outcome_ids())
+            try:
+                validate_progress(value,tasks,self.completed_outcome_ids())
+            except WorkflowError as error:
+                # A reader can see the next writer's progress after reading the prior queue.
+                # Preserve the original diagnosis for a stable, invalid checkpoint.
+                if self.text() != text or file_hash(self.state) != digest(checkpoint):
+                    raise WorkflowError('Queue or checkpoint changed. Repeat the read before continuing.') from error
+                raise
         return value
     def outcome_projection(self):
         path = self.owned(OUTCOME_LEDGER)
@@ -3320,7 +3328,7 @@ def selected_context(store, request):
     return result
 
 
-def parallel_status(store, ids=()):
+def parallel_status(store, ids=(), *, observation=None):
     helper=Path(__file__).with_name('parallel-preview.py')
     if not helper.is_file():
         return {'state':'unavailable','reason':'Use the Full Cycle package for parallel analysis'}
@@ -3331,7 +3339,7 @@ def parallel_status(store, ids=()):
         except (ValueError,OSError):
             config={}
         limit=min(config.get('worker_cap',8),config.get('slots',8))
-        return planner.preview(store,limit,ids)['parallel']
+        return planner.preview(store,limit,ids,observation=observation)['parallel']
     except (ValueError,OSError,KeyError,TypeError) as error:
         return {'state':'unavailable','reason':str(error)}
 
@@ -3411,7 +3419,9 @@ def task_status(store, request):
               'items': rows, 'ties': ties, 'detail': 'read, decision-trace or history by exact ID'}
     selected_ready=[row['id'] for row in chosen if row['queue']=='Prioritized Next Changes']
     if selected_ready or 'selectors' not in request:
-        result['parallel']=parallel_status(store,selected_ready if 'selectors' in request or 'group' in request else ())
+        result['parallel']=parallel_status(
+            store, selected_ready if 'selectors' in request or 'group' in request else (),
+            observation=(tasks, state, before))
     stamp = digest(dump([before, result]).encode())
     if before != observation_generation(store) or before[0] != state['source_hash'] or request.get('expected_snapshot', stamp) != stamp:
         raise WorkflowError('Status changed. Repeat the exact read before continuing.')

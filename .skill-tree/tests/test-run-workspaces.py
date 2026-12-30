@@ -1375,8 +1375,9 @@ cp.spawnSync = (name, args, options) => {
         self.assertEqual([row['id'] for row in occupied['selected']],[second])
         ws.resource(other_store,{'resource':'browser:fixture','release':True,'token':lease['token']})
         retry=wf.worker_handoff(store,{'action':'wave-preview'})
-        first_again=next(c for c in retry['selected'] if c['id']==first)
-        self.assertEqual((first_again['slot'],first_again['generation']),(1,2))
+        # Fresh work takes the first free slot. Generations belong to slots, not tasks.
+        self.assertEqual([(row['id'],row['slot'],row['generation']) for row in retry['selected']],
+                         [(second,1,2),(first,2,1)])
         self.assertEqual(wf.worker_handoff(store,{'action':'status'})['slots']['1'][0]['result'],failed)
 
     def test_two_worker_handoffs_preserve_scope_evidence_and_controller_state(self):
