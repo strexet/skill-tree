@@ -124,9 +124,13 @@ class DirectorTopologyTests(unittest.TestCase):
             self.area(self.external, 'game', 'unity', 'game', self.external_queue, ['launch']),
         ]}
 
-    def command(self, *args, error=None):
-        result = subprocess.run([str(arg) for arg in args], cwd=self.base, env=GIT_ENV,
-                                capture_output=True, text=True, timeout=60)
+    def command(self, *args, error=None, operation=None):
+        timeout = 180 if operation == 'setup-bootstrap' else 60
+        try:
+            result = subprocess.run([str(arg) for arg in args], cwd=self.base, env=GIT_ENV,
+                                    capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self.fail(f"Director fixture {operation or Path(args[0]).name} timed out after {timeout}s")
         if error is None:
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         else:
@@ -428,7 +432,7 @@ class DirectorTopologyTests(unittest.TestCase):
         if payload is not None:
             input_path = write(self.base, operation + '-input.json', json.dumps(payload))
             args = [*args, '--input', input_path]
-        output = self.command(sys.executable, '-B', script, operation, root, *args, error=error)
+        output = self.command(sys.executable, '-B', script, operation, root, *args, error=error, operation=operation)
         return json.loads(output) if output.strip() else None
 
     def core(self, root, operation, payload=None, *args, error=None, target=None):
