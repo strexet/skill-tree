@@ -329,3 +329,7 @@ Compare the displayed subject with the expected pose and adjacent frames after a
 ### Animated Unity approval
 
 For every live Unity receiver with a motion review, including imported clips, submit the G5 appearance decision through `trusted_host` and the G6 motion document and host pins through `motion_review_input` and `motion_trusted_host` in the same approval request. Bind both packets to the exact workflow artifacts, target and revision. List all primary clips under `required_clips`. One explicit answer covering both displayed previews can supply two scoped host receipts. Technical playback alone cannot authorize delivery. Changed evidence requires fresh review. Static receivers keep the appearance gate. Blender-only technical review remains separate.
+
+### Validation dependency changes
+
+The stage snapshot records the applicable evaluation branches, reachable local helpers, module declarations and effective configuration. Dynamic resolution conservatively tracks the complete evaluator source. An unrelated delivery helper change preserves accepted references. Review the first stale stage and reconcile the changed inputs before replaying affected descendants. A legacy snapshot without a scoped fingerprint requires revalidation. Preserve the previous record for inspection.

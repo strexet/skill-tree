@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "a77ade4da21474bfd7cd8e6877db801f41c1ff6a6ec6ed0d0582454f125d67a3",
+  "identity": "6399b53f6cbad54eb77a68ae1d15c547accee9cea20269a340804e5e44e27c5a",
   "operation": "skill-tree-3d-references",
   "operations": {
     "skill-tree-2d": {
@@ -3842,7 +3842,7 @@
     "SKILL.md": "e52f4ea086e4795180c5dc7bc00a6c06fdb9a88acea5ede2c6486cbc528fb577",
     "agents/openai.yaml": "e43761504e5b9feb6a18b535a0e803c12b1fa888cda8378ac3e4213689d8d8ba",
     "references/3d-authoring-roles.md": "0d7fa2e2fa06c4f25689503f18e8b188046a127b955177440568a34b3944bb6b",
-    "references/3d-stages.md": "2cb94897b83532356d2a4015572c99450d73241edcb49edc316630e4f5b9ce16",
+    "references/3d-stages.md": "dd0a7ab6b97af56c69bf08943e3b9a73cb6fe5f4633a14241492c83a006c4e97",
     "references/3d-unity-roles.md": "02bc3b3b7edec3a7c0edf069298a42831417f6602a4b3e3367e3fb3014fe0550",
     "references/3d-workflow.md": "904e6e7848be9a70c873a3f6b0d4e6d2da6ac56f82b7d14ba6ddb95a83f3cabf",
     "references/3d-workshop-roles.md": "22607b28fd6303000d10bf3763fb54835e75d61097599939b71e9fe74e83ba5d",
@@ -3887,7 +3887,7 @@
     "scripts/3d-stages.py": "eb8999527fdd8e00179e012aa29856d5e7161eed575dab483f7716d2ec5ded52",
     "scripts/3d-texture-snapshot.py": "8d2e0ec890ffb405ab082d7d019aba8e6ebe175f5019f1cfcf842839be236ee6",
     "scripts/3d-unity-editor.cs": "028aa60ec95562b26ee336aef5636a4df8df93adc911ff14a41e38b0282d2d3e",
-    "scripts/3d-validation-rules.py": "c4b811479ef613bb9f2cecd994bde02e60b97b5d686004c9bcbdd7743757ec29",
+    "scripts/3d-validation-rules.py": "8145702966bc33f6fd4df858ddefd082fcaac2261f0153a856c5fb72e8917cea",
     "scripts/3d-workshop.py": "0bf95aa9b619a2e8b3f3ea9edfb4a17445f89bddc764d06d826a20f8f7f76de8",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
