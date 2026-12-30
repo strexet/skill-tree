@@ -120,7 +120,9 @@ For Unity layout supply `inventory` covering all mesh renderers, including inact
 and obstacles parented under a trail. Each row uses renderer `id` (targetObjectId/targetPrefabId
 within the pinned scene), global `mesh` ID, `role` and expected final world `bounds` as minimum
 XYZ followed by maximum XYZ. Classify each blocking volume as rock or obstacle and every
-lamp as lamp. Split unsupported renderer types for inspection before saving.
+lamp as lamp. Use ground and nonblocking only for verified exceptions. Check oriented
+half-axes against the local X, Y and Z axes of the associated BoxCollider in order.
+Use tight transformed vertex bounds for each canopy and the full stand. Split unsupported renderer types for inspection before saving.
 Each canopy declares measured `vertices`, generator `tiers`, `perTier` vertex count and ordered
 `trunks` IDs matched by position to generator groups. The ridge uses two tiers of 21 vertices.
 Never infer stride from the first tree. Each trunk belongs to exactly one group.

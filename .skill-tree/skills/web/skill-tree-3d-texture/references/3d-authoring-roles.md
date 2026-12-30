@@ -79,7 +79,7 @@ Run `blender -b --factory-startup --python-exit-code 2 --python scripts/3d-provi
 For each accessory, tool or separate mount, copy the approved body, part and outfit
 references from the assembly packet into the calibrated Blender study. Keep the approved
 scale, body proportions and socket. Measure on evaluated surfaces in front, side and top
-views and inspect any additional close views. Record `neutral-fit` in the assembly report
+views and inspect any additional close views. Supply `neutral-fit` in the Blender assembly observation request
 by part and shot. Include the exact `target` from the packet, projected `overlap` as a
 boolean, signed `mount_mm` separation at the planned support (within 0.01 mm) and minimum
 signed `clearance_mm` everywhere else. Exclude only the intended contact patch.

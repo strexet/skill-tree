@@ -22,9 +22,11 @@ public static class SkillTreeSceneEdit
         public Pin[] pins;
         public Placement[] placements;
         public Instance[] inventory;
+        public Orientation[] oriented;
         public string[] resolve;
     }
 
+    [Serializable] class Orientation { public string id; public float[] vectors; }
     [Serializable] class Group { public float[] bounds; }
     [Serializable] class Instance
     {
@@ -41,9 +43,10 @@ public static class SkillTreeSceneEdit
         return key.targetObjectId + "/" + key.targetPrefabId;
     }
 
-    static void CheckInventory(Scene scene, Instance[] inventory)
+    static void CheckInventory(Scene scene, Instance[] inventory, Orientation[] oriented)
     {
         Require(inventory != null && inventory.Length > 0, "Review the complete world inventory");
+        var rotations = oriented.ToDictionary(o => o.id);
         var all = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<Renderer>(true))
                        .ToDictionary(r => LocalKey(r));
         foreach (var row in inventory)
@@ -54,9 +57,22 @@ public static class SkillTreeSceneEdit
                        renderer.GetComponent<MeshFilter>()?.sharedMesh;
             Require(mesh && Id(mesh) == row.mesh, "Unresolved mesh " + row.id);
             var bounds = renderer.bounds;
-            Require(Vector3.Distance(bounds.min, Point(row.bounds)) <= .00001f &&
-                    Vector3.Distance(bounds.max, Point(row.bounds.Skip(3).ToArray())) <= .00001f,
-                    "Unexpected world bounds " + row.id);
+            if (rotations.TryGetValue(row.id, out var obb))
+            {
+                var collider = renderer.GetComponent<BoxCollider>();
+                Require(collider && collider.enabled && collider.gameObject.activeInHierarchy &&
+                        Vector3.Distance(collider.transform.TransformPoint(collider.center), bounds.center) <= .00001f,
+                        "Check oriented obstacle centre " + row.id);
+                for (int j = 0; j < 3; j++)
+                {
+                    Vector3 local = Vector3.zero;
+                    local[j] = collider.size[j] / 2;
+                    var actual = collider.transform.TransformVector(local);
+                    Require(Vector3.Distance(actual, Point(obb.vectors.Skip(3*j).ToArray())) <= .00001f,
+                            "Stale obstacle orientation " + row.id);
+                }
+                rotations.Remove(row.id);
+            }
             if (row.role == "canopy")
             {
                 Require(mesh.vertexCount == row.vertices && row.vertices > 0 &&
@@ -66,19 +82,24 @@ public static class SkillTreeSceneEdit
                         "Capture readable static canopy groups");
                 var points = mesh.vertices;
                 int stride = row.tiers * row.perTier;
+                bounds = new Bounds(renderer.transform.TransformPoint(points[0]), Vector3.zero);
                 for (int i = 0; i < row.groups.Length; ++i)
                 {
                     var group = new Bounds(renderer.transform.TransformPoint(points[i * stride]), Vector3.zero);
                     for (int j = 1; j < stride; ++j)
                         group.Encapsulate(renderer.transform.TransformPoint(points[i * stride + j]));
+                    bounds.Encapsulate(group);
                     var box = row.groups[i].bounds;
                     Require(Vector3.Distance(group.min, Point(box)) <= .00001f &&
                             Vector3.Distance(group.max, Point(box.Skip(3).ToArray())) <= .00001f,
                             "Stale tree volume " + row.trunks[i]);
                 }
             }
+            Require(Vector3.Distance(bounds.min, Point(row.bounds)) <= .00001f &&
+                    Vector3.Distance(bounds.max, Point(row.bounds.Skip(3).ToArray())) <= .00001f,
+                    "Unexpected world bounds " + row.id);
         }
-        Require(all.Count == 0, "Unlisted renderer in scene");
+        Require(all.Count == 0 && rotations.Count == 0, "Unlisted renderer or obstacle in scene");
     }
 
     static void Require(bool valid, string message)
@@ -190,9 +211,9 @@ public static class SkillTreeSceneEdit
                     Require(Vector3.Distance(t.position, Point(p.target)) < .00001f, "Unresolved parent transform");
                 }
                 Check(job);
-                CheckInventory(scene, job.inventory);
+                CheckInventory(scene, job.inventory, job.oriented);
                 Require(EditorSceneManager.SaveScene(scene, job.destination, true), "Cannot save layout");
-                CheckInventory(EditorSceneManager.OpenScene(job.destination, OpenSceneMode.Single), job.inventory);
+                CheckInventory(EditorSceneManager.OpenScene(job.destination, OpenSceneMode.Single), job.inventory, job.oriented);
                 return;
             }
             var source = roots.Single(o => Id(o) == job.occurrence);

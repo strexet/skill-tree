@@ -73,6 +73,18 @@ class Garments(unittest.TestCase):
             build=self.pin(["build", m]), host="Player", warmup=120, frames_ms=[elapsed if m == "cloth" else 10]*120))
             for m in takes}
 
+    def test_body_clock_and_threshold(self):
+        self.trial()
+        self.refresh(clip=2)
+        self.assertEqual(self.call()["cape"]["choice"], "cloth")
+        self.trial_data.pop("review")
+        takes = self.trial_data["takes"]
+        row = json.loads((self.root/takes["cloth"]["path"]).read_bytes())
+        row["geometry"][0]["capsules"]["Actor/Back"] = [[10, .04, 0], [10, .7, 0], .2]
+        row["samples"][0][2] = 0
+        takes["cloth"] = self.pin(row)
+        self.call(error=True)
+
     def test_sampled_depth(self):
         self.trial()
         self.refresh(clip=3)

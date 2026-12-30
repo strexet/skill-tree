@@ -547,6 +547,20 @@ class ArtStages(unittest.TestCase):
         self.assertEqual(snapshot["stages"]["detail"], "accepted")
         self.assertIn("detail", [step.get("return-to") for step in snapshot["steps"] if step["stage"] == "texture"])
 
+    def test_external_stage_entry_points(self):
+        rules = stages.validation_rules
+        from unittest.mock import patch
+        raw = (SCRIPT.parent/"3d-stage-checks.py").read_bytes()
+        original = Path.read_bytes
+        for stage, name in (("blockout", "neutral_fit"), ("motion", "temporal_review"),
+                            ("unity", "particle_clearance"), ("unity", "rendered_clock")):
+            before = rules.implementation(stage, {})
+            unrelated = rules.implementation("texture", {})
+            edited = raw.replace(b"def "+name.encode()+b"(", b"def "+name.encode()+b"(mutation, ")
+            with patch.object(Path, "read_bytes", lambda p: edited if p.name == "3d-stage-checks.py" else original(p)):
+                self.assertNotEqual(before, rules.implementation(stage, {}), name)
+                self.assertEqual(unrelated, rules.implementation("texture", {}), name)
+
     def test_scoped_evaluator_revision(self):
         rules = stages.validation_rules
         with TemporaryDirectory() as td:

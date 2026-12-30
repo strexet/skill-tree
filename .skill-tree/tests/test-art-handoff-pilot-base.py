@@ -34,6 +34,26 @@ class Startup(unittest.TestCase):
 
 
 class PoseClock(unittest.TestCase):
+    def test_decoded_viewport(self):
+        import hashlib
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            movie = root/"video.mkv"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=16x16:r=24",
+                            "-frames:v", "1", "-c:v", "ffv1", str(movie)], check=True)
+            clip = {"views": {"left": {"slow": {"video": {"path": movie.name}}}}}
+            pixels = bytes([0, 0, 0, 255])*256
+            view = dict(projected=[3, 5], visible=[3, 5], rgba_sha256=hashlib.sha256(pixels).hexdigest())
+            clock = dict(samples=[dict(tick=0, views={"left": view})])
+            check = stages.stage_checks.rendered_clock
+            self.assertIsNone(check(root, stages.workshop, clip, clock))
+            view["visible"][0] = 16
+            self.assertEqual(check(root, stages.workshop, clip, clock), "left/0/render")
+            view.update(visible=[3, 5], rgba_sha256="a"*64)
+            self.assertEqual(check(root, stages.workshop, clip, clock), "left/0/render")
+
     def test_comparison(self):
         check = getattr(stages.stage_checks, "pose_clock_failure", None)
         self.assertIsNotNone(check, "Check visible motion after skin evaluation")
@@ -47,6 +67,10 @@ class PoseClock(unittest.TestCase):
         self.assertIsNone(check(capture, span, views))
         for bad in (0, float("inf"), float("nan"), -1, None):
             self.assertTrue(check(dict(capture, seconds=bad), span, views))
+        self.assertEqual(check(dict(capture, seconds=2), span, views), "loop-duration")
+        offscreen = deepcopy(capture)
+        offscreen["samples"][0]["views"]["side"].update(visible=[-1, 0], projected=[-1, 0])
+        self.assertIn("side/0", check(offscreen, span, views))
         for attr, value in (("engine", 11), ("refreshed", 0), ("time", 1), ("views", {})):
             wrong = deepcopy(capture)
             wrong["samples"][2][attr] = value

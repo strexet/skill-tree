@@ -160,6 +160,12 @@ def _closure(raw, stage, roots, managed):
                 raise ValueError("Ambiguous validation helper")
             functions[node.name] = node
         else:
+            # The effective snapshot already seals each applicable catalog row and its overrides.
+            if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                    and isinstance(node.targets[0], ast.Name) and node.targets[0].id in {"CATALOG", "LENGTH_ERROR_M"}
+                    and "effective" in roots):
+                if node.targets[0].id == "CATALOG" or "biological-segment-lengths" not in managed:
+                    continue
             common.append(ast.dump(node))
     used = {}
     pending = set(roots)
@@ -188,6 +194,13 @@ def implementation(stage, managed):
     if LENGTH_RULE in managed:
         rules += ("motion_exceptions",)
     checks = ("evaluate", "evaluate_managed") if managed else ("evaluate",)
+    # These entry points run during planning, submission or review outside evaluate().
+    checks += {
+        "references": ("garment_plan",),
+        "blockout": ("verify_assembly",),
+        "motion": ("temporal_scope_valid", "temporal_review", "phase_plan_valid"),
+        "unity": ("unity_motion_scope", "cloth_study", "temporal_review"),
+    }.get(stage, ())
     return {name: _closure((folder / name).read_bytes(), stage, roots, tuple(sorted(managed)))
             for name, roots in (("3d-validation-rules.py", rules), ("3d-stage-checks.py", checks))}
 

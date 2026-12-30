@@ -17,6 +17,22 @@ class Vegetation(unittest.TestCase):
             self.assertEqual(overlap([x, 0, 0, 2, 1, 1], [0, 0, 0], axes), expected)
         self.assertFalse(overlap([1, 1, 0, 2, 2, 1], [0, 0, 0], [[1, -1, 0], [.2, .2, 0], [0, 0, 1]]))
 
+    def test_reopened_groups(self):
+        a, b = instance("A", "trunk", 0), instance("B", "trunk", 10)
+        group = dict(instance("trees", "canopy", 0), tiers=1, perTier=12, vertices=24, trunks=["B", "A"],
+                     groups=[dict(bounds=a["bounds"]), dict(bounds=b["bounds"])])
+        group["bounds"][3] = 11
+        plan = [a, b, group]
+        for item in plan:
+            item.update(reason="Shelter", support=True, proxy=item["bounds"])
+        self.assertIn("anchor", checks["vegetation_issue"](plan))
+        group["trunks"].reverse()
+        self.assertIsNone(checks["vegetation_issue"](plan))
+        edited = deepcopy(plan)
+        edited[-1]["groups"][0]["bounds"] = [0, 0, 0, 2, 2, 1]
+        self.assertIn("bounds", checks["location_issue"](plan, edited))
+        self.assertIn("role", checks["location_issue"](plan + [instance("rock", "Rock ", 0)]))
+
     def test_layout(self):
         check = checks.get("vegetation_issue")
         self.assertTrue(callable(check))

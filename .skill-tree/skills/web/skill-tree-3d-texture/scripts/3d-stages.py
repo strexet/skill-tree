@@ -492,6 +492,16 @@ def owner_proof(root, state, stage, attempt, request):
     return proof, pins
 
 
+def motion_intervals(scope, checks, primary):
+    requested = {(case["sequence"][0], scope["ranges"][key]["start"], scope["ranges"][key]["end"])
+                 for key, case in scope["cases"].items() if case["kind"] == "clip"}
+    approved = {(row["id"], row["start"], row["end"]) for check in checks
+                if check["kind"] == "motion" and check["required"] and check["producer"] == "unity"
+                and check["environment_id"] == primary and check["motion"]["coverage"] == "full"
+                for row in check["motion"]["clips"]}
+    return bool(requested) and requested == approved
+
+
 def owner_stage_proof(root, state, stage, attempt, gate, review_input, host):
     package_review = source.parent / "3d-review" / "review.py"
     review_script = package_review if package_review.is_file() else (
@@ -517,6 +527,9 @@ def owner_stage_proof(root, state, stage, attempt, gate, review_input, host):
     if gate == "G6":
         cases = attempt["packet"]["requirements"]["unity-motion-review"]["cases"]
         required_clips = {row["sequence"][0] for row in cases.values() if row["kind"] == "clip"}
+        require(motion_intervals(attempt["packet"]["requirements"]["unity-motion-review"],
+                                 doc["checks"], review.assignment(candidate)[1]),
+                "Motion approval must match each full receiver interval")
         require(required_clips and required_clips == set(candidate.get("required_clips", ())),
                 "Motion approval must cover every receiver clip")
     context = review.trusted_context(root, host["path"], host["sha256"], False, review_input["path"])
@@ -545,7 +558,7 @@ def owner_stage_proof(root, state, stage, attempt, gate, review_input, host):
     evidence = {}
     if stage == "unity":
         for i, row in enumerate([doc["agent_review"], *doc["evidence"]]):
-            for field in ("artifact", "receipt"):
+            for field in ("artifact", "receipt", "binding", "request"):
                 if field + "_path" in row:
                     evidence[f"{gate.lower()}-{field}-{i}"] = {"path": row[field + "_path"],
                                                         "sha256": row[field + "_sha256"]}
@@ -766,7 +779,8 @@ def submit(root, state, stage, attempt, request):
         if stage == "texture" and attempt.get("provider-operation") and "surface-only" in failed:
             attempt["return-to"] = "detail"
         attempt["motion_findings"] = sorted(name for name in attempt["failures"]
-                                             if name.startswith(("technical-unity-contact-", "technical-unity-hold-")))
+                                             if name.startswith(("technical-unity-contact-", "technical-unity-hold-",
+                                                                 "technical-unity-equipment-")))
     elif stage in VISUAL:
         attempt["status"] = "review"
     elif stage in APPROVAL:

@@ -53,6 +53,14 @@ class Approvals(unittest.TestCase):
                     previous=[dict(row(k), status='accepted') for k in ('G3', 'G4')])
         return doc, host
 
+    def test_primary_motion_interval(self):
+        doc, _ = self.packet("G6")
+        scope = dict(cases={"walk": dict(kind="clip", sequence=["step"])},
+                     ranges={"walk": dict(start=0, end=3)})
+        self.assertTrue(stages.motion_intervals(scope, doc["checks"], "studio"))
+        scope["ranges"]["walk"]["end"] = 6
+        self.assertFalse(stages.motion_intervals(scope, doc["checks"], "studio"))
+
     def test_motion_binding(self):
         from unittest.mock import patch
         root = self.c.root
