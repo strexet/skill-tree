@@ -130,7 +130,7 @@ Use tight transformed vertex bounds for each canopy and the full stand. Split un
 Each canopy declares measured `vertices`, generator `tiers`, `perTier` vertex count and ordered
 `trunks` IDs matched by position to generator groups. The ridge uses two tiers of 21 vertices.
 Never infer stride from the first tree. Each trunk belongs to exactly one group.
-Record each group's `apexXZ` as the world X and Z of its apex in metres. For upright
+For each group record the apex world coordinates X and Z in metres as `apexXZ`. For upright
 tiered crowns the highest transformed vertex of every tier must match that point and
 the trunk renderer’s horizontal centre within 0.00001 m, before saving and after reopening.
 Overlapping crowns still need distinct trunk matches. Hold unsupported layouts for inspection.
