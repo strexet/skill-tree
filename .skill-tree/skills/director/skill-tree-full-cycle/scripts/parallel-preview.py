@@ -671,15 +671,21 @@ def snapshot(store):
     }
 
 
-def preview(store, workers, selectors=(), *, declared_resources=None):
+def preview(store, workers, selectors=(), *, declared_resources=None, observation=None):
+    """Preview Ready work. A caller may pass its own (text, tasks, state) read of the same queue."""
     declared_resources = declared_resources or {}
     before = snapshot(store)
     store.verify_future_integrity()
-    text = store.text()
+    if observation is None:
+        text = store.text()
+        state, tasks = None, None
+    else:
+        text, tasks, state = observation
     if workflow.digest(text.encode()) != before['queue_sha256']:
         raise ValueError('Queue changed while reading the preview. Retry.')
-    state = store.load(text)
-    tasks = workflow.parse(text)
+    if state is None:
+        state = store.load(text)
+        tasks = workflow.parse(text)
     by_id = {task['id']: task for task in tasks}
     prioritized = [task for task in tasks if task['queue'] == READY_QUEUE]
     exact = set(selectors)
